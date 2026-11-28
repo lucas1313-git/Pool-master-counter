@@ -25,7 +25,8 @@
 //   only the last race's 5 of 31); ☑ All checks those 3;
 // - 🎞 One video of the 3 winning shots and a cue of Luc's: one video in Highlights, 106 s, the four
 //   in the order they happened, each with its caption - "Luc  3 – 2  Bob" / "8-Ball · Race to 4 ·
-//   <time>", the cue "Luc  3 – 3  Bob" (the race as it stood then); after each winning shot its
+//   <time>", the clicked cue "⭐ Best shot of the day" / "Luc · 8-Ball · <time>" (2026-11-28: "the
+//   clicked cues should have a different caption"), named "Winning and best shots ..."; after each winning shot its
 //   score card, 3 s (2026-11-26: "in between every win, after the most recent one, a quick fade in
 //   fade out of the score card ... when there is a race-to win, the transition could even be the
 //   winning window") - the last one won the race to 4: the race-won screen's words, 5 s; a frame of
@@ -39,6 +40,14 @@
 //   the right the q-score of the losers" - the app's rating): under each panel "Luc" "Rating", a
 //   strip each - the old number over the new and the change ("412" / "420" "+8", "458" / "450"
 //   "−8"); ☐ Ratings: none;
+// - the day's list with ⭐ Clicked cues ☑ too (2026-11-28: "i also want to be able to select both
+//   "winning shots" AND "clicked cues""): the 3 winning shots and the 14 clicked cues, in the order
+//   they happened; 🏆 ☐: the clicked cues alone; both ☐: 🏆 back - kept on this device;
+// - 🐞 Debug (2026-11-28: "debug the 'detect last shot moment' ... write on the video 1- shot
+//   detected 2- win clicked 3- reason for switching video"): each clip's panel - Bob's shot seen at
+//   82 s (a ball into a pocket), the win clicked 18 s after it (after the clip), the switch 2 s after
+//   the shot; the other two: no shot detected and why, the switch 5 s after the win; the cue's end as
+//   marked - and a label per moment; "debug" in the video's name;
 // - the recording with no game: "No game was won...";
 // - record.html loads it too; no page errors.
 // usage: node tests/probe_winning_shots.js [screenshot dir]
@@ -191,6 +200,25 @@ const GREEN = "rgb(79, 209, 139)";
     await patch(cues[1], { name: want[1], position: "3-3", clipFollows: true });
     await press(id); // (the day's list again)
 
+    // ⭐ the day's clicked cues with the winning shots, or on their own
+    const kinds = (o) => page.evaluate((o) => {
+      const r = document.querySelector(".cv-filter");
+      if ("wins" in o) r.querySelector(".cv-day-wins").checked = o.wins;
+      if ("clicked" in o) r.querySelector(".cv-day-clicked").checked = o.clicked;
+      r.querySelector("wins" in o ? ".cv-day-wins" : ".cv-day-clicked").dispatchEvent(new Event("change", { bubbles: true }));
+    }, o);
+    const hands = Array.from({ length: 14 }, (_, i) => "hand " + (i + 1));
+    await kinds({ clicked: true });
+    shown = await listed();
+    check("⭐ Clicked cues ☑ too: the day's winning shots and clicked cues, in the order they happened - \"" + shown.filter + "\"", /^🏆 .+: the day's 3 winning shots and 14 clicked cues, in the order they happened\. ☑ All, then /.test(shown.filter || "") && JSON.stringify(shown.rows) === JSON.stringify(["🏆 " + want[0], "🏆 " + want[1]].concat(hands, ["🏆 " + want[2]])), shown);
+    await kinds({ wins: false });
+    shown = await listed();
+    check("...🏆 Winning shots ☐: the clicked cues alone - \"" + shown.filter + "\"", /^⭐ .+: the day's 14 clicked cues, in the order they happened\. /.test(shown.filter || "") && JSON.stringify(shown.rows) === JSON.stringify(hands), shown);
+    await kinds({ clicked: false });
+    shown = await listed();
+    const bx = await page.evaluate(() => ({ wins: document.querySelector(".cv-day-wins").checked, clicked: document.querySelector(".cv-day-clicked").checked, kept: localStorage.getItem("pmc-day-kinds") }));
+    check("...both ☐: 🏆 Winning shots ☑ again (one of them at least), kept - " + JSON.stringify(bx), bx.wins && !bx.clicked && shown.rows.length === 3 && bx.kept === JSON.stringify({ wins: true, clicked: false }), { bx, shown });
+
     // 🎞 One video: the 3 winning shots (☑ All on the day's list) and Luc's cue (hand 1)
     await page.evaluate(() => document.querySelector(".cv-pick-all").click());
     await page.evaluate(() => document.querySelector(".cv-filter button.cv-filter-off").click());
@@ -217,7 +245,7 @@ const GREEN = "rgb(79, 209, 139)";
     check("making it: \"" + (seen[0] && seen[0].words) + "\", " + (seen[0] && seen[0].size) + " px (was 14.4), the bar " + JSON.stringify(bars.filter((b, k) => k === 0 || b !== bars[k - 1])) + "%, " + JSON.stringify(subs.filter((t, k) => k === 0 || t !== subs[k - 1]).slice(0, 12)),
       seen.length > 4 && seen.every((x) => x.making && x.size >= 21 && /^🎞 Making one video of 4 clips \(1:35\) - a few minutes\.\.\.$/.test(x.words)) && bars.every((b, k) => k === 0 || b >= bars[k - 1]) && bars[bars.length - 1] >= 80 &&
       subs.some((t) => /^Clip [1-4] of 4 · \d+%/.test(t)) && subs.some((t) => /min left|less than a minute left/.test(t)), { seen: seen.slice(-8), n: seen.length });
-    const reelName = "Cues " + stamp(wins[0] - 25000).slice(0, 10) + " " + stamp(wins[0] - 25000).slice(11, 16) + "-" + stamp(s0 + 150000).slice(11, 16) + ".mp4";
+    const reelName = "Winning and best shots " + stamp(wins[0] - 25000).slice(0, 10) + " " + stamp(wins[0] - 25000).slice(11, 16) + "-" + stamp(s0 + 150000).slice(11, 16) + ".mp4";
     const reelFile = path.join(ROOT, "Highlights", reelName);
     const reelLen = fs.existsSync(reelFile) ? +execFileSync(FFPROBE, ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", reelFile]).toString().trim() : null;
     const doneLook = await page.evaluate(() => ({ making: document.querySelector(".cv-status").classList.contains("making"), bar: !!document.querySelector(".cv-status .cv-prog") }));
@@ -233,8 +261,8 @@ const GREEN = "rgb(79, 209, 139)";
     const wantDrawn = ["Luc  2 – 2  Bob", "8-Ball · Race to 4 · " + time(wins[0]), "Luc won!", "8-Ball · Race to 4", "Luc", "Bob", "2", "Luc", "Rating", "Bob", "Rating", time(wins[0]), "412", "420", "+8", "458", "450", "−8", "2", "3",
       "Bob  2 – 3  Luc", "8-Ball · Race to 4 · " + time(wins[1]), "Bob won!", "8-Ball · Race to 4", "Bob", "Luc", "3", "Bob", "Rating", "Luc", "Rating", time(wins[1]), "450", "456", "+6", "420", "414", "−6", "2", "3",
       "Luc  3 – 3  Bob", "8-Ball · Race to 4 · " + time(wins[2]), "🎉🏆🎉", "Congratulations!", "Luc won the tournament with 4 wins! (race-to 4)", "8-Ball · Race to 4 wins", "Luc", "Bob", "3", "Luc", "Rating", "Bob", "Rating", time(wins[2]), "414", "422", "+8", "456", "448", "−8", "3", "4",
-      "Luc  3 – 3  Bob", "8-Ball · Race to 4 · " + time(s0 + 150000)];
-    check("the captions: who plays who, the race score, the game, the race to, the time; each winning shot's score card - the score after it, the race won: the race-won screen's words - " + JSON.stringify(drawn), JSON.stringify(drawn) === JSON.stringify(wantDrawn), { drawn, wantDrawn });
+      "⭐ Best shot of the day", "Luc · 8-Ball · " + time(s0 + 150000)];
+    check("the captions: who plays who, the race score, the game, the race to, the time - the clicked cue: Best shot of the day; each winning shot's score card - the score after it, the race won: the race-won screen's words - " + JSON.stringify(drawn), JSON.stringify(drawn) === JSON.stringify(wantDrawn), { drawn, wantDrawn });
     const reelBodyFirst = reelBody;
     const cards = reelBody ? reelBody.clips.map((c) => (/^data:image\/png;base64,/.test(c.card || "") ? c.cardSecs : 0)) : null;
     check("a score card after each winning shot, 3 s - 5 s for the race won - none after the cue: " + JSON.stringify(cards) + ", " + (reelBody ? Math.round(JSON.stringify(reelBody).length / 1024) : "-") + " KB sent", JSON.stringify(cards) === JSON.stringify([3, 3, 5, 0]), cards);
@@ -269,6 +297,7 @@ const GREEN = "rgb(79, 209, 139)";
       if ("q" in o) r.querySelector(".cv-one-q").checked = o.q;
       if ("fade" in o) r.querySelector(".cv-one-fade").value = o.fade;
       if ("secs" in o) r.querySelector(".cv-one-secs").value = o.secs;
+      if ("debug" in o) r.querySelector(".cv-one-debug").checked = o.debug;
       r.querySelector(".cv-one-cards").dispatchEvent(new Event("change", { bubbles: true }));
     }, o);
     const oneAgain = async () => {
@@ -278,12 +307,12 @@ const GREEN = "rgb(79, 209, 139)";
       return "";
     };
     let o = await opts();
-    check("its choices, at first: \"" + o.text + "\" - score cards ☑, captions ☑, Q-Scores ☑, fade 0.4 s, on screen 3 s; the video made with fade " + (reelBodyFirst && reelBodyFirst.fade), o.cards && o.captions && o.q && o.fade === "0.4" && o.secs === "3" && !o.greyed && o.text.replace(/\s/g, "") === "🎞Onevideo:ScorecardsCaptionsRatingsFadesOnscreens" && reelBodyFirst && reelBodyFirst.fade === 0.4, { o, fade: reelBodyFirst && reelBodyFirst.fade });
+    check("its choices, at first: \"" + o.text + "\" - score cards ☑, captions ☑, Q-Scores ☑, fade 0.4 s, on screen 3 s; the video made with fade " + (reelBodyFirst && reelBodyFirst.fade), o.cards && o.captions && o.q && o.fade === "0.4" && o.secs === "3" && !o.greyed && o.text.replace(/\s/g, "") === "🎞Onevideo:ScorecardsCaptionsRatingsFadesOnscreens🐞Debug" && reelBodyFirst && reelBodyFirst.fade === 0.4, { o, fade: reelBodyFirst && reelBodyFirst.fade });
     await setOpts({ captions: false, q: false, fade: "1", secs: "2" });
     let made2 = await oneAgain();
     o = await opts();
     const got2 = reelBody && { bugs: reelBody.clips.filter((c) => c.bug).length, q: reelBody.clips.filter((c) => c.qroll).length, cards: reelBody.clips.map((c) => (c.card ? c.cardSecs : 0)), fade: reelBody.fade };
-    check("captions off, Q-Scores off, fade 1, on screen 2: no caption pictures, no Q-Score, cards of 2, 2 and 4 s (the race won: 2 s more), fade 1 - " + JSON.stringify(got2) + "; kept " + o.kept + "; \"" + made2 + "\"", got2 && got2.bugs === 0 && got2.q === 0 && JSON.stringify(got2.cards) === JSON.stringify([2, 2, 4, 0]) && got2.fade === 1 && JSON.stringify(JSON.parse(o.kept || "{}")) === JSON.stringify({ cards: true, captions: false, qscores: false, fade: 1, cardSecs: 2 }) && /^🎞 One video: 4 clips, 1:43 - /.test(made2), { got2, o, made2 });
+    check("captions off, Q-Scores off, fade 1, on screen 2: no caption pictures, no Q-Score, cards of 2, 2 and 4 s (the race won: 2 s more), fade 1 - " + JSON.stringify(got2) + "; kept " + o.kept + "; \"" + made2 + "\"", got2 && got2.bugs === 0 && got2.q === 0 && JSON.stringify(got2.cards) === JSON.stringify([2, 2, 4, 0]) && got2.fade === 1 && JSON.stringify(JSON.parse(o.kept || "{}")) === JSON.stringify({ cards: true, captions: false, qscores: false, fade: 1, cardSecs: 2, debug: false }) && /^🎞 One video: 4 clips, 1:43 - /.test(made2), { got2, o, made2 });
     await setOpts({ cards: false, captions: true });
     o = await opts();
     await page.evaluate(() => { window.__drawn = []; });
@@ -291,11 +320,37 @@ const GREEN = "rgb(79, 209, 139)";
     const got3 = reelBody && { bugs: reelBody.clips.filter((c) => c.bug).length, cards: reelBody.clips.filter((c) => c.card).length };
     const drawn3 = (await page.evaluate(() => window.__drawn)).filter((t) => / – /.test(t));
     check("score cards off: their fade and time greyed (" + o.greyed + "), no card - " + JSON.stringify(got3) + "; the captions with the score after each win (no card to roll it on): " + JSON.stringify(drawn3) + "; \"" + made3 + "\"",
-      o.greyed && !o.cards && got3 && got3.bugs === 4 && got3.cards === 0 && JSON.stringify(drawn3) === JSON.stringify(["Luc  3 – 2  Bob", "Bob  3 – 3  Luc", "Luc  4 – 3  Bob", "Luc  3 – 3  Bob"]) && /^🎞 One video: 4 clips, 1:35 - /.test(made3), { o, got3, drawn3, made3 });
+      o.greyed && !o.cards && got3 && got3.bugs === 4 && got3.cards === 0 && JSON.stringify(drawn3) === JSON.stringify(["Luc  3 – 2  Bob", "Bob  3 – 3  Luc", "Luc  4 – 3  Bob"]) && /^🎞 One video: 4 clips, 1:35 - /.test(made3), { o, got3, drawn3, made3 });
     await page.reload({ waitUntil: "networkidle0" });
     await sleep(800);
     o = await opts();
     check("...still so after a reload: " + JSON.stringify({ cards: o.cards, captions: o.captions, q: o.q, fade: o.fade, secs: o.secs }), !o.cards && o.captions && !o.q && o.fade === "1" && o.secs === "2" && o.greyed, o);
+
+    // 🐞 Debug: each clip's panel and its moments' labels (score cards on again, 2 s - the same 4
+    // checked again, the reload having cleared them)
+    await setOpts({ cards: true, debug: true });
+    await page.evaluate((names) => [...document.querySelectorAll(".cv-rows tr[data-id]")].filter((r) => names.includes(r.querySelector("td.n").textContent)).forEach((r) => r.querySelector("input.cv-pick").click()), want.concat(["hand 1"]));
+    await page.evaluate(() => { window.__drawn = []; });
+    const madeDbg = await oneAgain();
+    const T = (ms) => { const d = new Date(ms); return d.getHours() + ":" + pad2(d.getMinutes()) + ":" + pad2(d.getSeconds()) + "." + Math.floor(d.getMilliseconds() / 100); };
+    const drawnDbg = await page.evaluate(() => window.__drawn);
+    const panelLines = drawnDbg.filter((t) => /^(📷 (Shot|No shot)|🏆 Win clicked|⏭ Switch:)/.test(t)), labels = drawnDbg.filter((t) => /^(📷 SHOT|🏆 WIN|⏭ SWITCH)/.test(t));
+    const wantLines = [
+      "📷 No shot detected: no shot begun in the 3 min before the win was clicked", "🏆 Win clicked: " + T(wins[0]), "⏭ Switch: " + T(s0 + 45000) + " - ✋ 5.0 s after the win was clicked → the score card",
+      "📷 Shot detected: " + T(s0 + 82000) + " - a ball into a pocket", "🏆 Win clicked: " + T(wins[1]) + " - 18.0 s after the shot detected - after this clip - not in the video", "⏭ Switch: " + T(s0 + 84000) + " - 📷 2.0 s after the shot detected → the score card",
+      "📷 No shot detected: no shot begun since the game before was won (" + T(wins[1]) + ")", "🏆 Win clicked: " + T(wins[2]), "⏭ Switch: " + T(s0 + 175000) + " - ✋ 5.0 s after the win was clicked → the score card",
+      "⏭ Switch: " + T(s0 + 155000) + " - the cue's end, as marked → the end"];
+    const dbgSent = reelBody && reelBody.clips.map((c) => (c.debug && /^data:image\/png;base64,/.test(c.debug.panel) ? c.debug.marks.filter((m) => m.at > 0 && /^data:image\/png;base64,/.test(m.png)).length : -1));
+    check("🐞 Debug: each clip's panel - " + JSON.stringify(panelLines), JSON.stringify(panelLines) === JSON.stringify(wantLines), { panelLines, wantLines });
+    check("...a label per moment (" + JSON.stringify(dbgSent) + "): " + JSON.stringify(labels) + "; \"" + madeDbg + "\"",
+      JSON.stringify(dbgSent) === JSON.stringify([2, 3, 2, 1]) && labels.length === 8 && labels[2] === "📷 SHOT DETECTED " + T(s0 + 82000) && labels[3] === "🏆 WIN CLICKED " + T(wins[1]) && labels[4] === "⏭ SWITCH: 📷 2.0 s after the shot detected" &&
+      / debug$/.test(reelBody.name) && /^🎞 One video: 4 clips, 1:43 - .+ debug\.mp4\)\.$/.test(madeDbg), { dbgSent, labels, madeDbg, name: reelBody && reelBody.name });
+    if (OUT) {
+      const dbgFile = path.join(ROOT, "Highlights", (/\(([^()]+\.mp4)\)\.$/.exec(madeDbg) || [])[1] || "-");
+      // (Bob's clip, 32-62 s: its ball in 2 s before the end; then its card)
+      if (fs.existsSync(dbgFile)) for (const at of [61, 63]) execFileSync(FF, ["-v", "error", "-y", "-ss", String(at), "-i", dbgFile, "-frames:v", "1", path.join(OUT, "one_video_debug_" + at + ".png")]);
+    }
+    await setOpts({ debug: false });
 
     // 🏆 the start and stop (2026-11-26, the user: "i want to be able to control how long before I
     // click on the winner score the winning cue will stop ... from the start that is [x] seconds

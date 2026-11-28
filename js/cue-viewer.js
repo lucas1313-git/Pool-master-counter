@@ -105,6 +105,8 @@
     ".cv .cv-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; padding: 8px 10px; border: 1px solid #4fd18b; border-radius: 10px; color: #4fd18b; font-weight: 700; }",
     ".cv .cv-filter[hidden] { display: none; }",
     ".cv .cv-filter button, .cv .cv-more { min-height: 36px; }",
+    ".cv .cv-filter label { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; color: var(--text, #f6efe9); }",
+    ".cv .cv-filter input[type=checkbox] { width: 18px; height: 18px; margin: 0; }",
     ".cv .cv-tl .c.w, .cv .cv-wline .c.w { background: #4fd18b; }",
     ".cv .cv-session-head .cv-wins { margin-left: auto; min-height: 32px; padding: 4px 9px; color: #4fd18b; border-color: #4fd18b; }",
     ".cv .cv-session-head .cv-wins + .cv-del { margin-left: 0; }",
@@ -225,10 +227,11 @@
       '<button data-g="one" disabled title="' + esc(tr("rec.oneVideoTitle", "The checked clips joined into one video, in the order they happened, each with its caption: who plays who, the race score (a points game: the points), the time; after each winning shot, the score card (a race won: the race-won screen)")) + '">' + esc(tr("rec.oneVideo", "🎞 One video")) + "</button></div>" +
       '<div class="cv-one-opts"><span class="dim">' + esc(tr("rec.oneVideo", "🎞 One video")) + ':</span>' +
       '<label title="' + esc(tr("rec.oneCardsTitle", "After each winning shot, the score after it (a race won: the race-won screen)")) + '"><input type="checkbox" class="cv-one-cards"> ' + esc(tr("rec.oneCards", "Score cards")) + '</label>' +
-      '<label title="' + esc(tr("rec.oneCaptionsTitle", "At the bottom left of each clip: who plays who, the race score (a points game: the points), the time")) + '"><input type="checkbox" class="cv-one-captions"> ' + esc(tr("rec.oneCaptions", "Captions")) + '</label>' +
+      '<label title="' + esc(tr("rec.oneCaptionsTitle", "At the bottom left of each clip: who plays who, the race score (a points game: the points), the time - a clicked cue: ⭐ Best shot of the day, who shot it, the game, the time")) + '"><input type="checkbox" class="cv-one-captions"> ' + esc(tr("rec.oneCaptions", "Captions")) + '</label>' +
       '<label class="cv-one-card-opt" title="' + esc(tr("rec.oneQTitle", "On the score card: the winners' ratings going up to the new ones, the losers' going down")) + '"><input type="checkbox" class="cv-one-q"> ' + esc(tr("rec.oneQ", "Ratings")) + '</label>' +
       '<label class="cv-one-card-opt" title="' + esc(tr("rec.oneFadeTitle", "How long the score card takes to fade in, and to fade off onto the next clip, in seconds (0: no fade)")) + '">' + esc(tr("rec.oneFade", "Fade")) + ' <input type="number" class="cv-one-fade" min="0" max="2" step="0.1" inputmode="decimal"> ' + esc(tr("rec.secondsUnit", "s")) + '</label>' +
-      '<label class="cv-one-card-opt" title="' + esc(tr("rec.oneCardSecsTitle", "How long the score card stays, in seconds (a race won: 2 s more)")) + '">' + esc(tr("rec.oneCardSecs", "On screen")) + ' <input type="number" class="cv-one-secs" min="1" max="10" step="0.5" inputmode="decimal"> ' + esc(tr("rec.secondsUnit", "s")) + '</label></div>' +
+      '<label class="cv-one-card-opt" title="' + esc(tr("rec.oneCardSecsTitle", "How long the score card stays, in seconds (a race won: 2 s more)")) + '">' + esc(tr("rec.oneCardSecs", "On screen")) + ' <input type="number" class="cv-one-secs" min="1" max="10" step="0.5" inputmode="decimal"> ' + esc(tr("rec.secondsUnit", "s")) + '</label>' +
+      '<label title="' + esc(tr("rec.oneDebugTitle", "Written on each clip, to check the camera's last shot: the moment it saw the ball that won the game go in (📷 Shot detected), the moment the win was entered on the scoreboard (🏆 Win clicked), and why the video goes on to the next clip there - a video of its own (\"debug\" in its name)")) + '"><input type="checkbox" class="cv-one-debug"> ' + esc(tr("rec.oneDebug", "🐞 Debug")) + '</label></div>' +
       '<div class="cv-filter" hidden></div>' +
       '<table><tbody class="cv-rows"></tbody></table>' +
       (opts.sessions ? '<div class="cv-sessions"><b>Recordings</b>' +
@@ -946,8 +949,13 @@
     // they were won (2026-11-16, the user: "i see 🏆 This recording's 31 winning shots are
     // already in the list ... I only get 5 that belong to the last race to. I need to be able to
     // get all the winning shots for the day" - the recording page's list shows its newest 12
-    // cues only). winsDay: that pool day (5 a.m. to 5 a.m.); ✕ Show every cue clears it.
-    var winsDay = null, showAll = false;
+    // cues only). winsDay: that pool day (5 a.m. to 5 a.m.); ✕ Show every cue clears it. The day's
+    // clicked cues with them, or on their own (2026-11-28, the user: "i also want to be able to select
+    // both "winning shots" AND "clicked cues""): dayKinds - kept on this device.
+    var winsDay = null, showAll = false, DAY_KEY = "pmc-day-kinds", dayKinds = { wins: true, clicked: false };
+    try { Object.assign(dayKinds, JSON.parse(localStorage.getItem(DAY_KEY) || "{}")); } catch (e) {}
+    // (a clicked cue: one marked - not a winning shot, not a game's mark)
+    function clickedCue(c) { return c.kind !== "win" && c.kind !== "game"; }
     function poolDayOf(t) {
       var d = new Date(t);
       if (d.getHours() < 5) d.setDate(d.getDate() - 1);
@@ -957,21 +965,28 @@
       var text = (q(".cv-search").value || "").trim().toLowerCase();
       var list = cues.filter(function (c) { return !text || ((c.name || nameFor(c)) + " " + when(c.startedAt)).toLowerCase().indexOf(text) !== -1; });
       if (!winsDay) return list;
-      return list.filter(function (c) { return c.kind === "win" && poolDayOf(c.winAt || c.startedAt) === winsDay; })
+      return list.filter(function (c) { return ((dayKinds.wins && c.kind === "win") || (dayKinds.clicked && clickedCue(c))) && poolDayOf(c.winAt || c.startedAt) === winsDay; })
         .sort(function (a, b) { return (a.winAt || a.startedAt) - (b.winAt || b.startedAt); });
     }
-    function renderFilter(count) {
+    function renderFilter(list) {
       var bar = q(".cv-filter");
       bar.hidden = !winsDay;
       if (!winsDay) { bar.innerHTML = ""; return; }
       var day = new Date(winsDay + "T12:00:00");
       var dayText = day.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
-      bar.innerHTML = "<span>" + esc(tr("rec.winDayShown", "🏆 {{day}}: the day's {{n}} winning shots, in the order they were won. ☑ All, then ⬇ Export, 📤 Share or 🎞 One video (all of them in one, with captions) takes them all.", { day: dayText, n: count })) + '</span><button class="cv-filter-off">' + esc(tr("rec.winDayOff", "✕ Show every cue")) + "</button>";
+      var wins = list.filter(function (c) { return c.kind === "win"; }).length, more = list.length - wins;
+      var said = !dayKinds.clicked ? tr("rec.winDayShown", "🏆 {{day}}: the day's {{n}} winning shots, in the order they were won. ☑ All, then ⬇ Export, 📤 Share or 🎞 One video (all of them in one, with captions) takes them all.", { day: dayText, n: wins }) :
+        !dayKinds.wins ? tr("rec.dayShownClicked", "⭐ {{day}}: the day's {{n}} clicked cues, in the order they happened. ☑ All, then ⬇ Export, 📤 Share or 🎞 One video (all of them in one, with captions) takes them all.", { day: dayText, n: more }) :
+        tr("rec.dayShownBoth", "🏆 {{day}}: the day's {{n}} winning shots and {{m}} clicked cues, in the order they happened. ☑ All, then ⬇ Export, 📤 Share or 🎞 One video (all of them in one, with captions) takes them all.", { day: dayText, n: wins, m: more });
+      bar.innerHTML = "<span>" + esc(said) + "</span>" +
+        '<label><input type="checkbox" class="cv-day-wins"' + (dayKinds.wins ? " checked" : "") + "> " + esc(tr("rec.winButton", "🏆 Winning shots")) + "</label>" +
+        '<label><input type="checkbox" class="cv-day-clicked"' + (dayKinds.clicked ? " checked" : "") + "> " + esc(tr("rec.dayClicked", "⭐ Clicked cues")) + "</label>" +
+        '<button class="cv-filter-off">' + esc(tr("rec.winDayOff", "✕ Show every cue")) + "</button>";
     }
     function renderRows() {
       var list = shownCues();
       var rows = q(".cv-rows");
-      renderFilter(list.length);
+      renderFilter(list);
       if (!list.length) { rows.innerHTML = '<tr><td class="dim">' + (cues.length ? "No cue matches." : "No cues yet - ⭐ Mark during the recording (or say \"mark\").") + "</td></tr>"; return; }
       // (the recording page's short list: its newest 12 - and a way to all of them)
       var cap = winsDay || showAll || !opts.compact ? 1000 : 12;
@@ -986,6 +1001,21 @@
     q(".cv-filter").addEventListener("click", function (e) {
       if (!e.target.closest("button.cv-filter-off")) return;
       winsDay = null;
+      renderRows();
+      renderGroup();
+    });
+    // (🏆 / ⭐: one of them at least - the checked ones the list no longer has, unchecked)
+    q(".cv-filter").addEventListener("change", function (e) {
+      var box = e.target.closest("input[type=checkbox]");
+      if (!box) return;
+      var wins = q(".cv-day-wins").checked, more = q(".cv-day-clicked").checked;
+      if (!wins && !more) { if (box.classList.contains("cv-day-wins")) more = true; else wins = true; }
+      dayKinds = { wins: wins, clicked: more };
+      try { localStorage.setItem(DAY_KEY, JSON.stringify(dayKinds)); } catch (err) {}
+      var still = {};
+      shownCues().forEach(function (c) { still[c.id] = true; });
+      Object.keys(picked).forEach(function (id) { if (!still[id]) delete picked[id]; });
+      shareReady = null;
       renderRows();
       renderGroup();
     });
@@ -1070,9 +1100,9 @@
     // score cards on or off, the captions on or off, the card's fade (in, and off onto the next
     // clip - 0: none) and how long it stays (a race won: 2 s more); the Q-Scores on the card - the
     // winners' going up, the losers' down - or not ("I would like to see with a similar animation
-    // the q-score of the winners going up").
+    // the q-score of the winners going up"); 🐞 debug words on it or not (see debugFor).
     var oneBusy = false, RACE_WON_MORE = 2, ONE_KEY = "pmc-one-video";
-    var oneOpts = { cards: true, captions: true, qscores: true, fade: 0.4, cardSecs: 3 };
+    var oneOpts = { cards: true, captions: true, qscores: true, fade: 0.4, cardSecs: 3, debug: false };
     try { Object.assign(oneOpts, JSON.parse(localStorage.getItem(ONE_KEY) || "{}")); } catch (e) {}
     function clampNum(v, lo, hi, dflt) { v = Number(v); return isFinite(v) ? Math.max(lo, Math.min(hi, Math.round(v * 10) / 10)) : dflt; }
     function tidyOneOpts() {
@@ -1081,6 +1111,7 @@
       oneOpts.qscores = oneOpts.qscores !== false;
       oneOpts.fade = clampNum(oneOpts.fade, 0, 2, 0.4);
       oneOpts.cardSecs = clampNum(oneOpts.cardSecs, 1, 10, 3);
+      oneOpts.debug = oneOpts.debug === true;
     }
     function renderOneOpts() {
       tidyOneOpts();
@@ -1089,6 +1120,7 @@
       q(".cv-one-q").checked = oneOpts.qscores;
       q(".cv-one-fade").value = oneOpts.fade;
       q(".cv-one-secs").value = oneOpts.cardSecs;
+      q(".cv-one-debug").checked = oneOpts.debug;
       // (the Q-Scores, the fade and the time: the cards')
       root.querySelectorAll(".cv-one-card-opt").forEach(function (l) {
         l.classList.toggle("off", !oneOpts.cards);
@@ -1096,7 +1128,7 @@
       });
     }
     q(".cv-one-opts").addEventListener("change", function () {
-      oneOpts = { cards: q(".cv-one-cards").checked, captions: q(".cv-one-captions").checked, qscores: q(".cv-one-q").checked, fade: q(".cv-one-fade").value, cardSecs: q(".cv-one-secs").value };
+      oneOpts = { cards: q(".cv-one-cards").checked, captions: q(".cv-one-captions").checked, qscores: q(".cv-one-q").checked, fade: q(".cv-one-fade").value, cardSecs: q(".cv-one-secs").value, debug: q(".cv-one-debug").checked };
       renderOneOpts();
       try { localStorage.setItem(ONE_KEY, JSON.stringify(oneOpts)); } catch (e) {}
     });
@@ -1153,7 +1185,13 @@
         var v = w.sides[0].value, sides = carded && !w.points && typeof v === "number" && v >= 1 ? [Object.assign({}, w.sides[0], { value: v - 1 })].concat(w.sides.slice(1)) : w.sides;
         return { top: sidesText(sides), bottom: [w.game, raceTo(w.raceTo), time].filter(Boolean).join(" · ") };
       }
-      // a cue: who's on it, and the race as it stood then
+      // ⭐ a clicked cue: "Best shot of the day" (2026-11-28, the user: "the clicked cues should have a
+      // different caption, "Best shot of the day""), who shot it, the game and the time under it
+      if (c.kind !== "win") {
+        var shooter = c.player ? c.player.split(/\s*\+\s*/).join(" & ") : String(c.matchup || "").split(/-vs-| v /).filter(Boolean).join(" vs ");
+        return { top: tr("rec.capBestShot", "⭐ Best shot of the day"), bottom: [shooter, c.gameLabel, time].filter(Boolean).join(" · ") };
+      }
+      // a winning shot its game can't be found for: who's on it, and the race as it stood then
       var who = c.player ? [c.player].concat(c.opponent ? [c.opponent] : []) : String(c.matchup || "").split(/-vs-| v /).filter(Boolean);
       var race = W.scoreAt(src, at), points = !race || race.unit === "points" || race.unit === "balls";
       var sides = who.map(function (side) {
@@ -1164,8 +1202,65 @@
       var scored = !points && sides.length > 1 && sides.every(function (sd) { return sd.value !== null; });
       return {
         top: scored ? sidesText(sides) : who.join(" vs ") || tr("rec.capTable", "The table"),
-        bottom: [c.gameLabel, scored ? raceTo(race.raceTo) : c.kind === "win" ? c.position : "", time].filter(Boolean).join(" · ")
+        bottom: [c.gameLabel, scored ? raceTo(race.raceTo) : c.position, time].filter(Boolean).join(" · ")
       };
+    }
+    // 🐞 a clip's debug words (2026-11-28, the user: "i need to be able to debug the 'detect last shot
+    // moment' so add a checkbox called debug and this should write on the video 1- shot detected 2-
+    // win clicked 3- reason for switching video"): a panel - which clip, its start and end, the
+    // camera's last shot as 🏆 Winning shots goes by it (or why there's none), the win clicked, why
+    // the video goes on there - and a label at each of those moments (js/lib/score-bug.js debugPng,
+    // markPng - server/reel.js lays them on). shots: its recording's camera shots (null: couldn't
+    // be read); cardSecs: its score card's (0: none); then: what comes after it - "card" | "next" |
+    // "end" -> { panel, marks [{ at, png }] }
+    function debugFor(c, k, n, src, shots, cardSecs, then) {
+      var W = window.PMCLib.winningShots, B = window.PMCLib.scoreBug, wide = Math.round(1920 * 0.46);
+      var t = function (ms) { var d = new Date(ms); return d.getHours() + ":" + pad2(d.getMinutes()) + ":" + pad2(d.getSeconds()) + "." + Math.floor(d.getMilliseconds() / 100); };
+      var secs = function (ms) { return (Math.round(Math.abs(ms) / 100) / 10).toFixed(1); };
+      var where = function (at) {
+        return at < c.startedAt ? tr("rec.dbgBefore", "before this clip") : at > c.endedAt + cardSecs * 1000 ? tr("rec.dbgAfterClip", "after this clip - not in the video") : at > c.endedAt ? tr("rec.dbgUnderCard", "under the score card") : "";
+      };
+      var lines = [{ text: tr("rec.dbgHead", "🐞 DEBUG · clip {{i}} of {{n}}", { i: k + 1, n: n }) + " · " + (c.name || "") },
+        { text: tr("rec.dbgClip", "Clip {{from}} → {{to}} ({{secs}} s)", { from: t(c.startedAt), to: t(c.endedAt), secs: secs(c.endedAt - c.startedAt) }), color: "#d8d0c8" }];
+      var marks = [], mark = function (at, text, bg, fg) { marks.push({ at: at, png: B.markPng(text, bg, fg, 64, wide) }); };
+      var why;
+      if (c.kind === "win" && c.winAt) {
+        // (the shot: the moment kept with the cue when it was cut by it - else the camera's shots
+        // looked through again, after the game before was won, as 🏆 Winning shots does)
+        var s = sessions.filter(function (x) { return x.id === c.session; })[0], sp = s ? sessionSpan(s) : null;
+        var before = sp ? W.between(src, sp.start, c.winAt).filter(function (w) { return w.at < c.winAt - 2000; }).pop() : null;
+        var notBefore = before ? before.at : null, b = shots ? W.ballIn(c.winAt, shots, notBefore) : null;
+        var shot = c.ballInAt ? { at: c.ballInAt, how: b && Math.abs(b.at - c.ballInAt) < 100 ? b.how : null } : b;
+        if (shot) {
+          var how = shot.how === "pocket" ? tr("rec.dbgHowPocket", "a ball into a pocket") : shot.how === "still" ? tr("rec.dbgHowStill", "the balls still again (no ball seen going in)") : "";
+          lines.push({ text: [tr("rec.dbgShot", "📷 Shot detected: {{time}}", { time: t(shot.at) }), how, where(shot.at)].filter(Boolean).join(" - "), color: "#ffd23f" });
+          mark(shot.at, tr("rec.dbgMarkShot", "📷 SHOT DETECTED") + " " + t(shot.at), "#ffd23f", "#1a0a0a");
+        } else {
+          var y = shots ? W.ballInWhy(c.winAt, shots, notBefore) : null;
+          var whyNot = !y ? tr("rec.dbgWhyNoData", "couldn't read the camera's shots") :
+            y.why === "none" ? tr("rec.dbgWhyNone", "the camera sent no shots for this recording - was the camera page watching the table?") :
+            y.why === "going" ? tr("rec.dbgWhyGoing", "the last shot (begun {{time}}) had no ball seen going in, and wasn't over when the win was clicked", { time: t(W.shotStart(y.shot)) }) :
+            y.gameBefore ? tr("rec.dbgWhySince", "no shot begun since the game before was won ({{time}})", { time: t(y.since) }) : tr("rec.dbgWhyWindow", "no shot begun in the 3 min before the win was clicked");
+          lines.push({ text: tr("rec.dbgNoShot", "📷 No shot detected: {{why}}", { why: whyNot }), color: "#ff8a7a" });
+        }
+        lines.push({ text: [tr("rec.dbgWin", "🏆 Win clicked: {{time}}", { time: t(c.winAt) }), shot ? tr("rec.dbgAfterShot", "{{s}} s after the shot detected", { s: secs(c.winAt - shot.at) }) : "", where(c.winAt)].filter(Boolean).join(" - "), color: "#4fd18b" });
+        mark(c.winAt, tr("rec.dbgMarkWin", "🏆 WIN CLICKED") + " " + t(c.winAt), "#4fd18b", "#06200f");
+        // (why it ends there: moved by hand since; the recording's end; so long after the shot; so
+        // long before / after the win - the shot not gone by)
+        var moved = typeof c.autoEnd === "number" && Math.abs(c.endedAt - c.autoEnd) >= 1000, early = c.endedAt <= c.winAt;
+        why = moved ? tr("rec.dbgSwitchMoved", "its end moved by hand (made: {{time}})", { time: t(c.autoEnd) }) :
+          sp && Math.abs(c.endedAt - sp.end) < 300 ? tr("rec.dbgSwitchEnd", "the recording ends there") :
+          c.ballInAt ? tr("rec.dbgSwitchShot", "📷 {{s}} s after the shot detected", { s: secs(c.endedAt - c.ballInAt) }) :
+          (early ? tr("rec.dbgSwitchHandBefore", "✋ {{s}} s before the win was clicked", { s: secs(c.endedAt - c.winAt) }) : tr("rec.dbgSwitchHandAfter", "✋ {{s}} s after the win was clicked", { s: secs(c.endedAt - c.winAt) })) +
+            (b ? " (" + tr("rec.dbgShotUnused", "📷 not used - cut by hand") + ")" : "");
+      } else {
+        why = tr("rec.dbgSwitchCue", "the cue's end, as marked");
+      }
+      var next = then === "card" ? tr("rec.dbgToCard", "→ the score card") : then === "next" ? tr("rec.dbgToNext", "→ the next clip") : tr("rec.dbgToEnd", "→ the end");
+      lines.push({ text: tr("rec.dbgSwitch", "⏭ Switch: {{time}} - {{why}}", { time: t(c.endedAt), why: why }) + " " + next, color: "#ffb38a" });
+      // (its label: at the switch, under the score card - no card: the second before it)
+      mark(cardSecs ? c.endedAt : Math.max(c.startedAt, c.endedAt - 1000), tr("rec.dbgMarkSwitch", "⏭ SWITCH") + ": " + why, "#ff6b5b", "#ffffff");
+      return { panel: B.debugPng(lines, wide), marks: marks };
     }
     function oneVideo() {
       var list = pickedCues().filter(function (c) { return c.kind !== "game" && c.endedAt; }).sort(function (a, b) { return a.startedAt - b.startedAt; });
@@ -1180,10 +1275,18 @@
       var job = "r" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), poll = null;
       var stopPoll = function () { if (poll) clearInterval(poll); poll = null; };
       var first = W.stamp(list[0].startedAt), last = W.stamp(list[list.length - 1].startedAt);
-      var name = (list.every(function (c) { return c.kind === "win"; }) ? "Winning shots " : "Cues ") + first.slice(0, 10) + " " + first.slice(11, 16) + "-" + last.slice(11, 16);
+      // (winning shots, clicked cues - best shots - or both)
+      var wins = list.filter(function (c) { return c.kind === "win"; }).length;
+      var name = (wins === list.length ? "Winning shots " : wins ? "Winning and best shots " : "Best shots ") + first.slice(0, 10) + " " + first.slice(11, 16) + "-" + last.slice(11, 16) + (oneOpts.debug ? " debug" : "");
       var w = B.width("16:9", 1920), cw = B.cardWidth("16:9", 1920);
-      scoreboardGames().then(function (src) {
-        var body = { clips: list.map(function (c) {
+      // (🐞 debug: each recording's camera shots - null: couldn't be read)
+      var shotsBy = {}, debugged = oneOpts.debug ? list.filter(function (c) { return c.kind === "win" && c.session; }).map(function (c) { return c.session; }) : [];
+      var shotsRead = Promise.all(debugged.filter(function (id, k) { return debugged.indexOf(id) === k; }).map(function (id) {
+        return api("/api/rec/" + encodeURIComponent(id) + "/shots").then(function (r) { shotsBy[id] = r.shots || []; }).catch(function () { shotsBy[id] = null; });
+      }));
+      Promise.all([scoreboardGames(), shotsRead]).then(function (got) {
+        var src = got[0];
+        var body = { clips: list.map(function (c, k) {
           var clip = { from: c.startedAt, to: c.endedAt }, won = oneOpts.cards ? winOf(c, src) : null;
           if (oneOpts.captions) clip.bug = B.png(captionFor(c, src, !!won), w);
           if (won) {
@@ -1193,6 +1296,7 @@
             if (parts.qroll && parts.qroll.length) clip.qroll = parts.qroll;
             clip.cardSecs = oneOpts.cardSecs + (won.wonRace ? RACE_WON_MORE : 0);
           }
+          if (oneOpts.debug) clip.debug = debugFor(c, k, list.length, src, shotsBy[c.session] || null, won ? clip.cardSecs : 0, won ? "card" : k === list.length - 1 ? "end" : "next");
           return clip;
         }), aspect: "16:9", sound: true, name: name, fade: oneOpts.fade, job: job };
         poll = setInterval(function () {

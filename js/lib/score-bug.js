@@ -3,7 +3,8 @@
 // dark rounded card with a gold edge, "Kim  5 – 3  Jo" then "9-Ball · Race to 7 · 9:41 PM",
 // the words shrunk to fit. Drawn here (the Mac's ffmpeg has no text filter), as a PNG for
 // server/reel.js - ✨ Tonight's highlights (js/app.js) and 🎞 One video of the checked cues
-// (js/cue-viewer.js). And the score card 🎞 One video shows after each winning shot (card).
+// (js/cue-viewer.js). And the score card 🎞 One video shows after each winning shot (card), and
+// its 🐞 debug words (debugPng, markPng).
 (function (root) {
   "use strict";
 
@@ -285,7 +286,52 @@
     return { card: c.toDataURL("image/png"), roll: { strip: st.toDataURL("image/png"), flash: fl.toDataURL("image/png"), x: b.x, y: b.y, w: b.w, h: b.h, fx: p.x - m, fy: p.y - m }, qroll: qroll };
   }
 
-  var api = { draw: draw, width: width, png: png, drawCard: drawCard, cardWidth: cardWidth, cardPng: cardPng, cardParts: cardParts };
+  // 🐞 One video's debug (2026-11-28, the user: "i need to be able to debug the 'detect last shot
+  // moment' so add a checkbox called debug and this should write on the video 1- shot detected 2- win
+  // clicked 3- reason for switching video"): its panel - lines [{ text, color }] (the first one
+  // bold) on a dark box, w wide at most (each line shrunk to fit), as tall as its lines
+  // -> a PNG data URL
+  function debugPng(lines, w) {
+    var px = Math.round(w * 0.032), lh = Math.round(px * 1.32), pad = Math.round(px * 0.6);
+    var c = canvasOf(w, pad * 2 + lh * lines.length), ctx = c.getContext("2d");
+    ctx.fillStyle = "rgba(0, 0, 0, 0.72)";
+    roundRect(ctx, 0, 0, w, c.height, Math.round(px * 0.5));
+    ctx.fill();
+    ctx.textBaseline = "alphabetic";
+    lines.forEach(function (ln, i) {
+      var size = px, weight = i === 0 ? "800" : "600";
+      ctx.font = weight + " " + size + "px " + FONT;
+      while (size > 8 && ctx.measureText(ln.text).width > w - pad * 2) {
+        size -= 1;
+        ctx.font = weight + " " + size + "px " + FONT;
+      }
+      ctx.fillStyle = ln.color || "#ffffff";
+      ctx.fillText(ln.text, pad, pad + lh * i + Math.round(lh * 0.76));
+    });
+    return c.toDataURL("image/png");
+  }
+  // a moment's label (the shot detected, the win clicked, the switch): text on a bright pill
+  // (bg, its words fg), h tall, as wide as its words - maxW at most (smaller words to fit)
+  // -> a PNG data URL
+  function markPng(text, bg, fg, h, maxW) {
+    var px = Math.round(h * 0.56), pad = Math.round(h * 0.34), ctx = canvasOf(1, 1).getContext("2d");
+    ctx.font = "800 " + px + "px " + FONT;
+    while (px > 8 && ctx.measureText(text).width > maxW - pad * 2) {
+      px -= 1;
+      ctx.font = "800 " + px + "px " + FONT;
+    }
+    var c = canvasOf(Math.min(maxW, Math.ceil(ctx.measureText(text).width) + pad * 2), h), cx = c.getContext("2d");
+    cx.fillStyle = bg;
+    roundRect(cx, 0, 0, c.width, h, Math.round(h * 0.3));
+    cx.fill();
+    cx.font = "800 " + px + "px " + FONT;
+    cx.textBaseline = "middle";
+    cx.fillStyle = fg;
+    cx.fillText(text, pad, Math.round(h * 0.53));
+    return c.toDataURL("image/png");
+  }
+
+  var api = { draw: draw, width: width, png: png, drawCard: drawCard, cardWidth: cardWidth, cardPng: cardPng, cardParts: cardParts, debugPng: debugPng, markPng: markPng };
   root.PMCLib = root.PMCLib || {};
   root.PMCLib.scoreBug = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;

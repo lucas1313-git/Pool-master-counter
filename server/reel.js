@@ -16,6 +16,9 @@
 // bar for the job?"): { clip (the one being made, from 1), clips, done, total (seconds of video),
 // joining (the last step), elapsed (ms) } - as each clip starts and ends, and every second while
 // ffmpeg makes one (its -progress file).
+// 🐞 Debug (clip.debug - 2026-11-28, the user: "debug the 'detect last shot moment' ... write on
+// the video 1- shot detected 2- win clicked 3- reason for switching video"): the app's panel over
+// the top left, each moment's label over the top right from that moment on.
 // rec: the recorder's own helpers { ffmpeg, runFfmpeg, piecesFor, root }.
 "use strict";
 var fs = require("fs");
@@ -84,7 +87,8 @@ function clipSource(rec, clip, tmpDir, i, cb) {
 // opts: { clips: [{ from, to (wall-clock ms), bug: PNG Buffer or null, card: PNG Buffer
 // or null (its score card after it), cardSecs, roll: { strip, flash (PNG Buffers), x, y, w, h
 // (the number's box in the card), fx, fy (the glow's corner) } or null, qroll: [{ strip, x, y,
-// w, h }] (the Q-Scores') }],
+// w, h }] (the Q-Scores'), debug: { panel (PNG Buffer or null), marks [{ at (wall-clock ms), png }] }
+// or null }],
 // aspect "16:9" | "9:16", sound (false), size (the short side, 1080),
 // name, outDir (default <recordings>/Highlights), fade (a score card's, s - 0.4) }
 // -> cb(err, { file, path, seconds, clips, skipped })
@@ -220,6 +224,19 @@ function buildReel(rec, opts, cb) {
             var y = "if(lt(t," + num(at) + "),0,if(gt(t," + num(at + d) + ")," + r.h + "," + r.h + "*" + p + "*" + p + "*(3-2*" + p + ")))";
             lay(st.s.input, ",crop=" + r.w + ":" + r.h + ":0:'" + y + "'" + scaled(mine.k) + coming, mine.x + r.x * mine.k, mine.y + r.y * mine.k, from);
             if (!st.q && mine.flash) lay(mine.flash.input, scaled(mine.k) + ",fade=t=in:st=" + num(landed - 0.05) + ":d=0.12:alpha=1,fade=t=out:st=" + num(landed + 0.15) + ":d=0.7:alpha=1", mine.x + r.fx * mine.k, mine.y + r.fy * mine.k);
+          });
+        }
+        // 🐞 debug (clip.debug - js/cue-viewer.js): its panel over the top left all along, the
+        // card's time too; its moments' labels (the shot the camera detected, the win clicked,
+        // the switch - { at (wall-clock ms), png }) over the top right from their moment on, one
+        // under the other - a moment not in this piece of video: not shown (its row kept)
+        if (clip.debug) {
+          if (clip.debug.panel) lay(still(clip.debug.panel, "debug", total).input, "", size.w * 0.02, size.h * 0.03);
+          var markY = size.h * 0.03;
+          clip.debug.marks.forEach(function (m, k) {
+            var px = pngSize(m.png) || { w: 0, h: 0 }, at = (m.at - src.at) / 1000;
+            if (at > -0.05 && at < total) lay(still(m.png, "mark" + k, total).input, "", size.w * 0.98 - px.w, markY, at > 0 ? ":enable='gte(t," + num(at) + ")'" : "");
+            markY += px.h + size.h * 0.012;
           });
         }
         // (a card after the last clip: the video ends - to black)

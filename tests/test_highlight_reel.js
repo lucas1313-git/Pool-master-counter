@@ -101,6 +101,22 @@ const build = (body, onProgress) => new Promise((ok) => recorder._buildHighlight
     check("...its progress told as it went (" + told.length + " times): " + JSON.stringify(told.map((p) => p.clip + ":" + p.done + (p.joining ? "j" : ""))) + " of " + (told[0] && told[0].total) + " s",
       told.length >= 9 && told.every((p) => p.total === 19 && p.clips === 4 && p.elapsed >= 0) && dones.every((d, k) => k === 0 || d >= dones[k - 1]) && told[0].done === 0 &&
       [1, 2, 3, 4].every((n) => told.some((p) => p.clip === n)) && last.joining === true && last.done === 19, told);
+    // 🐞 debug (2026-11-28): the 2nd clip (10-13 s) with its card (2 s) and its debug - the panel
+    // (lime, top left), its moments (blue at 11.5 s, magenta at 14 s - under the card, cyan at 40 s -
+    // not in it) over the top right, one under the other; the 3rd clip without
+    const pngOf = (colour, w, h) => { const f = path.join(HOME, colour + ".png"); ff(["-f", "lavfi", "-i", "color=c=" + colour + ":s=" + w + "x" + h, "-frames:v", "1", f]); return "data:image/png;base64," + fs.readFileSync(f).toString("base64"); };
+    const debug = { panel: pngOf("lime", 400, 200), marks: [{ at: t0 + 11500, png: pngOf("blue", 300, 60) }, { at: t0 + 14000, png: pngOf("magenta", 300, 60) }, { at: t0 + 40000, png: pngOf("cyan", 300, 60) }] };
+    const dbgRes = await build({ clips: [Object.assign({ card, cardSecs: 2, debug }, clips[1]), clips[2]], aspect: "16:9", sound: false, name: "Debug" });
+    const dbg = dbgRes.r && path.join(root, "Highlights", dbgRes.r.file);
+    if (dbg && fs.existsSync(dbg)) {
+      const lime = (c) => c[1] > 200 && c[0] < 80 && c[2] < 80, blue = (c) => c[2] > 200 && c[0] < 80 && c[1] < 80, magenta = (c) => c[0] > 200 && c[2] > 200 && c[1] < 80, cyan = (c) => c[1] > 200 && c[2] > 200 && c[0] < 80;
+      const pOn = colourAt(dbg, 0.5, 60, 60, 100, 60), pCard = colourAt(dbg, 4.0, 60, 60, 100, 60), pOff = colourAt(dbg, 6.0, 60, 60, 100, 60);
+      check("🐞 debug: its panel over the top left all along (" + pOn.join(",") + "), under the card too (" + pCard.join(",") + "), not on the next clip (" + pOff.join(",") + ")", lime(pOn) && lime(pCard) && !lime(pOff), { pOn, pCard, pOff });
+      const m1Before = colourAt(dbg, 1.0, 1620, 45, 100, 30), m1 = colourAt(dbg, 2.0, 1620, 45, 100, 30);
+      const m2Before = colourAt(dbg, 3.6, 1620, 115, 100, 30), m2 = colourAt(dbg, 4.5, 1620, 115, 100, 30), m3 = colourAt(dbg, 4.8, 1620, 188, 100, 30);
+      check("...its moments over the top right from their moment on: " + m1Before.join(",") + " -> " + m1.join(",") + "; under the card " + m2Before.join(",") + " -> " + m2.join(",") + "; one not in it left out (" + m3.join(",") + ")",
+        !blue(m1Before) && blue(m1) && !magenta(m2Before) && magenta(m2) && !cyan(m3), { m1Before, m1, m2Before, m2, m3 });
+    } else check("🐞 debug: made", false, { err: dbgRes.err && dbgRes.err.message });
     const out3 = r && path.join(root, "Highlights", r.file);
     const info3 = out3 && fs.existsSync(out3) ? probe(out3) : null;
     const dur3 = info3 ? Number(info3.format.duration) : 0;

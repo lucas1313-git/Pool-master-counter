@@ -211,18 +211,37 @@
   // none seen, everything on the table still again (its end) - if that was before the win was entered.
   // -> { at, how: "pocket" | "still" } or null (no shot to go by: the camera page wasn't watching)
   var LOOK_BACK_MS = 3 * 60000, BALL_TAIL_MS = 2000;
-  function ballIn(at, shots, notBefore) {
-    var last = null, startOf = function (e) { return e.aimAt || e.beganAt || 0; }, since = Math.max(at - LOOK_BACK_MS, notBefore || 0);
+  function shotStart(e) { return e.aimAt || e.beganAt || 0; }
+  // (the last shot begun between since and at - or null)
+  function lastShot(at, shots, since) {
+    var last = null;
     (shots || []).forEach(function (e) {
-      var s = startOf(e);
+      var s = shotStart(e);
       if (!(e.shot || (e.pockets && e.pockets.length)) || !s || s > at || s < since) return;
-      if (!last || s > startOf(last)) last = e;
+      if (!last || s > shotStart(last)) last = e;
     });
+    return last;
+  }
+  function ballIn(at, shots, notBefore) {
+    var last = lastShot(at, shots, Math.max(at - LOOK_BACK_MS, notBefore || 0));
     if (!last) return null;
-    var drops = (last.pockets || []).filter(function (p) { return typeof p === "number" && p <= at && p >= startOf(last); });
+    var drops = (last.pockets || []).filter(function (p) { return typeof p === "number" && p <= at && p >= shotStart(last); });
     if (drops.length) return { at: Math.max.apply(null, drops), how: "pocket" };
     if (last.endedAt && last.endedAt <= at) return { at: last.endedAt, how: "still" };
     return null;
+  }
+  // Why ballIn found no moment (🐞 One video's debug - 2026-11-28, the user: "i need to be able to
+  // debug the 'detect last shot moment'"): "none" (the camera sent no shots for the recording),
+  // "window" (none begun in the 3 minutes before the win was entered - since: from when; gameBefore:
+  // since the game before was won, nearer), "going" (the last one - shot - had no ball seen going in
+  // before the win was entered, and the table wasn't still again by then)
+  // -> { why, since, gameBefore, shot } or null (it found one)
+  function ballInWhy(at, shots, notBefore) {
+    if (ballIn(at, shots, notBefore)) return null;
+    var since = Math.max(at - LOOK_BACK_MS, notBefore || 0), gameBefore = !!notBefore && notBefore > at - LOOK_BACK_MS;
+    if (!(shots || []).length) return { why: "none", since: since, gameBefore: gameBefore, shot: null };
+    var last = lastShot(at, shots, since);
+    return { why: last ? "going" : "window", since: since, gameBefore: gameBefore, shot: last };
   }
 
   // its clip, inside the recording (from, to): 25 s before the win was entered to 5 s after - or
@@ -242,7 +261,7 @@
     return { startedAt: Math.max(from, end - (startMs - stopMs)), endedAt: end, ballInAt: b.at, how: b.how };
   }
 
-  var api = { between: between, clipSpan: clipSpan, ballIn: ballIn, shotName: shotName, scoreAt: scoreAt, stamp: stamp, ratingsAt: ratingsAt, BEFORE_MS: BEFORE_MS, AFTER_MS: AFTER_MS, BALL_TAIL_MS: BALL_TAIL_MS };
+  var api = { between: between, clipSpan: clipSpan, ballIn: ballIn, ballInWhy: ballInWhy, shotStart: shotStart, shotName: shotName, scoreAt: scoreAt, stamp: stamp, ratingsAt: ratingsAt, BEFORE_MS: BEFORE_MS, AFTER_MS: AFTER_MS, BALL_TAIL_MS: BALL_TAIL_MS };
   root.PMCLib = root.PMCLib || {};
   root.PMCLib.winningShots = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
