@@ -10,11 +10,15 @@
 //   thin), anything bigger (a hand, an arm, someone leaning over);
 // - each ball followed from frame to frame; one that rolled up to a pocket and was gone - the
 //   cloth (or the pocket's dark) where it was, not a hand or an arm over it - went in;
-// - a ball in counts when a cue was seen on the table in the 15 s before it (a shot - not
-//   someone racking, or taking a ball out by hand).
+// - a ball in counts with a cue seen on the table in the 15 s before it, or the cue ball seen hit
+//   (Reversed 8-Ball: the 8 - striker) - not while the cue ball still lies where it was, seen there
+//   from 5 s before to a second after (2026-11-28, the user: "some shots take longer than you think,
+//   we need to make sure to wait for the ball to move to confirm that the shot is made. the ball
+//   will always be the cue ball, except for the 8 ball reversed game"): not one while the player
+//   still lines it up, not someone racking or taking a ball out by hand.
 // -> the shots as the camera page sends them (record.html's shots.json - js/lib/winning-shots.js
-// ballIn reads either): [{ beganAt (the cue first seen), aimAt, endedAt, shot: true, pockets
-// [times a ball went in], source: "video" }]
+// ballIn reads either): [{ beganAt (the cue first seen), aimAt, struckAt (the cue ball hit, when
+// seen), endedAt, shot: true, pockets [times a ball went in], source: "video" }]
 // Pure looking (analyze, track) for the tests; scanSpan runs ffmpeg over the recording's pieces.
 "use strict";
 var childProcess = require("child_process");
@@ -208,12 +212,14 @@ function analyze(rgb, w, h, rnd) {
   next = 1;
   for (i = 0; i < n; i++) {
     if (view[i] !== 2 || lab[i]) continue;
-    var tp = 0, cn = 0, sx = 0, sy2 = 0, sxx = 0, syy = 0, sxy = 0, x0 = w, x1 = 0, y0 = h, y1 = 0, from = pc;
+    var tp = 0, cn = 0, sx = 0, sy2 = 0, sxx = 0, syy = 0, sxy = 0, x0 = w, x1 = 0, y0 = h, y1 = 0, from = pc, whites = 0, darks = 0;
     lab[i] = next; stack[tp++] = i;
     while (tp) {
       var q = stack[--tp], qx = q % w, qy = (q - qx) / w;
       pix[pc++] = q;
       cn++; sx += qx; sy2 += qy; sxx += qx * qx; syy += qy * qy; sxy += qx * qy;
+      var pr = rgb[q * 3], pg = rgb[q * 3 + 1], pb = rgb[q * 3 + 2], hi = Math.max(pr, pg, pb), lo = Math.min(pr, pg, pb);
+      if (lo >= 140 && hi - lo <= 60) whites++; else if (hi <= 70) darks++;
       if (qx < x0) x0 = qx; if (qx > x1) x1 = qx; if (qy < y0) y0 = qy; if (qy > y1) y1 = qy;
       if (qx > 0 && view[q - 1] === 2 && !lab[q - 1]) { lab[q - 1] = next; stack[tp++] = q - 1; }
       if (qx < w - 1 && view[q + 1] === 2 && !lab[q + 1]) { lab[q + 1] = next; stack[tp++] = q + 1; }
@@ -232,7 +238,12 @@ function analyze(rgb, w, h, rnd) {
     if (cueBit && cn <= ballMax * 1.6) continue;
     if (cn >= ballMin && cn <= ballMax * 1.6 && fill >= 0.45 && major <= 2.6 * Math.max(1, minor)) {
       var uv = apply(toTable, mx, my);
-      balls.push({ x: mx, y: my, u: uv[0], v: uv[1], area: cn });
+      // (its look: "white" - the cue ball, most of it white, not a striped one; "black" - the 8 - each
+      // a ball's size there at least, not the white bit of a striped one, a chalk mark; ratio: its size
+      // to a ball's there, through the table's own perspective)
+      var du = apply(toTable, mx + 1, my), dv = apply(toTable, mx, my + 1);
+      var ratio = cn * Math.abs((du[0] - uv[0]) * (dv[1] - uv[1]) - (du[1] - uv[1]) * (dv[0] - uv[0])) / BALL_UV, whole = ratio >= 1;
+      balls.push({ x: mx, y: my, u: uv[0], v: uv[1], area: cn, ratio: ratio, tone: whole && whites >= 0.6 * cn ? "white" : whole && darks >= 0.55 * cn ? "black" : "colour" });
     } else if (cn > ballMax * 1.6) {
       big.push({ x: mx, y: my, area: cn, x0: x0, x1: x1, y0: y0, y1: y1 });
     }
@@ -291,7 +302,9 @@ function lookAt(f, u, v) {
 }
 
 // The frames one after the other (track.add(frame analysis, ms)), then track.done()
-// -> { drops [{ at, u, v }], cues [ms a cue was seen], frames, tableFrames }
+// -> { drops [{ at, u, v, pocket }], cues [{ at, u, v }], hits [{ at, tone, clean }] (the cue ball - or
+//   the 8 - hit; clean: no hand near it), moving [ms something on the table rolled], lying [{ at, u, v,
+//   tone }] (where the white and black balls were seen), frames, tableFrames }
 // the table's corner angles (degrees) - the same however the recording zooms or moves
 function anglesOf(q) {
   return q.map(function (c, i) {
@@ -301,7 +314,7 @@ function anglesOf(q) {
   });
 }
 function tracker() {
-  var tracks = [], drops = [], cues = [], starts = [], frames = 0, tableFrames = 0, nextId = 1, shapes = [];
+  var tracks = [], drops = [], cues = [], hits = [], watching = [], moving = [], lying = [], frames = 0, tableFrames = 0, nextId = 1, shapes = [];
   var mouths = POCKETS.map(function () { return { seen: [], last: 0, dark: 0, hands: [] }; });
   // (a table outlined unlike most of the last 3 s's - someone standing in front of it: not looked at)
   function sameTable(f) {
@@ -330,8 +343,10 @@ function tracker() {
       if (!f || !sameTable(f)) return;
       tableFrames++;
       f.thin.forEach(function (c) { cues.push({ at: at, u: c.u, v: c.v }); });
-      // (each ball still here: the one nearest to where it was going - the nearest pairs first)
-      var pairs = [], taken = {}, got = {};
+      f.balls.forEach(function (b) { if (b.tone !== "colour") lying.push({ at: at, u: b.u, v: b.v, tone: b.tone }); });
+      // (each ball still here: the one nearest to where it was going - the nearest pairs first; any of
+      // them rolling: the table not still)
+      var pairs = [], taken = {}, got = {}, rolling = false;
       tracks.forEach(function (t, ti) {
         var last = t.path[t.path.length - 1], dt = Math.min(GONE_FRAMES, t.missed + 1);
         var pu = last.u + t.vu * dt, pv = last.v + t.vv * dt, gate = GATE * Math.min(2, dt);
@@ -346,12 +361,9 @@ function tracker() {
         t.path.push({ at: at, u: b.u, v: b.v });
         if (t.path.length > 60) t.path.shift();
         t.missed = 0; t.covered = 0; t.clothAfter = 0;
-        // (set rolling - still for half a second, then off - with no hand on it: hit by the cue ball, or
-        // the cue)
-        var back = function (ms) { for (var j = t.path.length - 1; j >= 0; j--) if (t.path[j].at <= at - ms) return t.path[j]; return null; };
-        var p2 = back(200), p7 = back(700), bp = apply(f.toPx, b.u, b.v), r = Math.sqrt(f.area) * 0.06;
-        if (p2 && p7 && Math.hypot(b.u - p2.u, b.v - p2.v) >= 0.02 && Math.hypot(p2.u - p7.u, p2.v - p7.v) <= 0.008 &&
-          !f.big.some(function (g) { return bp[0] >= g.x0 - r && bp[0] <= g.x1 + r && bp[1] >= g.y0 - r && bp[1] <= g.y1 + r; })) starts.push(at);
+        t.tones[b.tone] = (t.tones[b.tone] || 0) + 1;
+        // (a pocket's own dark seen on and off isn't something rolling)
+        if (Math.hypot(t.vu, t.vv) >= 0.008 && !POCKETS.some(function (pk) { return Math.hypot(b.u - pk[0], b.v - pk[1]) <= ZONE; })) rolling = true;
       });
       tracks.forEach(function (t, ti) {
         if (got[ti]) return;
@@ -363,7 +375,33 @@ function tracker() {
       });
       var free = f.balls.filter(function (b, bi) { return !taken[bi]; });
       tracks = tracks.filter(function (t) { if (t.missed < GONE_FRAMES) return true; close(t); return false; });
-      free.forEach(function (b) { b.track = { id: nextId++, path: [{ at: at, u: b.u, v: b.v }], vu: 0, vv: 0, missed: 0, covered: 0, clothAfter: 0 }; tracks.push(b.track); });
+      if (rolling) moving.push(at);
+      free.forEach(function (b) { var tones = {}; tones[b.tone] = 1; b.track = { id: nextId++, path: [{ at: at, u: b.u, v: b.v }], vu: 0, vv: 0, missed: 0, covered: 0, clothAfter: 0, tones: tones }; tracks.push(b.track); });
+      // (the cue ball - or the 8 - hit: lying still, then gone from where it lay - the spot bare cloth
+      // for a third of a second, the ball not seen there again. While the spot's still taken - the
+      // cue's tip on it as the player lines it up, run together with it; an arm over it - it's still
+      // there: the hit, when it's bare at last - the last moment something was on it)
+      tracks.forEach(function (t) {
+        var tone = Object.keys(t.tones).sort(function (x, y) { return t.tones[y] - t.tones[x]; })[0];
+        if (tone !== "white" && tone !== "black") return;
+        var last = t.path[t.path.length - 1], old = null;
+        for (var j = t.path.length - 1; j >= 0; j--) if (t.path[j].at <= at - 500) { old = t.path[j]; break; }
+        if (!t.missed && old && Math.hypot(last.u - old.u, last.v - old.v) <= 0.008) { t.rest = { u: last.u, v: last.v, at: at }; return; }
+        if (t.rest && (t.missed || Math.hypot(last.u - t.rest.u, last.v - t.rest.v) > 0.03)) {
+          var bp = apply(f.toPx, t.rest.u, t.rest.v), r = Math.sqrt(f.area) * 0.06;
+          watching.push({ u: t.rest.u, v: t.rest.v, tone: tone, since: at, taken: t.rest.at, bare: 0,
+            clean: !f.big.some(function (g) { return bp[0] >= g.x0 - r && bp[0] <= g.x1 + r && bp[1] >= g.y0 - r && bp[1] <= g.y1 + r; }) });
+          t.rest = null;
+        }
+      });
+      watching = watching.filter(function (w) {
+        // (there again - out from under the cue's tip: lying there still, as it was)
+        var back = f.balls.filter(function (b) { return b.tone === w.tone && Math.hypot(b.u - w.u, b.v - w.v) <= 0.025; })[0];
+        if (back) { if (back.track) back.track.rest = { u: back.u, v: back.v, at: at }; return false; }
+        if (lookAt(f, w.u, w.v) === "cloth") w.bare++; else { w.bare = 0; w.taken = at; }
+        if (w.bare >= 5) { hits.push({ at: w.taken, tone: w.tone, clean: w.clean }); return false; }
+        return at - w.since < 30000;
+      });
       // (each pocket's mouth: a ball's worth gone from it - and not rolled back out onto the cloth, no
       // hand there (two frames - one: the balls meeting, run together): in. The 3 frames before against the 5 from then; a middle pocket only on the
       // pair of sides that's darker there - where the pockets are)
@@ -400,13 +438,11 @@ function tracker() {
       tracks = [];
       // (the middle pockets: on the pair of sides darker there)
       var across = mouths[4].dark + mouths[5].dark, along = mouths[6].dark + mouths[7].dark, none = across > along ? ["0,0.5", "1,0.5"] : ["0.5,0", "0.5,1"];
-      return { drops: drops.filter(function (d) { return none.indexOf(d.pocket) === -1; }), cues: cues, starts: starts, frames: frames, tableFrames: tableFrames };
+      return { drops: drops.filter(function (d) { return none.indexOf(d.pocket) === -1; }), cues: cues, hits: hits, moving: moving, lying: lying, frames: frames, tableFrames: tableFrames };
     }
   };
 }
 
-// the shots: each ball in with a cue seen in the 15 s before it - one shot per run of the cue (seen
-// again within 3 s), its balls in with it
 // the times a cue was seen on the table
 function cueTimes(found) {
   // (a "cue" in the same spot a third of the time - the sun along a cushion, a line on the cloth: not
@@ -418,22 +454,71 @@ function cueTimes(found) {
     .filter(function (t, k, all) { return k === 0 || t !== all[k - 1]; });
   return cues;
 }
-function shotsOf(found) {
-  var shots = [], cues = cueTimes(found);
+// the striker's hits (the cue ball - "white"; Reversed 8-Ball: the 8 - "black"): with a cue seen in
+// the 15 s before (or no hand on it: a cue the camera missed) - one within a second of another: the
+// same -> [ms]
+function hitsOf(found, striker) {
+  var cues = cueTimes(found), hits = [];
+  (found.hits || []).slice().sort(function (a, b) { return a.at - b.at; }).forEach(function (st) {
+    if (st.tone !== (striker || "white")) return;
+    if (!st.clean && !cues.some(function (t) { return t <= st.at && t >= st.at - CUE_BEFORE_MS; })) return;
+    if (!hits.length || st.at - hits[hits.length - 1] > 1000) hits.push(st.at);
+  });
+  return hits;
+}
+// the striker lying in one spot from 5 s before t to a second after (seen there in each part of it):
+// not hit yet - the player still lining it up (2026-11-28, the user: "we need to make sure to wait for
+// the ball to move to confirm that the shot is made ... i see a video where the shot is detected but
+// not done yet as the player takes longer to line up the shot"); not seen well enough to say: false.
+// (something white there nearly all along - a chalk mark, the spot: not the cue ball)
+function stillLying(found, striker, t) {
+  var tone = striker || "white", all = (found.lying || []).filter(function (p) { return p.tone === tone; });
+  var pts = all.filter(function (p) { return p.at >= t - 5000 && p.at <= t + 1200; });
+  var parts = [[t - 5000, t - 3000], [t - 3000, t - 300], [t + 200, t + 1200]];
+  var fixed = function (c) { return all.filter(function (p) { return Math.hypot(p.u - c.u, p.v - c.v) <= 0.015; }).length >= 0.7 * found.tableFrames; };
+  return pts.filter(function (p) { return p.at < t - 3000; }).some(function (c) {
+    if (fixed(c)) return false;
+    return parts.every(function (pt) { return pts.filter(function (p) { return p.at >= pt[0] && p.at <= pt[1] && Math.hypot(p.u - c.u, p.v - c.v) <= 0.015; }).length >= 2; });
+  });
+}
+// the striker seen rolling in the 6 s before t: frame after frame a little further on (a few times) -
+// when it was first -> ms or null
+function rolledBefore(found, striker, t) {
+  var tone = striker || "white", pts = (found.lying || []).filter(function (p) { return p.tone === tone && p.at >= t - 6000 && p.at <= t + 300; });
+  var steps = [];
+  for (var i = 1; i < pts.length; i++) {
+    for (var j = i - 1; j >= 0 && pts[i].at - pts[j].at <= 140; j--) {
+      var d = Math.hypot(pts[i].u - pts[j].u, pts[i].v - pts[j].v);
+      if (pts[i].at > pts[j].at && d >= 0.008 && d <= 0.15) { steps.push(pts[j].at); break; }
+    }
+  }
+  return steps.length >= 4 ? steps[0] : null;
+}
+// the shots: each ball in with a cue seen on the table in the 15 s before it, the striker hit in the 6 s
+// before, or seen rolling then (see rolledBefore) - not while the striker still lay where it was (see stillLying) - one shot per run of
+// the cue (seen again within 3 s), its balls in with it; struckAt: the striker's hit before them, when
+// seen
+// -> [{ beganAt, aimAt (the hit - not seen: when it was first seen rolling; neither: the cue first
+//   seen), struckAt (or null), endedAt, shot:
+//   true, pockets, source: "video" }]
+function shotsOf(found, striker) {
+  var shots = [], cues = cueTimes(found), hits = hitsOf(found, striker);
   // (one ball: in at one pocket twice within a second)
   var drops = [];
   found.drops.slice().sort(function (a, b) { return a.at - b.at; }).forEach(function (d) {
     if (!drops.some(function (o) { return o.pocket === d.pocket && d.at - o.at < 1000; })) drops.push(d);
   });
   drops.forEach(function (d) {
+    if (stillLying(found, striker, d.at)) return;
     var seen = cues.filter(function (t) { return t <= d.at && t >= d.at - CUE_BEFORE_MS; });
-    // (no cue seen: a ball set rolling with no hand on it, in the 10 s before)
-    var set = (found.starts || []).filter(function (t) { return t <= d.at && t >= d.at - 10000; });
-    if (!seen.length && !set.length) return;
-    var lastCue = seen.length ? seen[seen.length - 1] : set[0], began = lastCue;
-    for (var i = cues.indexOf(lastCue); i > 0 && cues[i] - cues[i - 1] <= 3000; i--) began = cues[i - 1];
-    var shot = shots.filter(function (s) { return s.aimAt === began; })[0];
-    if (!shot) { shot = { beganAt: began, aimAt: began, endedAt: d.at, shot: true, pockets: [], source: "video" }; shots.push(shot); }
+    var hit = hits.filter(function (t) { return t <= d.at && t >= d.at - 6000; }).pop();
+    if (hit === undefined) { var rolled = rolledBefore(found, striker, d.at); if (rolled !== null) hit = rolled; }
+    if (!seen.length && hit === undefined) return;
+    var began = seen.length ? seen[seen.length - 1] : hit;
+    for (var i = cues.indexOf(began); i > 0 && cues[i] - cues[i - 1] <= 3000; i--) began = cues[i - 1];
+    var shot = shots.filter(function (sh) { return sh.beganAt === began; })[0];
+    if (!shot) { shot = { beganAt: began, aimAt: began, struckAt: null, endedAt: d.at, shot: true, pockets: [], source: "video" }; shots.push(shot); }
+    if (hit !== undefined) { shot.struckAt = hit; shot.aimAt = hit; }
     shot.pockets.push(d.at);
     shot.endedAt = Math.max(shot.endedAt, d.at + 1000);
   });
@@ -442,8 +527,9 @@ function shotsOf(found) {
 
 // The recording's pieces [{ file, from, to (s in it), at (wall-clock ms of its start) }], one
 // after the other, looked at frame by frame -> cb(err, { shots, drops, cues, frames, tableFrames })
-// (onProgress: how far it's got - { done, total } seconds of video, every second's worth)
-function scanPieces(ffmpeg, pieces, cb, onProgress) {
+// (onProgress: how far it's got - { done, total } seconds of video, every second's worth; striker:
+// "white" - the cue ball - or "black" - Reversed 8-Ball's 8)
+function scanPieces(ffmpeg, pieces, cb, onProgress, striker) {
   var track = tracker(), k = 0, rnd = seeded(7), seen = 0;
   var total = pieces.reduce(function (t, pc) { return t + Math.max(0, pc.to - pc.from); }, 0);
   var last = -1, told = function () {
@@ -453,7 +539,7 @@ function scanPieces(ffmpeg, pieces, cb, onProgress) {
     try { onProgress({ done: done, total: total }); } catch (e) {}
   };
   (function next() {
-    if (k === pieces.length) { seen = total * FPS; told(); var found = track.done(); found.shots = shotsOf(found); found.cueSeen = cueTimes(found); return cb(null, found); }
+    if (k === pieces.length) { seen = total * FPS; told(); var found = track.done(); found.shots = shotsOf(found, striker); found.struck = hitsOf(found, striker); found.cueSeen = cueTimes(found); return cb(null, found); }
     var pc = pieces[k++], frameBytes = W * H * 3, buf = Buffer.alloc(0), idx = 0;
     var args = ["-hide_banner", "-loglevel", "error", "-ss", pc.from.toFixed(3), "-i", pc.file, "-t", (pc.to - pc.from).toFixed(3), "-an",
       "-vf", "fps=" + FPS + ",scale=" + W + ":" + H, "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"];
@@ -475,4 +561,4 @@ function scanPieces(ffmpeg, pieces, cb, onProgress) {
 // (the same edges every time for the same frames)
 function seeded(s) { return function () { s = (s * 1103515245 + 12345) % 2147483648; return s / 2147483648; }; }
 
-module.exports = { analyze: analyze, tracker: tracker, shotsOf: shotsOf, cueTimes: cueTimes, scanPieces: scanPieces, isCloth: isCloth, seeded: seeded, W: W, H: H, FPS: FPS };
+module.exports = { analyze: analyze, tracker: tracker, shotsOf: shotsOf, hitsOf: hitsOf, stillLying: stillLying, rolledBefore: rolledBefore, cueTimes: cueTimes, scanPieces: scanPieces, isCloth: isCloth, seeded: seeded, W: W, H: H, FPS: FPS };

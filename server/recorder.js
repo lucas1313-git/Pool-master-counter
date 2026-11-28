@@ -25,7 +25,7 @@
 //   POST   /api/rec/:id/pause, /resume        ⏸ paused / ▶ going on - the same recording ({ at })
 //   POST   /api/rec/:id/shots                a shot the camera saw end (its balls into the pockets)
 //   GET    /api/rec/:id/shots                the recording's shots -> { shots }
-//   POST   /api/rec/:id/scan                 { at, notBefore, job } 🔍 the ball that won it, found in
+//   POST   /api/rec/:id/scan                 { at, notBefore, job, striker } 🔍 the ball that won it, found in
 //                                            the recording -> { shots, ... } (server/shot-scan.js)
 //   GET    /api/rec/scan/progress/:job       how far that's got -> { done, total } (s of video)
 //   GET    /api/rec/sessions                 every recording, newest first
@@ -560,16 +560,18 @@ function attachRecorderRoutes(app) {
   // 🔍 The ball that won a game, found in the recording itself (2026-11-28, the user: "it seem that
   // the app is not catching the shots. i need a post analysis of the shots when building the
   // videos" - server/shot-scan.js): the 45 s before the win was entered (from the game before's
-  // win, if nearer) to a moment after - nothing there with a cue before it: back to 3 minutes.
+  // win, if nearer) to a moment after - no shot there (the striker hit): back to 3 minutes.
   // What it found kept in scan.json in the recording's folder (one look per win - SCAN_VERSION: a
   // better look, looked at again).
-  // -> { shots (as shots.json has them, source "video"), drops [times a ball went in], cues (times
-  // a cue was seen), frames, tableFrames (the table found in), from, to, ms }
+  // striker: the ball the shots are made with - "white" (the cue ball), "black" (Reversed 8-Ball's 8)
+  // -> { shots (as shots.json has them, source "video" - struckAt: the striker hit), hits [times the
+  // striker was hit], drops [times a ball went in], cues (how many times a cue was seen), frames,
+  // tableFrames (the table found in), from, to, ms }
   // How far it's got (2026-11-28, the user: "i need a progress bar on the looking for the shot
   // operation"): job - the page's name for it - GET /api/rec/scan/progress/:job -> { done, total }
   // (seconds of video looked at, of all there is to look at), back (looking further back now - the
   // 45 s first: first), kept a minute after
-  var SCAN_VERSION = 1, SCAN_BEFORE_MS = 45000, SCAN_BACK_MS = 3 * 60000, SCAN_AFTER_MS = 800;
+  var SCAN_VERSION = 2, SCAN_BEFORE_MS = 45000, SCAN_BACK_MS = 3 * 60000, SCAN_AFTER_MS = 800;
   var scanJobs = {};
   app.get("/api/rec/scan/progress/:job", function (req, res) {
     var p = scanJobs[req.params.job];
@@ -579,12 +581,12 @@ function attachRecorderRoutes(app) {
   app.post("/api/rec/:id/scan", function (req, res) {
     readBody(req, function (b) {
       var x = loadSession(req.params.id), at = b && Number(b.at), notBefore = b && Number(b.notBefore) > 0 ? Number(b.notBefore) : 0;
-      var job = b && typeof b.job === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(b.job) ? b.job : null, before = 0;
+      var job = b && typeof b.job === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(b.job) ? b.job : null, before = 0, striker = b && b.striker === "black" ? "black" : "white";
       var tell = function (p) { if (job) scanJobs[job] = { done: before + p.done, total: before + p.total, back: before > 0, first: before || p.total }; };
       var finish = function () { if (!job) return; scanJobs[job] = Object.assign({}, scanJobs[job], { finished: true }); var j = job; setTimeout(function () { delete scanJobs[j]; }, 60000); };
       if (!x || !(at > 0)) return sendJson(res, 404, { error: "no such recording" });
       if (!ffmpeg()) return sendJson(res, 409, { error: "ffmpeg isn't on this computer" });
-      var file = path.join(x.dir, "scan.json"), kept = readJson(file, {}), key = SCAN_VERSION + "|" + Math.round(at) + "|" + Math.round(notBefore);
+      var file = path.join(x.dir, "scan.json"), kept = readJson(file, {}), key = SCAN_VERSION + "|" + Math.round(at) + "|" + Math.round(notBefore) + "|" + striker;
       if (kept && kept[key]) { tell({ done: 1, total: 1 }); finish(); return sendJson(res, 200, kept[key]); }
       var began = Date.now(), from = Math.max(notBefore, at - SCAN_BEFORE_MS), to = at + SCAN_AFTER_MS;
       var look = function (a, z, cb) {
@@ -592,10 +594,10 @@ function attachRecorderRoutes(app) {
         if (!pieces.length) return cb(null, null);
         var span = pieces.reduce(function (t, pc) { return t + Math.max(0, pc.to - pc.from); }, 0);
         tell({ done: 0, total: span });
-        shotScan.scanPieces(ffmpeg(), pieces, function (err, found) { before += span; cb(err, found); }, tell);
+        shotScan.scanPieces(ffmpeg(), pieces, function (err, found) { before += span; cb(err, found); }, tell, striker);
       };
       var said = function (found, a) {
-        var out = { shots: found ? found.shots : [], drops: found ? found.drops.map(function (d) { return d.at; }) : [], cues: found ? found.cueSeen.length : 0,
+        var out = { shots: found ? found.shots : [], hits: found ? found.struck : [], drops: found ? found.drops.map(function (d) { return d.at; }) : [], cues: found ? found.cueSeen.length : 0,
           frames: found ? found.frames : 0, tableFrames: found ? found.tableFrames : 0, from: a, to: to, ms: Date.now() - began };
         kept = readJson(file, {});
         if (!kept || typeof kept !== "object" || Array.isArray(kept)) kept = {};
@@ -611,7 +613,7 @@ function attachRecorderRoutes(app) {
         // (nothing in the 45 s: further back, the two looked at as one)
         look(back, from + 3000, function (err2, more) {
           if (err2 || !more) return said(found, from);
-          if (found) { more.drops = more.drops.concat(found.drops); more.cueSeen = more.cueSeen.concat(found.cueSeen); more.shots = more.shots.concat(found.shots); more.frames += found.frames; more.tableFrames += found.tableFrames; }
+          if (found) { more.drops = more.drops.concat(found.drops); more.cueSeen = more.cueSeen.concat(found.cueSeen); more.shots = more.shots.concat(found.shots); more.struck = more.struck.concat(found.struck); more.frames += found.frames; more.tableFrames += found.tableFrames; }
           said(more, back);
         });
       });

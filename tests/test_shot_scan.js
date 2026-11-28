@@ -4,7 +4,9 @@
 // table on a brown floor, its six pockets dark, a still yellow ball, a cue on the cloth from 2 s to
 // 3.9 s, then a white ball rolling from the middle into the top left pocket (in at 5 s); the
 // recording zoomed in a little from 6 s (🎥 Follow the shooter) - the table found all along:
-// - the ball in at 5 s (to a frame or so), a shot with it - begun when the cue was seen;
+// - the ball in at 5 s (to a frame or so), a shot with it - begun when the cue was seen, the cue ball
+//   hit at 4 s (its tip on it as the player lined it up, from 2 s: not the hit - 2026-11-28, the user:
+//   "we need to make sure to wait for the ball to move to confirm that the shot is made");
 // - nothing else in: not the still ball, not the zoom;
 // - the same table each frame: its corners where they were drawn (to a few pixels);
 // - no cue seen: the ball set rolling with nothing touching it - still a shot, begun then (a cue the
@@ -67,8 +69,9 @@ const scan = (file, told) => new Promise((ok) => S.scanPieces(FF, [{ file, from:
     const rel = (t) => Math.round(t - T0);
     const shots = found ? found.shots : [], inAt = shots.length ? shots[0].pockets.map(rel) : [];
     check("looked at: " + (found && found.frames) + " frames, the table in " + (found && found.tableFrames) + " (the zoom too)", !err && found && found.frames >= 118 && found.tableFrames >= found.frames - 4, { err: err && err.message, frames: found && found.frames, tableFrames: found && found.tableFrames });
-    check("the ball in at 5 s, the only one: " + JSON.stringify(found && found.drops.map((d) => rel(d.at))) + " - a shot with it " + JSON.stringify(shots.map((s) => ({ began: rel(s.beganAt), pockets: s.pockets.map(rel), source: s.source }))),
+    check("the ball in at 5 s, the only one: " + JSON.stringify(found && found.drops.map((d) => rel(d.at))) + " - a shot with it " + JSON.stringify(shots.map((s) => ({ began: rel(s.beganAt), hit: s.struckAt && rel(s.struckAt), pockets: s.pockets.map(rel), source: s.source }))),
       found && shots.length === 1 && inAt.length >= 1 && inAt.every((t) => Math.abs(t - 5000) <= 250) && shots[0].source === "video" && shots[0].shot === true &&
+      shots[0].struckAt && Math.abs(rel(shots[0].struckAt) - 4000) <= 150 && found.struck.map(rel).every((t) => Math.abs(t - 4000) <= 150) &&
       rel(shots[0].beganAt) >= 1900 && rel(shots[0].beganAt) <= 3900 && found.drops.every((d) => Math.abs(rel(d.at) - 5000) <= 250), found && { drops: found.drops, shots });
     check("...a cue seen from 2 s to 3.9 s: " + (found && found.cueSeen.length) + " frames (" + (found && found.cueSeen.length && rel(found.cueSeen[0])) + " to " + (found && found.cueSeen.length && rel(found.cueSeen[found.cueSeen.length - 1])) + " ms)",
       found && found.cueSeen.length >= 20 && found.cueSeen.every((t) => rel(t) >= 1900 && rel(t) <= 4000), found && found.cueSeen.map(rel));

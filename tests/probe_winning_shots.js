@@ -46,9 +46,11 @@
 // - 🐞 Debug (2026-11-28: "debug the 'detect last shot moment' ... write on the video 1- shot
 //   detected 2- win clicked 3- reason for switching video"): each clip's panel - Bob's shot seen at
 //   82 s (the camera page's - the recording here a test picture, no table to be found in it), the
-//   win clicked 18 s after it (after the clip), the switch 2 s after the shot; the other two: no
+//   win clicked 18 s after it (after the clip), the switch 2 s after the ball in; the other two: no
 //   shot detected - the table not found in the video - the switch 5 s after the win; the cue's end
-//   as marked - and a label per moment; "debug" in the video's name;
+//   as marked - a label at each moment in the clip, as it happens; in the panel only what isn't
+//   (2026-11-28: "the shot is detected but not done yet" - the panel said so from the start);
+//   "debug" in the video's name;
 // - 🔍 each win looked for in the video (2026-11-28: "i need a post analysis of the shots when
 //   building the videos"): asked of the server for each, kept in the recording's scan.json - no
 //   table in the test picture: the camera page's shots go on counting (server/shot-scan.js is
@@ -353,19 +355,23 @@ const GREEN = "rgb(79, 209, 139)";
     const madeDbg = await oneAgain();
     const T = (ms) => { const d = new Date(ms); return d.getHours() + ":" + pad2(d.getMinutes()) + ":" + pad2(d.getSeconds()) + "." + Math.floor(d.getMilliseconds() / 100); };
     const drawnDbg = await page.evaluate(() => window.__drawn);
-    const panelLines = drawnDbg.filter((t) => /^(📷 (Shot|No shot)|🏆 Win clicked|⏭ Switch:)/.test(t)), labels = drawnDbg.filter((t) => /^(📷 SHOT|🏆 WIN|⏭ SWITCH)/.test(t));
+    const panelLines = drawnDbg.filter((t) => /^(📷 (Ball in|No shot)|🎱 Shot|🏆 Win clicked|⏭ Switch:)/.test(t)), labels = drawnDbg.filter((t) => /^(🎱 SHOT|📷 BALL IN|🏆 WIN|⏭ SWITCH)/.test(t));
     // (how much of each one's video the test picture's green bar passed for the table)
     const kept = JSON.parse(fs.readFileSync(path.join(ROOT, id, "scan.json"))), pct = wins.map((at) => { const k = Object.keys(kept).find((x) => x.split("|")[1] === String(at)); return k ? Math.round(100 * kept[k].tableFrames / Math.max(1, kept[k].frames)) : null; });
+    // (in the panel only what isn't a moment in the clip - nothing said before it happens: 2026-11-28)
     const wantLines = [
-      "📷 No shot detected: the table wasn't found in the video (in " + pct[0] + "% of the frames)", "🏆 Win clicked: " + T(wins[0]), "⏭ Switch: " + T(s0 + 45000) + " - ✋ 5.0 s after the win was clicked → the score card",
-      "📷 Shot detected: " + T(s0 + 82000) + " - the camera page's, as it watched", "🏆 Win clicked: " + T(wins[1]) + " - 18.0 s after the shot detected - after this clip - not in the video", "⏭ Switch: " + T(s0 + 84000) + " - 📷 2.0 s after the shot detected → the score card",
-      "📷 No shot detected: the table wasn't found in the video (in " + pct[2] + "% of the frames)", "🏆 Win clicked: " + T(wins[2]), "⏭ Switch: " + T(s0 + 175000) + " - ✋ 5.0 s after the win was clicked → the score card",
-      "⏭ Switch: " + T(s0 + 155000) + " - the cue's end, as marked → the end"];
+      "📷 No shot detected: the table wasn't found in the video (in " + pct[0] + "% of the frames)",
+      "🏆 Win clicked: " + T(wins[1]) + " · 18.0 s after the ball in - after this clip - not in the video",
+      "📷 No shot detected: the table wasn't found in the video (in " + pct[2] + "% of the frames)"];
+    const wantLabels = ["🏆 WIN CLICKED " + T(wins[0]), "⏭ SWITCH: ✋ 5.0 s after the win was clicked → the score card",
+      "📷 BALL IN " + T(s0 + 82000) + " · the camera page's, as it watched", "⏭ SWITCH: 📷 2.0 s after the ball in → the score card",
+      "🏆 WIN CLICKED " + T(wins[2]), "⏭ SWITCH: ✋ 5.0 s after the win was clicked → the score card",
+      "⏭ SWITCH: the cue's end, as marked → the end"];
     const dbgSent = reelBody && reelBody.clips.map((c) => (c.debug && /^data:image\/png;base64,/.test(c.debug.panel) ? c.debug.marks.filter((m) => m.at > 0 && /^data:image\/png;base64,/.test(m.png)).length : -1));
     check("🐞 Debug: each clip's panel - " + JSON.stringify(panelLines), JSON.stringify(panelLines) === JSON.stringify(wantLines), { panelLines, wantLines });
     check("...a label per moment (" + JSON.stringify(dbgSent) + "): " + JSON.stringify(labels) + "; \"" + madeDbg + "\"",
-      JSON.stringify(dbgSent) === JSON.stringify([2, 3, 2, 1]) && labels.length === 8 && labels[2] === "📷 SHOT DETECTED " + T(s0 + 82000) && labels[3] === "🏆 WIN CLICKED " + T(wins[1]) && labels[4] === "⏭ SWITCH: 📷 2.0 s after the shot detected" &&
-      / debug$/.test(reelBody.name) && /^🎞 One video: 4 clips, 1:43 - .+ debug\.mp4\)\.$/.test(madeDbg), { dbgSent, labels, madeDbg, name: reelBody && reelBody.name });
+      JSON.stringify(dbgSent) === JSON.stringify([2, 2, 2, 1]) && JSON.stringify(labels) === JSON.stringify(wantLabels) &&
+      / debug$/.test(reelBody.name) && /^🎞 One video: 4 clips, 1:43 - .+ debug\.mp4\)\.$/.test(madeDbg), { dbgSent, labels, wantLabels, madeDbg, name: reelBody && reelBody.name });
     if (OUT) {
       const dbgFile = path.join(ROOT, "Highlights", (/\(([^()]+\.mp4)\)\.$/.exec(madeDbg) || [])[1] || "-");
       // (Bob's clip, 32-62 s: its ball in 2 s before the end; then its card)

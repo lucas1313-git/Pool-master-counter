@@ -231,7 +231,7 @@
       '<label class="cv-one-card-opt" title="' + esc(tr("rec.oneQTitle", "On the score card: the winners' ratings going up to the new ones, the losers' going down")) + '"><input type="checkbox" class="cv-one-q"> ' + esc(tr("rec.oneQ", "Ratings")) + '</label>' +
       '<label class="cv-one-card-opt" title="' + esc(tr("rec.oneFadeTitle", "How long the score card takes to fade in, and to fade off onto the next clip, in seconds (0: no fade)")) + '">' + esc(tr("rec.oneFade", "Fade")) + ' <input type="number" class="cv-one-fade" min="0" max="2" step="0.1" inputmode="decimal"> ' + esc(tr("rec.secondsUnit", "s")) + '</label>' +
       '<label class="cv-one-card-opt" title="' + esc(tr("rec.oneCardSecsTitle", "How long the score card stays, in seconds (a race won: 2 s more)")) + '">' + esc(tr("rec.oneCardSecs", "On screen")) + ' <input type="number" class="cv-one-secs" min="1" max="10" step="0.5" inputmode="decimal"> ' + esc(tr("rec.secondsUnit", "s")) + '</label>' +
-      '<label title="' + esc(tr("rec.oneDebugTitle", "Written on each clip, to check the last shot found in the video: the moment the ball that won the game went in (📷 Shot detected), the moment the win was entered on the scoreboard (🏆 Win clicked), and why the video goes on to the next clip there - a video of its own (\"debug\" in its name)")) + '"><input type="checkbox" class="cv-one-debug"> ' + esc(tr("rec.oneDebug", "🐞 Debug")) + '</label></div>' +
+      '<label title="' + esc(tr("rec.oneDebugTitle", "Written on each clip as it happens, to check the shot found in the video: the shot (🎱 the cue ball hit), the ball that won the game going in (📷), the win entered on the scoreboard (🏆), and why the video goes on to the next clip there (⏭) - a video of its own (\"debug\" in its name)")) + '"><input type="checkbox" class="cv-one-debug"> ' + esc(tr("rec.oneDebug", "🐞 Debug")) + '</label></div>' +
       '<div class="cv-filter" hidden></div>' +
       '<table><tbody class="cv-rows"></tbody></table>' +
       (opts.sessions ? '<div class="cv-sessions"><b>Recordings</b>' +
@@ -287,7 +287,7 @@
     // video (the server's { done, total, back, first } - asked every second: the 45 s before it
     // most of its share of the bar, further back the rest), the time left from how long it's taken
     // (began) -> Promise of what was found
-    function lookFor(sessionId, at, notBefore, k, n, began) {
+    function lookFor(sessionId, at, notBefore, k, n, began, gameType) {
       var job = "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), part = 0, poll = null;
       var draw = function () {
         var done = k + part, pct = Math.round(100 * done / n), took = Date.now() - began;
@@ -304,7 +304,8 @@
           draw();
         }).catch(function () {});
       }, 1000);
-      return api("/api/rec/" + encodeURIComponent(sessionId) + "/scan", { at: at, notBefore: notBefore, job: job }).then(function (r) { stop(); return r; }, function (e) { stop(); throw e; });
+      // (the ball the shots are made with: the cue ball - Reversed 8-Ball: the 8)
+      return api("/api/rec/" + encodeURIComponent(sessionId) + "/scan", { at: at, notBefore: notBefore, job: job, striker: gameType === "8ballreversed" ? "black" : "white" }).then(function (r) { stop(); return r; }, function (e) { stop(); throw e; });
     }
 
     // ---- the recordings: a moment (wall-clock ms) -> which file, how far in ----
@@ -869,7 +870,7 @@
       if (!winRule().ballIn || !ffmpeg || !wins.length) return Promise.resolve(out);
       return wins.reduce(function (chain, w, k) {
         return chain.then(function () {
-          return lookFor(s.id, w.at, k ? wins[k - 1].at : 0, k, wins.length, began).then(function (r) { out[w.at] = r; }).catch(function () {});
+          return lookFor(s.id, w.at, k ? wins[k - 1].at : 0, k, wins.length, began, w.gameType).then(function (r) { out[w.at] = r; }).catch(function () {});
         });
       }, Promise.resolve()).then(function () { return out; });
     }
@@ -1267,59 +1268,70 @@
     }
     // 🐞 a clip's debug words (2026-11-28, the user: "i need to be able to debug the 'detect last shot
     // moment' so add a checkbox called debug and this should write on the video 1- shot detected 2-
-    // win clicked 3- reason for switching video"): a panel - which clip, its start and end, the
-    // last shot as 🏆 Winning shots goes by it - found in the recording (or why there's none) - the
-    // win clicked, why the video goes on there - and a label at each of those moments
-    // (js/lib/score-bug.js debugPng, markPng - server/reel.js lays them on). seen: what was found in
+    // win clicked 3- reason for switching video"): a label at each moment, as it happens - the shot
+    // (the cue ball hit - Reversed 8-Ball: the 8), the ball in, the win clicked, the switch and why
+    // (js/lib/score-bug.js markPng - server/reel.js lays them on) - and a panel: which clip, its start
+    // and end, a moment not in this piece of video (when it was), no shot found (why) - nothing said
+    // before it happens ("i see a video where the shot is detected but not done yet as the player
+    // takes longer to line up the shot": the panel said so from the start). seen: what was found in
     // the recording for it (see scanPicked - null: couldn't look); cardSecs: its score card's (0:
     // none); then: what comes after it - "card" | "next" | "end" -> { panel, marks [{ at, png }] }
     function debugFor(c, k, n, src, seen, cardSecs, then) {
       var W = window.PMCLib.winningShots, B = window.PMCLib.scoreBug, wide = Math.round(1920 * 0.46);
       var t = function (ms) { var d = new Date(ms); return d.getHours() + ":" + pad2(d.getMinutes()) + ":" + pad2(d.getSeconds()) + "." + Math.floor(d.getMilliseconds() / 100); };
       var secs = function (ms) { return (Math.round(Math.abs(ms) / 100) / 10).toFixed(1); };
+      var segEnd = c.endedAt + cardSecs * 1000;
       var where = function (at) {
-        return at < c.startedAt ? tr("rec.dbgBefore", "before this clip") : at > c.endedAt + cardSecs * 1000 ? tr("rec.dbgAfterClip", "after this clip - not in the video") : at > c.endedAt ? tr("rec.dbgUnderCard", "under the score card") : "";
+        return at < c.startedAt ? tr("rec.dbgBefore", "before this clip") : at > segEnd ? tr("rec.dbgAfterClip", "after this clip - not in the video") : at > c.endedAt ? tr("rec.dbgUnderCard", "under the score card") : "";
       };
       var lines = [{ text: tr("rec.dbgHead", "🐞 DEBUG · clip {{i}} of {{n}}", { i: k + 1, n: n }) + " · " + (c.name || "") },
         { text: tr("rec.dbgClip", "Clip {{from}} → {{to}} ({{secs}} s)", { from: t(c.startedAt), to: t(c.endedAt), secs: secs(c.endedAt - c.startedAt) }), color: "#d8d0c8" }];
       var marks = [], mark = function (at, text, bg, fg) { marks.push({ at: at, png: B.markPng(text, bg, fg, 64, wide) }); };
+      // (a moment: its label as it happens - not in this piece of video: a line in the panel, when)
+      var moment = function (at, label, line, bg, fg) {
+        if (at >= c.startedAt && at <= segEnd) mark(at, label, bg, fg);
+        else lines.push({ text: line + " - " + where(at), color: bg });
+      };
       var why;
       if (c.kind === "win" && c.winAt) {
-        // (the shot: the moment kept with the cue when it was cut by it - else what the recording
-        // showed, after the game before was won, as 🏆 Winning shots goes by it)
+        // (the ball in: the moment kept with the cue when it was cut by it - else what the recording
+        // showed, after the game before was won, as 🏆 Winning shots goes by it; its shot: the one it
+        // went in with, the cue ball's hit - when seen)
         var s = sessions.filter(function (x) { return x.id === c.session; })[0], sp = s ? sessionSpan(s) : null;
         var before = s ? sessionWins(s, src).filter(function (w) { return w.at < c.winAt - 2000; }).pop() : null;
         var notBefore = before ? before.at : null, b = tableSeen(seen) ? W.ballIn(c.winAt, seen.shots, notBefore) : null;
-        var shot = c.ballInAt ? { at: c.ballInAt, from: c.ballFrom || (b && Math.abs(b.at - c.ballInAt) < 100 ? "video" : "camera") } : b ? { at: b.at, from: "video" } : null;
-        if (shot) {
-          var how = shot.from === "video" ? tr("rec.dbgHowVideo", "a ball into a pocket, a cue on the table before it (found in the video)") : tr("rec.dbgHowCamera", "the camera page's, as it watched");
-          lines.push({ text: [tr("rec.dbgShot", "📷 Shot detected: {{time}}", { time: t(shot.at) }), how, where(shot.at)].filter(Boolean).join(" - "), color: "#ffd23f" });
-          mark(shot.at, tr("rec.dbgMarkShot", "📷 SHOT DETECTED") + " " + t(shot.at), "#ffd23f", "#1a0a0a");
+        var inAt = c.ballInAt || (b ? b.at : null), camera = !!c.ballInAt && c.ballFrom === "camera";
+        var shot = inAt && !camera && seen && seen.shots ? seen.shots.filter(function (sh) { return sh.pockets.some(function (p) { return Math.abs(p - inAt) < 50; }); })[0] : null;
+        var hit = shot && shot.struckAt ? shot.struckAt : null, eight = c.gameType === "8ballreversed";
+        if (hit) moment(hit, (eight ? tr("rec.dbgMarkHit8", "🎱 SHOT · 8 BALL HIT") : tr("rec.dbgMarkHit", "🎱 SHOT · CUE BALL HIT")) + " " + t(hit),
+          eight ? tr("rec.dbgHitLine8", "🎱 Shot - the 8 ball hit: {{time}}", { time: t(hit) }) : tr("rec.dbgHitLine", "🎱 Shot - the cue ball hit: {{time}}", { time: t(hit) }), "#8ad0ff", "#04131d");
+        if (inAt) {
+          var more = (hit ? " · " + tr("rec.dbgAfterHit", "{{s}} s after the hit", { s: secs(inAt - hit) }) : "") + (camera ? " · " + tr("rec.dbgHowCamera", "the camera page's, as it watched") : "");
+          moment(inAt, tr("rec.dbgMarkBallIn", "📷 BALL IN") + " " + t(inAt) + more, tr("rec.dbgShot", "📷 Ball in: {{time}}", { time: t(inAt) }) + more, "#ffd23f", "#1a0a0a");
         } else {
           var lastDrop = seen ? seen.drops.filter(function (d) { return d <= c.winAt && (!notBefore || d > notBefore); }).pop() : null;
           var whyNot = !seen ? tr("rec.dbgWhyNoData", "couldn't look at the video") :
             !tableSeen(seen) ? tr("rec.dbgVidNoTable", "the table wasn't found in the video (in {{pct}}% of the frames)", { pct: Math.round(100 * seen.tableFrames / Math.max(1, seen.frames)) }) :
-            lastDrop ? tr("rec.dbgVidNoCue", "a ball went in at {{time}}, but no cue was seen on the table before it", { time: t(lastDrop) }) :
+            lastDrop ? tr("rec.dbgVidNoCue", "a ball went in at {{time}}, but no shot was seen before it - the cue ball not seen moving, no cue on the table", { time: t(lastDrop) }) :
             tr("rec.dbgVidNoDrop", "no ball seen going into a pocket from {{time}} to the win (the table found in {{pct}}% of the frames)", { time: t(seen.from), pct: Math.round(100 * seen.tableFrames / Math.max(1, seen.frames)) });
           lines.push({ text: tr("rec.dbgNoShot", "📷 No shot detected: {{why}}", { why: whyNot }), color: "#ff8a7a" });
         }
-        lines.push({ text: [tr("rec.dbgWin", "🏆 Win clicked: {{time}}", { time: t(c.winAt) }), shot ? tr("rec.dbgAfterShot", "{{s}} s after the shot detected", { s: secs(c.winAt - shot.at) }) : "", where(c.winAt)].filter(Boolean).join(" - "), color: "#4fd18b" });
-        mark(c.winAt, tr("rec.dbgMarkWin", "🏆 WIN CLICKED") + " " + t(c.winAt), "#4fd18b", "#06200f");
-        // (why it ends there: moved by hand since; the recording's end; so long after the shot; so
+        var won = inAt ? " · " + tr("rec.dbgAfterBallIn", "{{s}} s after the ball in", { s: secs(c.winAt - inAt) }) : "";
+        moment(c.winAt, tr("rec.dbgMarkWin", "🏆 WIN CLICKED") + " " + t(c.winAt) + won, tr("rec.dbgWin", "🏆 Win clicked: {{time}}", { time: t(c.winAt) }) + won, "#4fd18b", "#06200f");
+        // (why it ends there: moved by hand since; the recording's end; so long after the ball in; so
         // long before / after the win - the shot not gone by)
         var moved = typeof c.autoEnd === "number" && Math.abs(c.endedAt - c.autoEnd) >= 1000, early = c.endedAt <= c.winAt;
         why = moved ? tr("rec.dbgSwitchMoved", "its end moved by hand (made: {{time}})", { time: t(c.autoEnd) }) :
           sp && Math.abs(c.endedAt - sp.end) < 300 ? tr("rec.dbgSwitchEnd", "the recording ends there") :
-          c.ballInAt ? tr("rec.dbgSwitchShot", "📷 {{s}} s after the shot detected", { s: secs(c.endedAt - c.ballInAt) }) :
+          c.ballInAt ? tr("rec.dbgSwitchShot", "📷 {{s}} s after the ball in", { s: secs(c.endedAt - c.ballInAt) }) :
           (early ? tr("rec.dbgSwitchHandBefore", "✋ {{s}} s before the win was clicked", { s: secs(c.endedAt - c.winAt) }) : tr("rec.dbgSwitchHandAfter", "✋ {{s}} s after the win was clicked", { s: secs(c.endedAt - c.winAt) })) +
             (b ? " (" + tr("rec.dbgShotUnused", "📷 not used - cut by hand") + ")" : "");
       } else {
         why = tr("rec.dbgSwitchCue", "the cue's end, as marked");
       }
       var next = then === "card" ? tr("rec.dbgToCard", "→ the score card") : then === "next" ? tr("rec.dbgToNext", "→ the next clip") : tr("rec.dbgToEnd", "→ the end");
-      lines.push({ text: tr("rec.dbgSwitch", "⏭ Switch: {{time}} - {{why}}", { time: t(c.endedAt), why: why }) + " " + next, color: "#ffb38a" });
-      // (its label: at the switch, under the score card - no card: the second before it)
-      mark(cardSecs ? c.endedAt : Math.max(c.startedAt, c.endedAt - 1000), tr("rec.dbgMarkSwitch", "⏭ SWITCH") + ": " + why, "#ff6b5b", "#ffffff");
+      // (the switch's label: at it, under the score card - no card: the second before it)
+      mark(cardSecs ? c.endedAt : Math.max(c.startedAt, c.endedAt - 1000), tr("rec.dbgMarkSwitch", "⏭ SWITCH") + ": " + why + " " + next, "#ff6b5b", "#ffffff");
       return { panel: B.debugPng(lines, wide), marks: marks };
     }
     // 🔍 before 🎞 One video (2026-11-28, the user: "i need a post analysis of the shots when building
@@ -1336,7 +1348,7 @@
           var s = sessions.filter(function (x) { return x.id === c.session; })[0];
           if (!s) return;
           var sp = sessionSpan(s), before = sessionWins(s, src).filter(function (w) { return w.at < c.winAt - 2000; }).pop();
-          return lookFor(s.id, c.winAt, before ? before.at : 0, i++, todo.length, began).then(function (r) {
+          return lookFor(s.id, c.winAt, before ? before.at : 0, i++, todo.length, began, c.gameType).then(function (r) {
             found[c.id] = r;
             // (no table to be seen in it: as it was cut - by the camera's own shots)
             if (!rule.ballIn || !appMade(c) || !tableSeen(r)) return;
