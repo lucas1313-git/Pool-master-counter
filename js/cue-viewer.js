@@ -957,7 +957,7 @@
         }, Promise.resolve()).then(function () { return respan.reduce(function (chain, w) {
           return chain.then(function () {
             var c = theCue(w), span = spanOf(w, rule);
-            return api("/api/rec/cues/" + encodeURIComponent(c.id), { startedAt: span.startedAt, endedAt: span.endedAt, duration: span.endedAt - span.startedAt, ballInAt: span.ballInAt || null, ballFrom: fromOf(w, span), autoStart: span.startedAt, autoEnd: span.endedAt, clip: null }, "PATCH").then(function (saved) {
+            return api("/api/rec/cues/" + encodeURIComponent(c.id), { startedAt: span.startedAt, endedAt: span.endedAt, duration: span.endedAt - span.startedAt, ballInAt: span.ballInAt || null, ballFrom: fromOf(w, span), ballHow: span.how || null, autoStart: span.startedAt, autoEnd: span.endedAt, clip: null }, "PATCH").then(function (saved) {
               cues[cues.indexOf(c)] = saved;
               respanned++;
             });
@@ -970,7 +970,7 @@
             var span = spanOf(w, rule), who = [w.winners].concat(w.losers).map(function (names) { return names.join(" & "); });
             var c = { kind: "win", winAt: w.at, name: name, customName: true, startedAt: span.startedAt, markedAt: w.at, endedAt: span.endedAt, duration: span.endedAt - span.startedAt,
               player: w.winners.join("+"), opponent: w.losers.map(function (names) { return names.join("+"); }).join("+"), matchup: who.join(" v "), gameType: w.gameType, gameLabel: w.game, position: w.score, source: "winning shot", session: s.id, ballInAt: span.ballInAt || null,
-              ballFrom: fromOf(w, span), autoStart: span.startedAt, autoEnd: span.endedAt };
+              ballFrom: fromOf(w, span), ballHow: span.how || null, autoStart: span.startedAt, autoEnd: span.endedAt };
             return api("/api/rec/cues", c).then(function (savedCue) { cues.unshift(savedCue); made.push(savedCue); });
           });
         }, Promise.resolve()); }).then(function () {
@@ -1270,7 +1270,8 @@
     // moment' so add a checkbox called debug and this should write on the video 1- shot detected 2-
     // win clicked 3- reason for switching video"): a label at each moment, as it happens - the shot
     // (the cue ball hit - Reversed 8-Ball: the 8), the ball in, the win clicked, the switch and why
-    // (js/lib/score-bug.js markPng - server/reel.js lays them on) - and a panel: which clip, its start
+    // (js/lib/score-bug.js markPng - server/reel.js lays them on - no ball seen going in after the last
+    // hit: the balls stopped, the clip cut by that) - and a panel: which clip, its start
     // and end, a moment not in this piece of video (when it was), no shot found (why) - nothing said
     // before it happens ("i see a video where the shot is detected but not done yet as the player
     // takes longer to line up the shot": the panel said so from the start). seen: what was found in
@@ -1301,13 +1302,16 @@
         var before = s ? sessionWins(s, src).filter(function (w) { return w.at < c.winAt - 2000; }).pop() : null;
         var notBefore = before ? before.at : null, b = tableSeen(seen) ? W.ballIn(c.winAt, seen.shots, notBefore) : null;
         var inAt = c.ballInAt || (b ? b.at : null), camera = !!c.ballInAt && c.ballFrom === "camera";
-        var shot = inAt && !camera && seen && seen.shots ? seen.shots.filter(function (sh) { return sh.pockets.some(function (p) { return Math.abs(p - inAt) < 50; }); })[0] : null;
+        // (no ball seen going in after the last hit: the table still again)
+        var stopped = c.ballInAt ? c.ballHow === "still" : !!b && b.how === "still";
+        var shot = inAt && !camera && seen && seen.shots ? seen.shots.filter(function (sh) { return stopped ? Math.abs(sh.endedAt - inAt) < 50 : sh.pockets.some(function (p) { return Math.abs(p - inAt) < 50; }); })[0] : null;
         var hit = shot && shot.struckAt ? shot.struckAt : null, eight = c.gameType === "8ballreversed";
         if (hit) moment(hit, (eight ? tr("rec.dbgMarkHit8", "🎱 SHOT · 8 BALL HIT") : tr("rec.dbgMarkHit", "🎱 SHOT · CUE BALL HIT")) + " " + t(hit),
           eight ? tr("rec.dbgHitLine8", "🎱 Shot - the 8 ball hit: {{time}}", { time: t(hit) }) : tr("rec.dbgHitLine", "🎱 Shot - the cue ball hit: {{time}}", { time: t(hit) }), "#8ad0ff", "#04131d");
         if (inAt) {
           var more = (hit ? " · " + tr("rec.dbgAfterHit", "{{s}} s after the hit", { s: secs(inAt - hit) }) : "") + (camera ? " · " + tr("rec.dbgHowCamera", "the camera page's, as it watched") : "");
-          moment(inAt, tr("rec.dbgMarkBallIn", "📷 BALL IN") + " " + t(inAt) + more, tr("rec.dbgShot", "📷 Ball in: {{time}}", { time: t(inAt) }) + more, "#ffd23f", "#1a0a0a");
+          if (stopped) moment(inAt, tr("rec.dbgMarkStill", "📷 BALLS STOPPED") + " " + t(inAt) + more, tr("rec.dbgStillLine", "📷 Balls stopped: {{time}} (no ball seen going in)", { time: t(inAt) }) + more, "#ffd23f", "#1a0a0a");
+          else moment(inAt, tr("rec.dbgMarkBallIn", "📷 BALL IN") + " " + t(inAt) + more, tr("rec.dbgShot", "📷 Ball in: {{time}}", { time: t(inAt) }) + more, "#ffd23f", "#1a0a0a");
         } else {
           var lastDrop = seen ? seen.drops.filter(function (d) { return d <= c.winAt && (!notBefore || d > notBefore); }).pop() : null;
           var whyNot = !seen ? tr("rec.dbgWhyNoData", "couldn't look at the video") :
@@ -1316,14 +1320,14 @@
             tr("rec.dbgVidNoDrop", "no ball seen going into a pocket from {{time}} to the win (the table found in {{pct}}% of the frames)", { time: t(seen.from), pct: Math.round(100 * seen.tableFrames / Math.max(1, seen.frames)) });
           lines.push({ text: tr("rec.dbgNoShot", "📷 No shot detected: {{why}}", { why: whyNot }), color: "#ff8a7a" });
         }
-        var won = inAt ? " · " + tr("rec.dbgAfterBallIn", "{{s}} s after the ball in", { s: secs(c.winAt - inAt) }) : "";
+        var won = !inAt ? "" : " · " + (stopped ? tr("rec.dbgAfterStill", "{{s}} s after the balls stopped", { s: secs(c.winAt - inAt) }) : tr("rec.dbgAfterBallIn", "{{s}} s after the ball in", { s: secs(c.winAt - inAt) }));
         moment(c.winAt, tr("rec.dbgMarkWin", "🏆 WIN CLICKED") + " " + t(c.winAt) + won, tr("rec.dbgWin", "🏆 Win clicked: {{time}}", { time: t(c.winAt) }) + won, "#4fd18b", "#06200f");
         // (why it ends there: moved by hand since; the recording's end; so long after the ball in; so
         // long before / after the win - the shot not gone by)
         var moved = typeof c.autoEnd === "number" && Math.abs(c.endedAt - c.autoEnd) >= 1000, early = c.endedAt <= c.winAt;
         why = moved ? tr("rec.dbgSwitchMoved", "its end moved by hand (made: {{time}})", { time: t(c.autoEnd) }) :
           sp && Math.abs(c.endedAt - sp.end) < 300 ? tr("rec.dbgSwitchEnd", "the recording ends there") :
-          c.ballInAt ? tr("rec.dbgSwitchShot", "📷 {{s}} s after the ball in", { s: secs(c.endedAt - c.ballInAt) }) :
+          c.ballInAt ? (stopped ? tr("rec.dbgSwitchStill", "📷 {{s}} s after the balls stopped", { s: secs(c.endedAt - c.ballInAt) }) : tr("rec.dbgSwitchShot", "📷 {{s}} s after the ball in", { s: secs(c.endedAt - c.ballInAt) })) :
           (early ? tr("rec.dbgSwitchHandBefore", "✋ {{s}} s before the win was clicked", { s: secs(c.endedAt - c.winAt) }) : tr("rec.dbgSwitchHandAfter", "✋ {{s}} s after the win was clicked", { s: secs(c.endedAt - c.winAt) })) +
             (b ? " (" + tr("rec.dbgShotUnused", "📷 not used - cut by hand") + ")" : "");
       } else {
@@ -1353,9 +1357,9 @@
             // (no table to be seen in it: as it was cut - by the camera's own shots)
             if (!rule.ballIn || !appMade(c) || !tableSeen(r)) return;
             var span = W.clipSpan(c.winAt, sp.start, sp.end, r.shots, before ? before.at : null, rule);
-            if (Math.abs(span.startedAt - c.startedAt) < 500 && Math.abs(span.endedAt - c.endedAt) < 500 && (c.ballInAt || null) === (span.ballInAt || null)) return;
+            if (Math.abs(span.startedAt - c.startedAt) < 500 && Math.abs(span.endedAt - c.endedAt) < 500 && (c.ballInAt || null) === (span.ballInAt || null) && (c.ballHow || null) === (span.how || null)) return;
             return api("/api/rec/cues/" + encodeURIComponent(c.id), { startedAt: span.startedAt, endedAt: span.endedAt, duration: span.endedAt - span.startedAt, ballInAt: span.ballInAt || null, ballFrom: span.ballInAt ? "video" : null,
-              autoStart: span.startedAt, autoEnd: span.endedAt, clip: null }, "PATCH").then(function (saved) { Object.assign(c, saved); });
+              ballHow: span.how || null, autoStart: span.startedAt, autoEnd: span.endedAt, clip: null }, "PATCH").then(function (saved) { Object.assign(c, saved); });
           }).catch(function () {});
         });
       }, Promise.resolve()).then(function () { return found; });

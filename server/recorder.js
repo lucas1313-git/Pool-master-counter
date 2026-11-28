@@ -571,7 +571,7 @@ function attachRecorderRoutes(app) {
   // operation"): job - the page's name for it - GET /api/rec/scan/progress/:job -> { done, total }
   // (seconds of video looked at, of all there is to look at), back (looking further back now - the
   // 45 s first: first), kept a minute after
-  var SCAN_VERSION = 2, SCAN_BEFORE_MS = 45000, SCAN_BACK_MS = 3 * 60000, SCAN_AFTER_MS = 800;
+  var SCAN_VERSION = 3, SCAN_BEFORE_MS = 45000, SCAN_BACK_MS = 3 * 60000, SCAN_AFTER_MS = 800;
   var scanJobs = {};
   app.get("/api/rec/scan/progress/:job", function (req, res) {
     var p = scanJobs[req.params.job];
@@ -594,7 +594,7 @@ function attachRecorderRoutes(app) {
         if (!pieces.length) return cb(null, null);
         var span = pieces.reduce(function (t, pc) { return t + Math.max(0, pc.to - pc.from); }, 0);
         tell({ done: 0, total: span });
-        shotScan.scanPieces(ffmpeg(), pieces, function (err, found) { before += span; cb(err, found); }, tell, striker);
+        shotScan.scanPieces(ffmpeg(), pieces, function (err, found) { before += span; cb(err, found); }, tell, striker, at);
       };
       var said = function (found, a) {
         var out = { shots: found ? found.shots : [], hits: found ? found.struck : [], drops: found ? found.drops.map(function (d) { return d.at; }) : [], cues: found ? found.cueSeen.length : 0,
@@ -675,7 +675,7 @@ function attachRecorderRoutes(app) {
   // (kind: "win" - 🏆 a game's winning shot, winAt the moment the win was entered - js/cue-viewer.js)
   // (ballInAt: when the ball that won it went in, as the camera saw it - the clip ends 2 s after)
   // (autoStart / autoEnd: 🏆 its start and end as made - moved by hand since, if they're not its own)
-  var CUE_FIELDS = ["name", "kind", "keep", "winAt", "player", "opponent", "matchup", "gameType", "gameLabel", "position", "note", "startedAt", "markedAt", "endedAt", "duration", "source", "session", "customName", "shotAt", "shotEndedAt", "cameraShooter", "ballInAt", "ballFrom", "autoStart", "autoEnd"];
+  var CUE_FIELDS = ["name", "kind", "keep", "winAt", "player", "opponent", "matchup", "gameType", "gameLabel", "position", "note", "startedAt", "markedAt", "endedAt", "duration", "source", "session", "customName", "shotAt", "shotEndedAt", "cameraShooter", "ballInAt", "ballFrom", "ballHow", "autoStart", "autoEnd"];
   function pickCue(b, into) {
     CUE_FIELDS.forEach(function (k) {
       if (b[k] === undefined) return;
