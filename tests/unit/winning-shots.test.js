@@ -240,21 +240,3 @@ test("its clip with the start and stop chosen: before (or after) the win was ent
   // 2026-11-28, the user: "2 s after the last shot ... I want to be able to change the 2": 4 s after it
   assert.deepEqual(W.clipSpan(200000, 0, 400000, shots, null, { startMs: 30000, stopMs: 5000, tailMs: 4000 }), { startedAt: 140000, endedAt: 165000, ballInAt: 161000, how: "pocket" });
 });
-
-// 2026-11-28, the user: "i need to be able to debug the 'detect last shot moment'" - 🐞 One video
-// writes why no ball's moment was found
-test("why the camera's last shot gave no moment: no shots, none in time, the last one still going", () => {
-  const win = 200000, shot = { beganAt: 149000, aimAt: 150000, endedAt: 166000, shot: true, pockets: [161000] };
-  // found: no reason
-  assert.equal(W.ballInWhy(win, [shot]), null);
-  // the camera sent nothing
-  assert.deepEqual(W.ballInWhy(win, []), { why: "none", since: 20000, gameBefore: false, shot: null });
-  assert.equal(W.ballInWhy(win).why, "none");
-  // nothing begun in the 3 minutes before - or since the game before was won (170 s)
-  assert.deepEqual(W.ballInWhy(win, [{ beganAt: 10000, aimAt: 10000, endedAt: 15000, shot: true, pockets: [12000] }]), { why: "window", since: 20000, gameBefore: false, shot: null });
-  assert.deepEqual(W.ballInWhy(win, [shot], 170000), { why: "window", since: 170000, gameBefore: true, shot: null });
-  // the last one: no ball in before the win, the table not still by then (racking straight away)
-  const busy = { beganAt: 149000, aimAt: 150000, endedAt: 230000, shot: true, pockets: [] };
-  assert.deepEqual(W.ballInWhy(win, [busy]), { why: "going", since: 20000, gameBefore: false, shot: busy });
-  assert.equal(W.shotStart(busy), 150000);
-});

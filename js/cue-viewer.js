@@ -231,7 +231,7 @@
       '<label class="cv-one-card-opt" title="' + esc(tr("rec.oneQTitle", "On the score card: the winners' ratings going up to the new ones, the losers' going down")) + '"><input type="checkbox" class="cv-one-q"> ' + esc(tr("rec.oneQ", "Ratings")) + '</label>' +
       '<label class="cv-one-card-opt" title="' + esc(tr("rec.oneFadeTitle", "How long the score card takes to fade in, and to fade off onto the next clip, in seconds (0: no fade)")) + '">' + esc(tr("rec.oneFade", "Fade")) + ' <input type="number" class="cv-one-fade" min="0" max="2" step="0.1" inputmode="decimal"> ' + esc(tr("rec.secondsUnit", "s")) + '</label>' +
       '<label class="cv-one-card-opt" title="' + esc(tr("rec.oneCardSecsTitle", "How long the score card stays, in seconds (a race won: 2 s more)")) + '">' + esc(tr("rec.oneCardSecs", "On screen")) + ' <input type="number" class="cv-one-secs" min="1" max="10" step="0.5" inputmode="decimal"> ' + esc(tr("rec.secondsUnit", "s")) + '</label>' +
-      '<label title="' + esc(tr("rec.oneDebugTitle", "Written on each clip, to check the camera's last shot: the moment it saw the ball that won the game go in (📷 Shot detected), the moment the win was entered on the scoreboard (🏆 Win clicked), and why the video goes on to the next clip there - a video of its own (\"debug\" in its name)")) + '"><input type="checkbox" class="cv-one-debug"> ' + esc(tr("rec.oneDebug", "🐞 Debug")) + '</label></div>' +
+      '<label title="' + esc(tr("rec.oneDebugTitle", "Written on each clip, to check the last shot found in the video: the moment the ball that won the game went in (📷 Shot detected), the moment the win was entered on the scoreboard (🏆 Win clicked), and why the video goes on to the next clip there - a video of its own (\"debug\" in its name)")) + '"><input type="checkbox" class="cv-one-debug"> ' + esc(tr("rec.oneDebug", "🐞 Debug")) + '</label></div>' +
       '<div class="cv-filter" hidden></div>' +
       '<table><tbody class="cv-rows"></tbody></table>' +
       (opts.sessions ? '<div class="cv-sessions"><b>Recordings</b>' +
@@ -240,8 +240,8 @@
         '<span>' + esc(tr("rec.winButton", "🏆 Winning shots")) + ':</span>' +
         '<label>' + esc(tr("rec.winStart", "Start")) + ' <input type="number" class="cv-win-from" min="2" max="600" step="1"> ' + esc(tr("rec.winSecsBefore", "s before")) + '</label>' +
         '<span>' + esc(tr("rec.winStop", "Stop")) + ':</span>' +
-        '<label title="' + esc(tr("rec.winBallTitle", "When the camera page watched the table while it recorded: each clip ends this many seconds after the ball that won the game went in, as long a clip as the numbers make - without it, by hand")) + '"><input type="radio" class="cv-win-shot" name="cv-win-end-' + mountN + '"> ' + esc(tr("rec.winBallLead", "📷")) +
-        ' <input type="number" class="cv-win-tail" min="0" max="30" step="0.5"> ' + esc(tr("rec.winBallAfter", "s after the last shot (the camera's)")) + '</label>' +
+        '<label title="' + esc(tr("rec.winBallTitle", "The recording looked at again, frame by frame: the last ball into a pocket before the win was entered, with a cue on the table before it - each clip ends this many seconds after it, as long a clip as the numbers make. Not found: by hand.")) + '"><input type="radio" class="cv-win-shot" name="cv-win-end-' + mountN + '"> ' + esc(tr("rec.winBallLead", "🔍")) +
+        ' <input type="number" class="cv-win-tail" min="0" max="30" step="0.5"> ' + esc(tr("rec.winBallAfter", "s after the ball that won it went in (found in the video)")) + '</label>' +
         '<label><input type="radio" class="cv-win-hand" name="cv-win-end-' + mountN + '"> ' + esc(tr("rec.winByHand", "✋ by hand:")) + ' <input type="number" class="cv-win-to" min="0" max="120" step="1"> ' + esc(tr("rec.secondsUnit", "s")) +
         ' <select class="cv-win-when"><option value="before">' + esc(tr("rec.winBefore", "before")) + '</option><option value="after">' + esc(tr("rec.winAfter", "after")) + '</option></select> ' + esc(tr("rec.winEntered", "the win is entered")) + '</label></div>' +
         '<div class="cv-sess dim">Loading...</div></div>' +
@@ -819,10 +819,35 @@
       });
       renderWinOpts();
     }
+    // 🔍 the ball that won each of `wins` (recording s), found in the recording itself (2026-11-28, the
+    // user: "it seem that the app is not catching the shots. i need a post analysis of the shots when
+    // building the videos, basically when the camera sees a cue on the table and a ball falling in the
+    // pocket before the win" - POST /api/rec/:id/scan, server/shot-scan.js; the server keeps what it
+    // found, one look per win), when the clips end after the last shot and ffmpeg is there
+    // -> Promise of { a win's at: { shots, drops, cues, frames, tableFrames } }
+    // (recording s's wins, from the scoreboard's games src - a win in a ⏸ pause, or before the first
+    // file: not in the video)
+    function sessionWins(s, src) {
+      var sp = sessionSpan(s);
+      return window.PMCLib.winningShots.between(src, sp.start, sp.end).filter(function (w) { var at = locate(w.at, s.id); return at && at.session.id === s.id; });
+    }
+    // (what was found worth going by: the table seen in most of the frames - not a green patch now and
+    // then, someone in front of the camera all along)
+    function tableSeen(r) { return !!r && r.tableFrames > 0 && r.tableFrames >= 0.4 * r.frames; }
+    function scanWins(s, wins) {
+      var out = {};
+      if (!winRule().ballIn || !ffmpeg || !wins.length) return Promise.resolve(out);
+      return wins.reduce(function (chain, w, k) {
+        return chain.then(function () {
+          status(tr("rec.scanLooking", "🔍 Looking at the video for the ball that won it: {{i}} of {{n}}...", { i: k + 1, n: wins.length }));
+          return api("/api/rec/" + encodeURIComponent(s.id) + "/scan", { at: w.at, notBefore: k ? wins[k - 1].at : 0 }).then(function (r) { out[w.at] = r; }).catch(function () {});
+        });
+      }, Promise.resolve()).then(function () { return out; });
+    }
     // 🏆 every game won during recording `id`: a cue each (from the start to the stop chosen - see
-    // winOpts - or as long a clip ending the seconds chosen after the ball that won it went in, as the camera saw
-    // it), cut into the Clips folder - the ones already made kept, not made twice; made with other
-    // numbers (and not moved by hand since): cut again with these
+    // winOpts - or as long a clip ending the seconds chosen after the ball that won it went in, as
+    // the recording shows it - see scanWins), cut into the Clips folder - the ones already made kept,
+    // not made twice; made with other numbers (and not moved by hand since): cut again with these
     var winsBusy = false;
     function winningShots(id) {
       var s = sessions.filter(function (x) { return x.id === id; })[0], W = window.PMCLib && window.PMCLib.winningShots;
@@ -843,9 +868,11 @@
       // (the cues as saved - one moved by hand on the other page too)
       var cuesNow = api("/api/rec/cues").then(function (r) { cues = (r.cues || []).sort(function (a, b) { return (b.startedAt || 0) - (a.startedAt || 0); }); });
       Promise.all([scoreboardGames(), shotsOf, cuesNow]).then(function (got) {
-        var src = got[0], shots = got[1];
-        // (a win in a ⏸ pause, or before the first file: not in the video)
-        var wins = W.between(src, sp.start, sp.end).filter(function (w) { var at = locate(w.at, s.id); return at && at.session.id === s.id; });
+        // (🔍 each one's ball, found in the recording)
+        return scanWins(s, sessionWins(s, got[0])).then(function (video) { return got.concat([video]); });
+      }).then(function (got) {
+        var src = got[0], shots = got[1], video = got[3];
+        var wins = sessionWins(s, src);
         if (!wins.length) return done(tr("rec.winNone", "🏆 No game was won on this computer's scoreboard while this recording ran."));
         var mine = function () { return cues.filter(function (c) { return c.kind === "win" && c.session === s.id; }); };
         var theCue = function (w) { return mine().filter(function (c) { return Math.abs((c.winAt || 0) - w.at) < 2000; })[0]; };
@@ -865,10 +892,14 @@
         // its clip's start and end: the numbers chosen (rule - null: the ones before 2026-11-26's
         // choices, 25 s before to 5 s after); its shot after the game before was won - not a shot
         // of that one's, the camera having missed this one's
+        // (its ball: found in the recording - no ffmpeg, or no table to be seen in it: the camera's own
+        // shots; r null: the camera's, as the ones before were made)
+        var looked = function (w) { return tableSeen(video[w.at]) ? video[w.at] : null; };
         var rule = winRule(), spanOf = function (w, r) {
-          var before = wins.filter(function (x) { return x.at < w.at; }).pop();
-          return W.clipSpan(w.at, sp.start, sp.end, shots, before ? before.at : null, r);
+          var before = wins.filter(function (x) { return x.at < w.at; }).pop(), seen = r && looked(w);
+          return W.clipSpan(w.at, sp.start, sp.end, seen ? seen.shots : shots, before ? before.at : null, r);
         };
+        var fromOf = function (w, span) { return span.ballInAt ? (looked(w) ? "video" : "camera") : null; };
         // ones made with other numbers (autoStart / autoEnd: as made; none: made before they were
         // kept, with the ones then), not moved by hand since: cut again with these
         var near = function (a, b) { return Math.abs(a - b) < 1000; };
@@ -896,7 +927,7 @@
         }, Promise.resolve()).then(function () { return respan.reduce(function (chain, w) {
           return chain.then(function () {
             var c = theCue(w), span = spanOf(w, rule);
-            return api("/api/rec/cues/" + encodeURIComponent(c.id), { startedAt: span.startedAt, endedAt: span.endedAt, duration: span.endedAt - span.startedAt, ballInAt: span.ballInAt || null, autoStart: span.startedAt, autoEnd: span.endedAt, clip: null }, "PATCH").then(function (saved) {
+            return api("/api/rec/cues/" + encodeURIComponent(c.id), { startedAt: span.startedAt, endedAt: span.endedAt, duration: span.endedAt - span.startedAt, ballInAt: span.ballInAt || null, ballFrom: fromOf(w, span), autoStart: span.startedAt, autoEnd: span.endedAt, clip: null }, "PATCH").then(function (saved) {
               cues[cues.indexOf(c)] = saved;
               respanned++;
             });
@@ -909,7 +940,7 @@
             var span = spanOf(w, rule), who = [w.winners].concat(w.losers).map(function (names) { return names.join(" & "); });
             var c = { kind: "win", winAt: w.at, name: name, customName: true, startedAt: span.startedAt, markedAt: w.at, endedAt: span.endedAt, duration: span.endedAt - span.startedAt,
               player: w.winners.join("+"), opponent: w.losers.map(function (names) { return names.join("+"); }).join("+"), matchup: who.join(" v "), gameType: w.gameType, gameLabel: w.game, position: w.score, source: "winning shot", session: s.id, ballInAt: span.ballInAt || null,
-              autoStart: span.startedAt, autoEnd: span.endedAt };
+              ballFrom: fromOf(w, span), autoStart: span.startedAt, autoEnd: span.endedAt };
             return api("/api/rec/cues", c).then(function (savedCue) { cues.unshift(savedCue); made.push(savedCue); });
           });
         }, Promise.resolve()); }).then(function () {
@@ -1208,12 +1239,12 @@
     // 🐞 a clip's debug words (2026-11-28, the user: "i need to be able to debug the 'detect last shot
     // moment' so add a checkbox called debug and this should write on the video 1- shot detected 2-
     // win clicked 3- reason for switching video"): a panel - which clip, its start and end, the
-    // camera's last shot as 🏆 Winning shots goes by it (or why there's none), the win clicked, why
-    // the video goes on there - and a label at each of those moments (js/lib/score-bug.js debugPng,
-    // markPng - server/reel.js lays them on). shots: its recording's camera shots (null: couldn't
-    // be read); cardSecs: its score card's (0: none); then: what comes after it - "card" | "next" |
-    // "end" -> { panel, marks [{ at, png }] }
-    function debugFor(c, k, n, src, shots, cardSecs, then) {
+    // last shot as 🏆 Winning shots goes by it - found in the recording (or why there's none) - the
+    // win clicked, why the video goes on there - and a label at each of those moments
+    // (js/lib/score-bug.js debugPng, markPng - server/reel.js lays them on). seen: what was found in
+    // the recording for it (see scanPicked - null: couldn't look); cardSecs: its score card's (0:
+    // none); then: what comes after it - "card" | "next" | "end" -> { panel, marks [{ at, png }] }
+    function debugFor(c, k, n, src, seen, cardSecs, then) {
       var W = window.PMCLib.winningShots, B = window.PMCLib.scoreBug, wide = Math.round(1920 * 0.46);
       var t = function (ms) { var d = new Date(ms); return d.getHours() + ":" + pad2(d.getMinutes()) + ":" + pad2(d.getSeconds()) + "." + Math.floor(d.getMilliseconds() / 100); };
       var secs = function (ms) { return (Math.round(Math.abs(ms) / 100) / 10).toFixed(1); };
@@ -1225,22 +1256,22 @@
       var marks = [], mark = function (at, text, bg, fg) { marks.push({ at: at, png: B.markPng(text, bg, fg, 64, wide) }); };
       var why;
       if (c.kind === "win" && c.winAt) {
-        // (the shot: the moment kept with the cue when it was cut by it - else the camera's shots
-        // looked through again, after the game before was won, as 🏆 Winning shots does)
+        // (the shot: the moment kept with the cue when it was cut by it - else what the recording
+        // showed, after the game before was won, as 🏆 Winning shots goes by it)
         var s = sessions.filter(function (x) { return x.id === c.session; })[0], sp = s ? sessionSpan(s) : null;
-        var before = sp ? W.between(src, sp.start, c.winAt).filter(function (w) { return w.at < c.winAt - 2000; }).pop() : null;
-        var notBefore = before ? before.at : null, b = shots ? W.ballIn(c.winAt, shots, notBefore) : null;
-        var shot = c.ballInAt ? { at: c.ballInAt, how: b && Math.abs(b.at - c.ballInAt) < 100 ? b.how : null } : b;
+        var before = s ? sessionWins(s, src).filter(function (w) { return w.at < c.winAt - 2000; }).pop() : null;
+        var notBefore = before ? before.at : null, b = tableSeen(seen) ? W.ballIn(c.winAt, seen.shots, notBefore) : null;
+        var shot = c.ballInAt ? { at: c.ballInAt, from: c.ballFrom || (b && Math.abs(b.at - c.ballInAt) < 100 ? "video" : "camera") } : b ? { at: b.at, from: "video" } : null;
         if (shot) {
-          var how = shot.how === "pocket" ? tr("rec.dbgHowPocket", "a ball into a pocket") : shot.how === "still" ? tr("rec.dbgHowStill", "the balls still again (no ball seen going in)") : "";
+          var how = shot.from === "video" ? tr("rec.dbgHowVideo", "a ball into a pocket, a cue on the table before it (found in the video)") : tr("rec.dbgHowCamera", "the camera page's, as it watched");
           lines.push({ text: [tr("rec.dbgShot", "📷 Shot detected: {{time}}", { time: t(shot.at) }), how, where(shot.at)].filter(Boolean).join(" - "), color: "#ffd23f" });
           mark(shot.at, tr("rec.dbgMarkShot", "📷 SHOT DETECTED") + " " + t(shot.at), "#ffd23f", "#1a0a0a");
         } else {
-          var y = shots ? W.ballInWhy(c.winAt, shots, notBefore) : null;
-          var whyNot = !y ? tr("rec.dbgWhyNoData", "couldn't read the camera's shots") :
-            y.why === "none" ? tr("rec.dbgWhyNone", "the camera sent no shots for this recording - was the camera page watching the table?") :
-            y.why === "going" ? tr("rec.dbgWhyGoing", "the last shot (begun {{time}}) had no ball seen going in, and wasn't over when the win was clicked", { time: t(W.shotStart(y.shot)) }) :
-            y.gameBefore ? tr("rec.dbgWhySince", "no shot begun since the game before was won ({{time}})", { time: t(y.since) }) : tr("rec.dbgWhyWindow", "no shot begun in the 3 min before the win was clicked");
+          var lastDrop = seen ? seen.drops.filter(function (d) { return d <= c.winAt && (!notBefore || d > notBefore); }).pop() : null;
+          var whyNot = !seen ? tr("rec.dbgWhyNoData", "couldn't look at the video") :
+            !tableSeen(seen) ? tr("rec.dbgVidNoTable", "the table wasn't found in the video (in {{pct}}% of the frames)", { pct: Math.round(100 * seen.tableFrames / Math.max(1, seen.frames)) }) :
+            lastDrop ? tr("rec.dbgVidNoCue", "a ball went in at {{time}}, but no cue was seen on the table before it", { time: t(lastDrop) }) :
+            tr("rec.dbgVidNoDrop", "no ball seen going into a pocket from {{time}} to the win (the table found in {{pct}}% of the frames)", { time: t(seen.from), pct: Math.round(100 * seen.tableFrames / Math.max(1, seen.frames)) });
           lines.push({ text: tr("rec.dbgNoShot", "📷 No shot detected: {{why}}", { why: whyNot }), color: "#ff8a7a" });
         }
         lines.push({ text: [tr("rec.dbgWin", "🏆 Win clicked: {{time}}", { time: t(c.winAt) }), shot ? tr("rec.dbgAfterShot", "{{s}} s after the shot detected", { s: secs(c.winAt - shot.at) }) : "", where(c.winAt)].filter(Boolean).join(" - "), color: "#4fd18b" });
@@ -1262,30 +1293,56 @@
       mark(cardSecs ? c.endedAt : Math.max(c.startedAt, c.endedAt - 1000), tr("rec.dbgMarkSwitch", "⏭ SWITCH") + ": " + why, "#ff6b5b", "#ffffff");
       return { panel: B.debugPng(lines, wide), marks: marks };
     }
+    // 🔍 before 🎞 One video (2026-11-28, the user: "i need a post analysis of the shots when building
+    // the videos"): each checked winning shot's ball found in the recording (see scanWins - the
+    // server keeps what it found), its clip cut to it - when the clips end after the last shot, and
+    // not one moved by hand; 🐞 debug: each one looked at, to say what was found
+    // -> Promise of { a cue's id: what was found }
+    function scanPicked(list, src) {
+      var W = window.PMCLib.winningShots, rule = winRule(), found = {}, i = 0;
+      var appMade = function (c) { return typeof c.autoStart === "number" && typeof c.autoEnd === "number" && Math.abs(c.startedAt - c.autoStart) < 1000 && Math.abs(c.endedAt - c.autoEnd) < 1000; };
+      var todo = !ffmpeg ? [] : list.filter(function (c) { return c.kind === "win" && c.winAt && c.session && ((rule.ballIn && appMade(c)) || oneOpts.debug); });
+      return todo.reduce(function (chain, c) {
+        return chain.then(function () {
+          var s = sessions.filter(function (x) { return x.id === c.session; })[0];
+          if (!s) return;
+          var sp = sessionSpan(s), before = sessionWins(s, src).filter(function (w) { return w.at < c.winAt - 2000; }).pop();
+          status(tr("rec.scanLooking", "🔍 Looking at the video for the ball that won it: {{i}} of {{n}}...", { i: ++i, n: todo.length }));
+          return api("/api/rec/" + encodeURIComponent(s.id) + "/scan", { at: c.winAt, notBefore: before ? before.at : 0 }).then(function (r) {
+            found[c.id] = r;
+            // (no table to be seen in it: as it was cut - by the camera's own shots)
+            if (!rule.ballIn || !appMade(c) || !tableSeen(r)) return;
+            var span = W.clipSpan(c.winAt, sp.start, sp.end, r.shots, before ? before.at : null, rule);
+            if (Math.abs(span.startedAt - c.startedAt) < 500 && Math.abs(span.endedAt - c.endedAt) < 500 && (c.ballInAt || null) === (span.ballInAt || null)) return;
+            return api("/api/rec/cues/" + encodeURIComponent(c.id), { startedAt: span.startedAt, endedAt: span.endedAt, duration: span.endedAt - span.startedAt, ballInAt: span.ballInAt || null, ballFrom: span.ballInAt ? "video" : null,
+              autoStart: span.startedAt, autoEnd: span.endedAt, clip: null }, "PATCH").then(function (saved) { Object.assign(c, saved); });
+          }).catch(function () {});
+        });
+      }, Promise.resolve()).then(function () { return found; });
+    }
     function oneVideo() {
-      var list = pickedCues().filter(function (c) { return c.kind !== "game" && c.endedAt; }).sort(function (a, b) { return a.startedAt - b.startedAt; });
+      var list = pickedCues().filter(function (c) { return c.kind !== "game" && c.endedAt; });
       var W = window.PMCLib && window.PMCLib.winningShots, B = window.PMCLib && window.PMCLib.scoreBug;
       if (!list.length || !W || !B || oneBusy) return;
       oneBusy = true;
       renderGroup();
-      var secs = list.reduce(function (t, c) { return t + (c.endedAt - c.startedAt) / 1000; }, 0);
-      var making = tr("rec.oneMaking", "🎞 Making one video of {{n}} clips ({{len}}) - a few minutes...", { n: list.length, len: len(secs * 1000) });
-      showMaking(making, null);
       // (how far it's got: asked every second - job, its name for the server)
-      var job = "r" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), poll = null;
+      var job = "r" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), poll = null, making = "";
       var stopPoll = function () { if (poll) clearInterval(poll); poll = null; };
-      var first = W.stamp(list[0].startedAt), last = W.stamp(list[list.length - 1].startedAt);
-      // (winning shots, clicked cues - best shots - or both)
-      var wins = list.filter(function (c) { return c.kind === "win"; }).length;
-      var name = (wins === list.length ? "Winning shots " : wins ? "Winning and best shots " : "Best shots ") + first.slice(0, 10) + " " + first.slice(11, 16) + "-" + last.slice(11, 16) + (oneOpts.debug ? " debug" : "");
-      var w = B.width("16:9", 1920), cw = B.cardWidth("16:9", 1920);
-      // (🐞 debug: each recording's camera shots - null: couldn't be read)
-      var shotsBy = {}, debugged = oneOpts.debug ? list.filter(function (c) { return c.kind === "win" && c.session; }).map(function (c) { return c.session; }) : [];
-      var shotsRead = Promise.all(debugged.filter(function (id, k) { return debugged.indexOf(id) === k; }).map(function (id) {
-        return api("/api/rec/" + encodeURIComponent(id) + "/shots").then(function (r) { shotsBy[id] = r.shots || []; }).catch(function () { shotsBy[id] = null; });
-      }));
-      Promise.all([scoreboardGames(), shotsRead]).then(function (got) {
-        var src = got[0];
+      var w = B.width("16:9", 1920), cw = B.cardWidth("16:9", 1920), src = null;
+      scoreboardGames().then(function (games) {
+        src = games;
+        return scanPicked(list, src);
+      }).then(function (seen) {
+        // (the clips as they are now - cut again to the ball found)
+        list.sort(function (a, b) { return a.startedAt - b.startedAt; });
+        var secs = list.reduce(function (t, c) { return t + (c.endedAt - c.startedAt) / 1000; }, 0);
+        making = tr("rec.oneMaking", "🎞 Making one video of {{n}} clips ({{len}}) - a few minutes...", { n: list.length, len: len(secs * 1000) });
+        showMaking(making, null);
+        var first = W.stamp(list[0].startedAt), last = W.stamp(list[list.length - 1].startedAt);
+        // (winning shots, clicked cues - best shots - or both)
+        var wins = list.filter(function (c) { return c.kind === "win"; }).length;
+        var name = (wins === list.length ? "Winning shots " : wins ? "Winning and best shots " : "Best shots ") + first.slice(0, 10) + " " + first.slice(11, 16) + "-" + last.slice(11, 16) + (oneOpts.debug ? " debug" : "");
         var body = { clips: list.map(function (c, k) {
           var clip = { from: c.startedAt, to: c.endedAt }, won = oneOpts.cards ? winOf(c, src) : null;
           if (oneOpts.captions) clip.bug = B.png(captionFor(c, src, !!won), w);
@@ -1296,7 +1353,7 @@
             if (parts.qroll && parts.qroll.length) clip.qroll = parts.qroll;
             clip.cardSecs = oneOpts.cardSecs + (won.wonRace ? RACE_WON_MORE : 0);
           }
-          if (oneOpts.debug) clip.debug = debugFor(c, k, list.length, src, shotsBy[c.session] || null, won ? clip.cardSecs : 0, won ? "card" : k === list.length - 1 ? "end" : "next");
+          if (oneOpts.debug) clip.debug = debugFor(c, k, list.length, src, seen[c.id] || null, won ? clip.cardSecs : 0, won ? "card" : k === list.length - 1 ? "end" : "next");
           return clip;
         }), aspect: "16:9", sound: true, name: name, fade: oneOpts.fade, job: job };
         poll = setInterval(function () {

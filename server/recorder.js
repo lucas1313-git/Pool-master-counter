@@ -25,6 +25,8 @@
 //   POST   /api/rec/:id/pause, /resume        ⏸ paused / ▶ going on - the same recording ({ at })
 //   POST   /api/rec/:id/shots                a shot the camera saw end (its balls into the pockets)
 //   GET    /api/rec/:id/shots                the recording's shots -> { shots }
+//   POST   /api/rec/:id/scan                 { at, notBefore } 🔍 the ball that won it, found in
+//                                            the recording -> { shots, ... } (server/shot-scan.js)
 //   GET    /api/rec/sessions                 every recording, newest first
 //   DELETE /api/rec/sessions/:id             to the Trash, with its cues (not while it records;
 //                                            exported clips are kept)
@@ -55,6 +57,7 @@ var MAX_JSON = 256 * 1024;
 // (a reel's request carries a small PNG score bug a clip - a winning shot's, its score card too)
 var MAX_REEL_JSON = 64 * 1024 * 1024;
 var reel = require("./reel");
+var shotScan = require("./shot-scan");
 
 function root() { return path.join(os.homedir(), "Movies", "Pool Master Counter"); }
 function cuesFile() { return path.join(root(), "cues.json"); }
@@ -553,6 +556,51 @@ function attachRecorderRoutes(app) {
     sendJson(res, 200, { shots: Array.isArray(list) ? list : [] });
   });
 
+  // 🔍 The ball that won a game, found in the recording itself (2026-11-28, the user: "it seem that
+  // the app is not catching the shots. i need a post analysis of the shots when building the
+  // videos" - server/shot-scan.js): the 45 s before the win was entered (from the game before's
+  // win, if nearer) to a moment after - nothing there with a cue before it: back to 3 minutes.
+  // What it found kept in scan.json in the recording's folder (one look per win - SCAN_VERSION: a
+  // better look, looked at again).
+  // -> { shots (as shots.json has them, source "video"), drops [times a ball went in], cues (times
+  // a cue was seen), frames, tableFrames (the table found in), from, to, ms }
+  var SCAN_VERSION = 1, SCAN_BEFORE_MS = 45000, SCAN_BACK_MS = 3 * 60000, SCAN_AFTER_MS = 800;
+  app.post("/api/rec/:id/scan", function (req, res) {
+    readBody(req, function (b) {
+      var x = loadSession(req.params.id), at = b && Number(b.at), notBefore = b && Number(b.notBefore) > 0 ? Number(b.notBefore) : 0;
+      if (!x || !(at > 0)) return sendJson(res, 404, { error: "no such recording" });
+      if (!ffmpeg()) return sendJson(res, 409, { error: "ffmpeg isn't on this computer" });
+      var file = path.join(x.dir, "scan.json"), kept = readJson(file, {}), key = SCAN_VERSION + "|" + Math.round(at) + "|" + Math.round(notBefore);
+      if (kept && kept[key]) return sendJson(res, 200, kept[key]);
+      var began = Date.now(), from = Math.max(notBefore, at - SCAN_BEFORE_MS), to = at + SCAN_AFTER_MS;
+      var look = function (a, z, cb) {
+        var pieces = piecesFor(a, z).filter(function (pc) { return pc.file.indexOf(x.dir + path.sep) === 0; });
+        if (!pieces.length) return cb(null, null);
+        shotScan.scanPieces(ffmpeg(), pieces, cb);
+      };
+      var said = function (found, a) {
+        var out = { shots: found ? found.shots : [], drops: found ? found.drops.map(function (d) { return d.at; }) : [], cues: found ? found.cueSeen.length : 0,
+          frames: found ? found.frames : 0, tableFrames: found ? found.tableFrames : 0, from: a, to: to, ms: Date.now() - began };
+        kept = readJson(file, {});
+        if (!kept || typeof kept !== "object" || Array.isArray(kept)) kept = {};
+        kept[key] = out;
+        writeJson(file, kept);
+        sendJson(res, 200, out);
+      };
+      look(from, to, function (err, found) {
+        if (err) return sendJson(res, 500, { error: err.message });
+        var back = Math.max(notBefore, at - SCAN_BACK_MS);
+        if ((found && found.shots.length) || back >= from - 1000) return said(found, from);
+        // (nothing in the 45 s: further back, the two looked at as one)
+        look(back, from + 3000, function (err2, more) {
+          if (err2 || !more) return said(found, from);
+          if (found) { more.drops = more.drops.concat(found.drops); more.cueSeen = more.cueSeen.concat(found.cueSeen); more.shots = more.shots.concat(found.shots); more.frames += found.frames; more.tableFrames += found.tableFrames; }
+          said(more, back);
+        });
+      });
+    });
+  });
+
   app.get("/api/rec/sessions", function (req, res) {
     var list = [];
     try {
@@ -608,7 +656,7 @@ function attachRecorderRoutes(app) {
   // (kind: "win" - 🏆 a game's winning shot, winAt the moment the win was entered - js/cue-viewer.js)
   // (ballInAt: when the ball that won it went in, as the camera saw it - the clip ends 2 s after)
   // (autoStart / autoEnd: 🏆 its start and end as made - moved by hand since, if they're not its own)
-  var CUE_FIELDS = ["name", "kind", "keep", "winAt", "player", "opponent", "matchup", "gameType", "gameLabel", "position", "note", "startedAt", "markedAt", "endedAt", "duration", "source", "session", "customName", "shotAt", "shotEndedAt", "cameraShooter", "ballInAt", "autoStart", "autoEnd"];
+  var CUE_FIELDS = ["name", "kind", "keep", "winAt", "player", "opponent", "matchup", "gameType", "gameLabel", "position", "note", "startedAt", "markedAt", "endedAt", "duration", "source", "session", "customName", "shotAt", "shotEndedAt", "cameraShooter", "ballInAt", "ballFrom", "autoStart", "autoEnd"];
   function pickCue(b, into) {
     CUE_FIELDS.forEach(function (k) {
       if (b[k] === undefined) return;

@@ -45,9 +45,14 @@
 //   they happened; 🏆 ☐: the clicked cues alone; both ☐: 🏆 back - kept on this device;
 // - 🐞 Debug (2026-11-28: "debug the 'detect last shot moment' ... write on the video 1- shot
 //   detected 2- win clicked 3- reason for switching video"): each clip's panel - Bob's shot seen at
-//   82 s (a ball into a pocket), the win clicked 18 s after it (after the clip), the switch 2 s after
-//   the shot; the other two: no shot detected and why, the switch 5 s after the win; the cue's end as
-//   marked - and a label per moment; "debug" in the video's name;
+//   82 s (the camera page's - the recording here a test picture, no table to be found in it), the
+//   win clicked 18 s after it (after the clip), the switch 2 s after the shot; the other two: no
+//   shot detected - the table not found in the video - the switch 5 s after the win; the cue's end
+//   as marked - and a label per moment; "debug" in the video's name;
+// - 🔍 each win looked for in the video (2026-11-28: "i need a post analysis of the shots when
+//   building the videos"): asked of the server for each, kept in the recording's scan.json - no
+//   table in the test picture: the camera page's shots go on counting (server/shot-scan.js is
+//   tested on a made-up table: tests/test_shot_scan.js);
 // - the recording with no game: "No game was won...";
 // - record.html loads it too; no page errors.
 // usage: node tests/probe_winning_shots.js [screenshot dir]
@@ -159,6 +164,11 @@ const GREEN = "rgb(79, 209, 139)";
       (i === 1 ? c.startedAt === s0 + 54000 && c.endedAt === s0 + 84000 && c.ballInAt === s0 + 82000 : c.startedAt === wins[i] - 25000 && c.endedAt === wins[i] + 5000)), cues);
     const lengths = want.map((n) => { const f = path.join(ROOT, "Clips", n + ".mp4"); return fs.existsSync(f) ? +execFileSync(FFPROBE, ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", f]).toString().trim() : null; });
     check("cut into Clips/ under their names, 30 s each (" + lengths.map((x) => x && x.toFixed(1)).join(", ") + " s)", lengths.every((x) => x !== null && Math.abs(x - 30) <= 1.5), lengths);
+    // 🔍 each win looked for in the video first - kept by the server (no table in the test picture)
+    const scanned = (() => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, id, "scan.json"))); } catch (e) { return null; } })();
+    const looks = scanned ? Object.keys(scanned).map((k) => scanned[k]) : [];
+    check("🔍 each win looked for in the video, kept in scan.json: " + looks.length + " (" + JSON.stringify(looks.map((x) => ({ frames: x.frames, table: x.tableFrames, shots: x.shots.length }))) + ")",
+      looks.length === 3 && looks.every((x) => x.frames > 0 && x.tableFrames < 0.4 * x.frames && x.shots.length === 0), scanned);
 
     await sleep(300);
     const look = await page.evaluate((sid) => {
@@ -237,6 +247,8 @@ const GREEN = "rgb(79, 209, 139)";
       const st = await page.evaluate(() => { const el = document.querySelector(".cv-status"), bar = el.querySelector(".cv-prog-bar"), sub = el.querySelector(".cv-prog-sub"), txt = el.querySelector(".cv-prog-text");
         return { text: el.textContent, making: el.classList.contains("making"), size: parseFloat(getComputedStyle(el).fontSize), bar: bar ? parseFloat(bar.style.width) : null, sub: sub && sub.textContent, words: txt && txt.textContent }; });
       made = st.text;
+      // (first each win looked for in the video - 🔍 - then made)
+      if (/Looking at the video/.test(made) || (i < 8 && !st.making)) { await sleep(250); continue; }
       if (!/Making/.test(made)) break;
       seen.push(st);
       await sleep(250);
@@ -303,7 +315,7 @@ const GREEN = "rgb(79, 209, 139)";
     const oneAgain = async () => {
       reelBody = null;
       await page.evaluate(() => document.querySelector('.cv-group [data-g="one"]').click());
-      for (let i = 0; i < 480; i++) { const t = await page.evaluate(() => document.querySelector(".cv-status").textContent); if (!/Making/.test(t) && reelBody) return t; await sleep(250); }
+      for (let i = 0; i < 480; i++) { const t = await page.evaluate(() => document.querySelector(".cv-status").textContent); if (!/Making|Looking at the video/.test(t) && reelBody) return t; await sleep(250); }
       return "";
     };
     let o = await opts();
@@ -335,10 +347,12 @@ const GREEN = "rgb(79, 209, 139)";
     const T = (ms) => { const d = new Date(ms); return d.getHours() + ":" + pad2(d.getMinutes()) + ":" + pad2(d.getSeconds()) + "." + Math.floor(d.getMilliseconds() / 100); };
     const drawnDbg = await page.evaluate(() => window.__drawn);
     const panelLines = drawnDbg.filter((t) => /^(📷 (Shot|No shot)|🏆 Win clicked|⏭ Switch:)/.test(t)), labels = drawnDbg.filter((t) => /^(📷 SHOT|🏆 WIN|⏭ SWITCH)/.test(t));
+    // (how much of each one's video the test picture's green bar passed for the table)
+    const kept = JSON.parse(fs.readFileSync(path.join(ROOT, id, "scan.json"))), pct = wins.map((at) => { const k = Object.keys(kept).find((x) => x.split("|")[1] === String(at)); return k ? Math.round(100 * kept[k].tableFrames / Math.max(1, kept[k].frames)) : null; });
     const wantLines = [
-      "📷 No shot detected: no shot begun in the 3 min before the win was clicked", "🏆 Win clicked: " + T(wins[0]), "⏭ Switch: " + T(s0 + 45000) + " - ✋ 5.0 s after the win was clicked → the score card",
-      "📷 Shot detected: " + T(s0 + 82000) + " - a ball into a pocket", "🏆 Win clicked: " + T(wins[1]) + " - 18.0 s after the shot detected - after this clip - not in the video", "⏭ Switch: " + T(s0 + 84000) + " - 📷 2.0 s after the shot detected → the score card",
-      "📷 No shot detected: no shot begun since the game before was won (" + T(wins[1]) + ")", "🏆 Win clicked: " + T(wins[2]), "⏭ Switch: " + T(s0 + 175000) + " - ✋ 5.0 s after the win was clicked → the score card",
+      "📷 No shot detected: the table wasn't found in the video (in " + pct[0] + "% of the frames)", "🏆 Win clicked: " + T(wins[0]), "⏭ Switch: " + T(s0 + 45000) + " - ✋ 5.0 s after the win was clicked → the score card",
+      "📷 Shot detected: " + T(s0 + 82000) + " - the camera page's, as it watched", "🏆 Win clicked: " + T(wins[1]) + " - 18.0 s after the shot detected - after this clip - not in the video", "⏭ Switch: " + T(s0 + 84000) + " - 📷 2.0 s after the shot detected → the score card",
+      "📷 No shot detected: the table wasn't found in the video (in " + pct[2] + "% of the frames)", "🏆 Win clicked: " + T(wins[2]), "⏭ Switch: " + T(s0 + 175000) + " - ✋ 5.0 s after the win was clicked → the score card",
       "⏭ Switch: " + T(s0 + 155000) + " - the cue's end, as marked → the end"];
     const dbgSent = reelBody && reelBody.clips.map((c) => (c.debug && /^data:image\/png;base64,/.test(c.debug.panel) ? c.debug.marks.filter((m) => m.at > 0 && /^data:image\/png;base64,/.test(m.png)).length : -1));
     check("🐞 Debug: each clip's panel - " + JSON.stringify(panelLines), JSON.stringify(panelLines) === JSON.stringify(wantLines), { panelLines, wantLines });
@@ -371,7 +385,7 @@ const GREEN = "rgb(79, 209, 139)";
     const winCues = async () => (await (await fetch(BASE + "api/rec/cues")).json()).cues.filter((c) => c.kind === "win").sort((a, b) => a.winAt - b.winAt);
     const clipLen = (c) => { const f = c.clip && path.join(ROOT, "Clips", c.clip); return f && fs.existsSync(f) ? +execFileSync(FFPROBE, ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", f]).toString().trim() : null; };
     let w = await winOpts();
-    check("🏆 its start and stop, above the recordings: \"" + w.text + "\" - 25 s before; stop: 2 s after the last shot ◉ (by hand: 5 s after)", w.from === "25" && w.to === "5" && w.tail === "2" && w.when === "after" && w.ball && !w.hand && w.text.replace(/\s/g, "") === "🏆Winningshots:StartsbeforeStop:📷safterthelastshot(thecamera's)✋byhand:sbeforeafterthewinisentered", w);
+    check("🏆 its start and stop, above the recordings: \"" + w.text + "\" - 25 s before; stop: 2 s after the last shot ◉ (by hand: 5 s after)", w.from === "25" && w.to === "5" && w.tail === "2" && w.when === "after" && w.ball && !w.hand && w.text.replace(/\s/g, "") === "🏆Winningshots:StartsbeforeStop:🔍saftertheballthatwonitwentin(foundinthevideo)✋byhand:sbeforeafterthewinisentered", w);
     // the first moved by hand (its start 5 s later) - kept; start 30 s before, stop 5 s before
     await patch(cues[0], { startedAt: wins[0] - 20000, duration: 25000 });
     await setWin({ from: "30", to: "5", when: "before" });

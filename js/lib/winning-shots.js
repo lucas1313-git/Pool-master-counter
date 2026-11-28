@@ -5,7 +5,8 @@
 // when the win was entered (the game's ts, a moment after the ball that won it), who won, who lost,
 // the game and the score then (the race's), the time - and its clip: from 25 s before the win was
 // entered to 5 s after - or the start and stop chosen (see clipSpan) - ending 2 s after the ball
-// that won it went in instead, when the camera page watched the table (see ballIn).
+// that won it went in instead, found in the recording itself (server/shot-scan.js) or seen by the
+// camera page as it watched the table (see ballIn).
 // Pure: no page, no storage - js/cue-viewer.js calls it through PMCLib.winningShots (with
 // js/lib/night-timeline.js loaded before it), the unit tests load it in Node.
 (function (root) {
@@ -204,8 +205,9 @@
 
   // When the ball that won it went in (2026-11-26, the user: "stop the cue about 2 seconds after the
   // last shot finishes ... when the ball goes in + 2 seconds" - the win is entered a while after):
-  // the camera's shots during the recording (record.html keeps them - { beganAt, aimAt, endedAt,
-  // shot, pockets [times a ball went into a pocket] }) - the last one begun before the win was
+  // the shots during the recording - found in it afterwards (server/shot-scan.js, source "video"), or
+  // the camera page's as it watched (record.html keeps them) - { beganAt, aimAt, endedAt, shot,
+  // pockets [times a ball went into a pocket] } - the last one begun before the win was
   // entered (up to 3 minutes before, and after the game before was won - notBefore: a shot the
   // camera missed mustn't be taken for the last game's): its last ball into a pocket before then;
   // none seen, everything on the table still again (its end) - if that was before the win was entered.
@@ -230,20 +232,6 @@
     if (last.endedAt && last.endedAt <= at) return { at: last.endedAt, how: "still" };
     return null;
   }
-  // Why ballIn found no moment (🐞 One video's debug - 2026-11-28, the user: "i need to be able to
-  // debug the 'detect last shot moment'"): "none" (the camera sent no shots for the recording),
-  // "window" (none begun in the 3 minutes before the win was entered - since: from when; gameBefore:
-  // since the game before was won, nearer), "going" (the last one - shot - had no ball seen going in
-  // before the win was entered, and the table wasn't still again by then)
-  // -> { why, since, gameBefore, shot } or null (it found one)
-  function ballInWhy(at, shots, notBefore) {
-    if (ballIn(at, shots, notBefore)) return null;
-    var since = Math.max(at - LOOK_BACK_MS, notBefore || 0), gameBefore = !!notBefore && notBefore > at - LOOK_BACK_MS;
-    if (!(shots || []).length) return { why: "none", since: since, gameBefore: gameBefore, shot: null };
-    var last = lastShot(at, shots, since);
-    return { why: last ? "going" : "window", since: since, gameBefore: gameBefore, shot: last };
-  }
-
   // its clip, inside the recording (from, to): 25 s before the win was entered to 5 s after - or
   // the rule's start and stop (2026-11-26, the user: "i want to be able to control how long before
   // I click on the winner score the winning cue will stop ... from the start that is [x] seconds
@@ -261,7 +249,7 @@
     return { startedAt: Math.max(from, end - (startMs - stopMs)), endedAt: end, ballInAt: b.at, how: b.how };
   }
 
-  var api = { between: between, clipSpan: clipSpan, ballIn: ballIn, ballInWhy: ballInWhy, shotStart: shotStart, shotName: shotName, scoreAt: scoreAt, stamp: stamp, ratingsAt: ratingsAt, BEFORE_MS: BEFORE_MS, AFTER_MS: AFTER_MS, BALL_TAIL_MS: BALL_TAIL_MS };
+  var api = { between: between, clipSpan: clipSpan, ballIn: ballIn, shotName: shotName, scoreAt: scoreAt, stamp: stamp, ratingsAt: ratingsAt, BEFORE_MS: BEFORE_MS, AFTER_MS: AFTER_MS, BALL_TAIL_MS: BALL_TAIL_MS };
   root.PMCLib = root.PMCLib || {};
   root.PMCLib.winningShots = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
