@@ -25,8 +25,9 @@
 //   POST   /api/rec/:id/pause, /resume        ⏸ paused / ▶ going on - the same recording ({ at })
 //   POST   /api/rec/:id/shots                a shot the camera saw end (its balls into the pockets)
 //   GET    /api/rec/:id/shots                the recording's shots -> { shots }
-//   POST   /api/rec/:id/scan                 { at, notBefore } 🔍 the ball that won it, found in
+//   POST   /api/rec/:id/scan                 { at, notBefore, job } 🔍 the ball that won it, found in
 //                                            the recording -> { shots, ... } (server/shot-scan.js)
+//   GET    /api/rec/scan/progress/:job       how far that's got -> { done, total } (s of video)
 //   GET    /api/rec/sessions                 every recording, newest first
 //   DELETE /api/rec/sessions/:id             to the Trash, with its cues (not while it records;
 //                                            exported clips are kept)
@@ -564,19 +565,34 @@ function attachRecorderRoutes(app) {
   // better look, looked at again).
   // -> { shots (as shots.json has them, source "video"), drops [times a ball went in], cues (times
   // a cue was seen), frames, tableFrames (the table found in), from, to, ms }
+  // How far it's got (2026-11-28, the user: "i need a progress bar on the looking for the shot
+  // operation"): job - the page's name for it - GET /api/rec/scan/progress/:job -> { done, total }
+  // (seconds of video looked at, of all there is to look at), back (looking further back now - the
+  // 45 s first: first), kept a minute after
   var SCAN_VERSION = 1, SCAN_BEFORE_MS = 45000, SCAN_BACK_MS = 3 * 60000, SCAN_AFTER_MS = 800;
+  var scanJobs = {};
+  app.get("/api/rec/scan/progress/:job", function (req, res) {
+    var p = scanJobs[req.params.job];
+    if (!p) return sendJson(res, 404, { error: "no such job" });
+    sendJson(res, 200, p);
+  });
   app.post("/api/rec/:id/scan", function (req, res) {
     readBody(req, function (b) {
       var x = loadSession(req.params.id), at = b && Number(b.at), notBefore = b && Number(b.notBefore) > 0 ? Number(b.notBefore) : 0;
+      var job = b && typeof b.job === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(b.job) ? b.job : null, before = 0;
+      var tell = function (p) { if (job) scanJobs[job] = { done: before + p.done, total: before + p.total, back: before > 0, first: before || p.total }; };
+      var finish = function () { if (!job) return; scanJobs[job] = Object.assign({}, scanJobs[job], { finished: true }); var j = job; setTimeout(function () { delete scanJobs[j]; }, 60000); };
       if (!x || !(at > 0)) return sendJson(res, 404, { error: "no such recording" });
       if (!ffmpeg()) return sendJson(res, 409, { error: "ffmpeg isn't on this computer" });
       var file = path.join(x.dir, "scan.json"), kept = readJson(file, {}), key = SCAN_VERSION + "|" + Math.round(at) + "|" + Math.round(notBefore);
-      if (kept && kept[key]) return sendJson(res, 200, kept[key]);
+      if (kept && kept[key]) { tell({ done: 1, total: 1 }); finish(); return sendJson(res, 200, kept[key]); }
       var began = Date.now(), from = Math.max(notBefore, at - SCAN_BEFORE_MS), to = at + SCAN_AFTER_MS;
       var look = function (a, z, cb) {
         var pieces = piecesFor(a, z).filter(function (pc) { return pc.file.indexOf(x.dir + path.sep) === 0; });
         if (!pieces.length) return cb(null, null);
-        shotScan.scanPieces(ffmpeg(), pieces, cb);
+        var span = pieces.reduce(function (t, pc) { return t + Math.max(0, pc.to - pc.from); }, 0);
+        tell({ done: 0, total: span });
+        shotScan.scanPieces(ffmpeg(), pieces, function (err, found) { before += span; cb(err, found); }, tell);
       };
       var said = function (found, a) {
         var out = { shots: found ? found.shots : [], drops: found ? found.drops.map(function (d) { return d.at; }) : [], cues: found ? found.cueSeen.length : 0,
@@ -585,10 +601,11 @@ function attachRecorderRoutes(app) {
         if (!kept || typeof kept !== "object" || Array.isArray(kept)) kept = {};
         kept[key] = out;
         writeJson(file, kept);
+        finish();
         sendJson(res, 200, out);
       };
       look(from, to, function (err, found) {
-        if (err) return sendJson(res, 500, { error: err.message });
+        if (err) { finish(); return sendJson(res, 500, { error: err.message }); }
         var back = Math.max(notBefore, at - SCAN_BACK_MS);
         if ((found && found.shots.length) || back >= from - 1000) return said(found, from);
         // (nothing in the 45 s: further back, the two looked at as one)

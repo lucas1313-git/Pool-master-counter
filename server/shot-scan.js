@@ -442,10 +442,18 @@ function shotsOf(found) {
 
 // The recording's pieces [{ file, from, to (s in it), at (wall-clock ms of its start) }], one
 // after the other, looked at frame by frame -> cb(err, { shots, drops, cues, frames, tableFrames })
-function scanPieces(ffmpeg, pieces, cb) {
-  var track = tracker(), k = 0, rnd = seeded(7);
+// (onProgress: how far it's got - { done, total } seconds of video, every second's worth)
+function scanPieces(ffmpeg, pieces, cb, onProgress) {
+  var track = tracker(), k = 0, rnd = seeded(7), seen = 0;
+  var total = pieces.reduce(function (t, pc) { return t + Math.max(0, pc.to - pc.from); }, 0);
+  var last = -1, told = function () {
+    var done = Math.min(total, seen / FPS);
+    if (typeof onProgress !== "function" || done <= last) return;
+    last = done;
+    try { onProgress({ done: done, total: total }); } catch (e) {}
+  };
   (function next() {
-    if (k === pieces.length) { var found = track.done(); found.shots = shotsOf(found); found.cueSeen = cueTimes(found); return cb(null, found); }
+    if (k === pieces.length) { seen = total * FPS; told(); var found = track.done(); found.shots = shotsOf(found); found.cueSeen = cueTimes(found); return cb(null, found); }
     var pc = pieces[k++], frameBytes = W * H * 3, buf = Buffer.alloc(0), idx = 0;
     var args = ["-hide_banner", "-loglevel", "error", "-ss", pc.from.toFixed(3), "-i", pc.file, "-t", (pc.to - pc.from).toFixed(3), "-an",
       "-vf", "fps=" + FPS + ",scale=" + W + ":" + H, "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"];
@@ -456,6 +464,7 @@ function scanPieces(ffmpeg, pieces, cb) {
         var frame = buf.subarray(0, frameBytes);
         buf = buf.subarray(frameBytes);
         track.add(analyze(frame, W, H, rnd), Math.round(pc.at + pc.from * 1000 + (idx++ * 1000) / FPS));
+        if (++seen % FPS === 0) told();
       }
     });
     child.stderr.on("data", function (d) { err += d; });

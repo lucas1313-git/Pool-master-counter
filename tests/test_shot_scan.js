@@ -10,7 +10,10 @@
 // - no cue seen: the ball set rolling with nothing touching it - still a shot, begun then (a cue the
 //   camera missed);
 // - a hand carrying the ball into the pocket (someone tidying up): not a ball in, not a shot;
-// - the server's POST /api/rec/:id/scan: the same, kept in scan.json, asked again - no look.
+// - how far it's got, told as it goes (2026-11-28: "i need a progress bar on the looking for the
+//   shot operation"): every second's worth, up to all 8 s;
+// - the server's POST /api/rec/:id/scan: the same, kept in scan.json, asked again - no look; its
+//   GET /api/rec/scan/progress/:job: all of it looked at, finished.
 // usage: node tests/test_shot_scan.js
 "use strict";
 const fs = require("fs");
@@ -42,7 +45,7 @@ const make = (file, cue, hand) => {
   cp.execFileSync(FF, ["-hide_banner", "-loglevel", "error", "-y", "-filter_complex", graph, "-map", "[v]", "-t", "8", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", "30", file]);
 };
 const T0 = Date.parse("2026-11-28T15:00:00");
-const scan = (file) => new Promise((ok) => S.scanPieces(FF, [{ file, from: 0, to: 8, at: T0 }], (err, found) => ok({ err, found })));
+const scan = (file, told) => new Promise((ok) => S.scanPieces(FF, [{ file, from: 0, to: 8, at: T0 }], (err, found) => ok({ err, found }), told ? (p) => told.push(p) : undefined));
 
 (async () => {
   try {
@@ -57,7 +60,10 @@ const scan = (file) => new Promise((ok) => S.scanPieces(FF, [{ file, from: 0, to
     check("the table found: its corners " + (f ? JSON.stringify(f.quad.map((q) => q.map(Math.round))) : "-") + " (drawn at " + JSON.stringify(want) + ", " + (off && off.toFixed(1)) + " px off), 2 balls on it (" + (f && f.balls.length) + " - and the 4 corner pockets' dark)",
       f && off <= 4 && f.balls.filter((b) => b.u > 0.1 && b.u < 0.9 && b.v > 0.1 && b.v < 0.9).length === 2, f && { quad: f.quad, balls: f.balls });
 
-    let { err, found } = await scan(withCue);
+    const told = [];
+    let { err, found } = await scan(withCue, told);
+    const dones = told.map((p) => p.done);
+    check("how far it's got, told as it went: " + JSON.stringify(dones) + " of " + (told[0] && told[0].total) + " s", told.length >= 7 && told.every((p) => p.total === 8) && dones.every((d, k) => k === 0 || d > dones[k - 1]) && dones[dones.length - 1] === 8, told);
     const rel = (t) => Math.round(t - T0);
     const shots = found ? found.shots : [], inAt = shots.length ? shots[0].pockets.map(rel) : [];
     check("looked at: " + (found && found.frames) + " frames, the table in " + (found && found.tableFrames) + " (the zoom too)", !err && found && found.frames >= 118 && found.tableFrames >= found.frames - 4, { err: err && err.message, frames: found && found.frames, tableFrames: found && found.tableFrames });
@@ -87,7 +93,13 @@ const scan = (file) => new Promise((ok) => S.scanPieces(FF, [{ file, from: 0, to
       const res = { statusCode: 200, setHeader: () => {}, end: (s) => ok({ status: res.statusCode, body: JSON.parse(s) }) };
       routes["POST /api/rec/:id/scan"](req, res);
     });
-    let r = await ask({ at: T0 + 6000, notBefore: 0 });
+    const progress = (job) => new Promise((ok) => {
+      const res = { statusCode: 200, setHeader: () => {}, end: (s) => ok({ status: res.statusCode, body: JSON.parse(s) }) };
+      routes["GET /api/rec/scan/progress/:job"]({ params: { job } }, res);
+    });
+    let r = await ask({ at: T0 + 6000, notBefore: 0, job: "t1" });
+    const prog = await progress("t1");
+    check("...how far it got, asked for by its job: " + JSON.stringify(prog.body), prog.status === 200 && prog.body.finished === true && prog.body.total > 6 && prog.body.done === prog.body.total && prog.body.back === false, prog);
     const kept = fs.existsSync(path.join(dir, "scan.json")) ? JSON.parse(fs.readFileSync(path.join(dir, "scan.json"))) : null;
     check("the server's scan: " + r.status + ", the ball in at " + JSON.stringify(r.body.shots && r.body.shots.map((s) => s.pockets.map(rel))) + ", " + r.body.ms + " ms; kept in scan.json (" + (kept && Object.keys(kept).length) + ")",
       r.status === 200 && r.body.shots.length === 1 && Math.abs(rel(r.body.shots[0].pockets[0]) - 5000) <= 250 && r.body.tableFrames > 100 && kept && Object.keys(kept).length === 1, r);

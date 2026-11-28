@@ -141,12 +141,16 @@ const GREEN = "rgb(79, 209, 139)";
     }, [g3, g2], playerStats, ratings);
     await page.goto(BASE + "cues.html", { waitUntil: "networkidle2" });
     await sleep(1200);
+    // (🔍 the bar while each win's ball is looked for in the video - 2026-11-28)
+    const scanBars = [];
     const press = async (sid) => {
       await page.evaluate((sid) => [...document.querySelectorAll(".cv-session")].find((x) => x.textContent.indexOf(sid) !== -1).querySelector(".cv-wins").click(), sid);
-      for (let i = 0; i < 120; i++) {
-        const st = await page.evaluate(() => ({ text: document.querySelector(".cv-status").textContent, busy: !!document.querySelector(".cv-wins:disabled") }));
+      for (let i = 0; i < 240; i++) {
+        const st = await page.evaluate(() => { const el = document.querySelector(".cv-status"), bar = el.querySelector(".cv-prog-bar"), sub = el.querySelector(".cv-prog-sub");
+          return { text: el.textContent, busy: !!document.querySelector(".cv-wins:disabled"), bar: bar ? parseFloat(bar.style.width) : null, sub: sub && sub.textContent, words: el.querySelector(".cv-prog-text") && el.querySelector(".cv-prog-text").textContent }; });
+        if (st.bar !== null && /Looking at the video/.test(st.text)) scanBars.push(st);
         if (!st.busy && !/Looking|Cutting/.test(st.text)) return st.text;
-        await sleep(250);
+        await sleep(150);
       }
       return "(still busy)";
     };
@@ -164,6 +168,9 @@ const GREEN = "rgb(79, 209, 139)";
       (i === 1 ? c.startedAt === s0 + 54000 && c.endedAt === s0 + 84000 && c.ballInAt === s0 + 82000 : c.startedAt === wins[i] - 25000 && c.endedAt === wins[i] + 5000)), cues);
     const lengths = want.map((n) => { const f = path.join(ROOT, "Clips", n + ".mp4"); return fs.existsSync(f) ? +execFileSync(FFPROBE, ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", f]).toString().trim() : null; });
     check("cut into Clips/ under their names, 30 s each (" + lengths.map((x) => x && x.toFixed(1)).join(", ") + " s)", lengths.every((x) => x !== null && Math.abs(x - 30) <= 1.5), lengths);
+    const sb = scanBars.map((x) => x.bar), scanSubs = [...new Set(scanBars.map((x) => x.sub))];
+    check("🔍 while it looks: \"" + (scanBars[0] && scanBars[0].words) + "\", a bar " + JSON.stringify([...new Set(sb)]) + "%, " + JSON.stringify(scanSubs),
+      scanBars.length >= 3 && scanBars.every((x) => x.words === "🔍 Looking at the video for the ball that won each game...") && sb.every((b, k) => k === 0 || b >= sb[k - 1]) && scanSubs.some((t) => /^Win 1 of 3 · \d+%/.test(t)) && scanSubs.some((t) => /^Win [23] of 3 · \d+%/.test(t)), scanBars.slice(-6));
     // 🔍 each win looked for in the video first - kept by the server (no table in the test picture)
     const scanned = (() => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, id, "scan.json"))); } catch (e) { return null; } })();
     const looks = scanned ? Object.keys(scanned).map((k) => scanned[k]) : [];

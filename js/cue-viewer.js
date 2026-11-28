@@ -264,17 +264,47 @@
     // the job?"): the words bigger, a bar under them, the clip it's on and the time left - p: the
     // server's { clip, clips, done, total, joining, elapsed } (null: not started yet)
     function showMaking(text, p) {
-      var el = q(".cv-status"), pct = p && p.total > 0 ? Math.max(0, Math.min(100, Math.round(p.done / p.total * 100))) : 0;
+      var pct = p && p.total > 0 ? Math.max(0, Math.min(100, Math.round(p.done / p.total * 100))) : 0;
       if (p && p.joining) pct = 100;
       var sub = !p ? tr("rec.oneStarting", "Getting the clips ready...") : p.joining ? tr("rec.oneJoining", "Joining them into one video...") : tr("rec.oneProgress", "Clip {{i}} of {{n}} · {{pct}}%", { i: p.clip, n: p.clips, pct: pct });
       var left = p && !p.joining && p.done > 0 && p.elapsed > 5000 && pct >= 3 ? p.elapsed * (p.total - p.done) / p.done : null;
-      if (left !== null) sub += " · " + (left < 60000 ? tr("rec.oneLeftSoon", "less than a minute left") : tr("rec.oneLeftMin", "about {{n}} min left", { n: Math.round(left / 60000) }));
+      showProgress(text, pct, sub + (left !== null ? " · " + leftText(left) : ""));
+    }
+    function leftText(ms) { return ms < 60000 ? tr("rec.oneLeftSoon", "less than a minute left") : tr("rec.oneLeftMin", "about {{n}} min left", { n: Math.round(ms / 60000) }); }
+    // the words, a bar (pct %) under them, a line under that - another job's words: a bar of its own
+    // (not this one's going back to the start)
+    function showProgress(text, pct, sub) {
+      var el = q(".cv-status");
       el.classList.add("making");
-      if (!el.querySelector(".cv-prog")) el.innerHTML = '<div class="cv-prog-text"></div><div class="cv-prog" role="progressbar" aria-valuemin="0" aria-valuemax="100"><div class="cv-prog-bar"></div></div><div class="cv-prog-sub"></div>';
+      if (!el.querySelector(".cv-prog") || el.querySelector(".cv-prog-text").textContent !== text) el.innerHTML = '<div class="cv-prog-text"></div><div class="cv-prog" role="progressbar" aria-valuemin="0" aria-valuemax="100"><div class="cv-prog-bar"></div></div><div class="cv-prog-sub"></div>';
       el.querySelector(".cv-prog-text").textContent = text;
       el.querySelector(".cv-prog").setAttribute("aria-valuenow", pct);
       el.querySelector(".cv-prog-bar").style.width = pct + "%";
       el.querySelector(".cv-prog-sub").textContent = sub;
+    }
+    // 🔍 the looking at the video for each win's ball, as it goes (2026-11-28, the user: "i need a
+    // progress bar on the looking for the shot operation"): win k (from 0) of n, how far into its
+    // video (the server's { done, total, back, first } - asked every second: the 45 s before it
+    // most of its share of the bar, further back the rest), the time left from how long it's taken
+    // (began) -> Promise of what was found
+    function lookFor(sessionId, at, notBefore, k, n, began) {
+      var job = "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), part = 0, poll = null;
+      var draw = function () {
+        var done = k + part, pct = Math.round(100 * done / n), took = Date.now() - began;
+        var left = done >= 0.5 && took > 4000 ? took * (n - done) / done : null;
+        showProgress(tr("rec.scanTitle", "🔍 Looking at the video for the ball that won each game..."), pct, tr("rec.scanProgress", "Win {{i}} of {{n}} · {{pct}}%", { i: k + 1, n: n, pct: pct }) + (left !== null ? " · " + leftText(left) : ""));
+      };
+      var stop = function () { if (poll) clearInterval(poll); poll = null; };
+      draw();
+      poll = setInterval(function () {
+        api("/api/rec/scan/progress/" + job).then(function (p) {
+          if (!poll || !(p.total > 0)) return;
+          var f = p.back ? 0.8 + 0.2 * (p.done - p.first) / Math.max(1, p.total - p.first) : 0.8 * p.done / p.total;
+          part = Math.max(part, Math.min(1, f));
+          draw();
+        }).catch(function () {});
+      }, 1000);
+      return api("/api/rec/" + encodeURIComponent(sessionId) + "/scan", { at: at, notBefore: notBefore, job: job }).then(function (r) { stop(); return r; }, function (e) { stop(); throw e; });
     }
 
     // ---- the recordings: a moment (wall-clock ms) -> which file, how far in ----
@@ -835,12 +865,11 @@
     // then, someone in front of the camera all along)
     function tableSeen(r) { return !!r && r.tableFrames > 0 && r.tableFrames >= 0.4 * r.frames; }
     function scanWins(s, wins) {
-      var out = {};
+      var out = {}, began = Date.now();
       if (!winRule().ballIn || !ffmpeg || !wins.length) return Promise.resolve(out);
       return wins.reduce(function (chain, w, k) {
         return chain.then(function () {
-          status(tr("rec.scanLooking", "🔍 Looking at the video for the ball that won it: {{i}} of {{n}}...", { i: k + 1, n: wins.length }));
-          return api("/api/rec/" + encodeURIComponent(s.id) + "/scan", { at: w.at, notBefore: k ? wins[k - 1].at : 0 }).then(function (r) { out[w.at] = r; }).catch(function () {});
+          return lookFor(s.id, w.at, k ? wins[k - 1].at : 0, k, wins.length, began).then(function (r) { out[w.at] = r; }).catch(function () {});
         });
       }, Promise.resolve()).then(function () { return out; });
     }
@@ -1299,7 +1328,7 @@
     // not one moved by hand; 🐞 debug: each one looked at, to say what was found
     // -> Promise of { a cue's id: what was found }
     function scanPicked(list, src) {
-      var W = window.PMCLib.winningShots, rule = winRule(), found = {}, i = 0;
+      var W = window.PMCLib.winningShots, rule = winRule(), found = {}, i = 0, began = Date.now();
       var appMade = function (c) { return typeof c.autoStart === "number" && typeof c.autoEnd === "number" && Math.abs(c.startedAt - c.autoStart) < 1000 && Math.abs(c.endedAt - c.autoEnd) < 1000; };
       var todo = !ffmpeg ? [] : list.filter(function (c) { return c.kind === "win" && c.winAt && c.session && ((rule.ballIn && appMade(c)) || oneOpts.debug); });
       return todo.reduce(function (chain, c) {
@@ -1307,8 +1336,7 @@
           var s = sessions.filter(function (x) { return x.id === c.session; })[0];
           if (!s) return;
           var sp = sessionSpan(s), before = sessionWins(s, src).filter(function (w) { return w.at < c.winAt - 2000; }).pop();
-          status(tr("rec.scanLooking", "🔍 Looking at the video for the ball that won it: {{i}} of {{n}}...", { i: ++i, n: todo.length }));
-          return api("/api/rec/" + encodeURIComponent(s.id) + "/scan", { at: c.winAt, notBefore: before ? before.at : 0 }).then(function (r) {
+          return lookFor(s.id, c.winAt, before ? before.at : 0, i++, todo.length, began).then(function (r) {
             found[c.id] = r;
             // (no table to be seen in it: as it was cut - by the camera's own shots)
             if (!rule.ballIn || !appMade(c) || !tableSeen(r)) return;
