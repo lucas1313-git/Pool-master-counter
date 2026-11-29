@@ -976,11 +976,22 @@
       return teamMembersLive(id).length > 0;
     });
   }
+  // The line: the teams Winner Stays sent to wait, in their order - and, with
+  // Winner Stays on, every other team with nobody at the table: a team on
+  // Standby is next in line too, as a player on Standby is in Individual
+  // play (2026-11-29: "if a team lose it should be replaced by the standby
+  // team automatically").
   function effectiveTeamQueue() {
     var seated = seatedTeamIds();
-    return (state.teamQueue || []).filter(function (id, i, list) {
+    var line = (state.teamQueue || []).filter(function (id, i, list) {
       return list.indexOf(id) === i && seated.indexOf(id) === -1 && teamMembersAll(id).length > 0;
     });
+    if (!quickCounterMode && state.currentGame.mode === "teams" && state.currentGame.queueEnabled) {
+      TEAM_IDS.forEach(function (id) {
+        if (seated.indexOf(id) === -1 && line.indexOf(id) === -1 && teamMembersAll(id).length > 0) line.push(id);
+      });
+    }
+    return line;
   }
   // the teams in it tonight: at the table, or waiting their turn
   function teamsInPlay() {
@@ -7810,7 +7821,8 @@
   function renderBoardWinnerStays() {
     var row = document.getElementById("board-winner-stays");
     if (!row) return;
-    var show = !quickCounterMode && (state.currentGame.mode === "individual" ? state.players.length >= 3 : teamsInPlay().length >= 3);
+    // (teams: a third team on the roster - at the table, waiting its turn or on Standby)
+    var show = !quickCounterMode && (state.currentGame.mode === "individual" ? state.players.length >= 3 : teamsFormed().length >= 3);
     row.classList.toggle("hidden", !show);
     document.getElementById("board-winner-stays-checkbox").checked = !!state.currentGame.queueEnabled;
   }
@@ -42987,6 +42999,9 @@
     if (!quickCounterMode && state.currentGame.mode === "teams") {
       // (Winner Stays for teams: two teams seated, the rest in line - off: everyone back)
       if (queueModeCheckbox.checked) settleTeamSeats();
+      // off, in a two-sided game with two teams at the table: they play on, the
+      // teams in line stand by (three at the table would turn it on again)
+      else if (TWO_PLAYER_GAME_TYPES.indexOf(state.currentGame.gameType) !== -1 && seatedTeamIds().length >= 2) { state.teamQueue = []; state.teamBenched = {}; }
       else everyTeamBackAtTheTable();
     } else if (queueModeCheckbox.checked) {
       var seated = activePlayers();

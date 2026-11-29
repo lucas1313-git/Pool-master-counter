@@ -15,6 +15,9 @@
 // - four playing, Teams: two teams (A B A B as before), no Winner Stays line;
 // - three teams, Winner Stays, a race to 2: A wins - B out, C in, A on the hill; A wins again: the
 //   race is won (one race for every team, not each pairing's);
+// - a team on Standby (A and B at the table, C's two on Standby): the board's 🎱 Winner Stays switch
+//   is there, off; ticked: "Next up: Cy & Di", and the team that loses is replaced by it by itself;
+//   unticked: the two at the table play on, the third stands by;
 // - no page errors.
 // Its own file server on 4306.
 // usage: node tests/probe_team_rotation.js [screenshot dir]
@@ -186,6 +189,35 @@ function board(names, extra) {
   await sleep(1200);
   const raceWon = await page.evaluate(() => document.getElementById("milestone-overlay").classList.contains("hidden") ? "" : document.getElementById("milestone-overlay").textContent.replace(/\s+/g, " ").trim().slice(0, 90));
   check("...A wins again: 2 of 2 - the race is won (\"" + raceWon + "\"), not left open", /Luigi & Bob/.test(raceWon), raceWon);
+
+  // ---- a team on Standby (2026-11-29: "if a team lose it should be replaced by the standby team automatically
+  // if the (should be there) checkbox is clicked"): A and B at the table, C's two on Standby - the board's
+  // 🎱 Winner Stays switch is there, off; a rack with it off changes nobody; ticked: C is next, and the losing
+  // team is replaced by it; unticked: the two at the table play on, the third stands by ----
+  const sb = JSON.parse(board(["Kim", "Ann", "Jo", "Bob"], [{ id: "cy", name: "Cy", playing: false, balls: 0, teamId: "C" }, { id: "di", name: "Di", playing: false, balls: 0, teamId: "C" }]));
+  sb.players.forEach((p, i) => { if (!p.teamId) p.teamId = i < 2 ? "A" : "B"; });
+  Object.assign(sb.currentGame, { gameType: "8ball", target: 1, unit: "rack", mode: "teams" });
+  await open(JSON.stringify(sb));
+  const sb0 = await look();
+  check("a team on Standby (A Kim & Ann, B Jo & Bob at the table, C Cy & Di on Standby): the board's 🎱 Winner Stays switch is there, off - A v B, nobody next", sb0.switchShown && !sb0.switchOn && sb0.cards.join() === "A,B" && !/Next up/.test(sb0.line), sb0);
+  await teamWin("A");
+  const sb1 = await look();
+  check("...off: A wins a rack - still A v B, C on Standby", sb1.cards.join() === "A,B" && sb1.waiting.join() === "Cy,Di" && !sb1.queue, sb1);
+  await page.evaluate(() => document.getElementById("board-winner-stays-checkbox").click());
+  await sleep(700);
+  const sb2 = await look();
+  if (OUT) await page.screenshot({ path: path.join(OUT, "team_standby_next.png") });
+  check("...the switch ticked: A v B play on, \"Next up: Cy & Di\"", sb2.queue === true && sb2.cards.join() === "A,B" && /Next up: Cy & Di/.test(sb2.line), sb2);
+  const saidIn = await teamWin("A");
+  const sb3 = await look();
+  check("...A wins: B out, the Standby team in by itself (" + sb3.cards.join(" v ") + ", \"" + saidIn.replace(/\s+/g, " ").trim().slice(0, 70) + "\"), Jo & Bob next", sb3.cards.join() === "A,C" && sb3.waiting.join() === "Jo,Bob" && /Cy & Di are in/.test(saidIn) && /Next up: Jo & Bob/.test(sb3.line), { sb3, saidIn });
+  await teamWin("C");
+  const sb4 = await look();
+  check("...C wins: A out, B back in (" + sb4.cards.join(" v ") + ")", sb4.cards.slice().sort().join() === "B,C" && sb4.waiting.join() === "Kim,Ann", sb4);
+  await page.evaluate(() => document.getElementById("board-winner-stays-checkbox").click());
+  await sleep(700);
+  const sb5 = await look();
+  check("...the switch unticked: the two at the table play on, the third stands by - and it stays off", sb5.queue === false && sb5.cards.slice().sort().join() === "B,C" && sb5.waiting.join() === "Kim,Ann" && !/Next up/.test(sb5.line) && sb5.switchShown && !sb5.switchOn, sb5);
 
   check("no page errors", errors.length === 0, errors);
   await browser.close();

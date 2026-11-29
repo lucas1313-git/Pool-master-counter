@@ -6,7 +6,7 @@ Some are English on purpose - the app's Taglish keeps a few pool and app words a
 practice, Winner stays, bracket). Keep those where they read naturally; translate the rest.
 Written by `node tests/tagalog_review.js` - run it again after changes.
 
-## Identical to English (248)
+## Identical to English (253)
 
 | Key | English (= Tagalog now) |
 |---|---|
@@ -250,7 +250,12 @@ Written by `node tests/tagalog_review.js` - run it again after changes.
 | `dayRaces.timed` | Timed session ( min) |
 | `card.race` | Race |
 | `keypad.speakScoreTwo` | to |
+| `rec.oneFade` | Fade |
+| `rec.secondsUnit` | s |
+| `rec.cardQ` | Rating |
 | `rec.capRaceTo` | Race to |
+| `rec.oneDebug` | 🐞 Debug |
+| `rec.dbgClip` | Clip → ( s) |
 | `leaderboard.methodMvp` | ⭐ MVP score |
 | `leaderboard.methodPerformance` | 📈 Performance |
 | `leaderboard.scorePerformance` | performance |
