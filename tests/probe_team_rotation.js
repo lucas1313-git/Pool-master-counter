@@ -18,6 +18,9 @@
 // - a team on Standby (A and B at the table, C's two on Standby): the board's 🎱 Winner Stays switch
 //   is there, off; ticked: "Next up: Cy & Di", and the team that loses is replaced by it by itself;
 //   unticked: the two at the table play on, the third stands by;
+// - Standby players with no team of their own (none, or an old letter of a team at the table): the
+//   switch is there; ticked, they are the next team (C) and come in when a team loses; one on
+//   Standby with teams of two: no switch;
 // - no page errors.
 // Its own file server on 4306.
 // usage: node tests/probe_team_rotation.js [screenshot dir]
@@ -218,6 +221,29 @@ function board(names, extra) {
   await sleep(700);
   const sb5 = await look();
   check("...the switch unticked: the two at the table play on, the third stands by - and it stays off", sb5.queue === false && sb5.cards.slice().sort().join() === "B,C" && sb5.waiting.join() === "Kim,Ann" && !/Next up/.test(sb5.line) && sb5.switchShown && !sb5.switchOn, sb5);
+
+  // ---- ...and Standby players with no team at all (a Standby player can't be given a letter in the Players
+  // list - "playing in tablet and the checkbox is not there"): the switch is there; ticked, the two on Standby
+  // are Team C, next up; five on the roster - one on Standby, not enough for a team: no switch ----
+  const free = JSON.parse(board(["Kim", "Ann", "Jo", "Bob"], [{ id: "cy", name: "Cy", playing: false, balls: 0 }, { id: "di", name: "Di", playing: false, balls: 0, teamId: "A" }]));
+  free.players.forEach((p, i) => { if (p.playing) p.teamId = i < 2 ? "A" : "B"; });
+  Object.assign(free.currentGame, { gameType: "8ball", target: 1, unit: "rack", mode: "teams" });
+  await open(JSON.stringify(free));
+  const fr0 = await look();
+  check("Standby players with no team of their own (Cy: none, Di: an old A): the board's 🎱 Winner Stays switch is there, off", fr0.switchShown && !fr0.switchOn && fr0.cards.join() === "A,B", fr0);
+  await page.evaluate(() => document.getElementById("board-winner-stays-checkbox").click());
+  await sleep(700);
+  const fr1 = await look();
+  check("...ticked: Cy & Di are Team C, \"Next up: Cy & Di\" - A (Kim & Ann) v B at the table as they were", fr1.queue === true && fr1.cards.join() === "A,B" && (fr1.teams.C || []).join() === "Cy,Di" && (fr1.teams.A || []).join() === "Kim,Ann" && /Next up: Cy & Di/.test(fr1.line), fr1);
+  const saidFree = await teamWin("B");
+  const fr2 = await look();
+  check("...B wins: A out, Cy & Di in by themselves (" + fr2.cards.join(" v ") + ")", fr2.cards.slice().sort().join() === "B,C" && fr2.waiting.join() === "Kim,Ann" && /Cy & Di are in/.test(saidFree), { fr2, saidFree });
+  const lone = JSON.parse(board(["Kim", "Ann", "Jo", "Bob"], [{ id: "cy", name: "Cy", playing: false, balls: 0 }]));
+  lone.players.forEach((p, i) => { if (p.playing) p.teamId = i < 2 ? "A" : "B"; });
+  Object.assign(lone.currentGame, { gameType: "8ball", target: 1, unit: "rack", mode: "teams" });
+  await open(JSON.stringify(lone));
+  const ln = await look();
+  check("...one player on Standby with teams of two: not a team - no switch", !ln.switchShown && ln.cards.join() === "A,B", ln);
 
   check("no page errors", errors.length === 0, errors);
   await browser.close();

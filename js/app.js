@@ -1021,8 +1021,37 @@
     teamMembersShown(teamId).forEach(function (p) { p.playing = true; p.balls = 0; });
     if (state.teamBenched) delete state.teamBenched[teamId];
   }
+  // The players on Standby who are nobody's team in line: no team, or still
+  // carrying the letter of a team at the table (a Standby player can't be
+  // given a letter in the Players list - 2026-11-29: "playing in tablet and
+  // the checkbox is not there").
+  function freeStandbyPlayers() {
+    if (quickCounterMode || state.currentGame.mode !== "teams") return [];
+    var seated = seatedTeamIds();
+    return state.players.filter(function (p) { return !p.playing && (!p.teamId || seated.indexOf(p.teamId) !== -1); });
+  }
+  // how many a team is, going by the teams at the table (two, when nobody is)
+  function teamSizeAtTheTable() {
+    var size = 0;
+    seatedTeamIds().forEach(function (id) { size = Math.max(size, teamMembersLive(id).length); });
+    return size || 2;
+  }
+  // With Winner Stays on, the Standby players are the next teams: taken in
+  // the roster's order, as many to a team as at the table, each team the
+  // next free letter (C, D...). Fewer left over than a team: they stay as
+  // they are.
+  function formStandbyTeams() {
+    if (quickCounterMode || state.currentGame.mode !== "teams" || !state.currentGame.queueEnabled || seatedTeamIds().length < 2) return;
+    var free = freeStandbyPlayers(), size = teamSizeAtTheTable();
+    while (free.length >= size) {
+      var letter = TEAM_IDS.filter(function (id) { return teamMembersAll(id).length === 0; })[0];
+      if (!letter) return;
+      free.splice(0, size).forEach(function (p) { p.teamId = letter; });
+    }
+  }
   // Two teams at the table, the rest in line (the team on a streak keeps its place)
   function settleTeamSeats() {
+    formStandbyTeams();
     if (!teamWinnerStaysOn()) return;
     var line = effectiveTeamQueue();
     var streak = state.currentGame.queueStreak;
@@ -7821,8 +7850,10 @@
   function renderBoardWinnerStays() {
     var row = document.getElementById("board-winner-stays");
     if (!row) return;
-    // (teams: a third team on the roster - at the table, waiting its turn or on Standby)
-    var show = !quickCounterMode && (state.currentGame.mode === "individual" ? state.players.length >= 3 : teamsFormed().length >= 3);
+    // (teams: a third team on the roster - at the table, waiting its turn or on
+    // Standby - or players on Standby enough to make one)
+    var show = !quickCounterMode && (state.currentGame.mode === "individual" ? state.players.length >= 3
+      : teamsFormed().length >= 3 || (seatedTeamIds().length >= 2 && freeStandbyPlayers().length >= teamSizeAtTheTable()));
     row.classList.toggle("hidden", !show);
     document.getElementById("board-winner-stays-checkbox").checked = !!state.currentGame.queueEnabled;
   }
