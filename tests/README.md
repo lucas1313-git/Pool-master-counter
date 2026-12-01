@@ -329,6 +329,12 @@ Not part of the app - helpers for testing and for running this machine's own cop
   players), no − on 8-Ball, a small round − on Straight Pool; ⇄ bench rows 60 px, Ann takes
   Kim's seat; drag handles only in Arrange; picking a player moves nothing; the hill lights one
   card; 390x844 fits. `node tests/probe_board_layout.js [screenshot dir]`.
+- `probe_board_fit.js` - the board fits the screen (4351), at 390x844 to 1440x900, on the board and
+  🔍 Show all, with a recorded night's top bar (⏹ 🎤 ⭐ 🎯), the camera's icon and the rotation's
+  timeline: nothing past the right edge (the actions take a row of their own, then the status line,
+  then ☰ 🔍 🎱 lose their words); no actions: one line as before; the board's cards fit the height
+  (two players, a phone's two rows); name, score and + inside each card; iPad landscape keeps its
+  130+ px +. `node tests/probe_board_fit.js [screenshot dir]`.
 - `probe_legibility.js` - readable across the room (4267), 4 players racing to 5 at 1180x820: in
   all 19 themes the + sign, digits, names and card label reach 7:1 and APCA Lc 75 (the shooter's
   tinted card too); digits 130+ px tall; no board text under 14 px; RACKS "2 / 5"; a long name on

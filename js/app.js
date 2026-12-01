@@ -7767,7 +7767,70 @@
     el.appendChild(time);
     updateBoardStatusTime();
     renderStopRaceButtons();
+    scheduleFitBoardTopbar();
   }
+
+  // The top bar on one line while it fits; if not, the table's actions
+  // (⏹ Stop the race, 🎤 Talk, ⭐ Cue, 🎯 Auto cue) go on a row of their own
+  // under it, then the line saying what's played too, then ☰ 🔍 🎱 lose
+  // their words - never past the screen's edge, on the board or the full
+  // page (2026-12-01, the user: "the screen is spilling out of the
+  // viewport in the score and the show all pages"). Tried in that order,
+  // measured each time: the actions come and go during the night.
+  var TOPBAR_LAYOUTS = [[], ["is-stacked"], ["is-stacked", "is-narrow"], ["is-stacked", "is-narrow", "is-icons"]];
+  var fitBoardTopbarPending = false;
+  function scheduleFitBoardTopbar() {
+    if (fitBoardTopbarPending) return;
+    fitBoardTopbarPending = true;
+    requestAnimationFrame(function () {
+      fitBoardTopbarPending = false;
+      fitBoardTopbar();
+    });
+  }
+  function fitBoardTopbar() {
+    var bar = document.getElementById("board-topbar");
+    if (!bar || !bar.getClientRects().length) return;
+    for (var i = 0; i < TOPBAR_LAYOUTS.length; i++) {
+      bar.classList.remove("is-stacked", "is-narrow", "is-icons");
+      TOPBAR_LAYOUTS[i].forEach(function (c) { bar.classList.add(c); });
+      if (boardTopbarFits(bar)) break;
+    }
+  }
+  function boardTopbarFits(bar) {
+    if (bar.scrollWidth > bar.clientWidth + 1) return false;
+    // ☰ Menu, 🔍 Show all, ↩ Undo and 🎱 Game on one line...
+    var tops = ["btn-board-menu", "btn-board-show-all", "btn-board-undo", "btn-board-game"].map(function (id) {
+      var b = document.getElementById(id);
+      return b && b.getClientRects().length ? b.getBoundingClientRect().top : null;
+    }).filter(function (t) { return t !== null; });
+    if (tops.length && Math.max.apply(null, tops) - Math.min.apply(null, tops) > 4) return false;
+    // ...and the line saying what's played in whole words, two lines at most
+    var status = document.getElementById("board-status");
+    if (!status || !status.textContent.trim()) return true;
+    var cs = getComputedStyle(status);
+    var line = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.25;
+    return status.scrollWidth <= status.clientWidth + 1 && status.offsetHeight <= line * 2.5;
+  }
+  (function watchBoardTopbar() {
+    var bar = document.getElementById("board-topbar");
+    if (!bar) return;
+    // (a button shown or hidden, a word changed - not the bar's own layout
+    // class, nor the game's clock ticking)
+    if (window.MutationObserver) new MutationObserver(function (records) {
+      if (records.some(function (r) {
+        var el = r.target.nodeType === 1 ? r.target : r.target.parentNode;
+        return r.target !== bar && !(el && el.closest && el.closest("#board-status-time"));
+      })) scheduleFitBoardTopbar();
+    }).observe(bar, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["class", "hidden"] });
+    // (a new width - and shown again after another screen)
+    var width = -1;
+    if (window.ResizeObserver) new ResizeObserver(function () {
+      if (bar.clientWidth === width) return;
+      width = bar.clientWidth;
+      scheduleFitBoardTopbar();
+    }).observe(bar);
+    else window.addEventListener("resize", scheduleFitBoardTopbar);
+  })();
 
   // (the game's own clock, from its first shot - see markFirstShot)
   function updateBoardStatusTime() {
@@ -8595,9 +8658,10 @@
       var block = value.parentNode, used = 0, others = 0;
       Array.prototype.forEach.call(card.children, function (c) {
         if (c === block) return;
-        var pos = getComputedStyle(c).position;
+        var ccs = getComputedStyle(c), pos = ccs.position;
         if (pos === "absolute" || pos === "fixed" || !c.getClientRects().length) return;
-        used += c.getBoundingClientRect().height;
+        // (with its margins: the room kept over the name for the camera icon)
+        used += c.getBoundingClientRect().height + parseFloat(ccs.marginTop) + parseFloat(ccs.marginBottom);
         others++;
       });
       var label = block.querySelector(".stat-label");
@@ -8615,6 +8679,9 @@
     });
   }
   window.addEventListener("resize", scheduleFitScoreDigits);
+  // (and whenever the cards' room changes but not the window: the top bar
+  // taking a second row, Winner Stays or the rotation's timeline coming in)
+  if (window.ResizeObserver && scoreboard) new ResizeObserver(function () { scheduleFitScoreDigits(); }).observe(scoreboard);
 
   // ---- 🔊 Sounds ----
   function renderSoundSettings() {
