@@ -12040,6 +12040,80 @@ body.network-guest-mode .now-playing-stop-race {
   min-height: 60px;
   font-size: 1.05rem;
 }
+
+/* ✏️ Fix a score: name, − score +, one 60 px row each */
+.fix-score-intro {
+  margin: 0 0 12px;
+  color: var(--text-dim);
+  font-size: 1rem;
+  line-height: 1.4;
+}
+.fix-score-list {
+  list-style: none;
+  margin: 0 0 14px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.fix-score-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 60px;
+  padding: 6px 8px 6px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  transition: border-color 0.3s;
+}
+.fix-score-row.is-changed {
+  border-color: var(--accent);
+}
+.fix-score-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.fix-score-where {
+  display: block;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--text-dim);
+}
+.fix-score-value {
+  min-width: 3.4em;
+  text-align: center;
+  font-size: 1.5rem;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+}
+.fix-score-step {
+  flex: 0 0 auto;
+  width: 56px;
+  height: 56px;
+  min-height: 56px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid var(--text-dim);
+  background: transparent;
+  color: var(--text);
+  font-size: 1.7rem;
+  font-weight: 800;
+  line-height: 1;
+}
+.fix-score-step:disabled {
+  opacity: 0.3;
+}
+.fix-score-done {
+  width: 100%;
+  min-height: 56px;
+  font-size: 1.1rem;
+}
 /* (a narrow card - a phone, many players: the name goes under the number and ⇄ instead of between them) */
 @container (max-width: 300px) {
   .player-panel.card-v2 .player-name,

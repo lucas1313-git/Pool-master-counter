@@ -17,7 +17,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
-<link rel="stylesheet" href="css/style.css?v=20261201a">
+<link rel="stylesheet" href="css/style.css?v=20261203a">
 <script>
   // Applied synchronously, before the stylesheet paints, so a saved theme
   // never flashes the default look first.
@@ -1625,6 +1625,22 @@
         <button type="submit" class="btn btn-primary" id="btn-bench-add" data-i18n="bench.sitIn">Sit in</button>
       </form>
       <button type="button" class="btn btn-ghost bench-sit-out" id="btn-bench-sit-out"></button>
+      <button type="button" class="btn btn-ghost bench-sit-out" id="btn-bench-fix-score" data-i18n="fix.title">✏️ Fix a score</button>
+    </div>
+  </div>
+</div>
+
+<!-- ✏️ Fix a score: anyone's wins, at the table or waiting their turn (js/app.js openFixScoreSheet) -->
+<div id="fix-score-overlay" class="confirm-modal-overlay board-sheet-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="fix-score-title">
+  <div class="confirm-modal-card board-sheet">
+    <div class="board-sheet-head">
+      <h3 class="confirm-modal-title" id="fix-score-title" data-i18n="fix.title">✏️ Fix a score</h3>
+      <button type="button" class="board-sheet-close" id="btn-fix-score-close" data-i18n-aria-label="common.close" aria-label="Close">×</button>
+    </div>
+    <div class="board-sheet-body">
+      <p class="fix-score-intro" id="fix-score-intro"></p>
+      <ul class="fix-score-list" id="fix-score-list"></ul>
+      <button type="button" class="btn btn-primary fix-score-done" id="btn-fix-score-done" data-i18n="fix.done">Done</button>
     </div>
   </div>
 </div>
@@ -3357,35 +3373,35 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
 
 <div id="day-report-print-view" class="hidden"></div>
 
-<script src="js/pairing.js?v=20261201a"></script>
-<script src="js/big-store.js?v=20261201a"></script>
-<script src="js/mp4-clip.js?v=20261201a"></script>
-<script src="js/recording-consent.js?v=20261201a"></script>
-<script src="js/local-recorder.js?v=20261201a"></script>
-<script src="js/lib/pool-day.js?v=20261201a"></script>
-<script src="js/lib/race-math.js?v=20261201a"></script>
-<script src="js/lib/leaderboard-methods.js?v=20261201a"></script>
-<script src="js/lib/pdf-images.js?v=20261201a"></script>
-<script src="js/lib/history-charts.js?v=20261201a"></script>
-<script src="js/lib/handicaps.js?v=20261201a"></script>
-<script src="js/lib/brackets.js?v=20261201a"></script>
-<script src="js/lib/league.js?v=20261201a"></script>
-<script src="js/lib/events.js?v=20261201a"></script>
-<script src="js/lib/chips.js?v=20261201a"></script>
-<script src="js/lib/highlights.js?v=20261201a"></script>
-<script src="js/lib/score-bug.js?v=20261201a"></script>
-<script src="js/lib/payouts.js?v=20261201a"></script>
-<script src="js/lib/night-timeline.js?v=20261201a"></script>
-<script src="js/lib/day-races.js?v=20261201a"></script>
-<script src="js/night-map.js?v=20261201a"></script>
-<script src="js/night-braid.js?v=20261201a"></script>
-<script src="js/app.js?v=20261201a"></script>
-<script src="js/camera-client.js?v=20261201a"></script>
-<script src="js/voice.js?v=20261201a"></script>
+<script src="js/pairing.js?v=20261203a"></script>
+<script src="js/big-store.js?v=20261203a"></script>
+<script src="js/mp4-clip.js?v=20261203a"></script>
+<script src="js/recording-consent.js?v=20261203a"></script>
+<script src="js/local-recorder.js?v=20261203a"></script>
+<script src="js/lib/pool-day.js?v=20261203a"></script>
+<script src="js/lib/race-math.js?v=20261203a"></script>
+<script src="js/lib/leaderboard-methods.js?v=20261203a"></script>
+<script src="js/lib/pdf-images.js?v=20261203a"></script>
+<script src="js/lib/history-charts.js?v=20261203a"></script>
+<script src="js/lib/handicaps.js?v=20261203a"></script>
+<script src="js/lib/brackets.js?v=20261203a"></script>
+<script src="js/lib/league.js?v=20261203a"></script>
+<script src="js/lib/events.js?v=20261203a"></script>
+<script src="js/lib/chips.js?v=20261203a"></script>
+<script src="js/lib/highlights.js?v=20261203a"></script>
+<script src="js/lib/score-bug.js?v=20261203a"></script>
+<script src="js/lib/payouts.js?v=20261203a"></script>
+<script src="js/lib/night-timeline.js?v=20261203a"></script>
+<script src="js/lib/day-races.js?v=20261203a"></script>
+<script src="js/night-map.js?v=20261203a"></script>
+<script src="js/night-braid.js?v=20261203a"></script>
+<script src="js/app.js?v=20261203a"></script>
+<script src="js/camera-client.js?v=20261203a"></script>
+<script src="js/voice.js?v=20261203a"></script>
 <script>
   // The app opens with no network (sw.js, P21) - on http(s) only, not in the iOS app
   if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol) && !(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) {
-    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261201a").catch(function () {}); });
+    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261203a").catch(function () {}); });
   }
 </script>
 </body>

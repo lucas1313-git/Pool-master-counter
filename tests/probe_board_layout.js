@@ -176,8 +176,8 @@ function board(opts) {
       rows: [...li.querySelectorAll(".board-menu-row")].map((r) => ({ text: r.textContent.trim().replace(/\s+/g, " "), primary: r.classList.contains("is-primary"), h: Math.round(r.getBoundingClientRect().height) }))
     };
   }));
-  // (resets live in Backup & Restore since P17)
-  const want = { "Play": ["New game", "Players"], "Tournaments & leagues": ["Tournament", "League", "Challonge"], "Scores & reports": ["Standings", "Stats", "Day Report", "End night"],
+  // (resets live in Backup & Restore since P17; ✏️ Fix a score since 2026-12-03 - see probe_fix_score)
+  const want = { "Play": ["New game", "Fix a score", "Players"], "Tournaments & leagues": ["Tournament", "League", "Challonge"], "Scores & reports": ["Standings", "Stats", "Day Report", "End night"],
     "Camera & video": ["Camera", "Recording", "Tonight's highlights"], "Settings": ["Voice", "Sounds", "Theme", "Language"], "Data & help": ["Backup & Restore", "Multi Tables", "Game Setup Wizard", "Help", "See all"] };
   const sorted = menu.map((m) => m.name).join("|") === Object.keys(want).join("|") && menu.every((m) => m.border && want[m.name].every((w, i) => m.rows[i] && m.rows[i].text.indexOf(w) !== -1) && m.rows.length === want[m.name].length);
   check("☰ Menu: " + menu.map((m) => m.name).join(" · ") + " - each in a border under its name, ▶️ New game first (the primary), 60 px rows", sorted && menu[0].rows[0].primary && menu.every((m) => m.rows.every((r) => r.h >= 60)), menu);

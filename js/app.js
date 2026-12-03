@@ -8271,6 +8271,7 @@
       { key: "menu.secPlay", items: [
         { icon: "▶️", key: "menu.newGame", primary: true, when: notGuest, run: function () { closeBoardMenu(); openQuickGameModal(); } },
         { icon: "⏹", key: "menu.stopRace", when: canStopRace, run: function () { openStopSheet("race"); } },
+        { icon: "✏️", key: "menu.fixScore", when: canFixScores, run: openFixScoreSheet },
         { icon: "👥", key: "menu.players", children: [
           { icon: "👥", key: "menu.playersRoster", run: panel("players-panel") },
           { icon: "↕️", key: "menu.arrange", run: function () { closeBoardMenu(); setArrangeMode(true); } },
@@ -8559,11 +8560,168 @@
     sitOut.textContent = T("bench.sitOut", { name: shortDisplayNameForPlayer(seated) });
     // (with Winner Stays, whoever's next in line comes in - that's the first row)
     sitOut.classList.toggle("hidden", activePlayers().length <= 2 || !!state.currentGame.queueEnabled);
+    document.getElementById("btn-bench-fix-score").classList.toggle("hidden", !canFixScores());
     benchSheetOverlay.classList.remove("hidden");
   }
 
   function closeBenchSheet() {
     benchSheetOverlay.classList.add("hidden");
+  }
+
+  // ---- ✏️ Fix a score ----
+  // Anyone's wins put right - at the table or waiting their turn
+  // (2026-12-03, the user: "i need to be able to adjust the score of a
+  // standby player sometimes we make mistake and we need to correct it").
+  // A win is a game on record, so − takes back that player's last one and
+  // + adds a rack they won against someone - its rating and stats with it,
+  // like any other - and nobody changes seats. A rack that would win the
+  // race is given on the board instead, so the race ends the usual way.
+  var fixScoreOverlay = document.getElementById("fix-score-overlay");
+  function canFixScores() {
+    return !quickCounterMode && state.currentGame.mode === "individual" && state.players.length >= 2 &&
+      !document.body.classList.contains("network-guest-mode");
+  }
+  // (at the table first, then the Winner Stays line in its order, then the rest)
+  function fixScorePlayers() {
+    var seated = activePlayers();
+    return seated.concat(benchPlayers().filter(function (p) { return seated.indexOf(p) === -1; }));
+  }
+  function openFixScoreSheet() {
+    closeBoardMenu();
+    closeBenchSheet();
+    renderFixScoreSheet();
+    fixScoreOverlay.classList.remove("hidden");
+  }
+  function closeFixScoreSheet() {
+    fixScoreOverlay.classList.add("hidden");
+  }
+  function renderFixScoreSheet(changedId) {
+    document.getElementById("fix-score-intro").textContent = T(isRacing() ? "fix.introRace" : "fix.intro");
+    var list = document.getElementById("fix-score-list");
+    list.innerHTML = "";
+    var stepButton = function (text, cls, label, disabled, run) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn fix-score-step " + cls;
+      b.textContent = text;
+      b.setAttribute("aria-label", label);
+      b.disabled = disabled;
+      b.addEventListener("click", run);
+      return b;
+    };
+    fixScorePlayers().forEach(function (p) {
+      var wins = state.playerWins[p.id] || 0;
+      var li = document.createElement("li");
+      li.className = "fix-score-row" + (p.id === changedId ? " is-changed" : "");
+      li.dataset.playerId = p.id;
+      var who = document.createElement("span");
+      who.className = "fix-score-name";
+      who.textContent = p.name;
+      var where = document.createElement("span");
+      where.className = "fix-score-where";
+      where.textContent = T(p.playing ? "fix.atTable" : "fix.waiting");
+      who.appendChild(where);
+      var value = document.createElement("span");
+      value.className = "fix-score-value";
+      value.textContent = isRacing() ? wins + " / " + effectiveRaceTarget(p.id) : String(wins);
+      li.appendChild(who);
+      li.appendChild(stepButton("−", "fix-score-minus", T("fix.minusAria", { name: p.name }), !wins, function () { fixScoreTakeBack(p); }));
+      li.appendChild(value);
+      li.appendChild(stepButton("+", "fix-score-plus", T("fix.plusAria", { name: p.name }), false, function () { fixScoreAdd(p); }));
+      list.appendChild(li);
+    });
+  }
+  // −: their last win this race taken back, wherever it's kept (or, a win
+  // carried over from an earlier race with no game here, just the count)
+  function fixScoreTakeBack(p) {
+    var from = state.playerWins[p.id] || 0;
+    if (!from) return;
+    var raceId = state.secondRace ? currentRaceId(null) : null;
+    var game = state.gameHistory.filter(function (g) {
+      return g && typeof g !== "string" && !g.tournamentId && (g.winnerIds || []).indexOf(p.id) !== -1 && (!raceId || g.raceId === raceId);
+    })[0];
+    var msg = game
+      ? T("fix.takeBackConfirm", { name: p.name, other: (game.opponentNames || []).join(", "), time: formatTimestamp(game.ts), from: from, to: from - 1 })
+      : T("fix.takeBackConfirmCount", { name: p.name, from: from, to: from - 1 });
+    confirmModal(msg, function () {
+      if (game) {
+        if (state.raceClosedPending && state.raceClosedPending.ts === game.ts) state.raceClosedPending = null;
+        removeGamesEverywhere([game.ts]);
+        state.gamesPlayedCount = Math.max(0, state.gamesPlayedCount - 1);
+      }
+      state.playerWins[p.id] = Math.max(0, (state.playerWins[p.id] || 0) - 1);
+      fixScoreSaved(p);
+    });
+  }
+  // +: a rack they won and wasn't counted - against whom?
+  function fixScoreAdd(p) {
+    var from = state.playerWins[p.id] || 0;
+    if (isRacing() && from + 1 >= effectiveRaceTarget(p.id)) {
+      alertModal(T("fix.raceWon", { name: p.name }));
+      return;
+    }
+    var others = fixScorePlayers().filter(function (q) { return q !== p; });
+    tournamentChooser(T("fix.whoLost", { name: p.name }), others.map(function (q) {
+      return { label: q.name, run: function () { fixScoreRecordWin(p, q); } };
+    }));
+  }
+  function fixScoreRecordWin(p, q) {
+    var ts = new Date().toISOString();
+    var typeLabel = GAME_TYPES[state.currentGame.gameType].label;
+    var targetSuffix = state.currentGame.unit === "rack" && state.currentGame.target <= 1 ? "" : " (target " + state.currentGame.target + ")";
+    state.playerWins[p.id] = (state.playerWins[p.id] || 0) + 1;
+    var raceTally = {};
+    fixScorePlayers().forEach(function (x) { raceTally[x.name] = state.playerWins[x.id] || 0; });
+    state.gameHistory.unshift({
+      ts: ts,
+      raceId: currentRaceId(ts),
+      gameType: state.currentGame.gameType,
+      gameLabel: typeLabel,
+      target: state.currentGame.target,
+      winnerNames: [p.name],
+      winnerIds: [p.id],
+      isTeam: false,
+      unit: state.currentGame.unit,
+      teamRated: false,
+      rotatingTeams: false,
+      teamId: null,
+      teamComboKey: null,
+      opponentNames: [q.name],
+      mvpId: p.id,
+      mvpName: p.name,
+      durationMs: null,
+      summary: p.name + " won " + typeLabel + targetSuffix,
+      wonRace: false,
+      raceTarget: effectiveRaceTarget(p.id),
+      scores: null,
+      raceTally: raceTally,
+      raceTeams: null,
+      skunk: false,
+      raceCount: 0,
+      ballsLeftOnTable: null,
+      pointsGapAtWin: null,
+      teamCredit: null,
+      turns: null,
+      breakerName: null,
+      tags: null,
+      // (✏️ put in afterwards, not tapped at the table)
+      fixedAfter: true
+    });
+    trimGameHistory();
+    if (!noStatsMode) {
+      applyPairwiseRatingResult(p.name, q.name, ts, currentGameRatingWeight());
+      saveRatingsToStorage(PLAYER_RATINGS);
+    }
+    state.gamesPlayedCount += 1;
+    fixScoreSaved(p);
+  }
+  // (↩ Undo's snapshots are from before the fix - it starts over, as after
+  // a game edited in Recent Games)
+  function fixScoreSaved(p) {
+    clearUndo();
+    saveState();
+    renderAll();
+    renderFixScoreSheet(p.id);
   }
 
   // Someone from the bench takes this seat (its place on the board, its
@@ -8880,6 +9038,10 @@
       closeBenchSheet();
       togglePlaying(id);
     });
+    document.getElementById("btn-bench-fix-score").addEventListener("click", openFixScoreSheet);
+    document.getElementById("btn-fix-score-close").addEventListener("click", closeFixScoreSheet);
+    document.getElementById("btn-fix-score-done").addEventListener("click", closeFixScoreSheet);
+    fixScoreOverlay.addEventListener("click", function (e) { if (e.target === fixScoreOverlay) closeFixScoreSheet(); });
 
     document.addEventListener("keydown", function (e) {
       if (e.key !== "Escape" || e.defaultPrevented) return;
@@ -8887,6 +9049,7 @@
       if (top === gameSheetOverlay) closeGameSheet();
       else if (top === boardMenuOverlay) closeBoardMenu();
       else if (top === benchSheetOverlay) closeBenchSheet();
+      else if (top === fixScoreOverlay) closeFixScoreSheet();
       else return;
       e.preventDefault();
     });

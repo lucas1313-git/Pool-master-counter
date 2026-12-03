@@ -335,6 +335,11 @@ Not part of the app - helpers for testing and for running this machine's own cop
   then ☰ 🔍 🎱 lose their words); no actions: one line as before; the board's cards fit the height
   (two players, a phone's two rows); name, score and + inside each card; iPad landscape keeps its
   130+ px +. `node tests/probe_board_fit.js [screenshot dir]`.
+- `probe_fix_score.js` - ✏️ Fix a score (4353), Kim v Jo at the table, Ann and Bob waiting (Winner
+  Stays, race to 5): ☰ Menu opens the sheet, everyone with their race score; + asks who they beat
+  and puts that game on record, rated, nobody moving seats; − asks first and takes back their last
+  win with its rating change; a rack that would win the race is refused; the bench (⇄) opens it
+  too; a reload keeps it; not in Teams. `node tests/probe_fix_score.js [screenshot dir]`.
 - `probe_legibility.js` - readable across the room (4267), 4 players racing to 5 at 1180x820: in
   all 19 themes the + sign, digits, names and card label reach 7:1 and APCA Lc 75 (the shooter's
   tinted card too); digits 130+ px tall; no board text under 14 px; RACKS "2 / 5"; a long name on
