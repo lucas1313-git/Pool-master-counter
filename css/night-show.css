@@ -1,0 +1,305 @@
+/* 🎬 Replay, in 🧊 The night in 3D (js/night-show.js, 2026-12-04, the user:
+   "I need to be able to see clearly who is playing against whom"): the
+   show's canvas, its timeline with a mark per match, and the controls under
+   it - big enough to hit from a chair, in the theme's own colours. */
+.pmc-ns {
+  display: block;
+  color: var(--text);
+}
+
+.pmc-ns-empty {
+  color: var(--text-dim);
+  padding: 14px 0;
+  margin: 0;
+}
+
+.pmc-ns-stage {
+  position: relative;
+  border-radius: var(--radius, 14px);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+
+.pmc-ns-stage canvas {
+  display: block;
+  width: 100%;
+  cursor: pointer;
+}
+
+.pmc-ns-stage:focus-visible,
+.pmc-ns-track:focus-visible,
+.pmc-ns-btn:focus-visible,
+.pmc-ns-mark:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ▶ Play the night: in the middle of the picture until it plays */
+.pmc-ns-big {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  min-height: 64px;
+  padding: 0 30px;
+  font-size: 1.45rem;
+  border-radius: 999px;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.5);
+}
+
+.pmc-ns-big:active {
+  transform: translate(-50%, -50%) scale(0.96);
+}
+
+.pmc-ns-big[hidden] {
+  display: none;
+}
+
+/* the timeline: played part filled, a mark per event (tap one to go there) */
+.pmc-ns-track {
+  position: relative;
+  height: 34px;
+  margin: 12px 4px 4px;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.pmc-ns-track::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 13px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+}
+
+.pmc-ns-fill {
+  position: absolute;
+  left: 0;
+  top: 13px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.pmc-ns-knob {
+  position: absolute;
+  top: 7px;
+  width: 20px;
+  height: 20px;
+  margin-left: -10px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 3px solid var(--bg-panel);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+
+.pmc-ns-marks {
+  position: absolute;
+  inset: 0;
+}
+
+.pmc-ns-mark {
+  position: absolute;
+  top: 0;
+  width: 22px;
+  height: 34px;
+  margin: 0 0 0 -11px;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.pmc-ns-mark::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  top: 6px;
+  width: 6px;
+  height: 22px;
+  border-radius: 3px;
+  background: var(--text);
+  opacity: 0.75;
+}
+
+.pmc-ns-mark-intro::after,
+.pmc-ns-mark-finale::after {
+  background: var(--text-dim);
+  height: 14px;
+  top: 10px;
+}
+
+.pmc-ns-busy {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+/* the controls */
+.pmc-ns-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.pmc-ns-btn {
+  font: inherit;
+  font-weight: 800;
+  min-height: 48px;
+  min-width: 48px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text);
+  cursor: pointer;
+  box-shadow: none;
+}
+
+.pmc-ns-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.pmc-ns-prev,
+.pmc-ns-play,
+.pmc-ns-next,
+.pmc-ns-sound {
+  font-size: 1.25rem;
+  padding: 0 10px;
+}
+
+.pmc-ns-play {
+  min-width: 64px;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+.pmc-ns-time {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+  min-width: 92px;
+  text-align: center;
+}
+
+.pmc-ns-speeds {
+  display: inline-flex;
+  gap: 0;
+}
+
+.pmc-ns-speed {
+  border-radius: 0;
+  min-width: 52px;
+  margin-left: -1px;
+}
+
+.pmc-ns-speed:first-child {
+  border-radius: 12px 0 0 12px;
+  margin-left: 0;
+}
+
+.pmc-ns-speed:last-child {
+  border-radius: 0 12px 12px 0;
+}
+
+.pmc-ns-speed.pmc-ns-on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+.pmc-ns-save {
+  margin-left: auto;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+/* 🎞️ the video: its progress, Cancel; then "ready" and 📤 again */
+.pmc-ns-export {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+}
+
+.pmc-ns-export[hidden],
+.pmc-ns-export [hidden] {
+  display: none;
+}
+
+.pmc-ns-x-busy,
+.pmc-ns-x-done {
+  border-color: var(--accent);
+}
+
+.pmc-ns-prog {
+  flex: 1 1 100%;
+  height: 10px;
+  border-radius: 5px;
+  overflow: hidden;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+}
+
+.pmc-ns-prog i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--accent);
+  transition: width 0.2s linear;
+}
+
+.pmc-ns-msg {
+  flex: 1 1 220px;
+  font-weight: 700;
+}
+
+.pmc-ns-hint {
+  margin: 8px 0 0;
+  color: var(--text-dim);
+  font-size: 0.85rem;
+}
+
+/* the words of what's on show, for a screen reader */
+.pmc-ns-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (max-width: 560px) {
+  .pmc-ns-save {
+    flex: 1 1 100%;
+    margin-left: 0;
+  }
+
+  .pmc-ns-time {
+    min-width: 0;
+  }
+}
