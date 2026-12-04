@@ -82,8 +82,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const notDialogs = dialogs.filter((d) => !d.ok).map((d) => d.id);
   check("every popup (" + dialogs.length + ") is a named dialog: role, aria-modal, aria-labelledby", dialogs.length >= 40 && notDialogs.length === 0, notDialogs);
 
-  // ---- ☰ Menu by keyboard ----
-  await page.focus("#btn-board-menu");
+  // ---- ☰ Menu by keyboard: ⚙️ Quick settings, Enter, Tab to ☰ Menu, Enter ----
+  await page.focus("#btn-quick-settings");
+  await page.keyboard.press("Enter");
+  await sleep(150);
+  await page.keyboard.press("Tab");
+  const tabbedTo = await page.evaluate(() => document.activeElement && document.activeElement.id);
   await page.keyboard.press("Enter");
   await sleep(350);
   const inMenu = await page.evaluate(() => document.getElementById("board-menu-overlay").contains(document.activeElement));
@@ -101,8 +105,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await page.keyboard.press("Escape");
   await sleep(300);
   const after = await page.evaluate(() => ({ closed: document.getElementById("board-menu-overlay").classList.contains("hidden"), focus: document.activeElement && document.activeElement.id }));
-  check("☰ Menu by keyboard: the focus goes in, 30 Tabs stay inside, Escape closes it, the focus back on ☰", inMenu && trapped.every(Boolean) && after.closed && after.focus === "btn-board-menu", { inMenu, trapped: trapped.filter((x) => !x).length, after });
-  await page.click("#btn-board-menu");
+  check("☰ Menu by keyboard (⚙️ Quick settings, Tab, Enter): the focus goes in, 30 Tabs stay inside, Escape closes it, the focus back on ⚙️", tabbedTo === "btn-board-menu" && inMenu && trapped.every(Boolean) && after.closed && after.focus === "btn-quick-settings", { tabbedTo, inMenu, trapped: trapped.filter((x) => !x).length, after });
+  await page.click("#btn-quick-settings"); await page.click("#btn-board-menu");
   await sleep(250);
   await page.evaluate(() => [...document.querySelectorAll("#board-menu-list .board-menu-row")].find((b) => b.dataset.menuKey === "menu.endNight").click());
   await sleep(500);
@@ -166,7 +170,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const english = await page.evaluate(() => [...document.querySelectorAll("#app [aria-label]")].filter((e) => e.getClientRects().length).map((e) => e.getAttribute("aria-label")).filter((l) => /Add point|Remove point|Undo last win|View stats|Move .* queue|Win the rack|Select [A-Z]/.test(l)));
   check("...no English label left on the board", english.length === 0, english);
   await page.evaluate(() => { const x = document.querySelector("#win-banner .win-banner-close"); if (x) x.click(); });
-  await page.click("#btn-board-menu");
+  await page.click("#btn-quick-settings"); await page.click("#btn-board-menu");
   await sleep(250);
   await page.evaluate(() => [...document.querySelectorAll("#board-menu-list .board-menu-row")].find((b) => b.dataset.menuKey === "menu.endNight").click());
   await sleep(600);

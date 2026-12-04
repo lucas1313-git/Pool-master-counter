@@ -80,7 +80,7 @@ function seededBoard() {
 
   // ---- Show All, then the next launch ----
   let page = await open(1180, 820, seededBoard());
-  await page.click("#btn-board-menu");
+  await page.click("#btn-quick-settings"); await page.click("#btn-board-menu");
   await sleep(200);
   // (🔍 See all: straight from the menu's first page)
   await page.evaluate(() => [...document.querySelectorAll("#board-menu-list .board-menu-row")].find((b) => b.dataset.menuKey === "menu.allSettings").click());
@@ -104,7 +104,7 @@ function seededBoard() {
   // ---- a rotation lineup to build, from the board (🎱 Game › Edit the lineup…) ----
   await page.evaluate(() => { if (!document.getElementById("app").classList.contains("focus-mode")) document.getElementById("btn-toggle-focus").click(); });
   await sleep(200);
-  await page.click("#btn-board-game");
+  await page.click("#btn-quick-settings"); await page.click("#btn-board-game");
   await sleep(300);
   await page.click('input[name="gs-rotation"][value="8-9"]');
   await sleep(100);
@@ -146,7 +146,7 @@ function seededBoard() {
   await page.evaluate(() => { localStorage.clear(); localStorage.setItem("poolMasterCounter.migratedFromRepo.v1", "1"); localStorage.setItem("poolMasterCounter.onboardingSeen.v1", "1"); });
   await page.goto(BASE, { waitUntil: "networkidle2" });
   await sleep(900);
-  await page.click("#btn-board-menu"); await sleep(200);
+  await page.click("#btn-quick-settings"); await page.click("#btn-board-menu"); await sleep(200);
   await page.evaluate(() => [...document.querySelectorAll("#board-menu-list .board-menu-row")].find((b) => b.dataset.menuKey === "menu.players").click()); await sleep(150);
   await page.evaluate(() => [...document.querySelectorAll("#board-menu-list .board-menu-row")].find((b) => b.dataset.menuKey === "menu.welcomePlayer").click()); await sleep(400);
   await page.click("#btn-onboarding-go"); await sleep(300);

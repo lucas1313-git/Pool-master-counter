@@ -67,7 +67,7 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
       await sleep(200);
     };
     const menu = async (key) => {
-      await page.click("#btn-board-menu");
+      await page.click("#btn-quick-settings"); await page.click("#btn-board-menu");
       await sleep(250);
       const ok = await page.evaluate((key) => { const r = [...document.querySelectorAll("#board-menu-list .board-menu-row")].find((x) => x.dataset.menuKey === key); if (r) r.click(); return !!r; }, key);
       await sleep(400);
@@ -91,11 +91,12 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
     };
 
     // ---- the board's own ⏹ Stop the race: there once the race has a game in it ----
-    const stopBtn = () => page.evaluate(() => { const b = document.getElementById("btn-board-stop-race"), r = b.getBoundingClientRect(); return { shown: !b.classList.contains("hidden") && r.width > 0 && r.height >= 44, text: b.textContent, inBar: !!b.closest("#board-topbar") }; });
+    // (in ⚙️ Quick settings since 2026-12-04: looked at with it open)
+    const stopBtn = async () => { await page.click("#btn-quick-settings"); await sleep(150); const s = await page.evaluate(() => { const b = document.getElementById("btn-board-stop-race"), r = b.getBoundingClientRect(); return { shown: !b.classList.contains("hidden") && r.width > 0 && r.height >= 44, text: b.textContent, inBar: !!b.closest("#quick-settings-panel") }; }); await page.keyboard.press("Escape"); await sleep(150); return s; };
     const none = await stopBtn();
     await win("Kim");
     const one = await stopBtn();
-    check("the board: no ⏹ Stop the race before a game of the race is played; there (in the top bar) after one", !none.shown && one.shown && one.inBar && one.text === "⏹ Stop the race", { none, one });
+    check("the board: no ⏹ Stop the race before a game of the race is played; there (in ⚙️ Quick settings) after one", !none.shown && one.shown && one.inBar && one.text === "⏹ Stop the race", { none, one });
 
     // ---- a race: Kim 3 – Jo 2, Jo the last two ----
     for (const n of ["Kim", "Kim", "Jo", "Jo"]) await win(n);
@@ -117,7 +118,7 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
     const gone = await stopBtn(); // (the race just stopped: a new one, nothing in it yet)
     await win("Kim");
     await win("Jo");
-    await page.click("#btn-board-stop-race");
+    await page.click("#btn-quick-settings"); await page.click("#btn-board-stop-race");
     await sleep(400);
     s = await sheet();
     if (OUT) await page.screenshot({ path: path.join(OUT, "stop_race_board_button.png") });

@@ -160,7 +160,7 @@ function measureContrast() {
 
   // ---- Practice ----
   await open(board({ two: true }));
-  await page.click("#btn-board-game");
+  await page.click("#btn-quick-settings"); await page.click("#btn-board-game");
   await sleep(300);
   await page.click("#gs-practice");
   await page.click("#btn-game-sheet-apply");
@@ -170,7 +170,7 @@ function measureContrast() {
   await sleep(400);
   const stillOff = await page.evaluate(() => ({ cb: document.getElementById("no-stats-checkbox").checked, badge: !document.getElementById("practice-badge").classList.contains("hidden") }));
   check("Practice from 🎱 Game: asked first - No leaves it off, no badge", asked && !stillOff.cb && !stillOff.badge, { asked, stillOff });
-  await page.click("#btn-board-game");
+  await page.click("#btn-quick-settings"); await page.click("#btn-board-game");
   await sleep(300);
   await page.click("#gs-practice");
   await page.click("#btn-game-sheet-apply");
@@ -214,7 +214,7 @@ function measureContrast() {
   await tapPlus(0);
   a = await audio();
   check("All: the point too - and everything reaches the speakers through the volume (30% -> 0.30)", a.osc > 0 && a.toSpeakers.length >= 1 && a.toSpeakers.every((n) => n === "GainNode:0.30"), a);
-  await page.click("#btn-board-menu");
+  await page.click("#btn-quick-settings"); await page.click("#btn-board-menu");
   await sleep(200);
   await page.evaluate(() => [...document.querySelectorAll("#board-menu-list .board-menu-row")].find((b) => b.dataset.menuKey === "menu.sounds").click());
   await sleep(200);

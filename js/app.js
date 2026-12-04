@@ -6957,34 +6957,6 @@
     speakKeypadOnHillChange(who, wasOnHill, willBeOnHill);
   }
 
-  // "Team A 3 – 2 Team B" over the team cards - that exact translated
-  // vs-style phrasing only makes sense for exactly two sides, so a third
-  // active team (whichever two slots are actually occupied needn't be
-  // A and B specifically) falls back to a plain "name wins · name wins"
-  // list instead of guessing which pair to run the "–" template on.
-  function buildTeamsHeader() {
-    var el = document.createElement("div");
-    el.className = "teams-header";
-    var activeIds = TEAM_IDS.filter(function (id) {
-      return teamMembersLive(id).length > 0;
-    });
-    if (activeIds.length === 2) {
-      el.textContent = T("teams.header", {
-        nameA: teamBoardNames(activeIds[0], teamMembersLive(activeIds[0])),
-        nameB: teamBoardNames(activeIds[1], teamMembersLive(activeIds[1])),
-        a: state.teamWins[activeIds[0]] || 0,
-        b: state.teamWins[activeIds[1]] || 0
-      });
-    } else {
-      el.textContent = activeIds
-        .map(function (id) {
-          return teamBoardNames(id, teamMembersLive(id)) + " " + (state.teamWins[id] || 0);
-        })
-        .join(" · ");
-    }
-    return el;
-  }
-
   function renderNowPlayingBanner() {
     var type = GAME_TYPES[state.currentGame.gameType];
     nowPlayingBanner.innerHTML = "";
@@ -7845,11 +7817,15 @@
     });
     input.addEventListener("change", function () {
       var v = parseInt(input.value, 10);
-      if (!(v >= min && v <= max)) {
+      if (isNaN(v)) {
         input.value = value;
         size();
         return;
       }
+      // (out of range: held to it - 250 games is 99)
+      v = Math.max(min, Math.min(max, v));
+      input.value = v;
+      size();
       if (v !== value) commit(v);
     });
     // (a redraw skipped while typing: done now)
@@ -7880,14 +7856,10 @@
     checkRaceAfterTargetChange(function () { restoreRaceTarget(old); });
   }
 
-  // The top bar on one line while it fits; if not, the table's actions
-  // (⏹ Stop the race, 🎤 Talk, ⭐ Cue, 🎯 Auto cue) go on a row of their own
-  // under it, then the line saying what's played too, then ☰ 🔍 🎱 lose
-  // their words - never past the screen's edge, on the board or the full
-  // page (2026-12-01, the user: "the screen is spilling out of the
-  // viewport in the score and the show all pages"). Tried in that order,
-  // measured each time: the actions come and go during the night.
-  var TOPBAR_LAYOUTS = [[], ["is-stacked"], ["is-stacked", "is-narrow"], ["is-stacked", "is-narrow", "is-icons"]];
+  // The top bar is ⚙️ Quick settings and the line saying what's played
+  // (the line wraps as it needs) - every other button is in the drop-down
+  // (2026-12-04, the user: "the new UI is not working"). Measured after
+  // each change only for where the bar ends.
   var fitBoardTopbarPending = false;
   function scheduleFitBoardTopbar() {
     if (fitBoardTopbarPending) return;
@@ -7900,28 +7872,8 @@
   function fitBoardTopbar() {
     var bar = document.getElementById("board-topbar");
     if (!bar || !bar.getClientRects().length) return;
-    for (var i = 0; i < TOPBAR_LAYOUTS.length; i++) {
-      bar.classList.remove("is-stacked", "is-narrow", "is-icons");
-      TOPBAR_LAYOUTS[i].forEach(function (c) { bar.classList.add(c); });
-      if (boardTopbarFits(bar)) break;
-    }
-    // (where the bar ends: the giant shot clock starts under it - ⭐ Cue, 🎤 on its second row stay usable)
+    // (where the bar ends: the giant shot clock starts under it - ⚙️ Quick settings stays usable)
     document.documentElement.style.setProperty("--board-topbar-bottom", Math.round(bar.getBoundingClientRect().bottom) + "px");
-  }
-  function boardTopbarFits(bar) {
-    if (bar.scrollWidth > bar.clientWidth + 1) return false;
-    // ☰ Menu, 🔍 Show all, ↩ Undo and 🎱 Game on one line...
-    var tops = ["btn-board-menu", "btn-board-show-all", "btn-board-players", "btn-board-undo", "btn-board-session", "btn-board-game"].map(function (id) {
-      var b = document.getElementById(id);
-      return b && b.getClientRects().length ? b.getBoundingClientRect().top : null;
-    }).filter(function (t) { return t !== null; });
-    if (tops.length && Math.max.apply(null, tops) - Math.min.apply(null, tops) > 4) return false;
-    // ...and the line saying what's played in whole words, two lines at most
-    var status = document.getElementById("board-status");
-    if (!status || !status.textContent.trim()) return true;
-    var cs = getComputedStyle(status);
-    var line = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.25;
-    return status.scrollWidth <= status.clientWidth + 1 && status.offsetHeight <= line * 2.5;
   }
   (function watchBoardTopbar() {
     var bar = document.getElementById("board-topbar");
@@ -9238,11 +9190,11 @@
     setTimeout(showBoardTips, 450);
   }
 
-  // ---- three tips on the board, once ----
+  // ---- two tips on the board, once: + and ⚙️ Quick settings ----
   var BOARD_TIPS_KEY = "poolMasterCounter.boardTipsSeen.v1";
   function showBoardTips() {
     try { if (localStorage.getItem(BOARD_TIPS_KEY) === "1") return; } catch (e) {}
-    var plus = scoreboard.querySelector(".btn-ball.plus"), undo = document.getElementById("btn-board-undo"), game = document.getElementById("btn-board-game");
+    var plus = scoreboard.querySelector(".btn-ball.plus"), quick = document.getElementById("btn-quick-settings");
     if (!plus || !appRoot.classList.contains("focus-mode") || appRoot.classList.contains("hidden")) return;
     var tips = document.getElementById("board-tips");
     tips.classList.remove("hidden");
@@ -9256,17 +9208,31 @@
       tip.classList.toggle("points-down", !!above);
     };
     place(document.getElementById("board-tip-plus"), plus, true);
-    place(document.getElementById("board-tip-game"), game, false);
-    place(document.getElementById("board-tip-undo"), undo, false);
-    // (↩ Undo sits right beside 🎱 Game: its tip steps aside, left - or
-    // down, if there's no room on the left)
-    var tu = document.getElementById("board-tip-undo"), tg = document.getElementById("board-tip-game");
-    var a = tu.getBoundingClientRect(), b = tg.getBoundingClientRect();
-    if (a.right > b.left - 8 && a.left < b.right + 8 && a.bottom > b.top && a.top < b.bottom) {
-      var left = b.left - 8 - a.width;
-      if (left >= 8) tu.style.left = Math.round(left) + "px";
-      else tu.style.top = Math.round(b.bottom + 10) + "px";
-    }
+    place(document.getElementById("board-tip-quick"), quick, false);
+  }
+  // ⚙️ Quick settings: opened and closed by its own button; a tap on one of
+  // its buttons, a tap anywhere else or Escape closes it again.
+  function wireQuickSettings() {
+    var btn = document.getElementById("btn-quick-settings"), panel = document.getElementById("quick-settings-panel");
+    var setOpen = function (open) {
+      panel.classList.toggle("hidden", !open);
+      btn.setAttribute("aria-expanded", open ? "true" : "false");
+    };
+    var isOpen = function () { return !panel.classList.contains("hidden"); };
+    btn.addEventListener("click", function () { setOpen(!isOpen()); });
+    // (before the button's own click: the focus on ⚙️, so a sheet it opens
+    // gives it back there when it closes, not to a button now hidden)
+    panel.addEventListener("click", function (e) { if (e.target.closest("button")) btn.focus({ preventScroll: true }); }, true);
+    // (after it - 🎤's hold has been let go by then)
+    panel.addEventListener("click", function (e) { if (e.target.closest("button")) setOpen(false); });
+    document.addEventListener("pointerdown", function (e) {
+      if (isOpen() && !(e.target.closest && e.target.closest("#quick-settings"))) setOpen(false);
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key !== "Escape" || !isOpen()) return;
+      setOpen(false);
+      btn.focus();
+    });
   }
   function closeBoardTips() {
     document.getElementById("board-tips").classList.add("hidden");
@@ -9328,6 +9294,7 @@
     document.getElementById("btn-board-session").addEventListener("click", function () {
       expandAndScrollToPanel("game-setup-panel", "btn-toggle-game-setup-panel");
     });
+    wireQuickSettings();
     document.getElementById("btn-back-to-board").addEventListener("click", function () {
       setFocusMode(true);
       window.scrollTo(0, 0);
@@ -9513,7 +9480,6 @@
       // two teams: half the board each, as before Team C; three or more share it
       var teamCount = TEAM_IDS.filter(function (teamId) { return teamMembersLive(teamId).length; }).length;
       scoreboard.className = "scoreboard scoreboard-teams" + (teamCount > 2 ? " scoreboard-teams-many" : "");
-      scoreboard.appendChild(buildTeamsHeader());
       TEAM_IDS.forEach(function (teamId) {
         var members = teamMembersLive(teamId);
         if (!members.length) return;

@@ -1,5 +1,6 @@
 // The board's layout (P13 steps 2-6). Kim v Jo (Ann, Bob on the bench), 8-Ball race to 5, at 1180x820:
-// - top bar: ☰ Menu, one line ("8-Ball · Race to 5", its race typed in - 2026-12-04), ↩ Undo, 🎱 Current game settings - and no other setting
+// - top bar: ⚙️ Quick settings (☰ Menu, ↩ Undo, 🎱 Current game settings in its drop-down), one line ("8-Ball · Race to 5",
+//   its race typed in - 2026-12-04) - and no other setting
 //   (select, box, switch) anywhere on the board;
 // - 🎱 Game: one sheet, nothing changes until Apply (Cancel leaves it all); Apply sets Straight
 //   Pool, race to 7 and Winner Stays together, says so in the banner, and the line follows;
@@ -86,27 +87,27 @@ function board(opts) {
     // (and since 2026-12-04 the numbers typed right in a line - the race's, the rotation's: .title-number-input)
     const settings = [...panel.querySelectorAll("select, input")].filter((e) => vis(e) && !e.closest(".board-sheet") && e.id !== "board-winner-stays-checkbox" && !e.classList.contains("title-number-input"));
     return {
-      menu: vis(document.getElementById("btn-board-menu")), game: vis(document.getElementById("btn-board-game")),
-      undo: !!document.querySelector("#board-topbar #btn-board-undo"),
+      quick: vis(document.getElementById("btn-quick-settings")),
+      inQuick: ["btn-board-menu", "btn-board-undo", "btn-board-game"].every((id) => document.querySelector("#quick-settings-panel #" + id)),
       line: [...document.getElementById("board-status").childNodes].map(function f(n) { return n.nodeType === 3 ? n.textContent : n.tagName === "INPUT" ? n.value : [...n.childNodes].map(f).join(""); }).join("").trim(),
       lineControls: document.querySelectorAll("#board-status input:not(.title-number-input), #board-status select, #board-status button").length,
       lineNumbers: [...document.querySelectorAll("#board-status .title-number-input")].map((i) => i.value),
       settings: settings.map((e) => e.id || e.name || e.type)
     };
   });
-  check("top bar: ☰ Menu, one line \"8-Ball · Race to 5\" - its race a box to type in, nothing else (2026-12-04) - ↩ Undo, 🎱 Current game settings", bar.menu && bar.game && bar.undo && /^8-Ball · Race to 5/.test(bar.line) && bar.lineControls === 0 && bar.lineNumbers.join() === "5", bar);
+  check("top bar: ⚙️ Quick settings (☰ Menu, ↩ Undo, 🎱 Current game settings in it), one line \"8-Ball · Race to 5\" - its race a box to type in, nothing else (2026-12-04)", bar.quick && bar.inQuick && /^8-Ball · Race to 5/.test(bar.line) && bar.lineControls === 0 && bar.lineNumbers.join() === "5", bar);
   check("...and no other setting on the board (no select, box or switch - but 🎱 Winner Stays and the lines' numbers)", bar.settings.length === 0, bar.settings);
   if (OUT) await page.screenshot({ path: path.join(OUT, "layout_board.png") });
 
   // ---- 🎱 Game ----
-  await page.click("#btn-board-game");
+  await page.click("#btn-quick-settings"); await page.click("#btn-board-game");
   await sleep(300);
   await page.select("#gs-game-type", "straight");
   await page.click("#btn-game-sheet-cancel");
   await sleep(300);
   let s = await st();
   check("🎱 Game: nothing changes until Apply - Cancel leaves 8-Ball", s.currentGame.gameType === "8ball" && (await bannerText()) === "", { type: s.currentGame.gameType });
-  await page.click("#btn-board-game");
+  await page.click("#btn-quick-settings"); await page.click("#btn-board-game");
   await sleep(300);
   const sheet = await page.evaluate(() => ({ rot: [...document.querySelectorAll('input[name="gs-rotation"]')].filter((r) => r.closest("label").offsetParent).map((r) => r.closest("label").textContent.trim()), fields: ["gs-game-type", "gs-target", "gs-race-to", "gs-winner-stays", "gs-timed", "gs-shot-clock", "gs-practice"].every((id) => !!document.getElementById(id)), teams: !!document.querySelector('input[name="gs-mode"][value="teams"]') }));
   check("...one sheet: game, target, race, rotation (Off, 8/9 alternate, 8/9/10), players/teams, Winner Stays, timed, shot clock, practice", sheet.fields && sheet.teams && JSON.stringify(sheet.rot) === JSON.stringify(["Off", "8/9 alternate", "8/9/10"]), sheet);
@@ -124,7 +125,7 @@ function board(opts) {
   check("...Apply: Straight Pool to 100, race to 7, Winner Stays - all at once", s.currentGame.gameType === "straight" && s.currentGame.target === 100 && s.raceToWinsTarget === 7 && s.currentGame.queueEnabled === true, { type: s.currentGame.gameType, target: s.currentGame.target, race: s.raceToWinsTarget, q: s.currentGame.queueEnabled });
   check("...said in the banner, and the line follows", /Straight Pool to 100 points/.test(banner) && /Race to 7/.test(banner) && /Winner Stays on/.test(banner) && /^Straight Pool to 100 points · Race to 7 · Winner stays/.test(line), { banner, line });
   // rotation 8/9/10
-  await page.click("#btn-board-game");
+  await page.click("#btn-quick-settings"); await page.click("#btn-board-game");
   await sleep(300);
   await page.click('input[name="gs-rotation"][value="8-9-10"]');
   await page.click("#btn-game-sheet-apply");
@@ -133,7 +134,7 @@ function board(opts) {
   line = await page.evaluate(() => [...document.getElementById("board-status").childNodes].map(function f(n) { return n.nodeType === 3 ? n.textContent : n.tagName === "INPUT" ? n.value : [...n.childNodes].map(f).join(""); }).join(""));
   check("...8/9/10 chip: the rotation 8-Ball, 9-Ball, 10-Ball, on - the game is the lineup's, the line says what's next", s.rotation.enabled && s.rotation.order.map((e) => e.gameType).join() === "8ball,9ball,10ball" && s.currentGame.gameType === "8ball" && /🔄 9-Ball/.test(line), { rot: s.rotation, line });
   // practice (nothing is saved from here - the line says so)
-  await page.click("#btn-board-game");
+  await page.click("#btn-quick-settings"); await page.click("#btn-board-game");
   await sleep(300);
   await page.click("#gs-practice");
   await page.click("#btn-game-sheet-apply");
@@ -143,7 +144,7 @@ function board(opts) {
   const practice = await page.evaluate(() => ({ on: document.getElementById("no-stats-checkbox").checked, badge: !document.getElementById("practice-badge").classList.contains("hidden") }));
   check("...Practice (not saved): on, and the board says so", practice.on && practice.badge, practice);
   // teams, timed, shot clock; practice off
-  await page.click("#btn-board-game");
+  await page.click("#btn-quick-settings"); await page.click("#btn-board-game");
   await sleep(300);
   await page.click('input[name="gs-rotation"][value="off"]');
   await page.click('input[name="gs-mode"][value="teams"]');
@@ -157,7 +158,7 @@ function board(opts) {
   // (Winner Stays was on: the two seated and the two in line are all here - two teams of two, 2026-11-01)
   check("...Teams A and B: everyone here (the two seated and the line) split 2/2, rotation off, timed and shot clock on, practice off", s.currentGame.mode === "teams" && teams === "AABB" && !s.rotation.enabled && s.currentGame.timedTournamentEnabled === true && s.currentGame.shotCounterEnabled === true && !(await page.evaluate(() => document.getElementById("no-stats-checkbox").checked)), { mode: s.currentGame.mode, teams, rot: s.rotation.enabled, timed: s.currentGame.timedTournamentEnabled, shot: s.currentGame.shotCounterEnabled });
   await open(board({ four: true }));
-  await page.click("#btn-board-game");
+  await page.click("#btn-quick-settings"); await page.click("#btn-board-game");
   await sleep(300);
   await page.click('input[name="gs-mode"][value="teams"]');
   await page.click("#btn-game-sheet-apply");
@@ -168,7 +169,7 @@ function board(opts) {
 
   // ---- ☰ Menu ----
   await open(board());
-  await page.click("#btn-board-menu");
+  await page.click("#btn-quick-settings"); await page.click("#btn-board-menu");
   await sleep(300);
   // (2026-11-13: the tasks by kind, each kind in its own border under its name)
   const menu = await page.evaluate(() => [...document.querySelectorAll("#board-menu-list > li.board-menu-section")].map((li) => {
@@ -191,13 +192,13 @@ function board(opts) {
   await page.click("#btn-back-to-board");
   await sleep(300);
   check("...🎱 Back to the board: the board again", await page.evaluate(() => document.getElementById("app").classList.contains("focus-mode")));
-  await page.click("#btn-board-menu");
+  await page.click("#btn-quick-settings"); await page.click("#btn-board-menu");
   await sleep(200);
   await menuClick("menu.tournament");
   await sleep(600);
   check("...Tournament: its page", await page.evaluate(() => !document.getElementById("view-tournament-page").classList.contains("hidden")));
   await open(board());
-  await page.click("#btn-board-menu");
+  await page.click("#btn-quick-settings"); await page.click("#btn-board-menu");
   await sleep(200);
   await page.select("#menu-theme-select", "paper-contrast");
   await sleep(200);
@@ -234,9 +235,9 @@ function board(opts) {
   }));
   await open(board());
   let cards = await anatomy();
-  const undoGap = await page.evaluate(() => { const u = document.getElementById("btn-board-undo").getBoundingClientRect(); return Math.min(...[...document.querySelectorAll("#scoreboard .btn-ball.plus")].map((p) => { const b = p.getBoundingClientRect(); const dx = Math.max(0, b.left - u.right, u.left - b.right), dy = Math.max(0, b.top - u.bottom, u.top - b.bottom); return Math.round(Math.hypot(dx, dy)); })); });
+  const undoGap = await page.evaluate(() => { const u = document.getElementById("btn-quick-settings").getBoundingClientRect(); return Math.min(...[...document.querySelectorAll("#scoreboard .btn-ball.plus")].map((p) => { const b = p.getBoundingClientRect(); const dx = Math.max(0, b.left - u.right, u.left - b.right), dy = Math.max(0, b.top - u.bottom, u.top - b.bottom); return Math.round(Math.hypot(dx, dy)); })); });
   check("each card: name, then score, then a + at least 130 px tall (2 players)", cards.length === 2 && cards.every((c) => c.name.bottom <= c.score.top + 4 && c.score.bottom <= c.plus.top + 4 && c.plus.h >= 130), cards);
-  check("...8-Ball: no − on the card (↩ Undo is the top bar's, 52+ px from every +)", cards.every((c) => !c.minus && !c.undo) && undoGap >= 52, { cards, undoGap });
+  check("...8-Ball: no − on the card (↩ Undo is in ⚙️ Quick settings, 52+ px from every +)", cards.every((c) => !c.minus && !c.undo) && undoGap >= 52, { cards, undoGap });
   check("...no drag handle outside Arrange", cards.every((c) => !c.handle));
   await open(board({ four: true }));
   cards = await anatomy();
@@ -260,7 +261,7 @@ function board(opts) {
   check("...Ann sits in Kim's seat (first), Kim on the bench, the banner says so", seats.join() === "Ann,Jo" && !s.players.find((p) => p.name === "Kim").playing && /Ann in for Kim/.test(await bannerText()), { seats });
 
   // ---- ↕ Arrange ----
-  await page.click("#btn-board-menu");
+  await page.click("#btn-quick-settings"); await page.click("#btn-board-menu");
   await sleep(200);
   await menuClick("menu.players");
   await sleep(150);
@@ -287,7 +288,7 @@ function board(opts) {
   await open(board(), 390, 844);
   const phone = await page.evaluate(() => { const t = document.getElementById("board-topbar").getBoundingClientRect(); return { doc: document.documentElement.scrollWidth, win: innerWidth, barRight: Math.round(t.right), line: document.getElementById("board-status").offsetParent !== null }; });
   check("390x844: the top bar fits, no sideways scroll", phone.doc <= phone.win && phone.barRight <= phone.win && phone.line, phone);
-  await page.click("#btn-board-game");
+  await page.click("#btn-quick-settings"); await page.click("#btn-board-game");
   await sleep(300);
   const fit = await page.evaluate(() => { const c = document.querySelector("#game-sheet-overlay .board-sheet").getBoundingClientRect(); const a = document.getElementById("btn-game-sheet-apply").getBoundingClientRect(); return { top: Math.round(c.top), bottom: Math.round(c.bottom), applyBottom: Math.round(a.bottom), h: innerHeight }; });
   check("...the Game sheet fits the screen, Apply in reach", fit.top >= 0 && fit.bottom <= fit.h && fit.applyBottom <= fit.h, fit);

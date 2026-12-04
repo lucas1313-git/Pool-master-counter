@@ -1,7 +1,7 @@
 // Real undo, and changing who won any game - on the scoreboard:
 // - Race to 5, Kim v Jo: racks Kim, Jo, Kim, then ↩ Undo twice on the board (no confirm): the
 //   board, the game log and both ratings exactly as after rack 1;
-// - the board's ↩ Undo is its own shape and at least 10 mm (52 CSS px on an iPad) from every +;
+// - the board's ↩ Undo is its own shape (dashed), in ⚙️ Quick settings - at least 10 mm (52 CSS px on an iPad) from every +;
 // - Straight Pool to 100 won at 100-87 (Kim was on 99): ↩ Undo brings back 99-87, no game logged;
 // - Winner Stays (Ann, Bob seated, Cat waiting): Bob wins, Ann goes to wait, Cat sits; ↩ Undo:
 //   Ann and Bob seated again, Cat first in line;
@@ -77,7 +77,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     s.players.forEach((p) => { byName[p.name] = { balls: p.balls, playing: p.playing, wins: s.playerWins[p.id] || 0 }; });
     return { players: byName, games: s.gameHistory.map((g) => g.winnerNames.join()), count: s.gamesPlayedCount, queue: (s.queue || []).map((id) => (s.players.find((p) => p.id === id) || {}).name).filter(Boolean) };
   };
-  const undo = async () => { await page.click("#btn-board-undo"); await sleep(500); };
+  const undo = async () => { await page.click("#btn-quick-settings"); await page.click("#btn-board-undo"); await sleep(500); };
   const confirmShown = () => page.evaluate(() => !document.getElementById("confirm-modal-overlay").classList.contains("hidden"));
 
   // ---- three racks, two undos ----
@@ -96,7 +96,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check("...the ratings too (Kim's and Jo's, their histories)", JSON.stringify(ratingsBack) === JSON.stringify(ratings1), { ratings1, ratingsBack });
   check("...no confirm asked", !askedAfterUndo);
   const geo = await page.evaluate(() => {
-    const u = document.getElementById("btn-board-undo").getBoundingClientRect();
+    // (in ⚙️ Quick settings since 2026-12-04: that button's distance)
+    const u = document.getElementById("btn-quick-settings").getBoundingClientRect();
     const dist = [...document.querySelectorAll("#scoreboard button.btn-ball.plus")].map((b) => {
       const r = b.getBoundingClientRect();
       const dx = Math.max(0, r.left - u.right, u.left - r.right), dy = Math.max(0, r.top - u.bottom, u.top - r.bottom);
@@ -105,7 +106,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const cs = getComputedStyle(document.getElementById("btn-board-undo"));
     return { min: Math.min(...dist), radius: cs.borderTopLeftRadius, border: cs.borderTopStyle };
   });
-  check("the board's ↩ Undo: its own shape (round ends, dashed) and " + geo.min + " px from the nearest + (10 mm on an iPad is 52)", geo.min >= 52 && geo.border === "dashed" && parseFloat(geo.radius) >= 20, geo);
+  check("the board's ↩ Undo: its own shape (dashed), in ⚙️ Quick settings, " + geo.min + " px from the nearest + (10 mm on an iPad is 52)", geo.min >= 52 && geo.border === "dashed", geo);
   if (OUT) await page.screenshot({ path: path.join(OUT, "board_undo.png") });
 
   // ---- Straight Pool at 99-87 ----

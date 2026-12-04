@@ -69,7 +69,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await page.reload({ waitUntil: "load" }).catch(() => {});
     await sleep(2500);
     const off = await page.evaluate(() => ({ board: !!document.getElementById("board-topbar") && !!document.getElementById("btn-board-menu"), text: document.body.innerText.slice(0, 60) }));
-    check("no network at all, the page reloaded: the app opens all the same, in English", off.board && /Menu/.test(off.text), off);
+    check("no network at all, the page reloaded: the app opens all the same, in English", off.board && /Quick settings/.test(off.text), off);
     await page.setOfflineMode(false);
 
     // the server back: the new version goes in whole

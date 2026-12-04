@@ -5,7 +5,10 @@
 // number of the "5 games" should be editable ... replace with a microphone icon, smaller button ...
 // in the team mode ... clicking 1 would select team 1 Luc, clicking 1 and 1 again would go to team 1
 // bob ... wait 1/4 second before annoncing anything ... I want to be able to change this delay"):
-// - the top bar: 👥 Players, 📋 Current Session, 🎱 Current game settings; 🎤 alone, a small button;
+// - the top bar (later the same day, the user: "all the buttons at the top should be under one drop
+//   down menu called quick settings"): ⚙️ Quick settings and the line; its drop-down ☰ Menu, ↩ Undo,
+//   👥 Players, 📋 Current Session, 🎱 Current game settings, 🔍 Show all, 🎱 Winner Stays, 🎤 Voice
+//   Control; Escape or a tap elsewhere closes it; no Miss / Safety / Foul row on the board;
 // - "Race to [5]" typed in the top bar - in the line's own font and colour - is the race; the
 //   rotation's "(0 of [5] games)" typed on the board is its every;
 // - 📋 Current Session opens that panel; 👥 Players: everyone, Playing / Standby, Individual /
@@ -84,15 +87,28 @@ function teamPoints() {
   };
   const st = () => page.evaluate(() => JSON.parse(localStorage.getItem("poolMasterCounter.state.v2")));
 
-  // ---- the top bar ----
+  // ---- the top bar: ⚙️ Quick settings and the line, every button in its drop-down ----
   await open(rackBoard());
-  const bar = await page.evaluate(() => {
-    const txt = (id) => { const b = document.getElementById(id); return b && b.offsetParent ? b.textContent.trim().replace(/\s+/g, " ") : null; };
-    const mic = document.getElementById("btn-voice-hold");
-    return { players: txt("btn-board-players"), session: txt("btn-board-session"), game: txt("btn-board-game"), mic: mic.textContent.trim(), micTitle: mic.title, micW: Math.round(mic.getBoundingClientRect().width), micShown: !!mic.offsetParent };
-  });
-  check("the top bar: 👥 Players, 📋 Current Session, 🎱 Current game settings", bar.players === "👥Players" && bar.session === "📋Current Session" && bar.game === "🎱Current game settings", bar);
-  check("...🎤 alone (\"🎤 Voice Control\" as its tip), a small button", bar.mic === "🎤" && bar.micTitle === "🎤 Voice Control" && (!bar.micShown || bar.micW <= 56), bar);
+  const shown = (sel) => page.evaluate((sel) => [...document.querySelectorAll(sel)].filter((b) => b.getClientRects().length).map((b) => b.id || b.className), sel);
+  const barButtons = await shown("#board-topbar button, #board-topbar label");
+  const panel = () => page.evaluate(() => { const p = document.getElementById("quick-settings-panel"); return { open: !!p.getClientRects().length, expanded: document.getElementById("btn-quick-settings").getAttribute("aria-expanded"), items: [...p.querySelectorAll("button, label")].filter((b) => b.getClientRects().length).map((b) => b.textContent.trim().replace(/\s+/g, " ")) }; });
+  const closed = await panel();
+  check("the top bar: ⚙️ Quick settings alone (and the line), its drop-down closed", JSON.stringify(barButtons) === '["btn-quick-settings"]' && /Quick settings/.test(await page.evaluate(() => document.getElementById("btn-quick-settings").textContent)) && !closed.open && closed.expanded === "false", { barButtons, closed });
+  await page.click("#btn-quick-settings");
+  const opened = await panel();
+  check("...opened: ☰ Menu, ↩ Undo, 👥 Players, 📋 Current Session, 🎱 Current game settings, 🔍 Show all, 🎱 Winner Stays (🎤 Voice Control where speech is understood)", opened.open && opened.expanded === "true" && opened.items.join("|").replace(/\|🎤 Voice Control$/, "") === "☰Menu|↩ Undo|👥Players|📋Current Session|🎱Current game settings|🔍Show all|🎱 Winner Stays - the loser goes to the back of the line", opened);
+  const mic = await page.evaluate(() => document.getElementById("btn-voice-hold").textContent.trim());
+  check("...🎤 says \"🎤 Voice Control\" there (shown where speech is understood)", mic === "🎤 Voice Control", mic);
+  if (OUT) await page.screenshot({ path: path.join(OUT, "board_quick_settings.png") });
+  await page.keyboard.press("Escape"); await sleep(150);
+  const afterEsc = await panel();
+  await page.click("#btn-quick-settings"); await page.mouse.click(700, 500); await sleep(150);
+  const afterOutside = await panel();
+  check("...Escape closes it, a tap elsewhere too", !afterEsc.open && !afterOutside.open && afterOutside.expanded === "false", { afterEsc, afterOutside });
+  // (the board as the user plays it: breaks, fouls & innings tracked - its row of buttons not on the board)
+  await open(rackBoard().replace('"queueEnabled":true}', '"queueEnabled":true,"trackEvents":true}'));
+  const events = await page.evaluate(() => ({ tracked: JSON.parse(localStorage.getItem("poolMasterCounter.state.v2")).currentGame.trackEvents, rendered: !document.getElementById("event-bar").classList.contains("hidden"), shown: !!document.getElementById("event-bar").getClientRects().length }));
+  check("breaks, fouls & innings tracked: no Miss / Safety / Foul row at the bottom of the board", events.tracked === true && events.rendered && !events.shown, events);
   if (OUT) await page.screenshot({ path: path.join(OUT, "board_topbar.png") });
 
   // ---- "Race to [5]" in the top bar ----
@@ -130,7 +146,7 @@ function teamPoints() {
   if (OUT) await page.screenshot({ path: path.join(OUT, "board_numbers.png") });
 
   // ---- 📋 Current Session ----
-  await page.click("#btn-board-session");
+  await page.click("#btn-quick-settings"); await page.click("#btn-board-session");
   await sleep(700);
   const sess = await page.evaluate(() => {
     const p = document.getElementById("game-setup-panel"), r = p.getBoundingClientRect();
@@ -141,7 +157,7 @@ function teamPoints() {
   await sleep(400);
 
   // ---- 👥 Players ----
-  await page.click("#btn-board-players");
+  await page.click("#btn-quick-settings"); await page.click("#btn-board-players");
   await sleep(300);
   const rows = () => page.evaluate(() => [...document.querySelectorAll("#players-sheet-list .players-sheet-row")].map((li) => ({
     name: li.querySelector(".players-sheet-name").firstChild.textContent, where: (li.querySelector(".players-sheet-where") || {}).textContent || "", playing: li.querySelector(".btn-playing").textContent, letters: [...li.querySelectorAll(".team-toggle button")].map((b) => b.textContent + (b.classList.contains("is-selected") ? "*" : "")).join("")
@@ -181,6 +197,8 @@ function teamPoints() {
   await open(teamPoints(), { "poolMasterCounter.keypadSpeechEnabled.v1": "1" });
   const badges = await page.evaluate(() => [...document.querySelectorAll("#scoreboard .team-credit-chip")].map((c) => c.textContent));
   check("each player wears their team's number: Bob 1, Luc 1, Kim 2, Jo 2", badges.join() === "Bob1,Luc1,Kim2,Jo2", badges);
+  const teamsTop = await page.evaluate(() => ({ header: document.querySelectorAll(".teams-header").length, first: document.getElementById("scoreboard").firstElementChild.className }));
+  check("...no \"Bob & Luc 0 – 0 Kim & Jo\" line over the cards (.teams-header): the cards first", teamsTop.header === 0 && /team-card/.test(teamsTop.first), teamsTop);
   const picked = () => page.evaluate(() => { const c = document.querySelector('#scoreboard .team-credit-chip[aria-pressed="true"]'); return c ? c.textContent.replace(/\d+$/, "") : null; });
   const heard = () => page.evaluate(() => window.__said.splice(0));
   await heard();
@@ -210,7 +228,7 @@ function teamPoints() {
   check("2 then 1 quickly: Jo, then Bob - only Bob, the whole sentence (from Kim's team)", (await picked()) === "Bob" && JSON.stringify(words) === JSON.stringify(["Kim and Jo, total 0 points", "Bob and Luc Playing, 0 points", "Bob"]), { picked: await picked(), words });
 
   // ---- 🔊 Audio Score: ⏱ the wait ----
-  await page.click("#btn-board-menu");
+  await page.click("#btn-quick-settings"); await page.click("#btn-board-menu");
   await sleep(300);
   await page.evaluate(() => document.querySelector('#board-menu-list .board-menu-row[data-menu-key="menu.audioScore"]').click());
   await sleep(300);

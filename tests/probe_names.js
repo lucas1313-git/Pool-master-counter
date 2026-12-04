@@ -60,7 +60,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await page.evaluate(() => [...document.querySelectorAll("#scoreboard .btn-ball.plus")].find((b) => /Kim/.test(b.getAttribute("aria-label"))).click());
   await sleep(900);
   // (Recent Games is on the full page - drawn when it shows: 🔍 Show All first)
-  const status = await page.evaluate(() => document.getElementById("board-status").textContent);
+  // (the race a box typed in since 2026-12-04: its value read with the words)
+  const status = await page.evaluate(() => [...document.getElementById("board-status").childNodes].map(function f(n) { return n.nodeType === 3 ? n.textContent : n.tagName === "INPUT" ? n.value : [...n.childNodes].map(f).join(""); }).join(""));
   await page.evaluate(() => { if (document.getElementById("app").classList.contains("focus-mode")) document.getElementById("btn-toggle-focus").click(); });
   await new Promise((r) => setTimeout(r, 300));
   const board = await page.evaluate((status) => ({ status, recent: (document.querySelector("#history-list li") || {}).textContent || "" }), status);
@@ -74,7 +75,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await page.evaluate(() => { const x = document.querySelector("#win-banner .win-banner-close"); if (x) x.click(); });
 
   // ---- ☰ Menu: All players once ----
-  await page.click("#btn-board-menu");
+  await page.click("#btn-quick-settings"); await page.click("#btn-board-menu");
   await sleep(250);
   const top = await menuRows();
   const all = top.slice();

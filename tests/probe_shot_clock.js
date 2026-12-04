@@ -131,7 +131,7 @@ const IPAD_UA = "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1
     await sleep(300);
     check("voice \"reset clock\": 30 again", (await clock()).shown === "30", await clock());
     // 35 s in the Game sheet
-    await page.click("#btn-board-game");
+    await page.click("#btn-quick-settings"); await page.click("#btn-board-game");
     await sleep(300);
     await page.evaluate(() => document.querySelector('.gs-step[data-for="gs-shot-beep"][data-step="5"]').click());
     await page.click("#btn-game-sheet-apply");

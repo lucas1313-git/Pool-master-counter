@@ -140,10 +140,11 @@ function makeY4m(file) {
   // after the scorer switched to the next player: the cue is still Luigi's, as at its start
   await board.bringToFront();
   await board.evaluate(() => { window.__spoken = []; const s = window.speechSynthesis.speak.bind(window.speechSynthesis); window.speechSynthesis.speak = (u) => { window.__spoken.push(u.text); return s(u); }; });
-  const cueBtn = () => board.evaluate(() => { const b = document.getElementById("btn-recorder-cue"); return { shown: !document.getElementById("recorder-cue-group").classList.contains("hidden") && b.offsetParent !== null, text: b.textContent, open: b.classList.contains("open"), h: Math.round(b.getBoundingClientRect().height) }; });
+  // (in ⚙️ Quick settings since 2026-12-04: looked at with it open)
+  const cueBtn = async () => { await board.click("#btn-quick-settings"); await sleep(150); const r = await board.evaluate(() => { const b = document.getElementById("btn-recorder-cue"); return { barH: Math.round(document.getElementById("btn-board-game").getBoundingClientRect().height), shown: !document.getElementById("recorder-cue-group").classList.contains("hidden") && !!b.closest("#quick-settings-panel") && b.offsetParent !== null, text: b.textContent, open: b.classList.contains("open"), h: Math.round(b.getBoundingClientRect().height) }; }); await board.keyboard.press("Escape"); await sleep(100); return r; };
   let cb = await cueBtn();
-  const barH = await board.evaluate(() => Math.round(document.getElementById("btn-board-game").getBoundingClientRect().height));
-  check("the board's top bar shows ⭐ Cue while it records (as tall as its other buttons)", cb.shown && cb.text === "⭐ Cue" && !cb.open && cb.h === barH, { cb, barH });
+  const barH = cb.barH;
+  check("⚙️ Quick settings shows ⭐ Cue while it records (as tall as its other buttons)", cb.shown && cb.text === "⭐ Cue" && !cb.open && cb.h === barH, { cb, barH });
   const switchedAt = Date.now();
   await board.evaluate(() => document.dispatchEvent(new KeyboardEvent("keydown", { key: "2", bubbles: true })));
   await sleep(900);
@@ -183,10 +184,10 @@ function makeY4m(file) {
   const keyCue = (await (await fetch(BASE + "api/rec/cues")).json()).cues.find((c) => c.source === "key");
   cb = await cueBtn();
   check("\"/\" again: the cue ends and is kept, the button is ⭐ Cue again", keyCue && keyCue.endedAt && keyCue.name.indexOf(shooter.join("-vs-") + "-8-Ball-") === 0 && !cb.open && cb.text === "⭐ Cue" && !(await rec.evaluate(() => window.PMCRecorder.state().openCue)), { keyCue, cb });
-  await board.click("#btn-recorder-cue");
+  await board.click("#btn-quick-settings"); await board.click("#btn-recorder-cue");
   await sleep(1200);
   check("the ⭐ Cue button: a cue too", !!(await rec.evaluate(() => window.PMCRecorder.state().openCue)) && (await cueBtn()).open);
-  await board.click("#btn-recorder-cue");
+  await board.click("#btn-quick-settings"); await board.click("#btn-recorder-cue");
   await sleep(1200);
   check("...and ✔ End cue ends it", !(await rec.evaluate(() => window.PMCRecorder.state().openCue)) && !(await cueBtn()).open);
   check("still nothing said out loud", (await board.evaluate(() => window.__spoken.length)) === 0, await board.evaluate(() => window.__spoken));

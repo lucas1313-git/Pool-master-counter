@@ -64,7 +64,7 @@ const pad2 = (n) => String(n).padStart(2, "0");
     }, games);
     await page.goto(BASE, { waitUntil: "networkidle2" });
     await sleep(900);
-    await page.click("#btn-board-menu");
+    await page.click("#btn-quick-settings"); await page.click("#btn-board-menu");
     await sleep(250);
     await page.evaluate(() => [...document.querySelectorAll("#board-menu-list .board-menu-row")].find((b) => b.dataset.menuKey === "menu.highlights").click());
     await page.waitForFunction(() => document.getElementById("btn-highlights-build") || /Nothing recorded/.test(document.getElementById("highlights-body").textContent), { timeout: 8000 });

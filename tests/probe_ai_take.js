@@ -77,7 +77,7 @@ function sse(text, stopReason) {
 
   // ☰ Menu › 📝 Day report › Today's report
   const openPanel = async () => {
-    await page.click("#btn-board-menu");
+    await page.click("#btn-quick-settings"); await page.click("#btn-board-menu");
     await sleep(250);
     await page.evaluate(() => [...document.querySelectorAll("#board-menu-list .board-menu-row")].find((x) => x.dataset.menuKey === "menu.dayReport").click());
     await sleep(250);

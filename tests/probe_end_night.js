@@ -1,7 +1,7 @@
 // End of the night (P17), at 1180x820:
 // - Kim beats Jo 5-2 in a race to 5, then 3 more racks (Kim, Kim, Jo): no file downloads at all
 //   during play (a new player list used to download itself);
-// - ☰ Menu › 🌙 End night › 📤 Share in 3 taps: the sheet shows 10 games, the MVP (Kim 7–3), the
+// - ⚙️ › ☰ Menu › 🌙 End night › 📤 Share in 4 taps: the sheet shows 10 games, the MVP (Kim 7–3), the
 //   standings with rating changes and the matchup "Kim 7 – 3 Jo"; Share sends the report's text and
 //   the picture card - no backup file; tonight's report is in the archive;
 // - the Leaderboard and the Day Report count the same games (Kim: 7 wins in 10 games - the race
@@ -94,8 +94,9 @@ const readBig = (page, name) => page.evaluate((name) => new Promise((resolve) =>
   await sleep(800);
   check("a race to 5 (5-2) and 3 more racks: no file downloaded during play", downloads.length === 0, downloads);
 
-  // ---- End night, Share: 3 taps ----
+  // ---- End night, Share: 4 taps (⚙️ Quick settings, ☰ Menu, 🌙 End night, 📤 Share) ----
   let taps = 0;
+  await page.click("#btn-quick-settings"); taps++;
   await page.click("#btn-board-menu"); taps++;
   await sleep(250);
   await page.evaluate(() => [...document.querySelectorAll("#board-menu-list .board-menu-row")].find((b) => b.dataset.menuKey === "menu.endNight").click()); taps++;
@@ -110,7 +111,7 @@ const readBig = (page, name) => page.evaluate((name) => new Promise((resolve) =>
   await sleep(800);
   const shares = await page.evaluate(() => window.__shares);
   const last = shares[shares.length - 1] || {};
-  check("...📤 Share (" + taps + " taps in all): the report's text and the picture card - no backup", taps <= 3 && /Kim 7 – 3 Jo/.test(last.text || "") && (last.files || []).length === 1 && last.files[0].type === "image/png", { taps, files: last.files, text: (last.text || "").slice(0, 200) });
+  check("...📤 Share (" + taps + " taps in all): the report's text and the picture card - no backup", taps <= 4 && /Kim 7 – 3 Jo/.test(last.text || "") && (last.files || []).length === 1 && last.files[0].type === "image/png", { taps, files: last.files, text: (last.text || "").slice(0, 200) });
   const archive = (await readBig(page, "reportArchive")) || [];
   const today = await page.evaluate(() => { const d = new Date(); if (d.getHours() < 5) d.setDate(d.getDate() - 1); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); });
   check("...tonight's report is in the archive", archive.some((e) => e.dateStr === today), archive.map((e) => e.dateStr));
@@ -118,7 +119,7 @@ const readBig = (page, name) => page.evaluate((name) => new Promise((resolve) =>
   await sleep(200);
 
   // ---- the Leaderboard and the Day Report agree ----
-  await page.click("#btn-board-menu");
+  await page.click("#btn-quick-settings"); await page.click("#btn-board-menu");
   await sleep(200);
   await page.evaluate(() => [...document.querySelectorAll("#board-menu-list .board-menu-row")].find((b) => b.dataset.menuKey === "menu.stats").click());
   await sleep(150);
@@ -130,7 +131,7 @@ const readBig = (page, name) => page.evaluate((name) => new Promise((resolve) =>
   await sleep(400);
 
   // ---- resets in Backup & Restore only ----
-  await page.click("#btn-board-menu");
+  await page.click("#btn-quick-settings"); await page.click("#btn-board-menu");
   await sleep(200);
   const resets = await page.evaluate(() => ({ menu: [...document.querySelectorAll("#board-menu-list .board-menu-row")].map((b) => b.dataset.menuKey).filter((k) => /reset/i.test(k || "")), inBackup: document.getElementById("backup-panel").contains(document.getElementById("resets-panel")) }));
   check("resets live in Backup & Restore only (not in the menu)", resets.menu.length === 0 && resets.inBackup, resets);
@@ -150,7 +151,7 @@ const readBig = (page, name) => page.evaluate((name) => new Promise((resolve) =>
   const recent = await page.evaluate(() => (document.querySelector("#history-list li") || {}).textContent || "");
   await page.evaluate(() => document.getElementById("btn-toggle-focus").click());
   await sleep(300);
-  await page.click("#btn-board-menu");
+  await page.click("#btn-quick-settings"); await page.click("#btn-board-menu");
   await sleep(200);
   await page.evaluate(() => [...document.querySelectorAll("#board-menu-list .board-menu-row")].find((b) => b.dataset.menuKey === "menu.endNight").click());
   await sleep(500);
@@ -211,7 +212,7 @@ const readBig = (page, name) => page.evaluate((name) => new Promise((resolve) =>
   });
   await next.goto(BASE, { waitUntil: "networkidle2" });
   await sleep(900);
-  await next.click("#btn-board-menu");
+  await next.click("#btn-quick-settings"); await next.click("#btn-board-menu");
   await sleep(250);
   await next.evaluate(() => [...document.querySelectorAll("#board-menu-list .board-menu-row")].find((b) => b.dataset.menuKey === "menu.endNight").click());
   await sleep(600);
@@ -228,7 +229,7 @@ const readBig = (page, name) => page.evaluate((name) => new Promise((resolve) =>
   // ---- 📅 the report's calendar ----
   await next.click("#btn-end-night-done");
   await sleep(300);
-  await next.click("#btn-board-menu");
+  await next.click("#btn-quick-settings"); await next.click("#btn-board-menu");
   await sleep(250);
   await next.evaluate(() => [...document.querySelectorAll("#board-menu-list .board-menu-row")].find((b) => b.dataset.menuKey === "menu.dayReport").click());
   await sleep(250);

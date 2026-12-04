@@ -63,7 +63,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // ---- 14.1, switched on in the Game sheet ----
   await seed([["Kim"], ["Jo"]], { gameType: "straight", target: 100, unit: "points", mode: "individual" });
-  await page.click("#btn-board-game");
+  await page.click("#btn-quick-settings"); await page.click("#btn-board-game");
   await sleep(300);
   await page.click("#gs-track-events");
   await sleep(150);

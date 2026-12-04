@@ -104,7 +104,7 @@ function nightState() {
     await sleep(900);
     await page.evaluate(() => { const b = document.getElementById("win-banner"); if (b) b.classList.add("hidden"); });
     // ☰ Menu › 📝 Day Report › 🧊 The night in 3D, then 🎬 Replay
-    await page.click("#btn-board-menu");
+    await page.click("#btn-quick-settings"); await page.click("#btn-board-menu");
     await sleep(300);
     await page.evaluate(() => document.querySelector('#board-menu-list button[data-menu-key="menu.dayReport"]').click());
     await sleep(300);

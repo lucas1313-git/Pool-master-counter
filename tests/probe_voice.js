@@ -168,7 +168,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   spoken = await page.evaluate(() => window.__spoken.slice());
   check("\"...Q-score today?\" still heard, and answered with \"rating\"", spoken.some((t) => /Luigi's rating is \d+, up \d+ today/.test(t)), spoken);
 
-  // --- the 🎤 button held with the mouse ---
+  // --- the 🎤 button held with the mouse (in ⚙️ Quick settings since 2026-12-04) ---
+  await page.click("#btn-quick-settings");
+  await sleep(200);
   const btn = await page.$("#btn-voice-hold");
   const box = await btn.boundingBox();
   await page.evaluate(() => { window.__voiceNext = "Race to 3"; });
@@ -179,9 +181,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await sleep(700);
   s = await st();
   check("the 🎤 button held: \"Race to 3\"", s.race === 3, s);
-  // a tap is not a hold
+  // a tap is not a hold (⚙️ Quick settings opened again: the hold closed it, as any of its buttons does)
   const before = await st();
   await page.evaluate(() => { window.__voiceNext = "Race to 9"; });
+  await page.click("#btn-quick-settings");
+  await sleep(200);
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
   await sleep(60);
   await page.mouse.up();
@@ -222,6 +227,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await page.keyboard.press("Escape");
   await sleep(200);
   check("Escape closes it", await page.evaluate(() => document.getElementById("voice-sheet-overlay").classList.contains("hidden")));
+  await page.click("#btn-quick-settings");
+  await sleep(200);
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
   await sleep(60);

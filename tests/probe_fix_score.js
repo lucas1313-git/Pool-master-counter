@@ -85,7 +85,7 @@ function board(mode) {
 
   // ---- ☰ Menu › ✏️ Fix a score ----
   await open(board());
-  await page.click("#btn-board-menu");
+  await page.click("#btn-quick-settings"); await page.click("#btn-board-menu");
   await sleep(300);
   const inMenu = await page.evaluate(() => !!document.querySelector('#board-menu-list .board-menu-row[data-menu-key="menu.fixScore"]'));
   check("☰ Menu has ✏️ Fix a score", inMenu);
@@ -171,7 +171,7 @@ function board(mode) {
 
   // ---- Teams: offered too (2026-12-04) - by team, see probe_team_play ----
   await open(board("teams"));
-  await page.click("#btn-board-menu");
+  await page.click("#btn-quick-settings"); await page.click("#btn-board-menu");
   await sleep(300);
   const teamsMenu = await page.evaluate(() => !!document.querySelector('#board-menu-list .board-menu-row[data-menu-key="menu.fixScore"]'));
   check("Teams: ✏️ Fix a score in the menu too", teamsMenu);

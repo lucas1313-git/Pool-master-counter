@@ -11,7 +11,7 @@
 //   warning;
 // - Teams (four playing 15 Ball Rotation, then Teams): split 2/2 (Kim, Ann - Jo, Bob); each team
 //   one card with one + and one number, its players big ("Kim & Ann", "Team A" small), "Kim & Ann
-//   0 – 0 Jo & Bob" over them, no member cards, no
+//   0 – 0 Jo & Bob" on the cards (no line over them since 2026-12-04), no member cards, no
 //   scrolling at 1180x820; the team's + with nobody picked: the team's rack, nobody credited;
 //   Kim picked: Kim credited;
 // - Teams (race to 7, Winner Stays on) to Individual in 🎱 Game: two at the table, the others in line,
@@ -113,7 +113,7 @@ function board(opts) {
 
   // ---- most wins in a row: 2 ----
   await open(board());
-  await page.click("#btn-board-game");
+  await page.click("#btn-quick-settings"); await page.click("#btn-board-game");
   await sleep(300);
   await page.evaluate(() => { const i = document.getElementById("gs-max-streak"); i.value = "2"; i.dispatchEvent(new Event("change", { bubbles: true })); });
   await page.click("#btn-game-sheet-apply");
@@ -127,7 +127,7 @@ function board(opts) {
   // ---- Winner Stays + a race: one race for everyone (2026-11-15: "bob just won 7 of a race to 7 ...
   // when he got 6 games he didn't get the popup on the hill, when he won 7 the race didn't finish") ----
   await open(board());
-  await page.click("#btn-board-game");
+  await page.click("#btn-quick-settings"); await page.click("#btn-board-game");
   await sleep(300);
   await page.click('input[name="gs-race"][value="race"]');
   await page.evaluate(() => { const i = document.getElementById("gs-race-to"); i.value = "3"; i.dispatchEvent(new Event("change", { bubbles: true })); });
@@ -169,7 +169,7 @@ function board(opts) {
   // ---- Teams ----
   await open(board({ game: { gameType: "15ballrotation", target: 61, unit: "points" } }));
   check("15 Ball Rotation keeps all four at the table (more than two can play it)", (await seated()).length === 4, await seated());
-  await page.click("#btn-board-game");
+  await page.click("#btn-quick-settings"); await page.click("#btn-board-game");
   await sleep(300);
   await page.click('input[name="gs-mode"][value="teams"]');
   await page.select("#gs-game-type", "8ball");
@@ -180,14 +180,14 @@ function board(opts) {
   check("...Teams: split 2/2 (Kim, Ann - Jo, Bob)", split.A.join() === "Kim,Ann" && split.B.join() === "Jo,Bob", split);
   const teams = await page.evaluate(() => {
     const cards = [...document.querySelectorAll("#scoreboard .team-card")];
-    return { cards: cards.length, plus: cards.map((c) => c.querySelectorAll(".btn-ball.plus").length), numbers: cards.map((c) => c.querySelectorAll(".stat-value").length), members: document.querySelectorAll("#scoreboard .member-card").length, header: (document.querySelector("#scoreboard .teams-header") || {}).textContent, names: cards.map((c) => c.querySelector(".team-card-name").textContent + "/" + c.querySelector(".team-card-members").textContent), scroll: document.documentElement.scrollHeight > innerHeight + 2 };
+    return { cards: cards.length, plus: cards.map((c) => c.querySelectorAll(".btn-ball.plus").length), numbers: cards.map((c) => c.querySelectorAll(".stat-value").length), members: document.querySelectorAll("#scoreboard .member-card").length, header: (() => { const c = [...document.querySelectorAll("#scoreboard .team-card")].map((card) => [card.querySelector(".team-card-name").textContent.trim(), parseInt(card.querySelector(".stat-value").textContent, 10)]); return c.length === 2 ? c[0][0] + " " + c[0][1] + " – " + c[1][1] + " " + c[1][0] : ""; })(), noHeaderLine: !document.querySelector("#scoreboard .teams-header"), names: cards.map((c) => c.querySelector(".team-card-name").textContent + "/" + c.querySelector(".team-card-members").textContent), scroll: document.documentElement.scrollHeight > innerHeight + 2 };
   });
-  check("...one card per team: one +, one number, its players big (\"Kim & Ann\" / Team A), \"Kim & Ann 0 – 0 Jo & Bob\" over them, no member cards, no scrolling", teams.cards === 2 && teams.plus.join() === "1,1" && teams.numbers.join() === "1,1" && teams.members === 0 && teams.header === "Kim & Ann 0 – 0 Jo & Bob" && teams.names.join() === "Kim & Ann/Team A,Jo & Bob/Team B" && !teams.scroll, teams);
+  check("...one card per team: one +, one number, its players big (\"Kim & Ann\" / Team A), \"Kim & Ann 0 – 0 Jo & Bob\" on the cards (no line over them - 2026-12-04), no member cards, no scrolling", teams.noHeaderLine && teams.cards === 2 && teams.plus.join() === "1,1" && teams.numbers.join() === "1,1" && teams.members === 0 && teams.header === "Kim & Ann 0 – 0 Jo & Bob" && teams.names.join() === "Kim & Ann/Team A,Jo & Bob/Team B" && !teams.scroll, teams);
   if (OUT) await page.screenshot({ path: path.join(OUT, "who_teams.png") });
   await page.evaluate(() => document.querySelector('#scoreboard .team-card[data-team-id="A"] .btn-ball.plus').click());
   await sleep(900);
   s = await st();
-  const r1 = { teamA: s.teamWins.A, mvp: s.teamMvpWins, header: await page.evaluate(() => document.querySelector("#scoreboard .teams-header").textContent) };
+  const r1 = { teamA: s.teamWins.A, mvp: s.teamMvpWins, header: await page.evaluate(() => (() => { const c = [...document.querySelectorAll("#scoreboard .team-card")].map((card) => [card.querySelector(".team-card-name").textContent.trim(), parseInt(card.querySelector(".stat-value").textContent, 10)]); return c.length === 2 ? c[0][0] + " " + c[0][1] + " – " + c[1][1] + " " + c[1][0] : ""; })()) };
   await page.evaluate(() => [...document.querySelectorAll('#scoreboard .team-card[data-team-id="A"] .team-credit-chip')].find((c) => /Kim/.test(c.textContent)).click());
   await sleep(300);
   await page.evaluate(() => document.querySelector('#scoreboard .team-card[data-team-id="A"] .btn-ball.plus').click());
@@ -201,7 +201,7 @@ function board(opts) {
   const teamsBoard = JSON.parse(board({ game: { mode: "teams", queueEnabled: true }, race: 7 }));
   teamsBoard.players.forEach((p, i) => { p.teamId = i % 2 ? "B" : "A"; });
   await open(JSON.stringify(teamsBoard));
-  await page.click("#btn-board-game");
+  await page.click("#btn-quick-settings"); await page.click("#btn-board-game");
   await sleep(300);
   await page.click('input[name="gs-mode"][value="individual"]');
   await page.click("#btn-game-sheet-apply");
@@ -268,7 +268,7 @@ function board(opts) {
   const three = JSON.parse(board({ game: { queueEnabled: true } }));
   three.players = [{ id: "l", name: "Luc", playing: true, balls: 0 }, { id: "b", name: "Bob", playing: false, balls: 0 }, { id: "c", name: "Chris", playing: true, balls: 0 }];
   await open(JSON.stringify(three));
-  await page.click("#btn-board-menu");
+  await page.click("#btn-quick-settings"); await page.click("#btn-board-menu");
   await sleep(300);
   await page.click('[data-menu-key="menu.newGame"]');
   await sleep(400);

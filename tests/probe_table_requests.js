@@ -11,10 +11,10 @@
 //   a 9-Ball rack won (no balls left): the "8-Ball" popup at once;
 // - the game rotation's timeline on the board (8/9/10, every 3): the games in order with 8-Ball lit,
 //   the ◀ ● ▶ track, "8-Ball (1 of 3 games)" - its 3 typed right there (2026-12-04); ▶ moves it on;
-// - 🎱 Winner Stays on the board: shown with a third player on the roster, off; ticked - Winner
+// - 🎱 Winner Stays on the board (in ⚙️ Quick settings since 2026-12-04): shown with a third player on the roster, off; ticked - Winner
 //   Stays on (the Players section's switch too), "Next up: Lee"; a two-player roster: not shown;
 // - ☰ Menu, first page: 📋 Standings (opens the standings) and 🔍 See all (the full page);
-// - 🔍 Show all on the board's top bar (2026-10-30): the full page, and 🎱 Back to the board;
+// - 🔍 Show all on the board (2026-10-30; in ⚙️ Quick settings since 2026-12-04): the full page, and 🎱 Back to the board;
 // - no page errors.
 // Its own file server on 4293.
 // usage: node tests/probe_table_requests.js [screenshot dir]
@@ -189,10 +189,10 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
 
     // ---- 🎱 Winner Stays on the board ----
     await load(["Kim", "Jo", "Lee"], { gameType: "8ball", target: 1, unit: "rack" });
-    const ws = () => page.evaluate(() => { const r = document.getElementById("board-winner-stays"); return { shown: !r.classList.contains("hidden") && !!r.offsetParent, on: document.getElementById("board-winner-stays-checkbox").checked, players: document.getElementById("queue-mode-checkbox").checked, line: document.getElementById("winner-stays-line").textContent }; });
+    const ws = () => page.evaluate(() => { const r = document.getElementById("board-winner-stays"); return { shown: !r.classList.contains("hidden") && !!r.closest("#quick-settings-panel"), on: document.getElementById("board-winner-stays-checkbox").checked, players: document.getElementById("queue-mode-checkbox").checked, line: document.getElementById("winner-stays-line").textContent }; });
     let w = await ws();
-    check("🎱 Winner Stays on the board: shown with a third player on the roster, off", w.shown && !w.on, w);
-    await page.click("#board-winner-stays-checkbox");
+    check("🎱 Winner Stays on the board (in ⚙️ Quick settings): shown with a third player on the roster, off", w.shown && !w.on, w);
+    await page.click("#btn-quick-settings"); await page.click("#board-winner-stays-checkbox"); await page.keyboard.press("Escape");
     await sleep(400);
     w = await ws();
     if (OUT) await page.screenshot({ path: path.join(OUT, "winner_stays_board.png") });
@@ -202,7 +202,7 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
     check("...a two-player roster: not shown", !w.shown, w);
 
     // ---- ☰ Menu: Standings and See all on its first page ----
-    await page.click("#btn-board-menu");
+    await page.click("#btn-quick-settings"); await page.click("#btn-board-menu");
     await sleep(250);
     const rows = await page.evaluate(() => [...document.querySelectorAll("#board-menu-list .board-menu-row")].map((r) => r.dataset.menuKey));
     if (OUT) await page.screenshot({ path: path.join(OUT, "menu_first_page.png") });
@@ -210,7 +210,7 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
     await sleep(600);
     const standings = await page.evaluate(() => { const p = document.getElementById("standings-panel"); return { visible: !!p && !!p.offsetParent, collapsed: p.classList.contains("collapsed") }; });
     check("☰ Menu, first page: 📋 Standings and 🔍 See all - Standings opens the standings", rows.includes("menu.standings") && rows.includes("menu.allSettings") && standings.visible && !standings.collapsed, { rows, standings });
-    await page.click("#btn-board-menu").catch(() => {});
+    await page.click("#btn-quick-settings"); await page.click("#btn-board-menu").catch(() => {});
     await sleep(250);
     await page.evaluate(() => { const r = [...document.querySelectorAll("#board-menu-list .board-menu-row")].find((x) => x.dataset.menuKey === "menu.allSettings"); if (r) r.click(); });
     await sleep(400);
@@ -218,7 +218,8 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
     check("...🔍 See all: the full page", full, full);
     // 🔍 Show all, right on the board
     await load(["Kim", "Jo"], { gameType: "8ball", target: 1, unit: "rack" });
-    const sa = await page.evaluate(() => { const b = document.getElementById("btn-board-show-all"); const r = b.getBoundingClientRect(); return { shown: !!b.offsetParent, inBar: !!b.closest("#board-topbar"), text: b.textContent.trim(), h: Math.round(r.height) }; });
+    await page.click("#btn-quick-settings");
+    const sa = await page.evaluate(() => { const b = document.getElementById("btn-board-show-all"); const r = b.getBoundingClientRect(); return { shown: !!b.offsetParent, inBar: !!b.closest("#quick-settings-panel"), text: b.textContent.trim(), h: Math.round(r.height) }; });
     await page.click("#btn-board-show-all");
     await sleep(500);
     const shownAll = await page.evaluate(() => !document.getElementById("app").classList.contains("focus-mode"));
@@ -226,7 +227,7 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
     await page.evaluate(() => document.getElementById("btn-back-to-board").click());
     await sleep(500);
     const back = await page.evaluate(() => document.getElementById("app").classList.contains("focus-mode"));
-    check("🔍 Show all on the board's top bar (\"" + sa.text + "\", " + sa.h + " px tall): the full page; 🎱 Back to the board returns", sa.shown && sa.inBar && /Show all/.test(sa.text) && sa.h >= 44 && shownAll && backShown && back, { sa, shownAll, backShown, back });
+    check("🔍 Show all in ⚙️ Quick settings (\"" + sa.text + "\", " + sa.h + " px tall): the full page; 🎱 Back to the board returns", sa.shown && sa.inBar && /Show all/.test(sa.text) && sa.h >= 44 && shownAll && backShown && back, { sa, shownAll, backShown, back });
     if (OUT) await page.screenshot({ path: path.join(OUT, "show_all_button.png") });
   } finally {
     check("no page errors", errors.length === 0, errors);

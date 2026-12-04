@@ -1,10 +1,9 @@
 // The board fits the screen (2026-12-01, the user: "the screen is spilling out of the viewport in the
 // score and the show all pages, please make it responsive"). At phone, iPad and laptop sizes, on the
-// board and on 🔍 Show all, with a recorded night's top bar (⏹ Stop the race, 🎤 Talk, ⭐ Cue,
-// 🎯 Auto cue), the camera's icon on the cards and the rotation's timeline:
-// - nothing past the screen's right edge (no sideways scroll) - the top bar puts the table's actions
-//   on a row of their own, then the line saying what's played, then ☰ 🔍 🎱 lose their words;
-// - with no actions the bar is two rows at most (iPad and laptop), the buttons' words kept from 1024 px;
+// board and on 🔍 Show all, with a recorded night's buttons (⏹ Stop the race, 🎤, ⭐ Cue, 🎯 Auto cue -
+// in ⚙️ Quick settings, opened), the camera's icon on the cards and the rotation's timeline:
+// - nothing past the screen's right edge (no sideways scroll), ⚙️ Quick settings' drop-down too;
+// - the top bar one row - ⚙️ Quick settings and the line - at iPad and laptop widths (2026-12-04);
 // - on the board, two players or a phone's two rows of cards fit the screen's height (no scroll);
 // - on each card the name, score and + stay inside it, the name above the score;
 // - a tall card (iPad landscape, 2 players) keeps its 130+ px +;
@@ -66,11 +65,13 @@ const CASES = [{ n: 2 }, { n: 2, acts: true, cam: true }, { n: 2, acts: true, ca
     await page.goto(BASE, { waitUntil: "networkidle2" });
     await page.waitForFunction(() => document.getElementById("app").classList.contains("focus-mode"), { timeout: 10000 });
     await sleep(500);
-    if (mode === "all") { await page.click("#btn-board-show-all"); await sleep(300); }
-    // (a recorded night: the server's cue buttons and the race's stop - shown as the app shows them, kept shown)
+    if (mode === "all") { await page.click("#btn-quick-settings"); await page.click("#btn-board-show-all"); await sleep(300); }
+    // (a recorded night: the server's cue buttons and the race's stop - shown as the app shows them, kept
+    // shown - in ⚙️ Quick settings, open)
     if (c.acts) {
-      await page.addStyleTag({ content: "#btn-board-stop-race.hidden, #voice-command-group.hidden, #recorder-cue-group.hidden { display: inline-flex !important; }" });
+      await page.addStyleTag({ content: "#btn-board-stop-race.hidden, #voice-command-group.hidden, #recorder-cue-group.hidden { display: flex !important; }" });
       await page.evaluate(() => ["btn-board-stop-race", "voice-command-group", "recorder-cue-group"].forEach((id) => document.getElementById(id).classList.remove("hidden")));
+      if (mode === "board") await page.click("#btn-quick-settings");
     }
     await page.evaluate(() => { const b = document.getElementById("win-banner"); if (b) b.classList.add("hidden"); });
     await sleep(400);
@@ -90,7 +91,7 @@ const CASES = [{ n: 2 }, { n: 2, acts: true, cam: true }, { n: 2, acts: true, ca
         const name = card.querySelector(".player-name"), score = card.querySelector(".stat-value");
         if (name && score && name.getBoundingClientRect().bottom > score.getBoundingClientRect().top + 2) inCard.push("the name over the score");
       });
-      const ids = ["btn-board-menu", "btn-board-show-all", "btn-board-undo", "btn-board-game", "board-status"];
+      const ids = ["btn-quick-settings", "board-status"];
       const tops = ids.map((id) => document.getElementById(id)).filter((e) => e && e.getClientRects().length).map((e) => e.getBoundingClientRect().top);
       const plus = [...document.querySelectorAll("#scoreboard .card-plus-zone .btn-ball.plus")].map((p) => p.getBoundingClientRect().height);
       return { sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight, ih: innerHeight, out: out.slice(0, 4), inCard: [...new Set(inCard)].slice(0, 3),
@@ -99,14 +100,14 @@ const CASES = [{ n: 2 }, { n: 2, acts: true, cam: true }, { n: 2, acts: true, ca
     if (r.sw > w || r.out.length) sideways.push(tag + " " + r.out.join(", "));
     if (mode === "board" && r.sh > r.ih + 1) tall.push(tag + " " + r.sh + "/" + r.ih);
     if (mode === "board" && r.inCard.length) spilled.push(tag + " " + r.inCard.join(", "));
-    // (2026-12-04: 👥 Players and 📋 Current Session joined it - the buttons, then the line, two rows at most; words kept from 1024 px)
-    if (!c.acts && w >= 768 && (r.barH > 150 || (w >= 1024 && /is-icons/.test(r.bar)))) oneLine.push(tag + " " + r.bar + " " + r.barH + "px");
+    // (2026-12-04: every button in ⚙️ Quick settings - the bar is it and the line, one row)
+    if (w >= 768 && (r.barH > 80 || r.barTops > 30)) oneLine.push(tag + " " + r.barH + "px");
     if (c.n === 2 && !c.acts && w === 1180 && mode === "board") bigPlus = r.plus;
     if (OUT) await page.screenshot({ path: path.join(OUT, "fit_" + tag.replace(/[ +]+/g, "_") + ".png") });
     await page.close();
   }
-  check("nothing past the screen's right edge - board and Show all, every size, a recorded night's top bar too", !sideways.length, sideways);
-  check("with no actions, the top bar takes two rows at most at iPad/laptop widths - the buttons keep their words from 1024 px", !oneLine.length, oneLine);
+  check("nothing past the screen's right edge - board and Show all, every size, ⚙️ Quick settings open with a recorded night's buttons too", !sideways.length, sideways);
+  check("the top bar one row - ⚙️ Quick settings and the line - at iPad/laptop widths", !oneLine.length, oneLine);
   check("on the board: the cards fit the screen's height (two players, a phone's two rows) - no scroll", !tall.length, tall);
   check("each card's name, score and + inside it, the name above the score", !spilled.length, spilled);
   check("a tall card (iPad landscape, 2 players) keeps its 130+ px +", bigPlus >= 130, bigPlus);

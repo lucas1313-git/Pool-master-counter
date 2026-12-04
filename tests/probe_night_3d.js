@@ -44,7 +44,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // ☰ Menu › 📝 Day Report › 🧊 The night in 3D
   const openPanel = async (pg) => {
-    await pg.click("#btn-board-menu");
+    await pg.click("#btn-quick-settings"); await pg.click("#btn-board-menu");
     await sleep(300);
     await pg.evaluate(() => document.querySelector('#board-menu-list button[data-menu-key="menu.dayReport"]').click());
     await sleep(300);

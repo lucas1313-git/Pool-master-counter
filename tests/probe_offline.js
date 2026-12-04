@@ -86,7 +86,7 @@ const IPAD_UA = "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1
     await page.setOfflineMode(true);
     await page.reload({ waitUntil: "load" });
     await sleep(2500);
-    const off = await page.evaluate(() => ({ online: navigator.onLine, status: document.getElementById("board-status").textContent, names: [...document.querySelectorAll("#scoreboard .player-name")].map((n) => n.textContent.replace(/\d.*$/, "").trim()) }));
+    const off = await page.evaluate(() => ({ online: navigator.onLine, status: [...document.getElementById("board-status").childNodes].map(function f(n) { return n.nodeType === 3 ? n.textContent : n.tagName === "INPUT" ? n.value : [...n.childNodes].map(f).join(""); }).join(""), names: [...document.querySelectorAll("#scoreboard .player-name")].map((n) => n.textContent.replace(/\d.*$/, "").trim()) }));
     await page.evaluate(() => [...document.querySelectorAll("#scoreboard .btn-ball.plus")].find((b) => b.getAttribute("aria-label").endsWith(" Kim")).click());
     await sleep(800);
     const scored = await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem("poolMasterCounter.state.v2")).playerWins || {}).reduce((a, b) => a + b, 0));

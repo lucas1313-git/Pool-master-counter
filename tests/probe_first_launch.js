@@ -2,7 +2,7 @@
 // - one screen: two names, game chips (8, 9, 10, Straight, One Pocket), a race stepper (5), Start -
 //   and no email, phone or rating asked anywhere;
 // - "Kim", "Jo", Start: a scorable 8-Ball race to 5 on the board in 1 tap (at most 3 allowed);
-// - then three tips on the board, once - each beside what it points at (the +, ↩ Undo, 🎱 Game);
+// - then two tips on the board, once - each beside what it points at (the +, ⚙️ Quick settings);
 //   Got it, and a restart shows neither the first screen nor the tips again;
 // - 9-Ball chip and the race stepper (+1): a 9-Ball race to 6;
 // - nothing typed: "Player 1" v "Player 2";
@@ -78,12 +78,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check("\"Kim\", \"Jo\", Start: a scorable 8-Ball race to 5 on the board in " + taps + " tap(s) - at most 3", taps <= 3 && board.focus && board.names.join() === "Kim,Jo" && /^8-Ball · Race to 5/.test(board.line) && board.plus === 2, { taps, board });
   const tips = await page.evaluate(() => {
     const box = (id) => { const r = document.getElementById(id).getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
-    const plus = document.querySelector("#scoreboard .btn-ball.plus").getBoundingClientRect(), undo = document.getElementById("btn-board-undo").getBoundingClientRect(), game = document.getElementById("btn-board-game").getBoundingClientRect();
-    const u = document.getElementById("board-tip-undo").getBoundingClientRect(), g = document.getElementById("board-tip-game").getBoundingClientRect();
-    return { shown: !document.getElementById("board-tips").classList.contains("hidden"), overlap: u.right > g.left && u.left < g.right && u.bottom > g.top && u.top < g.bottom, plus: box("board-tip-plus"), undo: box("board-tip-undo"), game: box("board-tip-game"), targets: { plus: { t: plus.top, l: plus.left, r: plus.right }, undo: { b: undo.bottom, l: undo.left, r: undo.right }, game: { b: game.bottom, l: game.left, r: game.right } } };
+    const plus = document.querySelector("#scoreboard .btn-ball.plus").getBoundingClientRect(), quick = document.getElementById("btn-quick-settings").getBoundingClientRect();
+    return { shown: !document.getElementById("board-tips").classList.contains("hidden"), count: [...document.querySelectorAll("#board-tips .board-tip")].length, plus: box("board-tip-plus"), quick: box("board-tip-quick"), targets: { plus: { t: plus.top, l: plus.left, r: plus.right }, quick: { b: quick.bottom, l: quick.left, r: quick.right } } };
   });
   const near = (tip, x1, x2) => tip.r > x1 - 40 && tip.l < x2 + 40;
-  check("...then three tips (none over another): \"Tap + to score\" just above a +, \"Undo is here\" under ↩ Undo, \"Game settings here\" under 🎱 Game", tips.shown && !tips.overlap && tips.plus.b <= tips.targets.plus.t && tips.targets.plus.t - tips.plus.b < 40 && near(tips.plus, tips.targets.plus.l, tips.targets.plus.r) && tips.undo.t >= tips.targets.undo.b && near(tips.undo, tips.targets.undo.l, tips.targets.undo.r) && tips.game.t >= tips.targets.game.b && near(tips.game, tips.targets.game.l, tips.targets.game.r), tips);
+  check("...then two tips: \"Tap + to score\" just above a +, \"⚙️ Undo, the game's settings and the menu are here\" under ⚙️ Quick settings", tips.shown && tips.count === 2 && tips.plus.b <= tips.targets.plus.t && tips.targets.plus.t - tips.plus.b < 40 && near(tips.plus, tips.targets.plus.l, tips.targets.plus.r) && tips.quick.t >= tips.targets.quick.b && near(tips.quick, tips.targets.quick.l, tips.targets.quick.r), tips);
   if (OUT) await page.screenshot({ path: path.join(OUT, "first_tips.png") });
   await page.click("#btn-board-tips-ok");
   await sleep(300);
@@ -124,7 +123,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await sleep(900);
   await page.evaluate(() => { const t = document.getElementById("btn-board-tips-ok"); if (t.offsetParent || !document.getElementById("board-tips").classList.contains("hidden")) t.click(); });
   await sleep(200);
-  await page.click("#btn-board-menu");
+  await page.click("#btn-quick-settings"); await page.click("#btn-board-menu");
   await sleep(200);
   await page.evaluate(() => [...document.querySelectorAll("#board-menu-list .board-menu-row")].find((b) => b.dataset.menuKey === "menu.wizard").click());
   await sleep(500);

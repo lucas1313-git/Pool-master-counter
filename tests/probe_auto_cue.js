@@ -65,7 +65,8 @@ const near = (a, b, tol) => typeof a === "number" && Math.abs(a - b) <= tol;
   await board.bringToFront();
 
   const shot = (m) => board.evaluate((m) => window.PMCCameraBridge.reportShot(Object.assign({ ts: Date.now() + Math.random() }, m)), m);
-  const autoBtn = () => board.evaluate(() => { const b = document.getElementById("btn-recorder-auto"); return { shown: b.offsetParent !== null, text: b.textContent, open: b.classList.contains("open"), off: b.classList.contains("off"), h: Math.round(b.getBoundingClientRect().height) }; });
+  // (in ⚙️ Quick settings since 2026-12-04: looked at with it open)
+  const autoBtn = async () => { await board.click("#btn-quick-settings"); await sleep(150); const r = await board.evaluate(() => { const b = document.getElementById("btn-recorder-auto"); return { barH: Math.round(document.getElementById("btn-board-game").getBoundingClientRect().height), shown: !!b.closest("#quick-settings-panel") && b.offsetParent !== null, text: b.textContent, open: b.classList.contains("open"), off: b.classList.contains("off"), h: Math.round(b.getBoundingClientRect().height) }; }); await board.keyboard.press("Escape"); await sleep(100); return r; };
   const toastText = () => board.evaluate(() => { const t = [...document.querySelectorAll("#page-toast, #win-toast, .toast")].find((x) => !x.classList.contains("hidden") && x.textContent.trim()); return t ? t.textContent : ""; });
   const cues = async () => (await (await fetch(BASE + "api/rec/cues")).json()).cues;
   const recState = () => rec.evaluate(() => window.PMCRecorder.state());
@@ -73,9 +74,9 @@ const near = (a, b, tol) => typeof a === "number" && Math.abs(a - b) <= tol;
   // A. no camera watching
   await sleep(1300);
   let b = await autoBtn();
-  const barH = await board.evaluate(() => Math.round(document.getElementById("btn-board-game").getBoundingClientRect().height));
-  check("🎯 Auto cue in the board's top bar while it records (as tall as its other buttons) - dimmed: no camera watching the table", b.shown && b.text === "🎯 Auto cue" && b.off && b.h === barH, { b, barH });
-  await board.click("#btn-recorder-auto");
+  const barH = b.barH;
+  check("🎯 Auto cue in ⚙️ Quick settings while it records (as tall as its other buttons) - dimmed: no camera watching the table", b.shown && b.text === "🎯 Auto cue" && b.off && b.h === barH, { b, barH });
+  await board.click("#btn-quick-settings"); await board.click("#btn-recorder-auto");
   await sleep(300);
   let t = await toastText();
   check("...pressed: says it needs the camera, nothing started", /needs the camera watching the table/.test(t) && !(await recState()).auto, t);
@@ -125,7 +126,7 @@ const near = (a, b, tol) => typeof a === "number" && Math.abs(a - b) <= tol;
   await shot({ phase: "end", shot: true, moved: 12, beganAgo: endC - beginC, aimAgo: endC - beginC, endAgo: 300, shooter: "Luc", ts: 12345 });
   const seen = await rec.evaluate(() => window.PMCRecorder.shotsSeen().length);
   await sleep(2000);
-  await board.click("#btn-recorder-auto");
+  await board.click("#btn-quick-settings"); await board.click("#btn-recorder-auto");
   let cueC = null;
   for (let i = 0; i < 20 && !cueC; i++) { await sleep(500); cueC = (await cues()).find((c) => /^auto/.test(c.source) && c.cameraShooter === "Luc"); }
   check("a shot 2 s before the press (looking back up to 15 s): that one kept", cueC && near(cueC.startedAt, beginC - 5000, 400) && near(cueC.endedAt, endC - 300 + 5000, 400), cueC);
@@ -138,7 +139,7 @@ const near = (a, b, tol) => typeof a === "number" && Math.abs(a - b) <= tol;
   const beginD = Date.now();
   await shot({ phase: "begin", aiming: false });
   await sleep(500);
-  await board.click("#btn-recorder-auto");
+  await board.click("#btn-quick-settings"); await board.click("#btn-recorder-auto");
   await sleep(1500);
   await shot({ phase: "end", shot: false, moved: 0, beganAgo: Date.now() - beginD, aimAgo: null, endAgo: 200 });
   await sleep(1000);
@@ -148,9 +149,9 @@ const near = (a, b, tol) => typeof a === "number" && Math.abs(a - b) <= tol;
   check("someone leaned over the table (not a shot) and no shot came within the wait (8 s here): no clip", waiting.auto && waiting.auto.state === "waiting" && (await cues()).length === before && /No shot within 8 s - no clip/.test(t), { state: waiting.auto, t });
 
   // E. pressed again: cancelled
-  await board.click("#btn-recorder-auto");
+  await board.click("#btn-quick-settings"); await board.click("#btn-recorder-auto");
   await sleep(600);
-  await board.click("#btn-recorder-auto");
+  await board.click("#btn-quick-settings"); await board.click("#btn-recorder-auto");
   await sleep(1300);
   check("pressed again: cancelled", !(await recState()).auto && (await autoBtn()).text === "🎯 Auto cue");
 

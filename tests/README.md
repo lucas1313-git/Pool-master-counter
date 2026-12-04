@@ -320,8 +320,8 @@ Not part of the app - helpers for testing and for running this machine's own cop
   after the welcome's (☰ Menu › Players) "Get to it now" one player alone gets "Nobody to play against yet" and
   ▶️ New game with their name filled in.
   `node tests/probe_board_home.js [screenshot dir]`.
-- `probe_board_layout.js` - the board's layout (4266), Kim v Jo at 1180x820: top bar ☰ Menu / one
-  read-only line / ↩ Undo / 🎱 Game, no setting on the board; 🎱 Game changes nothing until Apply,
+- `probe_board_layout.js` - the board's layout (4266), Kim v Jo at 1180x820: top bar ⚙️ Quick settings (☰ Menu,
+  ↩ Undo, 🎱 Game in it) / one line, no setting on the board; 🎱 Game changes nothing until Apply,
   then Straight Pool + race to 7 + Winner Stays at once, said in the banner; 8/9/10 rotation chip;
   practice; Teams split A/B (1/1 and 2/2); ☰ Menu has ▶️ New game then Players … Language (60 px
   rows), Backup opens its panel in view, Tournament its page, Theme and Voice work from it; one
@@ -330,9 +330,9 @@ Not part of the app - helpers for testing and for running this machine's own cop
   Kim's seat; drag handles only in Arrange; picking a player moves nothing; the hill lights one
   card; 390x844 fits. `node tests/probe_board_layout.js [screenshot dir]`.
 - `probe_board_fit.js` - the board fits the screen (4351), at 390x844 to 1440x900, on the board and
-  🔍 Show all, with a recorded night's top bar (⏹ 🎤 ⭐ 🎯), the camera's icon and the rotation's
-  timeline: nothing past the right edge (the actions take a row of their own, then the status line,
-  then ☰ 🔍 🎱 lose their words); no actions: one line as before; the board's cards fit the height
+  🔍 Show all, with a recorded night's buttons (⏹ 🎤 ⭐ 🎯, ⚙️ Quick settings open), the camera's icon
+  and the rotation's timeline: nothing past the right edge; the top bar one row (⚙️ Quick settings and
+  the line) at iPad/laptop widths; the board's cards fit the height
   (two players, a phone's two rows); name, score and + inside each card; iPad landscape keeps its
   130+ px +. `node tests/probe_board_fit.js [screenshot dir]`.
 - `probe_fix_score.js` - ✏️ Fix a score (4353), Kim v Jo at the table, Ann and Bob waiting (Winner
@@ -353,8 +353,10 @@ Not part of the app - helpers for testing and for running this machine's own cop
   player's own), Leaderboard › Teams lists it; ✏️ Fix a score by team (− asks first, + "who did
   they beat?" rated the team way, a race-winning rack refused); ☰ › 🎤 Voice Control opens the
   sentences. `node tests/probe_team_play.js [screenshot dir]`.
-- `probe_board_players.js` - the board's own controls (4357): the top bar's 👥 Players, 📋 Current
-  Session and 🎱 Current game settings, 🎤 alone and small; "Race to [5]" and the rotation's "(0 of
+- `probe_board_players.js` - the board's own controls (4357): the top bar is ⚙️ Quick settings and
+  the line - its drop-down ☰ Menu, ↩ Undo, 👥 Players, 📋 Current Session, 🎱 Current game settings,
+  🔍 Show all, 🎱 Winner Stays, 🎤 Voice Control, closed by Escape or a tap elsewhere; no Miss / Safety
+  / Foul row on the board; no "Bob & Luc 0 – 0 Kim & Jo" line over the team cards; "Race to [5]" and the rotation's "(0 of
   [5] games)" typed right in the line, in its font; 👥 Players - Playing / Standby, Individual /
   Teams, team letters, someone new, More player controls…; Teams on the number pad - 1 goes round
   team 1's players, said a quarter second later (a team switch the sentence and the player, the
@@ -380,12 +382,11 @@ Not part of the app - helpers for testing and for running this machine's own cop
   `node tests/probe_who_plays.js [screenshot dir]`.
 - `probe_first_launch.js` - first launch in three taps (4269), from empty storage: one screen (two
   names, 8/9/10/Straight/One Pocket chips, race 5), no email/phone/rating; "Kim", "Jo", Start = a
-  scorable 8-Ball race to 5 in 1 tap; three tips once (beside the +, ↩ Undo, 🎱 Game, none over
-  another), not again after a restart; 9-Ball + race 6 in 3 taps; nothing typed = Player 1 v
+  scorable 8-Ball race to 5 in 1 tap; two tips once (beside the + and ⚙️ Quick settings), not again after a restart; 9-Ball + race 6 in 3 taps; nothing typed = Player 1 v
   Player 2; More setups opens the wizard, Restore a backup the restore; the wizard in ☰ Menu ›
   More; a player's page has 📇 Email & phone. `node tests/probe_first_launch.js [screenshot dir]`.
 - `probe_end_night.js` - end of the night (4271): a race to 5 plus 3 racks with no file download;
-  ☰ Menu › 🌙 End night › 📤 Share in 3 taps (10 games, MVP Kim 7–3, standings with rating
+  ⚙️ › ☰ Menu › 🌙 End night › 📤 Share in 4 taps (10 games, MVP Kim 7–3, standings with rating
   changes, "Kim 7 – 3 Jo"; text + picture card, no backup); tonight archived; the Leaderboard says
   7 wins in 10 games like the Day Report; resets only in Backup & Restore; a Straight Pool game's
   100–87 in Recent Games and the Day Report. `node tests/probe_end_night.js [screenshot dir]`.

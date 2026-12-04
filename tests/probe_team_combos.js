@@ -54,7 +54,8 @@ const STATE = JSON.stringify({
   await page.goto(BASE, { waitUntil: "networkidle2" });
   await page.waitForFunction(() => document.getElementById("app").classList.contains("focus-mode"), { timeout: 10000 });
   await sleep(700);
-  const header = () => page.evaluate(() => (document.querySelector("#scoreboard .teams-header") || {}).textContent || "");
+  // "Luigi & Luc 2 – 0 Bob & Chris", read off the two team cards (the line over them went 2026-12-04)
+  const header = () => page.evaluate(() => { const c = [...document.querySelectorAll("#scoreboard .team-card")].map((card) => ({ name: card.querySelector(".team-card-name").textContent.trim(), n: parseInt(card.querySelector(".stat-value").textContent, 10) })); return c.length === 2 ? c[0].name + " " + c[0].n + " – " + c[1].n + " " + c[1].name : ""; });
   const win = async (team) => {
     await page.evaluate((t) => document.querySelector('#scoreboard .team-card[data-team-id="' + t + '"] .btn-ball.plus').click(), team);
     await sleep(800);

@@ -192,7 +192,7 @@ function threeTeams() {
   await open(threeTeams());
   const seats = () => page.evaluate(() => [...document.querySelectorAll("#scoreboard .team-card .team-card-name")].map((n) => n.textContent).join(",") + " | " + document.getElementById("winner-stays-line").textContent.trim());
   const seats0 = await seats();
-  await page.click("#btn-board-menu");
+  await page.click("#btn-quick-settings"); await page.click("#btn-board-menu");
   await sleep(300);
   const inMenu = await page.evaluate(() => !!document.querySelector('#board-menu-list .board-menu-row[data-menu-key="menu.fixScore"]'));
   check("Teams: ☰ Menu has ✏️ Fix a score", inMenu);
@@ -251,7 +251,7 @@ function threeTeams() {
   check("...nobody changes seats", (await seats()) === seats0, [seats0, await seats()]);
 
   // ---- ☰ › 🎤 Voice Control: the sentences ----
-  await page.click("#btn-board-menu");
+  await page.click("#btn-quick-settings"); await page.click("#btn-board-menu");
   await sleep(300);
   await page.evaluate(() => document.querySelector('#board-menu-list .board-menu-row[data-menu-key="menu.voiceControl"]').click());
   await sleep(300);

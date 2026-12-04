@@ -6076,17 +6076,27 @@ button.stat-value:active {
   text-underline-offset: 4px;
 }
 .rotation-sequence-arrow { opacity: 0.6; }
-/* on the board: the game rotation's timeline, readable across the room */
+/* on the board: the game rotation's timeline on one line, small - the
+   names and the scores have the room (2026-12-04, the user: "the
+   priority for the score card screen is to see very clearly the score
+   and the player names, you can make the rest a little more compact") */
 #app.focus-mode .rotation-position-row {
-  margin: 0 auto 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 16px;
+  margin: 0 auto 6px;
   max-width: 900px;
-  padding: 8px 18px;
+  padding: 4px 12px;
 }
-#app.focus-mode .rotation-position-sequence { font-size: clamp(1.1rem, 2.4vw, 1.7rem); }
-#app.focus-mode .rotation-position-text { font-size: clamp(1rem, 2vw, 1.4rem); font-weight: 800; text-align: center; }
-#app.focus-mode .rotation-position-node { width: 12px; height: 12px; }
-#app.focus-mode .rotation-position-node.is-current { width: 22px; height: 22px; }
-#app.focus-mode .rotation-position-btn { min-width: 44px; min-height: 44px; font-size: 1.1rem; }
+#app.focus-mode .rotation-position-label { display: none; }
+#app.focus-mode .rotation-position-sequence { font-size: 1rem; margin: 0; }
+#app.focus-mode .rotation-position-track-row { flex: 0 1 240px; gap: 8px; }
+#app.focus-mode .rotation-position-text { font-size: 1rem; font-weight: 800; text-align: center; }
+#app.focus-mode .rotation-position-node { width: 10px; height: 10px; }
+#app.focus-mode .rotation-position-node.is-current { width: 16px; height: 16px; }
+#app.focus-mode .rotation-position-btn { min-width: 36px; min-height: 36px; font-size: 0.95rem; }
 .rotation-position-every-text { display: none; }
 
 .rotation-position-label {
@@ -10347,11 +10357,6 @@ body.network-guest-mode #header-group-start {
   padding: 0 16px;
   font-size: 1rem;
   font-weight: 800;
-  /* (2026-12-04, the user: "replace with a microphone icon, smaller button") */
-  justify-content: center;
-  min-width: 44px;
-  padding: 0 10px;
-  font-size: 1.25rem;
   border: 2px solid var(--accent);
   background: var(--bg-card);
   color: var(--accent);
@@ -11456,14 +11461,16 @@ body.win-banner-up .page-toast {
   cursor: pointer;
 }
 
-/* the top bar: ☰ Menu, what's being played, ↩ Undo, 🎱 Game */
+/* the top bar: ⚙️ Quick settings and what's being played - small, the
+   cards have the room */
 .board-topbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
-  padding: 8px 12px 10px;
+  padding: 6px 12px;
   border-bottom: 1px solid var(--border);
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 .board-topbar-btn {
   display: inline-flex;
@@ -11487,10 +11494,10 @@ body.win-banner-up .page-toast {
   line-height: 1;
 }
 .board-status {
-  flex: 1 1 auto;
+  flex: 1 1 12em;
   min-width: 0;
   text-align: center;
-  font-size: clamp(1.05rem, 2.2vw, 1.6rem);
+  font-size: clamp(0.95rem, 1.5vw, 1.2rem);
   font-weight: 800;
   line-height: 1.25;
   color: var(--board-text);
@@ -11505,33 +11512,82 @@ body.win-banner-up .page-toast {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.board-topbar .board-undo-btn {
-  flex: 0 0 auto;
-  min-height: 52px;
-}
-@media (max-width: 640px) {
-  .board-topbar {
-    flex-wrap: wrap;
-    justify-content: space-between;
-    gap: 8px;
-  }
-  .board-status {
-    order: 5;
-    flex-basis: 100%;
-  }
-}
 
-/* what's used at the table, only while it can be: 🎤 Talk, ⭐ Cue, ✓ Done arranging */
+/* ⚙️ Quick settings: every other button of the bar, one under the other,
+   over the board (2026-12-04, the user: "all the buttons at the top should
+   be under one drop down menu called quick settings") */
+.quick-settings {
+  position: relative;
+  flex: 0 0 auto;
+}
+.board-topbar > .quick-settings > .quick-settings-btn {
+  min-height: 44px;
+  padding: 4px 14px;
+  font-size: 1rem;
+}
+.board-topbar-btn > span.quick-settings-caret {
+  font-size: 0.95rem;
+  opacity: 0.75;
+}
+.quick-settings-btn[aria-expanded="true"] {
+  border-color: var(--accent);
+}
+.quick-settings-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  /* (over the giant shot clock and the win banner - ⭐ Cue stays tappable in
+     the last 10 s - under the sheets it opens) */
+  z-index: 1170;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: max-content;
+  min-width: 260px;
+  max-width: min(400px, calc(100vw - 24px));
+  max-height: calc(100vh - var(--board-topbar-bottom, 80px) - 12px);
+  overflow-y: auto;
+  padding: 8px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+}
+.quick-settings-panel .board-topbar-btn,
+.quick-settings-panel .board-undo-btn,
+.quick-settings-panel .board-actions .btn {
+  width: 100%;
+  min-height: 52px;
+  height: auto;
+  padding: 8px 16px;
+  justify-content: flex-start;
+  text-align: left;
+  font-size: 1.1rem;
+}
+.quick-settings-panel .board-undo-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 16px;
+  border-radius: 12px;
+}
+.quick-settings-panel .board-winner-stays {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  min-height: 52px;
+  font-size: 1rem;
+}
+/* what's used at the table, only while it can be: ⏹ Stop the race, 🎤, ⭐ Cue, 🎯 Auto cue */
 .board-actions {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  align-items: center;
-  gap: 8px;
-  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 6px;
 }
-.board-actions .btn {
-  min-height: 52px;
+.board-actions .voice-control-group {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
 }
 /* ⏹ Stop the race: on the board and beside "Racing to" - plain, not a + to hit by mistake */
 .board-stop-race-btn,
@@ -11558,98 +11614,33 @@ body.network-guest-mode .now-playing-stop-race {
   min-height: 52px;
   font-size: 1.1rem;
 }
-
-/* Too much for one line (js/app.js fitBoardTopbar picks the first that
-   fits): the table's actions on a row of their own under it... */
-.board-topbar.is-stacked {
-  flex-wrap: wrap;
-  row-gap: 8px;
-}
-.board-topbar.is-stacked .board-status {
-  flex: 1 1 0;
-}
-.board-topbar.is-stacked .board-actions {
-  order: 10;
-  flex: 1 1 100%;
-}
-/* ...then the line saying what's played on its own too... */
-.board-topbar.is-narrow {
-  justify-content: space-between;
-  gap: 8px;
-}
-.board-topbar.is-narrow .board-status {
-  order: 5;
-  flex: 1 1 auto;
-}
-/* (the buttons on the first row, then the line with the table's actions -
-   🎤, ⭐ Cue... - beside it, not a row each: a break after the buttons) */
-.board-topbar.is-narrow::before {
-  content: "";
-  order: 4;
-  flex: 0 0 100%;
-  height: 0;
-}
-.board-topbar.is-narrow .board-actions {
-  order: 6;
-  flex: 0 1 auto;
-}
-/* ...then ☰ 🔍 🎱 without their words (their aria-labels stay) */
-.board-topbar.is-icons .board-topbar-label {
-  display: none;
-}
-.board-topbar.is-icons .board-topbar-btn {
-  padding: 8px 12px;
-}
-/* (↩ Undo too: its arrow alone - its aria-label keeps the word) */
-.board-topbar.is-icons .board-undo-btn {
-  font-size: 0;
-  min-width: 52px;
-  padding: 0 12px;
-}
-.board-topbar.is-icons .board-undo-btn::before {
-  content: "↩";
-  font-size: 1.4rem;
-}
-/* A short screen (a laptop window, a phone on its side): the bar smaller -
-   👥 Players and 📋 Current Session made it two rows where it was one, and
-   the cards keep their room (2026-12-04) */
+/* A short screen (a laptop window, a phone on its side): the bar smaller,
+   the cards keep their room */
 @media (max-height: 700px) {
   .board-topbar {
-    padding: 4px 10px 6px;
+    padding: 4px 10px;
     gap: 6px;
     margin-bottom: 4px;
   }
-  .board-topbar.is-stacked {
-    row-gap: 4px;
-  }
-  .board-topbar .board-topbar-btn,
-  .board-topbar .board-undo-btn {
+  .board-topbar > .arrange-done-btn {
     min-height: 44px;
-    min-width: 44px;
     padding: 4px 12px;
     font-size: 1rem;
-  }
-  .board-topbar .board-status {
-    font-size: clamp(0.95rem, 1.7vw, 1.3rem);
-  }
-  .board-topbar .board-actions .btn {
-    height: 40px;
-  }
-  /* (the rotation's "8-Ball → 9-Ball" says what it is - its caption goes) */
-  #app.focus-mode .rotation-position-label {
-    display: none;
   }
 }
 
 /* On the board the settings are the Game sheet's and the menu's - the
-   full page (🔍 Show All) still has its own. */
+   full page (🔍 Show All) still has its own, and the Miss / Safety / Foul
+   row under the cards (2026-12-04, the user: "remove all the buttons at
+   the bottom of the screen"). */
 #app.focus-mode .voice-toggle-row,
 #app.focus-mode #now-playing-banner,
-#app.focus-mode .focus-players-wrap {
+#app.focus-mode .focus-players-wrap,
+#app.focus-mode .event-bar {
   display: none;
 }
 #app.focus-mode .scoreboard {
-  padding-top: 18px;
+  padding-top: 8px;
 }
 
 /* ---- the card: name (⇄ beside it), score, then the + zone ---- */
@@ -11690,7 +11681,8 @@ body.network-guest-mode .now-playing-stop-race {
   letter-spacing: 0.02em;
 }
 /* No text under 14 px on a card; the label and the small stat line
-   sized with the card */
+   sized with the card - small on the board, where the name, the score
+   and + / − come first */
 .player-panel.card-v2 .stat-label {
   font-size: clamp(14px, 4.6cqw, 22px);
   font-weight: 700;
@@ -11698,6 +11690,13 @@ body.network-guest-mode .now-playing-stop-race {
 .player-panel.card-v2 .stat-mini,
 .player-panel.card-v2 .stat-mini.stat-mini-tourney {
   font-size: clamp(14px, 8.5cqw, 24px);
+}
+#app.focus-mode .player-panel.card-v2 .stat-label {
+  font-size: clamp(14px, 2.6cqw, 16px);
+}
+#app.focus-mode .player-panel.card-v2 .stat-mini,
+#app.focus-mode .player-panel.card-v2 .stat-mini.stat-mini-tourney {
+  font-size: clamp(14px, 3cqw, 17px);
 }
 /* a long name: one line, cut with an ellipsis */
 .player-panel.card-v2 .player-name,
@@ -11759,9 +11758,11 @@ body.network-guest-mode .now-playing-stop-race {
   font-size: 1.6rem;
 }
 #app.focus-mode .card-plus-zone .btn-ball.card-minus {
-  width: clamp(56px, 12cqw, 76px);
-  height: clamp(56px, 12cqw, 76px);
-  min-height: clamp(56px, 12cqw, 76px);
+  width: clamp(64px, 14cqw, 96px);
+  height: clamp(64px, 14cqw, 96px);
+  min-height: clamp(64px, 14cqw, 96px);
+  border-color: var(--text);
+  font-size: clamp(2rem, 7cqw, 3rem);
 }
 /* (the camera icon over the card's top: the name starts under it) */
 .player-panel.card-v2:has(.scorecard-camera-badge) {
@@ -12390,11 +12391,11 @@ body.network-guest-mode .now-playing-stop-race {
 }
 .board-winner-stays.hidden { display: none; }
 .winner-stays-line {
-  margin: 0 auto 8px;
-  padding: 4px 16px;
+  margin: 0 auto 6px;
+  padding: 2px 16px;
   text-align: center;
   font-weight: 800;
-  font-size: clamp(1.05rem, 2.2vw, 1.5rem);
+  font-size: clamp(0.95rem, 1.5vw, 1.15rem);
   color: var(--board-text);
 }
 .card-streak-tag {
@@ -12403,22 +12404,22 @@ body.network-guest-mode .now-playing-stop-race {
 }
 
 /* ---- Teams: one card per team (see buildTeamPanel) ---- */
-.teams-header {
-  grid-column: 1 / -1;
-  text-align: center;
-  font-weight: 800;
-  font-size: clamp(1.2rem, 3vw, 2rem);
-  color: var(--board-text);
-  padding: 2px 0 6px;
-}
 #app.focus-mode .scoreboard.scoreboard-teams {
-  grid-template-rows: auto minmax(220px, 1fr);
+  grid-template-rows: minmax(220px, 1fr);
+}
+/* (a phone: the teams one under the other - each card tall enough for
+   its + to stay inside it, the page scrolling a little instead) */
+@media (max-width: 620px) {
+  #app.focus-mode .scoreboard.scoreboard-teams {
+    grid-template-rows: none;
+    grid-auto-rows: minmax(360px, 1fr);
+  }
 }
 /* the team by its players, big - two lines at most, smaller than one name */
 .player-panel.card-v2.team-card .player-name.team-card-name,
 #app.focus-mode .player-panel.card-v2.team-card .player-name.team-card-name {
   padding: 0 14px;
-  font-size: clamp(1.6rem, min(11cqw, 12cqh), 4.6rem);
+  font-size: clamp(1.8rem, min(12cqw, 14cqh), 5.5rem);
   line-height: 1.05;
   -webkit-line-clamp: 2;
   word-break: normal;
@@ -12493,6 +12494,32 @@ body.network-guest-mode .now-playing-stop-race {
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 30%, transparent);
   box-shadow: none;
+}
+/* on the board: "Team A", ⇄ and Credit small - the names, the score and
+   the + have the room */
+#app.focus-mode .player-panel.card-v2.team-card {
+  gap: clamp(6px, 1vh, 12px);
+}
+#app.focus-mode .team-card .team-card-members,
+#app.focus-mode .team-card .team-credit-label {
+  font-size: clamp(14px, 2.6cqw, 16px);
+}
+#app.focus-mode .team-card .team-swap-row {
+  gap: 6px;
+  margin: 0;
+}
+#app.focus-mode .team-card .team-credit-row {
+  gap: 6px;
+}
+#app.focus-mode .team-card .team-swap-btn,
+#app.focus-mode .team-card .team-credit-chip {
+  min-height: 34px;
+  padding: 2px 12px;
+  font-size: clamp(14px, 2.8cqw, 16px);
+}
+#app.focus-mode .player-panel .team-credit-chip .keypad-number-badge {
+  width: 22px;
+  height: 22px;
 }
 /* (the keypad's number rides on the chip, small) */
 #app .player-panel .team-credit-chip .keypad-number-badge {
