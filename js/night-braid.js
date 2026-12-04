@@ -15,11 +15,24 @@
 // theme (a framed picture), the chips, key and match list around it follow
 // the app's. Tap a player (chip or name tag): the others turn grey. Tap or
 // hover a block: its details. A plain match list underneath says it in text.
+// ▶ Play (js/night-play.js, 2026-12-04, the user: "what we need is the
+// actual visualisations to be drawn progressively and animated"): the braid
+// is drawn left to right as the night went - the ribbons run on through the
+// gap into each block as it drops into place, the names come on, the
+// winners' step turns gold with a glow round the block and the plate shows
+// the score; a row comes in when its first match does (a long one-row braid
+// on a phone scrolls along with it), and the chips' ratings and games count
+// along. Once it has played to the end it is the whole picture again.
+// 🎞️ Save as video records that: the poster's rows in a film's frame,
+// following the row being drawn when they don't all fit.
 //
 // The night comes from js/lib/night-timeline.js (PMCLib.nightTimeline.build).
 // PMCNightBraid.mount(root, night, { t(key, vars), tp(key, n, vars),
-//   clock(localIso), onSavePicture() }) -> { setNight(night), refresh(), destroy(),
-//   highlight(playerId | null), pictureDataUrl(), pictureSize(), state() }
+//   clock(localIso), onSavePicture(), onSaveVideo(blob, fileName), volume() })
+//   -> { setNight(night), refresh(), destroy(), highlight(playerId | null),
+//   pictureDataUrl(), pictureSize(), pause(), player(), state() }
+//   - pause(): ▶ stops (another view is shown); player(): ▶'s controls
+//     (js/night-play.js - tests).
 //   - root: an element as wide as the panel; nothing is drawn while it has
 //     no width (a closed panel) - refresh(), or the width coming, draws it.
 //   - refresh(): the language or the theme changed, or the panel just opened.
@@ -27,7 +40,8 @@
 //     synchronously (a share sheet opens only from inside the tap);
 //     pictureSize() its { width, height }. The 🖼️ button calls
 //     onSavePicture() when given, else downloads the picture itself.
-//   - state(): { matches, players, rows, highlight, width, drawMs } (tests).
+//   - state(): { matches, players, rows, highlight, width, drawMs, reveal,
+//     blocks, play } (tests; blocks: the blocks drawn just now).
 // Words: every one through T / TP (keys nightBraid.*) - the app's t / tp when given,
 // else the English below (the same keys as languages/english.json).
 (function () {
@@ -426,7 +440,7 @@
     var rows = [], r;
     for (r = 0; r < nRows; r++) {
       var a = r * perRow, b = Math.min(M, a + perRow) - 1;
-      rows.push({ index: r, a: a, b: b, ox: mx + tagW + 8, oy: 4 + r * (rowH + rowGap) + topExt, xL: -(tagW + 8) / s, xR: rowWorldW(b - a + 1), last: r === nRows - 1 });
+      rows.push({ index: r, a: a, b: b, ox: mx + tagW + 8, oy: 4 + r * (rowH + rowGap) + topExt, xL: -(tagW + 8) / s, xR: rowWorldW(b - a + 1), last: r === nRows - 1, top: 4 + r * (rowH + rowGap), h: rowH });
     }
     var scene = { model: model, sol: sol, s: s, fs: fs, rows: rows, width: width, height: height, yN: yN, yF: yF, perRow: perRow, tagW: tagW, hits: [], tagHits: [] };
     for (r = 0; r < nRows; r++) buildRow(scene, rows[r]);
@@ -662,11 +676,12 @@
     };
   }
 
-  function drawBlock(ctx, scene, R, B, st) {
+  // (gold: ▶ Play's result coming in, 0 to 1 - the winners' step turns gold, the plate shows the score)
+  function drawBlock(ctx, scene, R, B, st, gold) {
     var s = scene.s, fs = scene.fs, F2 = G.FELT / 2, m = B.m;
     var dimmed = st.hi >= 0 && scene.model.side[B.n][st.hi] < 0;
     ctx.save();
-    if (dimmed) ctx.globalAlpha = 0.38;
+    if (dimmed) ctx.globalAlpha *= 0.38;
     var f = blockFaces(R, B.x0, B.x1, B.yA, B.yB, 0, G.HB);
     // base slab
     poly(ctx, f.right); ctx.fillStyle = "#1b0a0a"; ctx.fill();
@@ -690,14 +705,19 @@
       ctx.fillStyle = gg; ctx.fill(); ctx.stroke();
     }
     // winners' podium: far one first (it can be partly hidden by the near one)
-    if (B.farWins) drawPodium(ctx, R, B.x0, B.x1, F2, B.yB, dimmed);
-    if (B.nearWins) drawPodium(ctx, R, B.x0, B.x1, B.yA, -F2, dimmed);
+    if (B.farWins) drawPodium(ctx, R, B.x0, B.x1, F2, B.yB, dimmed, gold);
+    if (B.nearWins) drawPodium(ctx, R, B.x0, B.x1, B.yA, -F2, dimmed, gold);
     // front plate: match number + score (winner first)
     var px0 = f.front[3][0], px1 = f.front[2][0], pyMid = (f.front[0][1] + f.front[3][1]) / 2;
     ctx.textBaseline = "middle";
     ctx.font = "600 " + Math.round(11 * fs) + "px " + FONT; ctx.textAlign = "left"; ctx.fillStyle = THEME.dim;
     ctx.fillText(String(m.n), px0 + 5 * s, pyMid + 0.5);
     var xr = px1 - 5 * s, xl = px0 + 9 * s + ctx.measureText(String(m.n)).width;
+    if (gold !== undefined && gold < 1) {
+      // (▶: the score comes with the result)
+      if (gold <= 0) { ctx.restore(); return; }
+      ctx.globalAlpha *= gold;
+    }
     if (m.plate) drawScore(ctx, m, xl, xr, pyMid, fs);
     else if (m.winner >= 0) {
       // one rack: a win, no score to read - a small tick
@@ -723,8 +743,20 @@
       if (i > 0) { ctx.fillStyle = "rgba(201,162,162,0.7)"; ctx.fillText("–", x, y); x -= ctx.measureText("–").width + 2; }
     }
   }
-  function drawPodium(ctx, R, x0, x1, yA, yB, dimmed) {
+  function drawPodium(ctx, R, x0, x1, yA, yB, dimmed, gold) {
     var f = blockFaces(R, x0, x1, yA, yB, G.HB, G.HB + G.POD);
+    if (gold !== undefined && gold < 1) {
+      // (▶: the step there in the block's own colours, turning gold as the result comes in)
+      poly(ctx, f.right); ctx.fillStyle = "#1b0a0a"; ctx.fill();
+      poly(ctx, f.front); ctx.fillStyle = "#3a1b1b"; ctx.fill();
+      poly(ctx, f.top); ctx.fillStyle = "#4a2523"; ctx.fill();
+      ctx.lineWidth = 1; ctx.strokeStyle = "#6a3030"; ctx.stroke();
+      if (gold <= 0) return;
+      ctx.save(); ctx.globalAlpha *= gold;
+      drawPodium(ctx, R, x0, x1, yA, yB, dimmed);
+      ctx.restore();
+      return;
+    }
     if (!dimmed) {
       // glow
       ctx.save(); ctx.lineJoin = "round"; ctx.strokeStyle = "rgba(232,185,35,0.10)";
@@ -823,14 +855,64 @@
     ctx.lineCap = "butt";
   }
 
+  // ---------- ▶ Play: how much of a row is drawn ----------
+  // The world x the drawing has reached on a row (js/night-play.js's p: match n grows from p = n to n + 1):
+  // through the gap into block n and over it as n comes in, on to the row's end after its last match;
+  // -Infinity before the row's first match, Infinity once the row is done.
+  function sweepX(R, p) {
+    if (p >= R.b + 1.5) return Infinity;
+    if (p < R.a) return -Infinity;
+    var n = Math.floor(p);
+    if (n > R.b) return R.x0(R.b) + G.BL + (G.LO + 12) * ease((p - R.b - 1) / 0.5);
+    return R.x0(n) - G.GAP + (G.GAP + G.BL) * ease((p - n) / 0.46);
+  }
+  // a block as ▶ shows it: dropping into place as it comes in (a: how solid, dy: how far above), then its result
+  function blockShow(n, p) {
+    var P = window.PMCNightPlay.phase(p, n), pop = clamp((P.u - 0.04) / 0.24, 0, 1);
+    return { on: P.on && pop > 0, a: Math.min(1, pop * 1.6), dy: -16 * Math.pow(1 - pop, 3), win: P.win, after: P.after, now: P.now };
+  }
+  // (only what lies before world x X, at height z, is drawn: a ribbon's end cut across as it runs on)
+  function clipBefore(ctx, scene, R, X, z) {
+    var lo = scene.yN - 300, hi = scene.yF + 300;
+    ctx.save();
+    poly(ctx, [pt3(R, R.xL - 300, lo, z), pt3(R, X, lo, z), pt3(R, X, hi, z), pt3(R, R.xL - 300, hi, z)]);
+    ctx.clip();
+  }
+  // the match on show: a soft light round its block as it comes in, a gold halo spreading out with its result
+  function haloBlock(ctx, R, B, bs) {
+    var f = blockFaces(R, B.x0, B.x1, B.yA, B.yB, 0, G.HB), e = bs.after, k;
+    ctx.save();
+    ctx.translate(0, bs.dy);
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(f.front[3][0], f.front[3][1]); ctx.lineTo(f.front[2][0], f.front[2][1]); ctx.lineTo(f.right[2][0], f.right[2][1]);
+    ctx.lineTo(f.top[2][0], f.top[2][1]); ctx.lineTo(f.top[3][0], f.top[3][1]); ctx.lineTo(f.top[0][0], f.top[0][1]); ctx.closePath();
+    ctx.strokeStyle = e > 0 ? THEME.gold : "#fff3d6";
+    for (k = 1; k <= 3; k++) {
+      ctx.globalAlpha = e > 0 ? 0.24 * (1 - e) : 0.11 * bs.a;
+      ctx.lineWidth = k * (e > 0 ? 7 + 9 * e : 5);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   function drawRow(ctx, scene, R, st) {
     var s = scene.s, fs = scene.fs, model = scene.model, i, j, q, B;
+    // ▶ Play: what of this row is drawn yet - up to world x X (part: not all of it), a block once it has
+    // come in (shows); nothing but its floor before its first match
+    var X = st.reveal == null ? Infinity : sweepX(R, st.reveal), part = X !== Infinity, shows = [];
+    if (part) for (i = 0; i < R.blocks.length; i++) shows.push(blockShow(R.blocks[i].n, st.reveal));
     drawFloor(ctx, scene, R);
     // row caption
     var first = model.matches[R.a], last = model.matches[R.b];
     ctx.font = "600 " + Math.round(11 * fs) + "px " + FONT; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic"; ctx.fillStyle = THEME.dim;
     var t0 = first.start || first.end, cap = (scene.rows.length > 1 ? T("nightBraid.rowMatches", { from: first.n, to: last.n }) + "   " : "") + (t0 && last.end ? t0 + " → " + last.end : t0);
     ctx.fillText(cap, R.X(R.xL, scene.yF) + 4, R.Y(scene.yF, 0) - 7);
+    if (X === -Infinity) {
+      // (the first row: who's there tonight, at its start, before anything is played)
+      if (R.index === 0) drawTags(ctx, scene, R, st);
+      return;
+    }
 
     // shadows
     // soft contact shadows under the blocks (stacked strokes: much cheaper than shadowBlur)
@@ -839,6 +921,7 @@
     ctx.beginPath();
     for (i = 0; i < R.blocks.length; i++) {
       B = R.blocks[i];
+      if (part && !shows[i].on) continue;
       var b0 = pt3(R, B.x0 + 4, B.yA - 6, 0), b1 = pt3(R, B.x1 + 5, B.yA - 6, 0), b2 = pt3(R, B.x1 + 5, B.yB - 2, 0), b3 = pt3(R, B.x0 + 4, B.yB - 2, 0);
       ctx.moveTo(b0[0], b0[1]); ctx.lineTo(b1[0], b1[1]); ctx.lineTo(b2[0], b2[1]); ctx.lineTo(b3[0], b3[1]); ctx.closePath();
     }
@@ -846,6 +929,7 @@
     ctx.strokeStyle = "rgba(0,0,0,0.13)";
     ctx.lineWidth = 5 * s; ctx.stroke(); ctx.lineWidth = 10 * s; ctx.stroke(); ctx.lineWidth = 16 * s; ctx.stroke();
     ctx.restore();
+    if (part) clipBefore(ctx, scene, R, X, 0);
     ctx.beginPath();
     for (i = 0; i < R.quads.length; i++) {
       q = R.quads[i];
@@ -867,18 +951,33 @@
     }
     for (i = 0; i < R.floorRuns.length; i++) if (st.hi < 0 || R.floorRuns[i].p !== st.hi) drawRun(ctx, scene, R.floorRuns[i], st, false);
     if (st.hi >= 0) for (i = 0; i < R.floorRuns.length; i++) if (R.floorRuns[i].p === st.hi) drawRun(ctx, scene, R.floorRuns[i], st, false);
-    for (i = 0; i < R.blocks.length; i++) drawBlock(ctx, scene, R, R.blocks[i], st);
+    if (part) ctx.restore();
+    for (i = 0; i < R.blocks.length; i++) {
+      if (!part) { drawBlock(ctx, scene, R, R.blocks[i], st); continue; }
+      var bs = shows[i];
+      if (!bs.on) continue;
+      if (bs.now) haloBlock(ctx, R, R.blocks[i], bs);
+      ctx.save();
+      ctx.globalAlpha *= bs.a;
+      ctx.translate(0, bs.dy);
+      drawBlock(ctx, scene, R, R.blocks[i], st, bs.win);
+      ctx.restore();
+    }
+    if (part) clipBefore(ctx, scene, R, X, G.HB);
     for (i = 0; i < R.raisedRuns.length; i++) if (st.hi < 0 || R.raisedRuns[i].p !== st.hi) drawRun(ctx, scene, R.raisedRuns[i], st, true);
     // the followed thread goes on top of everything, so it is never interrupted
     if (st.hi >= 0) for (i = 0; i < R.raisedRuns.length; i++) if (R.raisedRuns[i].p === st.hi) drawRun(ctx, scene, R.raisedRuns[i], st, true);
+    if (part) ctx.restore();
 
     // balls on the felt, time under the block
     for (i = 0; i < R.blocks.length; i++) {
       B = R.blocks[i];
+      var shown = part ? shows[i] : null;
+      if (shown && !shown.on) continue;
       var dimmed = st.hi >= 0 && model.side[B.n][st.hi] < 0;
-      ctx.globalAlpha = dimmed ? 0.4 : 1;
+      ctx.globalAlpha = (dimmed ? 0.4 : 1) * (shown ? shown.a : 1);
       var xc = (B.x0 + B.x1) / 2, r = 7.6 * s;
-      drawBall(ctx, R.X(xc, 0), R.Y(0, G.HB) - r * 0.82, r, B.m.gameType);
+      drawBall(ctx, R.X(xc, 0), R.Y(0, G.HB) - r * 0.82 + (shown ? shown.dy : 0), r, B.m.gameType);
       // a start that was timed: start–end; else only when it ended
       var when = B.m.start && B.m.end ? B.m.start + "–" + B.m.end : (B.m.end || B.m.start);
       if (when) {
@@ -897,22 +996,45 @@
         ctx.stroke(); ctx.restore();
       }
     }
-    // names on the ribbons while they are on a block
+    // names on the ribbons while they are on a block (▶: as the drawing reaches them - the rating they
+    // came in with, then the new one and + / − once the result is in)
     var nameFont = "700 " + Math.round(11 * fs) + "px " + FONT;
     ctx.font = nameFont; ctx.textAlign = "center"; ctx.textBaseline = "middle";
     for (i = 0; i < R.labels.length; i++) {
       var L = R.labels[i], pl = model.players[L.p];
       var ghost = st.hi >= 0 && st.hi !== L.p;
       if (ghost && model.side[L.n][st.hi] < 0) continue;
-      var tag = scoreTag(model, L.p, L.n, true), keyS = Math.round(G.BL * s) + tag;
+      var la = part ? clamp((X - L.x - G.BL / 2 + 16) / 16, 0, 1) : 1; // (as the ribbon is drawn over the end of the block)
+      if (la <= 0) continue;
+      var tag = !part || window.PMCNightPlay.phase(st.reveal, L.n).win >= 0.5 ? scoreTag(model, L.p, L.n, true) : scoreTag(model, L.p, L.n - 1, false), keyS = Math.round(G.BL * s) + tag;
       if (!pl.fitted[keyS]) pl.fitted[keyS] = fitTag(pl.short, tag, nameFont, (G.BL + G.GAP * 0.6) * s - 8);
       var lx = R.X(L.x, L.y), ly = R.Y(L.y, L.z), lw = textW(pl.fitted[keyS], nameFont) + 8;
-      // (wider than the block, with its Q-Score: on a tab of the ribbon's colour, out over the gaps a little)
+      if (la < 1) ctx.globalAlpha = la;
+      // (wider than the block, with its rating: on a tab of the ribbon's colour, out over the gaps a little)
       if (lw > G.BL * s - 2) { rrect(ctx, lx - lw / 2, ly - 7 * fs, lw, 14 * fs, 4); ctx.fillStyle = ghost ? pl.ghost : pl.color; ctx.fill(); }
       ctx.fillStyle = ghost ? "rgba(246,239,233,0.62)" : THEME.ink;
       ctx.fillText(pl.fitted[keyS], lx, ly + 0.5);
+      if (la < 1) ctx.globalAlpha = 1;
     }
-    // name tags where each thread starts on this row
+    drawTags(ctx, scene, R, st);
+    // ...and the small ones along a long sit on the bench
+    var smallFont = "700 " + Math.round(9.5 * fs) + "px " + FONT, sh = Math.round(11.5 * fs);
+    ctx.font = smallFont; ctx.textAlign = "center";
+    for (i = 0; i < R.benchTags.length; i++) {
+      var bt = R.benchTags[i], bp = model.players[bt.p];
+      if (st.hi >= 0 && st.hi !== bt.p) continue;
+      if (part && X < bt.x) continue;
+      var bn = fit(bp.short, smallFont, 54 * fs), bw = textW(bn, smallFont) + 9, bx = R.X(bt.x, bt.y), by = R.Y(bt.y, 0);
+      rrect(ctx, bx - bw / 2, by - sh / 2, bw, sh, 4);
+      ctx.fillStyle = bp.color; ctx.fill();
+      ctx.lineWidth = 1; ctx.strokeStyle = "rgba(16,4,4,0.8)"; ctx.stroke();
+      ctx.fillStyle = THEME.ink; ctx.fillText(bn, bx, by + 0.5);
+    }
+  }
+  // name tags where each thread starts on a row
+  function drawTags(ctx, scene, R, st) {
+    var model = scene.model, fs = scene.fs, nameFont = "700 " + Math.round(11 * fs) + "px " + FONT, i;
+    ctx.font = nameFont; ctx.textBaseline = "middle";
     for (i = 0; i < R.tags.length; i++) {
       var tg = R.tags[i], pp = model.players[tg.p], tgText = fitTag(pp.short, scoreTag(model, tg.p, R.a - 1, false), nameFont, TAG_MAX * fs);
       var tw = textW(tgText, nameFont) + 12, thh = Math.round(13 * fs);
@@ -924,18 +1046,6 @@
       ctx.fillStyle = THEME.ink; ctx.textAlign = "center";
       ctx.fillText(tgText, tx - tw / 2, ty + 0.5);
       ctx.globalAlpha = 1;
-    }
-    // ...and the small ones along a long sit on the bench
-    var smallFont = "700 " + Math.round(9.5 * fs) + "px " + FONT, sh = Math.round(11.5 * fs);
-    ctx.font = smallFont; ctx.textAlign = "center";
-    for (i = 0; i < R.benchTags.length; i++) {
-      var bt = R.benchTags[i], bp = model.players[bt.p];
-      if (st.hi >= 0 && st.hi !== bt.p) continue;
-      var bn = fit(bp.short, smallFont, 54 * fs), bw = textW(bn, smallFont) + 9, bx = R.X(bt.x, bt.y), by = R.Y(bt.y, 0);
-      rrect(ctx, bx - bw / 2, by - sh / 2, bw, sh, 4);
-      ctx.fillStyle = bp.color; ctx.fill();
-      ctx.lineWidth = 1; ctx.strokeStyle = "rgba(16,4,4,0.8)"; ctx.stroke();
-      ctx.fillStyle = THEME.ink; ctx.fillText(bn, bx, by + 0.5);
     }
   }
 
@@ -1047,7 +1157,8 @@
     ".pmc-nb-tw{overflow-x:auto;-webkit-overflow-scrolling:touch}.pmc-nb-list table{border-collapse:collapse;margin:4px 0 0;color:var(--text,#f6efe9)}",
     ".pmc-nb-list th,.pmc-nb-list td{text-align:left;padding:5px 14px 5px 0;border-bottom:1px solid var(--border,#4a1e1e);font-size:13px;white-space:nowrap}.pmc-nb-list th{color:var(--text-dim,#c9a2a2);font-weight:600}.pmc-nb-list td:nth-child(4){white-space:normal;min-width:150px}.pmc-nb-list td span{color:var(--text-dim,#c9a2a2)}",
     ".pmc-nb-empty{display:none;margin:0;padding:18px 0;color:var(--text-dim,#c9a2a2);text-align:center}.pmc-nb-none .pmc-nb-empty{display:block}",
-    ".pmc-nb-none .pmc-nb-top,.pmc-nb-none .pmc-nb-hint,.pmc-nb-none .pmc-nb-stage,.pmc-nb-none .pmc-nb-key,.pmc-nb-none .pmc-nb-list{display:none}",
+    ".pmc-nb-none .pmc-nb-top,.pmc-nb-none .pmc-nb-hint,.pmc-nb-none .pmc-nb-stage,.pmc-nb-none .pmc-nb-play,.pmc-nb-none .pmc-nb-key,.pmc-nb-none .pmc-nb-list{display:none}",
+    ".pmc-nb-r{font-weight:inherit}",
     ".pmc-nb-tip{display:none;position:absolute;z-index:5;pointer-events:none;min-width:220px;max-width:300px;background:var(--bg-card,#2e1414);color:var(--text,#f6efe9);border:1px solid var(--border,#4a1e1e);border-radius:12px;padding:10px 12px;box-shadow:0 10px 30px rgba(0,0,0,.5);font-size:13px;line-height:1.35}.pmc-nb-tip.pmc-nb-pin{pointer-events:auto;cursor:pointer}",
     ".pmc-nb-t1{display:flex;justify-content:space-between;gap:12px;font-size:14px}.pmc-nb-t1 span{font-weight:700;text-align:right}.pmc-nb-t2{color:var(--text-dim,#c9a2a2);font-size:12px;margin:1px 0 7px}",
     ".pmc-nb-side{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:8px;padding:5px 7px;margin:3px 0 0;border-radius:8px;border:1px solid var(--border,#4a1e1e)}.pmc-nb-side.pmc-nb-won{border-color:var(--accent,#e8b923)}",
@@ -1074,13 +1185,16 @@
     }
     var model = null, sol = null, scene = null, poster = null, chips = [];
     var hi = -1, sel = -1, pinned = false, lastW = 0, drawMs = 0, timer = null, urlTimer = null, blobUrl = null, ro = null, dead = false;
+    // ▶ Play (js/night-play.js): the matches drawn so far, or null - the whole picture; the night as it came
+    // (its ratings and racks: the chips count along); the video's own scene (the poster's rows)
+    var reveal = null, player = null, nightNow = null, pendingNight = null, vscene = null, shownBlocks = 0, chipR = [], chipSt = [];
     function use() { words = opts; }
 
     root.innerHTML = "";
     root.classList.add("pmc-nb");
     var top = el("div", "pmc-nb-top", root), legend = el("div", "pmc-nb-legend", top), save = el("button", "pmc-nb-btn", top);
     var hint = el("div", "pmc-nb-hint", root), stage = el("div", "pmc-nb-stage", root), frame = el("div", "pmc-nb-frame", stage);
-    var canvas = el("canvas", "", frame), tip = el("div", "pmc-nb-tip", stage), key = el("div", "pmc-nb-key", root);
+    var canvas = el("canvas", "", frame), tip = el("div", "pmc-nb-tip", stage), playBox = el("div", "pmc-nb-play", root), key = el("div", "pmc-nb-key", root);
     var list = el("details", "pmc-nb-list", root), listSum = el("summary", "", list), listBody = el("div", "pmc-nb-tw", list);
     var empty = el("p", "pmc-nb-empty", root);
     save.type = "button";
@@ -1112,8 +1226,31 @@
     function markChips() {
       for (var k = 0; k < chips.length; k++) {
         chips[k].setAttribute("aria-pressed", k === hi ? "true" : "false");
-        chips[k].className = "pmc-nb-chip" + (hi >= 0 && k !== hi ? " pmc-nb-off" : "") + (k === hi ? " pmc-nb-on" : "");
+        chips[k].classList.toggle("pmc-nb-off", hi >= 0 && k !== hi);
+        chips[k].classList.toggle("pmc-nb-on", k === hi);
       }
+    }
+    // ▶ Play: the chips as the night so far has them (js/night-play.js standings) - each rating counting to
+    // its new value as a result comes in, the games played and won; who plays the match on show lit, its
+    // winners in gold. null: as the day ended.
+    function playChips(p) {
+      if (!model) return;
+      var sd = p === null || !window.PMCNightPlay || !nightNow ? null : window.PMCNightPlay.standings(nightNow, p);
+      use();
+      model.players.forEach(function (pl, i) {
+        if (!chips[i]) return;
+        var o = sd ? sd.of[pl.id] : null;
+        var stats = T("nightBraid.chipStats", { played: o ? o.played : pl.played, won: o ? o.won : pl.won });
+        if (chipSt[i].textContent !== stats) chipSt[i].textContent = stats;
+        if (chipR[i]) {
+          var r = String(o && o.rating !== null ? o.rating : pl.rating);
+          if (chipR[i].textContent !== r) chipR[i].textContent = r;
+          chipR[i].classList.toggle("pmc-np-up", !!(o && o.now && o.moved > 0));
+          chipR[i].classList.toggle("pmc-np-down", !!(o && o.now && o.moved < 0));
+        }
+        chips[i].classList.toggle("pmc-np-now", !!(o && o.now && !o.winner));
+        chips[i].classList.toggle("pmc-np-won", !!(o && o.winner));
+      });
     }
     function fillWords() {
       save.textContent = T("nightBraid.savePicture");
@@ -1123,19 +1260,23 @@
       legend.setAttribute("aria-label", T("nightBraid.legendLabel"));
       key.innerHTML = "<span><i class=\"pmc-nb-k1\"></i>" + esc(T("nightBraid.keyPlaying")) + "</span><span><i class=\"pmc-nb-k2\"></i>" + esc(T("nightBraid.keyBench")) +
         "</span><span><i class=\"pmc-nb-k3\"></i>" + esc(T("nightBraid.keyGold")) + "</span><span>" + esc(T("nightBraid.keyHint")) + "</span>";
-      legend.innerHTML = ""; listBody.innerHTML = ""; chips = [];
+      legend.innerHTML = ""; listBody.innerHTML = ""; chips = []; chipR = []; chipSt = [];
       if (model) root.classList.remove("pmc-nb-none"); else root.classList.add("pmc-nb-none");
       if (!model) return;
       canvas.setAttribute("aria-label", T("nightBraid.pictureLabel", { title: model.title }));
       model.players.forEach(function (pl, i) {
         var b = el("button", "pmc-nb-chip", legend);
         b.type = "button";
-        b.innerHTML = "<span class=\"pmc-nb-sw\" style=\"background:" + pl.color + "\"></span><span class=\"pmc-nb-nm\">" + esc(pl.name + (pl.rating === null ? "" : " " + pl.rating)) + "</span><span class=\"pmc-nb-st\">" +
+        // (the rating in a tag of its own, to count along with ▶)
+        b.innerHTML = "<span class=\"pmc-nb-sw\" style=\"background:" + pl.color + "\"></span><span class=\"pmc-nb-nm\">" + esc(pl.name) + (pl.rating === null ? "" : " <b class=\"pmc-nb-r\">" + esc(pl.rating) + "</b>") + "</span><span class=\"pmc-nb-st\">" +
           esc(T("nightBraid.chipStats", { played: pl.played, won: pl.won })) + "</span>";
         b.onclick = function () { setHi(hi === i ? -1 : i); };
         chips.push(b);
+        chipR.push(b.querySelector(".pmc-nb-r"));
+        chipSt.push(b.querySelector(".pmc-nb-st"));
       });
       markChips();
+      if (reveal !== null) playChips(reveal);
       listBody.innerHTML = listHtml();
     }
 
@@ -1159,10 +1300,51 @@
     function paint() {
       if (!scene) return;
       var t0 = now(), ctx = canvas.getContext("2d");
+      // (every paint from the canvas's own defaults - none left over from the one before: the whole
+      // picture after ▶ is the very same as before it)
+      ctx.save();
       ctx.setTransform(scene.dpr, 0, 0, scene.dpr, 0, 0);
       ctx.clearRect(0, 0, scene.width, scene.height);
-      draw(ctx, scene, { hi: hi, sel: sel });
+      draw(ctx, scene, { hi: hi, sel: sel, reveal: reveal });
+      ctx.restore();
       drawMs = now() - t0;
+      shownBlocks = countShown(scene, reveal);
+    }
+    // (▶: the blocks drawn so far - tests)
+    function countShown(sc, p) {
+      var n = 0;
+      sc.rows.forEach(function (R) { R.blocks.forEach(function (B) { if (p === null || (sweepX(R, p) !== -Infinity && blockShow(B.n, p).on)) n++; }); });
+      return n;
+    }
+    // ▶ on a braid wider than the screen (one long row, on a phone): it scrolls along with the drawing
+    function follow(p) {
+      if (p === null || !scene || scene.width <= frame.clientWidth + 4) return;
+      var R = scene.rows[0], X = sweepX(R, p);
+      if (X === -Infinity) X = 0;
+      if (X === Infinity) X = R.xR;
+      var want = clamp(R.X(X, 0) - frame.clientWidth * 0.62, 0, scene.width - frame.clientWidth);
+      if (Math.abs(frame.scrollLeft - want) > 1) frame.scrollLeft = want;
+    }
+    // 🎞️ The braid in a video's frame (js/night-play.js draws the words round it): the poster's rows,
+    // as large as fits - and when they don't all fit, the row being drawn, gliding on to the next.
+    function videoPicture(c, rect, p) {
+      if (!model) return;
+      use();
+      if (!sol) sol = solveCached(model);
+      if (!vscene) vscene = buildScene(model, sol, POSTER_W - 32, {});
+      var sc = Math.min(rect.w / vscene.width, rect.h / vscene.height, 1.5), oy = (rect.h - vscene.height * sc) / 2;
+      if (sc < 0.72) {
+        sc = Math.min(rect.w / vscene.width, 1.3);
+        var rows = vscene.rows, q = p === null ? model.matches.length : p, at = 0, i;
+        for (i = 0; i < rows.length; i++) if (q >= rows[i].a) at = i;
+        var mid = function (k) { return rows[k].top + rows[k].h / 2; }, y = mid(at);
+        // (the last match of a row done: on to the next)
+        if (at + 1 < rows.length) y += (mid(at + 1) - y) * ease((q - rows[at].b - 0.6) / 0.4);
+        oy = clamp(rect.h / 2 - y * sc, rect.h - vscene.height * sc, 0);
+      }
+      c.translate(rect.x + (rect.w - vscene.width * sc) / 2, rect.y + oy);
+      c.scale(sc, sc);
+      draw(c, vscene, { hi: -1, sel: -1, reveal: p });
     }
     function setHi(i) {
       use();
@@ -1219,7 +1401,11 @@
     function hitAt(x, y) {
       var i, h;
       for (i = 0; i < scene.tagHits.length; i++) { h = scene.tagHits[i]; if (x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) return { tag: h.p }; }
-      for (i = 0; i < scene.hits.length; i++) { h = scene.hits[i]; if (x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) return { n: h.n, hit: h }; }
+      for (i = 0; i < scene.hits.length; i++) {
+        h = scene.hits[i];
+        if (reveal !== null && reveal <= h.n) continue; // (▶: a block not drawn yet)
+        if (x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) return { n: h.n, hit: h };
+      }
       return null;
     }
     function showTip(h) {
@@ -1305,22 +1491,27 @@
     save.addEventListener("click", function () { if (typeof opts.onSavePicture === "function") opts.onSavePicture(); else download(); });
 
     // ----- the handle -----
+    // (a new night: ▶ back at rest, the whole picture - one that comes while a video is made: after it)
     function setNight(n) {
       if (dead) return;
+      if (player && player.exporting()) { pendingNight = { n: n }; return; }
       use();
       hideTip();
-      hi = -1; sel = -1; pinned = false; scene = null; sol = null; poster = null; lastW = 0;
+      hi = -1; sel = -1; pinned = false; scene = null; sol = null; poster = null; vscene = null; lastW = 0; reveal = null;
+      nightNow = n;
       model = n && n.matches && n.matches.length ? prepare(n) : null;
       if (!model) { canvas.width = canvas.height = 0; canvas.style.width = canvas.style.height = "0"; }
       fillWords();
       layout(true);
+      if (player) player.reset();
     }
     function refresh() {
       if (dead) return;
       use();
-      poster = null;
+      poster = null; vscene = null;
       fillWords();
       layout(true);
+      if (player) player.refresh();
     }
     function widthChanged() {
       if (dead || !model || frame.clientWidth === lastW) return;
@@ -1332,6 +1523,24 @@
     if (window.ResizeObserver) { ro = new window.ResizeObserver(widthChanged); ro.observe(root); }
     else window.addEventListener("resize", widthChanged);
 
+    // ▶ Play, under the picture (js/night-play.js)
+    if (window.PMCNightPlay) {
+      player = window.PMCNightPlay.mount(playBox, {
+        t: opts.t, tp: opts.tp, clock: opts.clock, volume: opts.volume, onSaveVideo: opts.onSaveVideo,
+        night: function () { return model ? nightNow : null; },
+        stage: stage,
+        frame: function (p, onScreen) {
+          if (dead) return;
+          use();
+          reveal = p;
+          playChips(p);
+          if (onScreen) { paint(); follow(p); }
+        },
+        picture: videoPicture,
+        fileName: function (ext) { return "pool-master-counter-night-" + (model && model.day ? model.day : "day") + "-braid" + ext; },
+        afterVideo: function () { if (pendingNight) { var n = pendingNight.n; pendingNight = null; setNight(n); } }
+      });
+    }
     setNight(night);
     return {
       setNight: setNight,
@@ -1339,6 +1548,7 @@
       destroy: function () {
         if (dead) return;
         dead = true;
+        if (player) player.destroy();
         if (timer) clearTimeout(timer);
         forgetUrl();
         if (ro) ro.disconnect(); else window.removeEventListener("resize", widthChanged);
@@ -1352,9 +1562,12 @@
       },
       pictureDataUrl: pictureDataUrl,
       pictureSize: pictureSize,
+      pause: function () { if (player) player.pause(); },
+      player: function () { return player; },
       state: function () {
         return { matches: model ? model.matches.length : 0, players: model ? model.players.length : 0, rows: scene ? scene.rows.length : 0,
-          highlight: model && hi >= 0 ? model.players[hi].id : null, width: scene ? scene.width : 0, drawMs: drawMs };
+          highlight: model && hi >= 0 ? model.players[hi].id : null, width: scene ? scene.width : 0, drawMs: drawMs,
+          reveal: reveal, blocks: shownBlocks, play: player ? player.state() : null };
       }
     };
   }

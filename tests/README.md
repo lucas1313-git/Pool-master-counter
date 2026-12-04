@@ -695,17 +695,22 @@ Not part of the app - helpers for testing and for running this machine's own cop
   (`HOME=tests/tmphome PORT=4339 node server/server.js`). The night's sums (racks into matches,
   a race, who came in, partners switched, a game filed and still open counted once, the pool
   day): tests/unit/night-timeline.test.js, in `npm test`.
-- **probe_night_show.js** — 🎬 Replay, the third view of 🧊 The night in 3D (2026-12-04, "not very
-  fun ... I need to be able to see clearly who is playing against whom"), its own file server on
-  4360: a saved night of four matches (a race, a team race, one rack, Straight Pool) - the replay
-  in place of the map, a mark per event on its timeline, the canvas drawn; match 1's face-off
-  names both sides; ▶ plays into it, ⏸ stops it; ⏭ / ⏮ and ← / → / Space; who came in and who
-  sat down; the team match's winners (Bob & Luc, 2 – 1), the points match's (50 – 32), the end's
-  numbers; 🎞️ Save as video at 4× records to the end and hands the app a video (MP4 or WebM,
-  downloaded with a toast), Cancel saves nothing, no MediaRecorder - said in words; a tablet:
-  the share sheet refused after the wait - a download, 📤 shares it from a tap; a light theme;
-  no page errors. `node tests/probe_night_show.js [screenshot dir]` (with a dir it keeps the
-  video too, for `ffprobe`).
+- **probe_night_play.js** — ▶ Play in 🧊 The night in 3D (2026-12-04, "what we need is the actual
+  visualisations to be drawn progressively and animated"; the 🎬 Replay cartoon gone), its own file
+  server on 4462: a saved night of four matches (a race, a team race, one rack, Straight Pool) - no
+  third chip, no night-show files; 🗺️ Map at rest whole, its controls (▶, a tick per match, 1× 2× 4×,
+  🔇, 🎞️), no AudioContext before ▶; drawn in steps (more balls at every match), the caption
+  ("Match 2 of 4 · 8:52 PM · Kim & Jo v Bob & Luc", then "🏆 Bob & Luc won 2–1"), the chips' ratings
+  and games of the night so far, who plays lit, the winners gold; ▶ (its sound made in the tap, cues
+  heard), 🔇, ⏸, 4×; the timeline tapped, dragged, → to the next match; 🖼️ halfway still the whole
+  map; played to its end: the very same drawing as before ▶ (every canvas call), still turned,
+  followed and tapped; 🧵 The whole night the same (a block more at every match, the same end);
+  🎞️ Save as video at 4× from each view: a 1280x720 frame in place of the picture, then an MP4 or
+  WebM with a video and an audio track (the sounds made while it played), downloaded with a toast,
+  the view back at rest; Cancel saves nothing; no MediaRecorder - said in words; a light theme; a
+  phone: the braid scrolls along with the drawing; a tablet: the share sheet refused after the
+  wait - a download, 📤 shares it from a tap; no page errors. `node tests/probe_night_play.js
+  [screenshot dir]` (with a dir it keeps the videos too, and checks them with ffprobe).
 - **probe_race_reset.js** — 🏁 Races on this day, ↺ Reset (2026-11-16: "i need to reset the last
   race to as it was not rightly recorded"), its own file server on 4311: yesterday's two saved
   races (a race won, one stopped by hand - older racks, their score only) listed under the 📅

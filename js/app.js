@@ -14508,17 +14508,17 @@
   // play it, very faint when they don't - joining in sides and the sides in
   // the match) and as one flat
   // picture (js/night-braid.js: every player a ribbon, every match a
-  // block). Either is shared as a PNG. And 🎬 Replay (js/night-show.js,
-  // 2026-12-04, the user: "the night in 3d right now it is not very fun ...
-  // I need to be able to see clearly who is playing against whom"): the
-  // night played back match by match - face-off, the racks, the winner -
-  // with sounds, saved as a video on demand. All three draw what js/lib/night-timeline.js rebuilds from the
+  // block). Either is shared as a PNG. Either is drawn progressively with
+  // ▶ Play (js/night-play.js, 2026-12-04, the user: "what we need is the
+  // actual visualisations to be drawn progressively and animated"): match
+  // by match, in time order, with soft sounds, saved as a video on demand.
+  // Both draw what js/lib/night-timeline.js rebuilds from the
   // saved games (each player's own log, and the open session). The day: the
   // report's, until another is picked here. Nothing is worked out or drawn
   // while the panel is folded (renderWhenShown).
   var night3dPanelBody = document.getElementById("night-3d-panel-body");
   var night3dDaySelect = document.getElementById("night3d-day");
-  var night3d = { day: null, picked: false, view: "map", sig: null, night: null, map: null, braid: null, show: null, shown: {} };
+  var night3d = { day: null, picked: false, view: "map", sig: null, night: null, map: null, braid: null, shown: {} };
   function night3dSource() {
     return { playerStats: PLAYER_STATS, gameHistory: state.gameHistory || [], tournamentResults: TOURNAMENT_RESULTS, dayNotes: DAY_NOTES };
   }
@@ -14569,7 +14569,7 @@
     night3d.night = night;
     showNight3dView();
   }
-  // Each player's Q-Score through the night, from their rating history (the
+  // Each player's rating through the night, from their rating history (the
   // views put it beside the names): p.ratingBefore (as the day began),
   // p.rating (as it ended), m.ratings[id] (just after match m). Left out for
   // a player with no rated games.
@@ -14600,14 +14600,14 @@
     });
   }
   function showNight3dView() {
-    ["map", "braid", "show"].forEach(function (view) {
+    ["map", "braid"].forEach(function (view) {
       var on = view === night3d.view, el = document.getElementById("night3d-" + view);
       el.classList.toggle("hidden", !on || !night3d.night);
       if (!on) {
-        if (night3d[view] && night3d[view].pause) night3d[view].pause(); // (🎬 stops playing out of sight; a video being made goes on)
+        if (night3d[view] && night3d[view].pause) night3d[view].pause(); // (▶ stops playing out of sight; a video being made goes on)
         return;
       }
-      var module = view === "map" ? window.PMCNightMap : view === "braid" ? window.PMCNightBraid : window.PMCNightShow;
+      var module = view === "map" ? window.PMCNightMap : window.PMCNightBraid;
       if (!module) return;
       if (!night3d[view]) {
         night3d[view] = module.mount(el, night3d.night, {
@@ -14616,7 +14616,7 @@
           clock: night3dClock,
           onSavePicture: shareNight3dPicture,
           onSaveVideo: shareNight3dVideo,
-          volume: function () { return soundsLevel() === "off" ? 0 : soundVolume() / 100; } // (🎬's sounds: ☰ Menu › Sounds' volume)
+          volume: function () { return soundsLevel() === "off" ? 0 : soundVolume() / 100; } // (▶'s sounds: ☰ Menu › Sounds' volume)
         });
       } else if (night3d.shown[view] !== night3d.sig) {
         night3d[view].setNight(night3d.night);
@@ -14628,12 +14628,13 @@
   }
   function refreshNight3dColors() {
     if (!night3d) return; // (the theme is applied before this is set up)
-    ["map", "braid", "show"].forEach(function (view) { if (night3d[view]) night3d[view].refresh(); });
+    ["map", "braid"].forEach(function (view) { if (night3d[view]) night3d[view].refresh(); });
   }
   // 🖼️ The picture of the view on show (the map as it is turned, or the
-  // whole night), out through the share sheet (a phone or tablet) or as a
-  // download - made and shared within this tap (Safari refuses the share
-  // sheet after a wait: pictureDataUrl draws at once).
+  // whole night - all of it, even with ▶ halfway), out through the share
+  // sheet (a phone or tablet) or as a download - made and shared within this
+  // tap (Safari refuses the share sheet after a wait: pictureDataUrl draws
+  // at once).
   function shareNight3dPicture() {
     var shown = night3d[night3d.view];
     if (!shown || !night3d.night) return;
@@ -14651,16 +14652,16 @@
       save();
     }
   }
-  // 🎞️ 🎬 Replay's video (a WebM or MP4 made by js/night-show.js): the share
-  // sheet on a tablet, else a download - as the picture. (A share sheet
-  // that won't open so long after the tap - Safari - falls back to the
-  // download; the replay's 📤 button shares it again from a tap.)
+  // 🎞️ ▶ Play's video of the view on show (an MP4 or WebM made by
+  // js/night-play.js): the share sheet on a tablet, else a download - as the
+  // picture. (A share sheet that won't open so long after the tap - Safari -
+  // falls back to the download; 📤 under the picture shares it again from a tap.)
   function shareNight3dVideo(blob, fileName) {
-    if (!blob || !blob.size) { showToast(T("nightShow.videoFailed"), "⚠️ "); return; }
+    if (!blob || !blob.size) { showToast(T("nightPlay.videoFailed"), "⚠️ "); return; }
     var file = new File([blob], fileName, { type: blob.type || "video/webm" });
     var save = function () {
       downloadFileObject(file);
-      showToast(T("nightShow.videoSaved", { file: file.name }), "🎞️ ");
+      showToast(T("nightPlay.videoSaved", { file: file.name }), "🎞️ ");
     };
     if ((navigator.maxTouchPoints || 0) > 1 && navigator.canShare && navigator.share && navigator.canShare({ files: [file] })) {
       navigator.share({ files: [file] }).catch(function (err) { if (!err || err.name !== "AbortError") save(); });
@@ -14671,11 +14672,10 @@
   // (tests)
   window.PMCNight3d = {
     state: function () {
-      return { day: night3d.day, view: night3d.view, night: night3d.night, map: night3d.map ? night3d.map.state() : null, braid: night3d.braid ? night3d.braid.state() : null, show: night3d.show ? night3d.show.state() : null };
+      return { day: night3d.day, view: night3d.view, night: night3d.night, map: night3d.map ? night3d.map.state() : null, braid: night3d.braid ? night3d.braid.state() : null };
     },
     map: function () { return night3d.map; },
-    braid: function () { return night3d.braid; },
-    show: function () { return night3d.show; }
+    braid: function () { return night3d.braid; }
   };
   night3dDaySelect.addEventListener("change", function () {
     night3d.day = night3dDaySelect.value;
