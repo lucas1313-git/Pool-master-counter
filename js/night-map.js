@@ -24,18 +24,32 @@
 // down the table). Tap a player (a chip, a node): their path alone. Tap a
 // ball: that match in words. The players' names in between show from near
 // enough to read them.
+// ▶ Play (js/night-play.js, 2026-12-04, the user: "what we need is the
+// actual visualisations to be drawn progressively and animated"): the map
+// grows match by match, in time order - the table's line and every player's
+// line run on into the next slice, its balls pop in, the players join their
+// sides, the winners turn gold with a ring spreading round the match's ball;
+// the names of who plays it show, the ratings by them once the result is in,
+// and the chips' ratings and games count along. Turning, following and
+// tapping work all the while; once it has played to the end it is the full
+// map again. 🎞️ Save as video records that, the map at a film's size.
 //
 // The night comes from js/lib/night-timeline.js (PMCLib.nightTimeline.build).
 // PMCNightMap.mount(root, night, { t(key, vars), tp(key, n, vars),
-//   clock(localIso), onSavePicture() }) -> { setNight(night), refresh(),
-//   destroy(), highlight(playerId | null), view("3d" | "side" | "end"),
-//   shape("spiral" | "line"), spots(), pictureDataUrl(), state() }
+//   clock(localIso), onSavePicture(), onSaveVideo(blob, fileName), volume() })
+//   -> { setNight(night), refresh(), destroy(), highlight(playerId | null),
+//   view("3d" | "side" | "end"), shape("spiral" | "line"), spots(),
+//   pictureDataUrl(), pause(), player(), state() }
 //   - nothing is drawn while root has no width (a folded panel): refresh(),
 //     or the width coming, draws it.
 //   - pictureDataUrl(): what's on show now as a PNG data URL, made at once
-//     (a share sheet opens only from inside the tap).
+//     (a share sheet opens only from inside the tap) - the whole map, even
+//     while ▶ is halfway.
+//   - pause(): ▶ stops (another view is shown); player(): ▶'s controls
+//     (js/night-play.js - tests).
 //   - state(): { matches, players, nodes, highlight, selected, shape, view,
-//     yaw, pitch, zoom, width } (tests).
+//     yaw, pitch, zoom, width, reveal, drawn, play } (tests; drawn: the balls
+//     drawn just now).
 // Words: every one through T / TP (keys nightMap.*) - the app's when given,
 // else the English below (the same keys as languages/english.json).
 (function () {
@@ -134,9 +148,12 @@
     return m ? m[1] + ":" + m[2] : "";
   }
   function signed(n) { return n > 0 ? "+" + n : n < 0 ? "−" + -n : "±0"; } // (a change, with its sign)
+  function c01(v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+  function backOut(u) { u = c01(u); return u <= 0 ? 0 : 1 + 2.2 * Math.pow(u - 1, 3) + 1.2 * Math.pow(u - 1, 2); } // (0 to 1, a little past it and back)
   function rgb(h) { h = h.replace("#", ""); return [parseInt(h.substr(0, 2), 16), parseInt(h.substr(2, 2), 16), parseInt(h.substr(4, 2), 16)]; }
   function rgba(h, a) { var c = rgb(h); return "rgba(" + c[0] + "," + c[1] + "," + c[2] + "," + a + ")"; }
   function mix(h1, h2, u) { var a = rgb(h1), b = rgb(h2); return "rgb(" + Math.round(a[0] + (b[0] - a[0]) * u) + "," + Math.round(a[1] + (b[1] - a[1]) * u) + "," + Math.round(a[2] + (b[2] - a[2]) * u) + ")"; }
+  function mixHex(h1, h2, u) { var a = rgb(h1), b = rgb(h2); return "#" + [0, 1, 2].map(function (i) { var v = Math.round(a[i] + (b[i] - a[i]) * u); return (v < 16 ? "0" : "") + v.toString(16); }).join(""); } // (the same, as #rrggbb: ball() takes that)
   function el(tag, cls, parent) { var e = document.createElement(tag); if (cls) e.className = cls; if (parent) parent.appendChild(e); return e; }
 
   // ---- the night as nodes and lines in space ----
@@ -265,6 +282,9 @@
     var model = null, hi = null, sel = null, dead = false, ro = null, lastW = 0, chips = [], viewBtns = {};
     var cam = { yaw: 0, pitch: 0, zoom: 1, panX: 0, panY: 0, name: "3d" };
     var W = 0, H = 0, dpr = 1, hits = [], tall = false, shape = opts.shape === "line" ? "line" : "spiral", nightNow = null, shapeBtns = {};
+    // ▶ Play: the matches drawn so far (js/night-play.js), null for the whole map; where the picture
+    // goes (offX, offY: the video's frame) and whether it is drawn on what's there (bare)
+    var reveal = null, player = null, pendingNight = null, drawn = 0, offX = 0, offY = 0, bare = false;
     // (a straight table in a narrow box stands up: time runs down, the turn is about the table)
     function stands() { return tall && shape === "line"; }
     function views() { return shape === "spiral" ? VIEWS_SPIRAL : tall ? VIEWS_TALL : VIEWS; }
@@ -305,6 +325,7 @@
     var hint = el("div", "pmc-nm-hint", view);
     var info = el("div", "pmc-nm-info", view);
     info.hidden = true;
+    var playBox = el("div", "", body);
     var key = el("div", "pmc-nm-key", body);
 
     // ---- the camera: turned about the middle, a little perspective, fitted to the box ----
@@ -353,9 +374,20 @@
     function draw() {
       if (dead || !model || !W) return;
       use();
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, W, H);
-      var items = [], range = model.size;
+      // (every draw from the canvas's own defaults - none left over from the one before: the whole map
+      // after ▶ is the very same as before it)
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, offX, offY);
+      if (!bare) ctx.clearRect(0, 0, W, H);
+      var items = [], range = model.size, fam = getComputedStyle(root).fontFamily || "sans-serif";
+      // ▶ Play: each match's moments (js/night-play.js) - what of it is drawn yet - and how far the
+      // table's line has come (head: in matches, the line starting at -0.6)
+      var N = model.night.matches.length, head = -1;
+      var ph = reveal === null || !window.PMCNightPlay ? null : model.night.matches.map(function (m, k) { return window.PMCNightPlay.phase(reveal, k); });
+      if (ph) {
+        ph.forEach(function (P, k) { if (P.on) head = k - 1 + P.grow; });
+        if (reveal > N) head = N - 1 + 0.6 * c01((reveal - N) / 0.5);
+      }
       function fog(d) { return Math.max(0.3, Math.min(1, 1 - (d + range * 0.25) / (range * 2.4))); }
       model.shapes.forEach(function (sh) {
         var pr = sh.pts.map(project), d = 0;
@@ -363,10 +395,28 @@
         items.push({ d: d / pr.length + 4000, shape: sh, pr: pr });
       });
       model.lines.forEach(function (ln) {
-        var pr = ln.pts.map(project);
-        for (var s = 0; s < pr.length - 1; s++) items.push({ d: (pr[s][2] + pr[s + 1][2]) / 2, a: pr[s], b: pr[s + 1], ln: ln, u: (s + 0.5) / (pr.length - 1) });
+        // (▶: a line still growing is drawn up to where it has come)
+        var f = 1;
+        if (ph) {
+          f = ln.kind === "table" ? (head + 0.6) / N : ln.kind === "path" ? ph[ln.k].grow : ph[ln.k].join;
+          if (f <= 0) return;
+        }
+        var pr = ln.pts.map(project), n = pr.length - 1, upto = f * n;
+        for (var s = 0; s < n && s < upto; s++) {
+          var b = pr[s + 1];
+          if (upto < s + 1) b = partWay(pr[s], b, upto - s);
+          items.push({ d: (pr[s][2] + b[2]) / 2, a: pr[s], b: b, ln: ln, u: (s + 0.5) / n });
+        }
       });
-      model.nodes.forEach(function (nd) { var q = project(nd.p); nd.q = q; items.push({ d: q[2] - 1, nd: nd }); });
+      drawn = 0;
+      model.nodes.forEach(function (nd) {
+        // (▶: a ball pops in - not there yet, a little past its size, then its size)
+        var sc = ph ? backOut(ph[nd.k].pop) : 1;
+        if (sc <= 0) return;
+        var q = project(nd.p);
+        nd.q = q; drawn++;
+        items.push({ d: q[2] - 1, nd: nd, sc: sc });
+      });
       items.sort(function (a, b) { return b.d - a.d; });
       hits = [];
       var labels = [];
@@ -378,9 +428,13 @@
           return;
         }
         if (it.ln) {
-          var ln = it.ln, f = fog(it.d), sc = (it.a[3] + it.b[3]) / 2, col, alpha = 1;
+          var ln = it.ln, f = fog(it.d), sc = (it.a[3] + it.b[3]) / 2, col, alpha = 1, lw = ln.w;
           if (ln.kind === "table") { col = "#f6efe9"; alpha = 0.34; }
-          else if (ln.kind === "sideIn") { col = ln.winner ? GOLD : GREY; alpha = ln.winner ? 1 : 0.85; }
+          else if (ln.kind === "sideIn") {
+            col = ln.winner ? GOLD : GREY; alpha = ln.winner ? 1 : 0.85;
+            // (▶: the winners' way in turns gold, and wider, as the result comes in)
+            if (ph && ln.winner && ph[ln.k].win < 1) { var w0 = ph[ln.k].win; col = mixHex(GREY, GOLD, w0); alpha = 0.85 + 0.15 * w0; lw = 4 + 3 * w0; }
+          }
           else if (ln.kind === "path") { col = colourOf(ln.ids[0]); alpha = ln.a0 + (ln.a1 - ln.a0) * it.u; if (hi === ln.ids[0]) alpha = Math.max(alpha, 0.4); } // (followed: their faint stretches a little clearer)
           else { col = colourOf(ln.ids[0]); alpha = 1; }
           if (ln.ids.length && dimmed(ln.ids)) { alpha *= 0.1; }
@@ -388,28 +442,40 @@
           ctx.lineCap = alpha < 0.5 ? "butt" : "round"; // (faint pieces end to end: round ends would show as beads)
           ctx.beginPath(); ctx.moveTo(it.a[0], it.a[1]); ctx.lineTo(it.b[0], it.b[1]);
           ctx.globalAlpha = alpha * f;
-          ctx.strokeStyle = col; ctx.lineWidth = Math.max(0.8, ln.w * sc);
+          ctx.strokeStyle = col; ctx.lineWidth = Math.max(0.8, lw * sc);
           ctx.stroke();
           ctx.globalAlpha = 1;
           return;
         }
-        var nd = it.nd, q = nd.q, r = Math.max(2.5, nd.r * q[3]), fg = fog(q[2]), a = 1;
+        var nd = it.nd, q = nd.q, r = Math.max(2.5, nd.r * q[3]) * it.sc, fg = fog(q[2]), a = 1;
+        // (▶: this match's moments - the gold of its winners comes with the result)
+        var P = ph ? ph[nd.k] : null, gold = P ? P.win : 1;
         if (nd.kind === "player") {
-          var pl = model.night.players[model.idx[nd.id]], col = colourOf(nd.id), ends = nd.first || nd.last;
+          var pl = model.night.players[model.idx[nd.id]], col = colourOf(nd.id), ends = nd.first || nd.last, now = !!(P && P.now && !nd.ghost);
           // in a match they don't play: very faint (a little clearer when followed)
           if (nd.ghost) a = hi === nd.id ? 0.4 : GHOST;
           if (dimmed([nd.id])) a *= 0.13;
+          // (▶: the winners of the match on show glow a moment as the result comes in)
+          if (now && nd.winner && P.after > 0 && P.after < 1) {
+            var gr = r * (1.7 + 1.6 * P.after), glow = ctx.createRadialGradient(q[0], q[1], r * 0.5, q[0], q[1], gr);
+            glow.addColorStop(0, rgba(GOLD, 0.6 * (1 - P.after) * a * fg)); glow.addColorStop(1, rgba(GOLD, 0));
+            ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(q[0], q[1], gr, 0, Math.PI * 2); ctx.fill();
+          }
           // a ball of their colour - a gold ring: won this one
-          if (nd.winner) { ctx.globalAlpha = a * fg; ctx.beginPath(); ctx.arc(q[0], q[1], r + Math.max(1.5, 2.6 * q[3]), 0, Math.PI * 2); ctx.fillStyle = GOLD; ctx.fill(); ctx.globalAlpha = 1; }
+          if (nd.winner && gold > 0) { ctx.globalAlpha = a * fg * gold; ctx.beginPath(); ctx.arc(q[0], q[1], r + Math.max(1.5, 2.6 * q[3]), 0, Math.PI * 2); ctx.fillStyle = GOLD; ctx.fill(); ctx.globalAlpha = 1; }
           ball(q[0], q[1], nd.ghost ? r * 0.8 : r, col, nd.ghost ? a : a * fg);
           hits.push({ x: q[0], y: q[1], r: Math.max(16, r + 6), player: nd.id });
           // the name over it: in the first and the last slice (faint with the ball); in between for who plays, when followed or from near enough to read it
-          // ...and their Q-Score beside it: just after the match and what it did to it ("Luc 491 +3") for who played it;
+          // (▶: and for who plays the match on show, whatever the distance)
+          // ...and their rating beside it: just after the match and what it did to it ("Luc 491 +3") for who played it;
           // for who didn't, in the first slice and the last, as the day began and as it ended
-          if (ends || (!nd.ghost && (hi === nd.id || r >= 12.5))) {
+          if (ends || now || (!nd.ghost && (hi === nd.id || r >= 12.5))) {
             var extra = "", extraCol = "#f6efe9", extra2 = "", extra2Col = "";
-            if (nd.score && !nd.ghost) {
-              // who played it: the Q-Score just after, and what the match did to it
+            if (nd.score && !nd.ghost && P && P.win < 0.5) {
+              // (▶, the result not in yet: the rating they came in with)
+              if (nd.score.delta !== null) extra = String(nd.score.after - nd.score.delta);
+            } else if (nd.score && !nd.ghost) {
+              // who played it: the rating just after, and what the match did to it
               extra = String(nd.score.after);
               if (nd.score.delta !== null) { extra2 = signed(nd.score.delta); extra2Col = nd.score.delta > 0 ? "#5fd98a" : nd.score.delta < 0 ? "#ff7a76" : "#c9a2a2"; }
             } else if (ends) {
@@ -417,23 +483,31 @@
               var at = nd.first ? pl.ratingBefore : pl.rating;
               if (typeof at === "number") extra = String(at);
             }
-            labels.push({ x: q[0], y: q[1] - r - 4, text: pl.short || pl.name, extra: extra, extraCol: extraCol, extra2: extra2, extra2Col: extra2Col, col: col, a: nd.ghost ? Math.max(0.45, a) * (dimmed([nd.id]) ? 0.3 : 1) : a, d: q[2], bold: true, rank: nd.ghost ? 2.5 : ends ? 1 : hi === nd.id ? 1 : 3 });
+            labels.push({ x: q[0], y: q[1] - r - 4, text: pl.short || pl.name, extra: extra, extraCol: extraCol, extra2: extra2, extra2Col: extra2Col, col: col, a: (nd.ghost ? Math.max(0.45, a) * (dimmed([nd.id]) ? 0.3 : 1) : a) * (P ? c01(P.pop * 2) : 1), d: q[2], bold: true, rank: now ? 0.5 : nd.ghost ? 2.5 : ends ? 1 : hi === nd.id ? 1 : 3 });
           }
         } else if (nd.kind === "side") {
           if (hi !== null && nd.ids.indexOf(hi) === -1) a = 0.15;
-          ball(q[0], q[1], r, nd.winner ? GOLD : GREY, a * fg);
+          ball(q[0], q[1], r, nd.winner ? (gold < 1 ? mixHex(GREY, GOLD, gold) : GOLD) : GREY, a * fg);
         } else {
           var m = nd.m, mine = hi === null || m.sides.some(function (s) { return s.players.indexOf(hi) !== -1; });
           a = mine ? 1 : 0.2;
           var b = BALLS[m.gameType] || ["", "#f4efe6", 0];
-          if (m.winner !== null) { // (a gold ring: it has a winner)
-            ctx.globalAlpha = a * fg; ctx.beginPath(); ctx.arc(q[0], q[1], r + Math.max(2, 3.5 * q[3]), 0, Math.PI * 2); ctx.strokeStyle = GOLD; ctx.lineWidth = Math.max(1.5, 2.5 * q[3]); ctx.stroke(); ctx.globalAlpha = 1;
+          if (m.winner !== null && gold > 0) { // (a gold ring: it has a winner)
+            ctx.globalAlpha = a * fg * gold; ctx.beginPath(); ctx.arc(q[0], q[1], r + Math.max(2, 3.5 * q[3]), 0, Math.PI * 2); ctx.strokeStyle = GOLD; ctx.lineWidth = Math.max(1.5, 2.5 * q[3]); ctx.stroke(); ctx.globalAlpha = 1;
           }
           poolBall(q[0], q[1], r, b, a * fg);
+          if (P && P.now) {
+            // (▶: the match on show - a light round it as it comes in, then a gold ring spreading out with its result)
+            var e = P.after;
+            ctx.globalAlpha = (e > 0 ? 0.9 * (1 - e) : 0.5 * c01(P.pop * 2)) * a;
+            ctx.beginPath(); ctx.arc(q[0], q[1], r + (e > 0 ? 6 + 30 * e : 6) * Math.max(0.6, q[3]), 0, Math.PI * 2);
+            ctx.strokeStyle = e > 0 ? GOLD : "#ffffff"; ctx.lineWidth = e > 0 ? 1 + 3 * (1 - e) : 1.5; ctx.stroke();
+            ctx.globalAlpha = 1;
+          }
           if (sel === nd.k) { ctx.beginPath(); ctx.arc(q[0], q[1], r + Math.max(5, 8 * q[3]), 0, Math.PI * 2); ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2; ctx.stroke(); }
           hits.push({ x: q[0], y: q[1], r: Math.max(18, r + 6), match: nd.k });
-          var sc2 = scoreText(m);
-          labels.push({ x: q[0], y: q[1] + r + 6, text: String(m.n) + (sc2 ? "  " + sc2 : ""), col: sc2 ? GOLD : "#f6efe9", a: a, d: q[2], bold: !!sc2, top: true, small: !sc2, rank: 2 });
+          var sc2 = P && P.win < 0.5 ? "" : scoreText(m);
+          labels.push({ x: q[0], y: q[1] + r + 6, text: String(m.n) + (sc2 ? "  " + sc2 : ""), col: sc2 ? GOLD : "#f6efe9", a: a, d: q[2], bold: !!sc2, top: true, small: !sc2, rank: P && P.now ? 0.5 : 2 });
         }
       });
       // names and numbers on top: the players' names at the ends and the followed player's first,
@@ -442,7 +516,7 @@
       var taken = [];
       labels.forEach(function (lb) {
         var size = lb.small ? 11 : 13;
-        ctx.font = (lb.bold ? "800 " : "600 ") + size + "px " + (getComputedStyle(root).fontFamily || "sans-serif");
+        ctx.font = (lb.bold ? "800 " : "600 ") + size + "px " + fam;
         var wt = ctx.measureText(lb.text).width, we = lb.extra ? ctx.measureText(lb.extra).width + 5 : 0, we2 = lb.extra2 ? ctx.measureText(lb.extra2).width + 5 : 0, w = wt + we + we2 + 10, h = size + 6;
         var x = lb.x - w / 2, y = lb.top ? lb.y : lb.y - h;
         if (taken.some(function (t) { return x < t[0] + t[2] && x + w > t[0] && y < t[1] + t[3] && y + h > t[1]; })) return;
@@ -455,7 +529,10 @@
         if (lb.extra2) { ctx.fillStyle = lb.extra2Col; ctx.fillText(lb.extra2, x + 5 + wt + we + 5, y + h / 2 + 0.5); }
         ctx.globalAlpha = 1;
       });
+      ctx.restore();
     }
+    // (a point part way along a projected piece of line)
+    function partWay(a, b, w) { return [a[0] + (b[0] - a[0]) * w, a[1] + (b[1] - a[1]) * w, a[2] + (b[2] - a[2]) * w, a[3] + (b[3] - a[3]) * w]; }
     function roundRect(x, y, w, h, r) {
       ctx.beginPath(); ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r); ctx.lineTo(x + w, y + h - r);
       ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h); ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r); ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.closePath();
@@ -545,19 +622,23 @@
         b.type = "button";
         el("i", "", b).style.background = p.color;
         el("b", "", b).textContent = p.name;
-        el("small", "", b).textContent = T("nightMap.chipStats", { played: p.played, won: p.won });
+        var c = { id: p.id, el: b, stats: el("small", "", b), rating: null, change: null };
+        c.stats.textContent = T("nightMap.chipStats", { played: p.played, won: p.won });
         if (typeof p.rating === "number") {
-          // their Q-Score as the day ended, and what the day did to it
+          // their rating as the day ended, and what the day did to it
           var q = el("span", "pmc-nm-q", b), ch = typeof p.ratingBefore === "number" ? p.rating - p.ratingBefore : 0;
           el("em", "", q).textContent = T("nightMap.qScore");
-          el("strong", "", q).textContent = p.rating;
-          el("span", ch > 0 ? "pmc-nm-up" : ch < 0 ? "pmc-nm-down" : "pmc-nm-flat", q).textContent = (ch > 0 ? "▲ " : ch < 0 ? "▼ " : "") + signed(ch).replace(/^[+−]/, ch ? "" : "±");
+          c.rating = el("strong", "", q);
+          c.rating.textContent = p.rating;
+          c.change = el("span", ch > 0 ? "pmc-nm-up" : ch < 0 ? "pmc-nm-down" : "pmc-nm-flat", q);
+          c.change.textContent = changeText(ch);
           q.title = T("nightMap.qScoreTitle", { rating: p.rating, change: signed(ch) });
         }
         b.addEventListener("click", function () { highlight(hi === p.id ? null : p.id); });
-        chips.push({ id: p.id, el: b });
+        chips.push(c);
       });
       paintChips();
+      if (reveal !== null) playChips(reveal);
       key.innerHTML = "";
       [["line", "nightMap.keyTrunk"], ["ball", "nightMap.keyPlay"], ["faint", "nightMap.keyAside"], ["gold", "nightMap.keyGold"], ["q", "nightMap.keyQ"]].forEach(function (k) {
         if (k[0] === "q" && !(model && model.night.players.some(function (p) { return typeof p.rating === "number"; }))) return;
@@ -568,7 +649,32 @@
       el("span", "", key).textContent = T("nightMap.keyTap");
     }
     function paintChips() {
-      chips.forEach(function (c) { c.el.className = "pmc-nm-chip" + (hi === c.id ? " pmc-nm-on" : hi !== null ? " pmc-nm-off" : ""); c.el.setAttribute("aria-pressed", hi === c.id ? "true" : "false"); });
+      chips.forEach(function (c) { c.el.classList.toggle("pmc-nm-on", hi === c.id); c.el.classList.toggle("pmc-nm-off", hi !== null && hi !== c.id); c.el.setAttribute("aria-pressed", hi === c.id ? "true" : "false"); });
+    }
+    function changeText(ch) { return (ch > 0 ? "▲ " : ch < 0 ? "▼ " : "") + signed(ch).replace(/^[+−]/, ch ? "" : "±"); }
+    // ▶ Play: the chips as the night so far has them (js/night-play.js standings) - the rating counting to
+    // its new value as a result comes in, the games played and won; who plays the match on show lit, its
+    // winners in gold. null: as the day ended.
+    function playChips(p) {
+      if (!model) return;
+      var sd = p === null || !window.PMCNightPlay ? null : window.PMCNightPlay.standings(model.night, p);
+      use();
+      chips.forEach(function (c) {
+        var pl = model.night.players[model.idx[c.id]], o = sd ? sd.of[c.id] : null;
+        var stats = T("nightMap.chipStats", { played: o ? o.played : pl.played, won: o ? o.won : pl.won });
+        if (c.stats.textContent !== stats) c.stats.textContent = stats;
+        if (c.rating) {
+          var r = o && o.rating !== null ? o.rating : pl.rating, ch = o && o.rating !== null ? o.change : typeof pl.ratingBefore === "number" ? pl.rating - pl.ratingBefore : 0;
+          if (c.rating.textContent !== String(r)) c.rating.textContent = r;
+          var cls = ch > 0 ? "pmc-nm-up" : ch < 0 ? "pmc-nm-down" : "pmc-nm-flat";
+          if (c.change.className !== cls) c.change.className = cls;
+          if (c.change.textContent !== changeText(ch)) c.change.textContent = changeText(ch);
+          c.rating.classList.toggle("pmc-np-up", !!(o && o.now && o.moved > 0));
+          c.rating.classList.toggle("pmc-np-down", !!(o && o.now && o.moved < 0));
+        }
+        c.el.classList.toggle("pmc-np-now", !!(o && o.now && !o.winner));
+        c.el.classList.toggle("pmc-np-won", !!(o && o.winner));
+      });
     }
     function highlight(id) {
       hi = id && model && model.idx[id] !== undefined ? id : null;
@@ -602,7 +708,14 @@
       if (refit || changed) fit();
       draw();
     }
+    // a new night: ▶ back at rest - the whole map (one that comes while a video is made: after it)
     function setNight(n) {
+      if (player && player.exporting()) { pendingNight = { n: n }; return; }
+      reveal = null;
+      load(n);
+      if (player) player.reset();
+    }
+    function load(n) {
       nightNow = n;
       model = n && n.matches && n.matches.length ? build(n, shape) : null;
       hi = null; sel = null; info.hidden = true;
@@ -611,13 +724,13 @@
       renderChrome();
       layout(true);
     }
-    // the other shape: the same night, the same player followed
+    // the other shape: the same night, the same player followed (▶ where it was)
     function setShape(name) {
       name = name === "line" ? "line" : "spiral";
       if (name === shape) return;
       var keep = hi, keepSel = sel;
       shape = name; cam.name = "3d";
-      setNight(nightNow);
+      load(nightNow);
       if (keep) highlight(keep);
       if (keepSel !== null && model) showInfo(keepSel);
     }
@@ -717,9 +830,11 @@
       document.body.appendChild(a); a.click(); a.remove();
     });
 
-    // the picture: what's on show, with the day over it
+    // the picture: what's on show, with the day over it - the whole map, even with ▶ halfway
     function pictureDataUrl() {
       if (!model || !W) return "";
+      var was = reveal;
+      reveal = null;
       draw();
       var out = document.createElement("canvas"), head = 54;
       out.width = canvas.width; out.height = canvas.height + Math.round(head * dpr);
@@ -731,20 +846,57 @@
       c.fillText(model.night.title || model.night.day || "", 16, head / 2 + 2);
       c.fillStyle = "#c9a2a2"; c.font = "600 13px " + (getComputedStyle(root).fontFamily || "sans-serif"); c.textAlign = "right";
       c.fillText("Pool Master Counter", W - 16, head / 2 + 2);
-      return out.toDataURL("image/png");
+      var url = out.toDataURL("image/png");
+      reveal = was;
+      if (was !== null) draw();
+      return url;
+    }
+
+    // 🎞️ The map in a video's frame (js/night-play.js draws the words round it): as it is turned now (a
+    // ready view as it lies in a wide box), fitted to the frame and a little larger than on screen - a
+    // film is watched from further off. Drawn with the same draw(), its box and camera lent for it.
+    var VIDEO_SCALE = 1.25;
+    function videoPicture(c, rect, p) {
+      if (!model) return;
+      var keep = { ctx: ctx, W: W, H: H, dpr: dpr, tall: tall, cam: cam, hits: hits, reveal: reveal };
+      var v = cam.name ? (shape === "spiral" ? VIEWS_SPIRAL : VIEWS)[cam.name] : null;
+      ctx = c; W = rect.w / VIDEO_SCALE; H = rect.h / VIDEO_SCALE; dpr = VIDEO_SCALE; tall = false;
+      offX = rect.x; offY = rect.y; bare = true; reveal = p;
+      cam = { yaw: v ? v[0] : keep.cam.yaw, pitch: v ? v[1] : keep.cam.pitch, zoom: 1, panX: 0, panY: 0, name: keep.cam.name };
+      try { fit(); draw(); } finally {
+        ctx = keep.ctx; W = keep.W; H = keep.H; dpr = keep.dpr; tall = keep.tall; cam = keep.cam; hits = keep.hits; reveal = keep.reveal;
+        offX = 0; offY = 0; bare = false;
+      }
     }
 
     if (typeof ResizeObserver !== "undefined") {
       ro = new ResizeObserver(function () { if (Math.floor(root.clientWidth) !== lastW) layout(false); });
       ro.observe(root);
     }
+    // ▶ Play, under the picture (js/night-play.js)
+    if (window.PMCNightPlay) {
+      player = window.PMCNightPlay.mount(playBox, {
+        t: opts.t, tp: opts.tp, clock: opts.clock, volume: opts.volume, onSaveVideo: opts.onSaveVideo,
+        night: function () { return model ? model.night : null; },
+        stage: view,
+        frame: function (p, onScreen) {
+          reveal = p;
+          playChips(p);
+          if (onScreen) draw();
+        },
+        picture: videoPicture,
+        fileName: function (ext) { return "pool-master-counter-night-" + (nightNow && nightNow.day ? nightNow.day : "day") + "-map" + ext; },
+        afterVideo: function () { if (pendingNight) { var n = pendingNight.n; pendingNight = null; setNight(n); } }
+      });
+    }
     setNight(night);
 
     return {
       setNight: setNight,
-      refresh: function () { renderChrome(); layout(false); },
+      refresh: function () { renderChrome(); layout(false); if (player) player.refresh(); },
       destroy: function () {
         dead = true;
+        if (player) player.destroy();
         if (ro) ro.disconnect();
         canvas.removeEventListener("pointerdown", onDown); canvas.removeEventListener("pointermove", onMove);
         canvas.removeEventListener("pointerup", onUp); canvas.removeEventListener("pointercancel", onUp);
@@ -757,8 +909,11 @@
       shape: setShape,
       spots: function () { return hits.map(function (h) { return { x: h.x, y: h.y, match: h.match, player: h.player }; }); }, // (what can be tapped, in the box - tests)
       pictureDataUrl: pictureDataUrl,
+      pause: function () { if (player) player.pause(); },
+      player: function () { return player; },
       state: function () {
-        return { matches: model ? model.night.matches.length : 0, players: model ? model.night.players.length : 0, nodes: model ? model.nodes.length : 0, highlight: hi, selected: sel, shape: shape, view: cam.name, yaw: cam.yaw, pitch: cam.pitch, zoom: cam.zoom, width: W };
+        return { matches: model ? model.night.matches.length : 0, players: model ? model.night.players.length : 0, nodes: model ? model.nodes.length : 0, highlight: hi, selected: sel, shape: shape, view: cam.name, yaw: cam.yaw, pitch: cam.pitch, zoom: cam.zoom, width: W,
+          reveal: reveal, drawn: drawn, play: player ? player.state() : null };
       }
     };
   }
