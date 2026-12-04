@@ -18,6 +18,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
 <link rel="stylesheet" href="css/style.css?v=20261204c">
+<link rel="stylesheet" href="css/night-show.css?v=20261204c">
 <script>
   // Applied synchronously, before the stylesheet paints, so a saved theme
   // never flashes the default look first.
@@ -884,7 +885,7 @@
     </div>
   </section>
 
-  <!-- 🧊 The night in 3D: a day's games as a diagram in space to turn and move (js/night-map.js) and as one flat picture (js/night-braid.js), rebuilt from the saved games by js/lib/night-timeline.js -->
+  <!-- 🧊 The night in 3D: a day's games as a diagram in space to turn and move (js/night-map.js), as one flat picture (js/night-braid.js) and replayed match by match with sounds (js/night-show.js), rebuilt from the saved games by js/lib/night-timeline.js -->
   <section class="panel collapsible-panel collapsed" id="night-3d-panel">
     <button type="button" class="panel-toggle" id="btn-toggle-night-3d-panel" aria-expanded="false" aria-controls="night-3d-panel-body">
       <h2 data-i18n="night3d.heading">🧊 The night in 3D</h2>
@@ -897,12 +898,14 @@
         <span class="gs-chips" role="radiogroup" data-i18n-aria-label="night3d.viewAria" aria-label="How to see it">
           <label class="gs-chip"><input type="radio" name="night3d-view" value="map" checked> <span data-i18n="night3d.viewMap">🗺️ Map</span></label>
           <label class="gs-chip"><input type="radio" name="night3d-view" value="braid"> <span data-i18n="night3d.viewBraid">🧵 The whole night</span></label>
+          <label class="gs-chip"><input type="radio" name="night3d-view" value="show"> <span data-i18n="nightShow.view">🎬 Replay</span></label>
         </span>
       </div>
       <p class="player-stats-note night3d-facts" id="night3d-facts"></p>
       <p class="player-stats-note hidden" id="night3d-empty" data-i18n="night3d.empty">No games on record yet - play a night and it shows here.</p>
       <div id="night3d-map"></div>
       <div id="night3d-braid" class="hidden"></div>
+      <div id="night3d-show" class="hidden"></div>
     </div>
   </section>
 
@@ -3458,6 +3461,7 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
 <script src="js/lib/day-races.js?v=20261204c"></script>
 <script src="js/night-map.js?v=20261204c"></script>
 <script src="js/night-braid.js?v=20261204c"></script>
+<script src="js/night-show.js?v=20261204c"></script>
 <script src="js/app.js?v=20261204c"></script>
 <script src="js/camera-client.js?v=20261204c"></script>
 <script src="js/voice.js?v=20261204c"></script>
