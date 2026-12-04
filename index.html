@@ -17,7 +17,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
-<link rel="stylesheet" href="css/style.css?v=20261204a">
+<link rel="stylesheet" href="css/style.css?v=20261204b">
 <script>
   // Applied synchronously, before the stylesheet paints, so a saved theme
   // never flashes the default look first.
@@ -329,6 +329,19 @@
         </div>
       </div>
 
+      <!-- Individual / Teams, 🎱 Winner Stays and 🔁 Rotating Teams here too - the same switches as the
+           Players section's and the 🎱 Game sheet's (js/app.js renderSessionPlayersControls) -->
+      <div class="session-subsection" id="session-players-subsection">
+        <h3 class="session-subsection-heading" data-i18n="gameSetup.playersSubheading">Players</h3>
+        <div class="row mode-row session-mode-row" role="radiogroup">
+          <label><input type="radio" name="session-game-mode" value="individual"> <span data-i18n="gameSetup.individual">Individual</span></label>
+          <label><input type="radio" name="session-game-mode" value="teams"> <span data-i18n="gameSetup.teams">Teams</span></label>
+        </div>
+        <label class="checkbox-row checkbox-row-prominent"><input type="checkbox" id="session-winner-stays-checkbox"> <span data-i18n="board.winnerStaysToggle">🎱 Winner Stays - the loser goes to the back of the line</span></label>
+        <label class="checkbox-row checkbox-row-prominent" id="session-rotating-teams-row"><input type="checkbox" id="session-rotating-teams-checkbox"> <span data-i18n="gameSetup.rotatingTeamsEnable">🔁 Rotating Teams (each team rated by its average; each player's rating moves at their own speed)</span></label>
+        <p class="gs-note hidden" id="session-rotating-teams-note" data-i18n="gameSetup.rotatingTeamsTeamsOnly">For Teams - pick Teams above to use it.</p>
+      </div>
+
       <div class="session-subsection">
         <h3 class="session-subsection-heading" data-i18n="gameSetup.currentGameSubheading">Current Game</h3>
         <div class="row">
@@ -384,7 +397,8 @@
         <!-- ⏹ Stop the race: while a race has games in it - the same sheet as ☰ Menu › Stop the race… (js/app.js renderStopRaceButtons) -->
         <button type="button" id="btn-board-stop-race" class="btn board-stop-race-btn hidden" data-i18n="stop.titleRace">⏹ Stop the race</button>
         <span class="voice-control-group voice-command-group hidden" id="voice-command-group">
-          <button type="button" id="btn-voice-hold" class="btn voice-hold-btn" data-i18n="voice.holdToTalk" data-i18n-aria-label="voice.holdHint" aria-label="Hold to talk - tap for the sentences">🎤 Talk</button>
+          <button type="button" id="btn-voice-hold" class="btn voice-hold-btn" data-i18n="voice.holdToTalk" data-i18n-aria-label="voice.holdHint" aria-label="Hold to talk - tap for the sentences">🎤 Voice
+Control</button>
         </span>
         <span class="voice-control-group recorder-cue-group hidden" id="recorder-cue-group">
           <button type="button" id="btn-recorder-cue" class="btn recorder-cue-btn" title="Mark a cue in the recording (from 20 s before) - again to end it. Key: /">⭐ Cue</button>
@@ -1150,7 +1164,7 @@
   <div class="help-card voice-sheet-card">
     <div class="help-header">
       <button type="button" id="btn-voice-sheet-close" class="wizard-close-btn" aria-label="Close" data-i18n-aria-label="voice.sheetClose">×</button>
-      <h2 class="help-title" data-i18n="voice.sheetTitle">🎤 Voice commands</h2>
+      <h2 class="help-title" data-i18n="voice.sheetTitle">🎤 Voice Control</h2>
     </div>
     <div class="help-body" id="voice-sheet-body"></div>
   </div>
@@ -1593,19 +1607,23 @@
       <!-- 🎤 Voice: speaking the score, and its voice -->
       <div class="menu-voice-box hidden" id="menu-voice-box">
       <span class="voice-control-group">
-        <button type="button" id="btn-toggle-keypad-speech" class="btn btn-ghost voice-toggle-btn hidden" data-i18n="keypad.speechToggleOn">🔊 Activate Voice</button>
+        <button type="button" id="btn-toggle-keypad-speech" class="btn btn-ghost voice-toggle-btn hidden" data-i18n="keypad.speechToggleOn">🔊 Activate Audio Score</button>
         <button type="button" id="btn-keypad-speech-help" class="format-info-btn hidden" data-i18n-aria-label="keypad.speechHelpAria" aria-label="What does speak keypad do?">❓</button>
       </span>
       <span class="voice-control-group">
         <label for="keypad-speech-voice-select" id="keypad-speech-voice-label" class="hidden" data-i18n="keypad.voiceLabel">Voice</label>
         <select id="keypad-speech-voice-select" class="hidden" data-i18n-aria-label="keypad.voiceLabel" aria-label="Voice"></select>
       </span>
+      </div>
+      <!-- ☰ › 🎤 Voice Control: talking to the app - the sentences, a clicker (js/voice.js) -->
+      <div class="menu-voice-box hidden" id="menu-voice-control-box">
+        <button type="button" id="btn-menu-voice-sentences" class="btn btn-ghost voice-toggle-btn" data-i18n="voice.sentencesButton">🎤 Every sentence it knows</button>
         <div class="voice-clicker-row">
           <button type="button" id="btn-voice-clicker" class="btn btn-ghost" data-i18n="voice.clickerSet">🎮 Use a clicker to talk</button>
           <button type="button" id="btn-voice-clicker-forget" class="btn btn-ghost hidden" data-i18n="voice.clickerForget">Forget the clicker</button>
           <p class="gs-note" id="voice-clicker-status"></p>
         </div>
-        <p class="gs-note" data-i18n="board.voiceTalkNote">🎤 Talk on the board: hold it and say what happened ("Kim wins the game") - tap it for every sentence it knows.</p>
+        <p class="gs-note" data-i18n="board.voiceTalkNote">🎤 Voice Control on the board: hold it and say what happened ("Kim wins the game") - tap it for every sentence it knows.</p>
       </div>
     </div>
   </div>
@@ -2627,6 +2645,12 @@
 
   <p id="leaderboard-empty-hint" class="empty-hint hidden" data-i18n="leaderboard.notEnoughData">Nobody has played enough games yet — everyone needs at least 10 (regular or tournament, combined) before they can be ranked.</p>
 
+  <!-- 🎯 Teams: every pair's best team run, longest first (js/app.js renderLeaderboardTeamRuns) -->
+  <div id="leaderboard-team-runs" class="leaderboard-team-runs hidden">
+    <h3 class="leaderboard-team-runs-title" data-i18n="leaderboard.teamRunsTitle">🎯 Best team runs</h3>
+    <ol id="leaderboard-team-runs-list" class="leaderboard-team-runs-list"></ol>
+  </div>
+
   <div class="leaderboard-action-row">
     <button type="button" id="btn-leaderboard-play" class="btn btn-primary leaderboard-play-btn" data-i18n="leaderboard.playButton">▶️ Back to the Game</button>
     <button type="button" id="btn-leaderboard-share" class="btn btn-ghost leaderboard-share-btn" data-i18n="leaderboard.shareButton">📤 Share</button>
@@ -3373,35 +3397,35 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
 
 <div id="day-report-print-view" class="hidden"></div>
 
-<script src="js/pairing.js?v=20261204a"></script>
-<script src="js/big-store.js?v=20261204a"></script>
-<script src="js/mp4-clip.js?v=20261204a"></script>
-<script src="js/recording-consent.js?v=20261204a"></script>
-<script src="js/local-recorder.js?v=20261204a"></script>
-<script src="js/lib/pool-day.js?v=20261204a"></script>
-<script src="js/lib/race-math.js?v=20261204a"></script>
-<script src="js/lib/leaderboard-methods.js?v=20261204a"></script>
-<script src="js/lib/pdf-images.js?v=20261204a"></script>
-<script src="js/lib/history-charts.js?v=20261204a"></script>
-<script src="js/lib/handicaps.js?v=20261204a"></script>
-<script src="js/lib/brackets.js?v=20261204a"></script>
-<script src="js/lib/league.js?v=20261204a"></script>
-<script src="js/lib/events.js?v=20261204a"></script>
-<script src="js/lib/chips.js?v=20261204a"></script>
-<script src="js/lib/highlights.js?v=20261204a"></script>
-<script src="js/lib/score-bug.js?v=20261204a"></script>
-<script src="js/lib/payouts.js?v=20261204a"></script>
-<script src="js/lib/night-timeline.js?v=20261204a"></script>
-<script src="js/lib/day-races.js?v=20261204a"></script>
-<script src="js/night-map.js?v=20261204a"></script>
-<script src="js/night-braid.js?v=20261204a"></script>
-<script src="js/app.js?v=20261204a"></script>
-<script src="js/camera-client.js?v=20261204a"></script>
-<script src="js/voice.js?v=20261204a"></script>
+<script src="js/pairing.js?v=20261204b"></script>
+<script src="js/big-store.js?v=20261204b"></script>
+<script src="js/mp4-clip.js?v=20261204b"></script>
+<script src="js/recording-consent.js?v=20261204b"></script>
+<script src="js/local-recorder.js?v=20261204b"></script>
+<script src="js/lib/pool-day.js?v=20261204b"></script>
+<script src="js/lib/race-math.js?v=20261204b"></script>
+<script src="js/lib/leaderboard-methods.js?v=20261204b"></script>
+<script src="js/lib/pdf-images.js?v=20261204b"></script>
+<script src="js/lib/history-charts.js?v=20261204b"></script>
+<script src="js/lib/handicaps.js?v=20261204b"></script>
+<script src="js/lib/brackets.js?v=20261204b"></script>
+<script src="js/lib/league.js?v=20261204b"></script>
+<script src="js/lib/events.js?v=20261204b"></script>
+<script src="js/lib/chips.js?v=20261204b"></script>
+<script src="js/lib/highlights.js?v=20261204b"></script>
+<script src="js/lib/score-bug.js?v=20261204b"></script>
+<script src="js/lib/payouts.js?v=20261204b"></script>
+<script src="js/lib/night-timeline.js?v=20261204b"></script>
+<script src="js/lib/day-races.js?v=20261204b"></script>
+<script src="js/night-map.js?v=20261204b"></script>
+<script src="js/night-braid.js?v=20261204b"></script>
+<script src="js/app.js?v=20261204b"></script>
+<script src="js/camera-client.js?v=20261204b"></script>
+<script src="js/voice.js?v=20261204b"></script>
 <script>
   // The app opens with no network (sw.js, P21) - on http(s) only, not in the iOS app
   if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol) && !(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) {
-    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261204a").catch(function () {}); });
+    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261204b").catch(function () {}); });
   }
 </script>
 </body>

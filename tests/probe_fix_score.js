@@ -9,7 +9,7 @@
 // - Ann −: her win over Kim taken back - Ann 0, the game gone;
 // - Kim + (on the hill): that would win the race - said, and nothing added;
 // - ⇄ on Kim's card: the bench has ✏️ Fix a score, which opens the sheet;
-// - a reload keeps it all; Teams: no ✏️ Fix a score in the menu;
+// - a reload keeps it all; Teams: ✏️ Fix a score in the menu too (by team - probe_team_play);
 // - no page errors.
 // Its own file server on 4353.
 // usage: node tests/probe_fix_score.js [screenshot dir]
@@ -169,12 +169,12 @@ function board(mode) {
   s = await st();
   check("a reload keeps it: Kim 4, Jo 1, Ann 0, Bob 0", wins(s, "Kim") === 4 && wins(s, "Jo") === 1 && !wins(s, "Ann") && !wins(s, "Bob"), s.playerWins);
 
-  // ---- Teams: not offered ----
+  // ---- Teams: offered too (2026-12-04) - by team, see probe_team_play ----
   await open(board("teams"));
   await page.click("#btn-board-menu");
   await sleep(300);
   const teamsMenu = await page.evaluate(() => !!document.querySelector('#board-menu-list .board-menu-row[data-menu-key="menu.fixScore"]'));
-  check("Teams: no ✏️ Fix a score in the menu", !teamsMenu);
+  check("Teams: ✏️ Fix a score in the menu too", teamsMenu);
 
   check("no page errors", !errors.length, errors);
   await browser.close();

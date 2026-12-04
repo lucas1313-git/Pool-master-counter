@@ -943,7 +943,7 @@
   function spokenRaceScore(firstKey) {
     var sides = state.currentGame.mode === "teams"
       ? (teamWinnerStaysOn() ? seatedTeamIds() : TEAM_IDS.filter(function (id) { return teamMembersLive(id).length > 0; })).map(function (id) {
-          return { key: id, name: teamSlotLabel(id), wins: state.teamWins[id] || 0 };
+          return { key: id, name: spokenTeamName(id), wins: state.teamWins[id] || 0 };
         })
       : activePlayers().map(function (p) { return { key: p.id, name: shortDisplayNameForPlayer(p), wins: state.playerWins[p.id] || 0 }; });
     sides = sides.filter(function (sd) { return sd.key === firstKey; }).concat(sides.filter(function (sd) { return sd.key !== firstKey; }));
@@ -1618,6 +1618,21 @@
   // itself (checkbox on + Individual + not Quick Counter), then rebuilds
   // the list from effectiveQueue() when visible. Called from renderRoster
   // so it always reflects the latest playing/standby state.
+  // Current Session's copies (2026-12-04, the user: "in the current session panel, i would like to
+  // be able to see and choose team vs individual, also add the following checkbox: winner stays
+  // on, team rotation") - each the same switch as the Players section's: it ticks that one
+  function renderSessionPlayersControls() {
+    var teamsMode = state.currentGame.mode === "teams";
+    Array.prototype.forEach.call(document.getElementsByName("session-game-mode"), function (r) {
+      r.checked = r.value === (teamsMode ? "teams" : "individual");
+    });
+    document.getElementById("session-winner-stays-checkbox").checked = !!state.currentGame.queueEnabled;
+    var rotating = document.getElementById("session-rotating-teams-checkbox");
+    rotating.checked = !!state.rotatingTeamsEnabled;
+    rotating.disabled = !teamsMode;
+    document.getElementById("session-rotating-teams-row").classList.toggle("is-disabled", !teamsMode);
+    document.getElementById("session-rotating-teams-note").classList.toggle("hidden", teamsMode);
+  }
   function renderQueueList() {
     var individualMode = !quickCounterMode && state.currentGame.mode === "individual";
     queueModeRow.classList.toggle("hidden", !individualMode);
@@ -1632,6 +1647,7 @@
     var teamsMode = !quickCounterMode && state.currentGame.mode === "teams";
     rotatingTeamsRow.classList.toggle("hidden", !teamsMode);
     rotatingTeamsCheckbox.checked = state.rotatingTeamsEnabled;
+    renderSessionPlayersControls();
     // Not mode-specific (unlike the two rows above) - always shown;
     // only the threshold/debounce fields hide while the feature itself
     // is off.
@@ -4411,7 +4427,10 @@
     // explicit keypad switch away from whoever's on a run stops it
     // right here, even before the newly-selected player has scored
     // anything yet (bumpRunForPlayer would only catch it once they do).
-    if (runTrackingApplies() && currentRunPlayerId && currentRunPlayerId !== targetId) {
+    // (a team game: a teammate picked - the team's run goes on)
+    var pickedPlayer = getPlayer(targetId);
+    var sameTeamRun = !!currentRunTeamId && speaksTeams(pickedPlayer) && pickedPlayer.teamId === currentRunTeamId;
+    if (runTrackingApplies() && currentRunPlayerId && currentRunPlayerId !== targetId && !sameTeamRun) {
       resetCurrentRun();
     }
     keypadSelectedPlayerId = targetId;
@@ -6494,7 +6513,7 @@
   // and only ever shown for the one player it's tracking right now.
   function buildRunStreakBadge(player) {
     if (!runTrackingApplies()) return null;
-    if (currentRunPlayerId !== player.id || currentRunCount < 1) return null;
+    if (currentRunTeamId || currentRunPlayerId !== player.id || currentRunCount < 1) return null;
     var badge = document.createElement("div");
     badge.className = "run-streak-badge";
     badge.textContent = T("scoreboard.runStreak", { count: currentRunCount });
@@ -6848,6 +6867,13 @@
     }
     block.appendChild(value);
     panel.appendChild(block);
+    // (the team's run - see bumpRunForPlayer)
+    if (runTrackingApplies() && currentRunTeamId === teamId && currentRunCount >= 1) {
+      var runBadge = document.createElement("div");
+      runBadge.className = "run-streak-badge";
+      runBadge.textContent = T("scoreboard.runStreak", { count: currentRunCount });
+      panel.appendChild(runBadge);
+    }
 
     if (state.fairRaceEnabled) panel.appendChild(buildFairRaceNote(effectiveRaceTarget(teamId)));
 
@@ -6914,9 +6940,18 @@
     if (!members.length) return;
     var picked = members.filter(function (p) { return p.id === keypadSelectedPlayerId; })[0];
     var who = picked || (delta < 0 ? members.filter(function (p) { return (p.balls || 0) > 0; })[0] || members[0] : members[0]);
+    // (a points game: said as a player's card says it - the team's name, unless the pick is already on it)
+    var speak = !quickCounterMode && pointsGame();
+    var onTeam = members.some(function (p) { return p.id === keypadSelectedPlayerId; });
+    var wasLeading = speak && keypadPlayerIsLeading(who), willLead = speak && keypadScoreWouldLead(who, (who.balls || 0) + delta);
+    var wasOnHill = speak && keypadPlayerIsOnHill(who), willBeOnHill = speak && keypadScoreWouldBeOnHill(who, (who.balls || 0) + delta);
     teamScoreUncredited = !picked;
     requestAdjustScore(who.id, delta);
     teamScoreUncredited = false;
+    if (!speak) return;
+    speakKeypadText(T(onTeam ? "keypad.speakPointDeltaSelected" : "keypad.speakPointDeltaUnselected", { name: spokenTeamName(teamId), direction: T(delta > 0 ? "keypad.directionPlus" : "keypad.directionMinus"), count: Math.abs(delta) }));
+    speakKeypadLeadChange(who, wasLeading, willLead);
+    speakKeypadOnHillChange(who, wasOnHill, willBeOnHill);
   }
 
   // "Team A 3 – 2 Team B" over the team cards - that exact translated
@@ -8307,7 +8342,10 @@
         { icon: "✨", key: "menu.highlights", run: openHighlightsSheet }
       ] },
       { key: "menu.secSettings", items: [
-        { icon: "🎤", key: "menu.voice", page: "voice" },
+        // (2026-12-04, the user: "the term "voice" should be "Audio Score" and the button that get
+        // to me telling commands should be titled "Voice Control"")
+        { icon: "🔊", key: "menu.audioScore", page: "voice" },
+        { icon: "🎤", key: "menu.voiceControl", page: "voiceControl" },
         { icon: "🔊", key: "menu.sounds", page: "sounds" },
         { icon: "🎨", key: "menu.theme", select: "theme-select" },
         { icon: "🌐", key: "menu.language", select: "language-select" }
@@ -8371,12 +8409,14 @@
     document.getElementById("btn-board-menu-back").classList.toggle("hidden", !page);
     document.getElementById("board-menu-title").textContent = page ? page.icon + " " + T(page.key) : T("board.menu");
     var voice = !!(page && page.page === "voice"), sounds = !!(page && page.page === "sounds");
+    var talk = !!(page && page.page === "voiceControl");
     document.getElementById("menu-voice-box").classList.toggle("hidden", !voice);
+    document.getElementById("menu-voice-control-box").classList.toggle("hidden", !talk);
     document.getElementById("menu-sound-box").classList.toggle("hidden", !sounds);
-    list.classList.toggle("hidden", voice || sounds);
+    list.classList.toggle("hidden", voice || sounds || talk);
     list.classList.toggle("is-sections", !page);
     if (sounds) renderSoundSettings();
-    if (voice || sounds) return;
+    if (voice || sounds || talk) return;
     if (page) {
       page.children.filter(shown).forEach(function (it) { list.appendChild(boardMenuEntry(it)); });
       return;
@@ -8576,10 +8616,36 @@
   // + adds a rack they won against someone - its rating and stats with it,
   // like any other - and nobody changes seats. A rack that would win the
   // race is given on the board instead, so the race ends the usual way.
+  // Teams (2026-12-04, the user: "add to team too"): a row per team - its
+  // pair's wins, taken back or added the same way.
   var fixScoreOverlay = document.getElementById("fix-score-overlay");
   function canFixScores() {
-    return !quickCounterMode && state.currentGame.mode === "individual" && state.players.length >= 2 &&
-      !document.body.classList.contains("network-guest-mode");
+    return !quickCounterMode && state.players.length >= 2 && !document.body.classList.contains("network-guest-mode");
+  }
+  function fixingTeams() {
+    return state.currentGame.mode === "teams";
+  }
+  // (at the table first, then the Winner Stays line, then any other team with players)
+  function fixScoreTeams() {
+    var order = seatedTeamIds().concat(effectiveTeamQueue());
+    teamsFormed().forEach(function (id) { if (order.indexOf(id) === -1) order.push(id); });
+    return order.filter(function (id, i) { return order.indexOf(id) === i; });
+  }
+  // a team's pair: at the table, waiting with it, or everyone on it
+  function fixTeamMembers(id) {
+    var shown = teamMembersShown(id);
+    return shown.length ? shown : teamMembersAll(id);
+  }
+  function fixTeamPairKey(id) {
+    return fixTeamMembers(id).map(function (p) { return p.id; }).sort().join("|");
+  }
+  function fixTeamWins(id) {
+    if (teamMembersLive(id).length) return state.teamWins[id] || 0;
+    var k = fixTeamPairKey(id);
+    return k ? (state.comboWins || {})[k] || 0 : 0;
+  }
+  function fixTeamName(id) {
+    return teamBoardNames(id, fixTeamMembers(id));
   }
   // (at the table first, then the Winner Stays line in its order, then the rest)
   function fixScorePlayers() {
@@ -8596,9 +8662,33 @@
     fixScoreOverlay.classList.add("hidden");
   }
   function renderFixScoreSheet(changedId) {
+    if (fixingTeams()) {
+      renderFixTeamSheet(changedId);
+      return;
+    }
     document.getElementById("fix-score-intro").textContent = T(isRacing() ? "fix.introRace" : "fix.intro");
     var list = document.getElementById("fix-score-list");
     list.innerHTML = "";
+    fixScorePlayers().forEach(function (p) {
+      var wins = state.playerWins[p.id] || 0;
+      var li = fixScoreRow(p.name, p.playing, wins, p.id, p.id === changedId, function () { fixScoreTakeBack(p); }, function () { fixScoreAdd(p); });
+      li.dataset.playerId = p.id;
+      list.appendChild(li);
+    });
+  }
+  function renderFixTeamSheet(changedId) {
+    syncTeamCombos();
+    document.getElementById("fix-score-intro").textContent = T("fix.introTeams");
+    var list = document.getElementById("fix-score-list");
+    list.innerHTML = "";
+    fixScoreTeams().forEach(function (id) {
+      var li = fixScoreRow(fixTeamName(id), teamMembersLive(id).length > 0, fixTeamWins(id), id, id === changedId, function () { fixTeamTakeBack(id); }, function () { fixTeamAdd(id); });
+      li.dataset.teamId = id;
+      list.appendChild(li);
+    });
+  }
+  // one row: the name, where they are, − their wins + (raceKey: whose race target)
+  function fixScoreRow(name, seated, wins, raceKey, changed, takeBack, add) {
     var stepButton = function (text, cls, label, disabled, run) {
       var b = document.createElement("button");
       b.type = "button";
@@ -8609,27 +8699,23 @@
       b.addEventListener("click", run);
       return b;
     };
-    fixScorePlayers().forEach(function (p) {
-      var wins = state.playerWins[p.id] || 0;
-      var li = document.createElement("li");
-      li.className = "fix-score-row" + (p.id === changedId ? " is-changed" : "");
-      li.dataset.playerId = p.id;
-      var who = document.createElement("span");
-      who.className = "fix-score-name";
-      who.textContent = p.name;
-      var where = document.createElement("span");
-      where.className = "fix-score-where";
-      where.textContent = T(p.playing ? "fix.atTable" : "fix.waiting");
-      who.appendChild(where);
-      var value = document.createElement("span");
-      value.className = "fix-score-value";
-      value.textContent = isRacing() ? wins + " / " + effectiveRaceTarget(p.id) : String(wins);
-      li.appendChild(who);
-      li.appendChild(stepButton("−", "fix-score-minus", T("fix.minusAria", { name: p.name }), !wins, function () { fixScoreTakeBack(p); }));
-      li.appendChild(value);
-      li.appendChild(stepButton("+", "fix-score-plus", T("fix.plusAria", { name: p.name }), false, function () { fixScoreAdd(p); }));
-      list.appendChild(li);
-    });
+    var li = document.createElement("li");
+    li.className = "fix-score-row" + (changed ? " is-changed" : "");
+    var who = document.createElement("span");
+    who.className = "fix-score-name";
+    who.textContent = name;
+    var where = document.createElement("span");
+    where.className = "fix-score-where";
+    where.textContent = T(seated ? "fix.atTable" : "fix.waiting");
+    who.appendChild(where);
+    var value = document.createElement("span");
+    value.className = "fix-score-value";
+    value.textContent = isRacing() ? wins + " / " + effectiveRaceTarget(raceKey) : String(wins);
+    li.appendChild(who);
+    li.appendChild(stepButton("−", "fix-score-minus", T("fix.minusAria", { name: name }), !wins, takeBack));
+    li.appendChild(value);
+    li.appendChild(stepButton("+", "fix-score-plus", T("fix.plusAria", { name: name }), false, add));
+    return li;
   }
   // −: their last win this race taken back, wherever it's kept (or, a win
   // carried over from an earlier race with no game here, just the count)
@@ -8715,13 +8801,116 @@
     state.gamesPlayedCount += 1;
     fixScoreSaved(p);
   }
+  // A team's −: that pair's last win taken back (its players' wins with it),
+  // or - a win with no game here - just the count
+  function fixTeamTakeBack(id) {
+    syncTeamCombos();
+    var from = fixTeamWins(id);
+    if (!from) return;
+    var k = fixTeamPairKey(id), name = fixTeamName(id);
+    var game = state.gameHistory.filter(function (g) {
+      return g && typeof g !== "string" && !g.tournamentId && g.isTeam && (g.teamComboKey ? g.teamComboKey === k : g.teamId === id);
+    })[0];
+    var msg = game
+      ? T("fix.takeBackConfirm", { name: name, other: (game.opponentNames || []).join(" & "), time: formatTimestamp(game.ts), from: from, to: from - 1 })
+      : T("fix.takeBackConfirmCount", { name: name, from: from, to: from - 1 });
+    confirmModal(msg, function () {
+      var winnerIds = fixTeamMembers(id).map(function (p) { return p.id; });
+      if (game) {
+        if (state.raceClosedPending && state.raceClosedPending.ts === game.ts) state.raceClosedPending = null;
+        winnerIds = game.winnerIds || winnerIds;
+        if (game.mvpId) state.teamMvpWins[game.mvpId] = Math.max(0, (state.teamMvpWins[game.mvpId] || 0) - 1);
+        removeGamesEverywhere([game.ts]);
+        state.gamesPlayedCount = Math.max(0, state.gamesPlayedCount - 1);
+      }
+      fixTeamAdjust(id, -1);
+      winnerIds.forEach(function (pid) { state.playerWins[pid] = Math.max(0, (state.playerWins[pid] || 0) - 1); });
+      fixScoreSaved(id);
+    });
+  }
+  // a team's wins up or down by one - its pair's, at the table or not
+  function fixTeamAdjust(id, delta) {
+    var k = fixTeamPairKey(id);
+    if (!state.comboWins) state.comboWins = {};
+    var v = Math.max(0, fixTeamWins(id) + delta);
+    if (k) state.comboWins[k] = v;
+    if (teamMembersLive(id).length) state.teamWins[id] = v;
+  }
+  function fixTeamAdd(id) {
+    syncTeamCombos();
+    var name = fixTeamName(id);
+    if (isRacing() && fixTeamWins(id) + 1 >= effectiveRaceTarget(id)) {
+      alertModal(T("fix.raceWon", { name: name }));
+      return;
+    }
+    var others = fixScoreTeams().filter(function (o) { return o !== id; });
+    if (!others.length) return;
+    tournamentChooser(T("fix.whoLost", { name: name }), others.map(function (o) {
+      return { label: fixTeamName(o), run: function () { fixTeamRecordWin(id, o); } };
+    }));
+  }
+  function fixTeamRecordWin(id, otherId) {
+    var ts = new Date().toISOString();
+    var typeLabel = GAME_TYPES[state.currentGame.gameType].label;
+    var targetSuffix = state.currentGame.unit === "rack" && state.currentGame.target <= 1 ? "" : " (target " + state.currentGame.target + ")";
+    var winners = fixTeamMembers(id), losers = fixTeamMembers(otherId);
+    var winnerNames = winners.map(function (p) { return p.name; });
+    var loserNames = losers.map(function (p) { return p.name; });
+    fixTeamAdjust(id, 1);
+    winners.forEach(function (p) { state.playerWins[p.id] = (state.playerWins[p.id] || 0) + 1; });
+    var raceTally = {};
+    fixScoreTeams().forEach(function (t) {
+      fixTeamMembers(t).forEach(function (p) { raceTally[p.name] = state.playerWins[p.id] || 0; });
+    });
+    state.gameHistory.unshift({
+      ts: ts,
+      raceId: currentRaceId(ts),
+      gameType: state.currentGame.gameType,
+      gameLabel: typeLabel,
+      target: state.currentGame.target,
+      winnerNames: winnerNames,
+      winnerIds: winners.map(function (p) { return p.id; }),
+      isTeam: true,
+      unit: state.currentGame.unit,
+      teamRated: true,
+      rotatingTeams: !!state.rotatingTeamsEnabled,
+      teamId: id,
+      teamComboKey: fixTeamPairKey(id) || null,
+      opponentNames: loserNames,
+      mvpId: null,
+      mvpName: null,
+      durationMs: null,
+      summary: teamSlotLabel(id) + " (" + winnerNames.join(" & ") + ") won " + typeLabel + targetSuffix,
+      wonRace: false,
+      raceTarget: effectiveRaceTarget(id),
+      scores: null,
+      raceTally: raceTally,
+      raceTeams: [id, otherId].map(function (t) { return { names: fixTeamMembers(t).map(function (p) { return p.name; }), wins: fixTeamWins(t) }; }),
+      skunk: false,
+      raceCount: 0,
+      ballsLeftOnTable: null,
+      pointsGapAtWin: null,
+      teamCredit: null,
+      turns: null,
+      breakerName: null,
+      tags: null,
+      fixedAfter: true
+    });
+    trimGameHistory();
+    if (!noStatsMode) {
+      applyTeamGameRatingResult(state.rotatingTeamsEnabled, winnerNames, loserNames, ts, currentGameRatingWeight());
+      saveRatingsToStorage(PLAYER_RATINGS);
+    }
+    state.gamesPlayedCount += 1;
+    fixScoreSaved(id);
+  }
   // (↩ Undo's snapshots are from before the fix - it starts over, as after
   // a game edited in Recent Games)
   function fixScoreSaved(p) {
     clearUndo();
     saveState();
     renderAll();
-    renderFixScoreSheet(p.id);
+    renderFixScoreSheet(typeof p === "string" ? p : p.id);
   }
 
   // Someone from the bench takes this seat (its place on the board, its
@@ -9838,7 +10027,7 @@
           return { names: teamMembersLive(id).map(function (p) { return p.name; }), wins: state.teamWins[id] || 0 };
         });
       }
-      raceSaid = { name: isTeam ? teamSlotLabel(key) : shortDisplayNameForPlayer(getPlayer(key)), score: spokenRaceScore(key) };
+      raceSaid = { name: isTeam ? spokenTeamName(key) : shortDisplayNameForPlayer(getPlayer(key)), score: spokenRaceScore(key) };
     }
     if (isTeam) {
       var members = teamMembersLive(key);
@@ -11494,10 +11683,11 @@
       var parsed = raw ? JSON.parse(raw) : null;
       return {
         allTimeBest: parsed && parsed.allTimeBest ? parsed.allTimeBest : null,
-        dailyBest: parsed && parsed.dailyBest ? parsed.dailyBest : null
+        dailyBest: parsed && parsed.dailyBest ? parsed.dailyBest : null,
+        teamBest: parsed && parsed.teamBest && typeof parsed.teamBest === "object" ? parsed.teamBest : {}
       };
     } catch (e) {
-      return { allTimeBest: null, dailyBest: null };
+      return { allTimeBest: null, dailyBest: null, teamBest: {} };
     }
   }
 
@@ -11655,6 +11845,29 @@
     if (changed) saveRunRecordsToStorage(RUN_RECORDS);
   }
 
+  // A team's best run, by pair (its players' names): kept with the run
+  // records (so in every backup), shown under Leaderboard › Teams.
+  function teamRunKey(names) {
+    return names.map(normalizeNameKey).sort().join("|");
+  }
+  function checkTeamRunRecords(teamId, value) {
+    if (value < RUN_RECORD_MIN_TO_TRACK) return;
+    var names = teamMembersLive(teamId).map(function (p) { return p.name; });
+    if (names.length < 2) return;
+    if (!RUN_RECORDS.teamBest) RUN_RECORDS.teamBest = {};
+    var key = teamRunKey(names), was = RUN_RECORDS.teamBest[key];
+    if (was && value <= was.value) return;
+    RUN_RECORDS.teamBest[key] = { names: names, value: value, ts: new Date().toISOString(), clubTeam: sharedClubTeamName(names), gameType: state.currentGame.gameType };
+    saveRunRecordsToStorage(RUN_RECORDS);
+  }
+  // every pair's best team run, longest first
+  function teamBestRuns() {
+    var runs = RUN_RECORDS.teamBest || {};
+    return Object.keys(runs).map(function (k) { return runs[k]; }).filter(function (r) { return r && r.value; }).sort(function (a, b) {
+      return b.value - a.value || String(a.ts).localeCompare(String(b.ts));
+    });
+  }
+
   // One-time cleanup for a real bug in the bumpRunForPlayer above (now
   // fixed): an earlier version counted "balls in a row" as the SUM of
   // each ball's point value instead of a flat +1 per ball, so any run
@@ -11761,11 +11974,14 @@
   var currentRunPlayerId = null;
   var currentRunPlayerName = null;
   var currentRunCount = 0;
+  // (a team game: the team on the run - its players' balls in a row, whoever potted them)
+  var currentRunTeamId = null;
 
   function resetCurrentRun() {
     currentRunPlayerId = null;
     currentRunPlayerName = null;
     currentRunCount = 0;
+    currentRunTeamId = null;
   }
 
   function newTurnTracker() { return PMCLib.events.newTurnTracker.apply(null, arguments); } // (js/lib/events.js)
@@ -11827,8 +12043,7 @@
     turnStart(tr, shooter.name);
     var next = nextShooterAfter(shooter.name);
     var inRow = turnEnd(tr, kind, next);
-    currentRunPlayerId = null;
-    currentRunCount = 0;
+    resetCurrentRun();
     if (kind === "foul") {
       var rule = foulRule(state.currentGame.gameType, inRow, breakFoul);
       if (state.currentGame.gameType === "snooker") {
@@ -11985,18 +12200,25 @@
   // worth 23 points, not a 23-ball run. See fixCorruptedRunRecords for
   // the one-time cleanup of records this bug already wrote before it
   // was fixed.
+  // A team game (2026-12-04, the user: "this longest run should be different than a single player
+  // longest run"): the run is the team's - its players' balls in a row, whoever potted them - and
+  // goes in the team's records (checkTeamRunRecords), never in a player's own.
   function bumpRunForPlayer(playerId, delta) {
     if (!runTrackingApplies()) return;
+    var p = getPlayer(playerId);
+    var teamId = speaksTeams(p) ? p.teamId : null;
+    var onRun = teamId ? currentRunTeamId === teamId : !currentRunTeamId && currentRunPlayerId === playerId;
     if (delta > 0) {
-      if (currentRunPlayerId !== playerId) {
-        currentRunPlayerId = playerId;
-        var p = getPlayer(playerId);
+      if (!onRun) {
+        currentRunTeamId = teamId;
         currentRunPlayerName = p ? p.name : null;
         currentRunCount = 0;
       }
+      currentRunPlayerId = playerId;
       currentRunCount += 1;
-      if (currentRunPlayerName) checkRunRecords(currentRunPlayerName, currentRunCount);
-    } else if (delta < 0 && currentRunPlayerId === playerId) {
+      if (teamId) checkTeamRunRecords(teamId, currentRunCount);
+      else if (currentRunPlayerName) checkRunRecords(currentRunPlayerName, currentRunCount);
+    } else if (delta < 0 && onRun) {
       currentRunCount = Math.max(0, currentRunCount - 1);
     }
   }
@@ -23611,8 +23833,16 @@
   function mergeRunRecords(localRecords, importedRecords) {
     var merged = {
       allTimeBest: localRecords && localRecords.allTimeBest ? localRecords.allTimeBest : null,
-      dailyBest: localRecords && localRecords.dailyBest ? localRecords.dailyBest : null
+      dailyBest: localRecords && localRecords.dailyBest ? localRecords.dailyBest : null,
+      teamBest: {}
     };
+    // (each pair's best team run: the longer of the two)
+    [localRecords, importedRecords].forEach(function (rec) {
+      var runs = (rec && rec.teamBest) || {};
+      Object.keys(runs).forEach(function (k) {
+        if (runs[k] && (!merged.teamBest[k] || runs[k].value > merged.teamBest[k].value)) merged.teamBest[k] = runs[k];
+      });
+    });
     var importedAllTime = importedRecords && importedRecords.allTimeBest;
     if (importedAllTime && (!merged.allTimeBest || importedAllTime.value > merged.allTimeBest.value)) {
       merged.allTimeBest = importedAllTime;
@@ -31105,9 +31335,19 @@
       var group = groupsByKey[key];
       var agg = computeClubTeamAggregate(group.members, period);
       agg.name = group.teamName;
+      agg.bestRun = clubTeamBestRun(group.members);
       return agg;
     });
     return rankLeaderboardEntries(rawEntries, period);
+  }
+
+  // A club team's best team run: the longest by two (or more) of its players together
+  function clubTeamBestRun(members) {
+    var keys = members.map(normalizeNameKey);
+    var best = teamBestRuns().filter(function (r) {
+      return (r.names || []).every(function (n) { return keys.indexOf(normalizeNameKey(n)) !== -1; });
+    })[0];
+    return best ? best.value : 0;
   }
 
   // Which of {a, b} the given score-breakdown term favors, and by how
@@ -33817,6 +34057,9 @@
     if (entry.skunkWins > 0) {
       statParts.push(T("leaderboard.statSkunkWins", { wins: entry.skunkWins }));
     }
+    if (isTeamEntry && entry.bestRun > 0) {
+      statParts.push(T("leaderboard.statTeamRun", { count: entry.bestRun }));
+    }
     statParts.push(T(isTeamEntry ? "leaderboard.statAvgRating" : "leaderboard.statRating", { rating: Math.round(entry.rating) }));
     return statParts;
   }
@@ -33965,6 +34208,7 @@
         leaderboardList.appendChild(leaderboardRow(entry, i + 1, entries));
       });
     }
+    renderLeaderboardTeamRuns(mode);
     var method = entries.method;
     Array.prototype.forEach.call(leaderboardMethodButtons, function (b) {
       var on = b.getAttribute("data-method") === method;
@@ -33992,6 +34236,29 @@
         nights: M.BEST_NIGHTS
       });
     }
+  }
+
+  // 🎯 Teams: every pair's best team run (2026-12-04, the user: the team's longest run "should be
+  // recorded in the team results in the Leaderboard") - a pair with no 🏷️ team name too
+  var LEADERBOARD_TEAM_RUNS_SHOWN = 10;
+  function renderLeaderboardTeamRuns(mode) {
+    var box = document.getElementById("leaderboard-team-runs");
+    var list = document.getElementById("leaderboard-team-runs-list");
+    var runs = mode === "teams" ? teamBestRuns().slice(0, LEADERBOARD_TEAM_RUNS_SHOWN) : [];
+    box.classList.toggle("hidden", !runs.length);
+    list.innerHTML = "";
+    runs.forEach(function (r) {
+      var li = document.createElement("li");
+      li.className = "leaderboard-team-run";
+      var game = GAME_TYPES[r.gameType] ? GAME_TYPES[r.gameType].label : "";
+      li.textContent = T("leaderboard.teamRunLine", {
+        names: r.names.join(" & ") + (r.clubTeam ? " (🏷️ " + r.clubTeam + ")" : ""),
+        count: r.value,
+        game: game,
+        date: formatDateISO(r.ts)
+      });
+      list.appendChild(li);
+    });
   }
 
   var LEADERBOARD_METHOD_HINT_KEYS = {
@@ -34834,17 +35101,45 @@
     speakKeypadText(text);
   }
 
+  // A team as the voice says it (2026-12-04, the user: "the voice should annonce the team names or
+  // the team name if there is one, not the selected player in the team"): the 🏷️ team name its
+  // players share, else its players - "Bob and Luc" - as its card reads
+  function spokenTeamName(teamId) {
+    var members = teamMembersShown(teamId);
+    if (!members.length) members = teamMembersAll(teamId);
+    var club = sharedClubTeamName(members.map(function (p) { return p.name; }));
+    if (club) return club;
+    var names = members.map(function (p) { return shortDisplayNameForPlayer(p); });
+    if (!names.length) return teamSlotLabel(teamId);
+    if (names.length === 1) return names[0];
+    return T("keypad.speakTeamNames", { names: names.slice(0, -1).join(", "), last: names[names.length - 1] });
+  }
+  function speaksTeams(player) {
+    return !quickCounterMode && state.currentGame.mode === "teams" && !!(player && player.teamId);
+  }
+  // who the voice names for a player: their team, in a team game
+  function spokenSideName(player) {
+    return speaksTeams(player) ? spokenTeamName(player.teamId) : shortDisplayNameForPlayer(player);
+  }
+  // their score as the voice says it: their team's, in a team game
+  function spokenSidePoints(player) {
+    return speaksTeams(player) ? sumTeamBalls(player.teamId) : player.balls || 0;
+  }
+
   function speakKeypadPlayerSelected(player, previousPlayer) {
+    // (a team game: a teammate picked is still the same team at the table - nothing new to say)
+    if (previousPlayer && speaksTeams(player) && previousPlayer.teamId === player.teamId) return;
     // (a rack game: the race score - its points are always 0)
     if (!pointsGame()) {
-      var side = state.currentGame.mode === "teams" && player.teamId ? player.teamId : player.id;
-      speakKeypadText(T("keypad.speakPlayingRace", { name: shortDisplayNameForPlayer(player), score: spokenRaceScore(side) }));
+      var side = speaksTeams(player) ? player.teamId : player.id;
+      speakKeypadText(T("keypad.speakPlayingRace", { name: spokenSideName(player), score: spokenRaceScore(side) }));
       return;
     }
     if (previousPlayer) {
-      speakKeypadText(TP("keypad.speakPreviousTotal", previousPlayer.balls || 0, { name: shortDisplayNameForPlayer(previousPlayer), count: previousPlayer.balls || 0 }));
+      var before = spokenSidePoints(previousPlayer);
+      speakKeypadText(TP("keypad.speakPreviousTotal", before, { name: spokenSideName(previousPlayer), count: before }));
     }
-    var vars = { name: shortDisplayNameForPlayer(player), count: player.balls || 0 };
+    var vars = { name: spokenSideName(player), count: spokenSidePoints(player) };
     speakKeypadText(TP(keypadPlayerIsLeading(player) ? "keypad.speakPlayingScoreLeader" : "keypad.speakPlayingScore", vars.count, vars));
   }
 
@@ -34860,7 +35155,7 @@
   // after the fact.
   function speakKeypadLeadChange(player, wasLeading, willLead) {
     if (wasLeading || !willLead) return;
-    speakKeypadText(T("keypad.speakNowLeader", { name: shortDisplayNameForPlayer(player) }));
+    speakKeypadText(T("keypad.speakNowLeader", { name: spokenSideName(player) }));
   }
 
   // "On the hill" (one point from winning the current rack) only means
@@ -34913,16 +35208,11 @@
   // The hill itself is already team-aware (see keypadScoreWouldBeOnHill
   // above - a Teams member is on the hill once their TEAM is one point
   // out), but per explicit request the announcement itself should name
-  // the TEAM there too ("Team A is on the hill"), not just whichever
-  // member happened to be the one who scored - "Team A" is a lot more
-  // useful to a room of people than one teammate's own name.
+  // the TEAM there too, not just whichever member happened to be the one
+  // who scored - its 🏷️ team name or "Bob and Luc" (see spokenTeamName).
   function speakKeypadOnHillChange(player, wasOnHill, willBeOnHill) {
     if (wasOnHill || !willBeOnHill) return;
-    var name =
-      !quickCounterMode && state.currentGame.mode === "teams" && player.teamId
-        ? teamSlotLabel(player.teamId)
-        : shortDisplayNameForPlayer(player);
-    speakKeypadText(T("keypad.speakOnHill", { name: name }));
+    speakKeypadText(T("keypad.speakOnHill", { name: spokenSideName(player) }));
   }
 
   function setKeypadSpeechEnabled(on) {
@@ -35547,6 +35837,12 @@
     status.textContent = key ? T("voice.clickerIs", { key: key }) : T("voice.clickerNone");
     document.getElementById("btn-voice-clicker-forget").classList.toggle("hidden", !key);
   }
+  // (☰ › 🎤 Voice Control: the sentences, as a tap on the board's button shows them)
+  document.getElementById("btn-menu-voice-sentences").addEventListener("click", function () {
+    if (!window.PMCVoice || !window.PMCVoice.openSheet) return;
+    closeBoardMenu();
+    window.PMCVoice.openSheet();
+  });
   document.getElementById("btn-voice-clicker").addEventListener("click", function () {
     if (!window.PMCVoice || !window.PMCVoice.learnClicker) return;
     document.getElementById("voice-clicker-status").textContent = T("voice.clickerLearning");
@@ -43306,6 +43602,27 @@
     renderAll();
   });
 
+  // Current Session's copies (see renderSessionPlayersControls)
+  Array.prototype.forEach.call(document.getElementsByName("session-game-mode"), function (radio) {
+    radio.addEventListener("change", function () {
+      if (!radio.checked) return;
+      var twin = Array.prototype.filter.call(modeRadios, function (r) { return r.value === radio.value; })[0];
+      if (!twin || twin.checked) return;
+      twin.checked = true;
+      twin.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  });
+  document.getElementById("session-winner-stays-checkbox").addEventListener("change", function (e) {
+    if (queueModeCheckbox.checked === e.target.checked) return;
+    queueModeCheckbox.checked = e.target.checked;
+    queueModeCheckbox.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  document.getElementById("session-rotating-teams-checkbox").addEventListener("change", function (e) {
+    if (rotatingTeamsCheckbox.checked === e.target.checked) return;
+    rotatingTeamsCheckbox.checked = e.target.checked;
+    rotatingTeamsCheckbox.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+
   // js/camera-client.js polls PMCCameraBridge.isEnabled() (see its own
   // comment on why - the two files share no event bus) rather than
   // reading this checkbox directly, so toggling it just needs to update
@@ -44150,7 +44467,9 @@
     if (!name) return;
     lastShotAnnounced = { name: name, at: Date.now() };
     if (!cameraShotVoiceAllowed(certainty)) return;
-    speakCameraStatus(name + " shooting.");
+    // (a team game: the team - see spokenTeamName)
+    var shooter = state.players.filter(function (p) { return p.name === name; })[0];
+    speakCameraStatus((speaksTeams(shooter) ? spokenTeamName(shooter.teamId) : name) + " shooting.");
   };
   // A shot the camera recognized switches the player without a word (no
   // "X shooting", no keypad announcement) - in play, the voice on every

@@ -7313,6 +7313,32 @@ body.network-guest-mode #header-group-start {
   gap: 10px;
 }
 
+/* 🎯 Teams: every pair's best team run (js/app.js renderLeaderboardTeamRuns) */
+.leaderboard-team-runs {
+  margin-top: 18px;
+  background: var(--bg-panel);
+  border-radius: 12px;
+  padding: 12px 16px;
+}
+.leaderboard-team-runs-title {
+  margin: 0 0 8px;
+  font-size: 1.15rem;
+}
+.leaderboard-team-runs-list {
+  margin: 0;
+  padding-left: 1.6em;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 1.05rem;
+  overflow-wrap: anywhere;
+}
+
+/* Current Session › Players: 🔁 Rotating Teams waits for Teams */
+.checkbox-row.is-disabled {
+  opacity: 0.55;
+}
+
 .leaderboard-row {
   display: flex;
   align-items: center;
@@ -10286,6 +10312,10 @@ body.network-guest-mode #header-group-start {
   padding: 0 16px;
   font-size: 1rem;
   font-weight: 800;
+  /* "🎤 Voice / Control" on two short lines (the label's own line break) - the room "🎤 Talk" took */
+  white-space: pre-line;
+  line-height: 1.05;
+  text-align: center;
   border: 2px solid var(--accent);
   background: var(--bg-card);
   color: var(--accent);
@@ -12243,6 +12273,15 @@ body.network-guest-mode .now-playing-stop-race {
   -webkit-line-clamp: 2;
   word-break: normal;
   overflow-wrap: anywhere;
+}
+/* the small lines keep their height - the score gives up room, not them
+   (squeezed, "Team A" and the GAMES line showed as a cut sliver) */
+.team-card > .team-card-members,
+.team-card > .team-swap-row,
+.team-card > .stat-mini,
+.team-card > .team-credit-row,
+.team-card > .shared-team-banner {
+  flex-shrink: 0;
 }
 .team-card .team-card-members {
   font-size: clamp(14px, 5cqw, 24px);
