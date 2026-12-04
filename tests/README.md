@@ -340,6 +340,12 @@ Not part of the app - helpers for testing and for running this machine's own cop
   and puts that game on record, rated, nobody moving seats; − asks first and takes back their last
   win with its rating change; a rack that would win the race is refused; the bench (⇄) opens it
   too; a reload keeps it; not in Teams. `node tests/probe_fix_score.js [screenshot dir]`.
+- `probe_record_tracking.js` - 🎬 a recording switches the camera's tracking on (4354), a second
+  page saying "recording" on the pmc-recorder channel: no camera set up - said, nothing on; this
+  device's camera - 📷 recognition, 🎱 ball tracking, 🎯 cue detection ticked, the camera page
+  starts with them on; unticked mid-recording and ⏸ pause/resume - stay off; a new recording - on
+  again; a separate phone - sent once it reports (only what's off), and the 🎱 box reaches it.
+  `node tests/probe_record_tracking.js [screenshot dir]`.
 - `probe_legibility.js` - readable across the room (4267), 4 players racing to 5 at 1180x820: in
   all 19 themes the + sign, digits, names and card label reach 7:1 and APCA Lc 75 (the shooter's
   tinted card too); digits 130+ px tall; no board text under 14 px; RACKS "2 / 5"; a long name on

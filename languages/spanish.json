@@ -1809,6 +1809,8 @@
   "recorder.autoNoShot": "Ningún tiro en {{s}} s - sin clip",
   "recorder.autoStopped": "La grabación se detuvo antes del tiro - sin clip",
   "recorder.autoCancelled": "Marca auto cancelada",
+  "recorder.trackingOn": "Grabando: reconocimiento de jugadores, detección del taco y seguimiento de bolas activados - el video sigue a quien tira y guarda el último tiro antes de cada victoria",
+  "recorder.trackingNoCamera": "Grabando sin cámara: no puede seguir a los jugadores ni encontrar el último tiro antes de una victoria. 📷 Configurar cámara en Anotación visual",
   "voice.section.recording": "Grabación",
   "voice.note.recording": "Con la página de grabación abierta (🎬 Grabar, en este navegador): Mark empieza una marca un poco antes de ahora (20 s, se ajusta en esa página). Finish la termina; ver 🎞️ Cues. También sirven la tecla / o el botón ⭐ Marca. No se dice nada en voz alta, porque quedaría en el video.",
   "voice.err.noRecorder": "La página de grabación no está abierta - 🎬 Grabar",

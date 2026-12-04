@@ -1809,6 +1809,8 @@
   "recorder.autoNoShot": "Walang tira sa loob ng {{s}} s - walang clip",
   "recorder.autoStopped": "Huminto ang recording bago ang tira - walang clip",
   "recorder.autoCancelled": "Na-cancel ang auto na marka",
+  "recorder.trackingOn": "Nagre-record: naka-on ang pagkilala sa manlalaro, pag-detect ng cue stick at ball tracking - sinusundan ng video ang tumitira at itinatabi ang huling tira bago ang bawat panalo",
+  "recorder.trackingNoCamera": "Nagre-record nang walang camera: hindi nito masusundan ang mga manlalaro o mahahanap ang huling tira bago ang panalo. 📷 I-set Up ang Camera sa Visual Scoring",
   "voice.section.recording": "Pagre-record",
   "voice.note.recording": "Kapag bukas ang recording page (🎬 I-record, sa browser na ito): sinisimulan ng Mark ang isang cue kaunti bago ngayon (20 s, itinatakda sa page na iyon). Tinatapos ito ng Finish; tingnan ang 🎞️ Cues. Puwede rin ang / key o ang ⭐ Marka na button. Walang sinasabi nang malakas, dahil marerecord ito sa video.",
   "voice.err.noRecorder": "Hindi bukas ang recording page - 🎬 I-record",

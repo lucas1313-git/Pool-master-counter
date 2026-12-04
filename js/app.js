@@ -35614,10 +35614,16 @@
     }, 300);
   }
   var recorderGuessAt = 0; // (a cue just set or ended here: a status the page sent before it got that is out of date)
+  var recorderTrackedSince = null; // (the recording the camera's tracking was switched on for - by its start)
   if (recorderChannel) {
     recorderChannel.onmessage = function (e) {
       var m = e.data || {};
       if (m.type === "status") {
+        // A new recording: the camera's tracking on (not again after a ⏸ pause - same start)
+        if (m.recording && m.since && m.since !== recorderTrackedSince) {
+          recorderTrackedSince = m.since;
+          if (window.PMCCameraBridge.trackForRecording) window.PMCCameraBridge.trackForRecording();
+        }
         var keep = !!recorderStatus && (m.at || 0) < recorderGuessAt + 300 && Date.now() < recorderGuessAt + 2000;
         recorderStatus = {
           recording: !!m.recording, paused: !!m.paused, cueOpen: keep ? recorderStatus.cueOpen : !!m.cueOpen, cueSince: keep ? recorderStatus.cueSince : m.cueSince || null,
@@ -43923,11 +43929,13 @@
   // In same-device mode it also flips the camera's own "ball tracking"
   // setting (same localStorage origin, same nudge as the debug/voice
   // flags - see sendCameraDebugSettingsToIframe); a separate camera phone
-  // keeps its own checkbox, which has to be turned on there.
+  // is sent it like a capture setting (a phone on an older camera page
+  // keeps its own checkbox, which has to be turned on there).
   cameraBallTrackingCheckbox.addEventListener("change", function () {
     state.cameraBallTrackingEnabled = cameraBallTrackingCheckbox.checked;
     saveState();
-    if (state.sameDeviceCameraSetUp) {
+    if (!state.sameDeviceCameraSetUp) pushCaptureSetting("ballTrackingEnabled", cameraBallTrackingCheckbox.checked);
+    else {
       try {
         var raw = localStorage.getItem(CAMERA_SETTINGS_STORAGE_KEY);
         var parsed = raw ? JSON.parse(raw) : {};
@@ -44609,6 +44617,9 @@
   function pushCaptureSetting(key, value) {
     var patch = {};
     patch[key] = value;
+    pushCaptureSettings(patch);
+  }
+  function pushCaptureSettings(patch) {
     if (state.sameDeviceCameraSetUp) {
       if (sameDeviceCameraRunning) {
         try {
@@ -44616,7 +44627,7 @@
         } catch (e) {}
       } else {
         var stored = readStoredCameraSettings();
-        stored[key] = value;
+        Object.keys(patch).forEach(function (key) { stored[key] = patch[key]; });
         try { localStorage.setItem(CAMERA_SETTINGS_STORAGE_KEY, JSON.stringify(stored)); } catch (e) {}
       }
     } else {
@@ -44625,6 +44636,57 @@
       });
     }
   }
+
+  // ---- 🎬 A recording starting (record.html): the camera's tracking on ----
+  // 🎥 Follow the shooter needs where the players are, and a 🏆 winning
+  // shot's clip the shots and the balls going in. So a new recording
+  // switches on 📷 Camera player recognition, 🎯 Cue stick detection and
+  // 🎱 Ball tracking (this board's box and the camera's own), as ticking
+  // them would. They stay on after it stops. A separate phone that hasn't
+  // said what it's using yet gets the camera's two when it does.
+  var recordingTrackingPending = false;
+  var phoneCaptureSettings = null; // (what a separate phone last said it's using)
+  function recordingTrackingPatch(values) {
+    var patch = null;
+    ["cueDetectionEnabled", "ballTrackingEnabled"].forEach(function (key) {
+      if (values[key] !== true) { patch = patch || {}; patch[key] = true; }
+    });
+    return patch;
+  }
+  window.PMCCameraBridge.trackForRecording = function () {
+    if (quickCounterMode || document.body.classList.contains("network-guest-mode")) return;
+    if (!state.cameraWizardCompleted && !state.sameDeviceCameraSetUp) {
+      showToast(T("recorder.trackingNoCamera"), "🎬 ");
+      return;
+    }
+    var turned = !state.cameraInputEnabled || !state.cameraBallTrackingEnabled;
+    state.cameraInputEnabled = true;
+    state.cameraBallTrackingEnabled = true;
+    if (state.sameDeviceCameraSetUp) {
+      var patch = recordingTrackingPatch(readStoredCameraSettings());
+      if (patch) {
+        turned = true;
+        // (in storage first: a camera that isn't running starts with them;
+        // one that is - or is still loading - is told)
+        var stored = readStoredCameraSettings();
+        Object.keys(patch).forEach(function (key) { stored[key] = patch[key]; });
+        try { localStorage.setItem(CAMERA_SETTINGS_STORAGE_KEY, JSON.stringify(stored)); } catch (e) {}
+        if (sameDeviceCameraRunning) sendToSameDeviceCamera({ type: "camera-settings", settings: patch });
+      }
+    } else if (phoneCaptureSettingsKnown) {
+      // (the phone answers with what it's using - the boxes here follow)
+      var phonePatch = recordingTrackingPatch(phoneCaptureSettings || {});
+      if (phonePatch) { turned = true; pushCaptureSettings(phonePatch); }
+    } else {
+      recordingTrackingPending = true;
+    }
+    saveState();
+    resumeSameDeviceCameraIfNeeded();
+    renderAll();
+    refreshCaptureSettingsAvailability();
+    renderCameraStatusLights();
+    if (turned) showToast(T("recorder.trackingOn"), "🎬 ");
+  };
 
   // "Matching players": a 0-6 level, 3 = the default, converted to the
   // camera's match threshold (an appearance distance - lower is
@@ -44691,9 +44753,14 @@
     if (!values || typeof values !== "object" || !cameraMessageCounts(fromRelay)) return;
     cameraSimpleModeOn = values.simpleMode === true;
     renderTableWatch();
-    if (!state.sameDeviceCameraSetUp) phoneCaptureSettingsKnown = true;
+    if (!state.sameDeviceCameraSetUp) { phoneCaptureSettingsKnown = true; phoneCaptureSettings = values; }
     renderCaptureSettings(values);
     refreshCaptureSettingsAvailability();
+    if (recordingTrackingPending && !state.sameDeviceCameraSetUp) {
+      recordingTrackingPending = false;
+      var patch = recordingTrackingPatch(values);
+      if (patch) pushCaptureSettings(patch);
+    }
     var changed = false;
     if (typeof values.matchThreshold === "number" && values.matchThreshold !== state.cameraMatchThreshold) { state.cameraMatchThreshold = values.matchThreshold; changed = true; }
     if (typeof values.debounceSec === "number" && values.debounceSec !== state.cameraDebounceSec) { state.cameraDebounceSec = values.debounceSec; changed = true; }

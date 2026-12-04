@@ -1809,6 +1809,8 @@
   "recorder.autoNoShot": "No shot within {{s}} s - no clip",
   "recorder.autoStopped": "The recording stopped before the shot - no clip",
   "recorder.autoCancelled": "Auto cue cancelled",
+  "recorder.trackingOn": "Recording: player recognition, cue detection and ball tracking are on - the video follows the shooter and keeps the last shot before each win",
+  "recorder.trackingNoCamera": "Recording without a camera: it can't follow the players or find the last shot before a win. 📷 Set Up Camera in Visual Scoring",
   "voice.section.recording": "Recording",
   "voice.note.recording": "With the recording page open (🎬 Record, in this browser): Mark starts a cue a little before now (20 s, set on that page). Finish ends it; see 🎞️ Cues. The / key or the ⭐ Cue button also work. Nothing is said out loud, since it would end up in the video.",
   "voice.err.noRecorder": "The recording page isn't open - 🎬 Record",

@@ -1809,6 +1809,8 @@
   "recorder.autoNoShot": "Aucun coup dans les {{s}} s - pas de clip",
   "recorder.autoStopped": "L'enregistrement s'est arrêté avant le coup - pas de clip",
   "recorder.autoCancelled": "Repère auto annulé",
+  "recorder.trackingOn": "Enregistrement : reconnaissance des joueurs, détection de la queue et suivi des billes activés - la vidéo suit le joueur qui tire et garde le dernier coup avant chaque victoire",
+  "recorder.trackingNoCamera": "Enregistrement sans caméra : elle ne peut ni suivre les joueurs ni trouver le dernier coup avant une victoire. 📷 Configurer la caméra dans Pointage visuel",
   "voice.section.recording": "Enregistrement",
   "voice.note.recording": "Avec la page d'enregistrement ouverte (🎬 Enregistrer, dans ce navigateur) : Mark commence un repère un peu avant maintenant (20 s, réglable sur cette page). Finish le termine ; voir 🎞️ Cues. La touche / ou le bouton ⭐ Repère marchent aussi. Rien n'est dit à voix haute, car ce serait dans la vidéo.",
   "voice.err.noRecorder": "La page d'enregistrement n'est pas ouverte - 🎬 Enregistrer",

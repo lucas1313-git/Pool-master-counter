@@ -1809,6 +1809,8 @@
   "recorder.autoNoShot": "{{s}} 秒內冇人打 - 冇片段",
   "recorder.autoStopped": "未打之前錄影已經停咗 - 冇片段",
   "recorder.autoCancelled": "已取消自動標記",
+  "recorder.trackingOn": "錄影中：已開啟球員識別、偵測球桿同追蹤波 - 影片會跟住打波嗰個人，仲會保留每次贏之前嘅最後一桿",
+  "recorder.trackingNoCamera": "冇鏡頭錄影：跟唔到球員，亦搵唔到贏之前嘅最後一桿。去視覺計分撳 📷 設定鏡頭",
   "voice.section.recording": "錄影",
   "voice.note.recording": "開住錄影頁面(🎬 錄影,同一個瀏覽器):Mark 由而家之前少少開始一個標記(20 秒,喺嗰頁設定)。Finish 結束佢,睇 🎞️ Cues。亦可以用 / 鍵或者 ⭐ 標記 掣。唔會讀出聲,因為會錄埋入影片。",
   "voice.err.noRecorder": "錄影頁面冇開 - 🎬 錄影",

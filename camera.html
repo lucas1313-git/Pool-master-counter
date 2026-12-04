@@ -871,7 +871,7 @@
   </div>
 </div>
 
-<script src="js/camera-i18n.js?v=20261203a"></script>
+<script src="js/camera-i18n.js?v=20261204a"></script>
 <script src="js/pairing.js?v=20261028m"></script>
 <script src="camera/tfjs.js"></script>
 <script src="camera/pose-detection.js"></script>
@@ -1319,7 +1319,8 @@
   // after every change, wherever the change came from) and applies what
   // the scoreboard sends - postMessage in same-device mode, the relay for
   // a separate phone.
-  var CAPTURE_SETTING_KEYS = ["matchThreshold", "debounceSec", "consecutiveFrames", "bendEnterAngle", "bendExitAngle", "railDistanceInches", "ballConfirmPasses", "cueDetectionEnabled", "walkingPathsEnabled", "simpleMode", "labsEnabled", "zoom", "flip180", "ballSensitivity"];
+  // (ballTrackingEnabled too: the scoreboard's 🎱 Ball tracking box, and a 🎬 recording starting, switch it here)
+  var CAPTURE_SETTING_KEYS = ["matchThreshold", "debounceSec", "consecutiveFrames", "bendEnterAngle", "bendExitAngle", "railDistanceInches", "ballConfirmPasses", "cueDetectionEnabled", "walkingPathsEnabled", "simpleMode", "labsEnabled", "zoom", "flip180", "ballSensitivity", "ballTrackingEnabled"];
   function reportCaptureSettings() {
     if (isViewer || !CAPTURE_SETTING_KEYS) return; // (a save during page load, before this section ran)
     var out = {};
@@ -1329,7 +1330,7 @@
   function applyCaptureSettings(incoming) {
     if (!incoming || typeof incoming !== "object" || isViewer) return;
     var changed = [];
-    var wasDetectingCue = settings.cueDetectionEnabled;
+    var wasDetectingCue = settings.cueDetectionEnabled, wasTrackingBalls = settings.ballTrackingEnabled;
     CAPTURE_SETTING_KEYS.forEach(function (k) {
       var v = incoming[k];
       if (typeof v !== typeof settings[k] || v === settings[k]) return;
@@ -1346,6 +1347,7 @@
       applySettingsToInputs();
       applyModeSettings();
       if (wasDetectingCue !== settings.cueDetectionEnabled) resetCueTracking(settings.cueDetectionEnabled ? "enabled" : "disabled");
+      if (wasTrackingBalls !== settings.ballTrackingEnabled) resetBallTracking(settings.ballTrackingEnabled ? "enabled" : "disabled");
       logActivity("Settings changed from the scoreboard: " + changed.join(", "));
       applyWantedView();
     } else {
