@@ -6,7 +6,7 @@ Some are English on purpose - the app's Taglish keeps a few pool and app words a
 practice, Winner stays, bracket). Keep those where they read naturally; translate the rest.
 Written by `node tests/tagalog_review.js` - run it again after changes.
 
-## Identical to English (253)
+## Identical to English (257)
 
 | Key | English (= Tagalog now) |
 |---|---|
@@ -158,6 +158,8 @@ Written by `node tests/tagalog_review.js` - run it again after changes.
 | `wizard.title` | Game Setup Wizard |
 | `scoreboard.racingToLabel` | → Race to |
 | `quickGame.player1Placeholder` | Player 1 |
+| `voice.holdToTalk` | 🎤 Voice Control |
+| `voice.sheetTitle` | 🎤 Voice Control |
 | `voice.done.race` | Race to |
 | `voice.done.target` | Target |
 | `voice.done.standby` | Standby: |
@@ -193,6 +195,8 @@ Written by `node tests/tagalog_review.js` - run it again after changes.
 | `highlights.wide` | 16:9 (TV) |
 | `highlights.tall` | 9:16 (phone) |
 | `highlights.picksOne` | clip · s |
+| `menu.audioScore` | Audio Score |
+| `menu.voiceControl` | Voice Control |
 | `card.racks` | Racks |
 | `teams.credit` | Credit: |
 | `stop.standingRace` | · race to |
