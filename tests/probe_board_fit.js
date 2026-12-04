@@ -4,7 +4,7 @@
 // 🎯 Auto cue), the camera's icon on the cards and the rotation's timeline:
 // - nothing past the screen's right edge (no sideways scroll) - the top bar puts the table's actions
 //   on a row of their own, then the line saying what's played, then ☰ 🔍 🎱 lose their words;
-// - with no actions the bar is on one line as before (iPad and laptop);
+// - with no actions the bar is two rows at most (iPad and laptop), the buttons' words kept from 1024 px;
 // - on the board, two players or a phone's two rows of cards fit the screen's height (no scroll);
 // - on each card the name, score and + stay inside it, the name above the score;
 // - a tall card (iPad landscape, 2 players) keeps its 130+ px +;
@@ -94,18 +94,19 @@ const CASES = [{ n: 2 }, { n: 2, acts: true, cam: true }, { n: 2, acts: true, ca
       const tops = ids.map((id) => document.getElementById(id)).filter((e) => e && e.getClientRects().length).map((e) => e.getBoundingClientRect().top);
       const plus = [...document.querySelectorAll("#scoreboard .card-plus-zone .btn-ball.plus")].map((p) => p.getBoundingClientRect().height);
       return { sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight, ih: innerHeight, out: out.slice(0, 4), inCard: [...new Set(inCard)].slice(0, 3),
-        bar: document.getElementById("board-topbar").className, barTops: Math.max(...tops) - Math.min(...tops), plus: plus.length ? Math.min(...plus) : 0 };
+        bar: document.getElementById("board-topbar").className, barTops: Math.max(...tops) - Math.min(...tops), barH: Math.round(document.getElementById("board-topbar").getBoundingClientRect().height), plus: plus.length ? Math.min(...plus) : 0 };
     });
     if (r.sw > w || r.out.length) sideways.push(tag + " " + r.out.join(", "));
     if (mode === "board" && r.sh > r.ih + 1) tall.push(tag + " " + r.sh + "/" + r.ih);
     if (mode === "board" && r.inCard.length) spilled.push(tag + " " + r.inCard.join(", "));
-    if (!c.acts && w >= 768 && (r.barTops > 30 || /is-/.test(r.bar))) oneLine.push(tag + " " + r.bar);
+    // (2026-12-04: 👥 Players and 📋 Current Session joined it - the buttons, then the line, two rows at most; words kept from 1024 px)
+    if (!c.acts && w >= 768 && (r.barH > 150 || (w >= 1024 && /is-icons/.test(r.bar)))) oneLine.push(tag + " " + r.bar + " " + r.barH + "px");
     if (c.n === 2 && !c.acts && w === 1180 && mode === "board") bigPlus = r.plus;
     if (OUT) await page.screenshot({ path: path.join(OUT, "fit_" + tag.replace(/[ +]+/g, "_") + ".png") });
     await page.close();
   }
   check("nothing past the screen's right edge - board and Show all, every size, a recorded night's top bar too", !sideways.length, sideways);
-  check("with no actions, the top bar stays on one line at iPad/laptop widths (as before)", !oneLine.length, oneLine);
+  check("with no actions, the top bar takes two rows at most at iPad/laptop widths - the buttons keep their words from 1024 px", !oneLine.length, oneLine);
   check("on the board: the cards fit the screen's height (two players, a phone's two rows) - no scroll", !tall.length, tall);
   check("each card's name, score and + inside it, the name above the score", !spilled.length, spilled);
   check("a tall card (iPad landscape, 2 players) keeps its 130+ px +", bigPlus >= 130, bigPlus);

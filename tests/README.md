@@ -349,10 +349,17 @@ Not part of the app - helpers for testing and for running this machine's own cop
 - `probe_team_play.js` - team play (4355): Current Session's Individual / Teams, 🎱 Winner Stays and
   🔁 Rotating Teams (the Players section's switches; Rotating Teams greyed in Individual); team
   Straight Pool with the voice caught - "Bob and Luc" / the 🏷️ team name, never one player, a
-  teammate picked says nothing, the team's run goes on whoever pots and is kept as the pair's (not a
+  teammate picked says their name alone, the team's run goes on whoever pots and is kept as the pair's (not a
   player's own), Leaderboard › Teams lists it; ✏️ Fix a score by team (− asks first, + "who did
   they beat?" rated the team way, a race-winning rack refused); ☰ › 🎤 Voice Control opens the
   sentences. `node tests/probe_team_play.js [screenshot dir]`.
+- `probe_board_players.js` - the board's own controls (4357): the top bar's 👥 Players, 📋 Current
+  Session and 🎱 Current game settings, 🎤 alone and small; "Race to [5]" and the rotation's "(0 of
+  [5] games)" typed right in the line, in its font; 👥 Players - Playing / Standby, Individual /
+  Teams, team letters, someone new, More player controls…; Teams on the number pad - 1 goes round
+  team 1's players, said a quarter second later (a team switch the sentence and the player, the
+  same team the player alone, quick presses only the last); 🔊 Audio Score's ⏱ wait.
+  `node tests/probe_board_players.js [screenshot dir]`.
 - `probe_legibility.js` - readable across the room (4267), 4 players racing to 5 at 1180x820: in
   all 19 themes the + sign, digits, names and card label reach 7:1 and APCA Lc 75 (the shooter's
   tinted card too); digits 130+ px tall; no board text under 14 px; RACKS "2 / 5"; a long name on

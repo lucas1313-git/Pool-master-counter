@@ -106,7 +106,7 @@ function board(opts) {
     await plusFor("Kim");
     popups.push(await page.evaluate(() => [...document.querySelectorAll("[id$='-overlay']")].filter((o) => !o.classList.contains("hidden") && o.getClientRects().length).map((o) => o.id)));
   }
-  const ws = { seated: await seated(), line: await line(), banner: await banner(), tag: await page.evaluate(() => (document.querySelector("#scoreboard .card-streak-tag") || {}).textContent || ""), status: await page.evaluate(() => document.getElementById("board-status").textContent) };
+  const ws = { seated: await seated(), line: await line(), banner: await banner(), tag: await page.evaluate(() => (document.querySelector("#scoreboard .card-streak-tag") || {}).textContent || ""), status: await page.evaluate(() => ([...document.getElementById("board-status").childNodes].map(function f(n) { return n.nodeType === 3 ? n.textContent : n.tagName === "INPUT" ? n.value : [...n.childNodes].map(f).join(""); }).join(""))) };
   check("Winner Stays (Kim beat Jo, Ann, Bob): \"🔥 Kim: 3 in a row\" and \"Next up: Ann (then Bob)\" on the board, Kim's card tagged", /Kim: 3 in a row/.test(ws.line) && /Next up: Ann \(then Bob\)/.test(ws.line) && /3 in a row/.test(ws.tag) && ws.seated.join() === "Kim,Jo", ws);
   check("...seat changes said in the banner (with the streak, not a 3-0 that was against three players), never a popup; no race (no \"on the hill\")", popups.every((p) => p.length === 0) && /Jo is in!/.test(ws.banner) && /Kim won rack 3 · 🔥 3 in a row/.test(ws.banner) && !/3–0/.test(ws.banner) && !/on the hill/i.test(ws.banner) && !/Race to/.test(ws.status), { popups, ws });
   if (OUT) await page.screenshot({ path: path.join(OUT, "who_streak.png") });
@@ -207,7 +207,7 @@ function board(opts) {
   await page.click("#btn-game-sheet-apply");
   await sleep(800);
   s = await st();
-  const toInd = { seated: await seated(), line: await line(), race: s.raceToWinsTarget, banner: await banner(), status: await page.evaluate(() => document.getElementById("board-status").textContent) };
+  const toInd = { seated: await seated(), line: await line(), race: s.raceToWinsTarget, banner: await banner(), status: await page.evaluate(() => ([...document.getElementById("board-status").childNodes].map(function f(n) { return n.nodeType === 3 ? n.textContent : n.tagName === "INPUT" ? n.value : [...n.childNodes].map(f).join(""); }).join(""))) };
   check("Teams (race to 7, Winner Stays on) to Individual: two at the table, the others in line, the race to 7 everyone's", toInd.seated.join() === "Kim,Jo" && /Next up: Ann \(then Bob\)/.test(toInd.line) && toInd.race === 7 && /two at a time/.test(toInd.banner) && /Race to 7/.test(toInd.status), toInd);
   await plusFor("Kim");
   const swapped = { seated: await seated(), line: await line() };

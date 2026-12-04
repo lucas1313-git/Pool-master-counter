@@ -6088,8 +6088,6 @@ button.stat-value:active {
 #app.focus-mode .rotation-position-node.is-current { width: 22px; height: 22px; }
 #app.focus-mode .rotation-position-btn { min-width: 44px; min-height: 44px; font-size: 1.1rem; }
 .rotation-position-every-text { display: none; }
-#app.focus-mode .rotation-position-every-text { display: inline; }
-#app.focus-mode .rotation-position-every-input { display: none; }
 
 .rotation-position-label {
   color: var(--text);
@@ -6198,6 +6196,41 @@ button.stat-value:active {
   padding: 1px 0.2em;
   -moz-appearance: textfield;
   appearance: textfield;
+}
+/* A number edited right in a line of the board - the top bar's "Race to 5",
+   the rotation's "(0 of 5 games)" (2026-12-04, the user: "make the font and
+   the input style match the rest of the title"): the sentence's own size,
+   weight and colour, in the board's input box (as the Now playing line's
+   race box), as wide as its digits. */
+input[type="number"].title-number-input,
+.rotation-position-text .rotation-position-every-input.title-number-input {
+  width: calc(var(--digits, 1) * 1ch + 0.75em);
+  min-width: 0;
+  font: inherit;
+  line-height: inherit;
+  text-align: center;
+  color: inherit;
+  background: var(--bg-card);
+  /* (its edge drawn inside: the line no taller for the box) */
+  border: 0;
+  box-shadow: inset 0 0 0 1px var(--border);
+  border-radius: 6px;
+  padding: 0 0.15em;
+  margin: 0 0.05em;
+  height: auto;
+  min-height: 0; /* (not the 44 px of a form's box) */
+  vertical-align: baseline;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+.title-number-input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.title-number-input::-webkit-outer-spin-button,
+.title-number-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }
 
 .rotation-position-every-input::-webkit-outer-spin-button,
@@ -8655,6 +8688,8 @@ body.network-guest-mode #header-group-start {
 .shot-clock-giant {
   position: fixed;
   inset: 8vh 6vw;
+  /* (under the board's top bar - see fitBoardTopbar) */
+  top: max(8vh, calc(var(--board-topbar-bottom, 0px) + 8px));
   z-index: 1150;
   display: flex;
   flex-direction: column;
@@ -10312,10 +10347,11 @@ body.network-guest-mode #header-group-start {
   padding: 0 16px;
   font-size: 1rem;
   font-weight: 800;
-  /* "🎤 Voice / Control" on two short lines (the label's own line break) - the room "🎤 Talk" took */
-  white-space: pre-line;
-  line-height: 1.05;
-  text-align: center;
+  /* (2026-12-04, the user: "replace with a microphone icon, smaller button") */
+  justify-content: center;
+  min-width: 44px;
+  padding: 0 10px;
+  font-size: 1.25rem;
   border: 2px solid var(--accent);
   background: var(--bg-card);
   color: var(--accent);
@@ -11543,7 +11579,19 @@ body.network-guest-mode .now-playing-stop-race {
 }
 .board-topbar.is-narrow .board-status {
   order: 5;
-  flex-basis: 100%;
+  flex: 1 1 auto;
+}
+/* (the buttons on the first row, then the line with the table's actions -
+   🎤, ⭐ Cue... - beside it, not a row each: a break after the buttons) */
+.board-topbar.is-narrow::before {
+  content: "";
+  order: 4;
+  flex: 0 0 100%;
+  height: 0;
+}
+.board-topbar.is-narrow .board-actions {
+  order: 6;
+  flex: 0 1 auto;
 }
 /* ...then ☰ 🔍 🎱 without their words (their aria-labels stay) */
 .board-topbar.is-icons .board-topbar-label {
@@ -11551,6 +11599,46 @@ body.network-guest-mode .now-playing-stop-race {
 }
 .board-topbar.is-icons .board-topbar-btn {
   padding: 8px 12px;
+}
+/* (↩ Undo too: its arrow alone - its aria-label keeps the word) */
+.board-topbar.is-icons .board-undo-btn {
+  font-size: 0;
+  min-width: 52px;
+  padding: 0 12px;
+}
+.board-topbar.is-icons .board-undo-btn::before {
+  content: "↩";
+  font-size: 1.4rem;
+}
+/* A short screen (a laptop window, a phone on its side): the bar smaller -
+   👥 Players and 📋 Current Session made it two rows where it was one, and
+   the cards keep their room (2026-12-04) */
+@media (max-height: 700px) {
+  .board-topbar {
+    padding: 4px 10px 6px;
+    gap: 6px;
+    margin-bottom: 4px;
+  }
+  .board-topbar.is-stacked {
+    row-gap: 4px;
+  }
+  .board-topbar .board-topbar-btn,
+  .board-topbar .board-undo-btn {
+    min-height: 44px;
+    min-width: 44px;
+    padding: 4px 12px;
+    font-size: 1rem;
+  }
+  .board-topbar .board-status {
+    font-size: clamp(0.95rem, 1.7vw, 1.3rem);
+  }
+  .board-topbar .board-actions .btn {
+    height: 40px;
+  }
+  /* (the rotation's "8-Ball → 9-Ball" says what it is - its caption goes) */
+  #app.focus-mode .rotation-position-label {
+    display: none;
+  }
 }
 
 /* On the board the settings are the Game sheet's and the menu's - the
@@ -12058,6 +12146,68 @@ body.network-guest-mode .now-playing-stop-race {
 .bench-add {
   display: flex;
   gap: 8px;
+}
+/* 👥 Players over the board (js/app.js renderPlayersSheet): a row a player - name, Playing /
+   Standby, the team letters in Teams */
+.players-sheet-modes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+.players-sheet-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.players-sheet-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+}
+.players-sheet-row.is-playing {
+  border-color: var(--accent);
+}
+.players-sheet-name {
+  flex: 1 1 8em;
+  min-width: 0;
+  font-size: 1.2rem;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+.players-sheet-where {
+  display: block;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+.players-sheet-row .btn-playing,
+.players-sheet-row .team-toggle button {
+  min-height: 44px;
+  min-width: 44px;
+}
+.players-sheet-add {
+  margin-top: 12px;
+}
+.players-sheet-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+}
+/* ⏱ the wait before the voice speaks (🔊 Audio Score) */
+.voice-delay-row .gs-number {
+  width: 5em;
+  min-height: 44px;
 }
 .bench-add input {
   flex: 1;

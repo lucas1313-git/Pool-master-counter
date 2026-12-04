@@ -1,5 +1,5 @@
 // The board's layout (P13 steps 2-6). Kim v Jo (Ann, Bob on the bench), 8-Ball race to 5, at 1180x820:
-// - top bar: ☰ Menu, one read-only line ("8-Ball · Race to 5"), ↩ Undo, 🎱 Game - and no setting
+// - top bar: ☰ Menu, one line ("8-Ball · Race to 5", its race typed in - 2026-12-04), ↩ Undo, 🎱 Current game settings - and no other setting
 //   (select, box, switch) anywhere on the board;
 // - 🎱 Game: one sheet, nothing changes until Apply (Cancel leaves it all); Apply sets Straight
 //   Pool, race to 7 and Winner Stays together, says so in the banner, and the line follows;
@@ -83,17 +83,19 @@ function board(opts) {
     const vis = (e) => e && e.offsetParent !== null;
     const panel = document.getElementById("scoreboard-panel");
     // (one asked for at the table, 2026-10-29: 🎱 Winner Stays, with a third player on the roster)
-    const settings = [...panel.querySelectorAll("select, input")].filter((e) => vis(e) && !e.closest(".board-sheet") && e.id !== "board-winner-stays-checkbox");
+    // (and since 2026-12-04 the numbers typed right in a line - the race's, the rotation's: .title-number-input)
+    const settings = [...panel.querySelectorAll("select, input")].filter((e) => vis(e) && !e.closest(".board-sheet") && e.id !== "board-winner-stays-checkbox" && !e.classList.contains("title-number-input"));
     return {
       menu: vis(document.getElementById("btn-board-menu")), game: vis(document.getElementById("btn-board-game")),
       undo: !!document.querySelector("#board-topbar #btn-board-undo"),
-      line: document.getElementById("board-status").textContent.trim(),
-      lineControls: document.querySelectorAll("#board-status input, #board-status select, #board-status button").length,
+      line: [...document.getElementById("board-status").childNodes].map(function f(n) { return n.nodeType === 3 ? n.textContent : n.tagName === "INPUT" ? n.value : [...n.childNodes].map(f).join(""); }).join("").trim(),
+      lineControls: document.querySelectorAll("#board-status input:not(.title-number-input), #board-status select, #board-status button").length,
+      lineNumbers: [...document.querySelectorAll("#board-status .title-number-input")].map((i) => i.value),
       settings: settings.map((e) => e.id || e.name || e.type)
     };
   });
-  check("top bar: ☰ Menu, one read-only line \"8-Ball · Race to 5\", ↩ Undo, 🎱 Game", bar.menu && bar.game && bar.undo && /^8-Ball · Race to 5/.test(bar.line) && bar.lineControls === 0, bar);
-  check("...and no setting anywhere on the board (no select, box or switch - but 🎱 Winner Stays)", bar.settings.length === 0, bar.settings);
+  check("top bar: ☰ Menu, one line \"8-Ball · Race to 5\" - its race a box to type in, nothing else (2026-12-04) - ↩ Undo, 🎱 Current game settings", bar.menu && bar.game && bar.undo && /^8-Ball · Race to 5/.test(bar.line) && bar.lineControls === 0 && bar.lineNumbers.join() === "5", bar);
+  check("...and no other setting on the board (no select, box or switch - but 🎱 Winner Stays and the lines' numbers)", bar.settings.length === 0, bar.settings);
   if (OUT) await page.screenshot({ path: path.join(OUT, "layout_board.png") });
 
   // ---- 🎱 Game ----
@@ -117,7 +119,7 @@ function board(opts) {
   await page.click("#btn-game-sheet-apply");
   await sleep(700);
   s = await st();
-  let line = await page.evaluate(() => document.getElementById("board-status").textContent);
+  let line = await page.evaluate(() => [...document.getElementById("board-status").childNodes].map(function f(n) { return n.nodeType === 3 ? n.textContent : n.tagName === "INPUT" ? n.value : [...n.childNodes].map(f).join(""); }).join(""));
   let banner = await bannerText();
   check("...Apply: Straight Pool to 100, race to 7, Winner Stays - all at once", s.currentGame.gameType === "straight" && s.currentGame.target === 100 && s.raceToWinsTarget === 7 && s.currentGame.queueEnabled === true, { type: s.currentGame.gameType, target: s.currentGame.target, race: s.raceToWinsTarget, q: s.currentGame.queueEnabled });
   check("...said in the banner, and the line follows", /Straight Pool to 100 points/.test(banner) && /Race to 7/.test(banner) && /Winner Stays on/.test(banner) && /^Straight Pool to 100 points · Race to 7 · Winner stays/.test(line), { banner, line });
@@ -128,7 +130,7 @@ function board(opts) {
   await page.click("#btn-game-sheet-apply");
   await sleep(700);
   s = await st();
-  line = await page.evaluate(() => document.getElementById("board-status").textContent);
+  line = await page.evaluate(() => [...document.getElementById("board-status").childNodes].map(function f(n) { return n.nodeType === 3 ? n.textContent : n.tagName === "INPUT" ? n.value : [...n.childNodes].map(f).join(""); }).join(""));
   check("...8/9/10 chip: the rotation 8-Ball, 9-Ball, 10-Ball, on - the game is the lineup's, the line says what's next", s.rotation.enabled && s.rotation.order.map((e) => e.gameType).join() === "8ball,9ball,10ball" && s.currentGame.gameType === "8ball" && /🔄 9-Ball/.test(line), { rot: s.rotation, line });
   // practice (nothing is saved from here - the line says so)
   await page.click("#btn-board-game");

@@ -72,7 +72,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const board = await page.evaluate(() => ({
     focus: document.getElementById("app").classList.contains("focus-mode") && !document.getElementById("app").classList.contains("hidden"),
     names: [...document.querySelectorAll("#scoreboard .player-name")].map((n) => n.textContent.replace(/\d.*$/, "").trim()),
-    line: document.getElementById("board-status").textContent,
+    line: [...document.getElementById("board-status").childNodes].map(function f(n) { return n.nodeType === 3 ? n.textContent : n.tagName === "INPUT" ? n.value : [...n.childNodes].map(f).join(""); }).join(""),
     plus: [...document.querySelectorAll("#scoreboard .btn-ball.plus")].filter((b) => !b.disabled).length
   }));
   check("\"Kim\", \"Jo\", Start: a scorable 8-Ball race to 5 on the board in " + taps + " tap(s) - at most 3", taps <= 3 && board.focus && board.names.join() === "Kim,Jo" && /^8-Ball · Race to 5/.test(board.line) && board.plus === 2, { taps, board });
@@ -99,7 +99,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await tap('input[name="first-run-game"][value="9ball"]');
   await tap('.first-run-step[data-step="1"]');
   await tap("#btn-first-run-start");
-  const nine = await page.evaluate(() => document.getElementById("board-status").textContent);
+  const nine = await page.evaluate(() => [...document.getElementById("board-status").childNodes].map(function f(n) { return n.nodeType === 3 ? n.textContent : n.tagName === "INPUT" ? n.value : [...n.childNodes].map(f).join(""); }).join(""));
   check("9-Ball chip, race stepper +1, Start (3 taps): a 9-Ball race to 6", taps === 3 && /^9-Ball · Race to 6/.test(nine), { taps, nine });
 
   // ---- nothing typed ----

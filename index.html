@@ -17,7 +17,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
-<link rel="stylesheet" href="css/style.css?v=20261204b">
+<link rel="stylesheet" href="css/style.css?v=20261204c">
 <script>
   // Applied synchronously, before the stylesheet paints, so a saved theme
   // never flashes the default look first.
@@ -391,14 +391,15 @@
       <button type="button" id="btn-board-menu" class="board-topbar-btn" data-i18n-aria-label="board.menuAria" aria-label="Menu"><span aria-hidden="true">☰</span><span class="board-topbar-label" data-i18n="board.menu">Menu</span></button>
       <!-- 🔍 Show all: the full page (🎱 Back to the board returns) -->
       <button type="button" id="btn-board-show-all" class="board-topbar-btn" data-i18n-aria-label="board.showAllAria" aria-label="Show all - the full page"><span aria-hidden="true">🔍</span><span class="board-topbar-label" data-i18n="board.showAll">Show all</span></button>
+      <!-- 👥 Players: who sits, who's on standby, who plays with whom - a sheet over the board (js/app.js openPlayersSheet) -->
+      <button type="button" id="btn-board-players" class="board-topbar-btn" data-i18n-aria-label="board.playersAria" aria-label="Players - who plays, who's on standby, the teams"><span aria-hidden="true">👥</span><span class="board-topbar-label" data-i18n="board.players">Players</span></button>
       <div class="board-status" id="board-status"></div>
       <!-- actions that belong at the table, only while they can be used: stop the race, talk, the recording's cues, Done arranging -->
       <div class="board-actions" id="board-actions">
         <!-- ⏹ Stop the race: while a race has games in it - the same sheet as ☰ Menu › Stop the race… (js/app.js renderStopRaceButtons) -->
         <button type="button" id="btn-board-stop-race" class="btn board-stop-race-btn hidden" data-i18n="stop.titleRace">⏹ Stop the race</button>
         <span class="voice-control-group voice-command-group hidden" id="voice-command-group">
-          <button type="button" id="btn-voice-hold" class="btn voice-hold-btn" data-i18n="voice.holdToTalk" data-i18n-aria-label="voice.holdHint" aria-label="Hold to talk - tap for the sentences">🎤 Voice
-Control</button>
+          <button type="button" id="btn-voice-hold" class="btn voice-hold-btn" data-i18n="voice.holdToTalk" data-i18n-aria-label="voice.holdHint" data-i18n-title="voice.sheetTitle" aria-label="Hold to talk - tap for the sentences" title="🎤 Voice Control">🎤</button>
         </span>
         <span class="voice-control-group recorder-cue-group hidden" id="recorder-cue-group">
           <button type="button" id="btn-recorder-cue" class="btn recorder-cue-btn" title="Mark a cue in the recording (from 20 s before) - again to end it. Key: /">⭐ Cue</button>
@@ -408,7 +409,9 @@ Control</button>
       </div>
       <!-- ↩ Undo the last scoring action (js/app.js boardUndo) - its own shape, well away from every + -->
       <button type="button" id="btn-board-undo" class="board-undo-btn" disabled data-i18n="undo.button" data-i18n-aria-label="undo.aria" aria-label="Undo the last score">↩ Undo</button>
-      <button type="button" id="btn-board-game" class="board-topbar-btn board-game-btn" data-i18n-aria-label="board.gameAria" aria-label="Game settings"><span aria-hidden="true">🎱</span><span class="board-topbar-label" data-i18n="board.game">Game</span></button>
+      <!-- 📋 Current Session: the panel itself, on the full page -->
+      <button type="button" id="btn-board-session" class="board-topbar-btn" data-i18n-aria-label="board.sessionAria" aria-label="Current Session - every setting of the session"><span aria-hidden="true">📋</span><span class="board-topbar-label" data-i18n="board.session">Current Session</span></button>
+      <button type="button" id="btn-board-game" class="board-topbar-btn board-game-btn" data-i18n-aria-label="board.gameAria" aria-label="Current game settings"><span aria-hidden="true">🎱</span><span class="board-topbar-label" data-i18n="board.game">Current game settings</span></button>
     </div>
     <!-- 💾 a gentle reminder once the last backup is a week old (js/app.js renderBackupReminder) -->
     <div class="backup-reminder hidden" id="backup-reminder" role="status">
@@ -1421,7 +1424,7 @@ Control</button>
 <div id="game-sheet-overlay" class="confirm-modal-overlay board-sheet-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="game-sheet-title">
   <div class="confirm-modal-card board-sheet">
     <div class="board-sheet-head">
-      <h3 class="confirm-modal-title" id="game-sheet-title" data-i18n="gameSheet.title">🎱 Game</h3>
+      <h3 class="confirm-modal-title" id="game-sheet-title" data-i18n="gameSheet.title">🎱 Current game settings</h3>
       <button type="button" class="board-sheet-close" id="btn-game-sheet-close" data-i18n-aria-label="common.close" aria-label="Close">×</button>
     </div>
     <div class="board-sheet-body">
@@ -1614,6 +1617,13 @@ Control</button>
         <label for="keypad-speech-voice-select" id="keypad-speech-voice-label" class="hidden" data-i18n="keypad.voiceLabel">Voice</label>
         <select id="keypad-speech-voice-select" class="hidden" data-i18n-aria-label="keypad.voiceLabel" aria-label="Voice"></select>
       </span>
+      <!-- ⏱ the wait before the voice speaks (js/app.js keypadSpeechDelayMs) -->
+      <label class="voice-control-group voice-delay-row" for="keypad-speech-delay">
+        <span data-i18n="keypad.delayLabel">⏱ Wait before speaking</span>
+        <input type="number" id="keypad-speech-delay" class="gs-number" min="0" max="3" step="0.05" inputmode="decimal">
+        <span data-i18n="common.seconds">seconds</span>
+      </label>
+      <p class="gs-note hidden" id="keypad-speech-delay-ios" data-i18n="keypad.delayIos">On an iPad or iPhone the voice speaks at once - Apple allows no wait there.</p>
       </div>
       <!-- ☰ › 🎤 Voice Control: talking to the app - the sentences, a clicker (js/voice.js) -->
       <div class="menu-voice-box hidden" id="menu-voice-control-box">
@@ -1644,6 +1654,35 @@ Control</button>
       </form>
       <button type="button" class="btn btn-ghost bench-sit-out" id="btn-bench-sit-out"></button>
       <button type="button" class="btn btn-ghost bench-sit-out" id="btn-bench-fix-score" data-i18n="fix.title">✏️ Fix a score</button>
+    </div>
+  </div>
+</div>
+
+<!-- 👥 Players, from the board: who sits, who's on standby, who plays with whom (js/app.js openPlayersSheet) -->
+<div id="players-sheet-overlay" class="confirm-modal-overlay board-sheet-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="players-sheet-title">
+  <div class="confirm-modal-card board-sheet players-sheet">
+    <div class="board-sheet-head">
+      <h3 class="confirm-modal-title" id="players-sheet-title" data-i18n="playersSheet.title">👥 Players</h3>
+      <button type="button" class="board-sheet-close" id="btn-players-sheet-close" data-i18n-aria-label="common.close" aria-label="Close">×</button>
+    </div>
+    <div class="board-sheet-body">
+      <div class="players-sheet-modes">
+        <span class="gs-chips" role="radiogroup" data-i18n-aria-label="playersSheet.modeAria" aria-label="Individual or teams">
+          <label class="gs-chip"><input type="radio" name="players-sheet-mode" value="individual"> <span data-i18n="gameSetup.individual">Individual</span></label>
+          <label class="gs-chip"><input type="radio" name="players-sheet-mode" value="teams"> <span data-i18n="gameSetup.teams">Teams</span></label>
+        </span>
+        <label class="gs-toggle"><input type="checkbox" id="players-sheet-winner-stays"> <span data-i18n="board.winnerStaysToggle">🎱 Winner Stays - the loser goes to the back of the line</span></label>
+      </div>
+      <p class="gs-note" id="players-sheet-note"></p>
+      <ul class="players-sheet-list" id="players-sheet-list"></ul>
+      <form class="bench-add players-sheet-add" id="players-sheet-add-form">
+        <input type="text" id="players-sheet-add-name" maxlength="40" data-i18n-placeholder="bench.newPlayerPlaceholder" placeholder="Someone new - their name" autocomplete="off">
+        <button type="submit" class="btn btn-ghost" data-i18n="common.add">Add</button>
+      </form>
+      <div class="players-sheet-actions">
+        <button type="button" class="btn btn-ghost" id="btn-players-sheet-more" data-i18n="playersSheet.more">👥 More player controls…</button>
+        <button type="button" class="btn btn-primary" id="btn-players-sheet-done" data-i18n="fix.done">Done</button>
+      </div>
     </div>
   </div>
 </div>
@@ -3397,35 +3436,35 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
 
 <div id="day-report-print-view" class="hidden"></div>
 
-<script src="js/pairing.js?v=20261204b"></script>
-<script src="js/big-store.js?v=20261204b"></script>
-<script src="js/mp4-clip.js?v=20261204b"></script>
-<script src="js/recording-consent.js?v=20261204b"></script>
-<script src="js/local-recorder.js?v=20261204b"></script>
-<script src="js/lib/pool-day.js?v=20261204b"></script>
-<script src="js/lib/race-math.js?v=20261204b"></script>
-<script src="js/lib/leaderboard-methods.js?v=20261204b"></script>
-<script src="js/lib/pdf-images.js?v=20261204b"></script>
-<script src="js/lib/history-charts.js?v=20261204b"></script>
-<script src="js/lib/handicaps.js?v=20261204b"></script>
-<script src="js/lib/brackets.js?v=20261204b"></script>
-<script src="js/lib/league.js?v=20261204b"></script>
-<script src="js/lib/events.js?v=20261204b"></script>
-<script src="js/lib/chips.js?v=20261204b"></script>
-<script src="js/lib/highlights.js?v=20261204b"></script>
-<script src="js/lib/score-bug.js?v=20261204b"></script>
-<script src="js/lib/payouts.js?v=20261204b"></script>
-<script src="js/lib/night-timeline.js?v=20261204b"></script>
-<script src="js/lib/day-races.js?v=20261204b"></script>
-<script src="js/night-map.js?v=20261204b"></script>
-<script src="js/night-braid.js?v=20261204b"></script>
-<script src="js/app.js?v=20261204b"></script>
-<script src="js/camera-client.js?v=20261204b"></script>
-<script src="js/voice.js?v=20261204b"></script>
+<script src="js/pairing.js?v=20261204c"></script>
+<script src="js/big-store.js?v=20261204c"></script>
+<script src="js/mp4-clip.js?v=20261204c"></script>
+<script src="js/recording-consent.js?v=20261204c"></script>
+<script src="js/local-recorder.js?v=20261204c"></script>
+<script src="js/lib/pool-day.js?v=20261204c"></script>
+<script src="js/lib/race-math.js?v=20261204c"></script>
+<script src="js/lib/leaderboard-methods.js?v=20261204c"></script>
+<script src="js/lib/pdf-images.js?v=20261204c"></script>
+<script src="js/lib/history-charts.js?v=20261204c"></script>
+<script src="js/lib/handicaps.js?v=20261204c"></script>
+<script src="js/lib/brackets.js?v=20261204c"></script>
+<script src="js/lib/league.js?v=20261204c"></script>
+<script src="js/lib/events.js?v=20261204c"></script>
+<script src="js/lib/chips.js?v=20261204c"></script>
+<script src="js/lib/highlights.js?v=20261204c"></script>
+<script src="js/lib/score-bug.js?v=20261204c"></script>
+<script src="js/lib/payouts.js?v=20261204c"></script>
+<script src="js/lib/night-timeline.js?v=20261204c"></script>
+<script src="js/lib/day-races.js?v=20261204c"></script>
+<script src="js/night-map.js?v=20261204c"></script>
+<script src="js/night-braid.js?v=20261204c"></script>
+<script src="js/app.js?v=20261204c"></script>
+<script src="js/camera-client.js?v=20261204c"></script>
+<script src="js/voice.js?v=20261204c"></script>
 <script>
   // The app opens with no network (sw.js, P21) - on http(s) only, not in the iOS app
   if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol) && !(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) {
-    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261204b").catch(function () {}); });
+    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261204c").catch(function () {}); });
   }
 </script>
 </body>

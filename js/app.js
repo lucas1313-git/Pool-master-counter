@@ -1753,6 +1753,8 @@
   // order (see that function), and that depends on how many columns the
   // responsive grid actually rendered at the current viewport width.
   var keypadOrderedPlayerIds = [];
+  // Teams: the teams in the board's order - the number pad's 1 is the first (see keypadTeamPick)
+  var keypadTeamOrder = [];
 
   // Appended to a player's card/panel by every builder that has one
   // (buildIndividualPanel, buildMemberCard, buildQuickCounterPanel): a
@@ -1853,21 +1855,27 @@
   // against.
   function refreshKeypadNumbering() {
     var cards = Array.prototype.slice.call(scoreboard.querySelectorAll("[data-keypad-player-id]"));
+    keypadTeamOrder = [];
     var ordered;
     if (cards.length === 0) {
       ordered = cards;
     } else if (state.currentGame.mode === "teams") {
-      var byTeam = { A: [], B: [] };
+      // (the teams in the board's order - key 1 the first, 2 the next... see keypadTeamPick)
+      var byTeam = {};
       cards.forEach(function (el) {
         var p = getPlayer(el.dataset.keypadPlayerId);
         var teamId = p && p.teamId;
-        if (byTeam[teamId]) byTeam[teamId].push(el);
+        if (!teamId) return;
+        if (!byTeam[teamId]) {
+          byTeam[teamId] = [];
+          keypadTeamOrder.push(teamId);
+        }
+        byTeam[teamId].push(el);
       });
       ordered = [];
-      var maxLen = Math.max(byTeam.A.length, byTeam.B.length);
+      var maxLen = Math.max.apply(null, [0].concat(keypadTeamOrder.map(function (id) { return byTeam[id].length; })));
       for (var ti = 0; ti < maxLen; ti++) {
-        if (byTeam.A[ti]) ordered.push(byTeam.A[ti]);
-        if (byTeam.B[ti]) ordered.push(byTeam.B[ti]);
+        keypadTeamOrder.forEach(function (id) { if (byTeam[id][ti]) ordered.push(byTeam[id][ti]); });
       }
     } else {
       var withRects = cards.map(function (el) {
@@ -1908,6 +1916,11 @@
     keypadOrderedPlayerIds = [];
     ordered.forEach(function (el, i) {
       var num = i < 9 ? i + 1 : null;
+      // (a team game: every player of a team carries its number)
+      if (keypadTeamOrder.length) {
+        var pl = getPlayer(el.dataset.keypadPlayerId), at = pl ? keypadTeamOrder.indexOf(pl.teamId) : -1;
+        num = at !== -1 && at < 9 ? at + 1 : null;
+      }
       var badge = el.querySelector(".keypad-number-badge");
       var isSelected = el.dataset.keypadPlayerId === keypadSelectedPlayerId;
       if (num) keypadOrderedPlayerIds.push(el.dataset.keypadPlayerId);
@@ -4446,10 +4459,7 @@
     if (!quickCounterMode) {
       var switchedTo = getPlayer(targetId);
       if (switchedTo) playPlayerSwitchSound(switchedTo.voice, keypadNum);
-      if (announce && switchedTo) {
-        var previousPlayer = previousPlayerId && previousPlayerId !== targetId ? getPlayer(previousPlayerId) : null;
-        speakKeypadPlayerSelected(switchedTo, previousPlayer);
-      }
+      if (announce && switchedTo) announceKeypadSelection(targetId, previousPlayerId);
     }
     // Focus Mode's across-the-room card sizes mean a big roster (team
     // play especially) can run well past one screen - the shortcut
@@ -4467,6 +4477,16 @@
   // (wrapping past the end), starting at #1 if nobody's selected yet -
   // shared by the Enter keypad shortcut and the "next player" voice
   // command (see voiceNextPlayer) so both mean exactly the same thing.
+  // Teams: a team's number picks its first player, and again the next, round and round (2026-12-04,
+  // the user: "if team 1 is Luc and Bob, clicking 1 would select team 1 Luc, clicking 1 and 1 again
+  // would go to team 1 bob, and so on cycling the players")
+  function keypadTeamPick(keypadNum) {
+    var teamId = keypadTeamOrder[keypadNum - 1];
+    if (!teamId) return null;
+    var ids = keypadOrderedPlayerIds.filter(function (id) { var p = getPlayer(id); return p && p.teamId === teamId; });
+    var at = ids.indexOf(keypadSelectedPlayerId);
+    return ids.length ? ids[(at + 1) % ids.length] : null;
+  }
   function advanceToNextKeypadPlayer(announce) {
     if (keypadOrderedPlayerIds.length === 0) return;
     var currentIdx = keypadSelectedPlayerId ? keypadOrderedPlayerIds.indexOf(keypadSelectedPlayerId) : -1;
@@ -4625,7 +4645,7 @@
       // score-entry mode repurposes digits for - see above.
       if (scoreEntryGame) return;
       var keypadNum = parseInt(e.key, 10);
-      var targetId = keypadOrderedPlayerIds[keypadNum - 1];
+      var targetId = keypadTeamOrder.length ? keypadTeamPick(keypadNum) : keypadOrderedPlayerIds[keypadNum - 1];
       if (!targetId) return;
       e.preventDefault();
       selectKeypadPlayer(targetId, keypadNum, true);
@@ -5073,6 +5093,7 @@
   function renderAll() {
     dataChanged(); // (whatever changed before this redraw: worked out again, once)
     renderRoster();
+    if (playersSheetOpen()) renderPlayersSheet();
     renderScoreboard();
     renderWhenShown(document.getElementById("history-panel"), "history", renderHistory);
     renderStandings();
@@ -5702,6 +5723,7 @@
   // placement varies by language), then gets split back out around a
   // real <input> once T() has filled in the rest.
   function renderRotationPositionControl() {
+    if (editingTitleNumber(rotationPositionText)) return;
     var info = rotationStatusInfo();
     rotationPositionRow.classList.toggle("hidden", !info);
     if (!info) return;
@@ -5713,36 +5735,17 @@
     var parts = templated.split(marker);
     rotationPositionText.innerHTML = "";
     rotationPositionText.appendChild(document.createTextNode(parts[0] || ""));
-    var everyInput = document.createElement("input");
-    everyInput.type = "number";
-    everyInput.min = "1";
-    everyInput.max = "99";
-    everyInput.inputMode = "numeric";
-    everyInput.className = "rotation-position-every-input";
-    everyInput.value = info.every;
-    everyInput.setAttribute("aria-label", T("rotation.switchEvery"));
-    everyInput.addEventListener("click", function (e) {
-      e.stopPropagation();
-    });
-    everyInput.addEventListener("change", function () {
-      var v = parseInt(everyInput.value, 10);
-      if (!v || v < 1) {
-        everyInput.value = state.rotation.every;
-        return;
-      }
-      v = Math.min(99, v);
+    // (on the board too - 2026-12-04, the user: "8-Ball (0 of 5 games) the number of the "5 games"
+    // should be editable same than the other respecting the style of sentence")
+    var everyInput = titleNumberInput(info.every, 1, 99, T("rotation.switchEvery"), function (v) {
       state.rotation.every = v;
       saveState();
       applyRotationIfDue();
       renderRotation();
       renderScoreboard();
     });
+    everyInput.classList.add("rotation-position-every-input");
     rotationPositionText.appendChild(everyInput);
-    // (on the board the number as text instead - "Change game every" is the Game sheet's there)
-    var everyText = document.createElement("span");
-    everyText.className = "rotation-position-every-text";
-    everyText.textContent = String(info.every);
-    rotationPositionText.appendChild(everyText);
     rotationPositionText.appendChild(document.createTextNode(parts[1] || ""));
   }
 
@@ -7767,7 +7770,8 @@
     parts.push({ text: unit === "rack" && target === 1 ? label : T("board.statusGameTo", { game: label, target: target, unit: unit === "rack" ? T("units.racks") : unitLabel(unit) }) });
     var rot = rotationStatusInfo();
     if (rot) parts.push({ text: T(rot.untilSwitch === 1 ? "board.statusRotationNext" : "board.statusRotationIn", { next: GAME_TYPES[state.rotation.order[(rotationCurrentIndex() + 1) % state.rotation.order.length].gameType].label, count: rot.untilSwitch }) });
-    if (isRacing()) parts.push({ text: T("board.statusRace", { n: state.raceToWinsTarget }) });
+    // (the race's number typed right here - see titleNumberInput)
+    if (isRacing()) parts.push({ text: T("board.statusRace", { n: state.raceToWinsTarget }), number: { key: "board.statusRace", field: "n", value: state.raceToWinsTarget, min: 1, max: 99, aria: T("board.raceToAria"), commit: setRaceToFromBoard } });
     if (state.secondRace && state.secondRace.parked) {
       var r2 = state.secondRace, pivot = getPlayer(r2.pivotId);
       var otherScore = raceScoreText(r2.parked.playerWins || {}, r2.parked.seats || []);
@@ -7786,6 +7790,7 @@
   function renderBoardStatus() {
     var el = document.getElementById("board-status");
     if (!el) return;
+    if (editingTitleNumber(el)) return; // (drawn again once the number's typed - see titleNumberInput)
     // PRACTICE · NOT SAVED, on the board for as long as it's on
     document.getElementById("practice-badge").classList.toggle("hidden", !noStatsMode);
     el.innerHTML = "";
@@ -7793,7 +7798,17 @@
       if (i) el.appendChild(document.createTextNode(" · "));
       var span = document.createElement("span");
       span.className = "board-status-part" + (part.practice ? " is-practice" : "");
-      span.textContent = part.text;
+      if (part.number) {
+        // (a marker for the number, so the words keep each language's order round it)
+        var vars = {};
+        vars[part.number.field] = "\u0000";
+        var bits = T(part.number.key, vars).split("\u0000");
+        span.appendChild(document.createTextNode(bits[0] || ""));
+        span.appendChild(titleNumberInput(part.number.value, part.number.min, part.number.max, part.number.aria, part.number.commit));
+        span.appendChild(document.createTextNode(bits[1] || ""));
+      } else {
+        span.textContent = part.text;
+      }
       el.appendChild(span);
     });
     var time = document.createElement("span");
@@ -7803,6 +7818,66 @@
     updateBoardStatusTime();
     renderStopRaceButtons();
     scheduleFitBoardTopbar();
+  }
+
+  // A number typed right in a line of the board (2026-12-04, the user: "in this title the number in
+  // the Race to should be editable, make the font and the input style match the rest of the
+  // title"): the line's own font, as wide as its digits; kept on Enter or leaving it, put back on
+  // Escape or a number out of range.
+  function titleNumberInput(value, min, max, aria, commit) {
+    var input = document.createElement("input");
+    input.type = "number";
+    input.min = String(min);
+    input.max = String(max);
+    input.inputMode = "numeric";
+    input.className = "title-number-input";
+    input.value = value;
+    input.setAttribute("aria-label", aria);
+    var size = function () { input.style.setProperty("--digits", Math.max(1, String(input.value || "").length)); };
+    size();
+    input.addEventListener("input", size);
+    input.addEventListener("click", function (e) { e.stopPropagation(); });
+    input.addEventListener("focus", function () { setTimeout(function () { try { input.select(); } catch (e) {} }, 0); });
+    input.addEventListener("keydown", function (e) {
+      e.stopPropagation(); // (the number pad's shortcuts aren't for it)
+      if (e.key === "Enter") input.blur();
+      if (e.key === "Escape") { input.value = value; size(); input.blur(); }
+    });
+    input.addEventListener("change", function () {
+      var v = parseInt(input.value, 10);
+      if (!(v >= min && v <= max)) {
+        input.value = value;
+        size();
+        return;
+      }
+      if (v !== value) commit(v);
+    });
+    // (a redraw skipped while typing: done now)
+    input.addEventListener("blur", function () {
+      setTimeout(function () {
+        renderBoardStatus();
+        renderRotationPositionControl();
+      }, 0);
+    });
+    return input;
+  }
+  function editingTitleNumber(container) {
+    var a = document.activeElement;
+    return !!(a && a.classList && a.classList.contains("title-number-input") && container && container.contains(a));
+  }
+  // the top bar's race typed in: as Current Session's Race to box does it
+  function setRaceToFromBoard(v) {
+    var old = state.raceToWinsTarget;
+    state.raceToWinsTarget = v;
+    if (v !== 1) lastRaceToWinsTarget = v;
+    state.fairRaceTargets = null;
+    raceToWinsInput.value = v;
+    saveState();
+    renderRaceMode();
+    renderScoreboard();
+    renderStandings();
+    updateCurrentGameSummary();
+    checkRaceAfterTargetChange(function () { restoreRaceTarget(old); });
   }
 
   // The top bar on one line while it fits; if not, the table's actions
@@ -7830,11 +7905,13 @@
       TOPBAR_LAYOUTS[i].forEach(function (c) { bar.classList.add(c); });
       if (boardTopbarFits(bar)) break;
     }
+    // (where the bar ends: the giant shot clock starts under it - ⭐ Cue, 🎤 on its second row stay usable)
+    document.documentElement.style.setProperty("--board-topbar-bottom", Math.round(bar.getBoundingClientRect().bottom) + "px");
   }
   function boardTopbarFits(bar) {
     if (bar.scrollWidth > bar.clientWidth + 1) return false;
     // ☰ Menu, 🔍 Show all, ↩ Undo and 🎱 Game on one line...
-    var tops = ["btn-board-menu", "btn-board-show-all", "btn-board-undo", "btn-board-game"].map(function (id) {
+    var tops = ["btn-board-menu", "btn-board-show-all", "btn-board-players", "btn-board-undo", "btn-board-session", "btn-board-game"].map(function (id) {
       var b = document.getElementById(id);
       return b && b.getClientRects().length ? b.getBoundingClientRect().top : null;
     }).filter(function (t) { return t !== null; });
@@ -8904,6 +8981,88 @@
     state.gamesPlayedCount += 1;
     fixScoreSaved(id);
   }
+  // 👥 Players, from the board (2026-12-04, the user: "a popup that I could trigger straight from
+  // the focused score board where I could manage players, who is sitting who is standby, who plays
+  // with whom, and a button to go straight to the player section for access to more controls"):
+  // each player's Playing / Standby, their team's letter in Teams, Individual / Teams and Winner
+  // Stays - the Players section's own switches (togglePlaying, setPlayerTeam...), so all of it
+  // works as it does there; 👥 More player controls… goes to that section.
+  var playersSheetOverlay = document.getElementById("players-sheet-overlay");
+  function openPlayersSheet() {
+    closeBoardMenu();
+    renderPlayersSheet();
+    playersSheetOverlay.classList.remove("hidden");
+  }
+  function closePlayersSheet() {
+    playersSheetOverlay.classList.add("hidden");
+  }
+  function playersSheetOpen() {
+    return !playersSheetOverlay.classList.contains("hidden");
+  }
+  function renderPlayersSheet() {
+    var teams = !quickCounterMode && state.currentGame.mode === "teams";
+    Array.prototype.forEach.call(document.getElementsByName("players-sheet-mode"), function (r) {
+      r.checked = r.value === (teams ? "teams" : "individual");
+    });
+    document.getElementById("players-sheet-winner-stays").checked = !!state.currentGame.queueEnabled;
+    document.getElementById("players-sheet-note").textContent = T(teams ? "playersSheet.noteTeams" : "playersSheet.note");
+    var list = document.getElementById("players-sheet-list");
+    list.innerHTML = "";
+    if (!state.players.length) {
+      var hint = document.createElement("li");
+      hint.className = "empty-hint";
+      hint.textContent = T("players.noPlayersYetPanel");
+      list.appendChild(hint);
+      return;
+    }
+    // (at the table first, then the line in its order, then the rest)
+    var line = teams ? [] : effectiveQueue();
+    var order = activePlayers().concat(line).concat(state.players.filter(function (p) { return !p.playing && line.indexOf(p) === -1; }));
+    var lettersShown = teamLettersShown(), newTeam = teamNewOffered() ? TEAM_IDS[lettersShown] : null;
+    order.forEach(function (p) {
+      var li = document.createElement("li");
+      li.className = "players-sheet-row" + (p.playing ? " is-playing" : "");
+      li.dataset.playerId = p.id;
+      var name = document.createElement("span");
+      name.className = "players-sheet-name";
+      name.textContent = p.name;
+      var at = line.indexOf(p);
+      if (at !== -1) {
+        var tag = document.createElement("span");
+        tag.className = "players-sheet-where";
+        tag.textContent = T("playersSheet.inLine", { n: at + 1 });
+        name.appendChild(tag);
+      }
+      li.appendChild(name);
+      var playBtn = document.createElement("button");
+      playBtn.type = "button";
+      playBtn.className = "btn-playing" + (p.playing ? " is-on" : "");
+      playBtn.textContent = T(p.playing ? "players.playing" : "players.standby");
+      playBtn.addEventListener("click", function () { togglePlaying(p.id); });
+      li.appendChild(playBtn);
+      // who plays with whom: the team letters, as in the Players section
+      if (teams && (p.playing || (p.teamId && effectiveTeamQueue().indexOf(p.teamId) !== -1))) {
+        var toggle = document.createElement("div");
+        toggle.className = "team-toggle";
+        TEAM_IDS.slice(0, lettersShown).concat(newTeam ? [newTeam] : []).forEach(function (teamId) {
+          var btn = document.createElement("button");
+          btn.type = "button";
+          btn.textContent = teamId === newTeam ? "＋" : teamId;
+          if (teamId === newTeam) {
+            btn.className = "team-new";
+            btn.title = T("players.newTeam", { team: teamSlotLabel(teamId) });
+          }
+          btn.setAttribute("aria-label", T("playersSheet.teamAria", { name: p.name, team: teamSlotLabel(teamId) }));
+          if (p.teamId === teamId) btn.classList.add("is-selected");
+          btn.addEventListener("click", function () { setPlayerTeam(p.id, teamId); });
+          toggle.appendChild(btn);
+        });
+        li.appendChild(toggle);
+      }
+      list.appendChild(li);
+    });
+  }
+
   // (↩ Undo's snapshots are from before the fix - it starts over, as after
   // a game edited in Recent Games)
   function fixScoreSaved(p) {
@@ -9164,6 +9323,11 @@
     volume.addEventListener("change", previewSoundVolume);
     document.getElementById("btn-board-menu").addEventListener("click", openBoardMenu);
     document.getElementById("btn-board-game").addEventListener("click", openGameSheet);
+    document.getElementById("btn-board-players").addEventListener("click", openPlayersSheet);
+    // (2026-12-04, the user: "in the focused board, I would like also to be able to go straight to the "Current session"")
+    document.getElementById("btn-board-session").addEventListener("click", function () {
+      expandAndScrollToPanel("game-setup-panel", "btn-toggle-game-setup-panel");
+    });
     document.getElementById("btn-back-to-board").addEventListener("click", function () {
       setFocusMode(true);
       window.scrollTo(0, 0);
@@ -9228,6 +9392,43 @@
       togglePlaying(id);
     });
     document.getElementById("btn-bench-fix-score").addEventListener("click", openFixScoreSheet);
+    document.getElementById("btn-players-sheet-close").addEventListener("click", closePlayersSheet);
+    document.getElementById("btn-players-sheet-done").addEventListener("click", closePlayersSheet);
+    playersSheetOverlay.addEventListener("click", function (e) { if (e.target === playersSheetOverlay) closePlayersSheet(); });
+    document.getElementById("btn-players-sheet-more").addEventListener("click", function () {
+      closePlayersSheet();
+      expandAndScrollToPanel("players-panel", "btn-toggle-players-panel");
+    });
+    // (the Players section's own switches do the work - ticked here, they're ticked there)
+    Array.prototype.forEach.call(document.getElementsByName("players-sheet-mode"), function (radio) {
+      radio.addEventListener("change", function () {
+        if (!radio.checked) return;
+        var twin = Array.prototype.filter.call(modeRadios, function (r) { return r.value === radio.value; })[0];
+        if (!twin || twin.checked) return;
+        twin.checked = true;
+        twin.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    });
+    document.getElementById("players-sheet-winner-stays").addEventListener("change", function (e) {
+      if (queueModeCheckbox.checked === e.target.checked) return;
+      queueModeCheckbox.checked = e.target.checked;
+      queueModeCheckbox.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    document.getElementById("players-sheet-add-form").addEventListener("submit", function (e) {
+      e.preventDefault();
+      var input = document.getElementById("players-sheet-add-name");
+      var raw = (input.value || "").trim();
+      if (!raw) return;
+      var existingId = getPlayerIdByName(resolvePlayerName(raw));
+      var blocked = existingId ? null : playerNameBlockedReason(raw);
+      if (blocked) {
+        showToast(blocked, "👥 ");
+        return;
+      }
+      if (!existingId && !addPlayer(raw)) return;
+      input.value = "";
+      renderAll();
+    });
     document.getElementById("btn-fix-score-close").addEventListener("click", closeFixScoreSheet);
     document.getElementById("btn-fix-score-done").addEventListener("click", closeFixScoreSheet);
     fixScoreOverlay.addEventListener("click", function (e) { if (e.target === fixScoreOverlay) closeFixScoreSheet(); });
@@ -9239,6 +9440,7 @@
       else if (top === boardMenuOverlay) closeBoardMenu();
       else if (top === benchSheetOverlay) closeBenchSheet();
       else if (top === fixScoreOverlay) closeFixScoreSheet();
+      else if (top === playersSheetOverlay) closePlayersSheet();
       else return;
       e.preventDefault();
     });
@@ -22735,7 +22937,7 @@
       "poolMasterCounter.celebrations.v1", "poolMasterCounter.sounds.v1", "poolMasterCounter.soundVolume.v1",
       "poolMasterCounter.challongePrivate.v1", "poolMasterCounter.challongeVenue.v1",
       "poolMasterCounter.dayReportAttachBackup.v1", "poolMasterCounter.dayReportAttachColorful.v1",
-      "poolMasterCounter.keypadSpeechEnabled.v1", "poolMasterCounter.keypadSpeechVoicePreset.v1",
+      "poolMasterCounter.keypadSpeechEnabled.v1", "poolMasterCounter.keypadSpeechVoicePreset.v1", "poolMasterCounter.keypadSpeechDelay.v1",
       // (the 🤖 AI takes and their tone - never the Anthropic key, AI_TAKE_KEY_KEY)
       "poolMasterCounter.aiTakeTone.v1", "poolMasterCounter.aiTakes.v1",
       "pmc-camera-settings", "pmc-camera-calibration", "pmc-camera-background-ref", "pmc-camera-empty-room",
@@ -34938,7 +35140,9 @@
   }
 
   // force: speak even with Keypad Speech off (a voice question's answer)
-  function speakKeypadText(text, force) {
+  var keypadSpeechLastDue = 0;
+  var keypadSpeechQueue = []; // (see runKeypadSpeechQueue)
+  function speakKeypadText(text, force, noWait) {
     if ((!keypadSpeechEnabled && !force) || !window.speechSynthesis || !text) return;
     function speakNow() {
       try {
@@ -34961,10 +35165,56 @@
     // on iOS, deferring this even by a few hundred ms is enough to
     // silence every announcement outright, which is strictly worse
     // than the overlap it would have avoided.
-    var waitMs = keypadSpeechCanDeferForBeep ? keypadAudioBusyUntilMs - performance.now() : 0;
-    if (waitMs > 0) setTimeout(speakNow, waitMs);
-    else speakNow();
+    // ...and, always, 🔊 Audio Score's wait first (2026-12-04, the user: "at all time wait 1/4 second
+    // before annoncing anything") - the same iOS limit
+    var waitMs = keypadSpeechCanDeferForBeep ? Math.max(keypadAudioBusyUntilMs - performance.now(), noWait ? 0 : keypadSpeechDelayMs()) : 0;
+    // (in the order asked: one queue, a line never before an earlier one still waiting - timers
+    // of nearly the same length don't keep their order; right away when nothing waits - iOS)
+    var due = performance.now() + Math.max(0, waitMs);
+    if (due < keypadSpeechLastDue) due = keypadSpeechLastDue;
+    keypadSpeechLastDue = due;
+    if (!keypadSpeechQueue.length && due <= performance.now()) {
+      speakNow();
+      return;
+    }
+    keypadSpeechQueue.push({ say: speakNow, due: due });
+    if (keypadSpeechQueue.length === 1) runKeypadSpeechQueue();
   }
+  function runKeypadSpeechQueue() {
+    var next = keypadSpeechQueue[0];
+    if (!next) return;
+    var wait = next.due - performance.now();
+    if (wait > 0) {
+      setTimeout(runKeypadSpeechQueue, wait);
+      return;
+    }
+    keypadSpeechQueue.shift();
+    next.say();
+    runKeypadSpeechQueue();
+  }
+  // ⏱ The wait before the voice speaks, in 🔊 Audio Score (seconds stored; 0.25 unless changed)
+  var KEYPAD_SPEECH_DELAY_KEY = "poolMasterCounter.keypadSpeechDelay.v1";
+  var KEYPAD_SPEECH_DELAY_DEFAULT = 0.25;
+  function keypadSpeechDelaySeconds() {
+    var v = NaN;
+    try { v = parseFloat(localStorage.getItem(KEYPAD_SPEECH_DELAY_KEY)); } catch (e) {}
+    return v >= 0 && v <= 3 ? v : KEYPAD_SPEECH_DELAY_DEFAULT;
+  }
+  function keypadSpeechDelayMs() {
+    return Math.round(keypadSpeechDelaySeconds() * 1000);
+  }
+  (function () {
+    var input = document.getElementById("keypad-speech-delay");
+    if (!input) return;
+    input.value = keypadSpeechDelaySeconds();
+    document.getElementById("keypad-speech-delay-ios").classList.toggle("hidden", keypadSpeechCanDeferForBeep);
+    input.addEventListener("change", function () {
+      var v = parseFloat(String(input.value).replace(",", "."));
+      v = isNaN(v) ? KEYPAD_SPEECH_DELAY_DEFAULT : Math.max(0, Math.min(3, Math.round(v * 100) / 100));
+      input.value = v;
+      try { localStorage.setItem(KEYPAD_SPEECH_DELAY_KEY, String(v)); } catch (e) { noteSaveFailure("speech wait", e); }
+    });
+  })();
 
   // Plays a short sample in whichever voice was just picked in the
   // dropdown - deliberately NOT gated on keypadSpeechEnabled like
@@ -35126,21 +35376,54 @@
     return speaksTeams(player) ? sumTeamBalls(player.teamId) : player.balls || 0;
   }
 
-  function speakKeypadPlayerSelected(player, previousPlayer) {
-    // (a team game: a teammate picked is still the same team at the table - nothing new to say)
-    if (previousPlayer && speaksTeams(player) && previousPlayer.teamId === player.teamId) return;
-    // (a rack game: the race score - its points are always 0)
-    if (!pointsGame()) {
-      var side = speaksTeams(player) ? player.teamId : player.id;
-      speakKeypadText(T("keypad.speakPlayingRace", { name: spokenSideName(player), score: spokenRaceScore(side) }));
+  // A pick, said after a short wait (2026-12-04, the user: "at all time wait 1/4 second before
+  // annoncing anything ... 1-1-1-1 would only annonce the last selection's player name"): picks in
+  // quick succession say only the last one, against who was picked before them; the wait is 🔊
+  // Audio Score's. iOS speaks only inside the tap itself (see keypadSpeechCanDeferForBeep) - there
+  // it's said at once, and a quicker next pick cuts it off.
+  var selectionSpeech = { timer: null, fromId: null };
+  function announceKeypadSelection(playerId, previousId) {
+    if (!keypadSpeechCanDeferForBeep) {
+      if (keypadSpeechEnabled && window.speechSynthesis) window.speechSynthesis.cancel();
+      sayKeypadSelection(playerId, previousId);
       return;
     }
-    if (previousPlayer) {
-      var before = spokenSidePoints(previousPlayer);
-      speakKeypadText(TP("keypad.speakPreviousTotal", before, { name: spokenSideName(previousPlayer), count: before }));
+    if (selectionSpeech.timer) clearTimeout(selectionSpeech.timer);
+    else selectionSpeech.fromId = previousId;
+    selectionSpeech.timer = setTimeout(function () {
+      selectionSpeech.timer = null;
+      sayKeypadSelection(playerId, selectionSpeech.fromId);
+    }, keypadSpeechDelayMs());
+  }
+  function sayKeypadSelection(playerId, fromId) {
+    var p = getPlayer(playerId);
+    if (p) speakKeypadPlayerSelected(p, fromId ? getPlayer(fromId) : null, true);
+  }
+
+  // noWait: the wait's been had (see announceKeypadSelection)
+  function speakKeypadPlayerSelected(player, previousPlayer, noWait) {
+    var teams = speaksTeams(player);
+    // (a team game, the same team: just the player picked - 2026-12-04, the user: "if not a team
+    // switch, player name only")
+    if (teams && previousPlayer && previousPlayer.teamId === player.teamId) {
+      speakKeypadText(shortDisplayNameForPlayer(player), false, noWait);
+      return;
     }
-    var vars = { name: spokenSideName(player), count: spokenSidePoints(player) };
-    speakKeypadText(TP(keypadPlayerIsLeading(player) ? "keypad.speakPlayingScoreLeader" : "keypad.speakPlayingScore", vars.count, vars));
+    if (previousPlayer && previousPlayer.id === player.id) previousPlayer = null;
+    // (a rack game: the race score - its points are always 0)
+    if (!pointsGame()) {
+      var side = teams ? player.teamId : player.id;
+      speakKeypadText(T("keypad.speakPlayingRace", { name: spokenSideName(player), score: spokenRaceScore(side) }), false, noWait);
+    } else {
+      if (previousPlayer) {
+        var before = spokenSidePoints(previousPlayer);
+        speakKeypadText(TP("keypad.speakPreviousTotal", before, { name: spokenSideName(previousPlayer), count: before }), false, noWait);
+      }
+      var vars = { name: spokenSideName(player), count: spokenSidePoints(player) };
+      speakKeypadText(TP(keypadPlayerIsLeading(player) ? "keypad.speakPlayingScoreLeader" : "keypad.speakPlayingScore", vars.count, vars), false, noWait);
+    }
+    // (another team: the whole sentence, then who of them is picked)
+    if (teams) speakKeypadText(shortDisplayNameForPlayer(player), false, noWait);
   }
 
   // Announced right after a keypad +/- (or a typed 15 Ball Rotation

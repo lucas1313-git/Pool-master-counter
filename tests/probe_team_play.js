@@ -8,7 +8,7 @@
 // - Current Session: Individual / Teams, 🎱 Winner Stays and 🔁 Rotating Teams - the same switches as
 //   the Players section's (Rotating Teams off and greyed in Individual);
 // - team Straight Pool, Bob & Luc v Kim & Jo (🏷️ Sharks): the voice says "Bob and Luc" / "Sharks",
-//   never one player; a teammate picked says nothing new; the team's run goes on whoever pots, its
+//   never one player; a teammate picked says their name alone; the team's run goes on whoever pots, its
 //   badge on the team's card, kept as the pair's team run - not in Bob's or Luc's own records nor
 //   the night's best run; the other team scoring ends it; Leaderboard › Teams lists it;
 // - ✏️ Fix a score in Teams: a row per team (at the table, then waiting), − takes back that pair's
@@ -157,17 +157,17 @@ function threeTeams() {
     runs && runs.teamBest && runs.teamBest["bob|luc"] && runs.teamBest["bob|luc"].value === 3 && JSON.stringify(runs.teamBest["bob|luc"].names) === '["Bob","Luc"]' && !runs.allTimeBest && !runs.dailyBest && !(best && (best.Bob || best.Luc)), { runs, best });
   await chip("Luc");
   words = await said();
-  check("Luc picked: \"Bob and Luc Playing, 3 points, Leader\" - the team's total", JSON.stringify(words) === JSON.stringify(["Bob and Luc Playing, 3 points, Leader"]), words);
+  check("Luc picked: \"Bob and Luc Playing, 3 points, Leader\" - the team's total - then \"Luc\"", JSON.stringify(words) === JSON.stringify(["Bob and Luc Playing, 3 points, Leader", "Luc"]), words);
   await teamPlus("A");
   words = await said();
   runs = await stored("poolMasterCounter.runRecords.v1");
   check("...the team's + (on the team already): \"plus 1 point\"; the run goes on - 4, whoever potted", JSON.stringify(words) === JSON.stringify(["plus 1 point"]) && (await badge("A")) === "🔥 4 in a row" && runs.teamBest["bob|luc"].value === 4, { words, badge: await badge("A"), runs: runs.teamBest });
   await chip("Kim");
   words = await said();
-  check("Kim picked: \"Bob and Luc, total 4 points\", then \"Sharks Playing, 0 points\" (🏷️ their team name)", JSON.stringify(words) === JSON.stringify(["Bob and Luc, total 4 points", "Sharks Playing, 0 points"]), words);
+  check("Kim picked: \"Bob and Luc, total 4 points\", then \"Sharks Playing, 0 points\" (🏷️ their team name), then \"Kim\"", JSON.stringify(words) === JSON.stringify(["Bob and Luc, total 4 points", "Sharks Playing, 0 points", "Kim"]), words);
   await chip("Jo");
   words = await said();
-  check("...Jo, Kim's teammate, picked: nothing new said", words.length === 0, words);
+  check("...Jo, Kim's teammate, picked: just \"Jo\" (2026-12-04)", JSON.stringify(words) === JSON.stringify(["Jo"]), words);
   await teamPlus("B");
   words = await said();
   runs = await stored("poolMasterCounter.runRecords.v1");

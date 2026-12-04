@@ -1,0 +1,238 @@
+// The board's own controls (2026-12-04, the user: "a popup that I could trigger straight from the
+// focused score board where I could manage players ... and a button to go straight to the player
+// section ... go straight to the "Current session" ... the button "Game" should be a called "Current
+// game settings" ... the number in the Race to should be editable ... 8-Ball (0 of 5 games) the
+// number of the "5 games" should be editable ... replace with a microphone icon, smaller button ...
+// in the team mode ... clicking 1 would select team 1 Luc, clicking 1 and 1 again would go to team 1
+// bob ... wait 1/4 second before annoncing anything ... I want to be able to change this delay"):
+// - the top bar: 👥 Players, 📋 Current Session, 🎱 Current game settings; 🎤 alone, a small button;
+// - "Race to [5]" typed in the top bar - in the line's own font and colour - is the race; the
+//   rotation's "(0 of [5] games)" typed on the board is its every;
+// - 📋 Current Session opens that panel; 👥 Players: everyone, Playing / Standby, Individual /
+//   Teams, team letters, Winner Stays, someone new added, 👥 More player controls… to the section;
+// - Teams, the number pad: 1 = team 1's first player, 1 again the next, round; 2 = team 2; each
+//   player of a team wears its number; said a quarter second after - a team switch the whole
+//   sentence and the player, the same team the player alone, quick presses only the last;
+// - 🔊 Audio Score's ⏱ wait changes that;
+// - no page errors.
+// Its own file server on 4357.
+// usage: node tests/probe_board_players.js [screenshot dir]
+const puppeteer = require("puppeteer-core");
+const http = require("http");
+const fs = require("fs");
+const path = require("path");
+const EXE = "/Users/lucmartin/.cache/puppeteer/chrome/mac_arm-154.0.8037.57/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
+const REPO = path.join(__dirname, "..");
+const PORT = 4357, BASE = "http://localhost:" + PORT + "/";
+const OUT = process.argv[2];
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml" };
+let fails = 0;
+function check(label, ok, extra) { console.log((ok ? "PASS " : "FAIL ") + label + (extra !== undefined && !ok ? "  " + JSON.stringify(extra).slice(0, 900) : "")); if (!ok) fails++; }
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const ID = { bob: "2026-12-04-1-bob", luc: "2026-12-04-2-luc", kim: "2026-12-04-3-kim", jo: "2026-12-04-4-jo", ann: "2026-12-04-5-ann" };
+const player = (key, name, teamId, playing) => ({ id: ID[key], name: name, playing: playing, balls: 0, teamId: teamId });
+// 8-Ball, race to 5, rotating with 9-Ball every 5 games; Kim v Jo, Ann waiting
+function rackBoard() {
+  return JSON.stringify({
+    players: [player("kim", "Kim", null, true), player("jo", "Jo", null, true), player("ann", "Ann", null, false)],
+    queue: [ID.ann], playerWins: {}, teamWins: {}, teamMvpWins: {}, gameHistory: [], gamesPlayedCount: 0,
+    currentGame: { gameType: "8ball", target: 1, unit: "rack", mode: "individual", queueEnabled: true }, raceToWinsTarget: 5,
+    rotation: { enabled: true, order: [{ gameType: "8ball", target: 1, unit: "rack" }, { gameType: "9ball", target: 1, unit: "rack" }], every: 5 }
+  });
+}
+function teamPoints() {
+  return JSON.stringify({
+    players: [player("bob", "Bob", "A", true), player("luc", "Luc", "A", true), player("kim", "Kim", "B", true), player("jo", "Jo", "B", true)],
+    queue: [], playerWins: {}, teamWins: { A: 0, B: 0 }, teamMvpWins: {}, gameHistory: [], gamesPlayedCount: 0,
+    currentGame: { gameType: "straight", target: 50, unit: "points", mode: "teams", queueEnabled: false }, raceToWinsTarget: 1, rotation: { enabled: false, order: [], every: 1 }
+  });
+}
+
+(async () => {
+  const site = http.createServer((req, res) => {
+    let p = decodeURIComponent(new URL(req.url, BASE).pathname);
+    if (p.endsWith("/")) p += "index.html";
+    const f = path.join(REPO, p);
+    if (!f.startsWith(REPO) || p.startsWith("/api/") || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end("404"); }
+    res.writeHead(200, { "Content-Type": TYPES[path.extname(f)] || "application/octet-stream" });
+    fs.createReadStream(f).pipe(res);
+  });
+  await new Promise((ok) => site.listen(PORT, ok));
+  const browser = await puppeteer.launch({ executablePath: EXE, headless: "new" });
+  const errors = [];
+  const page = await browser.newPage();
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.setViewport({ width: 1280, height: 860 });
+  await page.evaluateOnNewDocument(() => {
+    window.__said = [];
+    if (window.speechSynthesis) window.speechSynthesis.speak = function (u) { window.__said.push(u.text); };
+  });
+  const open = async (state, extra) => {
+    await page.goto(BASE + "manifest.json");
+    await page.evaluate((state, extra) => {
+      localStorage.clear();
+      localStorage.setItem("poolMasterCounter.onboardingSeen.v1", "1");
+      localStorage.setItem("poolMasterCounter.migratedFromRepo.v1", "1");
+      localStorage.setItem("poolMasterCounter.state.v2", state);
+      Object.keys(extra || {}).forEach((k) => localStorage.setItem(k, extra[k]));
+    }, state, extra);
+    await page.goto(BASE, { waitUntil: "networkidle2" });
+    await page.waitForFunction(() => document.getElementById("app").classList.contains("focus-mode"), { timeout: 10000 });
+    await sleep(500);
+    await page.evaluate(() => { const b = document.getElementById("win-banner"); if (b) b.classList.add("hidden"); });
+  };
+  const st = () => page.evaluate(() => JSON.parse(localStorage.getItem("poolMasterCounter.state.v2")));
+
+  // ---- the top bar ----
+  await open(rackBoard());
+  const bar = await page.evaluate(() => {
+    const txt = (id) => { const b = document.getElementById(id); return b && b.offsetParent ? b.textContent.trim().replace(/\s+/g, " ") : null; };
+    const mic = document.getElementById("btn-voice-hold");
+    return { players: txt("btn-board-players"), session: txt("btn-board-session"), game: txt("btn-board-game"), mic: mic.textContent.trim(), micTitle: mic.title, micW: Math.round(mic.getBoundingClientRect().width), micShown: !!mic.offsetParent };
+  });
+  check("the top bar: 👥 Players, 📋 Current Session, 🎱 Current game settings", bar.players === "👥Players" && bar.session === "📋Current Session" && bar.game === "🎱Current game settings", bar);
+  check("...🎤 alone (\"🎤 Voice Control\" as its tip), a small button", bar.mic === "🎤" && bar.micTitle === "🎤 Voice Control" && (!bar.micShown || bar.micW <= 56), bar);
+  if (OUT) await page.screenshot({ path: path.join(OUT, "board_topbar.png") });
+
+  // ---- "Race to [5]" in the top bar ----
+  const race = await page.evaluate(() => {
+    const input = document.querySelector("#board-status .title-number-input"), line = document.getElementById("board-status");
+    if (!input) return null;
+    const a = getComputedStyle(input), b = getComputedStyle(line), part = input.parentNode;
+    return { value: input.value, around: part.textContent, font: [a.fontSize, a.fontWeight, a.color], line: [b.fontSize, b.fontWeight, b.color], bg: a.backgroundColor, w: Math.round(input.getBoundingClientRect().width) };
+  });
+  check("the top bar's \"Race to 5\": the 5 a box, in the line's own size, weight and colour", race && race.value === "5" && /Race to/.test(race.around) && JSON.stringify(race.font) === JSON.stringify(race.line) && race.w < 60, race);
+  await page.click("#board-status .title-number-input");
+  await sleep(150); // (a tap selects the number - typing replaces it)
+  await page.keyboard.type("7");
+  await page.keyboard.press("Enter");
+  await sleep(500);
+  let s = await st();
+  check("...7 typed (Enter): the race is to 7 - Current Session's box too, the line says 7", s.raceToWinsTarget === 7 && (await page.evaluate(() => document.getElementById("race-to-wins").value)) === "7" && (await page.evaluate(() => document.querySelector("#board-status .title-number-input").value)) === "7", { race: s.raceToWinsTarget });
+
+  // ---- the rotation's "(0 of [5] games)" on the board ----
+  const rot = await page.evaluate(() => {
+    const input = document.querySelector("#rotation-position-text .title-number-input"), line = document.getElementById("rotation-position-text");
+    if (!input) return null;
+    const a = getComputedStyle(input), b = getComputedStyle(line);
+    return { shown: !!input.offsetParent, value: input.value, text: line.textContent, font: [a.fontSize, a.fontWeight, a.color], line: [b.fontSize, b.fontWeight, b.color], bg: a.backgroundColor, raceBg: getComputedStyle(document.querySelector("#board-status .title-number-input")).backgroundColor };
+  });
+  check("the rotation's \"(0 of 5 games)\" on the board: the 5 a box, the sentence's size and colour, the same box as the race's",
+    rot && rot.shown && rot.value === "5" && /\(0 of\s*games\)/.test(rot.text) && JSON.stringify(rot.font) === JSON.stringify(rot.line) && rot.bg === rot.raceBg, rot);
+  await page.click("#rotation-position-text .title-number-input");
+  await sleep(150);
+  await page.keyboard.type("3");
+  await page.keyboard.press("Enter");
+  await sleep(500);
+  s = await st();
+  check("...3 typed: the game changes every 3", s.rotation.every === 3 && (await page.evaluate(() => document.querySelector("#rotation-position-text .title-number-input").value)) === "3", s.rotation);
+  if (OUT) await page.screenshot({ path: path.join(OUT, "board_numbers.png") });
+
+  // ---- 📋 Current Session ----
+  await page.click("#btn-board-session");
+  await sleep(700);
+  const sess = await page.evaluate(() => {
+    const p = document.getElementById("game-setup-panel"), r = p.getBoundingClientRect();
+    return { focus: document.getElementById("app").classList.contains("focus-mode"), open: !p.classList.contains("collapsed"), top: Math.round(r.top), h: innerHeight };
+  });
+  check("📋 Current Session: that panel, open, on screen", !sess.focus && sess.open && sess.top >= -5 && sess.top < sess.h / 2, sess);
+  await page.click("#btn-back-to-board");
+  await sleep(400);
+
+  // ---- 👥 Players ----
+  await page.click("#btn-board-players");
+  await sleep(300);
+  const rows = () => page.evaluate(() => [...document.querySelectorAll("#players-sheet-list .players-sheet-row")].map((li) => ({
+    name: li.querySelector(".players-sheet-name").firstChild.textContent, where: (li.querySelector(".players-sheet-where") || {}).textContent || "", playing: li.querySelector(".btn-playing").textContent, letters: [...li.querySelectorAll(".team-toggle button")].map((b) => b.textContent + (b.classList.contains("is-selected") ? "*" : "")).join("")
+  })));
+  let r = await rows();
+  check("👥 Players: Kim, Jo playing, then Ann #1 in line; Winner Stays ticked, Individual",
+    JSON.stringify(r.map((x) => [x.name, x.playing, x.where])) === JSON.stringify([["Kim", "Playing", ""], ["Jo", "Playing", ""], ["Ann", "Standby", "#1 in line"]]) &&
+    (await page.evaluate(() => document.getElementById("players-sheet-winner-stays").checked && [...document.getElementsByName("players-sheet-mode")].find((x) => x.checked).value === "individual")), r);
+  if (OUT) await page.screenshot({ path: path.join(OUT, "board_players_sheet.png") });
+  await page.evaluate(() => [...document.querySelectorAll("#players-sheet-list .players-sheet-row")].find((li) => li.dataset.playerId && li.textContent.indexOf("Jo") === 0).querySelector(".btn-playing").click());
+  await sleep(400);
+  s = await st();
+  r = await rows();
+  check("...Jo to Standby: Ann comes in (Winner Stays), Jo waits - the sheet says so", !s.players.find((p) => p.name === "Jo").playing && s.players.find((p) => p.name === "Ann").playing && r.find((x) => x.name === "Jo").playing === "Standby", { r, players: s.players.map((p) => p.name + ":" + p.playing) });
+  await page.type("#players-sheet-add-name", "Zed");
+  await page.click("#players-sheet-add-form button[type=submit]");
+  await sleep(400);
+  r = await rows();
+  check("...Zed added - on standby, in the list", r.some((x) => x.name === "Zed" && x.playing === "Standby") && (await st()).players.some((p) => p.name === "Zed"), r);
+  await page.evaluate(() => [...document.getElementsByName("players-sheet-mode")].find((x) => x.value === "teams").click());
+  await sleep(500);
+  s = await st();
+  r = await rows();
+  check("...Teams: the session in Teams, each player at the table with the team letters", s.currentGame.mode === "teams" && r.filter((x) => x.playing === "Playing").every((x) => /A|B/.test(x.letters)), { mode: s.currentGame.mode, r });
+  const someone = r.find((x) => x.playing === "Playing");
+  const otherLetter = /A\*/.test(someone.letters) ? "B" : "A";
+  await page.evaluate((name, letter) => [...document.querySelectorAll("#players-sheet-list .players-sheet-row")].find((li) => li.querySelector(".players-sheet-name").firstChild.textContent === name).querySelectorAll(".team-toggle button").forEach((b) => { if (b.textContent === letter) b.click(); }), someone.name, otherLetter);
+  await sleep(400);
+  s = await st();
+  check("...a letter tapped: " + someone.name + " on team " + otherLetter, s.players.find((p) => p.name === someone.name).teamId === otherLetter, s.players.map((p) => p.name + ":" + p.teamId));
+  await page.click("#btn-players-sheet-more");
+  await sleep(700);
+  const more = await page.evaluate(() => ({ sheet: document.getElementById("players-sheet-overlay").classList.contains("hidden"), focus: document.getElementById("app").classList.contains("focus-mode"), open: !document.getElementById("players-panel").classList.contains("collapsed") }));
+  check("...👥 More player controls…: the Players section, open (the sheet closed)", more.sheet && !more.focus && more.open, more);
+
+  // ---- Teams: the number pad goes round each team's players ----
+  await open(teamPoints(), { "poolMasterCounter.keypadSpeechEnabled.v1": "1" });
+  const badges = await page.evaluate(() => [...document.querySelectorAll("#scoreboard .team-credit-chip")].map((c) => c.textContent));
+  check("each player wears their team's number: Bob 1, Luc 1, Kim 2, Jo 2", badges.join() === "Bob1,Luc1,Kim2,Jo2", badges);
+  const picked = () => page.evaluate(() => { const c = document.querySelector('#scoreboard .team-credit-chip[aria-pressed="true"]'); return c ? c.textContent.replace(/\d+$/, "") : null; });
+  const heard = () => page.evaluate(() => window.__said.splice(0));
+  await heard();
+  await page.keyboard.press("1");
+  await sleep(100);
+  const early = await page.evaluate(() => window.__said.length);
+  await sleep(600);
+  let words = await heard();
+  check("1: Bob picked - nothing said for a quarter second, then \"Bob and Luc Playing, 0 points\", \"Bob\"", (await picked()) === "Bob" && early === 0 && JSON.stringify(words) === JSON.stringify(["Bob and Luc Playing, 0 points", "Bob"]), { picked: await picked(), early, words });
+  await page.keyboard.press("1");
+  await sleep(700);
+  words = await heard();
+  check("1 again: Luc - \"Luc\" alone (the same team)", (await picked()) === "Luc" && JSON.stringify(words) === JSON.stringify(["Luc"]), { picked: await picked(), words });
+  for (let i = 0; i < 3; i++) { await page.keyboard.press("1"); await sleep(60); }
+  await sleep(700);
+  words = await heard();
+  check("1-1-1 quickly: round to Bob, Luc, Bob - only the last said: \"Bob\"", (await picked()) === "Bob" && JSON.stringify(words) === JSON.stringify(["Bob"]), { picked: await picked(), words });
+  await page.keyboard.press("2");
+  await sleep(700);
+  words = await heard();
+  check("2: Kim - a team switch: the whole sentence, then \"Kim\"", (await picked()) === "Kim" && JSON.stringify(words) === JSON.stringify(["Bob and Luc, total 0 points", "Kim and Jo Playing, 0 points", "Kim"]), { picked: await picked(), words });
+  await page.keyboard.press("2");
+  await sleep(60);
+  await page.keyboard.press("1");
+  await sleep(700);
+  words = await heard();
+  check("2 then 1 quickly: Jo, then Bob - only Bob, the whole sentence (from Kim's team)", (await picked()) === "Bob" && JSON.stringify(words) === JSON.stringify(["Kim and Jo, total 0 points", "Bob and Luc Playing, 0 points", "Bob"]), { picked: await picked(), words });
+
+  // ---- 🔊 Audio Score: ⏱ the wait ----
+  await page.click("#btn-board-menu");
+  await sleep(300);
+  await page.evaluate(() => document.querySelector('#board-menu-list .board-menu-row[data-menu-key="menu.audioScore"]').click());
+  await sleep(300);
+  const delayBox = await page.evaluate(() => { const i = document.getElementById("keypad-speech-delay"); return i && i.offsetParent ? i.value : null; });
+  check("🔊 Audio Score: ⏱ Wait before speaking - 0.25 seconds", delayBox === "0.25", delayBox);
+  await page.evaluate(() => { const i = document.getElementById("keypad-speech-delay"); i.value = "1"; i.dispatchEvent(new Event("change", { bubbles: true })); });
+  await sleep(200);
+  check("...1 typed: kept", (await page.evaluate(() => localStorage.getItem("poolMasterCounter.keypadSpeechDelay.v1"))) === "1");
+  if (OUT) await page.screenshot({ path: path.join(OUT, "board_audio_score.png") });
+  await page.click("#btn-board-menu-close");
+  await sleep(300);
+  await heard();
+  await page.keyboard.press("1");
+  await sleep(600);
+  const notYet = (await heard()).length;
+  await sleep(900);
+  words = await heard();
+  check("...then 1: nothing at 0.6 s, \"Luc\" by 1.5 s", notYet === 0 && JSON.stringify(words) === JSON.stringify(["Luc"]), { notYet, words });
+
+  check("no page errors", !errors.length, errors);
+  await browser.close();
+  site.close();
+  console.log(fails ? fails + " FAILED" : "all passed");
+  process.exit(fails ? 1 : 0);
+})();
