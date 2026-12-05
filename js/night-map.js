@@ -60,9 +60,11 @@
 //   - pause(): ▶ stops (another view is shown); player(): ▶'s controls
 //     (js/night-play.js - tests).
 //   - state(): { matches, players, nodes, highlight, selected, shape, view,
-//     yaw, pitch, zoom, width, reveal, drawn, play, guide, shot, card, balls }
-//     filmed } (tests; drawn: the balls drawn just now; shot: ▶'s camera on
-//     the match on show; card: what its card says; balls: each match ball's
+//     yaw, pitch, zoom, width, reveal, drawn, play, guide, shot, card, crown,
+//     sitting, balls, filmed } (tests; drawn: the balls drawn just now; shot: ▶'s camera on
+//     the match on show; card: what its card says; crown: the winners crowned
+//     just now, { k, ids, a }, or null; sitting: who's going to sit just now,
+//     { k, ids, s }, or null; balls: each match ball's
 //     radius; filmed: video frames drawn, close up, with the card up).
 // Words: every one through T / TP (keys nightMap.*) - the app's when given,
 // else the English below (the same keys as languages/english.json).
@@ -362,7 +364,7 @@
     // ...the camera on the match on show (shot: as drawn now; guide: ▶ moves it - off once the camera is
     // taken by hand, on again with ▶ or a ready view; filming: a video's frame, always guided), what's on
     // its card and how big each match's ball is drawn (tests)
-    var shot = null, guide = true, filming = false, shownCard = null, shownShot = null, ballR = [], filmed = { frames: 0, close: 0, cards: 0 };
+    var shot = null, guide = true, filming = false, shownCard = null, shownShot = null, shownCrown = null, shownSit = null, ballR = [], filmed = { frames: 0, close: 0, cards: 0 };
     // (a straight table in a narrow box stands up: time runs down, the turn is about the table)
     function stands() { return tall && shape === "line"; }
     function views() { return shape === "spiral" ? VIEWS_SPIRAL : tall ? VIEWS_TALL : VIEWS; }
@@ -570,6 +572,59 @@
       if (!ph || !ph[k].ins || !window.PMCNightPlay.teamed(model.night.matches[k])) return null;
       return ph[k].ins[si === firstIn(k) ? 0 : 1];
     }
+    // (▶: the winners crowned - 2026-12-05, the user: "i would like a little crown on the head of the
+    // winners in the animation" - as the card says they've won: each game's winners through its winning
+    // moment, the crown dropping on, then off as the next game starts; the match's last game's winners on
+    // through the zoom back out, fading with it. -> { k, ids, s (popping on: 0 to 1, a little past), a } or null)
+    function crownOf(ph) {
+      var NP = window.PMCNightPlay, st = NP.step(model.night, reveal);
+      if (st.k < 0 || st.kind !== "game" || st.sub !== "win") return null;
+      var w = NP.game(model.night, st.k, st.g).winner, P = ph[st.k], last = P.u >= NP.U[3];
+      if (w < 0) return null;
+      return { k: st.k, ids: model.night.matches[st.k].sides[w].players, s: backOut(c01(st.s / 0.16)), a: last ? (P.u >= NP.U[4] ? P.zoom : 1) : 1 - c01((st.s - 0.86) / 0.14) };
+    }
+    // (▶: who sits match k out after playing the one before - "Bob sits": the one before's players not in it)
+    function satOut(k) {
+      var ms = model.night.matches, on = [], out = [];
+      if (!k) return out;
+      ms[k].sides.forEach(function (s) { on = on.concat(s.players); });
+      ms[k - 1].sides.forEach(function (s) { s.players.forEach(function (id) { if (on.indexOf(id) === -1) out.push(id); }); });
+      return out;
+    }
+    // (...going to sit: as who plays is said - the user, the same day: "I would like to see the loser who goes
+    // to standby shrink and pop out" - their ball swelling a little, shrinking, then popping - a ring and sparks
+    // of their colour going out - and their faint ball fading in after. q: the ball, r: its size, s: 0 to 1
+    // through it, ga: how clear the faint ball is, b: how clear the rest is)
+    function sitOut(q, r, col, s, ga, b) {
+      if (s < 0.7) {
+        var k = s < 0.12 ? 1 + 0.12 * Math.sin(s / 0.12 * Math.PI / 2) : 1.12 - 0.92 * Math.pow(c01((s - 0.12) / 0.58), 1.6);
+        ball(q[0], q[1], r * k, col, b);
+      } else {
+        var e = c01((s - 0.7) / 0.3), i, an, d;
+        ctx.globalAlpha = b * (1 - e); ctx.strokeStyle = col; ctx.lineWidth = Math.max(1.5, r * 0.28 * (1 - e));
+        ctx.beginPath(); ctx.arc(q[0], q[1], r * (0.25 + 1.5 * e), 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = col;
+        for (i = 0; i < 8; i++) {
+          an = i * Math.PI / 4 + 0.4; d = r * (0.35 + 2.1 * e);
+          ctx.beginPath(); ctx.arc(q[0] + Math.cos(an) * d, q[1] + Math.sin(an) * d, Math.max(1, r * 0.17 * (1 - e)), 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+      }
+      if (s > 0.8) ball(q[0], q[1], r * 0.8, col, ga * c01((s - 0.8) / 0.2));
+    }
+    // (a little gold crown on a ball's head - x, y: the ball, r: its size; s: dropping on (0 to 1, a little
+    // past), a: how clear)
+    function crownOn(x, y, r, s, a) {
+      var w = r * 1.15 * s, h = r * 0.78 * s, by = y - r * 0.8 - (1 - c01(s)) * r * 0.9, pts = [[-0.5, 0], [-0.5, -0.78], [-0.24, -0.38], [0, -1], [0.24, -0.38], [0.5, -0.78], [0.5, 0]];
+      if (!(w > 1) || !(a > 0)) return;
+      ctx.globalAlpha = a; ctx.beginPath();
+      pts.forEach(function (pt, i) { var px = x + pt[0] * w, py = by + pt[1] * h; if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); });
+      ctx.closePath(); ctx.fillStyle = GOLD; ctx.fill();
+      ctx.lineJoin = "round"; ctx.lineWidth = Math.max(1, r * 0.09); ctx.strokeStyle = "#6b4a00"; ctx.stroke(); ctx.lineJoin = "miter";
+      ctx.fillStyle = "#fff4b8";
+      [[-0.5, -0.78], [0, -1], [0.5, -0.78]].forEach(function (pt) { ctx.beginPath(); ctx.arc(x + pt[0] * w, by + pt[1] * h, Math.max(1.2, w * 0.08), 0, Math.PI * 2); ctx.fill(); });
+      ctx.globalAlpha = 1;
+    }
     function draw() {
       if (dead || !model || !W) return;
       use();
@@ -592,6 +647,15 @@
       shot = cd ? shotAt(cd.area) : null;
       var closeK = shot ? shot.k : -1, closeW = shot ? shot.w : 0;
       shownCard = cd ? { k: cd.k, g: cd.g, step: cd.step, alpha: cd.alpha, title: cd.title, headline: cd.headline, score: cd.score, result: cd.result, ratings: cd.ratings, box: cd.box } : null;
+      var crown = ph ? crownOf(ph) : null;
+      shownCrown = crown ? { k: crown.k, ids: crown.ids.slice(), a: crown.a } : null;
+      // (▶: who sits the match on show out, through the first 1.5 s or so of who plays - sitOut)
+      shownSit = null;
+      if (ph) ph.forEach(function (P, k) {
+        if (!P.now || P.u >= window.PMCNightPlay.U[2]) return;
+        var out = satOut(k), s = c01(P.who / (window.PMCNightPlay.teamed(model.night.matches[k]) ? 0.17 : 0.5));
+        if (out.length && s < 1) shownSit = { k: k, ids: out, s: s };
+      });
       ballR = [];
       // (the match close up isn't in the fog; the rest of the night steps back a little: back)
       var back = 1 - 0.8 * closeW;
@@ -653,7 +717,7 @@
           else { col = colourOf(ln.ids[0]); alpha = 1; }
           if (ln.ids.length && dimmed(ln.ids)) { alpha *= 0.1; }
           else if (hi !== null && !ln.ids.length) alpha *= 0.5;
-          ctx.lineCap = alpha < 0.5 ? "butt" : "round"; // (faint pieces end to end: round ends would show as beads)
+          ctx.lineCap = alpha < 0.5 || under > 0 ? "butt" : "round"; // (faint pieces end to end, or gold-edged ones: round ends would show as beads)
           if (under > 0) { // (the gold edge under it)
             ctx.beginPath(); ctx.moveTo(it.a[0], it.a[1]); ctx.lineTo(it.b[0], it.b[1]);
             ctx.globalAlpha = under * alpha * f; ctx.strokeStyle = GOLD; ctx.lineWidth = Math.max(1.6, (lw + 3.5) * sc); ctx.stroke();
@@ -673,6 +737,7 @@
           // in a match they don't play: very faint (a little clearer when followed)
           if (nd.ghost) a = hi === nd.id ? 0.4 : GHOST;
           if (dimmed([nd.id])) a *= 0.13;
+          var sit = shownSit && nd.ghost && nd.k === shownSit.k && shownSit.ids.indexOf(nd.id) !== -1 ? shownSit.s : 1; // (▶: going to sit)
           // (▶: the winners of the match on show glow a moment as the result comes in - and, game by game
           // (2026-12-05, "the winning moment should be obvious"), each game's winners as it's won)
           var lit = now && nd.winner && P.after > 0 && P.after < 1 ? 1 - P.after : 0;
@@ -687,7 +752,8 @@
           }
           // a ball of their colour - a gold ring: won this one
           if (nd.winner && gold > 0) { ctx.globalAlpha = a * fg * gold; ctx.beginPath(); ctx.arc(q[0], q[1], r + Math.max(1.5, 2.6 * q[3]), 0, Math.PI * 2); ctx.fillStyle = GOLD; ctx.fill(); ctx.globalAlpha = 1; }
-          ball(q[0], q[1], nd.ghost ? r * 0.8 : r, col, nd.ghost ? a : a * fg);
+          if (sit < 1) sitOut(q, r, col, sit, a, (dimmed([nd.id]) ? 0.13 : 1) * fg);
+          else ball(q[0], q[1], nd.ghost ? r * 0.8 : r, col, nd.ghost ? a : a * fg);
           // (👥 on a team: its colour round theirs)
           var ring = nd.ghost ? null : teamRing(nd.k, nd.id, P);
           if (ring && ring.a > 0) {
@@ -698,12 +764,15 @@
               ctx.fillText(ring.letter, q[0], q[1] + r * 0.05); ctx.globalAlpha = 1;
             }
           }
+          // (▶: crowned - the winners of the game on show)
+          var cr = now && crown && crown.k === nd.k && crown.ids.indexOf(nd.id) !== -1 ? crown : null;
+          if (cr) crownOn(q[0], q[1], r, cr.s, a * fg * cr.a);
           hits.push({ x: q[0], y: q[1], r: Math.max(16, r + 6), player: nd.id });
           // the name over it: in the first and the last slice (faint with the ball); in between for who plays, when followed or from near enough to read it
           // (▶: and for who plays the match on show, whatever the distance)
           // ...and their rating beside it: just after the match and what it did to it ("Luc 491 +3") for who played it;
           // for who didn't, in the first slice and the last, as the day began and as it ended
-          if (ends || now || (!nd.ghost && (hi === nd.id || r >= 12.5))) {
+          if (ends || now || sit < 0.7 || (!nd.ghost && (hi === nd.id || r >= 12.5))) {
             var extra = "", extraCol = "#f6efe9", extra2 = "", extra2Col = "";
             if (nd.score && !nd.ghost && P && P.win < 0.5) {
               // (▶, the result not in yet: the rating they came in with - the match on show: as its games have
@@ -720,7 +789,7 @@
               var at = nd.first ? pl.ratingBefore : pl.rating;
               if (typeof at === "number") extra = String(at);
             }
-            labels.push({ x: q[0], y: q[1] - r - 4, text: pl.short || pl.name, extra: extra, extraCol: extraCol, extra2: extra2, extra2Col: extra2Col, col: col, a: (nd.ghost ? Math.max(0.45, a) * (dimmed([nd.id]) ? 0.3 : 1) : a) * (P ? c01(P.pop * 2) : 1) * (nd.k === closeK ? 1 : back), d: q[2], bold: true, rank: now ? 0.5 : nd.ghost ? 2.5 : ends ? 1 : hi === nd.id ? 1 : 3, big: now && nd.k === closeK });
+            labels.push({ x: q[0], y: q[1] - r - 4 - (cr ? r * 0.62 * c01(cr.s) * cr.a : 0), text: pl.short || pl.name, extra: extra, extraCol: extraCol, extra2: extra2, extra2Col: extra2Col, col: col, a: (sit < 1 ? Math.max(1 - c01((sit - 0.45) / 0.25), ends ? 0.45 : 0) : nd.ghost ? Math.max(0.45, a) * (dimmed([nd.id]) ? 0.3 : 1) : a) * (P ? c01(P.pop * 2) : 1) * (nd.k === closeK ? 1 : back), d: q[2], bold: true, rank: now || sit < 0.7 ? 0.5 : nd.ghost ? 2.5 : ends ? 1 : hi === nd.id ? 1 : 3, big: (now || sit < 0.7) && nd.k === closeK });
           }
         } else if (nd.kind === "side") {
           // 👥 a team's join ball (the same day: "the little gray rounds that represent team joins should be the
@@ -1136,7 +1205,7 @@
     var VIDEO_SCALE = 1.25;
     function videoPicture(c, rect, p) {
       if (!model) return;
-      var keep = { ctx: ctx, W: W, H: H, dpr: dpr, tall: tall, cam: cam, hits: hits, reveal: reveal, shownCard: shownCard, shownShot: shownShot, ballR: ballR };
+      var keep = { ctx: ctx, W: W, H: H, dpr: dpr, tall: tall, cam: cam, hits: hits, reveal: reveal, shownCard: shownCard, shownShot: shownShot, shownCrown: shownCrown, shownSit: shownSit, ballR: ballR };
       var v = cam.name ? (shape === "spiral" ? VIEWS_SPIRAL : VIEWS)[cam.name] : null;
       var m = c.getTransform ? c.getTransform() : null, s = m && m.a > 0 ? m.a : 1;
       ctx = c; W = rect.w / VIDEO_SCALE; H = rect.h / VIDEO_SCALE; dpr = VIDEO_SCALE * s; tall = false;
@@ -1147,7 +1216,7 @@
         if (shownShot && shownShot.w > 0.95) filmed.close++;
         if (shownCard && shownCard.alpha > 0.95) filmed.cards++;
         ctx = keep.ctx; W = keep.W; H = keep.H; dpr = keep.dpr; tall = keep.tall; cam = keep.cam; hits = keep.hits; reveal = keep.reveal;
-        shownCard = keep.shownCard; shownShot = keep.shownShot; ballR = keep.ballR;
+        shownCard = keep.shownCard; shownShot = keep.shownShot; shownCrown = keep.shownCrown; shownSit = keep.shownSit; ballR = keep.ballR;
         offX = 0; offY = 0; bare = false; filming = false;
       }
     }
@@ -1199,7 +1268,7 @@
       player: function () { return player; },
       state: function () {
         return { matches: model ? model.night.matches.length : 0, players: model ? model.night.players.length : 0, nodes: model ? model.nodes.length : 0, highlight: hi, selected: sel, shape: shape, view: cam.name, yaw: cam.yaw, pitch: cam.pitch, zoom: cam.zoom, width: W,
-          reveal: reveal, drawn: drawn, play: player ? player.state() : null, guide: guide, shot: shownShot, card: shownCard, balls: ballR.slice(), filmed: { frames: filmed.frames, close: filmed.close, cards: filmed.cards }, teams: model ? model.teams : null, letters: model ? model.letters : null };
+          reveal: reveal, drawn: drawn, play: player ? player.state() : null, guide: guide, shot: shownShot, card: shownCard, crown: shownCrown, sitting: shownSit, balls: ballR.slice(), filmed: { frames: filmed.frames, close: filmed.close, cards: filmed.cards }, teams: model ? model.teams : null, letters: model ? model.letters : null };
       }
     };
   }

@@ -18,6 +18,8 @@
 //   players again), each game 2 s starting + 1.2 s of play + 2.5 s its winners, zoom out 1 s: 22.3, 13.6,
 //   10.9, 28.3, 10.9 s, the night 88.4 s at 1×; the team match's who plays in steps - the rings, then one
 //   team (its players' lines, its join ball, its line and arrow to the game), then the other;
+// - 👑 a crown on each game's winners as it's won, gone as the next starts; 💨 who sits after the match
+//   before shrinking and popping out as who plays is said;
 // - drawn in steps (more balls at every match); the card through the whole night, step by step: "Luc  v
 //   Bob" (the night's first), "Game 1" with "Luc 0 of 7  ·  Bob 0 of 7", "Luc wins!" with "Luc 1 of 7 ·
 //   Bob 0 of 7", "Game 2", "Bob wins!" with "Luc 1 of 7  ·  Bob 1 of 7"...; the same players at 9-Ball:
@@ -287,6 +289,19 @@ function nightState() {
   }
   const bad = want.map((w, i) => ({ w, c: seen[i] })).filter((x) => !x.c || x.c.step !== x.w[1] || x.c.head !== x.w[2] || x.c.score !== x.w[3] || (x.w[4] !== undefined && x.c.title !== x.w[4]) || x.c.a < 0.99 || (x.w[1] === "win") !== (x.c.res === x.w[2]));
   check("the card, game by game (" + want.length + " moments): " + seen.slice(0, 8).map((c) => c && (c.head + (c.score ? " / " + c.score : ""))).join(" → ") + " … " + seen.slice(12).map((c) => c && c.head).filter((h, i, a) => a.indexOf(h) === i).join(" → "), bad.length === 0, bad);
+  // 👑 the winners crowned as each game is won (2026-12-05, "a little crown on the head of the winners in the animation"), gone as
+  // the next one starts; 💨 who sits after the match before shrinking and popping out as who plays is said (the same day: "the
+  // loser who goes to standby shrink and pop out")
+  const mapAt = async (t) => { await play("map", "seek", t); return page.evaluate(() => { const x = window.PMCNight3d.map().state(); return { crown: x.crown, sitting: x.sitting }; }); };
+  const g0 = games[0], m0 = night.matches[g0.k], won0 = m0.sides[m0.racks[0].winner].players;
+  const crownWin = await mapAt(g0.win + 0.6), crownPlay = await mapAt(g0.t + 2.4), crownNext = await mapAt(games[1].t + 0.3);
+  check("👑 the crown: on " + JSON.stringify(crownWin.crown && crownWin.crown.ids) + " as game 1 is won (its winners " + JSON.stringify(won0) + "), none as it's played (" + JSON.stringify(crownPlay.crown) + ") or as game 2 starts (" + JSON.stringify(crownNext.crown) + ")",
+    crownWin.crown && crownWin.crown.k === g0.k && JSON.stringify(crownWin.crown.ids.slice().sort()) === JSON.stringify(won0.slice().sort()) && crownPlay.crown === null && crownNext.crown === null, { crownWin, crownPlay, crownNext });
+  const kSit = night.matches.findIndex((m, k) => k > 0 && scenes[k].d[1] > 0 && night.matches[k - 1].sides.some((sd) => sd.players.some((id) => !m.sides.some((x) => x.players.indexOf(id) !== -1))));
+  const sat = kSit > 0 ? [].concat(...night.matches[kSit - 1].sides.map((sd) => sd.players)).filter((id) => !night.matches[kSit].sides.some((x) => x.players.indexOf(id) !== -1)) : [];
+  const sitAt = kSit > 0 ? await mapAt(scenes[kSit].t + scenes[kSit].d[0] + 0.4) : null, sitDone = kSit > 0 ? await mapAt(scenes[kSit].t + scenes[kSit].d[0] + scenes[kSit].d[1] * 0.8) : null;
+  check("💨 match " + (kSit + 1) + ": " + JSON.stringify(sitAt && sitAt.sitting) + " going to sit as who plays is said (" + JSON.stringify(sat) + "), done by its end (" + JSON.stringify(sitDone && sitDone.sitting) + ")",
+    kSit > 0 && sat.length > 0 && sitAt.sitting && sitAt.sitting.k === kSit && JSON.stringify(sitAt.sitting.ids.slice().sort()) === JSON.stringify(sat.slice().sort()) && sitAt.sitting.s > 0 && sitAt.sitting.s < 1 && sitDone.sitting === null, { kSit, sat, sitAt, sitDone });
   // a winning moment: the screenshot, the gold
   await play("map", "seek", G(0, 0).win + 0.25);
   await shot("night_play_card_luc_wins.png");

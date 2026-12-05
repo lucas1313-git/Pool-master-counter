@@ -273,13 +273,13 @@
   // marked at WIN_AT - its last game won (win) - and a glow spreading and fading after (after). With teams,
   // through who plays: the rings changing to the new teams (ring), then each team coming in (ins: the
   // first one's, then the other's - its players' lines meeting, line, its join ball popping in, node, and
-  // its line drawn to the game's ball, an arrow on its tip, arrow).
+  // its line drawn to the game's ball, an arrow on its tip, arrow); who: how far through who plays.
   function part(u, i) { return c01((u - U[i]) / (U[i + 1] - U[i])); }
   function phase(p, k) {
     var u = c01(p - k), a = part(u, 0), b = part(u, 1), d = part(u, 3), e = part(u, 4);
     return { u: u, on: p > k, now: p > k && p < k + 1, zoom: u < U[4] ? ease(a) : 1 - ease(e),
       grow: ease(at(a, 0.05, 0.8)), pop: at(a, 0.5, 0.5), join: ease(at(b, 0, 0.22)), card: ease(at(a, 0.7, 0.3)) * (1 - ease(at(e, 0, 0.55))),
-      play: part(u, 2), win: easeOut(at(d, 0, 0.14)), after: at(d, 0, 0.6), ring: at(b, 0, 0.18),
+      play: part(u, 2), win: easeOut(at(d, 0, 0.14)), after: at(d, 0, 0.6), ring: at(b, 0, 0.18), who: b,
       ins: [0.18, 0.58].map(function (t0) { return { line: ease(at(b, t0, 0.14)), node: at(b, t0 + 0.14, 0.1), arrow: ease(at(b, t0 + 0.24, 0.13)) }; }) };
   }
   // The step of match k on show at phase P: who plays (kind "matched") or one of its games (kind "game", g
