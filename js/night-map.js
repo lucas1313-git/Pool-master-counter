@@ -93,6 +93,7 @@
     "nightMap.keyPlay": "Solid: playing that match",
     "nightMap.keyAside": "Faint: not playing it",
     "nightMap.keyGold": "Gold: the winning side",
+    "nightMap.keyTeam": "Coloured ring: their team",
     "nightMap.keyTap": "Tap a player to follow them, a ball for its match.",
     "nightMap.matchNo": "Match {{n}}",
     "nightMap.versus": "{{a}} v {{b}}",
@@ -143,6 +144,7 @@
     ".pmc-nm-k-line{width:24px;height:4px;border-radius:2px;background:var(--text,#f6efe9);opacity:.6}.pmc-nm-k-gold{width:24px;height:6px;border-radius:3px;background:#e8b923}",
     ".pmc-nm-k-ball{width:14px;height:14px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#bfe0ff,#5aa9ff 55%,#2b5c96)}",
     ".pmc-nm-k-q{font-style:normal;font-weight:800;font-size:.8rem;color:#3fbf6b}.pmc-nm-k-q::before{content:\"+4\"}.pmc-nm-k-faint{width:14px;height:14px;border-radius:50%;background:#5aa9ff;opacity:.25}",
+    ".pmc-nm-k-team{width:14px;height:14px;border-radius:50%;background:#5aa9ff;border:3.5px solid #8a5cff}",
     ".pmc-nm-empty{color:var(--text-dim,#c9a2a2);padding:14px 0}"
   ].join("\n");
 
@@ -170,6 +172,50 @@
   function mix(h1, h2, u) { var a = rgb(h1), b = rgb(h2); return "rgb(" + Math.round(a[0] + (b[0] - a[0]) * u) + "," + Math.round(a[1] + (b[1] - a[1]) * u) + "," + Math.round(a[2] + (b[2] - a[2]) * u) + ")"; }
   function mixHex(h1, h2, u) { var a = rgb(h1), b = rgb(h2); return "#" + [0, 1, 2].map(function (i) { var v = Math.round(a[i] + (b[i] - a[i]) * u); return (v < 16 ? "0" : "") + v.toString(16); }).join(""); } // (the same, as #rrggbb: ball() takes that)
   function el(tag, cls, parent) { var e = document.createElement(tag); if (cls) e.className = cls; if (parent) parent.appendChild(e); return e; }
+
+  // ---- 👥 the teams' colours ----
+  // (2026-12-05, the user: "when there are teams each of the player in the same team should share around
+  // their id circle a fat border the same color, so we can id the teams. so the id circle stays the same
+  // size but the inner gets filled in part (about 60%) with the team circle. if the game has rotating
+  // teams, the circle of the staying player should fade in and out into the color of the new formed team,
+  // differeent from the team that just lost") Each team - two or more players on one side - a colour of
+  // its own, worn as a ring round each of its players' own colour (TEAM_CORE: the player's colour left in
+  // the middle, the team's the outer 60 % of the ball). A team keeps its colour all night; one just formed
+  // never takes the colour of a team in the match before (the one that just lost among them - the change
+  // shows), nor of the team it plays; of those left, the colour furthest from its players' own (a ring in
+  // nearly their colour wouldn't show). No yellow: gold is the winners'. -> per match, per side: a colour,
+  // or null (one player on that side)
+  var TEAM_COLS = ["#f5f1e8", "#ff3b30", "#8a5cff", "#00d0e0", "#c6f432", "#ff4fc3", "#2f6bff", "#ff8c1a"], TEAM_CORE = 0.63;
+  function teamColours(night, idx) {
+    var known = {}, before = [];
+    function keyOf(ids) { return ids.slice().sort().join("+"); }
+    function far(c, ids) {
+      var a = rgb(c);
+      return Math.min.apply(null, ids.map(function (id) {
+        var b = rgb(night.players[idx[id]].color);
+        return Math.sqrt(Math.pow(a[0] - b[0], 2) + Math.pow(a[1] - b[1], 2) + Math.pow(a[2] - b[2], 2));
+      }));
+    }
+    return night.matches.map(function (m) {
+      var mine = [];
+      var cols = m.sides.map(function (s) {
+        if (s.players.length < 2) return null;
+        var key = keyOf(s.players), again = before.some(function (t) { return t.key === key; });
+        var no = mine.concat(again ? [] : before.map(function (t) { return t.col; }));
+        var col = known[key] && no.indexOf(known[key]) === -1 ? known[key] : null;
+        if (!col) {
+          var best = -1;
+          TEAM_COLS.forEach(function (c) { var d = no.indexOf(c) === -1 ? far(c, s.players) : -1; if (d > best) { best = d; col = c; } });
+        }
+        known[key] = col;
+        mine.push(col);
+        return col;
+      });
+      before = [];
+      m.sides.forEach(function (s, i) { if (cols[i]) before.push({ key: keyOf(s.players), col: cols[i] }); });
+      return cols;
+    });
+  }
 
   // ---- the night as nodes and lines in space ----
   // Along the table's line: the matches, in order - each a slice across it. In every slice the match's
@@ -285,7 +331,7 @@
     // each match's slice as ▶ frames it: its ball first, its sides, who plays it
     var slices = [];
     nodes.forEach(function (nd) { if (nd.kind !== "player" || !nd.ghost) (slices[nd.k] = slices[nd.k] || []).push(nd); });
-    return { night: night, change: change, shape: shape === "spiral" ? "spiral" : "line", nodes: nodes, lines: lines, shapes: shapes, idx: idx, size: size + 40, slices: slices };
+    return { night: night, change: change, shape: shape === "spiral" ? "spiral" : "line", nodes: nodes, lines: lines, shapes: shapes, idx: idx, size: size + 40, slices: slices, teams: teamColours(night, idx) };
   }
 
   // the ready views, as [turn, tilt]: for the table running left to right (a wide box), and top to bottom (a narrow one)
@@ -473,6 +519,18 @@
     // ---- drawing: everything far to near ----
     function dimmed(ids) { return hi !== null && ids.indexOf(hi) === -1; }
     function colourOf(id) { return model.night.players[model.idx[id]].color; }
+    // 👥 a player's team ring in match k (see teamColours) -> { col, a } or null: their team's colour - as
+    // ▶ says who plays a match where they're on a new team (rotating teams), the team before fading out of
+    // it and the new one in (none before: just fading in)
+    function sideOf(m, id) { for (var s = 0; s < m.sides.length; s++) if (m.sides[s].players.indexOf(id) !== -1) return s; return -1; }
+    function teamRing(k, id, P) {
+      var s = sideOf(model.night.matches[k], id), now = s === -1 ? null : model.teams[k][s], U = window.PMCNightPlay ? window.PMCNightPlay.U : null;
+      var ps = k > 0 ? sideOf(model.night.matches[k - 1], id) : -1, was = ps === -1 ? null : model.teams[k - 1][ps];
+      if (!P || !P.now || !U || P.u >= U[2] || was === now) return now ? { col: now, a: 1 } : null;
+      var b = c01((P.u - U[1]) / (U[2] - U[1]));
+      if (b < 0.5) return was ? { col: was, a: 1 - 2 * b } : null;
+      return now ? { col: now, a: 2 * b - 1 } : null;
+    }
     function draw() {
       if (dead || !model || !W) return;
       use();
@@ -581,6 +639,9 @@
           // a ball of their colour - a gold ring: won this one
           if (nd.winner && gold > 0) { ctx.globalAlpha = a * fg * gold; ctx.beginPath(); ctx.arc(q[0], q[1], r + Math.max(1.5, 2.6 * q[3]), 0, Math.PI * 2); ctx.fillStyle = GOLD; ctx.fill(); ctx.globalAlpha = 1; }
           ball(q[0], q[1], nd.ghost ? r * 0.8 : r, col, nd.ghost ? a : a * fg);
+          // (👥 on a team: its colour round theirs)
+          var ring = nd.ghost ? null : teamRing(nd.k, nd.id, P);
+          if (ring && ring.a > 0) { ball(q[0], q[1], r, ring.col, a * fg * ring.a); ball(q[0], q[1], r * TEAM_CORE, col, a * fg); }
           hits.push({ x: q[0], y: q[1], r: Math.max(16, r + 6), player: nd.id });
           // the name over it: in the first and the last slice (faint with the ball); in between for who plays, when followed or from near enough to read it
           // (▶: and for who plays the match on show, whatever the distance)
@@ -777,8 +838,9 @@
       paintChips();
       if (reveal !== null) playChips(reveal);
       key.innerHTML = "";
-      [["line", "nightMap.keyTrunk"], ["ball", "nightMap.keyPlay"], ["faint", "nightMap.keyAside"], ["gold", "nightMap.keyGold"], ["q", "nightMap.keyQ"]].forEach(function (k) {
+      [["line", "nightMap.keyTrunk"], ["ball", "nightMap.keyPlay"], ["faint", "nightMap.keyAside"], ["gold", "nightMap.keyGold"], ["team", "nightMap.keyTeam"], ["q", "nightMap.keyQ"]].forEach(function (k) {
         if (k[0] === "q" && !(model && model.night.players.some(function (p) { return typeof p.rating === "number"; }))) return;
+        if (k[0] === "team" && !(model && model.teams.some(function (cols) { return cols.some(Boolean); }))) return; // (👥 only on a night with teams)
         var s = el("span", "", key);
         el("i", "pmc-nm-k-" + k[0], s);
         s.appendChild(document.createTextNode(T(k[1])));
@@ -1063,7 +1125,7 @@
       player: function () { return player; },
       state: function () {
         return { matches: model ? model.night.matches.length : 0, players: model ? model.night.players.length : 0, nodes: model ? model.nodes.length : 0, highlight: hi, selected: sel, shape: shape, view: cam.name, yaw: cam.yaw, pitch: cam.pitch, zoom: cam.zoom, width: W,
-          reveal: reveal, drawn: drawn, play: player ? player.state() : null, guide: guide, shot: shownShot, card: shownCard, balls: ballR.slice(), filmed: { frames: filmed.frames, close: filmed.close, cards: filmed.cards } };
+          reveal: reveal, drawn: drawn, play: player ? player.state() : null, guide: guide, shot: shownShot, card: shownCard, balls: ballR.slice(), filmed: { frames: filmed.frames, close: filmed.close, cards: filmed.cards }, teams: model ? model.teams : null };
       }
     };
   }

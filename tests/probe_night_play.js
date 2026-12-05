@@ -47,6 +47,8 @@
 //   <day>-map|braid.<ext>, with a toast); the view back as it was; Cancel saves nothing; no
 //   MediaRecorder - said in words; a tablet: the share sheet refused after the wait - a download, 📤
 //   shares it from a tap;
+// - 👥 a ring colour for each side of the team race (two different, not gold), none for one player a side;
+//   the key says "Coloured ring: their team";
 // - a light theme; a phone: the card readable over the map; no page errors.
 // Its own file server on 4462.
 // usage: node tests/probe_night_play.js [screenshot dir]   (with a dir it keeps the videos and the
@@ -195,6 +197,12 @@ function nightState() {
     files: [...document.querySelectorAll("script[src],link[href]")].map((e) => e.getAttribute("src") || e.getAttribute("href")).filter((s) => /night-(show|play)/.test(s))
   }));
   check("🎬 Replay is gone: two views (" + gone.chips.join(", ") + "), no #night3d-show, no night-show.js or .css - night-play.js loaded", gone.chips.join() === "map,braid" && !gone.show && gone.module === "undefined" && gone.files.length === 1 && /^js\/night-play\.js/.test(gone.files[0]), gone);
+  // 👥 the teams' rings (2026-12-05, "each of the player in the same team should share around their id circle a fat border the same color"):
+  // a colour per side for the team race (two, not gold), none for one player a side; the key says what the ring is
+  const teamsAt = await page.evaluate(() => ({ teams: window.PMCNight3d.state().map.teams, key: [...document.querySelectorAll("#night3d-map .pmc-nm-key span")].map((s) => s.textContent) }));
+  check("👥 a ring colour per team - " + JSON.stringify(teamsAt.teams) + "; the key: \"Coloured ring: their team\"",
+    teamsAt.teams && teamsAt.teams.length === 5 && teamsAt.teams.every((cols, k) => k === 3 ? cols.length === 2 && cols.every((c) => /^#[0-9a-f]{6}$/.test(c) && c !== "#e8b923") && cols[0] !== cols[1] : cols.every((c) => c === null)) &&
+    teamsAt.key.indexOf("Coloured ring: their team") !== -1, teamsAt);
   check("the night: " + night.matches.map((m) => m.game + " " + m.racks.length).join(", ") + " - every game's Ratings kept (" + night.matches.map((m) => m.racks.filter((r) => r.ratings && Object.keys(r.ratings).length).length).join(",") + ")",
     night.matches.length === 5 && night.matches.map((m) => m.racks.length).join() === "3,2,1,3,1" && night.matches.every((m) => m.racks.every((r) => r.ratings && Object.keys(r.ratings).length >= 2)), night.matches.map((m) => ({ game: m.game, racks: m.racks.length, sides: m.sides })));
 
