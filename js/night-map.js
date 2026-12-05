@@ -150,7 +150,7 @@
 
   var GOLD = "#e8b923", GREY = "#8f7f7f";
   // the space: a step along the table per match, the ring of seats, the sides' nodes between
-  var DX = 150, INNER = 84, SIDE = 38, GHOST = 0.13; // (GHOST: how faint a player is in a match they don't play)
+  var DX = 150, INNER = 84, SIDE = 50, GHOST = 0.13; // (GHOST: how faint a player is in a match they don't play; SIDE: the join balls out far enough for an arrow at the game's ball - 2026-12-05)
   // the game's ball: [number or "", colour, striped]
   var BALLS = { "8ball": [8, "#16161a", 0], "8ballrotation": [8, "#16161a", 0], "8ballpunishment": [8, "#16161a", 0], "8ballreversed": [8, "#16161a", 0], "9ball": [9, "#f2c21c", 1], "9ball38": [9, "#f2c21c", 1], "10ball": [10, "#2a62c9", 1], "15ballrotation": [15, "#7a2230", 1], "straight": [14, "#1f8a4c", 1], "onepocket": [1, "#f2c21c", 0], "snooker": ["", "#c62828", 0] };
 
@@ -300,8 +300,9 @@
       var meet = m.sides.map(function (s, si) {
         var winner = m.winner === si;
         if (s.players.length < 2) return ball;
-        var t = node({ kind: "side", m: m, k: k, side: si, p: off(k, dirs[si][0] * SIDE, dirs[si][1] * SIDE), r: 8, winner: winner, ids: s.players, ball: ball });
-        line(t.p, ball.p, { kind: "sideIn", k: k, ids: s.players, winner: winner, w: winner ? 7 : 4 });
+        var t = node({ kind: "side", m: m, k: k, side: si, p: off(k, dirs[si][0] * SIDE, dirs[si][1] * SIDE), r: 8, winner: winner, ids: s.players });
+        (ball.joins = ball.joins || []).push(t);
+        line(t.p, ball.p, { kind: "sideIn", k: k, side: si, ids: s.players, winner: winner, w: winner ? 7 : 4 });
         return t;
       });
       players.forEach(function (p) {
@@ -309,7 +310,7 @@
         var nd = node({ kind: "player", id: id, k: k, m: m, score: change[k][id] || null, ghost: !plays, p: off(k, seat[id][0] * INNER, seat[id][1] * INNER), r: 12, winner: won, first: k === 0, last: k === N - 1 });
         // from the slice before: solid while they play, fading where they stop or come back, faint while they don't
         if (from) line(from.p, nd.p, { kind: "path", k: k, ids: [id], a0: from.played ? 1 : GHOST, a1: plays ? 1 : GHOST, w: from.played && plays ? 3.6 : 3 });
-        if (plays) line(nd.p, meet[sideOf[id]].p, { kind: "join", k: k, ids: [id], winner: won, w: 3.6 });
+        if (plays) line(nd.p, meet[sideOf[id]].p, { kind: "join", k: k, side: sideOf[id], ids: [id], winner: won, w: 3.6 });
         before[id] = { p: nd.p, played: plays };
       });
     }
@@ -538,13 +539,13 @@
       if (b < 0.5) return was ? { col: was, a: 1 - 2 * b, letter: wasL } : null;
       return now ? { col: now, a: 2 * b - 1, letter: nowL } : null;
     }
-    // (a team's join ball: an arrow out of it to the game's ball, in its colour - its point short of that
-    // ball, however close the two sit; drawn under the join ball, which covers its base)
-    function joinArrow(q, r, b, rb, col, a) {
-      var dx = b[0] - q[0], dy = b[1] - q[1], d = Math.sqrt(dx * dx + dy * dy);
-      if (!(d > r + rb + 2)) return;
-      var ux = dx / d, uy = dy / d, len = Math.min(Math.max(5, r * 1.1), d - rb - r - 1), w = r * 0.75;
-      var tx = q[0] + ux * (r + len), ty = q[1] + uy * (r + len), bx = q[0] + ux * r * 0.4, by = q[1] + uy * r * 0.4;
+    // (a team's way in: an arrow at the game's ball, its point on the ball's edge, in the team's colour -
+    // drawn with the ball, over it (the same day: "I need to see arrows at the game ball"); as long as the
+    // way in leaves room for it. b: the ball, rb its size; q: the join ball, r its size)
+    function arrowIn(b, rb, q, r, col, a) {
+      var dx = q[0] - b[0], dy = q[1] - b[1], d = Math.sqrt(dx * dx + dy * dy), len = Math.min(Math.max(9, rb * 0.65), d - rb - r - 3);
+      if (!(len >= 5)) return;
+      var ux = dx / d, uy = dy / d, tx = b[0] + ux * (rb + 2), ty = b[1] + uy * (rb + 2), bx = tx + ux * len, by = ty + uy * len, w = len * 0.6;
       ctx.globalAlpha = a; ctx.beginPath();
       ctx.moveTo(tx, ty); ctx.lineTo(bx - uy * w, by + ux * w); ctx.lineTo(bx + uy * w, by - ux * w); ctx.closePath();
       ctx.fillStyle = col; ctx.fill(); ctx.lineWidth = 1; ctx.strokeStyle = "rgba(0,0,0,0.6)"; ctx.stroke(); ctx.globalAlpha = 1;
@@ -615,18 +616,24 @@
           return;
         }
         if (it.ln) {
-          var ln = it.ln, f = fog(it.d, ln.k), sc = (it.a[3] + it.b[3]) / 2, col, alpha = 1, lw = ln.w;
+          var ln = it.ln, f = fog(it.d, ln.k), sc = (it.a[3] + it.b[3]) / 2, col, alpha = 1, lw = ln.w, under = 0;
           if (ln.kind === "table") { col = "#f6efe9"; alpha = 0.34; }
           else if (ln.kind === "sideIn") {
-            col = ln.winner ? GOLD : GREY; alpha = ln.winner ? 1 : 0.85;
-            // (▶: the winners' way in turns gold, and wider, as the result comes in)
-            if (ph && ln.winner && ph[ln.k].win < 1) { var w0 = ph[ln.k].win; col = mixHex(GREY, GOLD, w0); alpha = 0.85 + 0.15 * w0; lw = 4 + 3 * w0; }
+            // 👥 a team's way in: its colour (2026-12-05, the user: "the lines should have the color of the
+            // team") - the winners' wider, edged in gold, as the result comes in (▶) - gold: the winners still
+            col = model.teams[ln.k][ln.side] || GREY; alpha = 1;
+            if (ln.winner) { under = ph ? ph[ln.k].win : 1; lw = 4 + 3 * under; }
           }
+          else if (ln.kind === "join" && model.teams[ln.k][ln.side]) { col = model.teams[ln.k][ln.side]; alpha = 1; } // (👥 a team player's way to their team's join ball: the team's colour too)
           else if (ln.kind === "path") { col = colourOf(ln.ids[0]); alpha = ln.a0 + (ln.a1 - ln.a0) * it.u; if (hi === ln.ids[0]) alpha = Math.max(alpha, 0.4); } // (followed: their faint stretches a little clearer)
           else { col = colourOf(ln.ids[0]); alpha = 1; }
           if (ln.ids.length && dimmed(ln.ids)) { alpha *= 0.1; }
           else if (hi !== null && !ln.ids.length) alpha *= 0.5;
           ctx.lineCap = alpha < 0.5 ? "butt" : "round"; // (faint pieces end to end: round ends would show as beads)
+          if (under > 0) { // (the gold edge under it)
+            ctx.beginPath(); ctx.moveTo(it.a[0], it.a[1]); ctx.lineTo(it.b[0], it.b[1]);
+            ctx.globalAlpha = under * alpha * f; ctx.strokeStyle = GOLD; ctx.lineWidth = Math.max(1.6, (lw + 3.5) * sc); ctx.stroke();
+          }
           ctx.beginPath(); ctx.moveTo(it.a[0], it.a[1]); ctx.lineTo(it.b[0], it.b[1]);
           ctx.globalAlpha = alpha * f;
           ctx.strokeStyle = col; ctx.lineWidth = Math.max(0.8, lw * sc);
@@ -696,9 +703,8 @@
           // color of the team and have an arrow pointing toward the game ball"): its team's colour - a gold ring
           // round it as the team wins - and an arrow to the game's ball
           if (hi !== null && nd.ids.indexOf(hi) === -1) a = 0.15;
-          var tc = model.teams[nd.k][nd.side] || GREY, bq = nd.ball.q;
+          var tc = model.teams[nd.k][nd.side] || GREY;
           if (nd.winner && gold > 0) { ctx.globalAlpha = a * fg * gold; ctx.beginPath(); ctx.arc(q[0], q[1], r + Math.max(1.5, 2.6 * q[3]), 0, Math.PI * 2); ctx.fillStyle = GOLD; ctx.fill(); ctx.globalAlpha = 1; }
-          if (bq) joinArrow(q, r, bq, Math.max(2.5, nd.ball.r * bq[3]) * it.sc, tc, a * fg);
           ball(q[0], q[1], r, tc, a * fg);
         } else {
           var m = nd.m, mine = hi === null || m.sides.some(function (s) { return s.players.indexOf(hi) !== -1; });
@@ -709,6 +715,10 @@
           }
           poolBall(q[0], q[1], r, b, a * fg);
           ballR[nd.k] = r;
+          // (👥 each team's way in: its arrow at the ball - faint, as its line, when another player is followed)
+          (nd.joins || []).forEach(function (j) {
+            if (j.q) arrowIn(q, r, j.q, Math.max(2.5, j.r * j.q[3]) * it.sc, model.teams[nd.k][j.side] || GREY, fg * (hi !== null && j.ids.indexOf(hi) === -1 ? 0.15 : 1));
+          });
           if (P && P.now && P.play > 0 && P.play < 1) {
             // (▶, as they play: as each game is won, a gold ring going out from the ball and one in its winners'
             // colour after it)
