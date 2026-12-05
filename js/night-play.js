@@ -61,8 +61,8 @@
 // PMCNightPlay.phase(p, k), .tally(match, q), .card(ctx, night, p, rect, o),
 // .standings(night, p), .caption(night, p): what the views draw from.
 // 🎞 One video's 3D scenes (js/cue-viewer.js - a view mounted out of sight, its
-// picture() lent): .scene(night, k, game) - match k's scene up to its play
-// starting, as p by the second; .drawFrame(ctx, night, p, picture, { scale,
+// picture() lent): .scene(night, k, game, again) - match k's scene up to its play
+// starting (again: the close-up only - a later game of it), as p by the second; .drawFrame(ctx, night, p, picture, { scale,
 // fam, words }) - the video's frame, any size; .film({ width, height, fps,
 // secs, frame(ctx, s, i), onProgress, jpeg }) - drawn frame by frame and encoded
 // (H.264, else JPEG pictures) -> Promise of { blob, format, frames, secs }.
@@ -170,22 +170,26 @@
   // the start of it - the view zooming in on it from the whole night (ZOOM_IN), who plays it (NAMES) - then
   // a moment of its play (SCENE_PLAY), the score as game g (from 0) starts: 0–0 before its first, 1–1
   // before its third when the first two went one each (a game for points: 0–0). No winners: the real shot
-  // and its score card come after it. -> { secs, p(s) (the moment s seconds in, as p), score (each side's,
-  // on the card then) }
-  var SCENE_PLAY = 1;
-  function scene(night, k, g) {
+  // and its score card come after it. Again (a later winning shot of the same match - 2026-12-04, the user,
+  // asked whether every winning shot should have one: "every one"): no zoom from the whole night, no names
+  // on their own - the close-up as it was left, the score so far held (SCENE_HOLD), then its play beginning.
+  // -> { secs, p(s) (the moment s seconds in, as p), score (each side's, on the card then) }
+  var SCENE_PLAY = 1, SCENE_HOLD = 1.5;
+  function scene(night, k, g, again) {
     var m = night.matches[k], G = gamesOf(m), q0, q1;
     g = clamp(Math.floor(g) || 0, 0, G - 1);
     // (from game g-1's end - its flash over - to just before game g's: its score all along)
     if (byPoints(m)) { q0 = 0; q1 = 0.06; }
     else { q0 = g ? tickAt(m, g - 1) + 0.6 / G : 0; q1 = tickAt(m, g) - 0.05 / G; }
     // (from just after k: at k itself the match before is still the one on show, its result in the caption)
+    var lead = again ? SCENE_HOLD : ZOOM_IN + NAMES;
     function p(s) {
+      if (again) return k + U[2] + (U[3] - U[2]) * (q0 + (q1 - q0) * c01((s - lead) / SCENE_PLAY));
       if (s < ZOOM_IN) return k + Math.max(1e-4, U[1] * c01(s / ZOOM_IN));
       if (s < ZOOM_IN + NAMES) return k + U[1] + (U[2] - U[1]) * (s - ZOOM_IN) / NAMES;
-      return k + U[2] + (U[3] - U[2]) * (q0 + (q1 - q0) * c01((s - ZOOM_IN - NAMES) / SCENE_PLAY));
+      return k + U[2] + (U[3] - U[2]) * (q0 + (q1 - q0) * c01((s - lead) / SCENE_PLAY));
     }
-    return { secs: ZOOM_IN + NAMES + SCENE_PLAY, p: p, score: tally(m, q0).score };
+    return { secs: lead + SCENE_PLAY, p: p, score: tally(m, q0).score };
   }
   // A scene's moments, each 0 to 1 (u: how far through the scene): zoom (in, held, back out), the paths
   // growing into the match (grow), it popping in (pop), its players joining their sides (join), the card

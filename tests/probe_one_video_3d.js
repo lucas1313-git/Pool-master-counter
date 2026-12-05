@@ -9,20 +9,22 @@
 // - the choice: ☐ 🧊 3D scenes, off at first, its view (🗺️ Map / 🧵 The whole night) greyed; the
 //   night's scripts not loaded on the page (cues.html, record.html) until a video asks for them, then
 //   with the page's ?v= tag;
-// - ☑ and 🎞 One video: "Drawing 3D scene i of 3 · N%" with a bar before the clips' own progress;
-//   three scenes sent to the computer (H.264), one before each match's first checked winning shot -
-//   Kim v Jo's 2nd game, Bob v Luc's, Kim v Bob's - none before Kim v Jo's 3rd game or the clicked cue;
+// - ☑ and 🎞 One video: "Drawing 3D scene i of 4 · N%" with a bar before the clips' own progress;
+//   four scenes sent to the computer (H.264), one before every checked winning shot (later the same
+//   day, the user: "every one") - the whole scene (4.7 s) before Kim v Jo's 2nd game, Bob v Luc's and
+//   Kim v Bob's, the close-up only (2.5 s) before Kim v Jo's 3rd game - none before the clicked cue;
 // - each scene drawn as ▶ Play draws the match: "Match 1 of 3 · 8-Ball" over "Kim  v  Jo", then the
-//   score as that game starts ("  1 – 0  " - Kim had won the first; the others "  0 – 0  "); no
-//   winners ("🏆 ... won") drawn; every frame of it there (141 - 4.7 s at 30 fps) with the tab in the
-//   background;
-// - the video: 56.1 s - the clips (5 x 6 s), their score cards (4 x 3 s) and the scenes (3 x 4.7 s);
+//   score as that game starts ("  1 – 0  " - Kim had won the first; "  1 – 1  " before the 3rd; the
+//   others "  0 – 0  "); no winners ("🏆 ... won") drawn; every frame of it there (141 - 4.7 s at
+//   30 fps) with the tab in the background;
+// - the video: 58.6 s - the clips (5 x 6 s), their score cards (4 x 3 s) and the scenes (3 x 4.7 s,
+//   1 x 2.5 s);
 //   1920 x 1080, sound all along (silent under the scenes, the recording's tone in the clips); it
 //   decodes without an error; the scenes dark (the night's picture) at their times, the recording
 //   right after each (its test picture), Bob v Luc's score card fading off over Kim v Bob's scene;
 //   frames kept in the screenshot dir to look at;
-// - "🧊 3D scenes: 3." said when done; the scenes gone from the computer's temporary folder;
-// - 🧵 The whole night: three scenes too; no VideoEncoder (Safari before 16.4, a page not on the
+// - "🧊 3D scenes: 4." said when done; the scenes gone from the computer's temporary folder;
+// - 🧵 The whole night: four scenes too; no VideoEncoder (Safari before 16.4, a page not on the
 //   computer itself): drawn as JPEG pictures instead ("mjpeg"), the video made all the same;
 // - no page errors.
 // usage: node tests/probe_one_video_3d.js [screenshot dir]
@@ -118,7 +120,7 @@ const frame = (f, t, name) => { if (OUT) execFileSync(FF, ["-v", "error", "-y", 
     });
     let o = await look();
     check("☐ \"" + o.text + "\" off at first, its view " + JSON.stringify(o.options) + " greyed; the night's scripts not on the page (" + JSON.stringify(o.scripts) + ")",
-      o.text === "🧊 3D scenes" && !o.on && o.view === "map" && o.greyed && JSON.stringify(o.options) === JSON.stringify(["🗺️ Map", "🧵 The whole night"]) && /first winning shot of each match/.test(o.title) && !o.scripts.length && !o.np, o);
+      o.text === "🧊 3D scenes" && !o.on && o.view === "map" && o.greyed && JSON.stringify(o.options) === JSON.stringify(["🗺️ Map", "🧵 The whole night"]) && /^Before every winning shot/.test(o.title) && !o.scripts.length && !o.np, o);
     const rec = await page.browser().newPage();
     await rec.goto(BASE + "record.html", { waitUntil: "domcontentloaded" });
     await sleep(800);
@@ -167,15 +169,15 @@ const frame = (f, t, name) => { if (OUT) execFileSync(FF, ["-v", "error", "-y", 
     const sceneWords = run1.seen.filter((x) => /Drawing the 3D scenes/.test(x.words)), clipWords = run1.seen.filter((x) => /Making one video/.test(x.words));
     const subs = [...new Set(sceneWords.map((x) => x.sub))], sb = sceneWords.map((x) => x.bar);
     check("🧊 while it draws (the tab in the background: " + JSON.stringify([...new Set(sceneWords.map((x) => x.hidden))]) + "): \"" + (sceneWords[0] && sceneWords[0].words) + "\", the bar " + JSON.stringify([...new Set(sb)].slice(0, 12)) + "%, " + JSON.stringify(subs.slice(0, 8)) + " - then the clips' (" + JSON.stringify([...new Set(clipWords.map((x) => x.sub))].slice(0, 4)) + ")",
-      sceneWords.length >= 3 && sceneWords[0].words === "🧊 Drawing the 3D scenes..." && sb.every((b, k) => k === 0 || b >= sb[k - 1]) && [1, 2, 3].every((n) => subs.some((t) => new RegExp("^Drawing 3D scene " + n + " of 3 · \\d+%").test(t))) &&
+      sceneWords.length >= 4 && sceneWords[0].words === "🧊 Drawing the 3D scenes..." && sb.every((b, k) => k === 0 || b >= sb[k - 1]) && [1, 2, 3, 4].every((n) => subs.some((t) => new RegExp("^Drawing 3D scene " + n + " of 4 · \\d+%").test(t))) &&
       clipWords.length >= 1 && run1.seen.indexOf(clipWords[0]) > run1.seen.indexOf(sceneWords[sceneWords.length - 1]), { sceneWords: sceneWords.slice(-5), clipWords: clipWords.slice(0, 3) });
     const scenesAt = reelBody ? reelBody.clips.map((c) => (c.scene ? c.scene.secs : 0)) : null;
-    check("three scenes sent (" + JSON.stringify(sceneHeads) + "), one before each match's first checked winning shot - Kim v Jo's 2nd game, Bob v Luc's, Kim v Bob's: " + JSON.stringify(scenesAt),
-      JSON.stringify(sceneHeads) === JSON.stringify(["h264", "h264", "h264"]) && JSON.stringify(scenesAt) === JSON.stringify([4.7, 0, 0, 4.7, 4.7]) && reelBody.clips.every((c) => !c.scene || /^s[a-z0-9]+$/.test(c.scene.id)), { sceneHeads, scenesAt });
+    check("four scenes sent (" + JSON.stringify(sceneHeads) + "), one before every checked winning shot - the whole one before Kim v Jo's 2nd game, Bob v Luc's, Kim v Bob's, the close-up before Kim v Jo's 3rd, none before the clicked cue: " + JSON.stringify(scenesAt),
+      JSON.stringify(sceneHeads) === JSON.stringify(["h264", "h264", "h264", "h264"]) && JSON.stringify(scenesAt) === JSON.stringify([4.7, 2.5, 0, 4.7, 4.7]) && reelBody.clips.every((c) => !c.scene || /^s[a-z0-9]+$/.test(c.scene.id)), { sceneHeads, scenesAt });
     const drawn = await page.evaluate(() => window.__drawn);
     const has = (s) => drawn.indexOf(s) !== -1;
-    check("each scene drawn as ▶ Play draws its match: \"Match 1 of 3 · 8-Ball\", \"Kim\" \"  v  \" \"Jo\", then \"  1 – 0  \" (Kim won the first); \"Match 2 of 3 · 9-Ball\" and \"Match 3 of 3 · 8-Ball\" at \"  0 – 0  \"; the caption \"Match 1 of 3 · ... · Kim v Jo\"",
-      has("Match 1 of 3 · 8-Ball") && has("Match 2 of 3 · 9-Ball") && has("Match 3 of 3 · 8-Ball") && has("  v  ") && has("  1 – 0  ") && has("  0 – 0  ") && drawn.some((t) => /^Match 1 of 3 · .+ · Kim v Jo$/.test(t)) && !has("  2 – 0  ") && !has("  1 – 1  "),
+    check("each scene drawn as ▶ Play draws its match: \"Match 1 of 3 · 8-Ball\", \"Kim\" \"  v  \" \"Jo\", then \"  1 – 0  \" (Kim won the first), \"  1 – 1  \" before the 3rd; \"Match 2 of 3 · 9-Ball\" and \"Match 3 of 3 · 8-Ball\" at \"  0 – 0  \"; the caption \"Match 1 of 3 · ... · Kim v Jo\"",
+      has("Match 1 of 3 · 8-Ball") && has("Match 2 of 3 · 9-Ball") && has("Match 3 of 3 · 8-Ball") && has("  v  ") && has("  1 – 0  ") && has("  0 – 0  ") && drawn.some((t) => /^Match 1 of 3 · .+ · Kim v Jo$/.test(t)) && has("  1 – 1  ") && !has("  2 – 0  ") && !has("  2 – 1  "),
       drawn.filter((t) => /Match|–|  v  /.test(t)).slice(0, 40));
     const winners = drawn.filter((t) => /🏆.* won/.test(t));
     check("...no winners drawn in a scene (the real shot and its card say that): " + JSON.stringify(winners), winners.length === 0, winners);
@@ -202,27 +204,27 @@ const frame = (f, t, name) => { if (OUT) execFileSync(FF, ["-v", "error", "-y", 
     const reelFile = fs.existsSync(hl) ? fs.readdirSync(hl).filter((f) => /\.mp4$/.test(f)).map((f) => path.join(hl, f))[0] : null;
     const info = reelFile ? JSON.parse(execFileSync(FFPROBE, ["-v", "error", "-show_entries", "stream=codec_type,width,height:format=duration", "-of", "json", reelFile]).toString()) : null;
     const v = info && info.streams.find((s) => s.codec_type === "video"), dur = info ? Number(info.format.duration) : 0;
-    check("🎞 \"" + run1.said + "\" (" + Math.round(run1.ms / 1000) + " s) - " + (reelFile && path.basename(reelFile)) + ": " + dur.toFixed(1) + " s (5 x 6 s clips, 4 x 3 s cards, 3 x 4.7 s scenes = 56.1), " + (v ? v.width + " x " + v.height : "-") + ", sound " + !!(info && info.streams.some((s) => s.codec_type === "audio")),
-      /^🎞 One video: 5 clips, 0:56 - downloaded, and kept in .+Highlights \(.+\.mp4\)\. 🧊 3D scenes: 3\.$/.test(run1.said) && Math.abs(dur - 56.1) < 0.5 && v && v.width === 1920 && v.height === 1080 && info.streams.some((s) => s.codec_type === "audio"), { said: run1.said, dur, info });
+    check("🎞 \"" + run1.said + "\" (" + Math.round(run1.ms / 1000) + " s) - " + (reelFile && path.basename(reelFile)) + ": " + dur.toFixed(1) + " s (5 x 6 s clips, 4 x 3 s cards, 3 x 4.7 s + 2.5 s scenes = 58.6), " + (v ? v.width + " x " + v.height : "-") + ", sound " + !!(info && info.streams.some((s) => s.codec_type === "audio")),
+      /^🎞 One video: 5 clips, 0:5[89] - downloaded, and kept in .+Highlights \(.+\.mp4\)\. 🧊 3D scenes: 4\.$/.test(run1.said) && Math.abs(dur - 58.6) < 0.5 && v && v.width === 1920 && v.height === 1080 && info.streams.some((s) => s.codec_type === "audio"), { said: run1.said, dur, info });
     if (reelFile) {
       const dec = spawnSync(FF, ["-v", "error", "-i", reelFile, "-f", "null", "-"]);
       check("...it decodes from start to end without an error" + (String(dec.stderr).trim() ? ": " + String(dec.stderr).trim().slice(0, 300) : ""), dec.status === 0 && !String(dec.stderr).trim(), String(dec.stderr));
-      // the times: scene 1 0-4.7; Kim v Jo game 2 4.7-10.7, its card -13.7; game 3 13.7-19.7, card -22.7; the clicked cue 22.7-28.7;
-      // scene 2 28.7-33.4; Bob v Luc 33.4-39.4, card -42.4; scene 3 42.4-47.1; Kim v Bob 47.1-53.1, card -56.1
-      const T = { s1a: 0.6, s1names: 3.0, s1play: 4.5, c1: 5.6, card1: 12.0, cue: 25, s2: 31.0, s3start: 42.5, s3: 45.0, c3: 48.0 };
+      // the times: scene 1 0-4.7; Kim v Jo game 2 4.7-10.7, its card -13.7; the close-up 13.7-16.2; game 3 16.2-22.2, card -25.2;
+      // the clicked cue 25.2-31.2; scene 2 31.2-35.9; Bob v Luc 35.9-41.9, card -44.9; scene 3 44.9-49.6; Kim v Bob 49.6-55.6, card -58.6
+      const T = { s1a: 0.6, s1names: 3.0, s1play: 4.5, c1: 5.6, card1: 12.0, again: 15.2, c2: 17.5, cue: 28, s2: 33.5, s3start: 45.0, s3: 47.5, c3: 50.5 };
       const full = (t) => colourAt(reelFile, t, 0, 0, 1920, 1080);
       const at = {};
       Object.keys(T).forEach((k) => { at[k] = full(T[k]); });
       const dark = (c) => lum(c) < 140 && c[0] >= c[2], bright = (c) => lum(c) > 240;
-      check("...the scenes dark - the night's picture - at their times (" + ["s1a", "s1names", "s1play", "s2", "s3"].map((k) => k + " " + at[k].join(",")).join("; ") + "), the recording right after each (" + ["c1", "cue", "c3"].map((k) => k + " " + at[k].join(",")).join("; ") + ")",
-        ["s1a", "s1names", "s1play", "s2", "s3"].every((k) => dark(at[k])) && ["c1", "cue", "c3"].every((k) => bright(at[k])), at);
-      // (the card before a scene - Bob v Luc's - fading off over its start: the middle of the picture lit by the card at 42.5 s, not at 45 s)
+      check("...the scenes dark - the night's picture - at their times (" + ["s1a", "s1names", "s1play", "again", "s2", "s3"].map((k) => k + " " + at[k].join(",")).join("; ") + "), the recording right after each (" + ["c1", "c2", "cue", "c3"].map((k) => k + " " + at[k].join(",")).join("; ") + ")",
+        ["s1a", "s1names", "s1play", "again", "s2", "s3"].every((k) => dark(at[k])) && ["c1", "c2", "cue", "c3"].every((k) => bright(at[k])), at);
+      // (the card before a scene - Bob v Luc's - fading off over its start: the middle of the picture lit by the card at 44.95 s, not at 45.8 s)
       const mid = (t) => colourAt(reelFile, t, 760, 400, 400, 280);
-      const cardOn = mid(41.5), cardGoing = mid(42.45), cardGone = mid(43.3);
+      const cardOn = mid(44.0), cardGoing = mid(44.95), cardGone = mid(45.8);
       check("...Bob v Luc's score card fading off over Kim v Bob's scene: " + cardOn.join(",") + " -> " + cardGoing.join(",") + " -> " + cardGone.join(","), lum(cardGoing) > lum(cardGone) + 20 && lum(cardOn) > lum(cardGone), { cardOn, cardGoing, cardGone });
-      const quiet = loudness(reelFile, 1, 3), tone = loudness(reelFile, 6, 3), quiet3 = loudness(reelFile, 43.5, 2.5);
-      check("...silent under the scenes (" + quiet + " dB, " + quiet3 + " dB), the recording's tone in the clips (" + tone + " dB)", quiet < -60 && quiet3 < -60 && tone > -40, { quiet, tone, quiet3 });
-      [["s1_zoom_in", T.s1a], ["s1_who_plays", T.s1names], ["s1_play_starts", T.s1play], ["s1_into_clip", 4.85], ["clip1", T.c1], ["s2_who_plays", 31.5], ["s3_card_fading", 42.55], ["s3_play_starts", 47.0]].forEach(([n, t]) => frame(reelFile, t, "one_video_3d_" + n + ".png"));
+      const quiet = loudness(reelFile, 1, 3), tone = loudness(reelFile, 6, 3), quiet2 = loudness(reelFile, 14.2, 1.6), quiet3 = loudness(reelFile, 46.0, 2.5);
+      check("...silent under the scenes (" + quiet + " dB, " + quiet2 + " dB, " + quiet3 + " dB), the recording's tone in the clips (" + tone + " dB)", quiet < -60 && quiet2 < -60 && quiet3 < -60 && tone > -40, { quiet, tone, quiet2, quiet3 });
+      [["s1_zoom_in", T.s1a], ["s1_who_plays", T.s1names], ["s1_play_starts", T.s1play], ["s1_into_clip", 4.85], ["clip1", T.c1], ["again_close_up", T.again], ["again_into_clip", 16.35], ["s2_who_plays", 34.0], ["s3_card_fading", 45.05], ["s3_play_starts", 49.4]].forEach(([n, t]) => frame(reelFile, t, "one_video_3d_" + n + ".png"));
     }
     const left = fs.existsSync(SCENES) ? fs.readdirSync(SCENES).filter((f) => sent && reelBody && reelBody.clips.some((c) => c.scene && f.indexOf(c.scene.id) === 0)) : [];
     check("...the scenes gone from the computer's temporary folder once it's made (" + left.length + " left)", reelBody && left.length === 0, left);
@@ -232,11 +234,11 @@ const frame = (f, t, name) => { if (OUT) execFileSync(FF, ["-v", "error", "-y", 
     const run2 = await make(false);
     const braid = await page.evaluate(() => ({ braid: !!window.PMCNightBraid, scripts: [...document.scripts].map((s) => s.getAttribute("src") || "").filter((s) => /night-/.test(s)) }));
     check("🧵 The whole night: \"" + run2.said + "\" - " + JSON.stringify(sceneHeads) + ", its script fetched with the page's tag " + JSON.stringify(braid.scripts),
-      /🧊 3D scenes: 3\.$/.test(run2.said) && sceneHeads.length === 3 && braid.braid && braid.scripts.every((s) => /\?v=20\d{6}[a-z]$/.test(s)) && braid.scripts.some((s) => /night-braid/.test(s)) && braid.scripts.some((s) => /night-play/.test(s)), { said: run2.said, sceneHeads, braid });
+      /🧊 3D scenes: 4\.$/.test(run2.said) && sceneHeads.length === 4 && braid.braid && braid.scripts.every((s) => /\?v=20\d{6}[a-z]$/.test(s)) && braid.scripts.some((s) => /night-braid/.test(s)) && braid.scripts.some((s) => /night-play/.test(s)), { said: run2.said, sceneHeads, braid });
     if (OUT) { const hl2 = fs.readdirSync(hl).map((f) => path.join(hl, f)).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0]; frame(hl2, 3.0, "one_video_3d_braid_who_plays.png"); }
     await page.evaluate(() => { const s = document.querySelector(".cv-one-3d-view"); s.value = "map"; s.dispatchEvent(new Event("change", { bubbles: true })); window.VideoEncoder = undefined; });
     const run3 = await make(false);
-    check("no VideoEncoder: drawn as JPEG pictures (" + JSON.stringify(sceneHeads) + "), the video made all the same - \"" + run3.said + "\"", JSON.stringify(sceneHeads) === JSON.stringify(["mjpeg", "mjpeg", "mjpeg"]) && /^🎞 One video: 5 clips, 0:56 - .+ 🧊 3D scenes: 3\.$/.test(run3.said), { sceneHeads, said: run3.said });
+    check("no VideoEncoder: drawn as JPEG pictures (" + JSON.stringify(sceneHeads) + "), the video made all the same - \"" + run3.said + "\"", JSON.stringify(sceneHeads) === JSON.stringify(["mjpeg", "mjpeg", "mjpeg", "mjpeg"]) && /^🎞 One video: 5 clips, 0:5[89] - .+ 🧊 3D scenes: 4\.$/.test(run3.said), { sceneHeads, said: run3.said });
     if (OUT) { const hl3 = fs.readdirSync(hl).map((f) => path.join(hl, f)).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0]; frame(hl3, 3.0, "one_video_3d_mjpeg_who_plays.png"); }
     void other;
   } finally {

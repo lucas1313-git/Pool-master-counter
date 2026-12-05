@@ -614,10 +614,12 @@ Not part of the app - helpers for testing and for running this machine's own cop
   racks), five checked cues (two wins of the race's match, a clicked cue, the other two matches'
   wins) - ☐ 🧊 3D scenes off at first, its view greyed, the night's scripts not loaded on cues.html
   or record.html until asked for (then with the page's ?v= tag); ☑ 🎞 One video with the tab in the
-  background: "Drawing 3D scene i of 3 · N%" before the clips' bar, three H.264 scenes sent, before
-  each match's first checked win only (not the race's 2nd win, not the clicked cue), each drawn as ▶
-  draws its match ("Match 1 of 3 · 8-Ball", "Kim  v  Jo", then "  1 – 0  " as the 2nd game starts;
-  no winners), 141 frames each (4.7 s at 30 fps); the video 56.1 s, 1920 x 1080, sound all along
+  background: "Drawing 3D scene i of 4 · N%" before the clips' bar, four H.264 scenes sent, one
+  before every checked win (the user: "every one") - the whole scene (4.7 s, 141 frames at 30 fps)
+  before each match's first, the close-up only (2.5 s) before the race's 2nd win, none before the
+  clicked cue - each drawn as ▶ draws its match ("Match 1 of 3 · 8-Ball", "Kim  v  Jo", then
+  "  1 – 0  " as the 2nd game starts, "  1 – 1  " as the 3rd does; no winners); the video 58.6 s,
+  1920 x 1080, sound all along
   (silent under the scenes), decoding cleanly, dark scenes and the recording right after each, the
   score card before a scene fading off over it; the scenes deleted after; 🧵 The whole night; no
   VideoEncoder: JPEG pictures; no page errors. Needs ffmpeg.
