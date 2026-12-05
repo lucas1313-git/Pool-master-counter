@@ -8822,6 +8822,7 @@
       // (✏️ put in afterwards, not tapped at the table)
       fixedAfter: true
     });
+    trackGame(state.gameHistory[0], "fix");
     trimGameHistory();
     if (!noStatsMode) {
       applyPairwiseRatingResult(p.name, q.name, ts, currentGameRatingWeight());
@@ -8925,6 +8926,7 @@
       tags: null,
       fixedAfter: true
     });
+    trackGame(state.gameHistory[0], "fix");
     trimGameHistory();
     if (!noStatsMode) {
       applyTeamGameRatingResult(state.rotatingTeamsEnabled, winnerNames, loserNames, ts, currentGameRatingWeight());
@@ -10497,6 +10499,7 @@
       breakerName: state.currentGame.trackEvents ? state.currentGame.breakerName || null : null,
       tags: null
     });
+    trackGame(state.gameHistory[0], "board");
     if (state.currentGame.trackEvents) startNextRackTracking(winnerNames);
     // The race is closed the moment this win reaches it - saved, so a
     // reload with the win popup still open closes and archives it then
@@ -28318,7 +28321,33 @@
   // the in-app Back buttons already behaved before this existed.
   // ---------------------------------------------------------------------
 
+  // 📊 Usage tracking (js/analytics.js): a game as it's saved - what was played and how it came in (the
+  // board, a fixed score, a tournament), never who played it
+  function trackGame(g, via) {
+    if (!window.PMCAnalytics || !g) return;
+    window.PMCAnalytics.track("game_recorded", { game_type: String(g.gameType || ""), unit: String(g.unit || ""), target: typeof g.target === "number" ? g.target : 0,
+      team: g.isTeam ? "yes" : "no", rotating_teams: g.rotatingTeams ? "yes" : "no", via: via, mode: String(state.currentGame && state.currentGame.mode || "") });
+  }
+  // ...and its panel (Backup & Restore): this device's ID - on, off, or not an ID
+  function wireUsagePanel() {
+    var input = document.getElementById("usage-id-input"), status = document.getElementById("usage-status"), summary = document.getElementById("usage-panel-summary");
+    if (!input || !window.PMCAnalytics) return;
+    function show(msg) {
+      var id = window.PMCAnalytics.id();
+      summary.textContent = id ? T("usage.onSummary", { id: id }) : T("usage.offSummary");
+      status.textContent = msg || summary.textContent;
+      if (id) input.value = id;
+    }
+    document.getElementById("btn-usage-on").addEventListener("click", function () {
+      if (!input.value.trim()) { show(T("usage.bad")); return; }
+      show(window.PMCAnalytics.set(input.value) ? "" : T("usage.bad"));
+    });
+    document.getElementById("btn-usage-off").addEventListener("click", function () { window.PMCAnalytics.set(""); input.value = ""; show(); });
+    show();
+  }
+
   function pushScreenHistory(screen, extra) {
+    if (window.PMCAnalytics) window.PMCAnalytics.screen(screen); // (📊 its name only - never whose page)
     var onMain = !appRoot.classList.contains("hidden");
     var state = { screen: screen };
     var hash = "#" + screen;
@@ -28339,6 +28368,7 @@
 
   window.addEventListener("popstate", function (e) {
     var state = e.state;
+    if (window.PMCAnalytics) window.PMCAnalytics.screen(state && state.screen ? state.screen : "main");
     if (!state || !state.screen || state.screen === "main") {
       if (!playerPageView.classList.contains("hidden")) closePlayerStatsPage(true);
       else if (!allPlayersPageView.classList.contains("hidden")) closeAllPlayersPage(true);
@@ -40088,6 +40118,7 @@
       raceTally: tally || null,
       tournamentId: TOURNAMENT.createdAt
     });
+    trackGame(state.gameHistory[0], "tournament");
     trimGameHistory();
     var rackWeight = ratingWeightFor(TOURNAMENT.gameType, TOURNAMENT.target);
     if (isTeam) applyTeamRatingResult(winnerMembers, loserMembers, ts, rackWeight);
@@ -46668,6 +46699,8 @@
   });
 
   wireCollapsiblePanel("backup-panel", "btn-toggle-backup-panel");
+  wireCollapsiblePanel("usage-panel", "btn-toggle-usage-panel");
+  wireUsagePanel();
   wireCollapsiblePanel("challonge-panel", "btn-toggle-challonge-panel");
   // This computer's server: the code other devices pair with, and who's
   // paired - only shown on the computer itself (see js/pairing.js).

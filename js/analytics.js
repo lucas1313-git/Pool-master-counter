@@ -1,0 +1,143 @@
+// 📊 Usage tracking (2026-12-05, the user: "i need to be able to offer a stream down version of this app, I
+// would like to keep track of my interactions in google tag manager or analytics, so we can figure out what
+// to offer to a player that don't want all the bells and wisles this app offers").
+//
+// Off until an ID is pasted on this device (Backup & Restore › 📊 Usage tracking): a Google Analytics 4 one
+// (G-…, loads gtag.js) or a Tag Manager container (GTM-…, loads gtm.js - its tags then pick up the events
+// below from the dataLayer). Kept in this browser only, never in a backup. Then it sends:
+// - page_view: the page as it opens, then each screen (Leaderboard, a player's page...) by its name only -
+//   never whose page it is;
+// - ui_click: each button, link, tab or menu item used - by its id, its menu key or its words' key, never
+//   what it says (a chip says a name) - where it was (the panel, page or sheet round it), and for a
+//   panel's toggle whether it opened;
+// - setting_change: a checkbox, a choice, a slider - its value only when it's a code (a theme, a
+//   language, a game), never anything typed, never a player;
+// - game_recorded: each game as it's saved - its type, its unit and target, a team or not, how it came in
+//   (js/app.js - trackGame).
+// Every hit's address is the page's own and its screen's name - never the part after # as it stands (a
+// player's page has their name there) - with no referrer, no Google signals, no ad personalisation.
+//
+// window.PMCAnalytics: { id() (the ID on this device, or ""), set(id) (true - "" turns it off - or false:
+//   not an ID), track(name, params), screen(name), sent (tests: what went, newest last) }
+(function () {
+  "use strict";
+  var KEY = "poolMasterCounter.analyticsId.v1", ID_RE = /^(G|GTM)-[A-Z0-9]{4,14}$/;
+  var ver = ((document.currentScript && document.currentScript.src || "").match(/[?&]v=([\w-]+)/) || [])[1] || "";
+  var id = "", started = [], screenNow = "main", sent = [];
+  var OWN = ["control", "area", "opening", "choice", "game_type", "unit", "target", "team", "rotating_teams", "via", "mode"];
+
+  function read() { try { var v = localStorage.getItem(KEY) || ""; return ID_RE.test(v) ? v : ""; } catch (e) { return ""; } }
+  function page() { return (location.pathname.split("/").pop() || "index.html").replace(/\.html?$/, "") || "index"; }
+  function here() { return location.origin + location.pathname + (screenNow !== "main" ? "#" + screenNow : ""); }
+  function lang() { try { return localStorage.getItem("poolMasterCounter.language.v1") || ""; } catch (e) { return ""; } }
+  function gtm() { return /^GTM-/.test(id); }
+  function gtag() { window.dataLayer.push(arguments); }
+
+  // (its script, once an ID is on: gtag.js for G-, gtm.js for GTM-; a G- ID set after another one this
+  // session is configured too - each hit goes to the one on now, send_to)
+  function start() {
+    if (!id || started.indexOf(id) !== -1) return;
+    window.dataLayer = window.dataLayer || [];
+    var first = !started.length, s;
+    started.push(id);
+    if (gtm()) {
+      window.dataLayer.push({ app_version: ver, ui_language: lang(), "gtm.start": Date.now(), event: "gtm.js" });
+      s = "https://www.googletagmanager.com/gtm.js?id=" + encodeURIComponent(id);
+    } else {
+      if (first) gtag("js", new Date());
+      gtag("config", id, { send_page_view: false, page_location: here(), page_referrer: "", page_title: page(), allow_google_signals: false, allow_ad_personalization_signals: false });
+      gtag("set", "user_properties", { app_version: ver, ui_language: lang() });
+      s = "https://www.googletagmanager.com/gtag/js?id=" + encodeURIComponent(id);
+    }
+    var el = document.createElement("script");
+    el.async = true; el.src = s;
+    (document.head || document.documentElement).appendChild(el);
+  }
+
+  function track(name, params) {
+    if (!id) return;
+    start();
+    var p = { page: page(), screen: screenNow, page_location: here(), page_referrer: "", page_title: screenNow === "main" ? page() : screenNow }, k;
+    for (k in params || {}) if (Object.prototype.hasOwnProperty.call(params, k)) p[k] = params[k];
+    sent.push({ event: name, params: p });
+    if (sent.length > 300) sent.shift();
+    // (Tag Manager keeps what each push says until a later one changes it: every event's own words cleared
+    // first, so a click doesn't carry the last setting's choice)
+    if (gtm()) { var o = { event: name }; OWN.forEach(function (x) { o[x] = undefined; }); for (k in p) o[k] = p[k]; window.dataLayer.push(o); }
+    else { p.send_to = id; gtag("event", name, p); }
+  }
+  function screen(name) {
+    name = String(name || "main").replace(/[^\w-]/g, "").slice(0, 40) || "main";
+    if (name === screenNow) return;
+    screenNow = name;
+    track("page_view", {});
+  }
+
+  // ---- what a control is called, and where it is ----
+  function norm(s) { return String(s).replace(/\d+/g, "#").slice(0, 100); }
+  function classOf(el) { var c = el.getAttribute("class"); return typeof c === "string" ? c : ""; }
+  // (the panel, page, sheet or dialog round it - by its id)
+  function areaOf(el) {
+    for (var e = el.parentElement; e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
+      if (e.id && (/^(SECTION|DIALOG|HEADER|ASIDE|NAV|MAIN|FOOTER)$/.test(e.tagName) || /(^|[\s-])(panel|page|modal|overlay|sheet|dialog|popup|menu)(\s|$)/.test(classOf(e)))) return norm(e.id); // (not a panel's body)
+    }
+    return page();
+  }
+  // (its words' key - on it, or on what's inside it)
+  function wordsOf(el) {
+    var k = el.getAttribute("data-i18n") || el.getAttribute("data-i18n-html") || el.getAttribute("data-i18n-aria-label");
+    if (k) return k;
+    var c = el.querySelector && el.querySelector("[data-i18n],[data-i18n-html]");
+    return c ? c.getAttribute("data-i18n") || c.getAttribute("data-i18n-html") : "";
+  }
+  var PLAIN = /^(btn|btn-[a-z]+|small|large|active|selected|hidden|on|off|open|primary|secondary|ghost|danger|is-[\w-]+|has-[\w-]+)$/;
+  function controlOf(el) {
+    if (el.id && /^[A-Za-z][\w-]*$/.test(el.id)) return norm(el.id);
+    var mk = el.getAttribute("data-menu-key");
+    if (mk) return "menu:" + norm(mk);
+    if (el.type === "radio" && el.name) return "radio:" + norm(el.name);
+    var w = wordsOf(el);
+    if (w) return "words:" + norm(w);
+    var cls = classOf(el).split(/\s+/).filter(function (c) { return c && !PLAIN.test(c); })[0];
+    return (cls ? norm(cls) : el.tagName.toLowerCase()) + "@" + areaOf(el);
+  }
+
+  var CLICKS = "button, a[href], [role=button], [role=tab], [role=menuitem], [role=switch], summary, .panel-summary, [data-menu-key], canvas";
+  document.addEventListener("click", function (ev) {
+    if (!id) return;
+    var el = ev.target && ev.target.closest ? ev.target.closest(CLICKS) : null;
+    if (!el) return;
+    var p = { control: controlOf(el), area: areaOf(el) }, ex = el.getAttribute("aria-expanded");
+    if (ex === "true" || ex === "false") p.opening = ex === "false" ? "yes" : "no"; // (a toggle, before it acts)
+    track("ui_click", p);
+  }, true);
+  // (a value only when it's a code: lower case, no date or long number in it - a player's id has both, a
+  // name a capital)
+  var CODE = /^[a-z0-9]+([._-][a-z0-9]+)*$/;
+  function code(v) { v = String(v); return CODE.test(v) && !/\d{4}/.test(v) && v.length <= 40 ? v : ""; }
+  document.addEventListener("change", function (ev) {
+    var el = ev.target;
+    if (!id || !el || !el.tagName) return;
+    var t = String(el.type || "").toLowerCase(), p = { control: controlOf(el), area: areaOf(el) }, v = "";
+    if (t === "radio" && !el.checked) return;
+    if (t === "checkbox") v = el.checked ? "on" : "off";
+    else if (t === "range") v = String(Number(el.value));
+    else if (t === "radio" || el.tagName === "SELECT") v = code(el.value);
+    if (v) p.choice = v;
+    track("setting_change", p);
+  }, true);
+
+  function set(v) {
+    v = String(v || "").trim().toUpperCase();
+    if (v && !ID_RE.test(v)) return false;
+    try { if (v) localStorage.setItem(KEY, v); else localStorage.removeItem(KEY); } catch (e) { return false; }
+    var was = id;
+    id = v;
+    if (id && id !== was) track("page_view", {});
+    return true;
+  }
+
+  id = read();
+  if (id) track("page_view", {});
+  window.PMCAnalytics = { id: function () { return id; }, set: set, track: track, screen: screen, sent: sent };
+})();

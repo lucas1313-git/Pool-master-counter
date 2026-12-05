@@ -722,6 +722,12 @@ Not part of the app - helpers for testing and for running this machine's own cop
   a race, who came in, partners switched, a game filed and still open counted once, the pool
   day, the players' ratings through it and after each game - addRatings; two games for points won
   one each, each game's points by the match's sides): tests/unit/night-timeline.test.js, in `npm test`.
+- **probe_analytics.js** — 📊 Usage tracking (js/analytics.js, 2026-12-05): off at first (no
+  request to Google, nothing sent); Backup & Restore › 📊 Usage tracking turns it on with a GTM- or G-
+  ID ("nope" refused); a panel toggle, a player's page (its screen's name, never the name in the
+  browser's address), a theme change and a rack won on the board, each as its event; no player name or
+  id anywhere in what went; never in a backup; Turn off stops it; 🎞️ Cues loads it too. Google's
+  scripts are answered with an empty one. `node tests/probe_analytics.js` (its own server on 4296).
 - **probe_night_play.js** — ▶ Play in 🧊 The night in 3D (2026-12-04, "what we need is the actual
   visualisations to be drawn progressively and animated"; "the 3d animation is going too fast"; then
   2026-12-05, game by game: "the 3d animation should show every game ... the game number ... 0 of 5 1 of

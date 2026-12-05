@@ -271,10 +271,12 @@ Written by `node tests/tagalog_review.js` - run it again after changes.
 | `leaderboard.whyTermRating` | Rating: ÷ 20 = |
 | `board.quickSettings` | Quick settings |
 
-## Mostly English words (16)
+## Mostly English words (18)
 
 | Key | English | Tagalog now |
 |---|---|---|
+| `usage.idLabel` | Google Analytics or Tag Manager ID | ID ng Google Analytics o Tag Manager |
+| `usage.idPlaceholder` | G-XXXXXXXXXX or GTM-XXXXXXX | G-XXXXXXXXXX o GTM-XXXXXXX |
 | `ballsLeft.keypadHint` | Number pad: type it, Enter = OK | Number pad: i-type, Enter = OK |
 | `payouts.sidePotPlaceholder` | e.g. Break and run | hal. Break and run |
 | `playerPage.clubTeamWinRate` | Team win rate | Win rate ng team |

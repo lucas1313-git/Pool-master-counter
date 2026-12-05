@@ -1,0 +1,172 @@
+// 📊 Usage tracking (js/analytics.js, 2026-12-05 - the user: "keep track of my interactions in google tag
+// manager or analytics, so we can figure out what to offer to a player that don't want all the bells and
+// wisles this app offers"). Google's scripts are never fetched: the browser's requests to
+// googletagmanager.com are answered with an empty script and noted; what would go is read from the
+// dataLayer and PMCAnalytics.sent.
+// - off at first: no request to Google, no dataLayer, nothing sent - clicks or not;
+// - Backup & Restore › 📊 Usage tracking: "nope" isn't an ID (the message says so); "gtm-test123" turns it on
+//   (upper case: GTM-TEST123) - the summary says so, gtm.js?id=GTM-TEST123 is fetched, "gtm.js" and a
+//   page_view pushed;
+// - a panel's toggle: ui_click with its id, its area and opening "yes";
+// - a player's 📊 page: page_view "player", its address ending #player while the browser's has their name -
+//   back: page_view "main"; nowhere in what went is the player's name;
+// - 🎨 Theme: setting_change, theme-select, choice "emerald-rail"; the click after it carries no choice;
+// - a rack won on the board ("1" "+"): game_recorded - 8ball, rack, not a team, by the board;
+// - the ID is never in a backup (Backup's device settings leave it out);
+// - Turn off: the ID gone from the device, nothing more sent;
+// - a G- ID: gtag.js?id=G-TEST1234, config without its own page view, no Google signals, every event sent
+//   to it; 🎞️ Cues (cues.html) fetches it too;
+// - no page errors.
+// Its own file server on 4296.
+// usage: node tests/probe_analytics.js
+const puppeteer = require("puppeteer-core");
+const http = require("http");
+const fs = require("fs");
+const path = require("path");
+const EXE = "/Users/lucmartin/.cache/puppeteer/chrome/mac_arm-154.0.8037.57/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
+const REPO = path.join(__dirname, "..");
+const PORT = 4296, BASE = "http://localhost:" + PORT + "/";
+let fails = 0;
+function check(label, ok, extra) { console.log((ok ? "PASS " : "FAIL ") + label + (extra !== undefined && !ok ? "  " + JSON.stringify(extra).slice(0, 1500) : "")); if (!ok) fails++; }
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml" };
+const NAME = "Zanzibar Quill";
+
+(async () => {
+  const site = http.createServer((req, res) => {
+    let p = decodeURIComponent(new URL(req.url, BASE).pathname);
+    if (p.endsWith("/")) p += "index.html";
+    const f = path.join(REPO, p);
+    if (!f.startsWith(REPO) || p.startsWith("/api/") || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end("404"); }
+    res.writeHead(200, { "Content-Type": TYPES[path.extname(f)] || "application/octet-stream" });
+    fs.createReadStream(f).pipe(res);
+  });
+  await new Promise((ok) => site.listen(PORT, ok));
+  const browser = await puppeteer.launch({ executablePath: EXE, headless: "new", defaultViewport: { width: 1180, height: 820 } });
+  const errors = [], google = [];
+  try {
+    const page = await browser.newPage();
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.setRequestInterception(true);
+    page.on("request", (r) => {
+      if (/googletagmanager\.com|google-analytics\.com/.test(r.url())) { google.push(r.url()); r.respond({ status: 200, contentType: "text/javascript", body: "" }); }
+      else r.continue();
+    });
+    const load = async (id, file) => {
+      await page.goto(BASE + "manifest.json");
+      await page.evaluate((id, name) => {
+        localStorage.clear();
+        ["onboardingSeen.v1", "boardTipsSeen.v1", "homeScreenTipSeen.v1", "migratedFromRepo.v1"].forEach((k) => localStorage.setItem("poolMasterCounter." + k, "1"));
+        if (id) localStorage.setItem("poolMasterCounter.analyticsId.v1", id);
+        localStorage.setItem("poolMasterCounter.state.v2", JSON.stringify({ players: [name, "Jo"].map((n, i) => ({ id: "2026-12-05-17000000" + i + "-ab1" + i, name: n, playing: true, balls: 0 })), playerWins: {}, teamWins: {}, teamMvpWins: {}, gameHistory: [], gamesPlayedCount: 0,
+          currentGame: { mode: "individual", gameType: "8ball", target: 1, unit: "rack" }, raceToWinsTarget: 5, rotation: { enabled: false, order: [], every: 1 } }));
+      }, id, NAME);
+      await page.goto(BASE + (file || ""), { waitUntil: "networkidle2" });
+      await sleep(900);
+    };
+    const sent = () => page.evaluate(() => (window.PMCAnalytics ? window.PMCAnalytics.sent : []).map((x) => x));
+    const layer = () => page.evaluate(() => JSON.stringify((window.dataLayer || []).map((x) => (x && typeof x.length === "number" && !Array.isArray(x) ? Array.prototype.slice.call(x) : x))));
+    const click = async (sel) => { await page.evaluate((s) => document.querySelector(s).click(), sel); await sleep(250); };
+
+    // ---- off at first ----
+    await load("");
+    await click("#btn-toggle-players-panel");
+    await click("#btn-toggle-players-panel");
+    const off = await page.evaluate(() => ({ module: typeof window.PMCAnalytics, id: window.PMCAnalytics && window.PMCAnalytics.id(), layer: typeof window.dataLayer, summary: document.getElementById("usage-panel-summary").textContent }));
+    check("off at first: no ID, no dataLayer, nothing sent, no request to Google - \"" + off.summary + "\"",
+      off.module === "object" && off.id === "" && off.layer === "undefined" && (await sent()).length === 0 && google.length === 0 && off.summary === "Off: nothing is sent.", { off, google });
+
+    // ---- turned on in Backup & Restore ----
+    await click("#btn-toggle-backup-panel");
+    await click("#btn-toggle-usage-panel");
+    await page.evaluate(() => { document.getElementById("usage-id-input").value = "nope"; });
+    await click("#btn-usage-on");
+    const bad = await page.evaluate(() => ({ status: document.getElementById("usage-status").textContent, id: window.PMCAnalytics.id() }));
+    check("\"nope\": " + JSON.stringify(bad.status) + ", still off", bad.status === "That isn't an ID: it starts with G- or GTM-." && bad.id === "" && google.length === 0, bad);
+    await page.evaluate(() => { document.getElementById("usage-id-input").value = " gtm-test123 "; });
+    await click("#btn-usage-on");
+    await sleep(300);
+    const on = await page.evaluate(() => ({ status: document.getElementById("usage-status").textContent, summary: document.getElementById("usage-panel-summary").textContent, id: window.PMCAnalytics.id(), kept: localStorage.getItem("poolMasterCounter.analyticsId.v1") }));
+    let L = JSON.parse(await layer()), S = await sent();
+    check("\"gtm-test123\": on - \"" + on.summary + "\", gtm.js fetched (" + google.join(", ") + "), gtm.js and a page_view pushed",
+      on.id === "GTM-TEST123" && on.kept === "GTM-TEST123" && on.summary === "On: GTM-TEST123, on this device." && google.some((u) => /gtm\.js\?id=GTM-TEST123$/.test(u)) && L.some((x) => x.event === "gtm.js") && L.some((x) => x.event === "page_view" && x.page_location === BASE + "index.html" || x.event === "page_view" && x.page_location === BASE.replace(/\/$/, "/")) && S.length === 1, { on, google, L, S });
+
+    // ---- a panel's toggle ----
+    await click("#btn-toggle-players-panel");
+    S = await sent();
+    const tog = S[S.length - 1];
+    check("a panel's toggle: " + JSON.stringify(tog.params && { control: tog.params.control, area: tog.params.area, opening: tog.params.opening }),
+      tog.event === "ui_click" && tog.params.control === "btn-toggle-players-panel" && tog.params.area === "players-panel" && tog.params.opening === "yes", tog);
+
+    // ---- a player's page: its name, never theirs ----
+    await page.evaluate((name) => [...document.querySelectorAll(".roster-stats-btn")].find((b) => b.getAttribute("aria-label").indexOf(name) !== -1).click(), NAME);
+    await sleep(500);
+    const hash = await page.evaluate(() => location.hash);
+    S = await sent();
+    const pv = S.filter((x) => x.event === "page_view").pop(), statsClick = S.filter((x) => x.event === "ui_click").pop();
+    await page.evaluate(() => history.back());
+    await sleep(500);
+    S = await sent();
+    const pvBack = S.filter((x) => x.event === "page_view").pop();
+    check("a player's page: page_view \"" + (pv && pv.params.screen) + "\" at " + (pv && pv.params.page_location) + " (the browser's: " + hash + "), its button " + (statsClick && statsClick.params.control) + "; back: \"" + (pvBack && pvBack.params.screen) + "\"",
+      /^#player\//.test(hash) && pv.params.screen === "player" && pv.params.page_location === BASE + "#player" && statsClick.params.control === "roster-stats-btn@players-panel" && pvBack.params.screen === "main" && pvBack.params.page_location === BASE, { pv, statsClick, pvBack, hash });
+
+    // ---- a setting ----
+    await page.select("#theme-select", "emerald-rail");
+    await sleep(300);
+    await click("#btn-toggle-players-panel");
+    S = await sent();
+    const setc = S.filter((x) => x.event === "setting_change").pop();
+    L = JSON.parse(await layer());
+    const lastClick = L.filter((x) => x.event === "ui_click").pop();
+    check("🎨 Theme: " + JSON.stringify(setc && setc.params && { control: setc.params.control, choice: setc.params.choice }) + "; the click after it carries no choice (" + JSON.stringify(lastClick && lastClick.choice) + ")",
+      setc && setc.params.control === "theme-select" && setc.params.choice === "emerald-rail" && (await page.evaluate(() => { const l = window.dataLayer.filter((x) => x.event === "ui_click"), o = l[l.length - 1]; return "choice" in o && o.choice === undefined; })), { setc, lastClick });
+
+    // ---- a game recorded ----
+    await page.keyboard.press("1"); await sleep(250);
+    await page.keyboard.press("NumpadAdd"); await sleep(600);
+    S = await sent();
+    const game = S.filter((x) => x.event === "game_recorded").pop(), hist = await page.evaluate(() => JSON.parse(localStorage.getItem("poolMasterCounter.state.v2")).gameHistory.length);
+    check("a rack won on the board: " + JSON.stringify(game && game.params && { game_type: game.params.game_type, unit: game.params.unit, target: game.params.target, team: game.params.team, via: game.params.via, mode: game.params.mode }) + " (" + hist + " in the history)",
+      hist === 1 && game && game.params.game_type === "8ball" && game.params.unit === "rack" && game.params.target === 1 && game.params.team === "no" && game.params.via === "board" && game.params.mode === "individual", game);
+
+    // ---- never a name ----
+    const all = await layer() + JSON.stringify(await sent());
+    const leaks = [NAME, "Zanzibar", "Quill", "17000000"].filter((w) => all.indexOf(w) !== -1);
+    check("nowhere in what went (" + (await sent()).length + " events): the player's name or id", leaks.length === 0, leaks);
+
+    // ---- never in a backup ----
+    const app = fs.readFileSync(path.join(REPO, "js/app.js"), "utf8"), keys = (app.match(/function deviceSettingKeys\(\) \{[\s\S]*?\n  \}/) || [""])[0];
+    check("never in a backup: Backup's device settings (" + (keys.match(/"[^"]+"/g) || []).length + " keys) leave it out", keys.length > 100 && keys.indexOf("analyticsId") === -1);
+
+    // ---- turned off ----
+    await click("#btn-usage-off");
+    const n0 = (await sent()).length;
+    await click("#btn-toggle-players-panel");
+    const offAgain = await page.evaluate(() => ({ id: window.PMCAnalytics.id(), kept: localStorage.getItem("poolMasterCounter.analyticsId.v1"), summary: document.getElementById("usage-panel-summary").textContent }));
+    check("Turn off: \"" + offAgain.summary + "\", the ID gone, nothing more sent", offAgain.id === "" && offAgain.kept === null && offAgain.summary === "Off: nothing is sent." && (await sent()).length === n0, offAgain);
+
+    // ---- a Google Analytics ID ----
+    google.length = 0;
+    await load("G-TEST1234");
+    await click("#btn-toggle-players-panel");
+    L = JSON.parse(await layer());
+    const cfg = L.find((x) => Array.isArray(x) && x[0] === "config"), evs = L.filter((x) => Array.isArray(x) && x[0] === "event");
+    check("G-TEST1234: gtag.js fetched, config " + JSON.stringify(cfg && cfg[2]) + ", events " + evs.map((x) => x[1]).join(", ") + " - each to G-TEST1234",
+      google.some((u) => /gtag\/js\?id=G-TEST1234$/.test(u)) && cfg && cfg[1] === "G-TEST1234" && cfg[2].send_page_view === false && cfg[2].allow_google_signals === false && cfg[2].allow_ad_personalization_signals === false && cfg[2].page_referrer === "" &&
+      evs.map((x) => x[1]).join() === "page_view,ui_click" && evs.every((x) => x[2].send_to === "G-TEST1234") && evs[1][2].control === "btn-toggle-players-panel", { google, L });
+    google.length = 0;
+    await page.goto(BASE + "cues.html", { waitUntil: "networkidle2" });
+    await sleep(600);
+    check("🎞️ Cues: gtag.js fetched there too (" + google.join(", ") + ")", google.some((u) => /gtag\/js\?id=G-TEST1234$/.test(u)), google);
+
+    check("no page errors", errors.length === 0, errors);
+  } catch (e) {
+    check("crashed: " + (e && e.stack || e), false);
+  } finally {
+    await browser.close();
+    site.close();
+    console.log(fails ? fails + " FAILED" : "all passed");
+    process.exit(fails ? 1 : 0);
+  }
+})();

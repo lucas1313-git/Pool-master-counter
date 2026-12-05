@@ -1,0 +1,42 @@
+# 📊 Usage tracking
+
+What the app's features are actually used for, sent to your own Google Analytics, so you can decide what a lighter version keeps. It's off on every device until an ID is pasted there.
+
+## Turning it on
+
+On each device you want counted: **💾 Backup & Restore › 📊 Usage tracking**, paste the ID, **Turn on**.
+
+- A **Tag Manager** container (`GTM-…`): the events go to its dataLayer, and its tags decide where they go (set it up once, below).
+- A **Google Analytics 4** measurement ID (`G-…`): the events go straight to that property, nothing to set up in Tag Manager.
+
+The ID stays on that device: it's never in a backup, and **Turn off** removes it.
+
+## What is sent
+
+| Event | When | Its own parameters |
+|---|---|---|
+| `page_view` | the page opens; each screen (Leaderboard, a player's page...) | `screen` (its name, never whose page) |
+| `ui_click` | a button, link, tab, menu item or panel toggle is used | `control` (its id, `menu:` key or `words:` key), `area` (the panel or page round it), `opening` (a toggle: `yes` / `no`) |
+| `setting_change` | a checkbox, a choice or a slider changes | `control`, `area`, `choice` (only a code: `on` / `off`, a theme, a language, a game) |
+| `game_recorded` | a game is saved | `game_type`, `unit`, `target`, `team`, `rotating_teams`, `via` (`board`, `fix`, `tournament`), `mode` |
+
+Every event also has `page` (index, cues, record), `screen`, and `page_location`. That is the page's address with the screen's name, never the part after `#` as it stands, since a player's page has their name there. Two user properties go with them: `app_version` and `ui_language`.
+
+Never sent: names, player ids, scores, notes, anything typed, what a button says. There's no referrer, no Google signals and no ad personalisation. `tests/probe_analytics.js` checks this.
+
+## Tag Manager, once
+
+1. **Admin › Import Container**, choose `docs/gtm-container.json`, **Merge**, then **Rename conflicting** (it was written by hand: check what it shows before confirming).
+2. **Variables › PMC - GA4 measurement ID**: replace `G-XXXXXXXXXX` with your GA4 measurement ID.
+3. **Preview** with the app open and an ID on: `ui_click` and the others should show, with the **PMC - GA4 app events** tag firing. Then **Submit**.
+
+It brings in: a Google tag (no page view of its own), a trigger on the four events, one GA4 event tag sending each under its own name with the parameters above, and a variable for each.
+
+## Google Analytics, once
+
+- **Admin › Data streams › your stream › Enhanced measurement: off.** The app sends its own page views and clicks. Left on, Google would add its own, with the browser's whole address (a player's name on their page).
+- **Admin › Custom definitions › Create custom dimension** (event scope) for `control`, `area`, `screen`, `choice`, `game_type`, `via`, `team`, `mode`, `opening`. Without them, reports don't show these parameters.
+
+## Reading it
+
+**Explore › Free form**, with dimension `control` (or `screen`, `game_type`) and metric **Event count**. Filter on the event name `ui_click`. What's rarely or never used is what a lighter version can leave out.
