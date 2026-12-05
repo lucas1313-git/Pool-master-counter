@@ -22,8 +22,12 @@
 // winners' step turns gold with a glow round the block and the plate shows
 // the score; a row comes in when its first match does (a long one-row braid
 // on a phone scrolls along with it), and the chips' ratings and games count
-// along. Once it has played to the end it is the whole picture again.
-// 🎞️ Save as video records that: the poster's rows in a film's frame,
+// along. Each match is a scene of its own (the same day: "we need time to
+// read who is playing"): the picture grows to its block, ▶'s card beside or
+// over it (who plays, the score game by game, the winners and their
+// Ratings), the plate counting the games too, a ring going out from the ball
+// at each, then back. Once it has played to the end it is the whole picture
+// again. 🎞️ Save as video records that: the poster's rows in a film's frame,
 // following the row being drawn when they don't all fit.
 //
 // The night comes from js/lib/night-timeline.js (PMCLib.nightTimeline.build).
@@ -41,7 +45,9 @@
 //     pictureSize() its { width, height }. The 🖼️ button calls
 //     onSavePicture() when given, else downloads the picture itself.
 //   - state(): { matches, players, rows, highlight, width, drawMs, reveal,
-//     blocks, play } (tests; blocks: the blocks drawn just now).
+//     blocks, play, look, card, filmed } (tests; blocks: the blocks drawn
+//     just now; look: ▶'s close-up of the match on show - its scale s; card:
+//     what its card says; filmed: video frames drawn, close up, card up).
 // Words: every one through T / TP (keys nightBraid.*) - the app's t / tp when given,
 // else the English below (the same keys as languages/english.json).
 (function () {
@@ -149,7 +155,8 @@
   // ---------- 1. the night, as the drawing needs it ----------
   // The plate's score, winner first: the points when the game has them, else the racks won.
   // A single rack with no points is just a win - the gold side says it, the plate stays quiet.
-  function plateOf(sides, w) {
+  // (sides: its sides in the plate's order - ▶ counts the score up in the same places)
+  function plateOf(sides, w, order) {
     var pts = sides.some(function (s) { return s.points !== null; }), total = 0, vals = [];
     sides.forEach(function (s, k) {
       if (!s.idx.length) return;
@@ -158,6 +165,7 @@
     });
     if (vals.length < 2 || (!pts && total <= 1)) return null;
     vals.sort(function (a, b) { return (a.k === w ? -1 : 0) - (b.k === w ? -1 : 0) || b.v - a.v || a.k - b.k; });
+    if (order) return vals.map(function (x) { return x.k; });
     return vals.map(function (x) { return String(x.v); });
   }
 
@@ -195,7 +203,7 @@
       return {
         n: m.n != null ? m.n : (i + 1), src: m, sides: sides, halves: halves, winner: w, winHalf: w >= 0 ? 0 : -1, ratings: m.ratings || {},
         game: m.game || "", gameType: m.gameType || "", start: known ? hhmm(m.startedAt) : "", end: hhmm(m.endedAt),
-        mins: known ? minutesBetween(m.startedAt, m.endedAt) : null, plate: plateOf(sides, w)
+        mins: known ? minutesBetween(m.startedAt, m.endedAt) : null, plate: plateOf(sides, w), plateSides: plateOf(sides, w, true)
       };
     });
     var P = players.length, M = matches.length, side = [], next = [], n, p;
@@ -676,8 +684,9 @@
     };
   }
 
-  // (gold: ▶ Play's result coming in, 0 to 1 - the winners' step turns gold, the plate shows the score)
-  function drawBlock(ctx, scene, R, B, st, gold) {
+  // (gold: ▶ Play's result coming in, 0 to 1 - the winners' step turns gold, the plate shows the score;
+  // run: the score while they play, in the plate's order - counting game by game)
+  function drawBlock(ctx, scene, R, B, st, gold, run) {
     var s = scene.s, fs = scene.fs, F2 = G.FELT / 2, m = B.m;
     var dimmed = st.hi >= 0 && scene.model.side[B.n][st.hi] < 0;
     ctx.save();
@@ -714,8 +723,8 @@
     ctx.fillText(String(m.n), px0 + 5 * s, pyMid + 0.5);
     var xr = px1 - 5 * s, xl = px0 + 9 * s + ctx.measureText(String(m.n)).width;
     if (gold !== undefined && gold < 1) {
-      // (▶: the score comes with the result)
-      if (gold <= 0) { ctx.restore(); return; }
+      // (▶: the score counting as they play, the winners' with the result)
+      if (gold <= 0) { if (run) drawScore(ctx, m, xl, xr, pyMid, fs, run); ctx.restore(); return; }
       ctx.globalAlpha *= gold;
     }
     if (m.plate) drawScore(ctx, m, xl, xr, pyMid, fs);
@@ -728,8 +737,9 @@
     ctx.restore();
   }
   // winner first, in gold; made smaller (then cut to the first two) when the plate is too narrow
-  function drawScore(ctx, m, xl, xr, y, fs) {
-    var parts = m.plate, size, w, i, x;
+  // (run: ▶'s score as they play, all in white)
+  function drawScore(ctx, m, xl, xr, y, fs, run) {
+    var parts = run || m.plate, size, w, i, x;
     function fitSize() {
       size = Math.round(13 * fs) + 1;
       do { size--; ctx.font = "800 " + size + "px " + FONT; w = ctx.measureText(parts.join("–")).width + (parts.length - 1) * 3; } while (w > xr - xl && size > 9);
@@ -738,7 +748,7 @@
     if (w > xr - xl && parts.length > 2) { parts = parts.slice(0, 2); fitSize(); }
     ctx.textAlign = "right"; x = xr;
     for (i = parts.length - 1; i >= 0; i--) {
-      ctx.fillStyle = m.winner < 0 ? THEME.text : (i === 0 ? THEME.gold : THEME.dim);
+      ctx.fillStyle = m.winner < 0 || run ? THEME.text : (i === 0 ? THEME.gold : THEME.dim);
       ctx.fillText(parts[i], x, y + 0.5); x -= ctx.measureText(parts[i]).width + 1;
       if (i > 0) { ctx.fillStyle = "rgba(201,162,162,0.7)"; ctx.fillText("–", x, y); x -= ctx.measureText("–").width + 2; }
     }
@@ -856,20 +866,22 @@
   }
 
   // ---------- ▶ Play: how much of a row is drawn ----------
-  // The world x the drawing has reached on a row (js/night-play.js's p: match n grows from p = n to n + 1):
-  // through the gap into block n and over it as n comes in, on to the row's end after its last match;
-  // -Infinity before the row's first match, Infinity once the row is done.
+  // The world x the drawing has reached on a row (js/night-play.js's p: match n's scene from p = n to
+  // n + 1): through the gap into block n and over it as the view zooms in on it, on to the row's end as
+  // the next match comes in (or the night ends); -Infinity before the row's first match, Infinity once
+  // the row is done.
   function sweepX(R, p) {
-    if (p >= R.b + 1.5) return Infinity;
     if (p < R.a) return -Infinity;
-    var n = Math.floor(p);
-    if (n > R.b) return R.x0(R.b) + G.BL + (G.LO + 12) * ease((p - R.b - 1) / 0.5);
-    return R.x0(n) - G.GAP + (G.GAP + G.BL) * ease((p - n) / 0.46);
+    var n = Math.floor(p), phase = window.PMCNightPlay.phase;
+    if (n <= R.b) return R.x0(n) - G.GAP + (G.GAP + G.BL) * phase(p, n).grow;
+    var g = phase(p, R.b + 1).grow;
+    return g >= 1 ? Infinity : R.x0(R.b) + G.BL + (G.LO + 12) * g;
   }
-  // a block as ▶ shows it: dropping into place as it comes in (a: how solid, dy: how far above), then its result
+  // a block as ▶ shows it: dropping into place as it comes in (a: how solid, dy: how far above), its games
+  // (play), then its result
   function blockShow(n, p) {
-    var P = window.PMCNightPlay.phase(p, n), pop = clamp((P.u - 0.04) / 0.24, 0, 1);
-    return { on: P.on && pop > 0, a: Math.min(1, pop * 1.6), dy: -16 * Math.pow(1 - pop, 3), win: P.win, after: P.after, now: P.now };
+    var P = window.PMCNightPlay.phase(p, n), pop = P.pop;
+    return { on: P.on && pop > 0, a: Math.min(1, pop * 1.6), dy: -16 * Math.pow(1 - pop, 3), win: P.win, after: P.after, now: P.now, play: P.play, u: P.u };
   }
   // (only what lies before world x X, at height z, is drawn: a ribbon's end cut across as it runs on)
   function clipBefore(ctx, scene, R, X, z) {
@@ -954,13 +966,18 @@
     if (part) ctx.restore();
     for (i = 0; i < R.blocks.length; i++) {
       if (!part) { drawBlock(ctx, scene, R, R.blocks[i], st); continue; }
-      var bs = shows[i];
+      var bs = shows[i], Bm = R.blocks[i].m, run = null;
       if (!bs.on) continue;
       if (bs.now) haloBlock(ctx, R, R.blocks[i], bs);
+      if (bs.now && bs.u >= window.PMCNightPlay.U[2] && Bm.plateSides) {
+        // (▶, as they play: the plate's score game by game)
+        var tl = window.PMCNightPlay.tally(Bm.src, bs.play);
+        run = Bm.plateSides.map(function (k) { return String(tl.score[k]); });
+      }
       ctx.save();
       ctx.globalAlpha *= bs.a;
       ctx.translate(0, bs.dy);
-      drawBlock(ctx, scene, R, R.blocks[i], st, bs.win);
+      drawBlock(ctx, scene, R, R.blocks[i], st, bs.win, run);
       ctx.restore();
     }
     if (part) clipBefore(ctx, scene, R, X, G.HB);
@@ -978,6 +995,17 @@
       ctx.globalAlpha = (dimmed ? 0.4 : 1) * (shown ? shown.a : 1);
       var xc = (B.x0 + B.x1) / 2, r = 7.6 * s;
       drawBall(ctx, R.X(xc, 0), R.Y(0, G.HB) - r * 0.82 + (shown ? shown.dy : 0), r, B.m.gameType);
+      if (shown && shown.now && shown.play > 0 && shown.play < 1) {
+        // (▶, as they play: a ring going out from the ball as each game ends, in its winners' colour)
+        var tk = window.PMCNightPlay.tally(B.m.src, shown.play), ws = tk.last >= 0 && B.m.sides[tk.last] ? B.m.sides[tk.last].idx : [];
+        if (tk.fresh > 0) {
+          ctx.save();
+          ctx.globalAlpha = 0.9 * tk.fresh;
+          ctx.beginPath(); ctx.arc(R.X(xc, 0), R.Y(0, G.HB) - r * 0.82, r * (1.25 + 2.2 * (1 - tk.fresh)), 0, Math.PI * 2);
+          ctx.strokeStyle = ws.length ? model.players[ws[0]].color : THEME.text; ctx.lineWidth = Math.max(1.5, 3 * tk.fresh * s); ctx.stroke();
+          ctx.restore();
+        }
+      }
       // a start that was timed: start–end; else only when it ended
       var when = B.m.start && B.m.end ? B.m.start + "–" + B.m.end : (B.m.end || B.m.start);
       if (when) {
@@ -1188,6 +1216,9 @@
     // ▶ Play (js/night-play.js): the matches drawn so far, or null - the whole picture; the night as it came
     // (its ratings and racks: the chips count along); the video's own scene (the poster's rows)
     var reveal = null, player = null, nightNow = null, pendingNight = null, vscene = null, shownBlocks = 0, chipR = [], chipSt = [];
+    // ...the match on show close up: the picture's scale and shift now (look), what its card says, the
+    // video's frames drawn close up (tests)
+    var look = null, shownCard = null, filmed = { frames: 0, close: 0, cards: 0 };
     function use() { words = opts; }
 
     root.innerHTML = "";
@@ -1305,11 +1336,49 @@
       ctx.save();
       ctx.setTransform(scene.dpr, 0, 0, scene.dpr, 0, 0);
       ctx.clearRect(0, 0, scene.width, scene.height);
+      // ▶: the match on show close up in the part of the picture on screen, its card over it
+      var wide = scene.width > frame.clientWidth + 4, win = { x: wide ? frame.scrollLeft : 0, y: 0, w: wide ? frame.clientWidth : scene.width, h: scene.height };
+      var cd = cardOf(ctx, reveal, win);
+      look = cd ? closeUp(scene, cd, reveal, { x: 0, y: 0, s: 1 }) : null;
+      shownCard = cd ? { k: cd.k, alpha: cd.alpha, names: cd.names, middle: cd.middle, result: cd.result, box: cd.box } : null;
+      if (look) ctx.transform(look.s, 0, 0, look.s, look.x, look.y);
       draw(ctx, scene, { hi: hi, sel: sel, reveal: reveal });
+      if (cd) { ctx.setTransform(scene.dpr, 0, 0, scene.dpr, 0, 0); cd.draw(); }
       ctx.restore();
       drawMs = now() - t0;
       shownBlocks = countShown(scene, reveal);
     }
+    // ▶'s card for the match on show (js/night-play.js), in the part of the picture there is
+    function cardOf(c, p, win) {
+      return p !== null && nightNow && window.PMCNightPlay && window.PMCNightPlay.card ? window.PMCNightPlay.card(c, nightNow, p, win, { fam: FONT }) : null;
+    }
+    // ▶ The match on show close up: its block - the gap its ribbons come in by, its ball, the time under
+    // it - growing from where it is (as base puts the scene: { x, y, s }) to fill the room the card
+    // leaves, and back, with js/night-play.js's zoom. -> the scene's scale and shift { s, x, y }, or null.
+    var CLOSE_MAX = 3.4;
+    function closeUp(sc, cd, p, base) {
+      var w = window.PMCNightPlay.phase(p, cd.k).zoom, R = null, i;
+      if (w <= 0) return null;
+      for (i = 0; i < sc.rows.length; i++) if (cd.k >= sc.rows[i].a && cd.k <= sc.rows[i].b) R = sc.rows[i];
+      if (!R) return null;
+      var B = R.blocks[cd.k - R.a], x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      [B.x0 - G.GAP * 0.7, B.x1 + G.GAP * 0.3].forEach(function (x) {
+        [B.yA - 8, B.yB + 4].forEach(function (y) {
+          [0, G.HB + G.POD + 18].forEach(function (z) {
+            var q = pt3(R, x, y, z);
+            x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]);
+          });
+        });
+      });
+      y1 = Math.max(y1, R.Y(B.yA, 0) + 4 + 14 * sc.fs); // (the time under it)
+      var fx = base.x + base.s * (x0 + x1) / 2, fy = base.y + base.s * (y0 + y1) / 2, a = cd.area;
+      var z = Math.max(1, Math.min(a.w * 0.88 / (base.s * (x1 - x0)), a.h * 0.9 / (base.s * (y1 - y0)), CLOSE_MAX)), zw = Math.pow(z, w);
+      var tx = fx + (a.x + a.w / 2 - fx) * w, ty = fy + (a.y + a.h / 2 - fy) * w;
+      // (scene -> screen: tx + zw * (base(x) - fx))
+      return { s: zw * base.s, x: tx + zw * (base.x - fx), y: ty + zw * (base.y - fy), k: cd.k, w: w, z: z };
+    }
+    // a point on screen, in the scene (▶ close up: back through its zoom)
+    function unlook(x, y) { return look ? { x: (x - look.x) / look.s, y: (y - look.y) / look.s } : { x: x, y: y }; }
     // (▶: the blocks drawn so far - tests)
     function countShown(sc, p) {
       var n = 0;
@@ -1326,7 +1395,8 @@
       if (Math.abs(frame.scrollLeft - want) > 1) frame.scrollLeft = want;
     }
     // 🎞️ The braid in a video's frame (js/night-play.js draws the words round it): the poster's rows,
-    // as large as fits - and when they don't all fit, the row being drawn, gliding on to the next.
+    // as large as fits - and when they don't all fit, the row being drawn, gliding on to the next - each
+    // match close up with its card as ▶ has it.
     function videoPicture(c, rect, p) {
       if (!model) return;
       use();
@@ -1338,13 +1408,22 @@
         var rows = vscene.rows, q = p === null ? model.matches.length : p, at = 0, i;
         for (i = 0; i < rows.length; i++) if (q >= rows[i].a) at = i;
         var mid = function (k) { return rows[k].top + rows[k].h / 2; }, y = mid(at);
-        // (the last match of a row done: on to the next)
-        if (at + 1 < rows.length) y += (mid(at + 1) - y) * ease((q - rows[at].b - 0.6) / 0.4);
+        // (the last match of a row done - its zoom back out: on to the next)
+        var U4 = window.PMCNightPlay.U[4];
+        if (at + 1 < rows.length) y += (mid(at + 1) - y) * ease((q - rows[at].b - U4) / (1 - U4));
         oy = clamp(rect.h / 2 - y * sc, rect.h - vscene.height * sc, 0);
       }
-      c.translate(rect.x + (rect.w - vscene.width * sc) / 2, rect.y + oy);
-      c.scale(sc, sc);
+      var base = { x: rect.x + (rect.w - vscene.width * sc) / 2, y: rect.y + oy, s: sc };
+      var cd = cardOf(c, p, rect), z = cd ? closeUp(vscene, cd, p, base) : null, v = z || base;
+      filmed.frames++;
+      if (z && z.w > 0.95) filmed.close++;
+      if (cd && cd.alpha > 0.95) filmed.cards++;
+      c.save();
+      c.translate(v.x, v.y);
+      c.scale(v.s, v.s);
       draw(c, vscene, { hi: -1, sel: -1, reveal: p });
+      c.restore();
+      if (cd) cd.draw();
     }
     function setHi(i) {
       use();
@@ -1398,8 +1477,8 @@
       }
       return h;
     }
-    function hitAt(x, y) {
-      var i, h;
+    function hitAt(px, py) {
+      var i, h, at = unlook(px, py), x = at.x, y = at.y;
       for (i = 0; i < scene.tagHits.length; i++) { h = scene.tagHits[i]; if (x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) return { tag: h.p }; }
       for (i = 0; i < scene.hits.length; i++) {
         h = scene.hits[i];
@@ -1414,8 +1493,10 @@
       tip.style.display = "block";
       // (the canvas is centred in its frame, and the frame may be scrolled)
       var cr = canvas.getBoundingClientRect(), sr = stage.getBoundingClientRect(), ox = cr.left - sr.left, oy = cr.top - sr.top;
-      var tw = tip.offsetWidth, th = tip.offsetHeight, x = ox + h.hit.cx - tw / 2, y = oy + h.hit.y - th - 8;
-      if (y < 4) y = oy + h.hit.y + h.hit.h + 8;
+      // (▶ close up: where the block is drawn now)
+      var ks = look ? look.s : 1, kx = look ? look.x : 0, ky = look ? look.y : 0;
+      var tw = tip.offsetWidth, th = tip.offsetHeight, x = ox + kx + ks * h.hit.cx - tw / 2, y = oy + ky + ks * h.hit.y - th - 8;
+      if (y < 4) y = oy + ky + ks * (h.hit.y + h.hit.h) + 8;
       tip.style.left = Math.max(6, Math.min(stage.clientWidth - tw - 6, x)) + "px";
       tip.style.top = y + "px";
     }
@@ -1534,7 +1615,7 @@
           use();
           reveal = p;
           playChips(p);
-          if (onScreen) { paint(); follow(p); }
+          if (onScreen) { follow(p); paint(); }
         },
         picture: videoPicture,
         fileName: function (ext) { return "pool-master-counter-night-" + (model && model.day ? model.day : "day") + "-braid" + ext; },
@@ -1567,7 +1648,8 @@
       state: function () {
         return { matches: model ? model.matches.length : 0, players: model ? model.players.length : 0, rows: scene ? scene.rows.length : 0,
           highlight: model && hi >= 0 ? model.players[hi].id : null, width: scene ? scene.width : 0, drawMs: drawMs,
-          reveal: reveal, blocks: shownBlocks, play: player ? player.state() : null };
+          reveal: reveal, blocks: shownBlocks, play: player ? player.state() : null,
+          look: look ? { k: look.k, w: look.w, s: look.s, z: look.z } : null, card: shownCard, filmed: { frames: filmed.frames, close: filmed.close, cards: filmed.cards } };
       }
     };
   }

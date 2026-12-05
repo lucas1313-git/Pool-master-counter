@@ -1,26 +1,43 @@
 // ▶ Play, in 🧊 The night in 3D (2026-12-04, the user: "the 3 d animation is not really what we need
-// ... what we need is the actual visualisations to be drawn progressively and animated"). The 🎬 Replay
-// cartoon is gone; 🗺️ Map and 🧵 The whole night draw themselves match by match instead.
-// A saved night of four matches - Kim v Jo (8-Ball, race to 3, Kim 3-1), Kim & Jo v Bob & Luc (a team
-// race to 2 at 9-Ball, Bob & Luc 2-1), Ann v Bob (one rack), Kim v Ann (Straight Pool, 50-32):
+// ... what we need is the actual visualisations to be drawn progressively and animated"; then, the same
+// day: "the 3d animation is going too fast we need time to read who is playing ... I would like the
+// actual game to be zoomed in, then they play, then we see the winners and continue to next"). The 🎬
+// Replay cartoon is gone; 🗺️ Map and 🧵 The whole night draw themselves match by match instead, each
+// match a scene of its own at reading pace.
+// A saved night of four matches - Kim v Jo (8-Ball, race to 3, Kim 3-1: Kim, Jo, Kim, Kim), Kim & Jo v
+// Bob & Luc (a team race to 2 at 9-Ball, Bob & Luc 2-1), Ann v Bob (one rack), Kim v Ann (Straight Pool,
+// 50-32):
 // - no 🎬 Replay: no third chip, no #night3d-show, no night-show.js / night-show.css;
-// - 🗺️ Map at rest: the whole map, ▶ Play, a tick per match on the timeline, 1× 2× 4×, 🔇, 🎞️ Save as
-//   video, the caption saying what ▶ does; no sound made yet (no AudioContext before ▶);
-// - drawn in steps: through the night, more of the map at every match (its balls), the caption
-//   "Match 2 of 4 · <time> · Kim & Jo v Bob & Luc", then "🏆 Bob & Luc won 2–1" once the result is in;
-//   the chips: the ratings, games played and won of the night so far, who plays lit, the winners gold;
+// - 🗺️ Map at rest: the whole map, ▶ Play, a tick per match on the timeline (as far apart as the scenes
+//   are long), 1× 2× 4×, 🔇, 🎞️ Save as video, the caption saying what ▶ does; no AudioContext yet;
+// - the pacing: a scene per match - zoom in 1.2 s, who plays 2.5 s, its games 0.7 s each (2 s at
+//   least), its winners 2.5 s, zoom out 1 s: 10.0, 9.3, 9.2, 9.2 s, the night 40.1 s at 1×;
+// - drawn in steps: more of the map at every match (its balls), the caption "Match 2 of 4 · <time> ·
+//   Kim & Jo v Bob & Luc", then "🏆 Bob & Luc won 2–1"; the chips: the night so far, who plays lit, the
+//   winners gold;
+// - the zoom: the camera glides in on the match (its ball drawn far larger than at rest), stays there
+//   through the scene and glides back out between matches; the card over it: "Kim & Jo  v  Bob & Luc"
+//   up from the end of the zoom for the whole 2.5 s, then the score game by game in its middle (match 1:
+//   0–0, 1–0, 1–1, 2–1, 3–1; Straight Pool counting up to 50–32), drawn on the canvas, with a click
+//   heard per game and the chips counting games too; then "🏆 Bob & Luc won 2–1" and "Rating: Bob 413
+//   ▲13 · Luc 413 ▲13" for its 2.5 s, fading as the zoom goes back out;
 // - ▶ plays (the sound made in that tap, on at the app's volume, cues heard), 🔇 mutes it, ⏸ stops it;
-//   4× is faster; the timeline: a tap jumps, a drag goes along, → goes to the next match;
+//   4× is faster; the timeline: a tap jumps, a drag goes along, → and ← go from match to match (each
+//   one zoomed in, who plays up);
+// - a drag while it plays: the camera taken from where it was (no jump back), ▶ goes on, the card too;
+//   ⟲ gives the guidance back;
 // - played to its end: the whole map again - the very same drawing as before ▶ (every canvas call);
-//   turning it, following a player and tapping a match still work;
-// - 🧵 The whole night: the same - a block more at every match, the same end, a phone-width braid
-//   scrolling along with the drawing;
-// - 🎞️ Save as video at 4×, each view: played into a 1280x720 frame in place of the picture, then a
-//   non-empty MP4 or WebM with a video and an audio track (the sounds heard while it was made) handed to
-//   the app (a download here, pool-master-counter-night-<day>-map|braid.<ext>, with a toast); the view
-//   back as it was; Cancel saves nothing; no MediaRecorder - said in words; a tablet: the share sheet
-//   refused after the wait - a download, 📤 shares it from a tap;
-// - 🖼️ Save as picture halfway: the whole map all the same; a light theme; no page errors.
+//   turning it, following a player and tapping a match still work; 🖼️ halfway: the same picture as at
+//   rest;
+// - 🧵 The whole night: the same - a block more at every match, each block close up with the card over
+//   it, the plate's score counting, the same end, a phone-width braid scrolling along with the drawing;
+// - 🎞️ Save as video at 4×, each view: played into a 1280x720 frame in place of the picture - each
+//   match close up with its card - then a non-empty MP4 or WebM with a video and an audio track (the
+//   sounds heard while it was made) handed to the app (a download here, pool-master-counter-night-
+//   <day>-map|braid.<ext>, with a toast); the view back as it was; Cancel saves nothing; no
+//   MediaRecorder - said in words; a tablet: the share sheet refused after the wait - a download, 📤
+//   shares it from a tap;
+// - a light theme; no page errors.
 // Its own file server on 4462.
 // usage: node tests/probe_night_play.js [screenshot dir]   (with a dir it keeps the videos too, and
 //   checks them with ffprobe when there is one)
@@ -37,6 +54,7 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
 let fails = 0;
 function check(label, ok, extra) { console.log((ok ? "PASS " : "FAIL ") + label + (extra !== undefined && !ok ? "  " + JSON.stringify(extra).slice(0, 900) : "")); if (!ok) fails++; }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const near = (a, b, e) => Math.abs(a - b) <= (e === undefined ? 0.01 : e);
 
 // a saved night (20 November 2026, local time): the open session's entries, newest first as the app keeps them
 const DAY = "2026-11-20";
@@ -125,7 +143,7 @@ function nightState() {
     await page.goto(BASE, { waitUntil: "networkidle2" });
     await sleep(900);
     await page.evaluate(() => { const b = document.getElementById("win-banner"); if (b) b.classList.add("hidden"); });
-    // ☰ Menu › 📝 Day Report › 🧊 The night in 3D
+    // ☰ Menu (in ⚙️ Quick settings) › 📝 Day Report › 🧊 The night in 3D
     await page.click("#btn-quick-settings"); await page.click("#btn-board-menu");
     await sleep(300);
     await page.evaluate(() => document.querySelector('#board-menu-list button[data-menu-key="menu.dayReport"]').click());
@@ -141,17 +159,21 @@ function nightState() {
   const shot = async (name) => { if (OUT) await (await page.$("#night-3d-panel")).screenshot({ path: path.join(OUT, name) }); };
   const night = await page.evaluate(() => window.PMCNight3d.state().night);
   const idOf = (n) => night.players.find((p) => p.name === n).id;
-  // (the time at which p matches are drawn: js/night-play.js's start and step)
-  const total = (await st("map")).play.total, step = (total - 0.7 - 1.6) / 4, tAt = (p) => 0.7 + p * step;
+  // (when p is: js/night-play.js's own time - a scene per match, each part at its own pace; U: where in a
+  // scene each part starts - zoom in, who plays, the games, the winners, zoom out)
+  const U = await page.evaluate(() => window.PMCNightPlay.U);
+  const tAt = (p, view) => play(view || "map", "timeAt", p);
+  const seekP = async (view, p, pg) => play(view, "seek", await play(view, "timeAt", p, pg), pg);
   const chips = (view) => page.evaluate((v) => [...document.querySelectorAll("#night3d-" + v + (v === "map" ? " .pmc-nm-chip" : " .pmc-nb-chip"))].map((c) => ({
     name: (v === "map" ? c.querySelector("b") : c.querySelector(".pmc-nb-nm").firstChild).textContent.trim(),
     rating: Number(((c.querySelector(".pmc-nm-q strong") || c.querySelector(".pmc-nb-r")) || {}).textContent),
     stats: (c.querySelector("small") || c.querySelector(".pmc-nb-st")).textContent, now: c.classList.contains("pmc-np-now"), won: c.classList.contains("pmc-np-won") })), view);
   const ui = (view) => page.evaluate((v) => {
     const r = document.getElementById("night3d-" + v), q = (s) => r.querySelector(s);
-    return { play: q(".pmc-np-play").textContent, speeds: [...r.querySelectorAll(".pmc-np-speed")].map((b) => b.textContent), ticks: r.querySelectorAll(".pmc-np-ticks i").length,
-      sound: q(".pmc-np-sound").textContent, save: q(".pmc-np-save").textContent, caption: q(".pmc-np-cap").textContent, stage: getComputedStyle(q(v === "map" ? ".pmc-nm-view" : ".pmc-nb-stage")).display, video: !q(".pmc-np-video").hidden };
+    return { play: q(".pmc-np-play").textContent, speeds: [...r.querySelectorAll(".pmc-np-speed")].map((b) => b.textContent), ticks: [...r.querySelectorAll(".pmc-np-ticks i")].map((i) => parseFloat(i.style.left)),
+      sound: q(".pmc-np-sound").textContent, save: q(".pmc-np-save").textContent, caption: q(".pmc-np-cap").textContent, time: q(".pmc-np-time").textContent, stage: getComputedStyle(q(v === "map" ? ".pmc-nm-view" : ".pmc-nb-stage")).display, video: !q(".pmc-np-video").hidden };
   }, view);
+  const by = (list, n) => list.find((c) => c.name === n);
 
   // ---- 🎬 Replay is gone ----
   const gone = await page.evaluate(() => ({
@@ -162,37 +184,82 @@ function nightState() {
 
   // ---- 🗺️ Map at rest ----
   let s = await st("map"), u = await ui("map");
-  check("🗺️ Map at rest: the whole map (" + s.drawn + " balls), " + u.play + ", a tick per match (" + u.ticks + "), " + u.speeds.join(" ") + ", " + u.sound + ", " + u.save + " - " + u.caption,
-    s.reveal === null && s.drawn === s.nodes && s.nodes === 26 && /▶ Play/.test(u.play) && u.ticks === 4 && u.speeds.join() === "1×,2×,4×" && u.sound === "🔇" && /Save as video/.test(u.save) && /Play draws the night match by match/.test(u.caption) && s.play.rest && !s.play.playing, { s, u });
+  const scenes = s.play.scenes, total = s.play.total;
+  const tickOk = u.ticks.length === 4 && u.ticks.every((x, k) => near(x, 100 * scenes[k].t / total, 0.05));
+  check("🗺️ Map at rest: the whole map (" + s.drawn + " balls), " + u.play + ", a tick per match where its scene starts (" + u.ticks.map((x) => x.toFixed(1) + "%").join(" ") + "), " + u.speeds.join(" ") + ", " + u.sound + ", " + u.save + " - " + u.caption,
+    s.reveal === null && s.drawn === s.nodes && s.nodes === 26 && /▶ Play/.test(u.play) && tickOk && u.speeds.join() === "1×,2×,4×" && u.sound === "🔇" && /Save as video/.test(u.save) && /Play draws the night match by match/.test(u.caption) && s.play.rest && !s.play.playing && s.shot === null && s.card === null, { s, u });
   check("...no sound made yet: no AudioContext before ▶ (" + s.play.audio + ")", s.play.audio === "none" && s.play.sounds === 0 && !s.play.sound, s.play);
-  // the drawing at rest, call by call
+  // the pacing
+  const lens = scenes.map((sc) => sc.end - sc.t);
+  check("the pacing: a scene per match - zoom in, who plays, its games, its winners, zoom out (" + scenes.map((sc) => sc.d.map((d) => d.toFixed(1)).join("+")).join(" | ") + "): " + lens.map((x) => x.toFixed(1)).join(", ") + " s; the night " + total.toFixed(1) + " s at 1× (" + u.time + ")",
+    scenes.every((sc, k) => near(sc.d[0], 1.2) && near(sc.d[1], 2.5) && near(sc.d[3], 2.5) && near(sc.d[4], 1) && near(sc.d[2], [2.8, 2.1, 2, 2][k]))
+    && near(scenes[0].t, 0.8) && scenes.every((sc, k) => !k || near(sc.t, scenes[k - 1].end)) && near(total, 40.1) && u.time === "0:00 / 0:40", { scenes, total, time: u.time });
+  // the drawing at rest, call by call; its picture
   await page.evaluate(() => { window.__mapLog = window.__watch(document.querySelector("#night3d-map canvas")); window.__mapLog.on = true; window.PMCNight3d.map().highlight(null); window.__mapLog.on = false; });
   const restCalls = await page.evaluate(() => window.__mapLog.calls.slice());
+  const restPic = await page.evaluate(() => window.PMCNight3d.map().pictureDataUrl());
+  const restBalls = s.balls.slice(), restZoom = s.zoom;
 
   // ---- drawn in steps ----
   const steps = [];
   for (const p of [-0.2, 0.35, 1.3, 2.3, 3.3]) {
-    await play("map", "seek", tAt(p));
+    await seekP("map", p);
     const x = await st("map");
     steps.push({ p, drawn: x.drawn, reveal: x.reveal, caption: x.play.caption });
   }
   check("drawn in steps: balls drawn " + steps.map((x) => x.drawn).join(" → ") + " of " + s.nodes + " as the night goes on",
     steps.every((x, i) => Math.abs(x.reveal - x.p) < 1e-6 && (i === 0 ? x.drawn === 0 : x.drawn > steps[i - 1].drawn) && x.drawn <= s.nodes) && steps[3].drawn < s.nodes && steps[0].caption === "", steps);
-  await play("map", "seek", tAt(1.3));
+  await seekP("map", 1.3);
   const c13 = await st("map"), ch13 = await chips("map");
   await shot("night_play_map_match2.png");
-  await play("map", "seek", tAt(1.97));
+  await seekP("map", 1.97);
   const c17 = await st("map"), ch17 = await chips("map");
-  await shot("night_play_map_won.png");
   check("the caption: " + c13.play.caption + ", then " + c17.play.caption.split(" · ").pop(),
     /^Match 2 of 4 · \d{1,2}:\d\d\s?[AP]M · Kim & Jo v Bob & Luc$/.test(c13.play.caption) && c17.play.caption === c13.play.caption + " · 🏆 Bob & Luc won 2–1", { c13: c13.play.caption, c17: c17.play.caption });
-  const by = (list, n) => list.find((c) => c.name === n);
   const r0 = night.matches[0].ratings, r1 = night.matches[1].ratings;
   check("the chips, match 2 on show: the night so far (Kim " + by(ch13, "Kim").rating + ", " + by(ch13, "Kim").stats + "; Bob " + by(ch13, "Bob").stats + "), Kim & Jo lit; its result in: Kim " + by(ch17, "Kim").rating + ", Bob " + by(ch17, "Bob").rating + " in gold",
     by(ch13, "Kim").rating === r0[idOf("Kim")] && by(ch13, "Kim").stats === "4 played · 3 won" && by(ch13, "Bob").stats === "0 played · 0 won" && by(ch13, "Bob").rating === 400 && by(ch13, "Kim").now && by(ch13, "Bob").now && !by(ch13, "Bob").won && !by(ch13, "Ann").now
     && by(ch17, "Kim").rating === r1[idOf("Kim")] && by(ch17, "Bob").rating === r1[idOf("Bob")] && by(ch17, "Bob").stats === "3 played · 2 won" && by(ch17, "Bob").won && by(ch17, "Luc").won && !by(ch17, "Kim").won && by(ch17, "Kim").now, { ch13, ch17, r0, r1 });
 
-  // ---- ▶ / 🔇 / ⏸, 4×, the timeline ----
+  // ---- the zoom ----
+  const sc1 = scenes[1], zs = [];
+  for (const t of [sc1.t - 0.01, sc1.t + 0.6, sc1.t + 1.25, sc1.t + 6, sc1.end - 0.5, sc1.end - 0.02]) {
+    await play("map", "seek", t);
+    const x = await st("map");
+    zs.push({ t: +t.toFixed(2), w: x.shot ? +x.shot.w.toFixed(3) : 0, zoom: x.shot ? +x.shot.zoom.toFixed(2) : restZoom, ball: x.balls[1] ? +x.balls[1].toFixed(1) : 0, yaw: x.yaw, z: x.zoom });
+  }
+  await seekP("map", 1 + U[1] + 0.05);
+  await shot("night_play_map_close.png");
+  check("the zoom (match 2): the camera glides in (w " + zs.map((z) => z.w).join(" → ") + ", zoom " + zs.map((z) => z.zoom).join(" → ") + "), its ball drawn " + (zs[2].ball / restBalls[1]).toFixed(1) + "× as large as at rest (" + restBalls[1].toFixed(1) + " → " + zs[2].ball + " px) and held there, then back out (" + zs[4].ball + ", " + zs[5].ball + ") - the map's own camera left as it was",
+    zs[0].w === 0 && zs[1].w > 0.05 && zs[1].w < 0.95 && zs[2].w === 1 && zs[3].w === 1 && zs[4].w > 0.05 && zs[4].w < 0.95 && zs[5].w < 0.02 && zs[1].zoom > restZoom && zs[1].zoom < zs[2].zoom
+    && zs[2].ball > 1.7 * restBalls[1] && zs[3].ball === zs[2].ball && zs[4].ball < zs[2].ball && zs[4].ball > restBalls[1] && near(zs[5].ball, restBalls[1], 0.3)
+    && zs.every((z) => z.yaw === s.yaw && z.z === restZoom), { zs, restBalls, restZoom });
+
+  // ---- the card: who plays, the games, the winners ----
+  const cardAt = async (t) => { await play("map", "seek", t); const x = await st("map"); return x.card ? { a: +x.card.alpha.toFixed(2), names: x.card.names, mid: x.card.middle, res: x.card.result, k: x.card.k } : null; };
+  const g0 = scenes[0].t + 1.2 + 2.5, hold = [];
+  for (const t of [sc1.t + 1.2 + 0.02, sc1.t + 1.2 + 2.45, sc1.t + 1.2 + 2.5 + 0.2, sc1.t + 1.2 + 2.5 + 2.1 + 0.05, sc1.t + 1.2 + 2.5 + 2.1 + 2.45, sc1.end - 0.4, sc1.end + 0.01]) hold.push(Object.assign({ t: +(t - sc1.t).toFixed(2) }, await cardAt(t)));
+  check("the card holds: \"" + hold[0].names + "\" up from the end of the zoom (" + hold[0].a + ") to the games 2.5 s later (" + hold[1].mid + "), then \"" + hold[3].res + "\" from the result for 2.5 s, fading as it zooms out (" + hold[5].a + ")",
+    hold[0].k === 1 && hold[0].a >= 0.99 && hold[0].names === "Kim & Jo  v  Bob & Luc" && hold[0].mid === "v" && hold[1].a === 1 && hold[1].mid === "v" && hold[2].mid === "0 – 0" && !hold[2].res
+    && hold[3].res === "🏆 Bob & Luc won 2–1" && hold[3].mid === "1 – 2" && hold[4].res === hold[3].res && hold[4].a === 1 && hold[5].a < 0.5 && hold[6].k === 2 && hold[6].a === 0, hold);
+  const ticks = [];
+  for (const dt of [0.2, 0.5, 1.2, 1.9, 2.6]) ticks.push((await cardAt(g0 + dt)).mid);
+  const pts = [];
+  for (const dt of [0.1, 1.0, 1.95]) pts.push((await cardAt(scenes[3].t + 3.7 + dt)).mid);
+  check("the score game by game: match 1 " + ticks.join(", ") + "; Straight Pool counting up " + pts.join(", "),
+    ticks.join() === "0 – 0,1 – 0,1 – 1,2 – 1,3 – 1" && pts[0] === "0 – 0" && /^(\d+) – (\d+)$/.test(pts[1]) && +pts[1].split(" – ")[0] > 0 && +pts[1].split(" – ")[0] < 50 && pts[2] === "50 – 32", { ticks, pts });
+  // drawn on the canvas, and the chips counting the games
+  await page.evaluate(() => { window.__mapLog.calls = []; window.__mapLog.on = true; });
+  await play("map", "seek", g0 + 1.2);
+  const midCalls = await page.evaluate(() => { window.__mapLog.on = false; return window.__mapLog.calls.filter((c) => /^fillText/.test(c)).map((c) => c.slice(9, c.indexOf(","))); });
+  const chMid = await chips("map");
+  await play("map", "seek", sc1.t + 1.2 + 2.5 + 2.1 + 1);
+  const wonCalls = await page.evaluate(() => { window.__mapLog.calls = []; window.__mapLog.on = true; window.PMCNight3d.map().highlight(null); window.__mapLog.on = false; return window.__mapLog.calls.filter((c) => /^fillText/.test(c)).map((c) => c.slice(9, c.indexOf(","))); });
+  check("...drawn on the canvas (" + ["Match 1 of 4 · 8-Ball", "Kim", "  1 – 1  ", "Jo"].map((x) => JSON.stringify(x)).join(" ") + "), the chips counting the games too (Kim " + by(chMid, "Kim").stats + "); then the winners' line and their Ratings (" + wonCalls.filter((x) => /won|Rating|▲/.test(x)).join(" ") + ")",
+    ["Match 1 of 4 · 8-Ball", "Kim", "  1 – 1  ", "Jo"].every((x) => midCalls.includes(x)) && by(chMid, "Kim").stats === "2 played · 1 won" && by(chMid, "Jo").stats === "2 played · 1 won"
+    && wonCalls.includes("🏆 Bob & Luc won 2–1") && wonCalls.includes("Rating: ") && wonCalls.includes("Bob 413 ") && wonCalls.includes("Luc 413 ") && wonCalls.filter((x) => x === "▲13").length === 2, { midCalls, wonCalls, chMid });
+
+  // ---- ▶ / 🔇 / ⏸, a click per game, 4×, the timeline ----
   await play("map", "seek", 0);
   await page.click("#night3d-map .pmc-np-play");
   await sleep(1700);
@@ -207,6 +274,16 @@ function nightState() {
   const still = await st("map");
   check("🔇 mutes it; ⏸ stops it where it is (t " + paused.play.t.toFixed(2) + ")", !muted.play.sound && (await ui("map")).sound === "🔇" && !paused.play.playing && Math.abs(still.play.t - paused.play.t) < 1e-6 && !paused.play.rest, { muted: muted.play, paused: paused.play });
   await page.click("#night3d-map .pmc-np-sound"); // (on again)
+  // match 1's games, played through: a click each
+  await play("map", "seek", g0 - 0.1);
+  const before4 = (await st("map")).play.sounds;
+  await page.click("#night3d-map .pmc-np-play");
+  const g4By = Date.now() + 6000;
+  // (its last game ends 2.45 s in, its result comes at 2.8 s)
+  while (Date.now() < g4By && (await st("map")).play.t < g0 + 2.55) await sleep(30);
+  await play("map", "pause");
+  const after4 = await st("map");
+  check("...a soft click for each game: " + (after4.play.sounds - before4) + " heard through match 1's four (t " + (g0 - 0.1).toFixed(2) + " → " + after4.play.t.toFixed(2) + ")", after4.play.sounds - before4 === 4 && after4.play.t < g0 + 2.8, { before4, after: after4.play });
   await page.evaluate(() => [...document.querySelectorAll("#night3d-map .pmc-np-speed")].find((b) => b.textContent === "4×").click());
   const t0 = (await st("map")).play.t;
   await page.click("#night3d-map .pmc-np-play");
@@ -214,6 +291,7 @@ function nightState() {
   await page.click("#night3d-map .pmc-np-play");
   const fast = await st("map");
   check("4×: faster (" + (fast.play.t - t0).toFixed(2) + " s of the night in 0.6 s)", fast.play.speed === 4 && fast.play.t - t0 > 1.4, fast.play);
+  await page.evaluate(() => [...document.querySelectorAll("#night3d-map .pmc-np-speed")].find((b) => b.textContent === "1×").click());
   const track = await page.evaluate(() => { const r = document.querySelector("#night3d-map .pmc-np-track").getBoundingClientRect(); return { x: r.left, y: r.top + r.height / 2, w: r.width }; });
   await page.mouse.click(track.x + track.w * 0.5, track.y);
   const tapped = await st("map");
@@ -225,16 +303,42 @@ function nightState() {
   await page.mouse.up();
   const dragged = await st("map");
   check("the timeline: a tap at half way jumps there (t " + tapped.play.t.toFixed(2) + " of " + total.toFixed(1) + "), a drag goes along with it (" + dragging.play.t.toFixed(2) + " → " + dragged.play.t.toFixed(2) + ")",
-    Math.abs(tapped.play.t - total / 2) < 0.4 && !tapped.play.rest && tapped.reveal !== null && Math.abs(dragging.play.t - total * 0.55) < 0.5 && Math.abs(dragged.play.t - total * 0.8) < 0.5, { tapped: tapped.play, dragging: dragging.play, dragged: dragged.play });
-  await play("map", "seek", tAt(1.2));
+    Math.abs(tapped.play.t - total / 2) < 0.8 && !tapped.play.rest && tapped.reveal !== null && Math.abs(dragging.play.t - total * 0.55) < 1 && Math.abs(dragged.play.t - total * 0.8) < 1, { tapped: tapped.play, dragging: dragging.play, dragged: dragged.play });
+  await seekP("map", 1.2);
   await page.focus("#night3d-map .pmc-np-track");
   await page.keyboard.press("ArrowRight");
   const keyed = await st("map");
-  check("...→ on it: on to match 2 with its result in (" + keyed.play.caption + ")", keyed.reveal > 1.58 && keyed.reveal < 2 && /🏆 Bob & Luc won 2–1$/.test(keyed.play.caption), keyed);
+  await page.keyboard.press("ArrowLeft");
+  const keyedBack = await st("map");
+  check("...→ on it: on to match 3, zoomed in, who plays it up (" + keyed.play.caption + " - \"" + (keyed.card || {}).names + "\"); ← back to match 2 (" + keyedBack.play.caption.split(" · ").pop() + ")",
+    near(keyed.reveal, 2 + U[1], 1e-6) && /^Match 3 of 4 · .* · Ann v Bob$/.test(keyed.play.caption) && keyed.shot && near(keyed.shot.w, 1, 1e-6) && near(keyed.card.alpha, 1, 1e-6) && keyed.card.names === "Ann  v  Bob"
+    && near(keyedBack.reveal, 1 + U[1], 1e-6) && /Kim & Jo v Bob & Luc$/.test(keyedBack.play.caption), { keyed, keyedBack });
 
   // ---- 🖼️ halfway: the whole map all the same ----
-  const halfPic = await page.evaluate(() => { const before = window.PMCNight3d.state().map.reveal, url = window.PMCNight3d.map().pictureDataUrl(), after = window.PMCNight3d.state().map; return { png: /^data:image\/png/.test(url), bytes: url.length, before, after: after.reveal, drawn: after.drawn }; });
-  check("🖼️ Save as picture halfway: the whole map (" + Math.round(halfPic.bytes / 1024) + " KB) - and the drawing goes on where it was", halfPic.png && halfPic.bytes > 20000 && halfPic.after === halfPic.before && halfPic.before !== null, halfPic);
+  await seekP("map", 1.5);
+  const halfPic = await page.evaluate(() => { const before = window.PMCNight3d.state().map.reveal, url = window.PMCNight3d.map().pictureDataUrl(), after = window.PMCNight3d.state().map; return { url, before, after: after.reveal, card: !!after.card }; });
+  check("🖼️ Save as picture halfway (a match close up): the whole map, the very same picture as at rest (" + Math.round(halfPic.url.length / 1024) + " KB) - and the drawing goes on where it was", /^data:image\/png/.test(halfPic.url) && halfPic.url === restPic && halfPic.after === halfPic.before && halfPic.before !== null && halfPic.card, { before: halfPic.before, after: halfPic.after, same: halfPic.url === restPic });
+
+  // ---- a drag while it plays: the camera taken where it is ----
+  await seekP("map", 1 + U[1] + 0.05);
+  const guided = await st("map");
+  await page.click("#night3d-map .pmc-np-play");
+  await sleep(150);
+  const box0 = await page.evaluate(() => { const c = document.querySelector("#night3d-map canvas"); c.scrollIntoView({ block: "center" }); const r = c.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
+  await page.mouse.move(box0.x + box0.w * 0.7, box0.y + box0.h * 0.8);
+  await page.mouse.down();
+  await page.mouse.move(box0.x + box0.w * 0.7 + 100, box0.y + box0.h * 0.8, { steps: 5 });
+  await page.mouse.up();
+  const took = await st("map");
+  await sleep(500);
+  const goesOn = await st("map");
+  await page.click("#night3d-map .pmc-np-play"); // ⏸
+  check("a drag while it plays: the camera taken from the close-up (zoom " + guided.shot.zoom.toFixed(2) + " → " + took.zoom.toFixed(2) + ", turned " + (took.yaw - guided.shot.yaw).toFixed(2) + "), no guidance after it, ▶ going on (t " + took.play.t.toFixed(2) + " → " + goesOn.play.t.toFixed(2) + ") with its card",
+    guided.shot.w === 1 && took.guide === false && took.shot === null && near(took.zoom, guided.shot.zoom, 0.02) && took.zoom > restZoom * 1.4 && Math.abs(took.yaw - (guided.shot.yaw - 0.8)) < 0.2 && took.view === ""
+    && goesOn.play.playing && goesOn.play.t > took.play.t + 0.3 && goesOn.card && goesOn.card.alpha === 1 && goesOn.shot === null, { guided: guided.shot, took, goesOn: { t: goesOn.play.t, card: goesOn.card, shot: goesOn.shot } });
+  await page.click("#night3d-map .pmc-nm-tools button:last-child"); // ⟲
+  const regained = await st("map");
+  check("...⟲: the ready view again, ▶ guiding the camera again (w " + (regained.shot ? regained.shot.w : 0) + ")", regained.guide === true && regained.view === "3d" && regained.shot && regained.shot.w === 1 && near(regained.zoom, restZoom, 1e-6), { guide: regained.guide, view: regained.view, shot: regained.shot });
 
   // ---- played to its end ----
   await play("map", "seek", total - 2);
@@ -245,7 +349,7 @@ function nightState() {
   const endCalls = await page.evaluate(() => { window.__mapLog.on = false; const c = window.__mapLog.calls, i = c.map((x) => x.indexOf("setTransform(")).lastIndexOf(0); return c.slice(i); });
   const ended = await st("map"), eu = await ui("map");
   const firstDiff = endCalls.findIndex((x, i) => x !== restCalls[i]);
-  check("played to its end: at rest, the whole map again (" + ended.drawn + " balls), " + eu.caption.slice(0, 40) + "…", ended.reveal === null && ended.play.rest && !ended.play.playing && ended.drawn === 26 && /Play draws/.test(eu.caption), { ended, eu });
+  check("played to its end: at rest, the whole map again (" + ended.drawn + " balls, no close-up, no card), " + eu.caption.slice(0, 40) + "…", ended.reveal === null && ended.play.rest && !ended.play.playing && ended.drawn === 26 && ended.shot === null && ended.card === null && /Play draws/.test(eu.caption), { ended, eu });
   check("...the very same drawing as before ▶: " + endCalls.length + " canvas calls, every one alike", endCalls.length > 300 && endCalls.length === restCalls.length && firstDiff === -1, { lengths: [endCalls.length, restCalls.length], firstDiff, a: restCalls[firstDiff], b: endCalls[firstDiff] });
   const endChips = await chips("map");
   check("...the chips as the day ended (" + endChips.map((c) => c.name + " " + c.rating).join(", ") + ")", night.players.every((p) => { const c = by(endChips, p.name); return c.rating === p.rating && c.stats === p.played + " played · " + p.won + " won" && !c.now && !c.won; }), endChips);
@@ -264,25 +368,35 @@ function nightState() {
   await page.mouse.click(box2.x + spot.x, box2.y + spot.y);
   await sleep(300);
   const info = await page.evaluate(() => document.querySelector("#night3d-map .pmc-nm-info").textContent);
-  check("...turned by a drag, a player followed from their chip, match 2's ball tapped for its words", turned.yaw !== before.yaw && turned.highlight === night.players[0].id && (await st("map")).selected === 1 && /Match 2/.test(info) && /Won by Bob & Luc/.test(info), { before: before.yaw, turned, info });
+  check("...turned by a drag, a player followed from their chip, match 2's ball tapped for its words", turned.yaw !== before.yaw && turned.highlight === night.players[0].id && (await st("map")).selected === 1 && /Match 2/.test(info) && /Won by Bob & Luc/.test(info) && turned.shot === null, { before: before.yaw, turned, info });
   await page.click("#night3d-map .pmc-nm-chip");
 
   // ---- 🧵 The whole night ----
   await page.evaluate(() => document.querySelector('input[name="night3d-view"][value="braid"]').click());
   await sleep(800);
   let b = await st("braid");
-  check("🧵 The whole night at rest: every block (" + b.blocks + "), its own ▶ Play, " + (await ui("braid")).caption.slice(0, 30) + "…", b.reveal === null && b.blocks === 4 && b.play.rest && /Play draws/.test((await ui("braid")).caption), b);
+  check("🧵 The whole night at rest: every block (" + b.blocks + "), its own ▶ Play, " + (await ui("braid")).caption.slice(0, 30) + "…", b.reveal === null && b.blocks === 4 && b.play.rest && b.look === null && /Play draws/.test((await ui("braid")).caption), b);
   await page.evaluate(() => { window.__braidLog = window.__watch(document.querySelector("#night3d-braid canvas")); window.__braidLog.on = true; window.PMCNight3d.braid().highlight(null); window.__braidLog.on = false; });
   const braidRest = await page.evaluate(() => window.__braidLog.calls.slice());
   const bsteps = [];
   for (const p of [-0.2, 0.35, 1.35, 2.35, 3.35]) {
-    await play("braid", "seek", tAt(p));
+    await seekP("braid", p);
     const x = await st("braid");
     bsteps.push({ p, blocks: x.blocks, caption: x.play.caption });
   }
   check("...drawn in steps: blocks " + bsteps.map((x) => x.blocks).join(" → ") + ", the caption with them (" + bsteps[2].caption + ")",
     bsteps.map((x) => x.blocks).join() === "0,1,2,3,4" && /^Match 2 of 4 · .* · Kim & Jo v Bob & Luc$/.test(bsteps[2].caption) && /^Match 4 of 4 · .* · Kim v Ann$/.test(bsteps[4].caption), bsteps);
-  await play("braid", "seek", tAt(2.9));
+  const bz = [];
+  for (const t of [sc1.t - 0.01, sc1.t + 0.6, sc1.t + 3, sc1.end - 0.02]) { await play("braid", "seek", t); const x = await st("braid"); bz.push(x.look ? +x.look.s.toFixed(2) : 1); }
+  await play("braid", "seek", g0 + 1.2);
+  const bMid = await st("braid");
+  await page.evaluate(() => { window.__braidLog.calls = []; window.__braidLog.on = true; window.PMCNight3d.braid().highlight(null); window.__braidLog.on = false; });
+  const bCalls = await page.evaluate(() => window.__braidLog.calls.filter((c) => /^fillText/.test(c)).map((c) => c.slice(9, c.indexOf(","))));
+  await seekP("braid", 1 + U[1] + 0.05);
+  await shot("night_play_braid_close.png");
+  check("...each block close up (match 2 drawn " + bz.join(" → ") + "× its size), the card over it (match 1 as they play: \"" + bMid.card.names + "\"), its plate counting (" + ["1", "–", "1"].join("") + ")",
+    bz[0] === 1 && bz[1] > 1.05 && bz[1] < bz[2] && bz[2] >= 1.4 && bz[3] < 1.02 && bMid.look.k === 0 && bMid.card.names === "Kim  1 – 1  Jo" && bCalls.includes("  1 – 1  ") && bCalls.filter((x) => x === "1").length >= 3 && bCalls.includes("–"), { bz, card: bMid.card, look: bMid.look, bCalls });
+  await seekP("braid", 2.9);
   const bch = await chips("braid");
   await shot("night_play_braid_match3.png");
   check("...its chips: Ann " + by(bch, "Ann").rating + " (" + by(bch, "Ann").stats + ") in gold, Bob lit", by(bch, "Ann").rating === night.matches[2].ratings[idOf("Ann")] && by(bch, "Ann").stats === "1 played · 1 won" && by(bch, "Ann").won && by(bch, "Bob").now && !by(bch, "Kim").now, bch);
@@ -294,7 +408,7 @@ function nightState() {
   const braidEnd = await page.evaluate(() => { window.__braidLog.on = false; const c = window.__braidLog.calls, i = c.map((x) => x.indexOf("setTransform(")).lastIndexOf(0); return c.slice(i); });
   b = await st("braid");
   const bDiff = braidEnd.findIndex((x, i) => x !== braidRest[i]);
-  check("...played to its end: the whole braid again, the very same drawing as before ▶ (" + braidEnd.length + " canvas calls)", b.reveal === null && b.blocks === 4 && b.play.rest && braidEnd.length > 300 && braidEnd.length === braidRest.length && bDiff === -1, { lengths: [braidEnd.length, braidRest.length], bDiff, a: braidRest[bDiff], b: braidEnd[bDiff] });
+  check("...played to its end: the whole braid again, the very same drawing as before ▶ (" + braidEnd.length + " canvas calls)", b.reveal === null && b.blocks === 4 && b.play.rest && b.look === null && braidEnd.length > 300 && braidEnd.length === braidRest.length && bDiff === -1, { lengths: [braidEnd.length, braidRest.length], bDiff, a: braidRest[bDiff], b: braidEnd[bDiff] });
 
   // ---- 🎞️ Save as video, each view ----
   const fileCheck = (pg) => pg.evaluate(async () => {
@@ -308,11 +422,12 @@ function nightState() {
     const b64 = await pg.evaluate(async () => { const buf = new Uint8Array(await window.__video.arrayBuffer()); let s = ""; for (let i = 0; i < buf.length; i += 32768) s += String.fromCharCode.apply(null, buf.subarray(i, i + 32768)); return btoa(s); });
     const file = path.join(OUT, name);
     fs.writeFileSync(file, Buffer.from(b64, "base64"));
-    try { return execFileSync("/opt/homebrew/bin/ffprobe", ["-v", "error", "-show_entries", "stream=codec_type,codec_name,width,height", "-of", "csv=p=0", file], { encoding: "utf8" }).trim().split("\n").join(" / "); } catch (e) { return "no ffprobe"; }
+    try { return execFileSync("/opt/homebrew/bin/ffprobe", ["-v", "error", "-show_entries", "stream=codec_type,codec_name,width,height:format=duration", "-of", "csv=p=0", file], { encoding: "utf8" }).trim().split("\n").join(" / "); } catch (e) { return "no ffprobe"; }
   };
   for (const view of ["map", "braid"]) {
     await page.evaluate((v) => { document.querySelector('input[name="night3d-view"][value="' + v + '"]').click(); window.__downloads.length = 0; window.__blobs.length = 0; }, view);
     await sleep(600);
+    const film0 = (await st(view)).filmed;
     await page.evaluate((v) => [...document.querySelectorAll("#night3d-" + v + " .pmc-np-speed")].find((x) => x.textContent === "4×").click(), view);
     await page.click("#night3d-" + view + " .pmc-np-save");
     await sleep(1300);
@@ -321,15 +436,17 @@ function nightState() {
     if (OUT) await shot("night_play_" + view + "_recording.png");
     check("🎞️ Save as video (" + view + "): played from the start into a 1280x720 frame in place of the picture - " + midMsg.msg,
       mid.play.exporting && mid.play.playing && mid.play.progress > 0 && mid.play.videoSize.join("x") === "1280x720" && mu.stage === "none" && mu.video && /Recording the video… \d+%/.test(midMsg.msg) && midMsg.btn === "Cancel" && midMsg.playOff, { mid: mid.play, mu, midMsg });
-    const deadline = Date.now() + 20000;
+    const deadline = Date.now() + 30000;
     while (Date.now() < deadline && !(await page.evaluate(() => window.__downloads.length))) await sleep(300);
     const saved = await page.evaluate((v) => ({ downloads: window.__downloads.slice(), blobs: window.__blobs.slice(), toast: (document.getElementById("page-toast") || {}).textContent || "", msg: document.querySelector("#night3d-" + v + " .pmc-np-msg").textContent }), view);
     const after = await st(view), au = await ui(view), file = saved.downloads.length ? await fileCheck(page) : {};
     const probe = saved.downloads.length ? await keep(page, saved.downloads[0].name) : null;
+    const film = { frames: after.filmed.frames - film0.frames, close: after.filmed.close - film0.close, cards: after.filmed.cards - film0.cards };
+    check("...each match close up with its card as it plays (" + film.close + " of " + film.frames + " frames close up, " + film.cards + " with the card up)", film.frames > 100 && film.close > film.frames * 0.4 && film.cards > film.frames * 0.4, film);
     check("...then a video handed to the app: " + JSON.stringify(saved.blobs[0]) + " as " + (saved.downloads[0] || {}).name + " - a video track and an audio track" + (probe ? " (ffprobe: " + probe + ")" : ""),
       saved.downloads.length === 1 && saved.blobs.length === 1 && saved.blobs[0].size > 20000 && /^video\/(mp4|webm)/.test(saved.blobs[0].type) && new RegExp("^pool-master-counter-night-" + DAY + "-" + view + "\\.(mp4|webm)$").test(saved.downloads[0].name)
       && file.video && file.audio && after.play.video && after.play.video.audio && (!probe || probe === "no ffprobe" || /audio/.test(probe)), { saved, file, probe });
-    check("...with its sounds (" + (after.play.video || {}).sounds + " made while it played), said so (" + saved.toast + " / " + saved.msg + "), the view back at rest", after.play.video && after.play.video.sounds >= 8 && /Video saved: pool-master-counter-night-/.test(saved.toast) && /Video ready: [\d.]+ MB/.test(saved.msg)
+    check("...with its sounds (" + (after.play.video || {}).sounds + " made while it played: 4 matches, 9 games, 4 results, the end), said so (" + saved.toast + " / " + saved.msg + "), the view back at rest", after.play.video && after.play.video.sounds >= 18 && /Video saved: pool-master-counter-night-/.test(saved.toast) && /Video ready: [\d.]+ MB/.test(saved.msg)
       && !after.play.exporting && after.play.rest && after.reveal === null && au.stage !== "none" && !au.video, { after: after.play, au, saved });
   }
   // Cancel midway: nothing saved
@@ -339,12 +456,12 @@ function nightState() {
   await sleep(900);
   const cancelled = await page.evaluate(() => ({ downloads: window.__downloads.length, msg: document.querySelector("#night3d-braid .pmc-np-msg").textContent }));
   const afterCancel = await st("braid");
-  check("...Cancel midway: stopped, nothing saved (" + cancelled.msg + "), the whole braid back", cancelled.downloads === 1 && /Video cancelled/.test(cancelled.msg) && !afterCancel.play.exporting && !afterCancel.play.playing && afterCancel.reveal === null, { cancelled, afterCancel: afterCancel.play });
+  check("...Cancel midway: stopped, nothing saved (" + cancelled.msg + "), the whole braid back", cancelled.downloads === 1 && /Video cancelled/.test(cancelled.msg) && !afterCancel.play.exporting && !afterCancel.play.playing && afterCancel.reveal === null && afterCancel.look === null, { cancelled, afterCancel: afterCancel.play });
 
   // ---- a light theme ----
   await page.evaluate(() => { const s = document.getElementById("theme-select"); s.value = "paper-contrast"; s.dispatchEvent(new Event("change", { bubbles: true })); });
   await sleep(500);
-  await play("braid", "seek", tAt(1.8));
+  await seekP("braid", 1.8);
   const light = await page.evaluate(() => {
     const c = document.querySelector("#night3d-braid canvas"), d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data, seen = {};
     for (let i = 0; i < d.length; i += 4 * 211) seen[(d[i] >> 4) + "," + (d[i + 1] >> 4) + "," + (d[i + 2] >> 4)] = 1;
@@ -357,10 +474,10 @@ function nightState() {
   const phone = await open({ width: 390, view: "braid" });
   const scrolls = [];
   for (const p of [0.5, 2.5, 3.8]) {
-    await play("braid", "seek", tAt(p), phone);
-    scrolls.push(await phone.evaluate(() => { const f = document.querySelector("#night3d-braid .pmc-nb-frame"); return { left: Math.round(f.scrollLeft), room: f.scrollWidth - f.clientWidth }; }));
+    await seekP("braid", p, phone);
+    scrolls.push(await phone.evaluate(() => { const f = document.querySelector("#night3d-braid .pmc-nb-frame"), s = window.PMCNight3d.state().braid; return { left: Math.round(f.scrollLeft), room: f.scrollWidth - f.clientWidth, card: !!s.card }; }));
   }
-  check("a phone: the braid wider than the screen scrolls along with the drawing (" + scrolls.map((x) => x.left).join(" → ") + " of " + scrolls[0].room + ")", scrolls[0].room > 100 && scrolls[0].left < scrolls[1].left && scrolls[1].left < scrolls[2].left, scrolls);
+  check("a phone: the braid wider than the screen scrolls along with the drawing (" + scrolls.map((x) => x.left).join(" → ") + " of " + scrolls[0].room + "), the card over it", scrolls[0].room > 100 && scrolls[0].left < scrolls[1].left && scrolls[1].left < scrolls[2].left && scrolls.every((x) => x.card), scrolls);
   if (OUT) await (await phone.$("#night-3d-panel")).screenshot({ path: path.join(OUT, "night_play_phone.png") });
   await phone.close();
 
@@ -376,7 +493,7 @@ function nightState() {
   const tab = await open({ tablet: true });
   await tab.evaluate(() => [...document.querySelectorAll("#night3d-map .pmc-np-speed")].find((x) => x.textContent === "4×").click());
   await tab.click("#night3d-map .pmc-np-save");
-  const tabDeadline = Date.now() + 20000;
+  const tabDeadline = Date.now() + 30000;
   while (Date.now() < tabDeadline && !(await tab.evaluate(() => window.__downloads.length))) await sleep(300);
   const auto = await tab.evaluate(() => ({ shares: window.__shares.slice(), downloads: window.__downloads.slice() }));
   await tab.click("#night3d-map .pmc-np-xbtn");
