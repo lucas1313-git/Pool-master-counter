@@ -23,7 +23,17 @@
 //    night's first, then what changed - "Bob sits, Bill is now playing Luc"
 //    (who sat down, who came in, whom they play; "Now playing: Bill v Ann"
 //    when nobody stays). The same players again (another game, a new race):
-//    straight on to its first game;
+//    straight on to its first game. With teams (TEAM_MATCHED, 9 s - the
+//    user, 2026-12-05: "the arrows ... need to be drawn separately. the
+//    winning team first, then the second team. we need this to go slower,
+//    human brain is slow to interprete graphic signs that are new", then "so
+//    we need the animation to go in steps, first team players meet in the
+//    meeting node, first the winning team, then the new team. an animaiton
+//    of the meeting node would be nice, then the nodes draw their arrow to
+//    the play ball"): the rings change first, then one team at a time - the
+//    one that stays on first (js/night-map.js) - its players' lines meeting
+//    at its join ball, the ball popping in with a pulse, then drawing its
+//    line to the game's ball, an arrow on its tip;
 // 2. the game starts (START 2 s, a click): "Game 2" (counted in the match:
 //    Luc v Bob twice at 9-Ball, Game 1 then Game 2) and the score so far - a
 //    race's own count, "Luc 1 of 7 · Bob 0 of 7" (never "0 – 0"), or the
@@ -162,9 +172,12 @@
   // the same players played the match before), its games one after the other (each START, PLAY, then
   // WIN - all but the last), its last game's winners (WIN: the match's result comes with them), the view
   // zooms back out (ZOOM_OUT).
-  var INTRO = 0.8, OUTRO = 1.6, ZOOM_IN = 1.2, MATCHED = 3, START = 2, PLAY = 1.2, WIN = 2.5, ZOOM_OUT = 1, ROUND = START + PLAY + WIN;
+  var INTRO = 0.8, OUTRO = 1.6, ZOOM_IN = 1.2, MATCHED = 3, TEAM_MATCHED = 9, START = 2, PLAY = 1.2, WIN = 2.5, ZOOM_OUT = 1, ROUND = START + PLAY + WIN;
   var U = [0, 0.08, 0.2, 0.84, 0.95, 1], WIN_AT = U[3];
   function gamesOf(m) { return m.racks && m.racks.length ? m.racks.length : 1; }
+  // (a match with a team in it - two players or more a side: its who plays is longer, the teams coming in one at a time)
+  function teamed(m) { return m.sides.some(function (s) { return s.players.length > 1; }); }
+  function matchedLen(m) { return teamed(m) ? TEAM_MATCHED : MATCHED; }
   // its games' part, in s: each game's start and play, the win of all but the last (that one's is part 3)
   function playLen(m) { var G = gamesOf(m); return G * (START + PLAY) + (G - 1) * WIN; }
   // where in its games' part (0 to 1) game i starts, its play begins, it is won (the last one: at 1)
@@ -181,7 +194,7 @@
   function timeline(night) {
     var ms = night && night.matches ? night.matches : [], n = ms.length, scenes = [], cues = [], marks = [], t = INTRO, k, i;
     for (k = 0; k < n; k++) {
-      var sc = { t: t, d: [ZOOM_IN, samePairing(night, k) ? 0 : MATCHED, playLen(ms[k]), WIN, ZOOM_OUT], at: [] };
+      var sc = { t: t, d: [ZOOM_IN, samePairing(night, k) ? 0 : matchedLen(ms[k]), playLen(ms[k]), WIN, ZOOM_OUT], at: [] };
       for (i = 0; i < 5; i++) { sc.at.push(t); t += sc.d[i]; }
       sc.end = t;
       scenes.push(sc);
@@ -230,8 +243,8 @@
   // shot and its score card say who won. prev: the match the scene before it was of (-1: none - the
   // video's first, or another night's). Its players changed since (or nothing before): the view zooming in
   // on the match from the whole night (ZOOM_IN), who plays - "Luc  v  Bob", or what changed since that
-  // scene, "Bob sits, Bill is now playing Luc" (MATCHED) - then "Game 2" and the score so far (START) and a
-  // moment of its play (PLAY): 7.4 s. The same players as the scene before (the next game, a game of theirs
+  // scene, "Bob sits, Bill is now playing Luc" (MATCHED; TEAM_MATCHED with teams) - then "Game 2" and the
+  // score so far (START) and a moment of its play (PLAY): 7.4 s (13.4 s with teams). The same players as the scene before (the next game, a game of theirs
   // at something else): no zoom, nothing said again - the close-up, "Game 3" and the score so far, its play:
   // 3.2 s. -> { secs, p(s) (the moment s seconds in, as p), again (the short one), k, g, prev, matched (who
   // plays shown), game (gameInfo: its number, the score so far...) }
@@ -240,12 +253,12 @@
     g = clamp(Math.floor(g) || 0, 0, G - 1);
     if (typeof prev === "boolean") prev = prev ? k : -1; // (an older caller: again, the same match)
     prev = typeof prev === "number" && prev >= 0 && prev < night.matches.length ? Math.floor(prev) : -1;
-    var again = prev >= 0 && sameSides(night.matches[prev].sides, m.sides), lead = again ? 0 : ZOOM_IN + MATCHED;
+    var again = prev >= 0 && sameSides(night.matches[prev].sides, m.sides), ml = matchedLen(m), lead = again ? 0 : ZOOM_IN + ml;
     // (from the game's start to its play, then on to just before it's won - the bar not quite full)
     var q0 = startAt(m, g) + 1e-6, q1 = playAt(m, g), q2 = q1 + (tickAt(m, g) - q1) * 0.97;
     function p(s) {
       if (!again && s < ZOOM_IN) return k + Math.max(1e-4, U[1] * c01(s / ZOOM_IN));
-      if (!again && s < lead) return k + U[1] + (U[2] - U[1]) * (s - ZOOM_IN) / MATCHED;
+      if (!again && s < lead) return k + U[1] + (U[2] - U[1]) * (s - ZOOM_IN) / ml;
       var x = s - lead, q = x < START ? q0 + (q1 - q0) * c01(x / START) : q1 + (q2 - q1) * c01((x - START) / PLAY);
       return k + U[2] + (U[3] - U[2]) * q;
     }
@@ -257,13 +270,17 @@
   // A scene's moments, each 0 to 1 (u: how far through the scene): zoom (in, held, back out), the paths
   // growing into the match (grow), it popping in (pop), its players joining their sides (join), the card
   // (fading in as the zoom ends, out as it goes back), its games (play: 0 to 1 through them), its winners
-  // marked at WIN_AT - its last game won (win) - and a glow spreading and fading after (after).
+  // marked at WIN_AT - its last game won (win) - and a glow spreading and fading after (after). With teams,
+  // through who plays: the rings changing to the new teams (ring), then each team coming in (ins: the
+  // first one's, then the other's - its players' lines meeting, line, its join ball popping in, node, and
+  // its line drawn to the game's ball, an arrow on its tip, arrow).
   function part(u, i) { return c01((u - U[i]) / (U[i + 1] - U[i])); }
   function phase(p, k) {
     var u = c01(p - k), a = part(u, 0), b = part(u, 1), d = part(u, 3), e = part(u, 4);
     return { u: u, on: p > k, now: p > k && p < k + 1, zoom: u < U[4] ? ease(a) : 1 - ease(e),
       grow: ease(at(a, 0.05, 0.8)), pop: at(a, 0.5, 0.5), join: ease(at(b, 0, 0.22)), card: ease(at(a, 0.7, 0.3)) * (1 - ease(at(e, 0, 0.55))),
-      play: part(u, 2), win: easeOut(at(d, 0, 0.14)), after: at(d, 0, 0.6) };
+      play: part(u, 2), win: easeOut(at(d, 0, 0.14)), after: at(d, 0, 0.6), ring: at(b, 0, 0.18),
+      ins: [0.18, 0.58].map(function (t0) { return { line: ease(at(b, t0, 0.14)), node: at(b, t0 + 0.14, 0.1), arrow: ease(at(b, t0 + 0.24, 0.13)) }; }) };
   }
   // The step of match k on show at phase P: who plays (kind "matched") or one of its games (kind "game", g
   // from 0, sub "start" | "play" | "win"), s: how far through it (0 to 1).
@@ -1434,6 +1451,6 @@
     };
   }
 
-  window.PMCNightPlay = { mount: mount, phase: phase, tally: tally, card: card, standings: standings, caption: caption, step: stepAt, game: gameInfo, WIN_AT: WIN_AT, U: U,
+  window.PMCNightPlay = { mount: mount, phase: phase, tally: tally, card: card, standings: standings, caption: caption, step: stepAt, game: gameInfo, WIN_AT: WIN_AT, U: U, teamed: teamed,
     scene: scene, drawFrame: drawFrame, film: film, VIDEO_W: VIDEO_W, VIDEO_H: VIDEO_H };
 })();

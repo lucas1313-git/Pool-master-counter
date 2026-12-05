@@ -535,20 +535,40 @@
       var ps = k > 0 ? sideOf(model.night.matches[k - 1], id) : -1, was = ps === -1 ? null : model.teams[k - 1][ps];
       var nowL = s === -1 ? null : model.letters[k][s], wasL = ps === -1 ? null : model.letters[k - 1][ps];
       if (!P || !P.now || !U || P.u >= U[2] || was === now) return now ? { col: now, a: 1, letter: nowL } : null;
-      var b = c01((P.u - U[1]) / (U[2] - U[1]));
+      var b = P.ring; // (the first moments of who plays - js/night-play.js: the teams then come in one at a time)
       if (b < 0.5) return was ? { col: was, a: 1 - 2 * b, letter: wasL } : null;
       return now ? { col: now, a: 2 * b - 1, letter: nowL } : null;
     }
     // (a team's way in: an arrow at the game's ball, its point on the ball's edge, in the team's colour -
     // drawn with the ball, over it (the same day: "I need to see arrows at the game ball"); as long as the
-    // way in leaves room for it. b: the ball, rb its size; q: the join ball, r its size)
-    function arrowIn(b, rb, q, r, col, a) {
+    // way in leaves room for it. b: the ball, rb its size; q: the join ball, r its size; t (▶): 0 to 1 as
+    // the join ball draws its line to the game's ball - the arrow on the line's tip, out of the join ball
+    // and up to the game ball's edge)
+    function arrowIn(b, rb, q, r, col, a, t) {
       var dx = q[0] - b[0], dy = q[1] - b[1], d = Math.sqrt(dx * dx + dy * dy), len = Math.min(Math.max(9, rb * 0.65), d - rb - r - 3);
       if (!(len >= 5)) return;
-      var ux = dx / d, uy = dy / d, tx = b[0] + ux * (rb + 2), ty = b[1] + uy * (rb + 2), bx = tx + ux * len, by = ty + uy * len, w = len * 0.6;
-      ctx.globalAlpha = a; ctx.beginPath();
+      var go = Math.max(rb + 2, d * (1 - t));
+      var ux = dx / d, uy = dy / d, tx = b[0] + ux * go, ty = b[1] + uy * go, bx = tx + ux * len, by = ty + uy * len, w = len * 0.6;
+      ctx.globalAlpha = a * c01((d - go - r * 0.5) / len); ctx.beginPath();
       ctx.moveTo(tx, ty); ctx.lineTo(bx - uy * w, by + ux * w); ctx.lineTo(bx + uy * w, by - ux * w); ctx.closePath();
       ctx.fillStyle = col; ctx.fill(); ctx.lineWidth = 1; ctx.strokeStyle = "rgba(0,0,0,0.6)"; ctx.stroke(); ctx.globalAlpha = 1;
+    }
+    // (▶, a match with teams - js/night-play.js: side si's way in, { line, node, arrow } (each 0 to 1), one
+    // team after the other (the user, 2026-12-05: "they need to be drawn separately. the winning team
+    // first, then the second team", then "first the winning team, then the new team"): first the team
+    // that stays on - the one with the game before's winners in it - then the new one (the winners split
+    // up, as with rotating teams, or nobody stayed: the side named first); null - not ▶, or nobody plays
+    // in a team: with the rest of the match, as join says)
+    function firstIn(k) {
+      var ms = model.night.matches, pm = k > 0 ? ms[k - 1] : null, won = [], held = [];
+      var w = !pm ? null : pm.racks && pm.racks.length ? pm.racks[pm.racks.length - 1].winner : pm.winner;
+      if (typeof w === "number" && pm.sides[w]) won = pm.sides[w].players;
+      ms[k].sides.forEach(function (s, si) { if (s.players.some(function (id) { return won.indexOf(id) !== -1; })) held.push(si); });
+      return held.length === 1 ? held[0] : 0;
+    }
+    function inOf(ph, k, si) {
+      if (!ph || !ph[k].ins || !window.PMCNightPlay.teamed(model.night.matches[k])) return null;
+      return ph[k].ins[si === firstIn(k) ? 0 : 1];
     }
     function draw() {
       if (dead || !model || !W) return;
@@ -585,7 +605,10 @@
         // (▶: a line still growing is drawn up to where it has come)
         var f = 1;
         if (ph) {
-          f = ln.kind === "table" ? (head + 0.6) / N : ln.kind === "path" ? ph[ln.k].grow : ph[ln.k].join;
+          // (👥 a team's lines: its players' meeting at its join ball, then the join ball's to the game - a
+          // player alone on their side: straight in, as the team's players meet)
+          var io = ln.kind === "join" || ln.kind === "sideIn" ? inOf(ph, ln.k, ln.side) : null;
+          f = ln.kind === "table" ? (head + 0.6) / N : ln.kind === "path" ? ph[ln.k].grow : !io ? ph[ln.k].join : ln.kind === "sideIn" ? io.arrow : io.line;
           if (f <= 0) return;
         }
         var pr = ln.pts.map(project), n = pr.length - 1, upto = f * n;
@@ -598,10 +621,11 @@
       drawn = 0;
       model.nodes.forEach(function (nd) {
         // (▶: a ball pops in - not there yet, a little past its size, then its size)
-        var sc = ph ? backOut(ph[nd.k].pop) : 1;
-        if (sc <= 0) return;
+        var sc = ph ? backOut(ph[nd.k].pop) : 1, io = ph && nd.kind === "side" ? inOf(ph, nd.k, nd.side) : null;
+        if (io) sc = backOut(io.node); // (👥 a team's join ball: popping in as its players' lines meet there)
+        if (sc <= 0) { nd.q = null; return; }
         var q = project(nd.p);
-        nd.q = q; drawn++;
+        nd.q = q; nd.sc = sc; drawn++;
         items.push({ d: q[2] - 1, nd: nd, sc: sc });
       });
       items.sort(function (a, b) { return b.d - a.d; });
@@ -706,6 +730,13 @@
           var tc = model.teams[nd.k][nd.side] || GREY;
           if (nd.winner && gold > 0) { ctx.globalAlpha = a * fg * gold; ctx.beginPath(); ctx.arc(q[0], q[1], r + Math.max(1.5, 2.6 * q[3]), 0, Math.PI * 2); ctx.fillStyle = GOLD; ctx.fill(); ctx.globalAlpha = 1; }
           ball(q[0], q[1], r, tc, a * fg);
+          // (▶: as its players meet there, a ring of its colour going out from it)
+          var sio = inOf(ph, nd.k, nd.side), pu = sio ? sio.node : 0;
+          if (pu > 0 && pu < 1) {
+            var r0 = Math.max(2.5, nd.r * q[3]);
+            ctx.globalAlpha = a * fg * (1 - pu); ctx.beginPath(); ctx.arc(q[0], q[1], r0 * (1.3 + 2.6 * pu), 0, Math.PI * 2);
+            ctx.strokeStyle = tc; ctx.lineWidth = Math.max(1.5, 4 * q[3] * (1 - pu)); ctx.stroke(); ctx.globalAlpha = 1;
+          }
         } else {
           var m = nd.m, mine = hi === null || m.sides.some(function (s) { return s.players.indexOf(hi) !== -1; });
           a = mine ? 1 : 0.2;
@@ -715,9 +746,11 @@
           }
           poolBall(q[0], q[1], r, b, a * fg);
           ballR[nd.k] = r;
-          // (👥 each team's way in: its arrow at the ball - faint, as its line, when another player is followed)
+          // (👥 each team's way in: its arrow at the ball - faint, as its line, when another player is followed;
+          // ▶: once its lines are in, travelling up to the ball)
           (nd.joins || []).forEach(function (j) {
-            if (j.q) arrowIn(q, r, j.q, Math.max(2.5, j.r * j.q[3]) * it.sc, model.teams[nd.k][j.side] || GREY, fg * (hi !== null && j.ids.indexOf(hi) === -1 ? 0.15 : 1));
+            var jo = inOf(ph, nd.k, j.side), t = jo ? jo.arrow : 1;
+            if (j.q && t > 0) arrowIn(q, r, j.q, Math.max(2.5, j.r * j.q[3]) * j.sc, model.teams[nd.k][j.side] || GREY, fg * (hi !== null && j.ids.indexOf(hi) === -1 ? 0.15 : 1), t);
           });
           if (P && P.now && P.play > 0 && P.play < 1) {
             // (▶, as they play: as each game is won, a gold ring going out from the ball and one in its winners'

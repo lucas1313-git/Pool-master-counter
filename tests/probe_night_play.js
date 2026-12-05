@@ -14,9 +14,10 @@
 // - no 🎬 Replay: no third chip, no #night3d-show, no night-show.js / night-show.css;
 // - 🗺️ Map at rest: the whole map, ▶ Play, a tick per game on the timeline (and a taller one where who
 //   plays is said), 1× 2× 4×, 🔇, 🎞️ Save as video, the caption saying what ▶ does; no AudioContext yet;
-// - the pacing: a scene per match - zoom in 1.2 s, who plays 3 s (none for the same players again),
-//   each game 2 s starting + 1.2 s of play + 2.5 s its winners, zoom out 1 s: 22.3, 13.6, 10.9, 22.3,
-//   10.9 s, the night 82.4 s at 1×;
+// - the pacing: a scene per match - zoom in 1.2 s, who plays 3 s (9 s with teams; none for the same
+//   players again), each game 2 s starting + 1.2 s of play + 2.5 s its winners, zoom out 1 s: 22.3, 13.6,
+//   10.9, 28.3, 10.9 s, the night 88.4 s at 1×; the team match's who plays in steps - the rings, then one
+//   team (its players' lines, its join ball, its line and arrow to the game), then the other;
 // - drawn in steps (more balls at every match); the card through the whole night, step by step: "Luc  v
 //   Bob" (the night's first), "Game 1" with "Luc 0 of 7  ·  Bob 0 of 7", "Luc wins!" with "Luc 1 of 7 ·
 //   Bob 0 of 7", "Game 2", "Bob wins!" with "Luc 1 of 7  ·  Bob 1 of 7"...; the same players at 9-Ball:
@@ -219,10 +220,19 @@ function nightState() {
     s.reveal === null && s.drawn === s.nodes && /▶ Play/.test(u.play) && tickOk && games.length === 10 && pairs.length === 4 && pairs.map((mk) => mk.k).join() === "0,2,3,4" && u.speeds.join() === "1×,2×,4×" && u.sound === "🔇" && /Save as video/.test(u.save) && u.caption === "▶ Play shows the night game by game, as it happened." && s.play.rest && !s.play.playing && s.shot === null && s.card === null, { s: { drawn: s.drawn, nodes: s.nodes, reveal: s.reveal }, u, tickEls, marks });
   check("...no sound made yet: no AudioContext before ▶ (" + s.play.audio + ")", s.play.audio === "none" && s.play.sounds === 0 && !s.play.sound, s.play.audio);
   // the pacing
-  const lens = scenes.map((sc) => sc.end - sc.t), wantD = [[1.2, 3, 14.6, 2.5, 1], [1.2, 0, 8.9, 2.5, 1], [1.2, 3, 3.2, 2.5, 1], [1.2, 3, 14.6, 2.5, 1], [1.2, 3, 3.2, 2.5, 1]];
+  const lens = scenes.map((sc) => sc.end - sc.t), wantD = [[1.2, 3, 14.6, 2.5, 1], [1.2, 0, 8.9, 2.5, 1], [1.2, 3, 3.2, 2.5, 1], [1.2, 9, 14.6, 2.5, 1], [1.2, 3, 3.2, 2.5, 1]];
   const gameLens = games.map((mk, i) => +((i + 1 < games.length && games[i + 1].k === mk.k ? games[i + 1].t : null) - mk.t).toFixed(2)).filter((x) => x > 0);
-  check("the pacing: a scene per match - zoom in, who plays (3 s, none for the same players again), its games, the last one's winners, zoom out (" + scenes.map((sc) => sc.d.map((d) => d.toFixed(1)).join("+")).join(" | ") + "): " + lens.map((x) => x.toFixed(1)).join(", ") + " s; a game to the next " + [...new Set(gameLens)].join("/") + " s; the night " + total.toFixed(1) + " s at 1× (" + u.time + ")",
-    scenes.every((sc, k) => sc.d.every((d, i) => near(d, wantD[k][i]))) && near(scenes[0].t, 0.8) && scenes.every((sc, k) => !k || near(sc.t, scenes[k - 1].end)) && gameLens.every((x) => near(x, 5.7)) && games.every((mk) => near(mk.win - mk.t, 3.2)) && near(total, 82.4) && u.time === "0:00 / 1:22", { scenes, total, time: u.time, gameLens });
+  check("the pacing: a scene per match - zoom in, who plays (3 s, 9 s with teams, none for the same players again), its games, the last one's winners, zoom out (" + scenes.map((sc) => sc.d.map((d) => d.toFixed(1)).join("+")).join(" | ") + "): " + lens.map((x) => x.toFixed(1)).join(", ") + " s; a game to the next " + [...new Set(gameLens)].join("/") + " s; the night " + total.toFixed(1) + " s at 1× (" + u.time + ")",
+    scenes.every((sc, k) => sc.d.every((d, i) => near(d, wantD[k][i]))) && near(scenes[0].t, 0.8) && scenes.every((sc, k) => !k || near(sc.t, scenes[k - 1].end)) && gameLens.every((x) => near(x, 5.7)) && games.every((mk) => near(mk.win - mk.t, 3.2)) && near(total, 88.4) && u.time === "0:00 / 1:28", { scenes, total, time: u.time, gameLens });
+  // 👥 the team match's who plays in steps (2026-12-05, "first team players meet in the meeting node, first the winning team, then
+  // the new team ... then the nodes draw their arrow to the play ball"): the rings first, then one team, then the other - each its
+  // players' lines (line), its join ball (node), its line and arrow to the game (arrow)
+  const ins = await page.evaluate(() => { const NP = window.PMCNightPlay, U = NP.U; return [0.1, 0.3, 0.45, 0.57, 0.7, 0.85, 1].map((b) => { const P = NP.phase(3 + U[1] + (U[2] - U[1]) * b, 3); return { b, ring: +P.ring.toFixed(2), ins: P.ins.map((t) => [t.line, t.node, t.arrow].map((x) => +x.toFixed(2))) }; }); });
+  const stepOk = (i, a, b) => JSON.stringify(ins[i].ins) === JSON.stringify([a, b]);
+  check("👥 the teams come in one at a time: " + ins.map((x) => "b " + x.b + " " + JSON.stringify(x.ins)).join(" · "),
+    ins[0].ring > 0 && ins[0].ring < 1 && stepOk(0, [0, 0, 0], [0, 0, 0]) && ins[1].ring === 1 && ins[1].ins[0][0] > 0 && ins[1].ins[0][0] < 1 && stepOk(1, ins[1].ins[0], [0, 0, 0]) &&
+    ins[2].ins[0][0] === 1 && ins[2].ins[0][1] === 1 && ins[2].ins[0][2] > 0 && ins[2].ins[0][2] < 1 && stepOk(2, ins[2].ins[0], [0, 0, 0]) &&
+    stepOk(3, [1, 1, 1], [0, 0, 0]) && ins[4].ins[1][0] > 0 && ins[4].ins[1][1] === 0 && ins[5].ins[1][1] === 1 && ins[5].ins[1][2] > 0 && stepOk(6, [1, 1, 1], [1, 1, 1]), ins);
   // the drawing at rest, call by call; its picture
   await page.evaluate(() => { window.__mapLog = window.__watch(document.querySelector("#night3d-map canvas")); window.__mapLog.on = true; window.PMCNight3d.map().highlight(null); window.__mapLog.on = false; });
   const restCalls = await page.evaluate(() => window.__mapLog.calls.slice());
