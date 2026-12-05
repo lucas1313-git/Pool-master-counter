@@ -19,9 +19,10 @@
 // and on the timelines.
 //
 // 🧊 3D scenes in 🎞 One video (2026-12-04): before every checked winning
-// shot, ▶ Play's scene of its match from 🧊 The night in 3D (the whole scene
-// before a match's first, the close-up after) - drawn frame by frame here,
-// joined in on the computer (see scenesFor).
+// shot, ▶ Play's scene of its game from 🧊 The night in 3D (2026-12-05: who
+// plays when they changed since the scene before, then "Game N" and the score
+// so far - never its winner) - drawn frame by frame here, joined in on the
+// computer (see scenesFor).
 //
 // PMCCueViewer.mount(container, { compact, sessions, onDelete(cueId) }) ->
 // { refresh, select(id), state() }. A cue (🗑 on its row) and a whole
@@ -264,7 +265,7 @@
       '<label class="cv-one-card-opt" title="' + esc(tr("rec.oneQTitle", "On the score card: the winners' ratings going up to the new ones, the losers' going down")) + '"><input type="checkbox" class="cv-one-q"> ' + esc(tr("rec.oneQ", "Ratings")) + '</label>' +
       '<label class="cv-one-card-opt" title="' + esc(tr("rec.oneFadeTitle", "How long the score card takes to fade in, and to fade off onto the next clip, in seconds (0: no fade)")) + '">' + esc(tr("rec.oneFade", "Fade")) + ' <input type="number" class="cv-one-fade" min="0" max="2" step="0.1" inputmode="decimal"> ' + esc(tr("rec.secondsUnit", "s")) + '</label>' +
       '<label class="cv-one-card-opt" title="' + esc(tr("rec.oneCardSecsTitle", "How long the score card stays, in seconds (a race won: 2 s more)")) + '">' + esc(tr("rec.oneCardSecs", "On screen")) + ' <input type="number" class="cv-one-secs" min="1" max="10" step="0.5" inputmode="decimal"> ' + esc(tr("rec.secondsUnit", "s")) + '</label>' +
-      '<label title="' + esc(tr("rec.one3dTitle", "Before every winning shot: The night in 3D zooming in on its match, who plays, and the score as that game starts")) + '"><input type="checkbox" class="cv-one-3d"> ' + esc(tr("rec.one3d", "🧊 3D scenes")) + '</label>' +
+      '<label title="' + esc(tr("rec.one3dTitle", "Before every winning shot: The night in 3D showing who plays, the game number and the score so far - never who wins it")) + '"><input type="checkbox" class="cv-one-3d"> ' + esc(tr("rec.one3d", "🧊 3D scenes")) + '</label>' +
       '<select class="cv-one-3d-view" aria-label="' + esc(tr("rec.one3dView", "Which 3D view")) + '"><option value="map">' + esc(tr("night3d.viewMap", "🗺️ Map")) + '</option><option value="braid">' + esc(tr("night3d.viewBraid", "🧵 The whole night")) + '</option></select>' +
       '<label title="' + esc(tr("rec.oneDebugTitle", "Written on each clip as it happens, to check the shot found in the video: the shot (🎱 the cue ball hit), the ball that won the game going in (📷), the win entered on the scoreboard (🏆), and why the video goes on to the next clip there (⏭) - a video of its own (\"debug\" in its name)")) + '"><input type="checkbox" class="cv-one-debug"> ' + esc(tr("rec.oneDebug", "🐞 Debug")) + '</label></div>' +
       '<div class="cv-filter" hidden></div>' +
@@ -1409,14 +1410,18 @@
     // 🧊 3D scenes (2026-12-04, the user: "i would like to have the option to use the animation on the 3d
     // rendering of the games and insert the 3d representation in between the winning shots so the final
     // result would show the 3d timeline when players are matched, they start the play, then we see the
-    // real winning shot, then the score card"): before every checked winning shot, the scene of its match
-    // (as 🧊 The night in 3D has it - js/lib/night-timeline.js: the same sides at the same game, one game
-    // after the other) from ▶ Play (js/night-play.js scene). Before a match's first: the view zooming in on
-    // it from the whole night, who plays it held long enough to read, then its play beginning, the score as
-    // that game starts (0–0 for its first). Before its later ones (asked whether every winning shot should
-    // have one, the user: "every one"): the close-up only, the score so far, its play beginning - shorter.
-    // No winners - the real shot and its score card say that. A clicked cue, or a win the night can't
-    // place, has none. 🗺️ Map, or 🧵 The whole night (oneOpts.scenesView). The night: the win's
+    // real winning shot, then the score card"): before every checked winning shot (asked whether every one
+    // should have one, the user: "every one"), the scene of its game from ▶ Play (js/night-play.js scene -
+    // 2026-12-05, game by game: "we need to see the players being matched, the game starts, then there is a
+    // winner ... the animation should not show who wins before we see the winning shot"). Its players
+    // changed since the scene before (or it's the first): the view zooming in on its match (as 🧊 The night
+    // in 3D has it - js/lib/night-timeline.js: the same sides at the same game, one game after the other)
+    // from the whole night, who plays held long enough to read - "Luc  v  Bob", or what changed since that
+    // scene, "Bob sits, Bill is now playing Luc" - then "Game 2" with the score so far ("Luc 1 of 7 · Bob 0
+    // of 7" in a race, "Luc 1 · Bob 0" else) and its play beginning. The same players as the scene before:
+    // the close-up only, "Game 3", the score so far, its play - shorter. Never its winner - the real shot
+    // and its score card say that. A clicked cue, or a win the night can't place, has none (and doesn't
+    // count as the scene before). 🗺️ Map, or 🧵 The whole night (oneOpts.scenesView). The night: the win's
     // pool day (5 a.m. to 5 a.m.), built from this browser's games the way the app builds it, with the
     // players' Ratings. Each scene drawn frame by frame at 1920x1080 and encoded here - not played: a
     // hidden tab or a slow computer drops nothing (js/night-play.js film) - then sent to the computer on
@@ -1449,9 +1454,9 @@
         if (!(day in nights)) nights[day] = nightOf(day, src);
         var hit = nights[day] ? matchOf(nights[day], c.winAt) : null;
         if (!hit) return;
-        // (again: the winning shot before it - a clicked cue between them or not - was the same match's)
-        todo.push({ cue: c, day: day, night: nights[day], k: hit.k, g: hit.g, again: last === day + "#" + hit.k });
-        last = day + "#" + hit.k;
+        // (prev: the match of the scene before - a clicked cue between them or not - that night's; -1: none)
+        todo.push({ cue: c, day: day, night: nights[day], k: hit.k, g: hit.g, prev: last && last.day === day ? last.k : -1 });
+        last = { day: day, k: hit.k };
       });
       if (!todo.length) return Promise.resolve({});
       // (how far: scene i (from 0), part of the way through it - drawn, then sent)
@@ -1479,10 +1484,10 @@
         return todo.reduce(function (chain, s, i) {
           return chain.then(function () {
             if (shownDay !== s.day) { if (shownView) shownView.destroy(); shownView = V.mount(host, s.night, words); shownDay = s.day; }
-            var sc = NP.scene(s.night, s.k, s.g, s.again), v = shownView;
+            var sc = NP.scene(s.night, s.k, s.g, s.prev), v = shownView;
             return NP.film({
               width: 1920, height: 1080, fps: 30, secs: sc.secs,
-              frame: function (ctx, t) { NP.drawFrame(ctx, s.night, sc.p(t), v.picture, { scale: 1920 / NP.VIDEO_W, fam: fam, words: words }); },
+              frame: function (ctx, t) { NP.drawFrame(ctx, s.night, sc.p(t), v.picture, { scale: 1920 / NP.VIDEO_W, fam: fam, words: words, scene: sc }); },
               onProgress: function (d, n) { told(i, 0.9 * d / n); }
             }).then(function (made) {
               return fetch("/api/rec/reel/scene", { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Scene-Format": made.format }, body: made.blob })

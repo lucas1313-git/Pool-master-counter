@@ -24,9 +24,11 @@
 // on a phone scrolls along with it), and the chips' ratings and games count
 // along. Each match is a scene of its own (the same day: "we need time to
 // read who is playing"): the picture grows to its block, ▶'s card beside or
-// over it (who plays, the score game by game, the winners and their
-// Ratings), the plate counting the games too, a ring going out from the ball
-// at each, then back. Once it has played to the end it is the whole picture
+// over it, game by game (2026-12-05, "the 3d animation should show every
+// game"): who plays (or who sat down and who came in), each game starting
+// with the score so far, its winners and their Ratings - the plate counting
+// the games too, a gold ring going out from the ball as each is won - then
+// back. Once it has played to the end it is the whole picture
 // again. 🎞️ Save as video records that: the poster's rows in a film's frame,
 // following the row being drawn when they don't all fit.
 //
@@ -220,7 +222,7 @@
       next[n] = [];
       for (p = 0; p < P; p++) next[n][p] = (n + 1 < M) ? (side[n + 1][p] >= 0 ? n + 1 : next[n + 1][p]) : 1e9;
     }
-    return { title: night.title || night.day || "", day: night.day || "", players: players, byId: byId, matches: matches, side: side, next: next, maxHalf: maxHalf };
+    return { title: night.title || night.day || "", day: night.day || "", players: players, byId: byId, matches: matches, side: side, next: next, maxHalf: maxHalf, night: night };
   }
 
   // ---------- 2. lane solver (beam search over orientation + partner order) ----------
@@ -974,9 +976,9 @@
       if (!bs.on) continue;
       if (bs.now) haloBlock(ctx, R, R.blocks[i], bs);
       if (bs.now && bs.u >= window.PMCNightPlay.U[2] && Bm.plateSides) {
-        // (▶, as they play: the plate's score game by game)
+        // (▶, as they play: the plate's score game by game - from the first game won: no "0–0", 2026-12-05)
         var tl = window.PMCNightPlay.tally(Bm.src, bs.play);
-        run = Bm.plateSides.map(function (k) { return String(tl.score[k]); });
+        if (tl.done) run = Bm.plateSides.map(function (k) { return String(tl.score[k]); });
       }
       ctx.save();
       ctx.globalAlpha *= bs.a;
@@ -1000,12 +1002,15 @@
       var xc = (B.x0 + B.x1) / 2, r = 7.6 * s;
       drawBall(ctx, R.X(xc, 0), R.Y(0, G.HB) - r * 0.82 + (shown ? shown.dy : 0), r, B.m.gameType);
       if (shown && shown.now && shown.play > 0 && shown.play < 1) {
-        // (▶, as they play: a ring going out from the ball as each game ends, in its winners' colour)
+        // (▶, as they play: as each game is won, a gold ring going out from the ball and one in its winners'
+        // colour after it - 2026-12-05, "the winning moment should be obvious")
         var tk = window.PMCNightPlay.tally(B.m.src, shown.play), ws = tk.last >= 0 && B.m.sides[tk.last] ? B.m.sides[tk.last].idx : [];
         if (tk.fresh > 0) {
           ctx.save();
-          ctx.globalAlpha = 0.9 * tk.fresh;
-          ctx.beginPath(); ctx.arc(R.X(xc, 0), R.Y(0, G.HB) - r * 0.82, r * (1.25 + 2.2 * (1 - tk.fresh)), 0, Math.PI * 2);
+          ctx.globalAlpha = 0.95 * tk.fresh;
+          ctx.beginPath(); ctx.arc(R.X(xc, 0), R.Y(0, G.HB) - r * 0.82, r * (1.3 + 3.4 * (1 - tk.fresh)), 0, Math.PI * 2);
+          ctx.strokeStyle = THEME.gold; ctx.lineWidth = Math.max(2, 4.5 * tk.fresh * s); ctx.stroke();
+          ctx.beginPath(); ctx.arc(R.X(xc, 0), R.Y(0, G.HB) - r * 0.82, r * (1.2 + 2 * (1 - tk.fresh)), 0, Math.PI * 2);
           ctx.strokeStyle = ws.length ? model.players[ws[0]].color : THEME.text; ctx.lineWidth = Math.max(1.5, 3 * tk.fresh * s); ctx.stroke();
           ctx.restore();
         }
@@ -1029,8 +1034,9 @@
       }
     }
     // names on the ribbons while they are on a block (▶: as the drawing reaches them - the rating they
-    // came in with, then the new one and + / − once the result is in)
-    var nameFont = "700 " + Math.round(11 * fs) + "px " + FONT;
+    // came in with - the match on show: as its games have made it so far, as on the chips and the card,
+    // 2026-12-05 - then the new one and + / − once the result is in)
+    var nameFont = "700 " + Math.round(11 * fs) + "px " + FONT, standNow = part && model.night ? window.PMCNightPlay.standings(model.night, st.reveal) : null;
     ctx.font = nameFont; ctx.textAlign = "center"; ctx.textBaseline = "middle";
     for (i = 0; i < R.labels.length; i++) {
       var L = R.labels[i], pl = model.players[L.p];
@@ -1038,7 +1044,8 @@
       if (ghost && model.side[L.n][st.hi] < 0) continue;
       var la = part ? clamp((X - L.x - G.BL / 2 + 16) / 16, 0, 1) : 1; // (as the ribbon is drawn over the end of the block)
       if (la <= 0) continue;
-      var tag = !part || window.PMCNightPlay.phase(st.reveal, L.n).win >= 0.5 ? scoreTag(model, L.p, L.n, true) : scoreTag(model, L.p, L.n - 1, false), keyS = Math.round(G.BL * s) + tag;
+      var lp = part ? window.PMCNightPlay.phase(st.reveal, L.n) : null, so = lp && lp.now && standNow ? standNow.of[pl.id] : null;
+      var tag = !part || lp.win >= 0.5 ? scoreTag(model, L.p, L.n, true) : so && so.rating !== null ? " " + so.rating : scoreTag(model, L.p, L.n - 1, false), keyS = Math.round(G.BL * s) + tag;
       if (!pl.fitted[keyS]) pl.fitted[keyS] = fitTag(pl.short, tag, nameFont, (G.BL + G.GAP * 0.6) * s - 8);
       var lx = R.X(L.x, L.y), ly = R.Y(L.y, L.z), lw = textW(pl.fitted[keyS], nameFont) + 8;
       if (la < 1) ctx.globalAlpha = la;
@@ -1344,7 +1351,7 @@
       var wide = scene.width > frame.clientWidth + 4, win = { x: wide ? frame.scrollLeft : 0, y: 0, w: wide ? frame.clientWidth : scene.width, h: scene.height };
       var cd = cardOf(ctx, reveal, win);
       look = cd ? closeUp(scene, cd, reveal, { x: 0, y: 0, s: 1 }) : null;
-      shownCard = cd ? { k: cd.k, alpha: cd.alpha, names: cd.names, middle: cd.middle, result: cd.result, box: cd.box } : null;
+      shownCard = cd ? { k: cd.k, g: cd.g, step: cd.step, alpha: cd.alpha, title: cd.title, headline: cd.headline, score: cd.score, result: cd.result, ratings: cd.ratings, box: cd.box } : null;
       if (look) ctx.transform(look.s, 0, 0, look.s, look.x, look.y);
       draw(ctx, scene, { hi: hi, sel: sel, reveal: reveal });
       if (cd) { ctx.setTransform(scene.dpr, 0, 0, scene.dpr, 0, 0); cd.draw(); }
