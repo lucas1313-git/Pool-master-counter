@@ -353,9 +353,9 @@ Not part of the app - helpers for testing and for running this machine's own cop
   player's own), Leaderboard › Teams lists it; ✏️ Fix a score by team (− asks first, + "who did
   they beat?" rated the team way, a race-winning rack refused); ☰ › 🎤 Voice Control opens the
   sentences. `node tests/probe_team_play.js [screenshot dir]`.
-- `probe_board_players.js` - the board's own controls (4357): the top bar is ⚙️ Quick settings and
-  the line - its drop-down ☰ Menu, ↩ Undo, 👥 Players, 📋 Current Session, 🎱 Current game settings,
-  🔍 Show all, 🎱 Winner Stays, 🎤 Voice Control, closed by Escape or a tap elsewhere; no Miss / Safety
+- `probe_board_players.js` - the board's own controls (4357): the top bar is ⚙️ Quick settings, 🔍
+  Show all and the line - its drop-down 🎤 Voice Control (first, a plain item), ☰ Menu, ↩ Undo, 👥
+  Players, 📋 Current Session, 🎱 Current game settings, 🎱 Winner Stays, closed by Escape or a tap elsewhere; no Miss / Safety
   / Foul row on the board; no "Bob & Luc 0 – 0 Kim & Jo" line over the team cards; "Race to [5]" and the rotation's "(0 of
   [5] games)" typed right in the line, in its font; 👥 Players - Playing / Standby, Individual /
   Teams, team letters, someone new, More player controls…; Teams on the number pad - 1 goes round

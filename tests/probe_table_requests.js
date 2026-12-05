@@ -218,8 +218,7 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
     check("...🔍 See all: the full page", full, full);
     // 🔍 Show all, right on the board
     await load(["Kim", "Jo"], { gameType: "8ball", target: 1, unit: "rack" });
-    await page.click("#btn-quick-settings");
-    const sa = await page.evaluate(() => { const b = document.getElementById("btn-board-show-all"); const r = b.getBoundingClientRect(); return { shown: !!b.offsetParent, inBar: !!b.closest("#quick-settings-panel"), text: b.textContent.trim(), h: Math.round(r.height) }; });
+    const sa = await page.evaluate(() => { const b = document.getElementById("btn-board-show-all"); const r = b.getBoundingClientRect(); return { shown: !!b.offsetParent, inBar: !b.closest("#quick-settings-panel") && !!b.closest("#board-topbar"), text: b.textContent.trim(), h: Math.round(r.height) }; });
     await page.click("#btn-board-show-all");
     await sleep(500);
     const shownAll = await page.evaluate(() => !document.getElementById("app").classList.contains("focus-mode"));
@@ -227,7 +226,7 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
     await page.evaluate(() => document.getElementById("btn-back-to-board").click());
     await sleep(500);
     const back = await page.evaluate(() => document.getElementById("app").classList.contains("focus-mode"));
-    check("🔍 Show all in ⚙️ Quick settings (\"" + sa.text + "\", " + sa.h + " px tall): the full page; 🎱 Back to the board returns", sa.shown && sa.inBar && /Show all/.test(sa.text) && sa.h >= 44 && shownAll && backShown && back, { sa, shownAll, backShown, back });
+    check("🔍 Show all on the top bar beside ⚙️ Quick settings (\"" + sa.text + "\", " + sa.h + " px tall): the full page; 🎱 Back to the board returns", sa.shown && sa.inBar && /Show all/.test(sa.text) && sa.h >= 44 && shownAll && backShown && back, { sa, shownAll, backShown, back });
     if (OUT) await page.screenshot({ path: path.join(OUT, "show_all_button.png") });
   } finally {
     check("no page errors", errors.length === 0, errors);

@@ -6,9 +6,11 @@
 // in the team mode ... clicking 1 would select team 1 Luc, clicking 1 and 1 again would go to team 1
 // bob ... wait 1/4 second before annoncing anything ... I want to be able to change this delay"):
 // - the top bar (later the same day, the user: "all the buttons at the top should be under one drop
-//   down menu called quick settings"): ⚙️ Quick settings and the line; its drop-down ☰ Menu, ↩ Undo,
-//   👥 Players, 📋 Current Session, 🎱 Current game settings, 🔍 Show all, 🎱 Winner Stays, 🎤 Voice
-//   Control; Escape or a tap elsewhere closes it; no Miss / Safety / Foul row on the board;
+//   down menu called quick settings"): ⚙️ Quick settings, 🔍 Show all beside it (2026-12-05: "beside the
+//   menu in the scoreboard I want a show all button") and the line; its drop-down 🎤 Voice Control first
+//   ("at the top of the drop down menu and it should not be a primary button"), ☰ Menu, ↩ Undo, 👥
+//   Players, 📋 Current Session, 🎱 Current game settings, 🎱 Winner Stays; Escape or a tap elsewhere
+//   closes it; no Miss / Safety / Foul row on the board;
 // - "Race to [5]" typed in the top bar - in the line's own font and colour - is the race; the
 //   rotation's "(0 of [5] games)" typed on the board is its every;
 // - 📋 Current Session opens that panel; 👥 Players: everyone, Playing / Standby, Individual /
@@ -93,10 +95,10 @@ function teamPoints() {
   const barButtons = await shown("#board-topbar button, #board-topbar label");
   const panel = () => page.evaluate(() => { const p = document.getElementById("quick-settings-panel"); return { open: !!p.getClientRects().length, expanded: document.getElementById("btn-quick-settings").getAttribute("aria-expanded"), items: [...p.querySelectorAll("button, label")].filter((b) => b.getClientRects().length).map((b) => b.textContent.trim().replace(/\s+/g, " ")) }; });
   const closed = await panel();
-  check("the top bar: ⚙️ Quick settings alone (and the line), its drop-down closed", JSON.stringify(barButtons) === '["btn-quick-settings"]' && /Quick settings/.test(await page.evaluate(() => document.getElementById("btn-quick-settings").textContent)) && !closed.open && closed.expanded === "false", { barButtons, closed });
+  check("the top bar: ⚙️ Quick settings and 🔍 Show all beside it (and the line), its drop-down closed", JSON.stringify(barButtons) === '["btn-quick-settings","btn-board-show-all"]' && /Quick settings/.test(await page.evaluate(() => document.getElementById("btn-quick-settings").textContent)) && !closed.open && closed.expanded === "false", { barButtons, closed });
   await page.click("#btn-quick-settings");
   const opened = await panel();
-  check("...opened: ☰ Menu, ↩ Undo, 👥 Players, 📋 Current Session, 🎱 Current game settings, 🔍 Show all, 🎱 Winner Stays (🎤 Voice Control where speech is understood)", opened.open && opened.expanded === "true" && opened.items.join("|").replace(/\|🎤 Voice Control$/, "") === "☰Menu|↩ Undo|👥Players|📋Current Session|🎱Current game settings|🔍Show all|🎱 Winner Stays - the loser goes to the back of the line", opened);
+  check("...opened: (🎤 Voice Control first, where speech is understood) ☰ Menu, ↩ Undo, 👥 Players, 📋 Current Session, 🎱 Current game settings, 🎱 Winner Stays", opened.open && opened.expanded === "true" && opened.items.join("|").replace(/^🎤 Voice Control\|/, "") === "☰Menu|↩ Undo|👥Players|📋Current Session|🎱Current game settings|🎱 Winner Stays - the loser goes to the back of the line", opened);
   const mic = await page.evaluate(() => document.getElementById("btn-voice-hold").textContent.trim());
   check("...🎤 says \"🎤 Voice Control\" there (shown where speech is understood)", mic === "🎤 Voice Control", mic);
   if (OUT) await page.screenshot({ path: path.join(OUT, "board_quick_settings.png") });

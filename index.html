@@ -17,7 +17,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
-<link rel="stylesheet" href="css/style.css?v=20261205d">
+<link rel="stylesheet" href="css/style.css?v=20261205e">
 <script>
   // Applied synchronously, before the stylesheet paints, so a saved theme
   // never flashes the default look first.
@@ -393,6 +393,10 @@
       <div class="quick-settings" id="quick-settings">
         <button type="button" id="btn-quick-settings" class="board-topbar-btn quick-settings-btn" aria-expanded="false" aria-controls="quick-settings-panel"><span aria-hidden="true">⚙️</span><span class="board-topbar-label" data-i18n="board.quickSettings">Quick settings</span><span class="quick-settings-caret" aria-hidden="true">▾</span></button>
         <div class="quick-settings-panel hidden" id="quick-settings-panel">
+          <!-- 🎤 Voice Control first, a plain item like the others (2026-12-05, the user: "put the voice control at the top of the drop down menu and it should not be a primary button") -->
+          <span class="voice-control-group voice-command-group hidden" id="voice-command-group">
+            <button type="button" id="btn-voice-hold" class="btn voice-hold-btn" data-i18n="voice.sheetTitle" data-i18n-aria-label="voice.holdHint" aria-label="Hold to talk - tap for the sentences">🎤 Voice Control</button>
+          </span>
           <button type="button" id="btn-board-menu" class="board-topbar-btn" data-i18n-aria-label="board.menuAria" aria-label="Menu"><span aria-hidden="true">☰</span><span class="board-topbar-label" data-i18n="board.menu">Menu</span></button>
           <!-- ↩ Undo the last scoring action (js/app.js boardUndo) -->
           <button type="button" id="btn-board-undo" class="board-undo-btn" disabled data-i18n="undo.button" data-i18n-aria-label="undo.aria" aria-label="Undo the last score">↩ Undo</button>
@@ -401,17 +405,12 @@
           <!-- 📋 Current Session: the panel itself, on the full page -->
           <button type="button" id="btn-board-session" class="board-topbar-btn" data-i18n-aria-label="board.sessionAria" aria-label="Current Session - every setting of the session"><span aria-hidden="true">📋</span><span class="board-topbar-label" data-i18n="board.session">Current Session</span></button>
           <button type="button" id="btn-board-game" class="board-topbar-btn board-game-btn" data-i18n-aria-label="board.gameAria" aria-label="Current game settings"><span aria-hidden="true">🎱</span><span class="board-topbar-label" data-i18n="board.game">Current game settings</span></button>
-          <!-- 🔍 Show all: the full page (🎱 Back to the board returns) -->
-          <button type="button" id="btn-board-show-all" class="board-topbar-btn" data-i18n-aria-label="board.showAllAria" aria-label="Show all - the full page"><span aria-hidden="true">🔍</span><span class="board-topbar-label" data-i18n="board.showAll">Show all</span></button>
           <!-- 🎱 Winner Stays on the board (js/app.js renderBoardWinnerStays) - the same switch as the Players section's -->
           <label class="board-winner-stays hidden" id="board-winner-stays"><input type="checkbox" id="board-winner-stays-checkbox"> <span data-i18n="board.winnerStaysToggle">🎱 Winner Stays - the loser goes to the back of the line</span></label>
-          <!-- actions that belong at the table, only while they can be used: stop the race, talk, the recording's cues -->
+          <!-- actions that belong at the table, only while they can be used: stop the race, the recording's cues -->
           <div class="board-actions" id="board-actions">
             <!-- ⏹ Stop the race: while a race has games in it - the same sheet as ☰ Menu › Stop the race… (js/app.js renderStopRaceButtons) -->
             <button type="button" id="btn-board-stop-race" class="btn board-stop-race-btn hidden" data-i18n="stop.titleRace">⏹ Stop the race</button>
-            <span class="voice-control-group voice-command-group hidden" id="voice-command-group">
-              <button type="button" id="btn-voice-hold" class="btn voice-hold-btn" data-i18n="voice.sheetTitle" data-i18n-aria-label="voice.holdHint" aria-label="Hold to talk - tap for the sentences">🎤 Voice Control</button>
-            </span>
             <span class="voice-control-group recorder-cue-group hidden" id="recorder-cue-group">
               <button type="button" id="btn-recorder-cue" class="btn recorder-cue-btn" title="Mark a cue in the recording (from 20 s before) - again to end it. Key: /">⭐ Cue</button>
               <button type="button" id="btn-recorder-auto" class="btn recorder-cue-btn recorder-auto-btn" title="The camera finds the shot and keeps it, 5 s before to 5 s after. Key: *">🎯 Auto cue</button>
@@ -419,6 +418,8 @@
           </div>
         </div>
       </div>
+      <!-- 🔍 Show all: the full page (🎱 Back to the board returns) - beside ⚙️ Quick settings, one tap (2026-12-05, the user: "beside the menu in the scoreboard I want a show all button") -->
+      <button type="button" id="btn-board-show-all" class="board-topbar-btn board-show-all-btn" data-i18n-aria-label="board.showAllAria" aria-label="Show all - the full page"><span aria-hidden="true">🔍</span><span class="board-topbar-label" data-i18n="board.showAll">Show all</span></button>
       <div class="board-status" id="board-status"></div>
       <!-- ✓ Done arranging: only while the cards are being arranged - the way out, so not in the drop-down -->
       <button type="button" id="btn-arrange-done" class="btn btn-primary arrange-done-btn hidden" data-i18n="board.arrangeDone">✓ Done arranging</button>
@@ -3443,36 +3444,36 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
 
 <div id="day-report-print-view" class="hidden"></div>
 
-<script src="js/pairing.js?v=20261205d"></script>
-<script src="js/big-store.js?v=20261205d"></script>
-<script src="js/mp4-clip.js?v=20261205d"></script>
-<script src="js/recording-consent.js?v=20261205d"></script>
-<script src="js/local-recorder.js?v=20261205d"></script>
-<script src="js/lib/pool-day.js?v=20261205d"></script>
-<script src="js/lib/race-math.js?v=20261205d"></script>
-<script src="js/lib/leaderboard-methods.js?v=20261205d"></script>
-<script src="js/lib/pdf-images.js?v=20261205d"></script>
-<script src="js/lib/history-charts.js?v=20261205d"></script>
-<script src="js/lib/handicaps.js?v=20261205d"></script>
-<script src="js/lib/brackets.js?v=20261205d"></script>
-<script src="js/lib/league.js?v=20261205d"></script>
-<script src="js/lib/events.js?v=20261205d"></script>
-<script src="js/lib/chips.js?v=20261205d"></script>
-<script src="js/lib/highlights.js?v=20261205d"></script>
-<script src="js/lib/score-bug.js?v=20261205d"></script>
-<script src="js/lib/payouts.js?v=20261205d"></script>
-<script src="js/lib/night-timeline.js?v=20261205d"></script>
-<script src="js/lib/day-races.js?v=20261205d"></script>
-<script src="js/night-map.js?v=20261205d"></script>
-<script src="js/night-braid.js?v=20261205d"></script>
-<script src="js/night-play.js?v=20261205d"></script>
-<script src="js/app.js?v=20261205d"></script>
-<script src="js/camera-client.js?v=20261205d"></script>
-<script src="js/voice.js?v=20261205d"></script>
+<script src="js/pairing.js?v=20261205e"></script>
+<script src="js/big-store.js?v=20261205e"></script>
+<script src="js/mp4-clip.js?v=20261205e"></script>
+<script src="js/recording-consent.js?v=20261205e"></script>
+<script src="js/local-recorder.js?v=20261205e"></script>
+<script src="js/lib/pool-day.js?v=20261205e"></script>
+<script src="js/lib/race-math.js?v=20261205e"></script>
+<script src="js/lib/leaderboard-methods.js?v=20261205e"></script>
+<script src="js/lib/pdf-images.js?v=20261205e"></script>
+<script src="js/lib/history-charts.js?v=20261205e"></script>
+<script src="js/lib/handicaps.js?v=20261205e"></script>
+<script src="js/lib/brackets.js?v=20261205e"></script>
+<script src="js/lib/league.js?v=20261205e"></script>
+<script src="js/lib/events.js?v=20261205e"></script>
+<script src="js/lib/chips.js?v=20261205e"></script>
+<script src="js/lib/highlights.js?v=20261205e"></script>
+<script src="js/lib/score-bug.js?v=20261205e"></script>
+<script src="js/lib/payouts.js?v=20261205e"></script>
+<script src="js/lib/night-timeline.js?v=20261205e"></script>
+<script src="js/lib/day-races.js?v=20261205e"></script>
+<script src="js/night-map.js?v=20261205e"></script>
+<script src="js/night-braid.js?v=20261205e"></script>
+<script src="js/night-play.js?v=20261205e"></script>
+<script src="js/app.js?v=20261205e"></script>
+<script src="js/camera-client.js?v=20261205e"></script>
+<script src="js/voice.js?v=20261205e"></script>
 <script>
   // The app opens with no network (sw.js, P21) - on http(s) only, not in the iOS app
   if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol) && !(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) {
-    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261205d").catch(function () {}); });
+    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261205e").catch(function () {}); });
   }
 </script>
 </body>

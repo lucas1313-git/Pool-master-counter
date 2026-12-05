@@ -87,6 +87,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await page.keyboard.press("Enter");
   await sleep(150);
   await page.keyboard.press("Tab");
+  // (🎤 Voice Control comes first where speech is understood - past it to ☰ Menu)
+  if (await page.evaluate(() => document.activeElement && document.activeElement.id === "btn-voice-hold")) await page.keyboard.press("Tab");
   const tabbedTo = await page.evaluate(() => document.activeElement && document.activeElement.id);
   await page.keyboard.press("Enter");
   await sleep(350);
