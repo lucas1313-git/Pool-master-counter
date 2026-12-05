@@ -14572,32 +14572,10 @@
   // Each player's rating through the night, from their rating history (the
   // views put it beside the names): p.ratingBefore (as the day began),
   // p.rating (as it ended), m.ratings[id] (just after match m). Left out for
-  // a player with no rated games.
+  // a player with no rated games. (js/lib/night-timeline.js addRatings - 🎞
+  // One video's 3D scenes on the Cues page work it out the same way.)
   function addNight3dRatings(night) {
-    var dayStartMs = new Date(night.day + "T" + String(POOL_DAY_START_HOUR).padStart(2, "0") + ":00:00").getTime();
-    var dayEndMs = dayStartMs + 24 * 60 * 60 * 1000;
-    var historyOf = {};
-    // (the last rating at or before a time; a match's end is kept to the second)
-    function ratingAt(id, ms) {
-      var hist = historyOf[id], found = null, at = -Infinity;
-      if (!hist) return null;
-      hist.forEach(function (h) { if (h.t <= ms && h.t >= at) { at = h.t; found = h.rating; } });
-      return found === null ? DEFAULT_RATING : found;
-    }
-    night.players.forEach(function (p) {
-      var entry = getPlayerRatingEntry(p.name);
-      if (!entry || !entry.history.length) return;
-      historyOf[p.id] = entry.history.map(function (h) { return { t: new Date(h.ts).getTime(), rating: h.rating }; });
-      p.ratingBefore = Math.round(ratingAt(p.id, dayStartMs - 1));
-      p.rating = Math.round(ratingAt(p.id, dayEndMs - 1));
-    });
-    night.matches.forEach(function (m) {
-      var endMs = new Date(m.endedAt).getTime() + 999;
-      m.ratings = {};
-      m.sides.forEach(function (s) {
-        s.players.forEach(function (id) { if (historyOf[id]) m.ratings[id] = Math.round(ratingAt(id, endMs)); });
-      });
-    });
+    PMCLib.nightTimeline.addRatings(night, PLAYER_RATINGS, { defaultRating: DEFAULT_RATING, dayStartHour: POOL_DAY_START_HOUR });
   }
   function showNight3dView() {
     ["map", "braid"].forEach(function (view) {

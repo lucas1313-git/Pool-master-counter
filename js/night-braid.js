@@ -34,7 +34,9 @@
 // PMCNightBraid.mount(root, night, { t(key, vars), tp(key, n, vars),
 //   clock(localIso), onSavePicture(), onSaveVideo(blob, fileName), volume() })
 //   -> { setNight(night), refresh(), destroy(), highlight(playerId | null),
-//   pictureDataUrl(), pictureSize(), pause(), player(), state() }
+//   pictureDataUrl(), pictureSize(), picture(ctx, rect, p), pause(), player(), state() }
+//   - picture(ctx, rect, p): the whole night at ▶'s moment p in a video frame's
+//     rectangle (🎞 One video's 3D scenes draw with it - js/cue-viewer.js, out of sight).
 //   - pause(): ▶ stops (another view is shown); player(): ▶'s controls
 //     (js/night-play.js - tests).
 //   - root: an element as wide as the panel; nothing is drawn while it has
@@ -97,8 +99,10 @@
   };
   // the mount whose words are being read (every way in sets it; nothing here waits)
   var words = null;
+  // (a page's own words that has no word for one - the Cues page's, js/cue-viewer.js: "" - the English here)
   function T(key, vars) {
-    if (words && words.t) return String(words.t(key, vars));
+    var s = words && words.t ? words.t(key, vars) : "";
+    if (s) return String(s);
     return String(STR[key] || key).replace(/\{\{(\w+)\}\}/g, function (all, k) { return vars && vars[k] != null ? vars[k] : all; });
   }
   // (a count's sentence - "1 match" / "3 matches": the app's own, when it gives one)
@@ -1643,6 +1647,7 @@
       },
       pictureDataUrl: pictureDataUrl,
       pictureSize: pictureSize,
+      picture: videoPicture,
       pause: function () { if (player) player.pause(); },
       player: function () { return player; },
       state: function () {

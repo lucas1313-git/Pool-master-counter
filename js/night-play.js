@@ -60,6 +60,12 @@
 //     scenes: each match's { t, d: its five parts' lengths, end }).
 // PMCNightPlay.phase(p, k), .tally(match, q), .card(ctx, night, p, rect, o),
 // .standings(night, p), .caption(night, p): what the views draw from.
+// 🎞 One video's 3D scenes (js/cue-viewer.js - a view mounted out of sight, its
+// picture() lent): .scene(night, k, game) - match k's scene up to its play
+// starting, as p by the second; .drawFrame(ctx, night, p, picture, { scale,
+// fam, words }) - the video's frame, any size; .film({ width, height, fps,
+// secs, frame(ctx, s, i), onProgress, jpeg }) - drawn frame by frame and encoded
+// (H.264, else JPEG pictures) -> Promise of { blob, format, frames, secs }.
 // Words: every one through T (keys nightPlay.*) - the app's when given, else
 // the English below (the same keys as languages/english.json).
 (function () {
@@ -94,7 +100,8 @@
   };
   var words = null;
   function fill(s, vars) { return String(s).replace(/\{\{(\w+)\}\}/g, function (m, k) { return vars && vars[k] !== undefined ? vars[k] : m; }); }
-  function T(key, vars) { return words && words.t ? String(words.t(key, vars)) : fill(STR[key] || key, vars); }
+  // (a page's own words that has no word for one - the Cues page's, js/cue-viewer.js: "" - the English here)
+  function T(key, vars) { var s = words && words.t ? words.t(key, vars) : ""; return s ? String(s) : fill(STR[key] || key, vars); }
   function clockOf(iso) {
     if (iso && words && typeof words.clock === "function") { try { var own = words.clock(iso); if (own) return own; } catch (e) {} }
     var m = /T(\d\d):(\d\d)/.exec(iso || "");
@@ -155,6 +162,30 @@
     }
     if (n) cues.push({ t: end + 0.15, s: "done", v: 0 });
     return { n: n, scenes: scenes, total: n ? end + OUTRO : 0, cues: cues, p: pOf, at: atP };
+  }
+  // 🎞 One video's 3D scene of match k (2026-12-04, the user: "i would like to have the option to use the
+  // animation on the 3d rendering of the games and insert the 3d representation in between the winning
+  // shots so the final result would show the 3d timeline when players are matched, they start the play,
+  // then we see the real winning shot, then the score card" - js/cue-viewer.js): its scene as ▶ plays it,
+  // the start of it - the view zooming in on it from the whole night (ZOOM_IN), who plays it (NAMES) - then
+  // a moment of its play (SCENE_PLAY), the score as game g (from 0) starts: 0–0 before its first, 1–1
+  // before its third when the first two went one each (a game for points: 0–0). No winners: the real shot
+  // and its score card come after it. -> { secs, p(s) (the moment s seconds in, as p), score (each side's,
+  // on the card then) }
+  var SCENE_PLAY = 1;
+  function scene(night, k, g) {
+    var m = night.matches[k], G = gamesOf(m), q0, q1;
+    g = clamp(Math.floor(g) || 0, 0, G - 1);
+    // (from game g-1's end - its flash over - to just before game g's: its score all along)
+    if (byPoints(m)) { q0 = 0; q1 = 0.06; }
+    else { q0 = g ? tickAt(m, g - 1) + 0.6 / G : 0; q1 = tickAt(m, g) - 0.05 / G; }
+    // (from just after k: at k itself the match before is still the one on show, its result in the caption)
+    function p(s) {
+      if (s < ZOOM_IN) return k + Math.max(1e-4, U[1] * c01(s / ZOOM_IN));
+      if (s < ZOOM_IN + NAMES) return k + U[1] + (U[2] - U[1]) * (s - ZOOM_IN) / NAMES;
+      return k + U[2] + (U[3] - U[2]) * (q0 + (q1 - q0) * c01((s - ZOOM_IN - NAMES) / SCENE_PLAY));
+    }
+    return { secs: ZOOM_IN + NAMES + SCENE_PLAY, p: p, score: tally(m, q0).score };
   }
   // A scene's moments, each 0 to 1 (u: how far through the scene): zoom (in, held, back out), the paths
   // growing into the match (grow), it popping in (pop), its players joining their sides (join), the card
@@ -626,6 +657,113 @@
     }
     c.restore();
   }
+  // A video's frame for p (null: the whole picture): the room, the view's picture in it (picture(ctx, rect,
+  // p) - a view's own, see mount), the night and the match on show over it and everyone's Rating under it
+  // (frameWords) - laid out at VIDEO_W x VIDEO_H, drawn o.scale times larger (1.5: a 1920x1080 frame, 🎞
+  // One video's 3D scenes - js/cue-viewer.js). o: { scale (1), fam (the font), words (whose words: { t,
+  // clock } - a mount's opts) }.
+  function drawFrame(c, night, p, picture, o) {
+    o = o || {};
+    var s = o.scale > 0 ? o.scale : 1, fam = o.fam || "sans-serif";
+    c.setTransform(s, 0, 0, s, 0, 0);
+    var g = c.createRadialGradient(VIDEO_W / 2, VIDEO_H * 0.42, 0, VIDEO_W / 2, VIDEO_H * 0.42, VIDEO_W * 0.72);
+    g.addColorStop(0, "#2a1010"); g.addColorStop(0.7, "#140707"); g.addColorStop(1, "#0d0404");
+    c.fillStyle = g; c.fillRect(0, 0, VIDEO_W, VIDEO_H);
+    var rect = { x: 16, y: VIDEO_TOP, w: VIDEO_W - 32, h: VIDEO_H - VIDEO_TOP - VIDEO_BOTTOM };
+    c.save();
+    c.beginPath(); c.rect(0, rect.y - 10, VIDEO_W, rect.h + 20); c.clip();
+    // (a picture that fails doesn't stop the recording - it's reported after)
+    try { if (picture) picture(c, rect, p); } catch (e) { setTimeout(function () { throw e; }, 0); }
+    c.restore();
+    c.setTransform(s, 0, 0, s, 0, 0);
+    if (o.words) words = o.words;
+    frameWords(c, night, p, fam);
+  }
+
+  // ---- 🎞 a film drawn frame by frame ----
+  // A film made the way a film is: each frame drawn for its own moment (o.frame(ctx, seconds, i) into a
+  // width x height canvas, fps a second, secs long) and encoded straight after - nothing played, nothing
+  // timed, so a hidden tab or a slow computer drops no frame, it only takes longer (2026-12-04, 🎞 One
+  // video's 3D scenes - js/cue-viewer.js; ▶'s own 🎞️ Save as video still records as it plays, with its
+  // sounds). Encoded as H.264 (WebCodecs - Chrome, Edge, a recent Safari; the page on the computer itself:
+  // the browser allows it only there or over https), else - or o.jpeg - as JPEG pictures one after the
+  // other; either way a stream the computer's ffmpeg reads straight in (server/reel.js). Between frames a
+  // breath - a message to itself, not a timer (a hidden tab's timers are slowed to one a second).
+  // o.onProgress(done, total) after each frame.
+  // -> Promise of { blob, format ("h264" | "mjpeg"), frames, secs }
+  var H264 = ["avc1.640028", "avc1.4d0028", "avc1.42e028"]; // (High, Main, Baseline - level 4: 1920x1080 at 30)
+  function breath() {
+    return new Promise(function (resolve) {
+      if (typeof MessageChannel === "undefined") { setTimeout(resolve, 0); return; }
+      var ch = new MessageChannel();
+      ch.port1.onmessage = function () { ch.port1.close(); resolve(); };
+      ch.port2.postMessage(0);
+    });
+  }
+  function h264Config(w, h, fps) {
+    if (typeof VideoEncoder === "undefined" || typeof VideoFrame === "undefined" || !VideoEncoder.isConfigSupported) return Promise.resolve(null);
+    var i = 0;
+    function next() {
+      if (i >= H264.length) return Promise.resolve(null);
+      var cfg = { codec: H264[i++], width: w, height: h, bitrate: 10000000, framerate: fps, avc: { format: "annexb" } };
+      return VideoEncoder.isConfigSupported(cfg).then(function (r) { return r && r.supported ? cfg : next(); }, next);
+    }
+    return next();
+  }
+  function film(o) {
+    var w = o.width || 1920, h = o.height || 1080, fps = o.fps || 30, n = Math.max(1, Math.round((o.secs || 1) * fps));
+    var canvas = document.createElement("canvas"), c;
+    canvas.width = w; canvas.height = h;
+    c = canvas.getContext("2d");
+    function paint(i) {
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.clearRect(0, 0, w, h);
+      o.frame(c, i / fps, i);
+    }
+    function told(i) { if (o.onProgress) { try { o.onProgress(i, n); } catch (e) {} } }
+    function done(parts, type, format) { return { blob: new Blob(parts, { type: type }), format: format, frames: n, secs: n / fps }; }
+    // H.264: Annex B (start codes, its settings again at every key frame - a stream ffmpeg reads as it is)
+    function h264(cfg) {
+      var parts = [], failed = null, wake = null, enc;
+      function rouse() { if (wake) { var f = wake; wake = null; f(); } }
+      enc = new VideoEncoder({
+        output: function (chunk) { var b = new Uint8Array(chunk.byteLength); chunk.copyTo(b); parts.push(b); rouse(); },
+        error: function (e) { failed = e || new Error("the video encoder stopped"); rouse(); }
+      });
+      enc.ondequeue = rouse;
+      enc.configure(cfg);
+      // (the encoder's queue kept short - the frames are big - and a breath after each frame: the page's
+      // progress bar, its other work - the recording page's own, should it be recording)
+      function room(i) {
+        if (failed) return Promise.reject(failed);
+        if (enc.encodeQueueSize > 3) return new Promise(function (resolve) { wake = resolve; }).then(function () { return room(i); });
+        return breath();
+      }
+      function step(i) {
+        if (failed) return Promise.reject(failed);
+        if (i >= n) return enc.flush().then(function () { enc.close(); if (failed) throw failed; return done(parts, "video/h264", "h264"); });
+        paint(i);
+        var vf = new VideoFrame(canvas, { timestamp: Math.round(i * 1e6 / fps), duration: Math.round(1e6 / fps) });
+        try { enc.encode(vf, { keyFrame: i % (fps * 2) === 0 }); } finally { vf.close(); }
+        told(i + 1);
+        return room(i).then(function () { return step(i + 1); });
+      }
+      return step(0).catch(function (e) { try { enc.close(); } catch (x) {} throw e; });
+    }
+    function jpegs() {
+      var parts = [];
+      function step(i) {
+        if (i >= n) return Promise.resolve(done(parts, "video/x-motion-jpeg", "mjpeg"));
+        paint(i);
+        return new Promise(function (resolve, reject) {
+          canvas.toBlob(function (b) { if (b) resolve(b); else reject(new Error("the picture couldn't be made")); }, "image/jpeg", 0.9);
+        }).then(function (b) { parts.push(b); told(i + 1); return step(i + 1); });
+      }
+      return step(0);
+    }
+    // (an encoder that gives up on the way - none on this computer after all: the pictures instead)
+    return (o.jpeg ? Promise.resolve(null) : h264Config(w, h, fps)).then(function (cfg) { return cfg ? h264(cfg).catch(function () { return jpegs(); }) : jpegs(); });
+  }
 
   // ---- the controls ----
   var STYLE_ID = "pmc-night-play-style";
@@ -781,20 +919,7 @@
       updateUI();
     }
     function drawVideoFrame(p) {
-      var c = vctx, fam = getComputedStyle(host).fontFamily || "sans-serif";
-      c.setTransform(1, 0, 0, 1, 0, 0);
-      var g = c.createRadialGradient(VIDEO_W / 2, VIDEO_H * 0.42, 0, VIDEO_W / 2, VIDEO_H * 0.42, VIDEO_W * 0.72);
-      g.addColorStop(0, "#2a1010"); g.addColorStop(0.7, "#140707"); g.addColorStop(1, "#0d0404");
-      c.fillStyle = g; c.fillRect(0, 0, VIDEO_W, VIDEO_H);
-      var rect = { x: 16, y: VIDEO_TOP, w: VIDEO_W - 32, h: VIDEO_H - VIDEO_TOP - VIDEO_BOTTOM };
-      c.save();
-      c.beginPath(); c.rect(0, rect.y - 10, VIDEO_W, rect.h + 20); c.clip();
-      // (a picture that fails doesn't stop the recording - it's reported after)
-      try { if (opts.picture) opts.picture(c, rect, p); } catch (e) { setTimeout(function () { throw e; }, 0); }
-      c.restore();
-      c.setTransform(1, 0, 0, 1, 0, 0);
-      use();
-      frameWords(c, night, p, fam);
+      drawFrame(vctx, night, p, opts.picture, { fam: getComputedStyle(host).fontFamily || "sans-serif", words: opts });
     }
     function kick() { if (!raf && !dead) { lastNow = 0; raf = requestAnimationFrame(frame); } }
     function fireCues(a, b) {
@@ -1032,5 +1157,6 @@
     };
   }
 
-  window.PMCNightPlay = { mount: mount, phase: phase, tally: tally, card: card, standings: standings, caption: caption, WIN_AT: WIN_AT, U: U };
+  window.PMCNightPlay = { mount: mount, phase: phase, tally: tally, card: card, standings: standings, caption: caption, WIN_AT: WIN_AT, U: U,
+    scene: scene, drawFrame: drawFrame, film: film, VIDEO_W: VIDEO_W, VIDEO_H: VIDEO_H };
 })();

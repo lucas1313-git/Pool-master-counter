@@ -33,7 +33,7 @@
 //   it and the cards in the screenshots;
 // - its choices (2026-11-26: "i need to be able to have it or not as well as i want to decide if I
 //   have the caption also the length of the fadein fade out"): score cards ☑, captions ☑, fade 0.4
-//   s, on screen 3 s at first; captions off, fade 1, on screen 2: no caption pictures, cards of 2,
+//   s, on screen 3 s, 🧊 3D scenes ☐ (tests/probe_one_video_3d.js) at first; captions off, fade 1, on screen 2: no caption pictures, cards of 2,
 //   2 and 4 s, fade 1 - kept on this device; score cards off: their fade and time greyed, no card;
 // - the Q-Scores on each card (2026-11-26: "I would like to see with a similar animation the
 //   q-score of the winners going up", "on the left I want to see the q-score of the winner(s) and in
@@ -328,12 +328,12 @@ const GREEN = "rgb(79, 209, 139)";
       return "";
     };
     let o = await opts();
-    check("its choices, at first: \"" + o.text + "\" - score cards ☑, captions ☑, Q-Scores ☑, fade 0.4 s, on screen 3 s; the video made with fade " + (reelBodyFirst && reelBodyFirst.fade), o.cards && o.captions && o.q && o.fade === "0.4" && o.secs === "3" && !o.greyed && o.text.replace(/\s/g, "") === "🎞Onevideo:ScorecardsCaptionsRatingsFadesOnscreens🐞Debug" && reelBodyFirst && reelBodyFirst.fade === 0.4, { o, fade: reelBodyFirst && reelBodyFirst.fade });
+    check("its choices, at first: \"" + o.text + "\" - score cards ☑, captions ☑, Q-Scores ☑, fade 0.4 s, on screen 3 s; the video made with fade " + (reelBodyFirst && reelBodyFirst.fade), o.cards && o.captions && o.q && o.fade === "0.4" && o.secs === "3" && !o.greyed && o.text.replace(/\s/g, "") === "🎞Onevideo:ScorecardsCaptionsRatingsFadesOnscreens🧊3Dscenes🗺️Map🧵Thewholenight🐞Debug" && reelBodyFirst && reelBodyFirst.fade === 0.4, { o, fade: reelBodyFirst && reelBodyFirst.fade });
     await setOpts({ captions: false, q: false, fade: "1", secs: "2" });
     let made2 = await oneAgain();
     o = await opts();
     const got2 = reelBody && { bugs: reelBody.clips.filter((c) => c.bug).length, q: reelBody.clips.filter((c) => c.qroll).length, cards: reelBody.clips.map((c) => (c.card ? c.cardSecs : 0)), fade: reelBody.fade };
-    check("captions off, Q-Scores off, fade 1, on screen 2: no caption pictures, no Q-Score, cards of 2, 2 and 4 s (the race won: 2 s more), fade 1 - " + JSON.stringify(got2) + "; kept " + o.kept + "; \"" + made2 + "\"", got2 && got2.bugs === 0 && got2.q === 0 && JSON.stringify(got2.cards) === JSON.stringify([2, 2, 4, 0]) && got2.fade === 1 && JSON.stringify(JSON.parse(o.kept || "{}")) === JSON.stringify({ cards: true, captions: false, qscores: false, fade: 1, cardSecs: 2, debug: false }) && /^🎞 One video: 4 clips, 1:43 - /.test(made2), { got2, o, made2 });
+    check("captions off, Q-Scores off, fade 1, on screen 2: no caption pictures, no Q-Score, cards of 2, 2 and 4 s (the race won: 2 s more), fade 1 - " + JSON.stringify(got2) + "; kept " + o.kept + "; \"" + made2 + "\"", got2 && got2.bugs === 0 && got2.q === 0 && JSON.stringify(got2.cards) === JSON.stringify([2, 2, 4, 0]) && got2.fade === 1 && JSON.stringify(JSON.parse(o.kept || "{}")) === JSON.stringify({ cards: true, captions: false, qscores: false, fade: 1, cardSecs: 2, debug: false, scenes3d: false, scenesView: "map" }) && /^🎞 One video: 4 clips, 1:43 - /.test(made2), { got2, o, made2 });
     await setOpts({ cards: false, captions: true });
     o = await opts();
     await page.evaluate(() => { window.__drawn = []; });

@@ -601,7 +601,28 @@ Not part of the app - helpers for testing and for running this machine's own cop
   next two in line, everyone's chips), played out to a champion. `node tests/probe_chip_tournament.js [shots]`.
 - **test_highlight_reel.js** — a highlight reel from three cued clips on the Mac (P35), in Node with
   a throwaway HOME: 9:16 1080 x 1920 without sound, the score bug burned in (and not without it),
-  16:9 1920 x 1080 with sound, a clip no recording covers skipped. Needs ffmpeg; in `npm test`.
+  16:9 1920 x 1080 with sound, a clip no recording covers skipped; 🎞 One video's score cards (their
+  fade, the old score rolling into the new, the Ratings, 🐞 debug); 🧊 3D scenes before clips
+  (2026-12-04 - a raw H.264 film and one of JPEG pictures, as the page sends them): joined in, silent,
+  the card before fading off over a scene, its last picture fading off the clip after it (fade 0: a
+  cut), a scene whose clip no recording covers left out, the scenes deleted once made. Needs ffmpeg;
+  in `npm test`.
+- **probe_one_video_3d.js** — 🎞 One video with 🧊 3D scenes (2026-12-04, "insert the 3d
+  representation in between the winning shots ... the 3d timeline when players are matched, they
+  start the play, then we see the real winning shot, then the score card"), its own server on 4477
+  with a throwaway HOME: a 3-minute recording with sound, three matches (a race to 3, two single
+  racks), five checked cues (two wins of the race's match, a clicked cue, the other two matches'
+  wins) - ☐ 🧊 3D scenes off at first, its view greyed, the night's scripts not loaded on cues.html
+  or record.html until asked for (then with the page's ?v= tag); ☑ 🎞 One video with the tab in the
+  background: "Drawing 3D scene i of 3 · N%" before the clips' bar, three H.264 scenes sent, before
+  each match's first checked win only (not the race's 2nd win, not the clicked cue), each drawn as ▶
+  draws its match ("Match 1 of 3 · 8-Ball", "Kim  v  Jo", then "  1 – 0  " as the 2nd game starts;
+  no winners), 141 frames each (4.7 s at 30 fps); the video 56.1 s, 1920 x 1080, sound all along
+  (silent under the scenes), decoding cleanly, dark scenes and the recording right after each, the
+  score card before a scene fading off over it; the scenes deleted after; 🧵 The whole night; no
+  VideoEncoder: JPEG pictures; no page errors. Needs ffmpeg.
+  `node tests/probe_one_video_3d.js [screenshot dir]` (keeps frames of the scenes and the first
+  scene's H.264 there).
 - **probe_highlights.js** — ✨ Tonight's highlights through the Mac's recorder (P35): tonight's
   recording and four cues put in the test server's folder, Kim and Jo said yes, Lee didn't -
   three clips picked, Lee's left out; 9:16 made on the Mac, plays, 📤 Share; Lee says yes: four.
@@ -694,7 +715,7 @@ Not part of the app - helpers for testing and for running this machine's own cop
   `node tests/probe_night_3d.js http://localhost:4339/ [shots]` against a test server
   (`HOME=tests/tmphome PORT=4339 node server/server.js`). The night's sums (racks into matches,
   a race, who came in, partners switched, a game filed and still open counted once, the pool
-  day): tests/unit/night-timeline.test.js, in `npm test`.
+  day, the players' ratings through it - addRatings): tests/unit/night-timeline.test.js, in `npm test`.
 - **probe_night_play.js** — ▶ Play in 🧊 The night in 3D (2026-12-04, "what we need is the actual
   visualisations to be drawn progressively and animated"; the 🎬 Replay cartoon gone; then "the 3d
   animation is going too fast we need time to read who is playing": a scene per match), its own file
@@ -743,7 +764,8 @@ Not part of the app - helpers for testing and for running this machine's own cop
   cue of Luc's: one video in Highlights (95 s), in order, each with its caption ("Luc  3 – 2  Bob" /
   "8-Ball · Race to 4 · <time>" - the cue: the race as it stood then); the recording page's short
   list (its newest 12 of 17, "Show all 17") shows all the day's winning shots after 🏆 (2026-11-16:
-  only the last race's 5 of 31 were showing) and ☑ All checks them; a recording with no game; no
+  only the last race's 5 of 31 were showing) and ☑ All checks them; a recording with no game; One
+  video's choices (🧊 3D scenes ☐ among them - tests/probe_one_video_3d.js), kept on this device; no
   page errors. Needs ffmpeg.
   `node tests/probe_winning_shots.js [shots]`. Names and spans: tests/unit/winning-shots.test.js.
 - **probe_race_score.js** — the race score on the score cards and in the voice (2026-11-16: "when
