@@ -696,21 +696,30 @@ Not part of the app - helpers for testing and for running this machine's own cop
   a race, who came in, partners switched, a game filed and still open counted once, the pool
   day): tests/unit/night-timeline.test.js, in `npm test`.
 - **probe_night_play.js** — ▶ Play in 🧊 The night in 3D (2026-12-04, "what we need is the actual
-  visualisations to be drawn progressively and animated"; the 🎬 Replay cartoon gone), its own file
+  visualisations to be drawn progressively and animated"; the 🎬 Replay cartoon gone; then "the 3d
+  animation is going too fast we need time to read who is playing": a scene per match), its own file
   server on 4462: a saved night of four matches (a race, a team race, one rack, Straight Pool) - no
-  third chip, no night-show files; 🗺️ Map at rest whole, its controls (▶, a tick per match, 1× 2× 4×,
-  🔇, 🎞️), no AudioContext before ▶; drawn in steps (more balls at every match), the caption
-  ("Match 2 of 4 · 8:52 PM · Kim & Jo v Bob & Luc", then "🏆 Bob & Luc won 2–1"), the chips' ratings
-  and games of the night so far, who plays lit, the winners gold; ▶ (its sound made in the tap, cues
-  heard), 🔇, ⏸, 4×; the timeline tapped, dragged, → to the next match; 🖼️ halfway still the whole
-  map; played to its end: the very same drawing as before ▶ (every canvas call), still turned,
-  followed and tapped; 🧵 The whole night the same (a block more at every match, the same end);
-  🎞️ Save as video at 4× from each view: a 1280x720 frame in place of the picture, then an MP4 or
-  WebM with a video and an audio track (the sounds made while it played), downloaded with a toast,
-  the view back at rest; Cancel saves nothing; no MediaRecorder - said in words; a light theme; a
-  phone: the braid scrolls along with the drawing; a tablet: the share sheet refused after the
-  wait - a download, 📤 shares it from a tap; no page errors. `node tests/probe_night_play.js
-  [screenshot dir]` (with a dir it keeps the videos too, and checks them with ffprobe).
+  third chip, no night-show files; 🗺️ Map at rest whole, its controls (▶, a tick where each scene
+  starts, 1× 2× 4×, 🔇, 🎞️), no AudioContext before ▶; the pacing (zoom in 1.2 s, who plays 2.5 s,
+  0.7 s a game - 2 s at least - the winners 2.5 s, zoom out 1 s: 10.0 / 9.3 / 9.2 / 9.2 s, the night
+  40.1 s at 1×); drawn in steps (more balls at every match), the caption ("Match 2 of 4 · 8:52 PM ·
+  Kim & Jo v Bob & Luc", then "🏆 Bob & Luc won 2–1"), the chips' ratings and games of the night so
+  far, who plays lit, the winners gold; the zoom (match 2's ball 1.9× its size at rest, held, back out,
+  the map's own camera untouched); the card's holds ("Kim & Jo  v  Bob & Luc" 2.5 s, the winners'
+  line 2.5 s, fading out with the zoom); the score game by game (0–0, 1–0, 1–1, 2–1, 3–1; Straight
+  Pool counting to 50–32), drawn on the canvas with the winners' Ratings, the chips counting games, a
+  click heard per game; ▶ (its sound made in the tap, cues heard), 🔇, ⏸, 4×; the timeline tapped,
+  dragged, → / ← from match to match (zoomed in, who plays up); 🖼️ halfway the very same picture as at
+  rest; a drag while it plays takes the camera where it is (no jump), ⟲ gives the guidance back;
+  played to its end: the very same drawing as before ▶ (every canvas call), still turned, followed and
+  tapped; 🧵 The whole night the same (a block more at every match, each one close up with the card,
+  its plate counting, the same end); 🎞️ Save as video at 4× from each view: a 1280x720 frame in
+  place of the picture, most frames close up with the card, then an MP4 or WebM with a video and an
+  audio track (18 sounds made while it played), downloaded with a toast, the view back at rest; Cancel
+  saves nothing; no MediaRecorder - said in words; a light theme; a phone: the braid scrolls along
+  with the drawing, the card over it; a tablet: the share sheet refused after the wait - a download,
+  📤 shares it from a tap; no page errors. `node tests/probe_night_play.js [screenshot dir]` (with a
+  dir it keeps the videos too, and checks them with ffprobe).
 - **probe_race_reset.js** — 🏁 Races on this day, ↺ Reset (2026-11-16: "i need to reset the last
   race to as it was not rightly recorded"), its own file server on 4311: yesterday's two saved
   races (a race won, one stopped by hand - older racks, their score only) listed under the 📅

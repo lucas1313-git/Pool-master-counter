@@ -4,21 +4,34 @@
 // drawn progressively and animated"): 🗺️ Map (js/night-map.js) and 🧵 The
 // whole night (js/night-braid.js) draw themselves match by match, in time
 // order - each match's ball or block coming in, the players' paths running
-// into it, its winners marked, the Ratings moving on the chips. What the two
-// share is here:
-// - the time: a short start, a step per match, a pause on the end; within a
-//   step the same moments for both (phase): the paths grow, the match pops
-//   in, its players join, its winners are marked, a glow fades;
+// into it, its winners marked, the Ratings moving on the chips. Each match is
+// a scene of its own, at reading pace (2026-12-04 again, the user: "the 3d
+// animation is going too fast we need time to read who is playing ... I
+// would like the actual game to be zoomed in, then they play, then we see
+// the winners and continue to next"): the view zooms in on it, who plays it
+// stays up big a while, its games go by with the score counting, its winners
+// stay up in gold, then the view zooms back out and on to the next - some
+// 9-10 s a match at 1× (2× and 4× for a long night). What the two share is
+// here:
+// - the time: a short start, a scene per match (as long as its games
+//   need), a pause on the end; within a scene the same moments for both
+//   (phase): the zoom in as the paths grow and the match pops in, its
+//   players joining their sides, its games one by one (tally: the score as
+//   they go), its winners marked, a glow fading, the zoom back out;
+// - the card over the close-up (card): "Kim & Jo  v  Bob & Luc", the score
+//   counting in the middle, then "🏆 Bob & Luc won 2–1" and their Ratings;
 // - the night so far (standings: each player's Rating, games played and won,
-//   as each match's result comes in) and the caption under the picture
-//   ("Match 3 of 12 · 9:41 PM · Bob & Luc v Kim & Jo", then "🏆 Bob & Luc
-//   won 2–1");
+//   game by game and as each match's result comes in) and the caption under
+//   the picture ("Match 3 of 12 · 9:41 PM · Bob & Luc v Kim & Jo", then "🏆
+//   Bob & Luc won 2–1");
 // - the controls under it: ▶ / ⏸, a timeline to tap or drag (a tick per
-//   match; ← → go from match to match), 1× 2× 4×, 🔊 / 🔇, 🎞️ Save as video;
+//   match, as far apart as its scene is long; ← → go from match to match),
+//   1× 2× 4×, 🔊 / 🔇, 🎞️ Save as video;
 // - soft sounds made on the spot (Web Audio, no files): a tock as a match
-//   comes in (its pitch walking up a scale), two bell notes for its winners,
-//   a chord when the whole picture is there. Off until ▶ is tapped (a
-//   browser's rule), then at the app's volume (☰ Menu › Sounds); 🔇 any time;
+//   comes in (its pitch walking up a scale), a click for each of its games,
+//   two bell notes for its winners, a chord when the whole picture is there.
+//   Off until ▶ is tapped (a browser's rule), then at the app's volume (☰
+//   Menu › Sounds); 🔇 any time;
 // - 🎞️ the video: the view drawn into a 1280x720 frame with the night, the
 //   caption and everyone's Rating round it, played from the start into a
 //   MediaRecorder with its sounds (MP4 where the browser makes one - Chrome,
@@ -35,18 +48,20 @@
 //   drawn so far, or null - the full picture; onScreen false while a video is
 //   made: only the words round it), picture(ctx, rect, p) (the view in a
 //   rectangle of the video's frame), fileName(ext), onSaveVideo(blob, name),
-//   afterVideo() }) -> { reset(), refresh(), play(), pause(), toggle(),
-//   seek(seconds), speed(1 | 2 | 4), sound(on), saveVideo(), cancelVideo(),
-//   progress(), exporting(), state(), destroy() }
-//   - p: match k grows from p = k to p = k + 1 (below 0 the start, above the
-//     match count the pause on the end).
+//   afterVideo(), onPlay() (▶ tapped) }) -> { reset(), refresh(), play(),
+//   pause(), toggle(), seek(seconds), timeAt(p), speed(1 | 2 | 4), sound(on),
+//   saveVideo(), cancelVideo(), progress(), exporting(), state(), destroy() }
+//   - p: match k's scene runs from p = k to p = k + 1 (below 0 the start,
+//     above the match count the pause on the end); timeAt(p): when, in s.
 //   - reset(): a new night - back at rest; pause(): another view is shown (a
 //     video being made goes on to its end).
 //   - state(): { t, total, p, rest, playing, speed, sound, audio, sounds,
-//     caption, exporting, progress, recorder, video } (tests).
-// PMCNightPlay.phase(p, k), .standings(night, p), .caption(night, p): what the
-// views draw from. Words: every one through T (keys nightPlay.*) - the app's
-// when given, else the English below (the same keys as languages/english.json).
+//     caption, exporting, progress, recorder, video, scenes } (tests;
+//     scenes: each match's { t, d: its five parts' lengths, end }).
+// PMCNightPlay.phase(p, k), .tally(match, q), .card(ctx, night, p, rect, o),
+// .standings(night, p), .caption(night, p): what the views draw from.
+// Words: every one through T (keys nightPlay.*) - the app's when given, else
+// the English below (the same keys as languages/english.json).
 (function () {
   "use strict";
 
@@ -64,6 +79,8 @@
     "nightPlay.won": "🏆 {{names}} won",
     "nightPlay.wonScore": "🏆 {{names}} won {{score}}",
     "nightPlay.noWinner": "No winner",
+    "nightPlay.cardTitle": "Match {{n}} of {{total}} · {{game}}",
+    "nightPlay.ratings": "Rating: {{list}}",
     "nightPlay.saveVideo": "🎞️ Save as video",
     "nightPlay.recording": "Recording the video… {{pct}}%",
     "nightPlay.keepOnScreen": "Keep this page on screen until it's done.",
@@ -93,33 +110,82 @@
   function mmss(s) { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ":" + (s % 60 < 10 ? "0" : "") + (s % 60); }
 
   // ---- the time ----
-  // A short start, then a step per match (shorter on a long night), then a pause on the end. In a
-  // match's step (u, 0 to 1): the paths grow into it (grow), it pops in (pop), its players join their
-  // side (join), its winners are marked at WIN_AT (win), and a glow spreads and fades after (after).
-  var INTRO = 0.7, OUTRO = 1.6, WIN_AT = 0.58;
-  function stepOf(n) { return clamp(42 / Math.max(1, n), 1.6, 2.6); }
+  // A short start, then a scene per match, then a pause on the end. A scene runs from p = k to k + 1 in
+  // five parts, each as long as it needs at 1× (whatever share of the scene it is - U says where each
+  // starts): the view zooms in on the match (ZOOM_IN), who plays it is up (NAMES), its games go by
+  // (GAME each, PLAY_MIN at least), its winners are up (WIN), the view zooms back out (ZOOM_OUT).
+  var INTRO = 0.8, OUTRO = 1.6, ZOOM_IN = 1.2, NAMES = 2.5, GAME = 0.7, PLAY_MIN = 2, WIN = 2.5, ZOOM_OUT = 1;
+  var U = [0, 0.13, 0.4, 0.63, 0.89, 1], WIN_AT = U[3];
+  function gamesOf(m) { return m.racks && m.racks.length ? m.racks.length : 1; }
+  // (one game played for points - Straight Pool's 50–32: the points count up to the end's)
+  function byPoints(m) { return gamesOf(m) === 1 && m.sides.some(function (s) { return typeof s.points === "number"; }); }
+  // where in "they play" (0 to 1) game i is over
+  function tickAt(m, i) { return byPoints(m) ? 0.92 : (i + 0.5) / gamesOf(m); }
   function timeline(night) {
-    var n = night && night.matches ? night.matches.length : 0, step = stepOf(n), cues = [], k;
+    var ms = night && night.matches ? night.matches : [], n = ms.length, scenes = [], cues = [], t = INTRO, k, i;
     for (k = 0; k < n; k++) {
-      cues.push({ t: INTRO + (k + 0.2) * step, s: "appear", v: k });
-      cues.push({ t: INTRO + (k + WIN_AT) * step, s: night.matches[k].winner === null ? "level" : "win", v: k });
+      var sc = { t: t, d: [ZOOM_IN, NAMES, Math.max(PLAY_MIN, GAME * gamesOf(ms[k])), WIN, ZOOM_OUT], at: [] };
+      for (i = 0; i < 5; i++) { sc.at.push(t); t += sc.d[i]; }
+      sc.end = t;
+      scenes.push(sc);
     }
-    if (n) cues.push({ t: INTRO + n * step + 0.15, s: "done", v: 0 });
-    return {
-      n: n, step: step, total: n ? INTRO + n * step + OUTRO : 0, cues: cues,
-      p: function (t) { return (t - INTRO) / step; },
-      at: function (p) { return INTRO + p * step; }
-    };
+    var end = t;
+    // the time -> p, and back (piece by piece: each part of a scene at its own pace)
+    function pOf(x) {
+      if (!n) return 0;
+      if (x < INTRO) return -1 + x / INTRO;
+      if (x >= end) return n + 0.6 * (x - end) / OUTRO;
+      for (k = 0; k < n - 1 && x >= scenes[k].end; k++);
+      var s = scenes[k];
+      for (i = 4; i > 0 && x < s.at[i]; i--);
+      return k + U[i] + (U[i + 1] - U[i]) * c01((x - s.at[i]) / s.d[i]);
+    }
+    function atP(q) {
+      if (!n) return 0;
+      if (q < 0) return INTRO * c01(q + 1);
+      if (q >= n) return end + OUTRO * (q - n) / 0.6;
+      var kk = Math.floor(q), u = q - kk, s = scenes[kk], j;
+      for (j = 4; j > 0 && u < U[j]; j--);
+      return s.at[j] + s.d[j] * (u - U[j]) / (U[j + 1] - U[j]);
+    }
+    for (k = 0; k < n; k++) {
+      cues.push({ t: atP(k + U[1] * 0.55), s: "appear", v: k });
+      for (i = 0; i < gamesOf(ms[k]); i++) cues.push({ t: atP(k + U[2] + (U[3] - U[2]) * tickAt(ms[k], i)), s: "game", v: i });
+      cues.push({ t: atP(k + WIN_AT), s: ms[k].winner === null ? "level" : "win", v: k });
+    }
+    if (n) cues.push({ t: end + 0.15, s: "done", v: 0 });
+    return { n: n, scenes: scenes, total: n ? end + OUTRO : 0, cues: cues, p: pOf, at: atP };
   }
+  // A scene's moments, each 0 to 1 (u: how far through the scene): zoom (in, held, back out), the paths
+  // growing into the match (grow), it popping in (pop), its players joining their sides (join), the card
+  // (fading in as the zoom ends, out as it goes back), its games (play: 0 to 1 through them), its winners
+  // marked at WIN_AT (win) and a glow spreading and fading after (after).
+  function part(u, i) { return c01((u - U[i]) / (U[i + 1] - U[i])); }
   function phase(p, k) {
-    var u = c01(p - k);
-    return { u: u, on: p > k, now: p > k && p < k + 1, grow: ease(at(u, 0, 0.42)), pop: at(u, 0.18, 0.3), join: ease(at(u, 0.34, 0.22)), win: easeOut(at(u, WIN_AT, 0.12)), after: at(u, WIN_AT, 1 - WIN_AT) };
+    var u = c01(p - k), a = part(u, 0), b = part(u, 1), d = part(u, 3), e = part(u, 4);
+    return { u: u, on: p > k, now: p > k && p < k + 1, zoom: u < U[4] ? ease(a) : 1 - ease(e),
+      grow: ease(at(a, 0.05, 0.8)), pop: at(a, 0.5, 0.5), join: ease(at(b, 0, 0.22)), card: ease(at(a, 0.7, 0.3)) * (1 - ease(at(e, 0, 0.55))),
+      play: part(u, 2), win: easeOut(at(d, 0, 0.14)), after: at(d, 0, 0.6) };
+  }
+  // A match's score as its games go by (q: 0 to 1 through them): each side's games won so far - or, one
+  // game played for points, the points counting up to the end's (score) - how many games are over (done,
+  // of games), who won the last one (last: a side, -1 before the first) and how fresh it is (fresh: 1 as
+  // it ends, to 0).
+  function tally(m, q) {
+    var G = gamesOf(m), wins = m.sides.map(function () { return 0; }), done = 0, last = -1, i, w;
+    for (i = 0; i < G && q >= tickAt(m, i); i++) {
+      w = m.racks && m.racks[i] ? m.racks[i].winner : m.winner;
+      if (typeof w === "number" && w >= 0 && w < wins.length) wins[w]++;
+      done++; last = typeof w === "number" ? w : -1;
+    }
+    var e = ease(at(q, 0.08, 0.84)), score = byPoints(m) ? m.sides.map(function (s) { return Math.round((s.points || 0) * e); }) : wins.slice();
+    return { score: score, wins: wins, done: done, games: G, last: last, fresh: done ? 1 - c01((q - tickAt(m, done - 1)) * G / 0.6) : 0 };
   }
 
   // ---- the night so far ----
-  // Each player's Rating, games played and won, as the matches' results come in (a Rating counts up or
-  // down to its new value just after the result); who plays the match on show (now) and who won it.
-  // moved: what that match did to their Rating.
+  // Each player's Rating, games played and won, game by game and as the matches' results come in (a
+  // Rating counts up or down to its new value just after the result); who plays the match on show (now)
+  // and who won it. moved: what that match did to their Rating.
   function standings(night, p) {
     var of = {}, k = -1;
     (night.players || []).forEach(function (pl) {
@@ -129,14 +195,15 @@
       var ph = phase(p, i);
       if (!ph.on) return;
       k = i;
-      var done = ph.u >= WIN_AT, tw = ease(at(ph.u, WIN_AT, 0.24));
+      var done = ph.u >= WIN_AT, tw = ease(at(part(ph.u, 3), 0, 0.4)), tl = done ? null : tally(m, ph.play);
       m.sides.forEach(function (s, si) {
         s.players.forEach(function (id) {
           var o = of[id];
           if (!o) return;
           if (ph.now) { o.now = true; o.winner = done && m.winner === si; }
-          if (!done) return;
-          o.played += m.racks ? m.racks.length : 1;
+          // (the games as they go by)
+          if (!done) { o.played += tl.done; o.won += tl.wins[si]; return; }
+          o.played += gamesOf(m);
           o.won += s.score || 0;
           var after = m.ratings ? m.ratings[id] : undefined;
           if (typeof after !== "number") return;
@@ -162,26 +229,175 @@
     if (m.racks && m.racks.length > 1) return order.map(function (i) { return m.sides[i].score; }).join("–");
     return "";
   }
+  function playerOf(night, id) {
+    for (var i = 0; i < night.players.length; i++) if (night.players[i].id === id) return night.players[i];
+    return null;
+  }
+  function nameOf(night, id) { var pl = playerOf(night, id); return pl ? pl.short || pl.name : String(id); }
+  function namesOf(night, ids) { return ids.map(function (id) { return nameOf(night, id); }).join(" & "); }
+  // "🏆 Bob & Luc won 2–1" (or "🏆 Ann won": one rack; "No winner")
+  function wonText(night, m) {
+    if (m.winner === null || !m.sides[m.winner]) return T("nightPlay.noWinner");
+    var sc = scoreOf(m), who = namesOf(night, m.sides[m.winner].players);
+    return sc ? T("nightPlay.wonScore", { names: who, score: sc }) : T("nightPlay.won", { names: who });
+  }
   // The match on show in words: "Match 3 of 12 · 9:41 PM · Bob & Luc v Kim & Jo", and once its result
   // is in, "🏆 Bob & Luc won 2–1". null before the first match.
   function caption(night, p) {
     var N = night && night.matches ? night.matches.length : 0, k = -1, i;
     for (i = 0; i < N; i++) if (p > i) k = i;
     if (k < 0) return null;
-    var m = night.matches[k], byId = {};
-    night.players.forEach(function (pl) { byId[pl.id] = pl; });
-    function names(ids) { return ids.map(function (id) { var pl = byId[id]; return pl ? pl.short || pl.name : id; }).join(" & "); }
-    var sides = m.sides.filter(function (s) { return s.players.length; }).map(function (s) { return names(s.players); }), versus = sides[0] || "";
+    var m = night.matches[k];
+    var sides = m.sides.filter(function (s) { return s.players.length; }).map(function (s) { return namesOf(night, s.players); }), versus = sides[0] || "";
     for (i = 1; i < sides.length; i++) versus = T("nightPlay.versus", { a: versus, b: sides[i] });
-    var known = m.startedAt && !m.startEstimated, done = phase(p, k).u >= WIN_AT, won = "";
-    if (done) {
-      if (m.winner === null || !m.sides[m.winner]) won = T("nightPlay.noWinner");
-      else {
-        var sc = scoreOf(m), who = names(m.sides[m.winner].players);
-        won = sc ? T("nightPlay.wonScore", { names: who, score: sc }) : T("nightPlay.won", { names: who });
-      }
+    var known = m.startedAt && !m.startEstimated, done = phase(p, k).u >= WIN_AT;
+    return { k: k, text: T("nightPlay.caption", { n: m.n, total: N, time: clockOf(known ? m.startedAt : m.endedAt), versus: versus }), won: done ? wonText(night, m) : "" };
+  }
+  // What match k did to the Ratings of who played it: [{ id, name, rating (just after), change (null:
+  // not known) }] (only who has one), its winners first.
+  function ratingMoves(night, k) {
+    var m = night.matches[k], out = [];
+    m.sides.forEach(function (s, si) {
+      s.players.forEach(function (id) {
+        var after = m.ratings ? m.ratings[id] : undefined;
+        if (typeof after !== "number") return;
+        var pl = playerOf(night, id), before = pl && typeof pl.ratingBefore === "number" ? pl.ratingBefore : null, j;
+        for (j = k - 1; j >= 0; j--) { var r = night.matches[j].ratings; if (r && typeof r[id] === "number") { before = r[id]; break; } }
+        out.push({ id: id, name: nameOf(night, id), rating: Math.round(after), change: before === null ? null : Math.round(after - before), won: m.winner === si });
+      });
+    });
+    return out.sort(function (a, b) { return b.won - a.won; });
+  }
+
+  // ---- the card: the match on show, big over its close-up ----
+  // Who plays it - "Kim & Jo  v  Bob & Luc", each name in its player's colour - then, as they play, the
+  // score counting game by game in the middle ("Kim & Jo  1 – 2  Bob & Luc"; three sides or more: under
+  // the names), then its winners in gold, "🏆 Bob & Luc won 2–1" and what it did to their Ratings.
+  // Large: it's read from across the room. Laid out in the view's rectangle (rect { x, y, w, h }; o.right:
+  // room kept at its top right - buttons there; o.bottom: at its bottom; o.fam: the font) - along its
+  // top, or down its right side when it's wide (o.side: from how wide, as width / height; 2.1) - its
+  // height fixed for the whole scene (nothing jumps as lines come in). -> { k, alpha, box, area (the
+  // rest of rect: where the close-up goes), draw() }, or null while no match is on show.
+  function card(c, night, p, rect, o) {
+    o = o || {};
+    var N = night && night.matches ? night.matches.length : 0, k = p === null ? -1 : Math.floor(p);
+    if (!(k >= 0 && k < N && p > k)) return null;
+    var m = night.matches[k], P = phase(p, k), fam = o.fam || "sans-serif", tl = tally(m, P.play), result = P.u >= WIN_AT;
+    var live = [];
+    m.sides.forEach(function (s, si) { if (s.players.length) live.push(si); });
+    var two = live.length === 2;
+    // ("v": the language's own, from its "{{a}} v {{b}}")
+    var vt = T("nightPlay.versus", { a: "\u0001", b: "\u0002" }), ia = vt.indexOf("\u0001"), ib = vt.indexOf("\u0002");
+    var v = (ia >= 0 && ib >= 0 ? vt.slice(Math.min(ia, ib) + 1, Math.max(ia, ib)) : " v ").trim() || "v";
+    function scoreStr(list, sep) { return list.map(function (si) { return tl.score[si]; }).join(sep); }
+    var finalScore = m.sides.map(function (s, si) { return byPoints(m) ? s.points || 0 : s.score || 0; });
+    var middle = P.u < U[2] ? v : scoreStr(live, " – "), widest = live.map(function (si) { return finalScore[si]; }).join(" – ");
+    var moves = ratingMoves(night, k).filter(function (r) { return r.won; });
+    var rt = T("nightPlay.ratings", { list: "\u0001" }), rpre = rt.split("\u0001")[0] || "", rpost = rt.split("\u0001")[1] || "";
+    var title = T("nightPlay.cardTitle", { n: m.n, total: N, game: m.game || "" });
+    var F = 100;
+    c.save(); // (the measuring leaves the canvas as it was)
+    function font(k2, wgt) { return wgt + " " + Math.max(10, Math.round(F * k2)) + "px " + fam; }
+    // the names line, in pieces of their own colour: [{ s, col, side }]
+    function namesLine(mid) {
+      var segs = [];
+      live.forEach(function (si, n) {
+        if (n) segs.push({ s: "  " + (two ? mid : v) + "  ", col: INK, mid: two });
+        m.sides[si].players.forEach(function (id, j) {
+          var pl = playerOf(night, id), col = pl && /^#[0-9a-f]{6}$/i.test(pl.color || "") ? pl.color : INK;
+          if (j) segs.push({ s: " & ", col: DIM, side: si });
+          segs.push({ s: nameOf(night, id), col: col, side: si });
+        });
+      });
+      return segs;
     }
-    return { k: k, text: T("nightPlay.caption", { n: m.n, total: N, time: clockOf(known ? m.startedAt : m.endedAt), versus: versus }), won: won };
+    function widthOf(segs, f) { c.font = f; var w = 0; segs.forEach(function (sg) { w += c.measureText(sg.s).width; }); return w; }
+    function ratesLine() {
+      var segs = [{ s: rpre, col: DIM }];
+      moves.forEach(function (r, n) {
+        if (n) segs.push({ s: "  ·  ", col: DIM });
+        segs.push({ s: r.name + " " + r.rating + (r.change === null ? "" : " "), col: INK });
+        if (r.change !== null) segs.push({ s: signed(r.change), col: r.change > 0 ? UP : r.change < 0 ? DOWN : DIM });
+      });
+      if (rpost) segs.push({ s: rpost, col: DIM });
+      return segs;
+    }
+    var won = wonText(night, m), segsNow = namesLine(middle);
+    // the size: as large as its widest line (at any moment of the scene) and its height allow - short
+    // names, large words - and no larger than 46px
+    var need = Math.max(widthOf(namesLine(v), font(1, 800)), widthOf(namesLine(widest), font(1, 800)), widthOf([{ s: won }], font(0.6, 800)), widthOf([{ s: title }], font(0.4, 600)), moves.length ? widthOf(ratesLine(), font(0.46, 700)) : 0) / 100;
+    var side = rect.w / Math.max(1, rect.h) > (o.side || 2.1) && rect.w >= 640, availW = side ? Math.min(rect.w * 0.44, 600) : rect.w - 24 - (o.right || 0);
+    var lines = 0.84 + 0.5 + 1.25 + 0.82 + (moves.length ? 0.62 : 0), roomH = side ? rect.h - 24 : rect.h * 0.42;
+    F = Math.round(clamp(Math.min(availW / (need + 0.84), roomH / lines), 15, 46));
+    var pad = Math.round(F * 0.42), hTitle = Math.round(F * 0.5), hNames = Math.round(F * 1.25), hWon = Math.round(F * 0.82), hRates = moves.length ? Math.round(F * 0.62) : 0;
+    var h = pad * 2 + hTitle + hNames + hWon + hRates;
+    var bw = Math.min(availW, Math.ceil(need * F) + pad * 2 + 8), box, area;
+    c.restore();
+    if (side) {
+      box = { x: rect.x + rect.w - 12 - (availW + bw) / 2, y: rect.y + Math.max(8, (rect.h - h) / 2), w: bw, h: h };
+      area = { x: rect.x, y: rect.y, w: box.x - rect.x - 12, h: rect.h - (o.bottom || 0) };
+    } else {
+      box = { x: rect.x + 12 + (availW - bw) / 2, y: rect.y + 10, w: bw, h: h };
+      area = { x: rect.x, y: box.y + h + 6, w: rect.w, h: rect.h - h - 16 - (o.bottom || 0) };
+    }
+    function line(segs, f, cx, cy, maxW, fx) {
+      c.font = f;
+      var w = widthOf(segs, f), size = 0;
+      if (w > maxW) { size = parseFloat(/(\d+(\.\d+)?)px/.exec(f)[1]) * maxW / w; f = f.replace(/\d+(\.\d+)?px/, Math.max(9, Math.floor(size)) + "px"); c.font = f; w = widthOf(segs, f); }
+      var x = cx - w / 2;
+      c.textAlign = "left"; c.textBaseline = "middle";
+      segs.forEach(function (sg) {
+        var sw = c.measureText(sg.s).width;
+        if (fx) fx(sg, x, cy, sw, f); else { c.fillStyle = sg.col; c.fillText(sg.s, x, cy); }
+        x += sw;
+      });
+    }
+    return {
+      // (what it says: names line, its middle - "v" or the score - and the result line; tests)
+      k: k, alpha: P.card, box: box, area: area, F: F, names: segsNow.map(function (sg) { return sg.s; }).join(""), result: result ? won : "",
+      middle: two ? middle : live.length > 2 && P.u >= U[2] ? scoreStr(live, " – ") : "",
+      draw: function () {
+        if (P.card <= 0.002) return;
+        var cx = box.x + box.w / 2, y = box.y + pad, inner = box.w - pad * 2, a0 = c.globalAlpha;
+        c.save();
+        c.globalAlpha = a0 * P.card;
+        rrect(c, box.x, box.y, box.w, box.h, Math.round(F * 0.4));
+        c.fillStyle = "rgba(13,4,4,0.86)"; c.fill();
+        var gold = result && m.winner !== null;
+        c.lineWidth = gold ? 1 + 1.5 * P.win : 1; c.strokeStyle = gold ? GOLD : "rgba(232,185,35,0.4)"; c.stroke();
+        line([{ s: title, col: DIM }], font(0.4, 600), cx, y + hTitle / 2, inner);
+        y += hTitle;
+        // the names - the winners turning gold, the others dimmer, as the result comes in (no winner: as
+        // they were); the score in the middle lit a moment as a game ends
+        var gw = result && m.winner !== null ? P.win : 0;
+        line(segsNow, font(1, 800), cx, y + hNames / 2, inner, function (sg, x, cy, sw, f) {
+          c.save();
+          if (sg.mid && P.u >= U[2]) {
+            var fr = result ? 0 : tl.fresh, mid = x + sw / 2;
+            c.translate(mid, cy); c.scale(1 + 0.18 * fr, 1 + 0.18 * fr); c.translate(-mid, -cy);
+            c.fillStyle = fr > 0 ? mixHex(INK, GOLD, fr) : INK;
+          } else if (sg.side !== undefined && gw > 0) {
+            if (sg.side === m.winner) c.fillStyle = mixHex(sg.col, GOLD, gw);
+            else { c.globalAlpha *= 1 - 0.45 * gw; c.fillStyle = sg.col; }
+          } else c.fillStyle = sg.col;
+          c.fillText(sg.s, x, cy);
+          c.restore();
+        });
+        y += hNames;
+        // three sides or more: the score under the names as they play; then the result
+        if (result) {
+          c.globalAlpha = a0 * P.card * P.win;
+          line([{ s: won, col: m.winner === null ? INK : GOLD }], font(0.6, 800), cx, y + hWon / 2, inner);
+          if (moves.length) line(ratesLine(), font(0.46, 700), cx, y + hWon + hRates / 2, inner);
+        } else if (!two && live.length > 2 && P.u >= U[2]) line([{ s: scoreStr(live, " – "), col: INK }], font(0.6, 800), cx, y + hWon / 2, inner);
+        c.restore();
+      }
+    };
+  }
+  // (#rrggbb to #rrggbb, u of the way)
+  function mixHex(h1, h2, u) {
+    var a = [1, 3, 5].map(function (i) { return parseInt(h1.substr(i, 2), 16); }), b = [1, 3, 5].map(function (i) { return parseInt(h2.substr(i, 2), 16); });
+    return "#" + a.map(function (x, i) { var v = Math.round(x + (b[i] - x) * c01(u)); return (v < 16 ? "0" : "") + v.toString(16); }).join("");
   }
 
   // ---- sounds, made on the spot ----
@@ -208,6 +424,19 @@
       var g3 = gainTo(ctx, out), bp = filterTo(ctx, "bandpass", 1900, 1.4, g3);
       env(g3, t0, 0.001, 0.07, 0.03);
       hiss(ctx, nz, t0, 0.05, bp);
+    },
+    // one of its games over: a soft click of balls, a little higher each game
+    game: function (ctx, out, nz, t0, v) {
+      var f = 1180 * Math.pow(2, (v % 6) / 12);
+      var g = gainTo(ctx, out);
+      env(g, t0, 0.002, 0.07, 0.07);
+      osc(ctx, "triangle", f, t0, 0.09, g);
+      var g2 = gainTo(ctx, out);
+      env(g2, t0 + 0.035, 0.002, 0.04, 0.05);
+      osc(ctx, "sine", f * 1.5, t0 + 0.035, 0.07, g2);
+      var g3 = gainTo(ctx, out), bp = filterTo(ctx, "bandpass", 3200, 2, g3);
+      env(g3, t0, 0.001, 0.05, 0.025);
+      hiss(ctx, nz, t0, 0.04, bp);
     },
     // its winners: two bell notes going up
     win: function (ctx, out, nz, t0) {
@@ -605,6 +834,7 @@
       if (rest) t = 0;
       rest = false;
       playing = true;
+      if (opts.onPlay) opts.onPlay();
       kick();
       render();
     }
@@ -634,11 +864,11 @@
       sfx.level(level); sfx.speaker(soundOn);
       updateUI();
     }
-    // a match's start before / after now (← →), the end last
+    // a match's scene before / after now (← →) - zoomed in, who plays it up - the end last
     function stepTo(dir) {
       if (!night || job) return;
       var marks = [], k;
-      for (k = 0; k <= line.n; k++) marks.push(k < line.n ? line.at(k + WIN_AT + 0.3) : line.total);
+      for (k = 0; k <= line.n; k++) marks.push(k < line.n ? line.at(k + U[1]) : line.total);
       if (dir > 0) { for (k = 0; k < marks.length; k++) if (marks[k] > t + 0.05) return seek(marks[k]); seek(line.total); }
       else { for (k = marks.length - 1; k >= 0; k--) if (marks[k] < t - 0.05) return seek(marks[k]); seek(0); }
     }
@@ -775,6 +1005,7 @@
       pause: pause,
       toggle: toggle,
       seek: seek,
+      timeAt: function (p) { return line.at(p); },
       speed: setSpeed,
       sound: setSound,
       saveVideo: saveVideo,
@@ -794,11 +1025,12 @@
           t: t, total: line.total, p: progress(), rest: rest, playing: playing, speed: rate, sound: soundOn, audio: sfx.state(), sounds: sfx.count(),
           caption: cap.textContent, exporting: !!job, progress: job ? t / Math.max(0.001, line.total) : 0, recorder: !recorderMissing(),
           video: lastVideo ? { name: lastVideo.name, size: lastVideo.blob.size, type: lastVideo.blob.type, audio: lastVideo.audio, sounds: lastVideo.sounds } : null,
-          videoSize: job ? [vcanvas.width, vcanvas.height] : null
+          videoSize: job ? [vcanvas.width, vcanvas.height] : null,
+          scenes: line.scenes.map(function (sc) { return { t: sc.t, d: sc.d.slice(), end: sc.end }; })
         };
       }
     };
   }
 
-  window.PMCNightPlay = { mount: mount, phase: phase, standings: standings, caption: caption, WIN_AT: WIN_AT };
+  window.PMCNightPlay = { mount: mount, phase: phase, tally: tally, card: card, standings: standings, caption: caption, WIN_AT: WIN_AT, U: U };
 })();
