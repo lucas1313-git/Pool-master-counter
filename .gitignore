@@ -9,3 +9,6 @@ node_modules/
 
 # Not ignored on purpose: ios/ - the iOS project lives on the ios-app-store-build branch, where
 # it's tracked; ignoring it here would carry over when main is merged there and hide new iOS files.
+
+# the public build for Cloudflare - made by wrangler.jsonc's build before each deploy
+/dist/

@@ -1,0 +1,16 @@
+// poolmastercounter.com on Cloudflare (2026-12-05): a Worker with only static assets - the public,
+// minified build (tests/publicbuild/build-public.js), made into dist/ by the build below before each
+// deploy (Workers Builds, on every push to main). Not the repo as it is: its depth model is over the
+// 25 MiB a file can be - the build splits it (camera/depth.js puts it back together) and adds a 404.html,
+// which a missing file answers with. The name is the Worker's in the dashboard: they must match.
+{
+  "name": "pool-master-counter",
+  "compatibility_date": "2026-12-01",
+  "build": {
+    "command": "npm --prefix installer ci --no-audit --no-fund && node tests/publicbuild/build-public.js . dist"
+  },
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "404-page"
+  }
+}
