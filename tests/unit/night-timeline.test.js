@@ -153,6 +153,16 @@ test("three players, each for themselves, on points", () => {
   assert.equal(m.winner, 0);
 });
 
+test("two games for points, won one each: each game's points by the match's sides, the sides' points the last game's (2026-12-05)", () => {
+  const n = night();
+  n.rack({ w: ["Estaban"], l: ["Luc"], gt: "onepocket", gl: "One Pocket", unit: "points", target: 8, scores: { Estaban: 8, Luc: 4 } });
+  n.rack({ w: ["Luc"], l: ["Estaban"], gt: "onepocket", gl: "One Pocket", unit: "points", target: 8, scores: { Luc: 8, Estaban: 6 } });
+  const m = N.build("2026-11-08", { gameHistory: n.live }).matches[0];
+  assert.equal(line(m), "estaban 1 v luc 1");
+  assert.deepEqual(m.racks.map((r) => [r.winner, r.points]), [[0, [8, 4]], [1, [6, 8]]]);
+  assert.deepEqual(m.sides.map((s) => s.points), [6, 8]);
+});
+
 test("saved copies: one rack per time, the losing side from a loser's copy when no winner's is left", () => {
   const n = night();
   const a = n.rack({ w: ["Luc", "Luigi"], l: ["Bob", "Chris"], team: 1 });
@@ -233,6 +243,8 @@ test("the players' ratings through the night (addRatings): as the day began, aft
   assert.deepEqual([by.Ana.ratingBefore, by.Ana.rating, by.Kim.ratingBefore, by.Kim.rating], [410, 416, 450, 450]);
   assert.equal("ratingBefore" in by.Jo, false);
   assert.deepEqual(r.matches.map((m) => m.ratings), [{ ana: 416, kim: 444 }, { kim: 450 }]);
+  // (and just after each game - ▶ Play moves them game by game)
+  assert.deepEqual(r.matches.map((m) => m.racks.map((rk) => rk.ratings)), [[{ ana: 416, kim: 444 }], [{ kim: 450 }]]);
   // (no point before the day began: the default)
   const late = N.addRatings(N.build("2026-11-08", { gameHistory: n.live }), { Ana: { history: [{ ts: a.ts, rating: 406 }] } });
   assert.equal(late.players.find((p) => p.name === "Ana").ratingBefore, 400);

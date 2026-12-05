@@ -6,7 +6,7 @@ Some are English on purpose - the app's Taglish keeps a few pool and app words a
 practice, Winner stays, bracket). Keep those where they read naturally; translate the rest.
 Written by `node tests/tagalog_review.js` - run it again after changes.
 
-## Identical to English (259)
+## Identical to English (260)
 
 | Key | English (= Tagalog now) |
 |---|---|
@@ -239,6 +239,7 @@ Written by `node tests/tagalog_review.js` - run it again after changes.
 | `shotClock.extended` | : extension, +25 s |
 | `voice.section.shotClock` | Shot clock |
 | `nightPlay.timeline` | Timeline |
+| `nightPlay.cardTitleRace` | · Race to |
 | `nightPlay.ratings` | Rating: |
 | `nightBraid.raceTo` | Race to |
 | `nightBraid.tournament` | Tournament |

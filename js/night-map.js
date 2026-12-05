@@ -33,9 +33,12 @@
 // and the chips' ratings and games count along. Each match is a scene of its
 // own (the same day: "we need time to read who is playing"): the camera
 // glides in on its slice - turned to see it a little from the side, the rest
-// of the night stepping back - with ▶'s card beside it (who plays, the score
-// game by game - a ring going out from the ball at each game - the winners
-// and their Ratings), then back out to the view as it was. Following and
+// of the night stepping back - with ▶'s card beside it, game by game
+// (2026-12-05, "the 3d animation should show every game ... the winning
+// moment should be obvious"): who plays (or who sat down and who came in),
+// each game starting with the score so far, its winners - a gold ring and
+// one in their colour going out from the ball, their balls glowing - then
+// the match's winners and back out to the view as it was. Following and
 // tapping work all the while; a drag, a pinch or a zoom while it plays takes
 // the camera from where it is (▶ or a ready view gives it back); once it has
 // played to the end it is the full map again. 🎞️ Save as video records
@@ -488,10 +491,10 @@
         if (reveal > N) head = N - 1 + 0.6 * c01((reveal - N) / 0.5);
       }
       // ▶: the match on show close up (through shot - cam is left as it is), its card over it
-      var cd = ph ? cardAt(fam) : null;
+      var cd = ph ? cardAt(fam) : null, standNow = ph ? window.PMCNightPlay.standings(model.night, reveal) : null;
       shot = cd ? shotAt(cd.area) : null;
       var closeK = shot ? shot.k : -1, closeW = shot ? shot.w : 0;
-      shownCard = cd ? { k: cd.k, alpha: cd.alpha, names: cd.names, middle: cd.middle, result: cd.result, box: cd.box } : null;
+      shownCard = cd ? { k: cd.k, g: cd.g, step: cd.step, alpha: cd.alpha, title: cd.title, headline: cd.headline, score: cd.score, result: cd.result, ratings: cd.ratings, box: cd.box } : null;
       ballR = [];
       // (the match close up isn't in the fog; the rest of the night steps back a little: back)
       var back = 1 - 0.8 * closeW;
@@ -563,10 +566,16 @@
           // in a match they don't play: very faint (a little clearer when followed)
           if (nd.ghost) a = hi === nd.id ? 0.4 : GHOST;
           if (dimmed([nd.id])) a *= 0.13;
-          // (▶: the winners of the match on show glow a moment as the result comes in)
-          if (now && nd.winner && P.after > 0 && P.after < 1) {
-            var gr = r * (1.7 + 1.6 * P.after), glow = ctx.createRadialGradient(q[0], q[1], r * 0.5, q[0], q[1], gr);
-            glow.addColorStop(0, rgba(GOLD, 0.6 * (1 - P.after) * a * fg)); glow.addColorStop(1, rgba(GOLD, 0));
+          // (▶: the winners of the match on show glow a moment as the result comes in - and, game by game
+          // (2026-12-05, "the winning moment should be obvious"), each game's winners as it's won)
+          var lit = now && nd.winner && P.after > 0 && P.after < 1 ? 1 - P.after : 0;
+          if (now && !lit && P.play > 0 && P.play < 1) {
+            var tg = window.PMCNightPlay.tally(model.night.matches[nd.k], P.play), ws0 = tg.last >= 0 ? model.night.matches[nd.k].sides[tg.last] : null;
+            if (ws0 && tg.fresh > 0 && ws0.players.indexOf(nd.id) !== -1) lit = tg.fresh;
+          }
+          if (lit > 0) {
+            var gr = r * (1.7 + 1.6 * (1 - lit)), glow = ctx.createRadialGradient(q[0], q[1], r * 0.5, q[0], q[1], gr);
+            glow.addColorStop(0, rgba(GOLD, 0.7 * lit * a * fg)); glow.addColorStop(1, rgba(GOLD, 0));
             ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(q[0], q[1], gr, 0, Math.PI * 2); ctx.fill();
           }
           // a ball of their colour - a gold ring: won this one
@@ -580,8 +589,11 @@
           if (ends || now || (!nd.ghost && (hi === nd.id || r >= 12.5))) {
             var extra = "", extraCol = "#f6efe9", extra2 = "", extra2Col = "";
             if (nd.score && !nd.ghost && P && P.win < 0.5) {
-              // (▶, the result not in yet: the rating they came in with)
-              if (nd.score.delta !== null) extra = String(nd.score.after - nd.score.delta);
+              // (▶, the result not in yet: the rating they came in with - the match on show: as its games have
+              // made it so far, as on the chips and the card)
+              var so = now && standNow ? standNow.of[nd.id] : null;
+              if (so && so.rating !== null) extra = String(so.rating);
+              else if (nd.score.delta !== null) extra = String(nd.score.after - nd.score.delta);
             } else if (nd.score && !nd.ghost) {
               // who played it: the rating just after, and what the match did to it
               extra = String(nd.score.after);
@@ -606,12 +618,15 @@
           poolBall(q[0], q[1], r, b, a * fg);
           ballR[nd.k] = r;
           if (P && P.now && P.play > 0 && P.play < 1) {
-            // (▶, as they play: a ring going out from the ball as each game ends, in its winners' colour)
+            // (▶, as they play: as each game is won, a gold ring going out from the ball and one in its winners'
+            // colour after it)
             var tl = window.PMCNightPlay.tally(m, P.play), ws = tl.last >= 0 ? m.sides[tl.last] : null;
             if (tl.fresh > 0) {
-              ctx.globalAlpha = 0.85 * tl.fresh * a;
-              ctx.beginPath(); ctx.arc(q[0], q[1], r + (5 + 28 * (1 - tl.fresh)) * Math.max(0.6, q[3]), 0, Math.PI * 2);
-              ctx.strokeStyle = ws && ws.players.length ? colourOf(ws.players[0]) : "#ffffff"; ctx.lineWidth = Math.max(2, 4 * tl.fresh * q[3]); ctx.stroke();
+              ctx.globalAlpha = 0.95 * tl.fresh * a;
+              ctx.beginPath(); ctx.arc(q[0], q[1], r + (6 + 40 * (1 - tl.fresh)) * Math.max(0.6, q[3]), 0, Math.PI * 2);
+              ctx.strokeStyle = GOLD; ctx.lineWidth = Math.max(2.5, 6 * tl.fresh * q[3]); ctx.stroke();
+              ctx.beginPath(); ctx.arc(q[0], q[1], r + (4 + 22 * (1 - tl.fresh)) * Math.max(0.6, q[3]), 0, Math.PI * 2);
+              ctx.strokeStyle = ws && ws.players.length ? colourOf(ws.players[0]) : "#ffffff"; ctx.lineWidth = Math.max(2, 3.5 * tl.fresh * q[3]); ctx.stroke();
               ctx.globalAlpha = 1;
             }
           }
@@ -669,7 +684,7 @@
       ball(x, y, r, b[2] ? "#f4efe6" : b[1], a);
       ctx.globalAlpha = a;
       if (b[2]) { // (a stripe)
-        ctx.save(); ctx.beginPath(); ctx.arc(x, y, r - 0.5, 0, Math.PI * 2); ctx.clip();
+        ctx.save(); ctx.beginPath(); ctx.arc(x, y, Math.max(0, r - 0.5), 0, Math.PI * 2); ctx.clip(); // (a ball only just popping in: no less than nothing)
         ctx.fillStyle = b[1]; ctx.fillRect(x - r, y - r * 0.48, r * 2, r * 0.96); ctx.restore();
       }
       if (b[0] !== "" && r >= 8) {

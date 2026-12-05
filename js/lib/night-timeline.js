@@ -22,7 +22,8 @@
 //     changes { in, out, stayed, keptSides, winnerStayed, gapMinutes,
 //     partnersSwitched } (null for the first), racks[] }
 // addRatings(night, ratings, opts) -> the night, each player's rating through it
-//   added (players[].ratingBefore / .rating, matches[].ratings) - see below.
+//   added (players[].ratingBefore / .rating, matches[].ratings, and each of a
+//   match's games' - matches[].racks[].ratings) - see below.
 // What the stored games can't say: the order of the waiting line, a player
 // subbed in mid-game, and - mostly - when a game started (only when its
 // first shot was timed; else the match before's end, startEstimated).
@@ -220,7 +221,8 @@
         sides: m.sides.map(function (ids, s) {
           var side = { players: ids, score: m.wins[m.keys[s]] };
           if (isRace && m.raceTo[m.keys[s]]) side.raceTo = m.raceTo[m.keys[s]];
-          if (last.points) side.points = last.points[s];
+          // (a rack's points are in its own order - its winners first: found by the side's players)
+          if (last.points) side.points = last.points[last.keys.indexOf(m.keys[s])];
           // (one against one: the board's own count, the race's - a race played in several stints)
           if (ids.length === 1 && last.raceTally && typeof last.raceTally[m.names[s][0]] === "number") side.board = last.raceTally[m.names[s][0]];
           return side;
@@ -232,7 +234,8 @@
         racks: m.racks.map(function (rk) {
           // (raceTally: each seated player's wins in the race just after it, by name - the race score;
           // raceTeams: a team game's, each team's [{ names, wins }]; raceId: the race it's in; ts: its time, to the ms)
-          return { endedAt: localIso(rk.endMs), durationMs: rk.startMs === null ? null : rk.endMs - rk.startMs, winner: m.keys.indexOf(rk.keys[0]), points: rk.points, ballsLeft: rk.ballsLeft, skunk: rk.skunk,
+          // (points: each side's, in the match's order of sides - as winner is)
+          return { endedAt: localIso(rk.endMs), durationMs: rk.startMs === null ? null : rk.endMs - rk.startMs, winner: m.keys.indexOf(rk.keys[0]), points: rk.points ? m.keys.map(function (k) { return rk.points[rk.keys.indexOf(k)]; }) : null, ballsLeft: rk.ballsLeft, skunk: rk.skunk,
             unit: rk.unit, raceTarget: rk.raceTarget, raceTally: rk.raceTally, raceTeams: rk.raceTeams, raceId: rk.raceId, ts: rk.ts, endsRace: rk.endsRace, wonRace: rk.endsRace && !rk.interrupted };
         })
       };
@@ -271,7 +274,7 @@
 
   // Each player's rating through the night, from their rating history (the views put it beside the
   // names): p.ratingBefore (as the day began), p.rating (as it ended), m.ratings[id] (just after match
-  // m) - left out for a player with no rated games. ratings: the scoreboard's ({ name: { history
+  // m), m.racks[i].ratings[id] (just after its game i) - left out for a player with no rated games. ratings: the scoreboard's ({ name: { history
   // [{ ts, rating }] } } - a name found whatever its case, the first one kept, as js/app.js finds it);
   // o: { defaultRating (400: before a first rated game), dayStartHour (5) }. js/app.js's 🧊 The night
   // in 3D, and 🎞 One video's 3D scenes (js/cue-viewer.js - the same night, the page has no app).
@@ -302,6 +305,14 @@
       m.ratings = {};
       m.sides.forEach(function (s) {
         s.players.forEach(function (id) { if (historyOf[id]) m.ratings[id] = Math.round(ratingAt(id, endMs)); });
+      });
+      // (and just after each of its games - ▶ Play moves the Ratings game by game, js/night-play.js)
+      (m.racks || []).forEach(function (rk) {
+        var at = new Date(rk.endedAt).getTime() + 999;
+        rk.ratings = {};
+        m.sides.forEach(function (s) {
+          s.players.forEach(function (id) { if (historyOf[id]) rk.ratings[id] = Math.round(ratingAt(id, at)); });
+        });
       });
     });
     return night;

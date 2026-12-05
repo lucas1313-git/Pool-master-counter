@@ -609,20 +609,23 @@ Not part of the app - helpers for testing and for running this machine's own cop
   in `npm test`.
 - **probe_one_video_3d.js** — 🎞 One video with 🧊 3D scenes (2026-12-04, "insert the 3d
   representation in between the winning shots ... the 3d timeline when players are matched, they
-  start the play, then we see the real winning shot, then the score card"), its own server on 4477
+  start the play, then we see the real winning shot, then the score card"; 2026-12-05, game by game:
+  "the animation should not show who wins before we see the winning shot"), its own server on 4477
   with a throwaway HOME: a 3-minute recording with sound, three matches (a race to 3, two single
   racks), five checked cues (two wins of the race's match, a clicked cue, the other two matches'
   wins) - ☐ 🧊 3D scenes off at first, its view greyed, the night's scripts not loaded on cues.html
   or record.html until asked for (then with the page's ?v= tag); ☑ 🎞 One video with the tab in the
   background: "Drawing 3D scene i of 4 · N%" before the clips' bar, four H.264 scenes sent, one
-  before every checked win (the user: "every one") - the whole scene (4.7 s, 141 frames at 30 fps)
-  before each match's first, the close-up only (2.5 s) before the race's 2nd win, none before the
-  clicked cue - each drawn as ▶ draws its match ("Match 1 of 3 · 8-Ball", "Kim  v  Jo", then
-  "  1 – 0  " as the 2nd game starts, "  1 – 1  " as the 3rd does; no winners); the video 58.6 s,
-  1920 x 1080, sound all along
-  (silent under the scenes), decoding cleanly, dark scenes and the recording right after each, the
-  score card before a scene fading off over it; the scenes deleted after; 🧵 The whole night; no
-  VideoEncoder: JPEG pictures; no page errors. Needs ffmpeg.
+  before every checked win (the user: "every one") - the whole scene (7.4 s, 222 frames at 30 fps:
+  zoom, who plays 3 s, the game starting 2 s, its play 1.2 s) when the players changed since the
+  scene before (or it's the first), the short one (3.2 s) for the same players, none before the
+  clicked cue - each frame's card read: "Kim  v  Jo", "Game 2" with "Kim 1 of 3  ·  Jo 0 of 3",
+  "Game 3" with "Kim 1 of 3  ·  Jo 1 of 3", "Kim & Jo sit · Now playing: Bob v Luc", "Game 1" with
+  "Bob 0  ·  Luc 0", "Luc sits, Kim is now playing Bob"; the caption "Game 2 · 8-Ball · ... · Kim v
+  Jo"; never a winner ("wins!", 🏆, a winning step on the card, "1 – 0"); the video 67.4 s, 1920 x
+  1080, sound all along (silent under the scenes), decoding cleanly, dark scenes and the recording
+  right after each, the score card before a scene fading off over it; the scenes deleted after; 🧵
+  The whole night; no VideoEncoder: JPEG pictures; no page errors. Needs ffmpeg.
   `node tests/probe_one_video_3d.js [screenshot dir]` (keeps frames of the scenes and the first
   scene's H.264 there).
 - **probe_highlights.js** — ✨ Tonight's highlights through the Mac's recorder (P35): tonight's
@@ -717,32 +720,40 @@ Not part of the app - helpers for testing and for running this machine's own cop
   `node tests/probe_night_3d.js http://localhost:4339/ [shots]` against a test server
   (`HOME=tests/tmphome PORT=4339 node server/server.js`). The night's sums (racks into matches,
   a race, who came in, partners switched, a game filed and still open counted once, the pool
-  day, the players' ratings through it - addRatings): tests/unit/night-timeline.test.js, in `npm test`.
+  day, the players' ratings through it and after each game - addRatings; two games for points won
+  one each, each game's points by the match's sides): tests/unit/night-timeline.test.js, in `npm test`.
 - **probe_night_play.js** — ▶ Play in 🧊 The night in 3D (2026-12-04, "what we need is the actual
-  visualisations to be drawn progressively and animated"; the 🎬 Replay cartoon gone; then "the 3d
-  animation is going too fast we need time to read who is playing": a scene per match), its own file
-  server on 4462: a saved night of four matches (a race, a team race, one rack, Straight Pool) - no
-  third chip, no night-show files; 🗺️ Map at rest whole, its controls (▶, a tick where each scene
-  starts, 1× 2× 4×, 🔇, 🎞️), no AudioContext before ▶; the pacing (zoom in 1.2 s, who plays 2.5 s,
-  0.7 s a game - 2 s at least - the winners 2.5 s, zoom out 1 s: 10.0 / 9.3 / 9.2 / 9.2 s, the night
-  40.1 s at 1×); drawn in steps (more balls at every match), the caption ("Match 2 of 4 · 8:52 PM ·
-  Kim & Jo v Bob & Luc", then "🏆 Bob & Luc won 2–1"), the chips' ratings and games of the night so
-  far, who plays lit, the winners gold; the zoom (match 2's ball 1.9× its size at rest, held, back out,
-  the map's own camera untouched); the card's holds ("Kim & Jo  v  Bob & Luc" 2.5 s, the winners'
-  line 2.5 s, fading out with the zoom); the score game by game (0–0, 1–0, 1–1, 2–1, 3–1; Straight
-  Pool counting to 50–32), drawn on the canvas with the winners' Ratings, the chips counting games, a
-  click heard per game; ▶ (its sound made in the tap, cues heard), 🔇, ⏸, 4×; the timeline tapped,
-  dragged, → / ← from match to match (zoomed in, who plays up); 🖼️ halfway the very same picture as at
-  rest; a drag while it plays takes the camera where it is (no jump), ⟲ gives the guidance back;
-  played to its end: the very same drawing as before ▶ (every canvas call), still turned, followed and
-  tapped; 🧵 The whole night the same (a block more at every match, each one close up with the card,
-  its plate counting, the same end); 🎞️ Save as video at 4× from each view: a 1280x720 frame in
-  place of the picture, most frames close up with the card, then an MP4 or WebM with a video and an
-  audio track (18 sounds made while it played), downloaded with a toast, the view back at rest; Cancel
-  saves nothing; no MediaRecorder - said in words; a light theme; a phone: the braid scrolls along
-  with the drawing, the card over it; a tablet: the share sheet refused after the wait - a download,
-  📤 shares it from a tap; no page errors. `node tests/probe_night_play.js [screenshot dir]` (with a
-  dir it keeps the videos too, and checks them with ffprobe).
+  visualisations to be drawn progressively and animated"; "the 3d animation is going too fast"; then
+  2026-12-05, game by game: "the 3d animation should show every game ... the game number ... 0 of 5 1 of
+  5 ... the animation should not show who wins before we see the winning shot", "we need to read "Luc
+  Win!" then ... "Bob sits, Bill is now playing Luc""), its own file server on 4462: a saved night of
+  five matches, ten games (Luc v Bob a race to 7 - Luc, Bob, Luc; Luc v Bob again at 9-Ball, two single
+  games; Winner Stays: Bob sits, Bill plays Luc; Kim & Jo v Luc & Bill, a team race to 2; Kim v Ann,
+  Straight Pool 50-32) - no third chip, no night-show files; every game's Ratings kept (addRatings);
+  🗺️ Map at rest whole, its controls (▶, a tick per game and a taller one where who plays is said, 1×
+  2× 4×, 🔇, 🎞️), no AudioContext before ▶; the pacing (zoom in 1.2 s, who plays 3 s - none for the
+  same players again - each game 2 s starting + 1.2 s of play + 2.5 s its winners, zoom out 1 s: 22.3 /
+  13.6 / 10.9 / 22.3 / 10.9 s, the night 82.4 s at 1×); drawn in steps; the card at 24 moments ("Luc
+  v  Bob", "Game 1" with "Luc 0 of 7  ·  Bob 0 of 7", "Luc wins!" with "Luc 1 of 7  ·  Bob 0 of 7",
+  "Bob wins!" with "1 of 7 · 1 of 7"; the same players at 9-Ball straight to "Game 1" with "Luc 0  ·
+  Bob 0", no "of"; "Bob sits, Bill is now playing Luc"; "Kim & Jo are now playing Luc & Bill", "Kim &
+  Jo win the race to 2!"; "Jo & Luc & Bill sit, Ann is now playing Kim", "Kim wins 50–32!"); every
+  moment of the night looked at - no winner on the card or in the caption before the game's winning
+  moment, never "0 – 0", "of" only in a race; the caption ("Game 2 · 8-Ball · 8:08 PM · Luc v Bob" -
+  that game's own time - then "🏆 Bob wins!"); the chips and the card's Ratings line game by game
+  (before the game, moving at its winning moment, the winners gold while they're up); the zoom (held
+  from a match's first game to its last one's winners, the map's own camera untouched); the card's
+  holds; drawn on the canvas with a gold flash and rays; a click as each game starts and the bells as
+  each is won (6 through match 1); ▶, 🔇, ⏸, 4×; the timeline tapped, dragged, → / ← game to game (and
+  on to who plays next); 🖼️ halfway the very same picture as at rest; a drag while it plays takes the
+  camera where it is, ⟲ gives the guidance back; played to its end: the very same drawing as before ▶
+  (every canvas call); 🧵 The whole night the same (a block more at every match, close up with the
+  card, its plate counting from the first game won, the same end); 🎞️ Save as video at 4× from each
+  view (26 sounds while it played), Cancel saves nothing; no MediaRecorder - said in words; a light
+  theme; a phone: the card fitting across the top, the braid scrolling along; a tablet: the share
+  sheet refused after the wait - a download, 📤 shares it from a tap; no page errors. `node
+  tests/probe_night_play.js [screenshot dir]` (with a dir it keeps the cards' pictures and the videos
+  too, and checks the videos with ffprobe).
 - **probe_race_reset.js** — 🏁 Races on this day, ↺ Reset (2026-11-16: "i need to reset the last
   race to as it was not rightly recorded"), its own file server on 4311: yesterday's two saved
   races (a race won, one stopped by hand - older racks, their score only) listed under the 📅
