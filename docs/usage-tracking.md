@@ -27,7 +27,7 @@ Never sent: names, player ids, scores, notes, anything typed, what a button says
 ## Tag Manager, once
 
 1. **Admin › Import Container**, choose `docs/gtm-container.json`, **Merge**, then **Rename conflicting** (it was written by hand: check what it shows before confirming).
-2. **Variables › PMC - GA4 measurement ID**: replace `G-XXXXXXXXXX` with your GA4 measurement ID.
+2. **Variables › PMC - GA4 measurement ID** is already `G-NJD8BS0WKW` (the user's GA4 property, 2026-12-05). Change it there for another property.
 3. **Preview** with the app open and an ID on: `ui_click` and the others should show, with the **PMC - GA4 app events** tag firing. Then **Submit**.
 
 It brings in: a Google tag (no page view of its own), a trigger on the four events, one GA4 event tag sending each under its own name with the parameters above, and a variable for each.
