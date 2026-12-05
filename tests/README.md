@@ -770,6 +770,20 @@ Not part of the app - helpers for testing and for running this machine's own cop
   video's choices (🧊 3D scenes ☐ among them - tests/probe_one_video_3d.js), kept on this device; no
   page errors. Needs ffmpeg.
   `node tests/probe_winning_shots.js [shots]`. Names and spans: tests/unit/winning-shots.test.js.
+- **test_shot_scan.js** — 🔍 the winning shot found in the recording itself (server/shot-scan.js,
+  2026-11-28), in `npm test` (needs ffmpeg): made-up recordings of a green table - the table found
+  each frame (its corners where drawn), the ball in at 5 s and its shot (the cue seen from 2 s, the
+  cue ball hit at 4 s), no cue: a shot all the same, a hand carrying the ball in: nothing; 🎱
+  (2026-12-05: "in the last video, the last shot got cut, again") the balls seen rolling - the white
+  one from 4 s, not 🎥 the zoom at 6 s - and a ball in near the camera at 2.5 s, then a small ball
+  rolling at the far end from 5 s to 7 s: the clip ends 2 s after it stopped (9 s), not after the
+  ball in; the server's POST /api/rec/:id/scan (kept in scan.json under SCAN_VERSION 4, with the
+  balls rolling) and its progress. What it saw, as shots: tests/unit/shot-scan.test.js - the
+  shots, the hits, a far-end ball rolling seen as rolling where 🎥 the picture gliding and zooming,
+  the table's far edge found further down for a moment, a ball run together with its shadow are
+  not (each half - in the picture, on the table - needed), the table hidden only counting when the
+  balls lay elsewhere after it; the clip never ending before the balls stopped:
+  tests/unit/winning-shots.test.js. `node tests/test_shot_scan.js`.
 - **probe_race_score.js** — the race score on the score cards and in the voice (2026-11-16: "when
   it is not a point game, I need to see the race score ... the voice should also tell the race
   score, except when it is a point based game"), its own file server on 4312, the number pad's

@@ -232,6 +232,36 @@
     if (last.endedAt && last.endedAt <= at) return { at: last.endedAt, how: "still" };
     return null;
   }
+  // 🎱 The last moment before the win was entered (after the game before was won, 3 minutes back at
+  // most) the balls were seen rolling - any ball, anywhere on the table - or the table couldn't be
+  // seen (someone in front of it, the balls not where they lay after) - from what the recording
+  // showed (server/shot-scan.js: still = { moved [[from, to]], hidden [[from, to]] }); the win entered
+  // with them still rolling: then (2026-12-05, the user: "in the last video, the last shot got cut,
+  // again" - 4 Dec: the other player's shot at the far end, the 8 in 9 s after the ball in the clip
+  // ended by)
+  // -> { at, how: "moving" | "unseen" } or null (nothing seen rolling, or not looked at)
+  function settled(at, still, notBefore) {
+    if (!still) return null;
+    var since = Math.max(at - LOOK_BACK_MS, notBefore || 0), best = null;
+    [["moving", still.moved], ["unseen", still.hidden]].forEach(function (k) {
+      (Array.isArray(k[1]) ? k[1] : []).forEach(function (r) {
+        if (!r || !(r[0] <= at) || !(r[1] >= since)) return;
+        var end = Math.min(r[1], at);
+        if (!best || end > best.at) best = { at: end, how: k[0] };
+      });
+    });
+    return best;
+  }
+  // The moment the winning shot was over: its ball in (see ballIn) - the balls seen rolling after it,
+  // or the table not to be seen (see settled): when they stopped, or it could be seen again - a ball
+  // in only decides it when it was the last thing to happen (ballAt: that ball in, gone by)
+  // -> { at, how: "pocket" | "still" | "moving" | "unseen", ballAt } or null (no shot to go by)
+  function shotEnd(at, shots, notBefore, still) {
+    var b = ballIn(at, shots, notBefore), m = b ? settled(at, still, notBefore) : null;
+    if (!b) return null;
+    if (m && m.at > b.at) return { at: m.at, how: m.how, ballAt: b.how === "pocket" ? b.at : null };
+    return b;
+  }
   // its clip, inside the recording (from, to): 25 s before the win was entered to 5 s after - or
   // the rule's start and stop (2026-11-26, the user: "i want to be able to control how long before
   // I click on the winner score the winning cue will stop ... from the start that is [x] seconds
@@ -239,17 +269,20 @@
   // minus number: after it }) - and, the ball that won it gone in (shots: the camera's, notBefore:
   // the game before's win - see ballIn; rule.ballIn false: not looked for), as long a clip ending
   // 2 s after it - or rule.tailMs after it (2026-11-28, the user: "2 s after the last shot ... I want
-  // to be able to change the 2 into what I want")
-  // -> { startedAt, endedAt, ballInAt, how } (ballInAt / how: only when the ball's moment was found)
-  function clipSpan(at, from, to, shots, notBefore, rule) {
+  // to be able to change the 2 into what I want") - never before the balls stopped rolling, or the
+  // table could be seen again (still: what the recording showed - see shotEnd; 2026-12-05, the user:
+  // "in the last video, the last shot got cut, again")
+  // -> { startedAt, endedAt, ballInAt, how } (ballInAt / how: only when the ball's moment was found -
+  //   how "moving" / "unseen": the balls' stop, the table seen again, after it)
+  function clipSpan(at, from, to, shots, notBefore, rule, still) {
     var r = rule || {}, startMs = typeof r.startMs === "number" ? r.startMs : BEFORE_MS, stopMs = typeof r.stopMs === "number" ? r.stopMs : -AFTER_MS;
-    var b = r.ballIn === false ? null : ballIn(at, shots, notBefore), tailMs = typeof r.tailMs === "number" ? r.tailMs : BALL_TAIL_MS;
+    var b = r.ballIn === false ? null : shotEnd(at, shots, notBefore, still), tailMs = typeof r.tailMs === "number" ? r.tailMs : BALL_TAIL_MS;
     if (!b) return { startedAt: Math.max(from, at - startMs), endedAt: Math.min(to, at - stopMs) };
     var end = Math.min(to, b.at + tailMs);
     return { startedAt: Math.max(from, end - (startMs - stopMs)), endedAt: end, ballInAt: b.at, how: b.how };
   }
 
-  var api = { between: between, clipSpan: clipSpan, ballIn: ballIn, shotName: shotName, scoreAt: scoreAt, stamp: stamp, ratingsAt: ratingsAt, BEFORE_MS: BEFORE_MS, AFTER_MS: AFTER_MS, BALL_TAIL_MS: BALL_TAIL_MS };
+  var api = { between: between, clipSpan: clipSpan, ballIn: ballIn, settled: settled, shotEnd: shotEnd, shotName: shotName, scoreAt: scoreAt, stamp: stamp, ratingsAt: ratingsAt, BEFORE_MS: BEFORE_MS, AFTER_MS: AFTER_MS, BALL_TAIL_MS: BALL_TAIL_MS };
   root.PMCLib = root.PMCLib || {};
   root.PMCLib.winningShots = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;

@@ -580,13 +580,17 @@ function attachRecorderRoutes(app) {
   // better look, looked at again).
   // striker: the ball the shots are made with - "white" (the cue ball), "black" (Reversed 8-Ball's 8)
   // -> { shots (as shots.json has them, source "video" - struckAt: the striker hit), hits [times the
-  // striker was hit], drops [times a ball went in], cues (how many times a cue was seen), frames,
-  // tableFrames (the table found in), from, to, ms }
+  // striker was hit], drops [times a ball went in], cues (how many times a cue was seen), moved
+  // [[from, to] - balls seen rolling], hidden [[from, to] - the table not to be seen, the balls not
+  // where they lay after it], frames, tableFrames (the table found in), from, to, ms }
+  // (SCAN_VERSION 4 - 2026-12-05, the user: "in the last video, the last shot got cut, again":
+  // moved / hidden, so a clip never ends before the balls stopped rolling - js/lib/winning-shots.js
+  // settled)
   // How far it's got (2026-11-28, the user: "i need a progress bar on the looking for the shot
   // operation"): job - the page's name for it - GET /api/rec/scan/progress/:job -> { done, total }
   // (seconds of video looked at, of all there is to look at), back (looking further back now - the
   // 45 s first: first), kept a minute after
-  var SCAN_VERSION = 3, SCAN_BEFORE_MS = 45000, SCAN_BACK_MS = 3 * 60000, SCAN_AFTER_MS = 800;
+  var SCAN_VERSION = 4, SCAN_BEFORE_MS = 45000, SCAN_BACK_MS = 3 * 60000, SCAN_AFTER_MS = 800;
   var scanJobs = {};
   app.get("/api/rec/scan/progress/:job", function (req, res) {
     var p = scanJobs[req.params.job];
@@ -613,7 +617,7 @@ function attachRecorderRoutes(app) {
       };
       var said = function (found, a) {
         var out = { shots: found ? found.shots : [], hits: found ? found.struck : [], drops: found ? found.drops.map(function (d) { return d.at; }) : [], cues: found ? found.cueSeen.length : 0,
-          frames: found ? found.frames : 0, tableFrames: found ? found.tableFrames : 0, from: a, to: to, ms: Date.now() - began };
+          moved: found ? found.moved : [], hidden: found ? found.hidden : [], frames: found ? found.frames : 0, tableFrames: found ? found.tableFrames : 0, from: a, to: to, ms: Date.now() - began };
         kept = readJson(file, {});
         if (!kept || typeof kept !== "object" || Array.isArray(kept)) kept = {};
         kept[key] = out;
@@ -628,7 +632,8 @@ function attachRecorderRoutes(app) {
         // (nothing in the 45 s: further back, the two looked at as one)
         look(back, from + 3000, function (err2, more) {
           if (err2 || !more) return said(found, from);
-          if (found) { more.drops = more.drops.concat(found.drops); more.cueSeen = more.cueSeen.concat(found.cueSeen); more.shots = more.shots.concat(found.shots); more.struck = more.struck.concat(found.struck); more.frames += found.frames; more.tableFrames += found.tableFrames; }
+          if (found) { more.drops = more.drops.concat(found.drops); more.cueSeen = more.cueSeen.concat(found.cueSeen); more.shots = more.shots.concat(found.shots); more.struck = more.struck.concat(found.struck); more.frames += found.frames; more.tableFrames += found.tableFrames;
+            more.moved = more.moved.concat(found.moved); more.hidden = more.hidden.concat(found.hidden); }
           said(more, back);
         });
       });
