@@ -3,7 +3,9 @@
 // wisles this app offers"). Google's scripts are never fetched: the browser's requests to
 // googletagmanager.com are answered with an empty script and noted; what would go is read from the
 // dataLayer and PMCAnalytics.sent.
-// - off at first: no request to Google, no dataLayer, nothing sent - clicks or not;
+// - nothing chosen on the device: on with the app's own G-NJD8BS0WKW (gtag.js for it) - but not in a
+//   browser a test drives (navigator.webdriver: no request at all - the probes never count);
+// - turned off on the device: no request to Google, no dataLayer, nothing sent - clicks or not;
 // - Backup & Restore › 📊 Usage tracking: "nope" isn't an ID (the message says so); "gtm-test123" turns it on
 //   (upper case: GTM-TEST123) - the summary says so, gtm.js?id=GTM-TEST123 is fetched, "gtm.js" and a
 //   page_view pushed;
@@ -13,7 +15,7 @@
 // - 🎨 Theme: setting_change, theme-select, choice "emerald-rail"; the click after it carries no choice;
 // - a rack won on the board ("1" "+"): game_recorded - 8ball, rack, not a team, by the board;
 // - the ID is never in a backup (Backup's device settings leave it out);
-// - Turn off: the ID gone from the device, nothing more sent;
+// - Turn off: "off" kept on the device, nothing more sent; Turn on with nothing typed: the app's own ID;
 // - a G- ID: gtag.js?id=G-TEST1234, config without its own page view, no Google signals, every event sent
 //   to it; 🎞️ Cues (cues.html) fetches it too;
 // - no page errors.
@@ -57,7 +59,7 @@ const NAME = "Zanzibar Quill";
       await page.evaluate((id, name) => {
         localStorage.clear();
         ["onboardingSeen.v1", "boardTipsSeen.v1", "homeScreenTipSeen.v1", "migratedFromRepo.v1"].forEach((k) => localStorage.setItem("poolMasterCounter." + k, "1"));
-        if (id) localStorage.setItem("poolMasterCounter.analyticsId.v1", id);
+        if (id) localStorage.setItem("poolMasterCounter.analyticsId.v1", id); // ("off", or an ID)
         localStorage.setItem("poolMasterCounter.state.v2", JSON.stringify({ players: [name, "Jo"].map((n, i) => ({ id: "2026-12-05-17000000" + i + "-ab1" + i, name: n, playing: true, balls: 0 })), playerWins: {}, teamWins: {}, teamMvpWins: {}, gameHistory: [], gamesPlayedCount: 0,
           currentGame: { mode: "individual", gameType: "8ball", target: 1, unit: "rack" }, raceToWinsTarget: 5, rotation: { enabled: false, order: [], every: 1 } }));
       }, id, NAME);
@@ -68,12 +70,33 @@ const NAME = "Zanzibar Quill";
     const layer = () => page.evaluate(() => JSON.stringify((window.dataLayer || []).map((x) => (x && typeof x.length === "number" && !Array.isArray(x) ? Array.prototype.slice.call(x) : x))));
     const click = async (sel) => { await page.evaluate((s) => document.querySelector(s).click(), sel); await sleep(250); };
 
-    // ---- off at first ----
-    await load("");
+    // ---- nothing chosen: the app's own ID - not in a test's browser ----
+    await load(null);
+    const testOwn = await page.evaluate(() => ({ id: window.PMCAnalytics.id(), webdriver: navigator.webdriver, layer: typeof window.dataLayer }));
+    check("nothing chosen, in a test's browser (webdriver " + testOwn.webdriver + "): off, no request to Google", testOwn.webdriver === true && testOwn.id === "" && testOwn.layer === "undefined" && google.length === 0, { testOwn, google });
+    const human = await browser.newPage();
+    await human.evaluateOnNewDocument(() => Object.defineProperty(Navigator.prototype, "webdriver", { get: () => false }));
+    await human.setRequestInterception(true);
+    human.on("request", (r) => {
+      if (/googletagmanager\.com|google-analytics\.com/.test(r.url())) { google.push(r.url()); r.respond({ status: 200, contentType: "text/javascript", body: "" }); }
+      else r.continue();
+    });
+    await human.goto(BASE + "manifest.json");
+    await human.evaluate(() => { localStorage.clear(); localStorage.setItem("poolMasterCounter.onboardingSeen.v1", "1"); });
+    await human.goto(BASE, { waitUntil: "networkidle2" });
+    await sleep(700);
+    const own = await human.evaluate(() => ({ id: window.PMCAnalytics.id(), builtIn: window.PMCAnalytics.builtIn, sent: window.PMCAnalytics.sent.map((x) => x.event), summary: document.getElementById("usage-panel-summary").textContent }));
+    check("nothing chosen, anyone's browser: on with the app's own " + own.id + " - gtag.js fetched (" + google.join(", ") + "), " + own.sent.join(", ") + "; \"" + own.summary + "\"",
+      own.id === "G-NJD8BS0WKW" && own.builtIn === "G-NJD8BS0WKW" && google.some((u) => /gtag\/js\?id=G-NJD8BS0WKW$/.test(u)) && own.sent.join() === "page_view" && own.summary === "On: G-NJD8BS0WKW, on this device.", { own, google });
+    await human.close();
+    google.length = 0;
+
+    // ---- turned off on the device ----
+    await load("off");
     await click("#btn-toggle-players-panel");
     await click("#btn-toggle-players-panel");
     const off = await page.evaluate(() => ({ module: typeof window.PMCAnalytics, id: window.PMCAnalytics && window.PMCAnalytics.id(), layer: typeof window.dataLayer, summary: document.getElementById("usage-panel-summary").textContent }));
-    check("off at first: no ID, no dataLayer, nothing sent, no request to Google - \"" + off.summary + "\"",
+    check("turned off: no ID, no dataLayer, nothing sent, no request to Google - \"" + off.summary + "\"",
       off.module === "object" && off.id === "" && off.layer === "undefined" && (await sent()).length === 0 && google.length === 0 && off.summary === "Off: nothing is sent.", { off, google });
 
     // ---- turned on in Backup & Restore ----
@@ -144,7 +167,11 @@ const NAME = "Zanzibar Quill";
     const n0 = (await sent()).length;
     await click("#btn-toggle-players-panel");
     const offAgain = await page.evaluate(() => ({ id: window.PMCAnalytics.id(), kept: localStorage.getItem("poolMasterCounter.analyticsId.v1"), summary: document.getElementById("usage-panel-summary").textContent }));
-    check("Turn off: \"" + offAgain.summary + "\", the ID gone, nothing more sent", offAgain.id === "" && offAgain.kept === null && offAgain.summary === "Off: nothing is sent." && (await sent()).length === n0, offAgain);
+    check("Turn off: \"" + offAgain.summary + "\", \"off\" kept, nothing more sent", offAgain.id === "" && offAgain.kept === "off" && offAgain.summary === "Off: nothing is sent." && (await sent()).length === n0, offAgain);
+    await page.evaluate(() => { document.getElementById("usage-id-input").value = ""; });
+    await click("#btn-usage-on");
+    const back = await page.evaluate(() => ({ id: window.PMCAnalytics.id(), kept: localStorage.getItem("poolMasterCounter.analyticsId.v1") }));
+    check("Turn on with nothing typed: the app's own " + back.id, back.id === "G-NJD8BS0WKW" && back.kept === "G-NJD8BS0WKW", back);
 
     // ---- a Google Analytics ID ----
     google.length = 0;

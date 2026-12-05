@@ -2,9 +2,12 @@
 // would like to keep track of my interactions in google tag manager or analytics, so we can figure out what
 // to offer to a player that don't want all the bells and wisles this app offers").
 //
-// Off until an ID is pasted on this device (Backup & Restore › 📊 Usage tracking): a Google Analytics 4 one
-// (G-…, loads gtag.js) or a Tag Manager container (GTM-…, loads gtm.js - its tags then pick up the events
-// below from the dataLayer). Kept in this browser only, never in a backup. Then it sends:
+// On with the app's own Google Analytics 4 property, BUILT_IN (the user pasted its tag the same day, twice:
+// "G-NJD8BS0WKW"), unless turned off on this device (Backup & Restore › 📊 Usage tracking) - or another
+// ID pasted there: a GA4 one (G-…, loads gtag.js) or a Tag Manager container (GTM-…, loads gtm.js - its
+// tags then pick up the events below from the dataLayer). Off or another ID: kept in this browser only,
+// never in a backup. Never on by itself in a browser a test drives (navigator.webdriver): the probes
+// don't count. It sends:
 // - page_view: the page as it opens, then each screen (Leaderboard, a player's page...) by its name only -
 //   never whose page it is;
 // - ui_click: each button, link, tab or menu item used - by its id, its menu key or its words' key, never
@@ -17,16 +20,23 @@
 // Every hit's address is the page's own and its screen's name - never the part after # as it stands (a
 // player's page has their name there) - with no referrer, no Google signals, no ad personalisation.
 //
-// window.PMCAnalytics: { id() (the ID on this device, or ""), set(id) (true - "" turns it off - or false:
-//   not an ID), track(name, params), screen(name), sent (tests: what went, newest last) }
+// window.PMCAnalytics: { id() (the ID on now, or ""), set(id) (true - "" turns it off - or false: not an
+//   ID), builtIn, track(name, params), screen(name), sent (tests: what went, newest last) }
 (function () {
   "use strict";
-  var KEY = "poolMasterCounter.analyticsId.v1", ID_RE = /^(G|GTM)-[A-Z0-9]{4,14}$/;
+  var KEY = "poolMasterCounter.analyticsId.v1", ID_RE = /^(G|GTM)-[A-Z0-9]{4,14}$/, BUILT_IN = "G-NJD8BS0WKW";
   var ver = ((document.currentScript && document.currentScript.src || "").match(/[?&]v=([\w-]+)/) || [])[1] || "";
   var id = "", started = [], screenNow = "main", sent = [];
   var OWN = ["control", "area", "opening", "choice", "game_type", "unit", "target", "team", "rotating_teams", "via", "mode"];
 
-  function read() { try { var v = localStorage.getItem(KEY) || ""; return ID_RE.test(v) ? v : ""; } catch (e) { return ""; } }
+  // (this device's: an ID, "off" - or nothing chosen: the built-in one, but not for a test's browser)
+  function read() {
+    var v = null;
+    try { v = localStorage.getItem(KEY); } catch (e) {}
+    if (v === "off") return "";
+    if (v && ID_RE.test(v)) return v;
+    return navigator.webdriver ? "" : BUILT_IN;
+  }
   function page() { return (location.pathname.split("/").pop() || "index.html").replace(/\.html?$/, "") || "index"; }
   function here() { return location.origin + location.pathname + (screenNow !== "main" ? "#" + screenNow : ""); }
   function lang() { try { return localStorage.getItem("poolMasterCounter.language.v1") || ""; } catch (e) { return ""; } }
@@ -130,7 +140,7 @@
   function set(v) {
     v = String(v || "").trim().toUpperCase();
     if (v && !ID_RE.test(v)) return false;
-    try { if (v) localStorage.setItem(KEY, v); else localStorage.removeItem(KEY); } catch (e) { return false; }
+    try { localStorage.setItem(KEY, v || "off"); } catch (e) { return false; }
     var was = id;
     id = v;
     if (id && id !== was) track("page_view", {});
@@ -139,5 +149,5 @@
 
   id = read();
   if (id) track("page_view", {});
-  window.PMCAnalytics = { id: function () { return id; }, set: set, track: track, screen: screen, sent: sent };
+  window.PMCAnalytics = { id: function () { return id; }, set: set, builtIn: BUILT_IN, track: track, screen: screen, sent: sent };
 })();

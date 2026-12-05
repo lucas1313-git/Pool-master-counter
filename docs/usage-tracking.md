@@ -1,15 +1,17 @@
 # 📊 Usage tracking
 
-What the app's features are actually used for, sent to your own Google Analytics, so you can decide what a lighter version keeps. It's off on every device until an ID is pasted there.
+What the app's features are actually used for, sent to Google Analytics, so you can decide what a lighter version keeps.
 
-## Turning it on
+## On, off, or another ID
 
-On each device you want counted: **💾 Backup & Restore › 📊 Usage tracking**, paste the ID, **Turn on**.
+It's on by default with the app's own GA4 property, `G-NJD8BS0WKW`, built into `js/analytics.js` as `BUILT_IN`. The user pasted its tag on 2026-12-05. A browser driven by a test (`navigator.webdriver`) never turns it on by itself.
+
+**💾 Backup & Restore › 📊 Usage tracking**: **Turn off** stops it on that device. To send somewhere else, paste another ID and tap **Turn on**. Tapping **Turn on** with nothing typed goes back to the app's own ID.
 
 - A **Tag Manager** container (`GTM-…`): the events go to its dataLayer, and its tags decide where they go (set it up once, below).
 - A **Google Analytics 4** measurement ID (`G-…`): the events go straight to that property, nothing to set up in Tag Manager.
 
-The ID stays on that device: it's never in a backup, and **Turn off** removes it.
+What a device has chosen, off or another ID, stays on that device and is never in a backup.
 
 ## What is sent
 

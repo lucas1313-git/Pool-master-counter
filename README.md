@@ -283,7 +283,7 @@ All data — players, stats, rotations, tournaments, everything — stays in the
 - **Camera player recognition** runs on the device, or on your own computer's server on your own Wi-Fi. It keeps appearance samples for each player (numbers describing how they look, not photos); anyone not seen for 90 days is forgotten, and **📷 Forget on camera** (on a player's page) deletes someone at once. The empty-room photo and the table's calibration stay on the device.
 - **Recordings** stay on the device (or your computer) until you save or share them. Sound is off unless you turn it on, and the first recording on a device asks you to tell everyone at the table — with a printable "Camera in use" sign.
 - **Your computer's server** (the desktop app) only answers devices paired with the code it shows — see `server/README.md`.
-- **📊 Usage tracking** is off unless you paste your own Google Analytics or Tag Manager ID on a device (Backup & Restore). It then sends which buttons, screens and settings get used and which games are played — never names, scores, notes or anything typed. See `docs/usage-tracking.md`.
+- **📊 Usage tracking** sends which buttons, screens and settings get used, and which games are played, to the app's Google Analytics — never names, scores, notes or anything typed. **Backup & Restore › 📊 Usage tracking › Turn off** stops it on a device. See `docs/usage-tracking.md`.
 - **Sharing a report, Google Drive, Challonge and FargoRate** send what you choose to share to those services. A report's attached backup (off unless you turn it on) leaves out contacts, camera data and photos.
 
 Clearing your browser's site data for this page, or switching devices/browsers, starts fresh unless you've exported and imported a backup first.

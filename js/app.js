@@ -28339,8 +28339,7 @@
       if (id) input.value = id;
     }
     document.getElementById("btn-usage-on").addEventListener("click", function () {
-      if (!input.value.trim()) { show(T("usage.bad")); return; }
-      show(window.PMCAnalytics.set(input.value) ? "" : T("usage.bad"));
+      show(window.PMCAnalytics.set(input.value.trim() || window.PMCAnalytics.builtIn) ? "" : T("usage.bad")); // (nothing typed: the app's own)
     });
     document.getElementById("btn-usage-off").addEventListener("click", function () { window.PMCAnalytics.set(""); input.value = ""; show(); });
     show();
