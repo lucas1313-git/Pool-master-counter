@@ -240,3 +240,34 @@ test("its clip with the start and stop chosen: before (or after) the win was ent
   // 2026-11-28, the user: "2 s after the last shot ... I want to be able to change the 2": 4 s after it
   assert.deepEqual(W.clipSpan(200000, 0, 400000, shots, null, { startMs: 30000, stopMs: 5000, tailMs: 4000 }), { startedAt: 140000, endedAt: 165000, ballInAt: 161000, how: "pocket" });
 });
+
+// 🎱 2026-12-05, the user: "in the last video, the last shot got cut, again" (4 Dec, 8-Ball 2-0: a ball
+// in at 15:29:39.8, then the other player's shot from the far end - the 8 in at 48.6, unseen; the win
+// entered at 52.0: the clip ended at 41.8) - what the recording showed rolling (server/shot-scan.js
+// moved / hidden): never ended before it stopped
+test("its clip never ends before the balls stopped rolling - a ball in only decides it when it was the last thing", () => {
+  const win = 200000, shots = [{ beganAt: 149000, aimAt: 150000, endedAt: 166000, shot: true, pockets: [158000, 161000] }];
+  // the far end's shot at 185 s, no hit or ball in seen there - the balls seen rolling till 188.9 s
+  const far = { moved: [[150500, 163000], [185000, 188900]], hidden: [] };
+  assert.deepEqual(W.settled(win, far), { at: 188900, how: "moving" });
+  assert.deepEqual(W.shotEnd(win, shots, null, far), { at: 188900, how: "moving", ballAt: 161000 });
+  assert.deepEqual(W.clipSpan(win, 0, 400000, shots, null, null, far), { startedAt: 160900, endedAt: 190900, ballInAt: 188900, how: "moving" });
+  // (the tail and the start chosen still go: 4 s after, 25 s long)
+  assert.deepEqual(W.clipSpan(win, 0, 400000, shots, null, { startMs: 30000, stopMs: 5000, tailMs: 4000 }, far), { startedAt: 167900, endedAt: 192900, ballInAt: 188900, how: "moving" });
+  // the balls stopped before the ball in (the last one dropping): the ball in, as before
+  assert.deepEqual(W.clipSpan(win, 0, 400000, shots, null, null, { moved: [[150500, 160500]], hidden: [] }), { startedAt: 133000, endedAt: 163000, ballInAt: 161000, how: "pocket" });
+  // the table hidden after it (someone in front of the camera), the balls not where they lay: when it was seen again
+  assert.deepEqual(W.clipSpan(win, 0, 400000, shots, null, null, { moved: [[150500, 161500]], hidden: [[162000, 170000]] }), { startedAt: 142000, endedAt: 172000, ballInAt: 170000, how: "unseen" });
+  // still rolling when the win was entered: the win, then the tail
+  assert.equal(W.clipSpan(win, 0, 400000, shots, null, null, { moved: [[185000, 203000]], hidden: [] }).endedAt, 202000);
+  // rolling after the win was entered (the racking) isn't the shot's
+  assert.equal(W.clipSpan(win, 0, 400000, shots, null, null, { moved: [[150500, 160500], [205000, 230000]], hidden: [[201000, 204000]] }).endedAt, 163000);
+  // no shot to go by: the numbers chosen, rolling or not; ✋ by hand: the numbers
+  assert.deepEqual(W.clipSpan(win, 0, 400000, [], null, null, far), { startedAt: 175000, endedAt: 205000 });
+  assert.deepEqual(W.clipSpan(win, 0, 400000, shots, null, { startMs: 30000, stopMs: 5000, ballIn: false }, far), { startedAt: 170000, endedAt: 195000 });
+  // nothing seen rolling, or not looked at (the camera page's own shots): as before
+  assert.deepEqual(W.clipSpan(win, 0, 400000, shots, null, null, { moved: [], hidden: [] }), W.clipSpan(win, 0, 400000, shots));
+  assert.equal(W.settled(win, null), null);
+  // inside the recording
+  assert.equal(W.clipSpan(win, 0, 189500, shots, null, null, far).endedAt, 189500);
+});

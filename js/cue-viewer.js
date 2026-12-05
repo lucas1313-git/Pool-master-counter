@@ -958,11 +958,13 @@
         // choices, 25 s before to 5 s after); its shot after the game before was won - not a shot
         // of that one's, the camera having missed this one's
         // (its ball: found in the recording - no ffmpeg, or no table to be seen in it: the camera's own
-        // shots; r null: the camera's, as the ones before were made)
+        // shots; r null: the camera's, as the ones before were made) - found in the recording: never
+        // ending before the balls stopped rolling there (2026-12-05, the user: "in the last video, the
+        // last shot got cut, again" - see W.clipSpan)
         var looked = function (w) { return tableSeen(video[w.at]) ? video[w.at] : null; };
         var rule = winRule(), spanOf = function (w, r) {
           var before = wins.filter(function (x) { return x.at < w.at; }).pop(), seen = r && looked(w);
-          return W.clipSpan(w.at, sp.start, sp.end, seen ? seen.shots : shots, before ? before.at : null, r);
+          return W.clipSpan(w.at, sp.start, sp.end, seen ? seen.shots : shots, before ? before.at : null, r, seen || null);
         };
         var fromOf = function (w, span) { return span.ballInAt ? (looked(w) ? "video" : "camera") : null; };
         // ones made with other numbers (autoStart / autoEnd: as made; none: made before they were
@@ -1342,17 +1344,26 @@
         // went in with, the cue ball's hit - when seen)
         var s = sessions.filter(function (x) { return x.id === c.session; })[0], sp = s ? sessionSpan(s) : null;
         var before = s ? sessionWins(s, src).filter(function (w) { return w.at < c.winAt - 2000; }).pop() : null;
-        var notBefore = before ? before.at : null, b = tableSeen(seen) ? W.ballIn(c.winAt, seen.shots, notBefore) : null;
+        var notBefore = before ? before.at : null, b = tableSeen(seen) ? W.shotEnd(c.winAt, seen.shots, notBefore, seen) : null;
         var inAt = c.ballInAt || (b ? b.at : null), camera = !!c.ballInAt && c.ballFrom === "camera";
-        // (no ball seen going in after the last hit: the table still again)
-        var stopped = c.ballInAt ? c.ballHow === "still" : !!b && b.how === "still";
-        var shot = inAt && !camera && seen && seen.shots ? seen.shots.filter(function (sh) { return stopped ? Math.abs(sh.endedAt - inAt) < 50 : sh.pockets.some(function (p) { return Math.abs(p - inAt) < 50; }); })[0] : null;
+        // (no ball seen going in after the last hit: the table still again; 2026-12-05, the user: "in the
+        // last video, the last shot got cut, again" - balls still rolling after the ball in: when they
+        // stopped; the table hidden after it, the balls moved: when it was seen again - the ball in
+        // before then, ballAt, a moment of its own)
+        var how = c.ballInAt ? c.ballHow || "pocket" : b ? b.how : null;
+        var stopped = how === "still", rolling = how === "moving", unseen = how === "unseen";
+        var ballAt = (rolling || unseen) && b && b.ballAt && b.ballAt < inAt ? b.ballAt : null, inKey = rolling || unseen ? ballAt : inAt;
+        var shot = inAt && !camera && seen && seen.shots ? seen.shots.filter(function (sh) { return stopped ? Math.abs(sh.endedAt - inAt) < 50 : !!inKey && sh.pockets.some(function (p) { return Math.abs(p - inKey) < 50; }); })[0] : null;
         var hit = shot && shot.struckAt ? shot.struckAt : null, eight = c.gameType === "8ballreversed";
         if (hit) moment(hit, (eight ? tr("rec.dbgMarkHit8", "🎱 SHOT · 8 BALL HIT") : tr("rec.dbgMarkHit", "🎱 SHOT · CUE BALL HIT")) + " " + t(hit),
           eight ? tr("rec.dbgHitLine8", "🎱 Shot - the 8 ball hit: {{time}}", { time: t(hit) }) : tr("rec.dbgHitLine", "🎱 Shot - the cue ball hit: {{time}}", { time: t(hit) }), "#8ad0ff", "#04131d");
         if (inAt) {
           var more = (hit ? " · " + tr("rec.dbgAfterHit", "{{s}} s after the hit", { s: secs(inAt - hit) }) : "") + (camera ? " · " + tr("rec.dbgHowCamera", "the camera page's, as it watched") : "");
+          var later = ballAt ? " · " + tr("rec.dbgAfterBallIn", "{{s}} s after the ball in", { s: secs(inAt - ballAt) }) : "";
+          if (ballAt) moment(ballAt, tr("rec.dbgMarkBallIn", "📷 BALL IN") + " " + t(ballAt), tr("rec.dbgShot", "📷 Ball in: {{time}}", { time: t(ballAt) }), "#ffd23f", "#1a0a0a");
           if (stopped) moment(inAt, tr("rec.dbgMarkStill", "📷 BALLS STOPPED") + " " + t(inAt) + more, tr("rec.dbgStillLine", "📷 Balls stopped: {{time}} (no ball seen going in)", { time: t(inAt) }) + more, "#ffd23f", "#1a0a0a");
+          else if (rolling) moment(inAt, tr("rec.dbgMarkMoving", "📷 BALLS STILL MOVING UNTIL") + " " + t(inAt) + later, tr("rec.dbgMovingLine", "📷 Balls still moving until {{time}}", { time: t(inAt) }) + later, "#ffd23f", "#1a0a0a");
+          else if (unseen) moment(inAt, tr("rec.dbgMarkUnseen", "📷 TABLE HIDDEN UNTIL") + " " + t(inAt) + later, tr("rec.dbgUnseenLine", "📷 The table couldn't be seen until {{time}} - the balls had moved", { time: t(inAt) }) + later, "#ffd23f", "#1a0a0a");
           else moment(inAt, tr("rec.dbgMarkBallIn", "📷 BALL IN") + " " + t(inAt) + more, tr("rec.dbgShot", "📷 Ball in: {{time}}", { time: t(inAt) }) + more, "#ffd23f", "#1a0a0a");
         } else {
           var lastDrop = seen ? seen.drops.filter(function (d) { return d <= c.winAt && (!notBefore || d > notBefore); }).pop() : null;
@@ -1362,14 +1373,17 @@
             tr("rec.dbgVidNoDrop", "no ball seen going into a pocket from {{time}} to the win (the table found in {{pct}}% of the frames)", { time: t(seen.from), pct: Math.round(100 * seen.tableFrames / Math.max(1, seen.frames)) });
           lines.push({ text: tr("rec.dbgNoShot", "📷 No shot detected: {{why}}", { why: whyNot }), color: "#ff8a7a" });
         }
-        var won = !inAt ? "" : " · " + (stopped ? tr("rec.dbgAfterStill", "{{s}} s after the balls stopped", { s: secs(c.winAt - inAt) }) : tr("rec.dbgAfterBallIn", "{{s}} s after the ball in", { s: secs(c.winAt - inAt) }));
+        var won = !inAt ? "" : " · " + (stopped || rolling ? tr("rec.dbgAfterStill", "{{s}} s after the balls stopped", { s: secs(c.winAt - inAt) }) : unseen ? tr("rec.dbgAfterUnseen", "{{s}} s after the table was seen again", { s: secs(c.winAt - inAt) }) : tr("rec.dbgAfterBallIn", "{{s}} s after the ball in", { s: secs(c.winAt - inAt) }));
         moment(c.winAt, tr("rec.dbgMarkWin", "🏆 WIN CLICKED") + " " + t(c.winAt) + won, tr("rec.dbgWin", "🏆 Win clicked: {{time}}", { time: t(c.winAt) }) + won, "#4fd18b", "#06200f");
         // (why it ends there: moved by hand since; the recording's end; so long after the ball in; so
         // long before / after the win - the shot not gone by)
         var moved = typeof c.autoEnd === "number" && Math.abs(c.endedAt - c.autoEnd) >= 1000, early = c.endedAt <= c.winAt;
         why = moved ? tr("rec.dbgSwitchMoved", "its end moved by hand (made: {{time}})", { time: t(c.autoEnd) }) :
           sp && Math.abs(c.endedAt - sp.end) < 300 ? tr("rec.dbgSwitchEnd", "the recording ends there") :
-          c.ballInAt ? (stopped ? tr("rec.dbgSwitchStill", "📷 {{s}} s after the balls stopped", { s: secs(c.endedAt - c.ballInAt) }) : tr("rec.dbgSwitchShot", "📷 {{s}} s after the ball in", { s: secs(c.endedAt - c.ballInAt) })) :
+          c.ballInAt ? (stopped ? tr("rec.dbgSwitchStill", "📷 {{s}} s after the balls stopped", { s: secs(c.endedAt - c.ballInAt) }) :
+            rolling ? tr("rec.dbgSwitchMoving", "📷 {{s}} s after the balls stopped moving", { s: secs(c.endedAt - c.ballInAt) }) :
+            unseen ? tr("rec.dbgSwitchUnseen", "📷 {{s}} s after the table was seen again", { s: secs(c.endedAt - c.ballInAt) }) :
+            tr("rec.dbgSwitchShot", "📷 {{s}} s after the ball in", { s: secs(c.endedAt - c.ballInAt) })) :
           (early ? tr("rec.dbgSwitchHandBefore", "✋ {{s}} s before the win was clicked", { s: secs(c.endedAt - c.winAt) }) : tr("rec.dbgSwitchHandAfter", "✋ {{s}} s after the win was clicked", { s: secs(c.endedAt - c.winAt) })) +
             (b ? " (" + tr("rec.dbgShotUnused", "📷 not used - cut by hand") + ")" : "");
       } else {
@@ -1398,7 +1412,7 @@
             found[c.id] = r;
             // (no table to be seen in it: as it was cut - by the camera's own shots)
             if (!rule.ballIn || !appMade(c) || !tableSeen(r)) return;
-            var span = W.clipSpan(c.winAt, sp.start, sp.end, r.shots, before ? before.at : null, rule);
+            var span = W.clipSpan(c.winAt, sp.start, sp.end, r.shots, before ? before.at : null, rule, r);
             if (Math.abs(span.startedAt - c.startedAt) < 500 && Math.abs(span.endedAt - c.endedAt) < 500 && (c.ballInAt || null) === (span.ballInAt || null) && (c.ballHow || null) === (span.how || null)) return;
             return api("/api/rec/cues/" + encodeURIComponent(c.id), { startedAt: span.startedAt, endedAt: span.endedAt, duration: span.endedAt - span.startedAt, ballInAt: span.ballInAt || null, ballFrom: span.ballInAt ? "video" : null,
               ballHow: span.how || null, autoStart: span.startedAt, autoEnd: span.endedAt, clip: null }, "PATCH").then(function (saved) { Object.assign(c, saved); });

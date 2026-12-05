@@ -17,10 +17,20 @@
 //   hits before the win, i need to app to find the win click, then look back to the last shot"):
 //   the last hit before the win is the winning shot - the clip ends after its ball in, or after
 //   the table's still again; no hit seen: a ball in with a cue before it, not while the cue ball
-//   still lies where it was (the player still lining it up).
+//   still lies where it was (the player still lining it up);
+// - 🎱 any ball rolling, anywhere on the table (2026-12-05, the user: "in the last video, the last
+//   shot got cut, again" - 4 Dec, 8-Ball 2-0: the other player's shot from the far end, the 8 in 9 s
+//   after the ball in near the camera the clip ended by; One Pocket 8-4: a shot from the far end
+//   after 🎥 Follow the shooter reframed - no hit seen in that whole recording, the cue ball there
+//   creamy in the afternoon light, never "white" then (see analyze); the far end's ball in missed:
+//   the 8 lay a hand's width from the pocket - not seen rolling up to it - and ran into the pocket's
+//   own dark, the table's far edge found two ways frame to frame): the times balls were seen
+//   rolling, and the times the table couldn't be seen (the balls not where they lay after) - a clip
+//   never ends before they stopped (js/lib/winning-shots.js settled).
 // -> the shots as the camera page sends them (record.html's shots.json - js/lib/winning-shots.js
 // ballIn reads either): [{ beganAt (the cue first seen), aimAt, struckAt (the cue ball hit, when
-// seen), endedAt, shot: true, pockets [times a ball went in], source: "video" }]
+// seen), endedAt, shot: true, pockets [times a ball went in], source: "video" }] - and moved
+// [[from, to] ms - balls rolling], hidden [[from, to] ms - the table not seen, the balls moved]
 // Pure looking (analyze, track) for the tests; scanSpan runs ffmpeg over the recording's pieces.
 "use strict";
 var childProcess = require("child_process");
@@ -214,14 +224,17 @@ function analyze(rgb, w, h, rnd) {
   next = 1;
   for (i = 0; i < n; i++) {
     if (view[i] !== 2 || lab[i]) continue;
-    var tp = 0, cn = 0, sx = 0, sy2 = 0, sxx = 0, syy = 0, sxy = 0, x0 = w, x1 = 0, y0 = h, y1 = 0, from = pc, whites = 0, darks = 0;
+    var tp = 0, cn = 0, sx = 0, sy2 = 0, sxx = 0, syy = 0, sxy = 0, x0 = w, x1 = 0, y0 = h, y1 = 0, from = pc, whites = 0, darks = 0, id = next;
     lab[i] = next; stack[tp++] = i;
     while (tp) {
       var q = stack[--tp], qx = q % w, qy = (q - qx) / w;
       pix[pc++] = q;
       cn++; sx += qx; sy2 += qy; sxx += qx * qx; syy += qy * qy; sxy += qx * qy;
       var pr = rgb[q * 3], pg = rgb[q * 3 + 1], pb = rgb[q * 3 + 2], hi = Math.max(pr, pg, pb), lo = Math.min(pr, pg, pb);
-      if (lo >= 140 && hi - lo <= 60) whites++; else if (hi <= 70) darks++;
+      // (white: pale, little colour - the light's own a little: the cue ball creamy in the afternoon
+      // sun, 4 Dec - about 250, 220, 175 - and never "white" when it had to be grey-white, 60 apart at
+      // most; a yellow ball's blue far lower)
+      if (lo >= 110 && hi - lo <= 0.42 * hi) whites++; else if (hi <= 70) darks++;
       if (qx < x0) x0 = qx; if (qx > x1) x1 = qx; if (qy < y0) y0 = qy; if (qy > y1) y1 = qy;
       if (qx > 0 && view[q - 1] === 2 && !lab[q - 1]) { lab[q - 1] = next; stack[tp++] = q - 1; }
       if (qx < w - 1 && view[q + 1] === 2 && !lab[q + 1]) { lab[q + 1] = next; stack[tp++] = q + 1; }
@@ -247,9 +260,11 @@ function analyze(rgb, w, h, rnd) {
       var ratio = cn * Math.abs((du[0] - uv[0]) * (dv[1] - uv[1]) - (du[1] - uv[1]) * (dv[0] - uv[0])) / BALL_UV, whole = ratio >= 1;
       balls.push({ x: mx, y: my, u: uv[0], v: uv[1], area: cn, ratio: ratio, tone: whole && whites >= 0.6 * cn ? "white" : whole && darks >= 0.55 * cn ? "black" : "colour" });
     } else if (cn > ballMax * 1.6) {
-      big.push({ x: mx, y: my, area: cn, x0: x0, x1: x1, y0: y0, y1: y1 });
+      big.push({ x: mx, y: my, area: cn, x0: x0, x1: x1, y0: y0, y1: y1, id: id });
     }
   }
+  // (how much of the cloth something big hides - someone over the table, or standing in front of it)
+  var covered = big.reduce(function (t, g) { return t + g.area; }, 0) / area;
   // each pocket's mouth: what's on the cloth there (in balls - a ball's size there, through the
   // table's own perspective - a ball run into the pocket's own dark with it), a hand there (far
   // bigger than a ball there), how dark it is (a pocket's there - the middle ones are on the long
@@ -273,7 +288,7 @@ function analyze(rgb, w, h, rnd) {
     var unit = Math.max(1, ballPx);
     return { on: on / unit, big: bigPx > 0.5 * unit, dark: dark / unit };
   });
-  return { quad: quad, toTable: toTable, toPx: toPx, area: area, balls: balls, thin: thin, big: big, zones: zones, view: view, lab: lab, w: w, h: h };
+  return { quad: quad, toTable: toTable, toPx: toPx, area: area, balls: balls, thin: thin, big: big, covered: covered, zones: zones, view: view, lab: lab, w: w, h: h };
 }
 
 // (POCKETS: the pockets, in the table's own terms - the corners and the middles of the sides,
@@ -316,8 +331,63 @@ function anglesOf(q) {
     return Math.abs(((d * 180 / Math.PI) + 540) % 360 - 180);
   });
 }
+// (the middle value of a list of numbers)
+function median(xs) {
+  var s = xs.slice().sort(function (a, b) { return a - b; }), k = s.length >> 1;
+  return s.length % 2 ? s[k] : (s[k - 1] + s[k]) / 2;
+}
+// [[from, to] ms] in any order -> in order, the ones gap ms apart or less run together
+function joinRanges(list, gap) {
+  var out = [];
+  list.slice().sort(function (a, b) { return a[0] - b[0]; }).forEach(function (r) {
+    var l = out[out.length - 1];
+    if (l && r[0] - l[1] <= gap) l[1] = Math.max(l[1], r[1]); else out.push([r[0], r[1]]);
+  });
+  return out;
+}
+// 🎱 Balls rolling - any ball, anywhere on the table, the far end's small ones too (2026-12-05, the
+// user: "in the last video, the last shot got cut, again" - 4 Dec: the 8 knocked in at the far end
+// by the other player 9 s after a ball in near the camera; a shot at the far end after 🎥 Follow the
+// shooter reframed - neither a hit seen nor its ball in, the clip ended after the earlier ball in):
+// a ball's own steps from one frame to the next, the same way three times at least, a ball's width or
+// more all told - in the picture AND on the table: the recording moving (🎥 Follow the shooter) moves
+// every ball in the picture alike, not on the table; the table's outline found a little differently
+// from one frame to the next moves every ball on the table, not in the picture - each step less what
+// most balls did that frame; one jumping back and forth (run together with its shadow, the pocket's
+// dark next to it) isn't going anywhere. Not a pocket's own dark, not a bit of a hand or an arm (one
+// by something big - a hand, an arm, the cue in it).
+var STEP_PX = 0.005, STEP_UV = 0.004, RUN_STEPS = 3, RUN_PX = 0.03, RUN_UV = 0.02;
+var HIDDEN = 0.35, HIDDEN_MS = 600;   // more of the cloth than this under something big; a stretch this long not seen: can't say
+// the balls (each frame's [{ u, v }], a few frames each) before and after something: the same ones in
+// the same spots - each seen in most of the frames on one side there on the other (a ball's width or
+// so, the table's outline found a little differently); too few frames, or no balls: can't say (false)
+function sameSpots(before, after) {
+  if (before.length < 3 || after.length < 3) return false;
+  var near = function (a, list) { return list.some(function (b) { return Math.hypot(a.u - b.u, a.v - b.v) <= 0.03; }); };
+  var steady = function (frames) {
+    var out = [];
+    frames.forEach(function (list) {
+      list.forEach(function (s) {
+        if (near(s, out)) return;
+        if (frames.filter(function (l) { return l.some(function (o) { return Math.hypot(o.u - s.u, o.v - s.v) <= 0.02; }); }).length >= Math.ceil(frames.length * 0.6)) out.push(s);
+      });
+    });
+    return out;
+  };
+  var all = function (frames) { return [].concat.apply([], frames); };
+  var a = steady(before), b = steady(after);
+  if (!a.length && !b.length) return false;
+  return a.every(function (s) { return near(s, all(after)); }) && b.every(function (s) { return near(s, all(before)); });
+}
 function tracker() {
   var tracks = [], drops = [], cues = [], hits = [], pickups = [], watching = [], moving = [], lying = [], frames = 0, tableFrames = 0, nextId = 1, shapes = [];
+  var moved = [], hidden = [], recent = [], gap = null;
+  // (a stretch the table couldn't be seen, over: kept - unless the balls lie just where they lay before
+  // it, every one of them: nothing rolled then - someone walked past)
+  function shut() {
+    if (gap.to - gap.from >= HIDDEN_MS && !sameSpots(gap.before, gap.after)) hidden.push([gap.from, gap.to]);
+    gap = null;
+  }
   var mouths = POCKETS.map(function () { return { seen: [], last: 0, dark: 0, hands: [] }; });
   // (a table outlined unlike most of the last 3 s's - someone standing in front of it: not looked at)
   function sameTable(f) {
@@ -328,6 +398,32 @@ function tracker() {
     var most = null, mostN = -1;
     shapes.forEach(function (s) { var c = shapes.filter(function (o) { return like(s, o); }).length; if (c > mostN) { mostN = c; most = s; } });
     return like(a, most);
+  }
+  // (🎱 balls rolling - see STEP_PX: this frame's steps, less what most balls did; a ball's run of
+  // steps the same way, a ball's width all told: rolling, from the run's start)
+  function rolled(f, at, steps) {
+    var size = Math.sqrt(f.area), mx = 0, my = 0, mu = 0, mv = 0, bigIds = {};
+    if (steps.length >= 3) {
+      mx = median(steps.map(function (s) { return s.dx; })); my = median(steps.map(function (s) { return s.dy; }));
+      mu = median(steps.map(function (s) { return s.du; })); mv = median(steps.map(function (s) { return s.dv; }));
+    }
+    f.big.forEach(function (g) { bigIds[g.id] = true; });
+    // (by something big: a pixel of it within a ball and a half of it)
+    var byBig = function (b) {
+      var r = Math.ceil(1.5 * Math.sqrt(b.area)), cx = Math.round(b.x), cy = Math.round(b.y);
+      for (var y = Math.max(0, cy - r); y <= Math.min(f.h - 1, cy + r); y++) for (var x = Math.max(0, cx - r); x <= Math.min(f.w - 1, cx + r); x++) if (bigIds[f.lab[y * f.w + x]]) return true;
+      return false;
+    };
+    steps.forEach(function (s) {
+      var t = s.t, b = s.b, px = s.dx - mx, py = s.dy - my, pu = s.du - mu, pv = s.dv - mv, len = Math.hypot(px, py);
+      var going = len >= STEP_PX * size && Math.hypot(pu, pv) >= STEP_UV && b.ratio >= 0.3 && b.ratio <= 5 &&
+        !POCKETS.some(function (pk) { return Math.hypot(b.u - pk[0], b.v - pk[1]) <= ZONE; }) && !byBig(b);
+      if (!going) { t.run = null; return; }
+      var run = t.run;
+      if (!run || run.last !== s.from || (px * run.px + py * run.py) < 0.5 * len * Math.hypot(run.px, run.py)) run = t.run = { n: 0, first: s.from, nx: 0, ny: 0, nu: 0, nv: 0 };
+      run.n++; run.last = at; run.px = px; run.py = py; run.nx += px; run.ny += py; run.nu += pu; run.nv += pv;
+      if (run.n >= RUN_STEPS && Math.hypot(run.nx, run.ny) >= RUN_PX * size && Math.hypot(run.nu, run.nv) >= RUN_UV) moved.push([run.first, at]);
+    });
   }
   function close(t) {
     // went in: last seen at a pocket or rolling into one (in by when it would have got there), having
@@ -343,13 +439,25 @@ function tracker() {
   return {
     add: function (f, at) {
       frames++;
-      if (!f || !sameTable(f)) return;
+      // (the table not found, or not as it's been - someone in front of it - or most of the cloth under
+      // something big: what the balls did then, not seen)
+      var table = !!f && sameTable(f), dark = !table || f.covered >= HIDDEN;
+      var spots = table ? f.balls.filter(function (b) { return !POCKETS.some(function (pk) { return Math.hypot(b.u - pk[0], b.v - pk[1]) <= ZONE; }); }) : null;
+      if (dark) {
+        if (!gap) gap = { from: at, to: at, before: recent.slice(), after: [] };
+        else { gap.to = at; gap.after = []; }
+      } else {
+        if (gap && gap.after.push(spots) >= 5) shut();
+        recent.push(spots);
+        if (recent.length > 5) recent.shift();
+      }
+      if (!table) return;
       tableFrames++;
       f.thin.forEach(function (c) { cues.push({ at: at, u: c.u, v: c.v }); });
       f.balls.forEach(function (b) { if (b.tone !== "colour") lying.push({ at: at, u: b.u, v: b.v, tone: b.tone }); });
       // (each ball still here: the one nearest to where it was going - the nearest pairs first; any of
       // them rolling: the table not still)
-      var pairs = [], taken = {}, got = {}, rolling = false;
+      var pairs = [], taken = {}, got = {}, rolling = false, steps = [];
       tracks.forEach(function (t, ti) {
         var last = t.path[t.path.length - 1], dt = Math.min(GONE_FRAMES, t.missed + 1);
         var pu = last.u + t.vu * dt, pv = last.v + t.vv * dt, gate = GATE * Math.min(2, dt);
@@ -361,7 +469,9 @@ function tracker() {
         var t = tracks[pr.ti], last = t.path[t.path.length - 1], b = f.balls[pr.bi];
         b.track = t;
         t.vu = (b.u - last.u) / pr.dt; t.vv = (b.v - last.v) / pr.dt;
-        t.path.push({ at: at, u: b.u, v: b.v });
+        // (its step since the frame before - or the one before that - in the picture and on the table)
+        if (pr.dt <= 2 && last.x !== undefined) steps.push({ t: t, b: b, from: last.at, dx: (b.x - last.x) / pr.dt, dy: (b.y - last.y) / pr.dt, du: t.vu, dv: t.vv });
+        t.path.push({ at: at, u: b.u, v: b.v, x: b.x, y: b.y });
         if (t.path.length > 60) t.path.shift();
         t.missed = 0; t.covered = 0; t.clothAfter = 0;
         t.tones[b.tone] = (t.tones[b.tone] || 0) + 1;
@@ -379,7 +489,8 @@ function tracker() {
       var free = f.balls.filter(function (b, bi) { return !taken[bi]; });
       tracks = tracks.filter(function (t) { if (t.missed < GONE_FRAMES) return true; close(t); return false; });
       if (rolling) moving.push(at);
-      free.forEach(function (b) { var tones = {}; tones[b.tone] = 1; b.track = { id: nextId++, path: [{ at: at, u: b.u, v: b.v }], vu: 0, vv: 0, missed: 0, covered: 0, clothAfter: 0, tones: tones }; tracks.push(b.track); });
+      free.forEach(function (b) { var tones = {}; tones[b.tone] = 1; b.track = { id: nextId++, path: [{ at: at, u: b.u, v: b.v, x: b.x, y: b.y }], vu: 0, vv: 0, missed: 0, covered: 0, clothAfter: 0, tones: tones }; tracks.push(b.track); });
+      rolled(f, at, steps);
       // (the cue ball - or the 8 - hit: lying still, then gone from where it lay - the spot bare cloth
       // for a third of a second, the ball not seen there again. While the spot's still taken - the
       // cue's tip on it as the player lines it up, run together with it; an arm over it - it's still
@@ -443,7 +554,11 @@ function tracker() {
       tracks = [];
       // (the middle pockets: on the pair of sides darker there)
       var across = mouths[4].dark + mouths[5].dark, along = mouths[6].dark + mouths[7].dark, none = across > along ? ["0,0.5", "1,0.5"] : ["0.5,0", "0.5,1"];
-      return { drops: drops.filter(function (d) { return none.indexOf(d.pocket) === -1; }), cues: cues, hits: hits, pickups: pickups, moving: moving, lying: lying, frames: frames, tableFrames: tableFrames };
+      // (🎱 the balls rolling, as runs of time; the table not to be seen - HIDDEN_MS or longer - the
+      // balls not seen again after it: as if they rolled till then)
+      if (gap) shut();
+      return { drops: drops.filter(function (d) { return none.indexOf(d.pocket) === -1; }), cues: cues, hits: hits, pickups: pickups, moving: moving, lying: lying, frames: frames, tableFrames: tableFrames,
+        moved: joinRanges(moved, 250), hidden: hidden };
     }
   };
 }
@@ -574,7 +689,7 @@ function shotsOf(found, striker, until) {
 }
 
 // The recording's pieces [{ file, from, to (s in it), at (wall-clock ms of its start) }], one
-// after the other, looked at frame by frame -> cb(err, { shots, drops, cues, frames, tableFrames })
+// after the other, looked at frame by frame -> cb(err, { shots, drops, cues, moved, hidden, frames, tableFrames })
 // (onProgress: how far it's got - { done, total } seconds of video, every second's worth; striker:
 // "white" - the cue ball - or "black" - Reversed 8-Ball's 8; until: the win entered - a shot over by
 // then at the latest)
@@ -610,4 +725,4 @@ function scanPieces(ffmpeg, pieces, cb, onProgress, striker, until) {
 // (the same edges every time for the same frames)
 function seeded(s) { return function () { s = (s * 1103515245 + 12345) % 2147483648; return s / 2147483648; }; }
 
-module.exports = { analyze: analyze, tracker: tracker, shotsOf: shotsOf, hitsOf: hitsOf, stillLying: stillLying, rolledBefore: rolledBefore, cueTimes: cueTimes, scanPieces: scanPieces, isCloth: isCloth, seeded: seeded, W: W, H: H, FPS: FPS };
+module.exports = { analyze: analyze, tracker: tracker, shotsOf: shotsOf, hitsOf: hitsOf, stillLying: stillLying, rolledBefore: rolledBefore, cueTimes: cueTimes, sameSpots: sameSpots, scanPieces: scanPieces, isCloth: isCloth, seeded: seeded, W: W, H: H, FPS: FPS };
