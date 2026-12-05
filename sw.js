@@ -39,6 +39,13 @@ function shellFilesOf(html) {
   return out;
 }
 
+// (the page as it came by a redirect - Cloudflare sends index.html on to "/", 2026-12-05 - kept as a plain
+// copy: a browser won't open a page from a redirected one - "a redirected response was used for a request
+// whose redirect mode is not follow" - the reload after each install failed)
+function plain(response, html) {
+  return response.redirected ? new Response(html, { status: response.status, statusText: response.statusText, headers: response.headers }) : response;
+}
+
 function cachePage(cache, response) {
   return response.clone().text().then(function (html) {
     var files = shellFilesOf(html);
@@ -51,7 +58,7 @@ function cachePage(cache, response) {
         });
       });
     })).then(function () {
-      return cache.put(scopePath("index.html"), response);
+      return cache.put(scopePath("index.html"), plain(response, html));
     });
   });
 }
@@ -128,7 +135,7 @@ function pageFromCache(request, event) {
         if (res.ok && res.type === "basic") return cachePage(cache, res.clone()).then(function () { return res; }, function () { return res; });
         return res;
       });
-      if (hit) {
+      if (hit && !hit.redirected) { // (one kept redirected by an earlier version: never opened - see plain)
         pageRefresh = update.catch(function () {});
         if (event) event.waitUntil(pageRefresh);
         return hit;
