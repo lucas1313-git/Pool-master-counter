@@ -39,6 +39,10 @@
 //   DELETE /api/rec/cues/:cue
 //   POST   /api/rec/cues/:cue/clip           cut it out -> { file }
 //   GET    /api/rec/clips/:name              a clip
+//   POST   /api/rec/reel                     { clips, aspect, sound, name, fade, job } 🎞 the clips
+//                                            joined into one video (server/reel.js) -> { file, ... }
+//   POST   /api/rec/reel/scene               (its video bytes; X-Scene-Format) 🧊 a 3D scene, sent
+//                                            before the reel that names it -> { id }
 //   GET    /api/rec/info                     where it all goes, ffmpeg or not
 //   GET    /api/rec/settings                 { keepDays } (0: keep them all)
 //   POST   /api/rec/settings                 { keepDays: 0 | 7 | 14 | 30 | 90 }
@@ -57,6 +61,8 @@ var childProcess = require("child_process");
 var MAX_JSON = 256 * 1024;
 // (a reel's request carries a small PNG score bug a clip - a winning shot's, its score card too)
 var MAX_REEL_JSON = 64 * 1024 * 1024;
+// (🧊 a 3D scene's film, sent before the reel - some 5 s of H.264, a few MB; as JPEG pictures, tens)
+var MAX_SCENE_BYTES = 300 * 1024 * 1024, SCENE_KEEP_MS = 3 * 3600000;
 var reel = require("./reel");
 var shotScan = require("./shot-scan");
 
@@ -66,6 +72,15 @@ function settingsFile() { return path.join(root(), "settings.json"); }
 var KEEP_DAYS = [0, 7, 14, 30, 90];
 function loadSettings() { var s = readJson(settingsFile(), {}); return { keepDays: KEEP_DAYS.indexOf(s.keepDays) !== -1 ? s.keepDays : 0 }; }
 function clipsDir() { return path.join(root(), "Clips"); }
+// 🧊 One video's 3D scenes, between their upload and their reel (the computer's temporary folder)
+function scenesDir() { return path.join(os.tmpdir(), "pmc-reel-scenes"); }
+// (one whose reel never came: gone after 3 hours)
+function sweepScenes() {
+  fs.readdirSync(scenesDir()).forEach(function (n) {
+    var f = path.join(scenesDir(), n);
+    try { if (Date.now() - fs.statSync(f).mtimeMs > SCENE_KEEP_MS) fs.rmSync(f, { force: true }); } catch (e) {}
+  });
+}
 
 var ffmpegPath;
 function ffmpeg() {
@@ -744,9 +759,36 @@ function attachRecorderRoutes(app) {
           setTimeout(function () { delete reelJobs[job]; }, 60000);
         }
         if (err) return sendJson(res, 500, { error: err.message });
-        sendJson(res, 200, { file: r.file, seconds: r.seconds, clips: r.clips, skipped: r.skipped, folder: path.dirname(r.path) });
+        sendJson(res, 200, { file: r.file, seconds: r.seconds, clips: r.clips, scenes: r.scenes || 0, skipped: r.skipped, folder: path.dirname(r.path) });
       }, job ? function (p) { reelJobs[job] = p; } : null);
     }, MAX_REEL_JSON);
+  });
+  // 🧊 A 3D scene for 🎞 One video (2026-12-04 - js/cue-viewer.js draws it, js/night-play.js film): its
+  // video as the page encoded it (X-Scene-Format: "h264" - a raw H.264 stream - or "mjpeg", JPEG
+  // pictures one after the other), kept in a folder of its own until the reel that names it is made
+  // (then deleted - see buildHighlightReel), or 3 hours -> { id, bytes }
+  app.post("/api/rec/reel/scene", function (req, res) {
+    var format = String(req.headers["x-scene-format"] || "") === "mjpeg" ? "mjpeg" : "h264";
+    var id = "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), file = path.join(scenesDir(), id + "." + format), bytes = 0, over = false;
+    try { fs.mkdirSync(scenesDir(), { recursive: true }); sweepScenes(); } catch (e) {}
+    var out = fs.createWriteStream(file);
+    req.on("data", function (c) {
+      bytes += c.length;
+      if (bytes <= MAX_SCENE_BYTES || over) return;
+      over = true;
+      req.unpipe(out);
+      out.destroy();
+      fs.rmSync(file, { force: true });
+      sendJson(res, 413, { error: "the scene is too big" });
+      req.destroy();
+    });
+    req.pipe(out);
+    out.on("finish", function () {
+      if (over) return;
+      if (!bytes) { fs.rmSync(file, { force: true }); return sendJson(res, 400, { error: "no video" }); }
+      sendJson(res, 200, { id: id, bytes: bytes });
+    });
+    out.on("error", function (e) { if (!over && !res.headersSent) sendJson(res, 500, { error: e.message }); });
   });
   app.get("/api/rec/reel/progress/:job", function (req, res) {
     var p = reelJobs[req.params.job];
@@ -767,10 +809,25 @@ function attachRecorderRoutes(app) {
 
 // body: { clips: [{ from, to, bug: "data:image/png;base64,...", card (the same - a score card
 // after it), cardSecs, roll (its old score rolling into the new - server/reel.js), qroll (the
-// players' Q-Scores, the same way: [{ strip, x, y, w, h }]), debug (🐞: { panel, marks [{ at, png }] }) }], aspect,
+// players' Q-Scores, the same way: [{ strip, x, y, w, h }]), debug (🐞: { panel, marks [{ at, png }] }),
+// scene (🧊 a 3D scene before it: { id (POST /api/rec/reel/scene's), secs }) }], aspect,
 // sound, name, fade (a card's, in and off - s) }
 // (onProgress: how far it's got - see server/reel.js)
+// (the 3D scenes it names: deleted once it's made - or not)
 function buildHighlightReel(body, cb, onProgress) {
+  var scenes = [];
+  var sceneOf = function (s) {
+    var id = s && /^s[a-z0-9]{6,30}$/.test(String(s.id || "")) ? String(s.id) : null, secs = s ? Number(s.secs) : 0;
+    var file = id ? ["h264", "mjpeg"].map(function (ext) { return path.join(scenesDir(), id + "." + ext); }).filter(function (f) { return fs.existsSync(f); })[0] : null;
+    if (!file) return null;
+    scenes.push(file);
+    return secs > 0 ? { file: file, format: path.extname(file).slice(1), secs: Math.max(0.5, Math.min(20, secs)) } : null;
+  };
+  var made = cb;
+  cb = function (err, r) {
+    scenes.forEach(function (f) { fs.rmSync(f, { force: true }); });
+    made(err, r);
+  };
   var pngOf = function (v) {
     var m = /^data:image\/png;base64,([A-Za-z0-9+\/=]+)$/.exec(String(v || ""));
     return m ? Buffer.from(m[1], "base64") : null;
@@ -792,7 +849,7 @@ function buildHighlightReel(body, cb, onProgress) {
   var clips = body.clips.slice(0, 200).map(function (c) {
     var card = pngOf(c && c.card);
     return { from: Number(c && c.from), to: Number(c && c.to), bug: pngOf(c && c.bug), card: card, cardSecs: card ? Math.max(1, Math.min(12, Number(c.cardSecs) || 3)) : 0, roll: card ? rollOf(c.roll) : null,
-      qroll: card && Array.isArray(c.qroll) ? c.qroll.slice(0, 12).map(rollOf).filter(Boolean) : [], debug: debugOf(c && c.debug) };
+      qroll: card && Array.isArray(c.qroll) ? c.qroll.slice(0, 12).map(rollOf).filter(Boolean) : [], debug: debugOf(c && c.debug), scene: sceneOf(c && c.scene) };
   }).filter(function (c) { return c.from > 0 && c.to > c.from && c.to - c.from <= 120000; });
   reel.buildReel({ ffmpeg: ffmpeg, runFfmpeg: runFfmpeg, piecesFor: piecesFor, root: root }, {
     clips: clips,

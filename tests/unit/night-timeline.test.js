@@ -216,3 +216,24 @@ test("the game's name through the app's own labels, and the day's note", () => {
   assert.equal(r.matches[0].game, "Bola 8");
   assert.equal(r.note, "Good pool.");
 });
+
+test("the players' ratings through the night (addRatings): as the day began, after each match, as it ended - a name in any case, a player with no rated game left out", () => {
+  const n = night();
+  const a = n.rack({ w: ["Ana"], l: ["Kim"] });          // 7:10 p.m.
+  const b = n.rack({ w: ["Kim"], l: ["Jo"], gap: 30 });  // 7:40 p.m.
+  const before = new Date(2026, 10, 8, 3, 0).toISOString(); // (3 a.m.: the night before's - the day starts at 5)
+  const ratings = {
+    ana: { history: [{ ts: before, rating: 410 }, { ts: a.ts, rating: 416.4 }] },
+    Kim: { history: [{ ts: new Date(2026, 10, 7, 21, 0).toISOString(), rating: 450 }, { ts: a.ts, rating: 444 }, { ts: b.ts, rating: 449.6 }] },
+    Jo: { history: [] }
+  };
+  const r = N.addRatings(N.build("2026-11-08", { gameHistory: n.live }), ratings, { defaultRating: 400, dayStartHour: 5 });
+  const by = {};
+  r.players.forEach((p) => { by[p.name] = p; });
+  assert.deepEqual([by.Ana.ratingBefore, by.Ana.rating, by.Kim.ratingBefore, by.Kim.rating], [410, 416, 450, 450]);
+  assert.equal("ratingBefore" in by.Jo, false);
+  assert.deepEqual(r.matches.map((m) => m.ratings), [{ ana: 416, kim: 444 }, { kim: 450 }]);
+  // (no point before the day began: the default)
+  const late = N.addRatings(N.build("2026-11-08", { gameHistory: n.live }), { Ana: { history: [{ ts: a.ts, rating: 406 }] } });
+  assert.equal(late.players.find((p) => p.name === "Ana").ratingBefore, 400);
+});

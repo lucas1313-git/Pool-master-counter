@@ -18,6 +18,10 @@
 // folder and named "winning shot Luc vs Bob-8-Ball-3-2" - green in the list
 // and on the timelines.
 //
+// 🧊 3D scenes in 🎞 One video (2026-12-04): before each match's first checked
+// winning shot, ▶ Play's scene of that match from 🧊 The night in 3D - drawn
+// frame by frame here, joined in on the computer (see scenesFor).
+//
 // PMCCueViewer.mount(container, { compact, sessions, onDelete(cueId) }) ->
 // { refresh, select(id), state() }. A cue (🗑 on its row) and a whole
 // recording (🗑 on its timeline - to the Trash, with its cues) can be
@@ -54,6 +58,31 @@
     return fetch(path, { method: method || (body === undefined ? "GET" : "POST"), headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) })
       .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || r.status); return j; }); });
   }
+  // 🧊 The night in 3D's scripts (js/night-play.js and a view's - 🎞 One video's 3D scenes), fetched only
+  // when asked for - the recording page stays light while it records - with this script's own ?v= tag
+  var VER = (function () { var s = document.currentScript, m = s && /[?&]v=([^&#]+)/.exec(s.src || ""); return m ? m[1] : ""; })();
+  var scripts = {};
+  function loadScript(file) {
+    if (!scripts[file]) {
+      scripts[file] = new Promise(function (resolve, reject) {
+        var el = document.createElement("script");
+        el.src = file + (VER ? "?v=" + VER : "");
+        el.onload = function () { resolve(); };
+        el.onerror = function () { delete scripts[file]; reject(new Error(file + " couldn't be loaded")); };
+        document.head.appendChild(el);
+      });
+    }
+    return scripts[file];
+  }
+  // (view: "map" - 🗺️ Map - or "braid" - 🧵 The whole night)
+  function night3dScripts(view) {
+    return (window.PMCNightPlay ? Promise.resolve() : loadScript("js/night-play.js")).then(function () {
+      if (view === "braid") return window.PMCNightBraid ? null : loadScript("js/night-braid.js");
+      return window.PMCNightMap ? null : loadScript("js/night-map.js");
+    });
+  }
+  // (the page's language, for the night's date and times)
+  function pageLang() { return document.documentElement.lang || navigator.language || "en"; }
 
   var CSS = [
     ".cv { display: block; }",
@@ -130,6 +159,9 @@
     ".cv .cv-one-opts input[type=checkbox], .cv .cv-win-opts input[type=checkbox] { width: 18px; height: 18px; margin: 0; }",
     ".cv .cv-one-opts input[type=number], .cv .cv-win-opts input[type=number] { width: 4.5em; }",
     ".cv .cv-one-opts label.off { opacity: 0.45; }",
+    // (🧊 3D scenes: which view - greyed while they're off)
+    ".cv .cv-one-opts select { font: inherit; min-height: 32px; background: #120606; color: inherit; border: 1px solid var(--border, #4a1e1e); border-radius: 8px; padding: 2px 6px; }",
+    ".cv .cv-one-opts select:disabled { opacity: 0.45; }",
     ".cv .cv-win-opts { margin: 4px 0 8px; padding: 0; }",
     ".cv .cv-win-opts > span:first-child { color: #4fd18b; }",
     ".cv .cv-win-opts input[type=radio] { width: 18px; height: 18px; margin: 0; }",
@@ -231,6 +263,8 @@
       '<label class="cv-one-card-opt" title="' + esc(tr("rec.oneQTitle", "On the score card: the winners' ratings going up to the new ones, the losers' going down")) + '"><input type="checkbox" class="cv-one-q"> ' + esc(tr("rec.oneQ", "Ratings")) + '</label>' +
       '<label class="cv-one-card-opt" title="' + esc(tr("rec.oneFadeTitle", "How long the score card takes to fade in, and to fade off onto the next clip, in seconds (0: no fade)")) + '">' + esc(tr("rec.oneFade", "Fade")) + ' <input type="number" class="cv-one-fade" min="0" max="2" step="0.1" inputmode="decimal"> ' + esc(tr("rec.secondsUnit", "s")) + '</label>' +
       '<label class="cv-one-card-opt" title="' + esc(tr("rec.oneCardSecsTitle", "How long the score card stays, in seconds (a race won: 2 s more)")) + '">' + esc(tr("rec.oneCardSecs", "On screen")) + ' <input type="number" class="cv-one-secs" min="1" max="10" step="0.5" inputmode="decimal"> ' + esc(tr("rec.secondsUnit", "s")) + '</label>' +
+      '<label title="' + esc(tr("rec.one3dTitle", "Before the first winning shot of each match: The night in 3D zooming in on it, who plays, and the score as that game starts")) + '"><input type="checkbox" class="cv-one-3d"> ' + esc(tr("rec.one3d", "🧊 3D scenes")) + '</label>' +
+      '<select class="cv-one-3d-view" aria-label="' + esc(tr("rec.one3dView", "Which 3D view")) + '"><option value="map">' + esc(tr("night3d.viewMap", "🗺️ Map")) + '</option><option value="braid">' + esc(tr("night3d.viewBraid", "🧵 The whole night")) + '</option></select>' +
       '<label title="' + esc(tr("rec.oneDebugTitle", "Written on each clip as it happens, to check the shot found in the video: the shot (🎱 the cue ball hit), the ball that won the game going in (📷), the win entered on the scoreboard (🏆), and why the video goes on to the next clip there (⏭) - a video of its own (\"debug\" in its name)")) + '"><input type="checkbox" class="cv-one-debug"> ' + esc(tr("rec.oneDebug", "🐞 Debug")) + '</label></div>' +
       '<div class="cv-filter" hidden></div>' +
       '<table><tbody class="cv-rows"></tbody></table>' +
@@ -1161,9 +1195,10 @@
     // score cards on or off, the captions on or off, the card's fade (in, and off onto the next
     // clip - 0: none) and how long it stays (a race won: 2 s more); the Q-Scores on the card - the
     // winners' going up, the losers' down - or not ("I would like to see with a similar animation
-    // the q-score of the winners going up"); 🐞 debug words on it or not (see debugFor).
+    // the q-score of the winners going up"); 🐞 debug words on it or not (see debugFor); 🧊 each match's 3D
+    // scene before its first winning shot, or not - off at first - and which view (see scenesFor).
     var oneBusy = false, RACE_WON_MORE = 2, ONE_KEY = "pmc-one-video";
-    var oneOpts = { cards: true, captions: true, qscores: true, fade: 0.4, cardSecs: 3, debug: false };
+    var oneOpts = { cards: true, captions: true, qscores: true, fade: 0.4, cardSecs: 3, debug: false, scenes3d: false, scenesView: "map" };
     try { Object.assign(oneOpts, JSON.parse(localStorage.getItem(ONE_KEY) || "{}")); } catch (e) {}
     function clampNum(v, lo, hi, dflt) { v = Number(v); return isFinite(v) ? Math.max(lo, Math.min(hi, Math.round(v * 10) / 10)) : dflt; }
     function tidyOneOpts() {
@@ -1173,6 +1208,8 @@
       oneOpts.fade = clampNum(oneOpts.fade, 0, 2, 0.4);
       oneOpts.cardSecs = clampNum(oneOpts.cardSecs, 1, 10, 3);
       oneOpts.debug = oneOpts.debug === true;
+      oneOpts.scenes3d = oneOpts.scenes3d === true;
+      oneOpts.scenesView = oneOpts.scenesView === "braid" ? "braid" : "map";
     }
     function renderOneOpts() {
       tidyOneOpts();
@@ -1182,6 +1219,9 @@
       q(".cv-one-fade").value = oneOpts.fade;
       q(".cv-one-secs").value = oneOpts.cardSecs;
       q(".cv-one-debug").checked = oneOpts.debug;
+      q(".cv-one-3d").checked = oneOpts.scenes3d;
+      q(".cv-one-3d-view").value = oneOpts.scenesView;
+      q(".cv-one-3d-view").disabled = !oneOpts.scenes3d;
       // (the Q-Scores, the fade and the time: the cards')
       root.querySelectorAll(".cv-one-card-opt").forEach(function (l) {
         l.classList.toggle("off", !oneOpts.cards);
@@ -1189,7 +1229,8 @@
       });
     }
     q(".cv-one-opts").addEventListener("change", function () {
-      oneOpts = { cards: q(".cv-one-cards").checked, captions: q(".cv-one-captions").checked, qscores: q(".cv-one-q").checked, fade: q(".cv-one-fade").value, cardSecs: q(".cv-one-secs").value, debug: q(".cv-one-debug").checked };
+      oneOpts = { cards: q(".cv-one-cards").checked, captions: q(".cv-one-captions").checked, qscores: q(".cv-one-q").checked, fade: q(".cv-one-fade").value, cardSecs: q(".cv-one-secs").value, debug: q(".cv-one-debug").checked,
+        scenes3d: q(".cv-one-3d").checked, scenesView: q(".cv-one-3d-view").value };
       renderOneOpts();
       try { localStorage.setItem(ONE_KEY, JSON.stringify(oneOpts)); } catch (e) {}
     });
@@ -1364,6 +1405,91 @@
         });
       }, Promise.resolve()).then(function () { return found; });
     }
+    // 🧊 3D scenes (2026-12-04, the user: "i would like to have the option to use the animation on the 3d
+    // rendering of the games and insert the 3d representation in between the winning shots so the final
+    // result would show the 3d timeline when players are matched, they start the play, then we see the
+    // real winning shot, then the score card"): before the first checked winning shot of each match (a
+    // match as 🧊 The night in 3D has it - js/lib/night-timeline.js: the same sides at the same game, one
+    // game after the other), that match's scene from ▶ Play (js/night-play.js scene): the view zooming in
+    // on it from the whole night, who plays it held long enough to read, then its play beginning, the
+    // score as that game starts (0–0 for its first). No winners - the real shot and its score card say
+    // that. Its later winning shots go on as before (card, next clip); a clicked cue, or a win the night
+    // can't place, has none. 🗺️ Map, or 🧵 The whole night (oneOpts.scenesView). The night: the win's
+    // pool day (5 a.m. to 5 a.m.), built from this browser's games the way the app builds it, with the
+    // players' Ratings. Each scene drawn frame by frame at 1920x1080 and encoded here - not played: a
+    // hidden tab or a slow computer drops nothing (js/night-play.js film) - then sent to the computer on
+    // its own (not in the reel's request, already big with the cards), which joins it in (server/reel.js).
+    // -> Promise of { a cue's id: { id (the computer's name for it), secs } }
+    function nightOf(day, src) {
+      var L = window.PMCLib && window.PMCLib.nightTimeline, tournaments = [];
+      if (!L || !L.addRatings) return null;
+      // (a tournament's games are a match of their own, as on the scoreboard's)
+      try { tournaments = JSON.parse(localStorage.getItem("poolMasterCounter.tournamentResults.v1") || "[]"); } catch (e) {}
+      var night = L.build(day, { playerStats: src.playerStats, gameHistory: src.gameHistory, tournamentResults: Array.isArray(tournaments) ? tournaments : [] }, { locale: pageLang() });
+      return night.matches.length ? L.addRatings(night, src.ratings || {}) : null;
+    }
+    // the match a win was won in, and which of its games (from 0) - or null
+    function matchOf(night, at) {
+      var best = null;
+      night.matches.forEach(function (m, k) {
+        (m.racks || []).forEach(function (rk, g) {
+          var d = Math.abs(new Date(rk.endedAt).getTime() - at);
+          if (d < 2000 && (!best || d < best.d)) best = { k: k, g: g, d: d };
+        });
+      });
+      return best;
+    }
+    function scenesFor(list, src) {
+      var nights = {}, todo = [], had = {};
+      list.forEach(function (c) {
+        if (c.kind !== "win" || !c.winAt) return;
+        var day = poolDayOf(c.winAt);
+        if (!(day in nights)) nights[day] = nightOf(day, src);
+        var hit = nights[day] ? matchOf(nights[day], c.winAt) : null;
+        if (!hit || had[day + "#" + hit.k]) return;
+        had[day + "#" + hit.k] = true;
+        todo.push({ cue: c, day: day, night: nights[day], k: hit.k, g: hit.g });
+      });
+      if (!todo.length) return Promise.resolve({});
+      // (how far: scene i (from 0), part of the way through it - drawn, then sent)
+      var view = oneOpts.scenesView, out = {}, began = Date.now(), title = tr("rec.oneScenesTitle", "🧊 Drawing the 3D scenes..."), shown = "";
+      var told = function (i, part) {
+        var got = i + part, pct = Math.round(100 * got / todo.length), took = Date.now() - began;
+        var left = got >= 0.3 && took > 4000 ? took * (todo.length - got) / got : null;
+        var sub = tr("rec.oneSceneProgress", "Drawing 3D scene {{i}} of {{n}} · {{pct}}%", { i: Math.min(i + 1, todo.length), n: todo.length, pct: pct }) + (left !== null ? " · " + leftText(left) : "");
+        if (sub !== shown) { shown = sub; showProgress(title, pct, sub); }
+      };
+      told(0, 0);
+      return night3dScripts(view).then(function () {
+        var NP = window.PMCNightPlay, V = view === "braid" ? window.PMCNightBraid : window.PMCNightMap;
+        if (!NP || !NP.film || !V) throw new Error("the 3D views didn't load");
+        // the view, out of sight (one a day - mounted again for another), lent for its picture; the
+        // page's words (none for a word: the view's English)
+        var host = document.createElement("div"), shownView = null, shownDay = null, fam = getComputedStyle(root).fontFamily || "sans-serif";
+        var words = {
+          t: function (k, v) { return window.CT ? window.CT(k, "", v) : ""; },
+          clock: function (iso) { try { return new Date(iso).toLocaleTimeString(pageLang(), { hour: "numeric", minute: "2-digit" }); } catch (e) { return ""; } }
+        };
+        host.style.display = "none";
+        document.body.appendChild(host);
+        var clean = function () { if (shownView) shownView.destroy(); host.remove(); };
+        return todo.reduce(function (chain, s, i) {
+          return chain.then(function () {
+            if (shownDay !== s.day) { if (shownView) shownView.destroy(); shownView = V.mount(host, s.night, words); shownDay = s.day; }
+            var sc = NP.scene(s.night, s.k, s.g), v = shownView;
+            return NP.film({
+              width: 1920, height: 1080, fps: 30, secs: sc.secs,
+              frame: function (ctx, t) { NP.drawFrame(ctx, s.night, sc.p(t), v.picture, { scale: 1920 / NP.VIDEO_W, fam: fam, words: words }); },
+              onProgress: function (d, n) { told(i, 0.9 * d / n); }
+            }).then(function (made) {
+              return fetch("/api/rec/reel/scene", { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Scene-Format": made.format }, body: made.blob })
+                .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || r.status); return j; }); })
+                .then(function (j) { out[s.cue.id] = { id: j.id, secs: made.secs }; told(i, 1); });
+            });
+          });
+        }, Promise.resolve()).then(function () { clean(); return out; }, function (e) { clean(); throw e; });
+      });
+    }
     function oneVideo() {
       var list = pickedCues().filter(function (c) { return c.kind !== "game" && c.endedAt; });
       var W = window.PMCLib && window.PMCLib.winningShots, B = window.PMCLib && window.PMCLib.scoreBug;
@@ -1373,13 +1499,17 @@
       // (how far it's got: asked every second - job, its name for the server)
       var job = "r" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), poll = null, making = "";
       var stopPoll = function () { if (poll) clearInterval(poll); poll = null; };
-      var w = B.width("16:9", 1920), cw = B.cardWidth("16:9", 1920), src = null;
+      var w = B.width("16:9", 1920), cw = B.cardWidth("16:9", 1920), src = null, seen = null, sceneErr = null;
       scoreboardGames().then(function (games) {
         src = games;
         return scanPicked(list, src);
-      }).then(function (seen) {
+      }).then(function (found) {
+        seen = found;
         // (the clips as they are now - cut again to the ball found)
         list.sort(function (a, b) { return a.startedAt - b.startedAt; });
+        // (🧊 each match's 3D scene drawn first, when asked for - see scenesFor; not drawn: the video all the same)
+        return oneOpts.scenes3d ? scenesFor(list, src).catch(function (e) { sceneErr = e; return {}; }) : {};
+      }).then(function (scenes) {
         var secs = list.reduce(function (t, c) { return t + (c.endedAt - c.startedAt) / 1000; }, 0);
         making = tr("rec.oneMaking", "🎞 Making one video of {{n}} clips ({{len}}) - a few minutes...", { n: list.length, len: len(secs * 1000) });
         showMaking(making, null);
@@ -1398,6 +1528,7 @@
             clip.cardSecs = oneOpts.cardSecs + (won.wonRace ? RACE_WON_MORE : 0);
           }
           if (oneOpts.debug) clip.debug = debugFor(c, k, list.length, src, seen[c.id] || null, won ? clip.cardSecs : 0, won ? "card" : k === list.length - 1 ? "end" : "next");
+          if (scenes[c.id]) clip.scene = scenes[c.id];
           return clip;
         }), aspect: "16:9", sound: true, name: name, fade: oneOpts.fade, job: job };
         poll = setInterval(function () {
@@ -1410,7 +1541,9 @@
         renderGroup();
         downloadFrom("/api/rec/highlights/" + encodeURIComponent(r.file), r.file);
         status(tr("rec.oneDone", "🎞 One video: {{n}} clips, {{len}} - downloaded, and kept in {{folder}} ({{file}}).", { n: r.clips, len: len(r.seconds * 1000), folder: r.folder, file: r.file }) +
-          (r.skipped && r.skipped.length ? " " + tr("rec.oneSkipped", "{{n}} left out - no recording covers them.", { n: r.skipped.length }) : ""));
+          (r.skipped && r.skipped.length ? " " + tr("rec.oneSkipped", "{{n}} left out - no recording covers them.", { n: r.skipped.length }) : "") +
+          (r.scenes ? " " + tr("rec.oneScenesDone", "🧊 3D scenes: {{n}}.", { n: r.scenes }) : "") +
+          (sceneErr ? " " + tr("rec.oneScenesFailed", "🧊 The 3D scenes couldn't be drawn ({{error}}) - made without them.", { error: sceneErr.message }) : ""));
       }).catch(function (err) {
         stopPoll();
         oneBusy = false;

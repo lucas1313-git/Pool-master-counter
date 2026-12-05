@@ -19,7 +19,13 @@
 //   here, and a white glow): red once the card's in, half and half rolling, green once landed,
 //   the glow flashing as it lands, green still as the card fades off the next clip; the winners' Q-Scores
 //   ("with a similar animation the q-score of the winners going up" - blue over magenta) rolling
-//   once the score has landed, first when no score rolls.
+//   once the score has landed, first when no score rolls;
+// - 🧊 3D scenes before clips (🎞 One video's, 2026-12-04: "insert the 3d representation in between
+//   the winning shots" - a blue raw H.264 film and a green one of JPEG pictures, as the page sends
+//   them): each joined in before its clip, as long as it is, silent, the reel still 1920 x 1080 with
+//   sound and decoding cleanly; the card before fading off over its start; its last picture fading
+//   off the clip after it (fade 0: a cut); a scene whose clip no recording covers: neither made; the
+//   progress still counted per clip; the scenes deleted once the reel is made.
 // usage: node tests/test_highlight_reel.js
 const fs = require("fs");
 const os = require("os");
@@ -195,6 +201,47 @@ const build = (body, onProgress) => new Promise((ok) => recorder._buildHighlight
       const qaOld = qbox(qa, 6.55, 645, 50), qaTop = qbox(qa, 7.0, 643, 22), qaLow = qbox(qa, 7.0, 675, 22), qaNew = qbox(qa, 7.6, 645, 50);
       check("...no score rolling (a points game): the Q-Scores roll first (" + [qaOld, qaTop, qaLow, qaNew].map((c) => c && c.join(",")).join(" / ") + ")",
         !err && isBlue(qaOld) && isBlue(qaTop) && isMagenta(qaLow) && isMagenta(qaNew), { err: err && err.message, qaOld, qaTop, qaLow, qaNew });
+
+      // 🧊 3D scenes before clips (2026-12-04 - 🎞 One video's, drawn by the page: a raw H.264 stream
+      // or JPEG pictures, sent first - POST /api/rec/reel/scene keeps them here): a blue one (H.264, 2 s)
+      // before the 2nd clip, a green one (JPEGs, 2 s) before the 3rd; the 1st clip with its card (3 s)
+      // -> 0-3 clip, 3-6 card, 6-8 blue, 8-11 clip, 11-13 green, 13-17 clip
+      const scenesDir = path.join(os.tmpdir(), "pmc-reel-scenes");
+      fs.mkdirSync(scenesDir, { recursive: true });
+      const sceneId = (colour, format) => {
+        const sid = "stest" + colour + Date.now().toString(36);
+        ff(["-f", "lavfi", "-i", "color=c=" + colour + ":s=640x360:r=30", "-t", "2"].concat(format === "mjpeg" ? ["-c:v", "mjpeg", "-q:v", "3", "-f", "image2pipe"] : ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-f", "h264"], [path.join(scenesDir, sid + "." + format)]));
+        return sid;
+      };
+      const blueId = sceneId("blue", "h264"), greenId = sceneId("green", "mjpeg");
+      const sceneClips = [Object.assign({ card, cardSecs: 3 }, clips[0]), Object.assign({ scene: { id: blueId, secs: 2 } }, clips[1]), Object.assign({ scene: { id: greenId, secs: 2 } }, clips[2])];
+      const told3 = [];
+      ({ err, r } = await build({ clips: sceneClips, aspect: "16:9", sound: true, name: "Scenes" }, (p) => told3.push(p)));
+      const sv = r && path.join(root, "Highlights", r.file);
+      const sinfo = sv && fs.existsSync(sv) ? probe(sv) : null, sdur = sinfo ? Number(sinfo.format.duration) : 0;
+      check("🧊 3D scenes: " + sdur.toFixed(1) + " s (3+3 + 2 + 3 + 2 + 4), " + (r && r.clips) + " clips and " + (r && r.scenes) + " scenes said, with sound; the progress still per clip (" + JSON.stringify(told3.map((p) => p.clip)) + " of " + (told3[0] && told3[0].clips) + ", " + (told3[0] && told3[0].total) + " s)",
+        !err && Math.abs(sdur - 17) < 0.6 && r.clips === 3 && r.scenes === 2 && sinfo.streams.some((s) => s.codec_type === "audio") && told3.every((p) => p.clips === 3 && p.total === 17) && [1, 2, 3].every((n) => told3.some((p) => p.clip === n)) && told3[told3.length - 1].joining, { err: err && err.message, r, sdur, told3: told3.map((p) => p.clip + ":" + p.done) });
+      if (sinfo) {
+        const isBlueish = (c) => c[2] > 150 && c[0] < 90 && c[1] < 90, isGreenish = (c) => c[1] > 90 && c[0] < 60 && c[2] < 60;
+        const sAt = (t) => colourAt(sv, t, 100, 100, 200, 120), cardMid = (t) => colourAt(sv, t, 900, 500, 120, 80);
+        const blue1 = sAt(7.0), green1 = sAt(12.0), clipAfter = sAt(8.8), cardOver = cardMid(6.05), cardOff = cardMid(6.7);
+        check("...the blue scene at 7 s (" + blue1.join(",") + "), the green one (JPEGs) at 12 s (" + green1.join(",") + "), the clip after the blue one its own picture at 8.8 s (" + clipAfter.join(",") + ")", isBlueish(blue1) && isGreenish(green1) && !isBlueish(clipAfter), { blue1, green1, clipAfter });
+        check("...the 1st clip's card fading off over the blue scene's start (" + cardOver.join(",") + " -> " + cardOff.join(",") + ")", yellow(cardOver) && isBlueish(cardOff), { cardOver, cardOff });
+        const tailOn = sAt(8.05), tailOff = sAt(8.6);
+        check("...the scene's last picture fading off the clip after it (" + tailOn.join(",") + " -> " + tailOff.join(",") + ")", tailOn[2] > tailOff[2] + 40 && tailOn[2] > 150, { tailOn, tailOff });
+        const sQuiet = loudness(sv, 6.3, 1.4), sLoud = loudness(sv, 9, 1.5), gQuiet = loudness(sv, 11.3, 1.4);
+        check("...silent under the scenes (" + sQuiet + " dB, " + gQuiet + " dB), the clips' sound (" + sLoud + " dB)", sQuiet < -60 && gQuiet < -60 && sLoud > -40, { sQuiet, sLoud, gQuiet });
+        const dec = cp.spawnSync(FF, ["-v", "error", "-i", sv, "-f", "null", "-"]);
+        check("...it decodes without an error", dec.status === 0 && !String(dec.stderr).trim(), String(dec.stderr).slice(0, 300));
+      }
+      check("...the scenes deleted once it's made", !fs.existsSync(path.join(scenesDir, blueId + ".h264")) && !fs.existsSync(path.join(scenesDir, greenId + ".mjpeg")));
+      // (fade 0: the scene cut straight to the clip; a scene whose clip no recording covers: neither made)
+      const blue2 = sceneId("blue", "h264"), blue3 = sceneId("blue", "h264");
+      ({ err, r } = await build({ clips: [Object.assign({ scene: { id: blue2, secs: 2 } }, clips[1]), { from: t0 + 100000, to: t0 + 104000, scene: { id: blue3, secs: 2 } }], aspect: "16:9", sound: true, name: "Scene cut", fade: 0 }));
+      const sc = r && path.join(root, "Highlights", r.file);
+      const cutAt = sc && colourAt(sc, 2.04, 100, 100, 200, 120), cutDur = sc ? Number(probe(sc).format.duration) : 0;
+      check("fade 0: the scene cut straight to the clip (" + (cutAt && cutAt.join(",")) + " at 2.04 s); a scene before a clip no recording covers: neither made (" + (r && r.scenes) + " scene, " + cutDur.toFixed(1) + " s, skipped " + JSON.stringify(r && r.skipped) + ")",
+        !err && cutAt && cutAt[2] < 150 && r.scenes === 1 && r.clips === 1 && Math.abs(cutDur - 5) < 0.5 && JSON.stringify(r.skipped) === "[1]" && !fs.existsSync(path.join(scenesDir, blue3 + ".h264")), { err: err && err.message, cutAt, r, cutDur });
     }
   } finally {
     fs.rmSync(HOME, { recursive: true, force: true });

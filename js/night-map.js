@@ -46,12 +46,14 @@
 //   clock(localIso), onSavePicture(), onSaveVideo(blob, fileName), volume() })
 //   -> { setNight(night), refresh(), destroy(), highlight(playerId | null),
 //   view("3d" | "side" | "end"), shape("spiral" | "line"), spots(),
-//   pictureDataUrl(), pause(), player(), state() }
+//   pictureDataUrl(), picture(ctx, rect, p), pause(), player(), state() }
 //   - nothing is drawn while root has no width (a folded panel): refresh(),
 //     or the width coming, draws it.
 //   - pictureDataUrl(): what's on show now as a PNG data URL, made at once
 //     (a share sheet opens only from inside the tap) - the whole map, even
 //     while ▶ is halfway.
+//   - picture(ctx, rect, p): the map at ▶'s moment p in a video frame's rectangle
+//     (🎞 One video's 3D scenes draw with it - js/cue-viewer.js, out of sight).
 //   - pause(): ▶ stops (another view is shown); player(): ▶'s controls
 //     (js/night-play.js - tests).
 //   - state(): { matches, players, nodes, highlight, selected, shape, view,
@@ -149,7 +151,8 @@
 
   var words = null;
   function fill(s, vars) { return String(s).replace(/\{\{(\w+)\}\}/g, function (m, k) { return vars && vars[k] !== undefined ? vars[k] : m; }); }
-  function T(key, vars) { return words && words.t ? String(words.t(key, vars)) : fill(STR[key] || key, vars); }
+  // (a page's own words that has no word for one - the Cues page's, js/cue-viewer.js: "" - the English here)
+  function T(key, vars) { var s = words && words.t ? words.t(key, vars) : ""; return s ? String(s) : fill(STR[key] || key, vars); }
   function TP(key, n, vars) { return words && words.tp ? String(words.tp(key, n, vars)) : fill(STR[n === 1 ? key + "One" : key] || STR[key] || key, vars); }
   function clockOf(iso) {
     if (iso && words && typeof words.clock === "function") { try { var own = words.clock(iso); if (own) return own; } catch (e) {} }
@@ -977,14 +980,16 @@
     // 🎞️ The map in a video's frame (js/night-play.js draws the words round it): as it is turned now (a
     // ready view as it lies in a wide box), fitted to the frame and a little larger than on screen - a
     // film is watched from further off - each match close up with its card as ▶ has it. Drawn with the
-    // same draw(), its box and camera lent for it.
+    // same draw(), its box and camera lent for it. Drawn in c as it is scaled and moved (🎞 One video's 3D
+    // scenes draw the frame at 1920x1080, 1.5 times ▶'s - js/cue-viewer.js): draw() sets its own transform.
     var VIDEO_SCALE = 1.25;
     function videoPicture(c, rect, p) {
       if (!model) return;
       var keep = { ctx: ctx, W: W, H: H, dpr: dpr, tall: tall, cam: cam, hits: hits, reveal: reveal, shownCard: shownCard, shownShot: shownShot, ballR: ballR };
       var v = cam.name ? (shape === "spiral" ? VIEWS_SPIRAL : VIEWS)[cam.name] : null;
-      ctx = c; W = rect.w / VIDEO_SCALE; H = rect.h / VIDEO_SCALE; dpr = VIDEO_SCALE; tall = false;
-      offX = rect.x; offY = rect.y; bare = true; reveal = p; filming = true;
+      var m = c.getTransform ? c.getTransform() : null, s = m && m.a > 0 ? m.a : 1;
+      ctx = c; W = rect.w / VIDEO_SCALE; H = rect.h / VIDEO_SCALE; dpr = VIDEO_SCALE * s; tall = false;
+      offX = (m ? m.e : 0) + rect.x * s; offY = (m ? m.f : 0) + rect.y * s; bare = true; reveal = p; filming = true;
       cam = { yaw: v ? v[0] : keep.cam.yaw, pitch: v ? v[1] : keep.cam.pitch, zoom: 1, panX: 0, panY: 0, name: keep.cam.name };
       try { fit(); draw(); } finally {
         filmed.frames++;
@@ -1038,6 +1043,7 @@
       shape: setShape,
       spots: function () { return hits.map(function (h) { return { x: h.x, y: h.y, match: h.match, player: h.player }; }); }, // (what can be tapped, in the box - tests)
       pictureDataUrl: pictureDataUrl,
+      picture: videoPicture,
       pause: function () { if (player) player.pause(); },
       player: function () { return player; },
       state: function () {

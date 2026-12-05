@@ -19,6 +19,14 @@
 // 🐞 Debug (clip.debug - 2026-11-28, the user: "debug the 'detect last shot moment' ... write on
 // the video 1- shot detected 2- win clicked 3- reason for switching video"): the app's panel over
 // the top left, each moment's label over the top right from that moment on.
+// 🧊 A 3D scene before a clip (clip.scene - 2026-12-04, the user: "insert the 3d representation in
+// between the winning shots so the final result would show the 3d timeline when players are
+// matched, they start the play, then we see the real winning shot, then the score card"): a film
+// the page drew frame by frame (js/night-play.js film - raw H.264, or JPEG pictures one after the
+// other) made a piece like the clips - the same size, 30 fps, codec, and silence when the reel has
+// sound, so they all still join without re-encoding; the card before fading off its start as off a
+// clip's; its last picture then fading off the clip's start the same way (opts.fade - 0: a cut).
+// No recording for its clip: no scene either.
 // rec: the recorder's own helpers { ffmpeg, runFfmpeg, piecesFor, root }.
 "use strict";
 var fs = require("fs");
@@ -84,64 +92,90 @@ function clipSource(rec, clip, tmpDir, i, cb) {
   })();
 }
 
+// A 3D scene's source (step: { film: { file, format "h264" | "mjpeg", secs }, clip (the clip it's
+// before) }): its film as the page drew it - a raw H.264 stream, or JPEG pictures one after the other,
+// 30 a second, read as they are - none when no recording covers its clip (the clip will be left out:
+// no scene for nothing) -> cb(err, { file, from, dur, at, demux (how ffmpeg's to read it) })
+function sceneSource(rec, step, tmpDir, i, cb) {
+  if (!rec.piecesFor(step.clip.from, step.clip.to).length) return cb(new Error("no recording covers its clip"));
+  var demux = step.film.format === "mjpeg" ? ["-f", "image2pipe", "-framerate", "30", "-c:v", "mjpeg"] : ["-f", "h264", "-framerate", "30"];
+  cb(null, { file: step.film.file, from: 0, dur: step.film.secs, at: 0, demux: demux });
+}
+// (a 3D scene has no sound - silence under it, when the reel has sound)
+function noAudio(rec, file, cb) { cb(false); }
+// a made piece's last picture as a PNG (file) -> cb(file, or null)
+function lastPicture(rec, seg, file, cb) {
+  rec.runFfmpeg(["-sseof", "-0.3", "-i", seg, "-an", "-update", "1", file], function (err) { cb(!err && fs.existsSync(file) ? file : null); });
+}
+
 // opts: { clips: [{ from, to (wall-clock ms), bug: PNG Buffer or null, card: PNG Buffer
 // or null (its score card after it), cardSecs, roll: { strip, flash (PNG Buffers), x, y, w, h
 // (the number's box in the card), fx, fy (the glow's corner) } or null, qroll: [{ strip, x, y,
 // w, h }] (the Q-Scores'), debug: { panel (PNG Buffer or null), marks [{ at (wall-clock ms), png }] }
-// or null }],
+// or null, scene: { file, format, secs } (a 3D scene before it - see sceneSource) or null }],
 // aspect "16:9" | "9:16", sound (false), size (the short side, 1080),
 // name, outDir (default <recordings>/Highlights), fade (a score card's, s - 0.4) }
-// -> cb(err, { file, path, seconds, clips, skipped })
+// -> cb(err, { file, path, seconds, clips (made), scenes (3D scenes made), skipped (the clips left out) })
 function buildReel(rec, opts, cb) {
   if (!rec.ffmpeg()) return cb(new Error("ffmpeg isn't on this computer"));
   var clips = (opts.clips || []).filter(function (c) { return c && c.to > c.from; });
   if (!clips.length) return cb(new Error("no clips"));
+  // (what's made, one after the other: each clip - one with a 3D scene before it: the scene first,
+  // { film, clip }; whose: the clip each one is for, from 0)
+  var steps = [], whose = [];
+  clips.forEach(function (c, k) {
+    if (c.scene && c.scene.file && c.scene.secs > 0) { steps.push({ film: c.scene, clip: c }); whose.push(k); }
+    steps.push(c); whose.push(k);
+  });
   var size = sizeFor(opts.aspect, opts.size), sound = !!opts.sound;
   var outDir = opts.outDir || path.join(rec.root(), "Highlights");
   fs.mkdirSync(outDir, { recursive: true });
   var tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pmc-reel-"));
   // (carry: the score card before - { card (its PNG), strips [{ file, r }] (its numbers - landed),
   // k, x, y, fade } - laid over the next clip's start as it fades off)
-  var segs = [], skipped = [], seconds = 0, i = 0, carry = null;
+  // (a 3D scene's carry: { still (its last picture, a PNG the reel's size), fade } - fading off the clip
+  // after it)
+  var segs = [], skipped = [], seconds = 0, i = 0, carry = null, madeScenes = 0;
   var fade = typeof opts.fade === "number" && isFinite(opts.fade) ? Math.max(0, Math.min(2, opts.fade)) : 0.4;
   var SOUND_OUT = 0.6, SOUND_CUT = 0.15;
   function done(err, result) {
     fs.rmSync(tmpDir, { recursive: true, force: true });
     cb(err, result);
   }
-  // (the seconds the video will be, the clips done so far - made or left out - and the one being made)
-  var plan = clips.reduce(function (t, c) { return t + planned(c); }, 0), madeSecs = 0, began = Date.now();
-  function planned(c) { return (c.to - c.from) / 1000 + (c.card && c.card.length ? c.cardSecs || 3 : 0); }
+  // (the seconds the video will be, the clips done so far - made or left out - and the one being made;
+  // a 3D scene: its clip's, its seconds counted)
+  var plan = steps.reduce(function (t, c) { return t + planned(c); }, 0), madeSecs = 0, began = Date.now();
+  function planned(c) { return c.film ? c.film.secs : (c.to - c.from) / 1000 + (c.card && c.card.length ? c.cardSecs || 3 : 0); }
   function told(now, joining) {
     if (typeof opts.onProgress !== "function") return;
     var got = joining ? plan : Math.min(plan, madeSecs + (now || 0));
-    try { opts.onProgress({ clip: Math.min(i, clips.length), clips: clips.length, done: Math.round(got * 10) / 10, total: Math.round(plan * 10) / 10, joining: !!joining, elapsed: Date.now() - began }); } catch (e) {}
+    try { opts.onProgress({ clip: i ? whose[i - 1] + 1 : 0, clips: clips.length, done: Math.round(got * 10) / 10, total: Math.round(plan * 10) / 10, joining: !!joining, elapsed: Date.now() - began }); } catch (e) {}
   }
   (function next() {
     told();
-    if (i === clips.length) {
+    if (i === steps.length) {
       if (!segs.length) return done(new Error("no recording covers those moments"));
       told(0, true);
       var name = reelFileName(opts.name), out = path.join(outDir, name);
       var listFile = path.join(tmpDir, "reel.txt");
       fs.writeFileSync(listFile, segs.map(function (f) { return "file '" + f.replace(/'/g, "'\\''") + "'"; }).join("\n"));
       return rec.runFfmpeg(["-f", "concat", "-safe", "0", "-i", listFile, "-c", "copy", "-movflags", "+faststart", out], function (err) {
-        done(err, err ? null : { file: name, path: out, seconds: Math.round(seconds * 10) / 10, clips: segs.length, skipped: skipped });
+        done(err, err ? null : { file: name, path: out, seconds: Math.round(seconds * 10) / 10, clips: segs.length - madeScenes, scenes: madeScenes, skipped: skipped });
       });
     }
-    var clip = clips[i], n = i, card = clip.card && clip.card.length ? clip.card : null, cardSecs = card ? clip.cardSecs || 3 : 0;
-    var cardOut = carry, end = n === clips.length - 1, f = card ? Math.min(fade, cardSecs / 2) : 0, mySecs = planned(clip);
+    var clip = steps[i], n = i, card = clip.card && clip.card.length ? clip.card : null, cardSecs = card ? clip.cardSecs || 3 : 0, film = clip.film || null;
+    var cardOut = carry, end = n === steps.length - 1, f = card ? Math.min(fade, cardSecs / 2) : 0, mySecs = planned(clip);
     i++;
     told();
-    // (a score card: the recording after the clip too, under it)
-    clipSource(rec, card ? { from: clip.from, to: clip.to + cardSecs * 1000 } : clip, tmpDir, n, function (err, src) {
-      if (err) { skipped.push(n); madeSecs += mySecs; return next(); }
-      hasAudio(rec, src.file, function (audio) {
+    // (a score card: the recording after the clip too, under it; a 3D scene: its film - see sceneSource)
+    (film ? sceneSource : clipSource)(rec, card ? { from: clip.from, to: clip.to + cardSecs * 1000 } : clip, tmpDir, n, function (err, src) {
+      if (err) { if (!film) skipped.push(whose[n]); madeSecs += mySecs; return next(); }
+      (film ? noAudio : hasAudio)(rec, src.file, function (audio) {
         var seg = path.join(tmpDir, "seg-" + n + ".mp4");
         // (the card from where the clip ends; all of it: the clip and the card)
         var cardAt = card ? Math.max(0.5, Math.min(src.dur, (clip.to - src.at) / 1000)) : 0, total = card ? cardAt + cardSecs : src.dur;
         var num = function (v) { return v.toFixed(3); };
-        var args = ["-ss", num(src.from), "-t", num(src.dur), "-i", src.file];
+        var args = src.demux ? src.demux.concat(["-i", src.file]) : ["-ss", num(src.from), "-t", num(src.dur), "-i", src.file];
         var inputs = 1, bugInput = -1, silenceInput = -1, mine = null;
         var still = function (buf, name, secs) {
           var file = path.join(tmpDir, name + "-" + n + ".png");
@@ -168,7 +202,7 @@ function buildReel(rec, opts, cb) {
           (clip.qroll || []).forEach(function (q, k) { mine.strips.push({ r: q, s: still(q.strip, "q" + k, total), q: true }); });
         }
         // (the card before, fading off this clip: its own, its numbers landed)
-        var before = cardOut ? { k: cardOut.k, x: cardOut.x, y: cardOut.y } : null;
+        var before = cardOut && !cardOut.still ? { k: cardOut.k, x: cardOut.x, y: cardOut.y } : null;
         if (before) {
           before.card = { input: inputs++ };
           args.push("-loop", "1", "-framerate", "30", "-t", num(cardOut.fade + 0.1), "-i", cardOut.card);
@@ -177,13 +211,17 @@ function buildReel(rec, opts, cb) {
             return { r: st.r, input: inputs++ };
           });
         }
+        // (the 3D scene before: its last picture, fading off this clip)
+        var tail = cardOut && cardOut.still ? { input: inputs++, fade: Math.min(cardOut.fade, total / 2) } : null;
+        if (tail) args.push("-loop", "1", "-framerate", "30", "-t", num(tail.fade + 0.1), "-i", cardOut.still);
         if (sound && !audio) {
           args.push("-f", "lavfi", "-t", num(total), "-i", "anullsrc=r=48000:cl=stereo");
           silenceInput = inputs++;
         }
         // the picture: filled and centred (a card: the last picture held, should the recording
-        // stop first), the bug over the bottom left (till the card)
-        var graph = "[0:v]scale=" + size.w + ":" + size.h + ":force_original_aspect_ratio=increase,crop=" + size.w + ":" + size.h + ",setsar=1,fps=30,format=yuv420p" + (card ? ",tpad=stop_mode=clone:stop_duration=" + num(total) : "") + "[v0]";
+        // stop first - a 3D scene too, should its film come a frame short), the bug over the bottom
+        // left (till the card)
+        var graph = "[0:v]scale=" + size.w + ":" + size.h + ":force_original_aspect_ratio=increase,crop=" + size.w + ":" + size.h + ",setsar=1,fps=30,format=yuv420p" + (card || film ? ",tpad=stop_mode=clone:stop_duration=" + num(total) : "") + "[v0]";
         var last = "v0", label = 0;
         // lays [in] (a still, how it's to look - fades) over the picture at (x, y) -> graph
         var lay = function (input, look, x, y, extra) {
@@ -207,6 +245,9 @@ function buildReel(rec, opts, cb) {
             lay(st.input, ",crop=" + st.r.w + ":" + st.r.h + ":0:" + st.r.h + scaled(before.k) + going, before.x + st.r.x * before.k, before.y + st.r.y * before.k, ":eof_action=pass");
           });
         }
+        // the 3D scene before: its last picture over this clip's start, fading off it (the caption
+        // under it - the clip comes through, all of it)
+        if (tail) lay(tail.input, ",fade=t=out:st=0:d=" + num(tail.fade) + ":alpha=1", 0, 0, ":eof_action=pass");
         // the card: the video darker, the card fading in over the middle
         if (card) {
           // (no fade: there at once)
@@ -263,9 +304,17 @@ function buildReel(rec, opts, cb) {
         rec.runFfmpeg(["-progress", progFile].concat(args), function (err2) {
           clearInterval(watch);
           madeSecs += mySecs;
-          if (err2) { skipped.push(n); return next(); }
+          // (a 3D scene that couldn't be made: its clip all the same, the card before fading off it)
+          if (err2) { if (!film) skipped.push(whose[n]); return next(); }
           segs.push(seg);
           seconds += total;
+          // (a 3D scene: its last picture fading off its clip - no fade: a cut)
+          if (film) {
+            madeScenes++;
+            carry = null;
+            if (!(fade > 0)) return next();
+            return lastPicture(rec, seg, path.join(tmpDir, "last-" + n + ".png"), function (png) { carry = png ? { still: png, fade: fade } : null; next(); });
+          }
           carry = card && f > 0 ? { card: mine.card.file, strips: mine.strips.map(function (st) { return { file: st.s.file, r: st.r }; }), k: mine.k, x: mine.x, y: mine.y, fade: f } : null;
           next();
         });

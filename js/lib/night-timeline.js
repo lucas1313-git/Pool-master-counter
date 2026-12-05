@@ -21,6 +21,8 @@
 //     skunk, ballsLeft, stoppedEarly, tournament, sidesMerged,
 //     changes { in, out, stayed, keptSides, winnerStayed, gapMinutes,
 //     partnersSwitched } (null for the first), racks[] }
+// addRatings(night, ratings, opts) -> the night, each player's rating through it
+//   added (players[].ratingBefore / .rating, matches[].ratings) - see below.
 // What the stored games can't say: the order of the waiting line, a player
 // subbed in mid-game, and - mostly - when a game started (only when its
 // first shot was timed; else the match before's end, startEstimated).
@@ -267,7 +269,45 @@
     return Object.keys(count).sort().reverse().map(function (d) { return { day: d, racks: count[d] }; });
   }
 
-  var api = { build: build, days: days, COLORS: COLORS };
+  // Each player's rating through the night, from their rating history (the views put it beside the
+  // names): p.ratingBefore (as the day began), p.rating (as it ended), m.ratings[id] (just after match
+  // m) - left out for a player with no rated games. ratings: the scoreboard's ({ name: { history
+  // [{ ts, rating }] } } - a name found whatever its case, the first one kept, as js/app.js finds it);
+  // o: { defaultRating (400: before a first rated game), dayStartHour (5) }. js/app.js's 🧊 The night
+  // in 3D, and 🎞 One video's 3D scenes (js/cue-viewer.js - the same night, the page has no app).
+  function addRatings(night, ratings, o) {
+    o = o || {};
+    var dflt = typeof o.defaultRating === "number" ? o.defaultRating : 400, hour = typeof o.dayStartHour === "number" ? o.dayStartHour : 5;
+    var dayStartMs = new Date(night.day + "T" + pad(hour) + ":00:00").getTime(), dayEndMs = dayStartMs + 24 * 60 * 60 * 1000;
+    var entryOf = {}, historyOf = {};
+    // (= js/app.js normalizeNameKey: NFC, one space, trimmed, lower case)
+    function cleanKey(n) { var s = String(n || ""); if (s.normalize) s = s.normalize("NFC"); return s.replace(/\s+/g, " ").trim().toLowerCase(); }
+    Object.keys(ratings || {}).forEach(function (k) { var ck = cleanKey(k); if (!entryOf[ck]) entryOf[ck] = ratings[k]; });
+    // (the last rating at or before a time; a match's end is kept to the second)
+    function ratingAt(id, ms) {
+      var hist = historyOf[id], found = null, at = -Infinity;
+      if (!hist) return null;
+      hist.forEach(function (h) { if (h.t <= ms && h.t >= at) { at = h.t; found = h.rating; } });
+      return found === null ? dflt : found;
+    }
+    night.players.forEach(function (p) {
+      var entry = entryOf[cleanKey(p.name)];
+      if (!entry || !Array.isArray(entry.history) || !entry.history.length) return;
+      historyOf[p.id] = entry.history.map(function (h) { return { t: new Date(h.ts).getTime(), rating: h.rating }; });
+      p.ratingBefore = Math.round(ratingAt(p.id, dayStartMs - 1));
+      p.rating = Math.round(ratingAt(p.id, dayEndMs - 1));
+    });
+    night.matches.forEach(function (m) {
+      var endMs = new Date(m.endedAt).getTime() + 999;
+      m.ratings = {};
+      m.sides.forEach(function (s) {
+        s.players.forEach(function (id) { if (historyOf[id]) m.ratings[id] = Math.round(ratingAt(id, endMs)); });
+      });
+    });
+    return night;
+  }
+
+  var api = { build: build, days: days, addRatings: addRatings, COLORS: COLORS };
   root.PMCLib = root.PMCLib || {};
   root.PMCLib.nightTimeline = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
