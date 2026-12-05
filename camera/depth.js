@@ -21,10 +21,32 @@
 (function () {
   "use strict";
 
+  // (depth.bin whole - or, where the public build had to split it (Cloudflare Pages takes nothing over 25 MiB:
+  // tests/publicbuild/build-public.js), depth.bin.part1, .part2... put back together in order)
+  function fetchBin(url) {
+    return fetch(url).then(function (r) {
+      if (r.ok) return r.arrayBuffer();
+      if (r.status !== 404) throw new Error("depth.bin " + r.status);
+      var bufs = [];
+      function next(i) {
+        return fetch(url + ".part" + i).then(function (p) {
+          if (p.status === 404 && i > 1) {
+            var all = new Uint8Array(bufs.reduce(function (n, b) { return n + b.byteLength; }, 0)), at = 0;
+            bufs.forEach(function (b) { all.set(new Uint8Array(b), at); at += b.byteLength; });
+            return all.buffer;
+          }
+          if (!p.ok) throw new Error("depth.bin " + r.status);
+          return p.arrayBuffer().then(function (b) { bufs.push(b); return next(i + 1); });
+        });
+      }
+      return next(1);
+    });
+  }
+
   function load(baseUrl) {
     return Promise.all([
       fetch(baseUrl + "depth.json").then(function (r) { if (!r.ok) throw new Error("depth.json " + r.status); return r.json(); }),
-      fetch(baseUrl + "depth.bin").then(function (r) { if (!r.ok) throw new Error("depth.bin " + r.status); return r.arrayBuffer(); })
+      fetchBin(baseUrl + "depth.bin")
     ]).then(function (parts) {
       var meta = parts[0], buf = parts[1], w = {};
       meta.weights.forEach(function (e) {

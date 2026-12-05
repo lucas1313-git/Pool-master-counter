@@ -81,6 +81,22 @@ for (const rel of files) {
   fs.writeFileSync(dst, min);
   before += Buffer.byteLength(code); after += Buffer.byteLength(min);
 }
+// Cloudflare Pages takes no file over 25 MiB (2026-12-05, poolmastercounter.com): one that big is split
+// into name.part1, name.part2... of 24 MiB - only those its loader puts back together (SPLIT_OK); any other
+// stops the build
+const PART = 24 * 1024 * 1024, SPLIT_OK = ["camera/models/depth/depth.bin"];
+for (const rel of files) {
+  const dst = path.join(out, rel);
+  if (!fs.existsSync(dst) || fs.statSync(dst).size <= PART) continue;
+  if (SPLIT_OK.indexOf(rel) === -1) throw new Error(rel + " is over 24 MiB and nothing puts it back together from parts");
+  const buf = fs.readFileSync(dst);
+  for (let i = 0; i * PART < buf.length; i++) fs.writeFileSync(dst + ".part" + (i + 1), buf.subarray(i * PART, (i + 1) * PART));
+  fs.rmSync(dst);
+  console.log("split " + rel + " (" + (buf.length / 1024 / 1024).toFixed(1) + " MiB) into " + Math.ceil(buf.length / PART) + " parts");
+}
+// a missing file answers 404 (Cloudflare Pages, without a 404.html, answers every unknown address with the
+// app's page and 200 - a part asked for past the last, depth.bin.part3, would come back as HTML)
+fs.writeFileSync(path.join(out, "404.html"), '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Not found</title><body style="background:#1a0a0a;color:#f6efe9;font:18px system-ui;text-align:center;padding:60px 16px"><p>Not found.</p><p><a href="/" style="color:#e8b923">🎱 Pool Master Counter</a></p>');
 // GitHub Pages: serve files as they are (no Jekyll processing)
 fs.writeFileSync(path.join(out, ".nojekyll"), "");
 console.log("public build: " + files.length + " files, code " + (before / 1024 / 1024).toFixed(2) + " MB -> " + (after / 1024 / 1024).toFixed(2) + " MB, in " + out);
