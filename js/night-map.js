@@ -93,7 +93,7 @@
     "nightMap.keyPlay": "Solid: playing that match",
     "nightMap.keyAside": "Faint: not playing it",
     "nightMap.keyGold": "Gold: the winning side",
-    "nightMap.keyTeam": "Coloured ring: their team",
+    "nightMap.keyTeam": "Coloured ring, A or B: their team",
     "nightMap.keyTap": "Tap a player to follow them, a ball for its match.",
     "nightMap.matchNo": "Match {{n}}",
     "nightMap.versus": "{{a}} v {{b}}",
@@ -185,7 +185,13 @@
   // shows), nor of the team it plays; of those left, the colour furthest from its players' own (a ring in
   // nearly their colour wouldn't show). No yellow: gold is the winners'. -> per match, per side: a colour,
   // or null (one player on that side)
-  var TEAM_COLS = ["#f5f1e8", "#ff3b30", "#8a5cff", "#00d0e0", "#c6f432", "#ff4fc3", "#2f6bff", "#ff8c1a"], TEAM_CORE = 0.63;
+  // (and, the same day: "in the team Players circles i want the team A or B in it, also dime out the inner
+  // color so we can see better the team color" - the middle their colour darkened (TEAM_DIM), the team's
+  // letter on it: its seat on the board as saved (js/lib/night-timeline.js side.team), else A, B... by side)
+  var TEAM_COLS = ["#f5f1e8", "#ff3b30", "#8a5cff", "#00d0e0", "#c6f432", "#ff4fc3", "#2f6bff", "#ff8c1a"], TEAM_CORE = 0.63, TEAM_DIM = 0.6;
+  function teamLetters(night) {
+    return night.matches.map(function (m) { return m.sides.map(function (s, i) { return s.players.length > 1 ? s.team || String.fromCharCode(65 + i) : null; }); });
+  }
   function teamColours(night, idx) {
     var known = {}, before = [];
     function keyOf(ids) { return ids.slice().sort().join("+"); }
@@ -294,7 +300,7 @@
       var meet = m.sides.map(function (s, si) {
         var winner = m.winner === si;
         if (s.players.length < 2) return ball;
-        var t = node({ kind: "side", m: m, k: k, side: si, p: off(k, dirs[si][0] * SIDE, dirs[si][1] * SIDE), r: 8, winner: winner, ids: s.players });
+        var t = node({ kind: "side", m: m, k: k, side: si, p: off(k, dirs[si][0] * SIDE, dirs[si][1] * SIDE), r: 8, winner: winner, ids: s.players, ball: ball });
         line(t.p, ball.p, { kind: "sideIn", k: k, ids: s.players, winner: winner, w: winner ? 7 : 4 });
         return t;
       });
@@ -331,7 +337,7 @@
     // each match's slice as ▶ frames it: its ball first, its sides, who plays it
     var slices = [];
     nodes.forEach(function (nd) { if (nd.kind !== "player" || !nd.ghost) (slices[nd.k] = slices[nd.k] || []).push(nd); });
-    return { night: night, change: change, shape: shape === "spiral" ? "spiral" : "line", nodes: nodes, lines: lines, shapes: shapes, idx: idx, size: size + 40, slices: slices, teams: teamColours(night, idx) };
+    return { night: night, change: change, shape: shape === "spiral" ? "spiral" : "line", nodes: nodes, lines: lines, shapes: shapes, idx: idx, size: size + 40, slices: slices, teams: teamColours(night, idx), letters: teamLetters(night) };
   }
 
   // the ready views, as [turn, tilt]: for the table running left to right (a wide box), and top to bottom (a narrow one)
@@ -526,10 +532,22 @@
     function teamRing(k, id, P) {
       var s = sideOf(model.night.matches[k], id), now = s === -1 ? null : model.teams[k][s], U = window.PMCNightPlay ? window.PMCNightPlay.U : null;
       var ps = k > 0 ? sideOf(model.night.matches[k - 1], id) : -1, was = ps === -1 ? null : model.teams[k - 1][ps];
-      if (!P || !P.now || !U || P.u >= U[2] || was === now) return now ? { col: now, a: 1 } : null;
+      var nowL = s === -1 ? null : model.letters[k][s], wasL = ps === -1 ? null : model.letters[k - 1][ps];
+      if (!P || !P.now || !U || P.u >= U[2] || was === now) return now ? { col: now, a: 1, letter: nowL } : null;
       var b = c01((P.u - U[1]) / (U[2] - U[1]));
-      if (b < 0.5) return was ? { col: was, a: 1 - 2 * b } : null;
-      return now ? { col: now, a: 2 * b - 1 } : null;
+      if (b < 0.5) return was ? { col: was, a: 1 - 2 * b, letter: wasL } : null;
+      return now ? { col: now, a: 2 * b - 1, letter: nowL } : null;
+    }
+    // (a team's join ball: an arrow out of it to the game's ball, in its colour - its point short of that
+    // ball, however close the two sit; drawn under the join ball, which covers its base)
+    function joinArrow(q, r, b, rb, col, a) {
+      var dx = b[0] - q[0], dy = b[1] - q[1], d = Math.sqrt(dx * dx + dy * dy);
+      if (!(d > r + rb + 2)) return;
+      var ux = dx / d, uy = dy / d, len = Math.min(Math.max(5, r * 1.1), d - rb - r - 1), w = r * 0.75;
+      var tx = q[0] + ux * (r + len), ty = q[1] + uy * (r + len), bx = q[0] + ux * r * 0.4, by = q[1] + uy * r * 0.4;
+      ctx.globalAlpha = a; ctx.beginPath();
+      ctx.moveTo(tx, ty); ctx.lineTo(bx - uy * w, by + ux * w); ctx.lineTo(bx + uy * w, by - ux * w); ctx.closePath();
+      ctx.fillStyle = col; ctx.fill(); ctx.lineWidth = 1; ctx.strokeStyle = "rgba(0,0,0,0.6)"; ctx.stroke(); ctx.globalAlpha = 1;
     }
     function draw() {
       if (dead || !model || !W) return;
@@ -641,7 +659,14 @@
           ball(q[0], q[1], nd.ghost ? r * 0.8 : r, col, nd.ghost ? a : a * fg);
           // (👥 on a team: its colour round theirs)
           var ring = nd.ghost ? null : teamRing(nd.k, nd.id, P);
-          if (ring && ring.a > 0) { ball(q[0], q[1], r, ring.col, a * fg * ring.a); ball(q[0], q[1], r * TEAM_CORE, col, a * fg); }
+          if (ring && ring.a > 0) {
+            ball(q[0], q[1], r, ring.col, a * fg * ring.a);
+            ball(q[0], q[1], r * TEAM_CORE, mixHex(col, "#000000", TEAM_DIM * ring.a), a * fg);
+            if (ring.letter && r >= 7) {
+              ctx.globalAlpha = a * fg * ring.a; ctx.fillStyle = "#ffffff"; ctx.font = "900 " + Math.round(r * 0.95) + "px " + fam; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+              ctx.fillText(ring.letter, q[0], q[1] + r * 0.05); ctx.globalAlpha = 1;
+            }
+          }
           hits.push({ x: q[0], y: q[1], r: Math.max(16, r + 6), player: nd.id });
           // the name over it: in the first and the last slice (faint with the ball); in between for who plays, when followed or from near enough to read it
           // (▶: and for who plays the match on show, whatever the distance)
@@ -667,8 +692,14 @@
             labels.push({ x: q[0], y: q[1] - r - 4, text: pl.short || pl.name, extra: extra, extraCol: extraCol, extra2: extra2, extra2Col: extra2Col, col: col, a: (nd.ghost ? Math.max(0.45, a) * (dimmed([nd.id]) ? 0.3 : 1) : a) * (P ? c01(P.pop * 2) : 1) * (nd.k === closeK ? 1 : back), d: q[2], bold: true, rank: now ? 0.5 : nd.ghost ? 2.5 : ends ? 1 : hi === nd.id ? 1 : 3, big: now && nd.k === closeK });
           }
         } else if (nd.kind === "side") {
+          // 👥 a team's join ball (the same day: "the little gray rounds that represent team joins should be the
+          // color of the team and have an arrow pointing toward the game ball"): its team's colour - a gold ring
+          // round it as the team wins - and an arrow to the game's ball
           if (hi !== null && nd.ids.indexOf(hi) === -1) a = 0.15;
-          ball(q[0], q[1], r, nd.winner ? (gold < 1 ? mixHex(GREY, GOLD, gold) : GOLD) : GREY, a * fg);
+          var tc = model.teams[nd.k][nd.side] || GREY, bq = nd.ball.q;
+          if (nd.winner && gold > 0) { ctx.globalAlpha = a * fg * gold; ctx.beginPath(); ctx.arc(q[0], q[1], r + Math.max(1.5, 2.6 * q[3]), 0, Math.PI * 2); ctx.fillStyle = GOLD; ctx.fill(); ctx.globalAlpha = 1; }
+          if (bq) joinArrow(q, r, bq, Math.max(2.5, nd.ball.r * bq[3]) * it.sc, tc, a * fg);
+          ball(q[0], q[1], r, tc, a * fg);
         } else {
           var m = nd.m, mine = hi === null || m.sides.some(function (s) { return s.players.indexOf(hi) !== -1; });
           a = mine ? 1 : 0.2;
@@ -1125,7 +1156,7 @@
       player: function () { return player; },
       state: function () {
         return { matches: model ? model.night.matches.length : 0, players: model ? model.night.players.length : 0, nodes: model ? model.nodes.length : 0, highlight: hi, selected: sel, shape: shape, view: cam.name, yaw: cam.yaw, pitch: cam.pitch, zoom: cam.zoom, width: W,
-          reveal: reveal, drawn: drawn, play: player ? player.state() : null, guide: guide, shot: shownShot, card: shownCard, balls: ballR.slice(), filmed: { frames: filmed.frames, close: filmed.close, cards: filmed.cards }, teams: model ? model.teams : null };
+          reveal: reveal, drawn: drawn, play: player ? player.state() : null, guide: guide, shot: shownShot, card: shownCard, balls: ballR.slice(), filmed: { frames: filmed.frames, close: filmed.close, cards: filmed.cards }, teams: model ? model.teams : null, letters: model ? model.letters : null };
       }
     };
   }

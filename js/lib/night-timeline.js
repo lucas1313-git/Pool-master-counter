@@ -148,6 +148,8 @@
         raceTally: g.raceTally || null, raceTeams: g.raceTeams || null, raceId: g.raceId || null, ts: ts, names: sideNames, sides: sides, keys: sides.map(sideKey),
         points: hasPoints ? sideNames.map(function (names) { return names.reduce(function (t, n) { return t + (typeof g.scores[n] === "number" ? g.scores[n] : 0); }, 0); }) : null,
         ballsLeft: typeof g.ballsLeftOnTable === "number" ? g.ballsLeftOnTable : null, skunk: !!g.skunk,
+        // (a team game: its winners' team on the board - "A" or "B")
+        teamId: isTeam && typeof g.teamId === "string" && g.teamId.length <= 2 ? g.teamId : null,
         tournamentId: tournamentOf(g, r.winners.concat(r.losers))
       };
     });
@@ -212,6 +214,14 @@
         });
       });
       var one = m.racks.length === 1;
+      // each team's seat on the board ("A" or "B") as its racks were saved: their winners' team - the other
+      // side, of two, the other one
+      var seat = {};
+      m.racks.forEach(function (rk) {
+        if (!rk.teamId) return;
+        if (!(rk.keys[0] in seat)) seat[rk.keys[0]] = rk.teamId;
+        if (rk.keys.length === 2 && /^[AB]$/.test(rk.teamId) && !(rk.keys[1] in seat)) seat[rk.keys[1]] = rk.teamId === "A" ? "B" : "A";
+      });
       return {
         n: i + 1,
         startedAt: startMs === null ? null : localIso(startMs), endedAt: localIso(last.endMs), startEstimated: first.startMs === null,
@@ -220,6 +230,7 @@
         raceTo: isRace ? Math.max.apply(null, raceTos) : undefined, finished: !m.racing || m.closed,
         sides: m.sides.map(function (ids, s) {
           var side = { players: ids, score: m.wins[m.keys[s]] };
+          if (ids.length > 1 && seat[m.keys[s]]) side.team = seat[m.keys[s]];
           if (isRace && m.raceTo[m.keys[s]]) side.raceTo = m.raceTo[m.keys[s]];
           // (a rack's points are in its own order - its winners first: found by the side's players)
           if (last.points) side.points = last.points[last.keys.indexOf(m.keys[s])];
