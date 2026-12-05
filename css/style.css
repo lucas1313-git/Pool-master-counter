@@ -12530,7 +12530,8 @@ body.network-guest-mode .now-playing-stop-race {
   width: 1.4em;
   height: 1.4em;
   font-size: 0.85em;
-  margin-right: 8px;
+  /* (after the name: room between them) */
+  margin: 0 0 0 0.45em;
 }
 /* (the keypad's number rides on the chip, small) */
 #app .player-panel .team-credit-chip .keypad-number-badge {
