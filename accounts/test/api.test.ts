@@ -93,7 +93,8 @@ describe('POST /signup', () => {
     assert.ok(mail);
     assert.match(mail.link, /^https:\/\/poolmastercounter\.com\/verify-email\?token=[A-Za-z0-9_-]{43}$/);
     assert.match(mail.text, /verify-email\?token=/);
-    assert.match(mail.html, /Hi Luc Martin,/);
+    assert.match(mail.html, />Hi,<\/p>/); // never the name typed at sign-up (security review 2026-12-06)
+    assert.ok(!mail.html.includes('Luc Martin') && !mail.text.includes('Luc Martin'));
     assert.match(mail.text, /If you didn't create this account, ignore this email\./);
   });
 
@@ -817,7 +818,7 @@ describe('POST /email/resend', () => {
     await h.settle();
     assert.equal(h.outbox.messages.length, before + 1);
     const mail = h.outbox.latest('resend@example.com', 'verify-email');
-    assert.match(mail?.html ?? '', /Hi Rae,/);
+    assert.match(mail?.html ?? '', />Hi,<\/p>/); // never the name typed at sign-up (security review 2026-12-06)
     assert.match(mail?.text ?? '', /If you didn't create this account, ignore this email\./);
     // A new link; each one works until it is used.
     const token = h.tokenFromEmail('resend@example.com', 'verify-email');
@@ -939,6 +940,15 @@ describe('development outbox endpoint', () => {
     const r = await dev.client().get('/dev/outbox?to=outbox@example.com');
     assert.equal(r.status, 200);
     assert.equal(r.json.messages[0].kind, 'verify-email');
+    // Security review 2026-12-06 (DNS rebinding): a page on evil.example pointing its name at 127.0.0.1
+    // reads this server as "same origin" - the Host header still says evil.example.
+    for (const host of ['evil.example:4900', 'localhost.evil.example', '127.0.0.1.nip.io:4900']) {
+      const rebound = await dev.client().call('GET', '/dev/outbox?to=outbox@example.com', undefined, { headers: { host } });
+      assert.equal(rebound.status, 404, host);
+    }
+    for (const host of ['localhost:4900', '127.0.0.1:4900', '[::1]:4900']) {
+      assert.equal((await dev.client().call('GET', '/dev/outbox', undefined, { headers: { host } })).status, 200, host);
+    }
     dev.close();
     assert.equal((await h.client().get('/dev/outbox')).status, 404);
   });

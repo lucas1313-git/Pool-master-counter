@@ -42,7 +42,8 @@
     // Cloudflare Turnstile on sign-up, forgot and "send the link again" (its secret: wrangler secret put TURNSTILE_SECRET)
     "TURNSTILE_SITE_KEY": "0x4AAAAAAGin2KnmS8uVLMZh",
     // Shared sessions ("spaces", docs/sessions-api.md). Site managers: accounts whose CONFIRMED email is
-    // listed here (comma-separated) can see and do everything on every session.
+    // listed here (comma-separated), and whose password was set once with "Forgot password" (proof the
+    // mailbox is theirs; docs/security-review-2026-12-06-spaces.md), can see and do everything on every session.
     "ADMIN_EMAILS": "lucas1313@gmail.com",
     // Most bytes one session's data may take (50 MiB), sessions one user may own, and the cap on all
     // sessions together (8 GiB - a D1 database stops at 10 GB, and sign-in lives in it too).

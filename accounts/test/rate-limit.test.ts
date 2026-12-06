@@ -129,6 +129,41 @@ describe('rate limits', () => {
     assert.equal((await h.client({ ip: '2001:db8:aa:bc::1' }).post('/login', { email: 'v6-x@example.com', password: OTHER_PASSWORD })).status, 401);
   });
 
+  // Security review 2026-12-06: one /48 (free from IPv6 tunnel brokers) holds 65,536 /64s.
+  it('stops an attacker who rotates /64s inside one /48 (200 sign-in attempts per 15 min), not the next /48', async () => {
+    assert.equal(RATE_LIMITS.loginNet.limit, 200);
+    for (let i = 0; i < RATE_LIMITS.loginNet.limit; i++) {
+      const r = await h.client({ ip: `2001:db8:77:${(i + 1).toString(16)}::1` }).post('/login', { email: `spray-${i}@example.com`, password: OTHER_PASSWORD });
+      assert.equal(r.status, 401, `attempt ${i}`);
+    }
+    const blocked = await h.client({ ip: '2001:db8:77:ffff::1' }).post('/login', { email: 'spray-x@example.com', password: OTHER_PASSWORD });
+    assertLimited(blocked);
+    assert.ok(blocked.json.retryAfter <= 15 * 60);
+    // A refused attempt isn't counted further: the target's own per-email allowance is untouched.
+    const row = await h.db.prepare('SELECT count FROM rate_limits WHERE key = ?1').bind(sha256Hex('loginEmail:spray-x@example.com')).first();
+    assert.equal(row, null);
+    // The next /48, and IPv4, are someone else.
+    assert.equal((await h.client({ ip: '2001:db8:78::1' }).post('/login', { email: 'spray-x@example.com', password: OTHER_PASSWORD })).status, 401);
+    assert.equal((await h.client({ ip: '203.0.113.77' }).post('/login', { email: 'spray-x@example.com', password: OTHER_PASSWORD })).status, 401);
+  });
+
+  it('limits sign-up, forgot, resend and link submissions per /48 too', async () => {
+    h.close();
+    h = new Harness({ rateLimits: { signupNet: { limit: 3, windowMs: 60 * MIN }, forgotNet: { limit: 3, windowMs: 60 * MIN }, resendNet: { limit: 3, windowMs: 60 * MIN }, tokenNet: { limit: 3, windowMs: 15 * MIN } } });
+    const fresh = (i: number) => h.client({ ip: `2001:db8:99:${(i + 1).toString(16)}::1` });
+    const calls: Array<[string, (i: number) => unknown]> = [
+      ['/signup', (i) => ({ email: `n${i}@example.com`, password: GOOD_PASSWORD })],
+      ['/password/forgot', (i) => ({ email: `n${i}@example.com` })],
+      ['/email/resend', (i) => ({ email: `n${i}@example.com` })],
+      ['/email/verify', () => ({ token: 'A'.repeat(43) })],
+    ];
+    let n = 0;
+    for (const [path, body] of calls) {
+      for (let i = 0; i < 3; i++) assert.notEqual((await fresh(n++).post(path, body(i))).status, 429, `${path} ${i}`);
+      assertLimited(await fresh(n++).post(path, body(9)));
+    }
+  });
+
   it('does not count an attempt the per-IP limit refused against the per-email limits', async () => {
     await h.signup('bystander@example.com');
     const ip = '203.0.113.90';

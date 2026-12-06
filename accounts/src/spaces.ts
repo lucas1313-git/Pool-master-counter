@@ -95,7 +95,18 @@ import {
   type SpaceRow,
 } from './space-store.ts';
 import type { SessionWithUser, UserRow } from './store.ts';
-import { allowOnly, docKeyProblem, readChoice, readEmail, readPlayerName, readSpaceName, DOC_KEY, type JsonObject } from './validate.ts';
+import {
+  allowOnly,
+  docKeyProblem,
+  jsonShapeProblem,
+  parseJsonObject,
+  readChoice,
+  readEmail,
+  readPlayerName,
+  readSpaceName,
+  DOC_KEY,
+  type JsonObject,
+} from './validate.ts';
 
 /** What app.ts lends these routes (its session, rate-limit and email helpers). */
 export interface RouteHelpers {
@@ -121,6 +132,10 @@ const CONFLICT_VALUE_BUDGET = 4_000_000;
 export const MAX_CHANGES_LIMIT = 500;
 export const MAX_CHANGES_LIMIT_NO_VALUES = 2000;
 const MAX_PAGE = 100;
+/** SQLite's (and D1's) JSON nesting limit: json_valid refuses a value nested deeper. */
+export const MAX_VALUE_DEPTH = 1000;
+/** Objects and arrays in one write body, counted before parsing (~30 MB parsed at most; real data has far fewer). */
+export const MAX_WRITE_CONTAINERS = 500_000;
 
 /** The body-size limit app.ts applies to a path (a document write may be big; nothing else is). */
 export function bodyLimitFor(path: string): number {
@@ -131,12 +146,24 @@ export function bodyLimitFor(path: string): number {
 
 // ---- who is asking ---------------------------------------------------------------------------
 
-/**
- * A site manager: an enabled account whose CONFIRMED email is in ADMIN_EMAILS. Nothing a client sends
- * can make anyone one.
- */
-export function isSiteManager(config: Config, user: Pick<UserRow, 'email' | 'email_verified_at' | 'disabled_at'>): boolean {
+type SiteManagerFields = Pick<UserRow, 'email' | 'email_verified_at' | 'disabled_at' | 'password_reset_at'>;
+
+/** An enabled, confirmed account whose address is in ADMIN_EMAILS (site manager or not yet: see below). */
+function hasAdminAddress(config: Config, user: SiteManagerFields): boolean {
   return user.email_verified_at !== null && user.disabled_at === null && config.adminEmails.includes(user.email.toLowerCase());
+}
+
+/**
+ * A site manager: an enabled account whose CONFIRMED email is in ADMIN_EMAILS, and whose password was
+ * set through an emailed reset link ("Forgot password" once). Nothing a client sends can make anyone one.
+ *
+ * Why the reset: anyone can sign up with the admin's address and choose the password; if the real owner
+ * then presses "Confirm my email" in the message they get, the account is confirmed but someone else
+ * knows its password (pre-hijacking). A reset proves the mailbox AND gives the password to whoever reads
+ * it, signing everyone else out (security review 2026-12-06).
+ */
+export function isSiteManager(config: Config, user: SiteManagerFields): boolean {
+  return hasAdminAddress(config, user) && user.password_reset_at !== null;
 }
 
 interface Who {
@@ -323,6 +350,24 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
   async function input(c: Ctx, allowed: readonly string[]): Promise<JsonObject> {
     const body = await h.body(c);
     allowOnly(body, allowed);
+    return body;
+  }
+
+  /**
+   * A document write's body (up to 8 MiB): its shape is checked before it is parsed - values nested
+   * deeper than the database's JSON limit, or more objects and arrays than a Worker's memory should
+   * hold, are refused without building them (see jsonShapeProblem).
+   */
+  async function writeInput(c: Ctx): Promise<JsonObject> {
+    const text = await c.req.text();
+    // the body itself and each op are two levels around a value, plus "ops"
+    const problem = jsonShapeProblem(text, MAX_VALUE_DEPTH + 3, MAX_WRITE_CONTAINERS);
+    if (problem === 'too_deep') throw invalidInput('ops', `A value can be nested at most ${MAX_VALUE_DEPTH} levels deep.`);
+    if (problem === 'too_many') {
+      throw invalidInput('ops', `At most ${MAX_WRITE_CONTAINERS} objects and arrays in one write: send fewer documents at a time.`);
+    }
+    const body = parseJsonObject(text);
+    allowOnly(body, ['ops']);
     return body;
   }
 
@@ -641,7 +686,7 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     if (a.role === 'owner') {
       throw new ApiError(409, 'owner_must_transfer', 'You own this session: hand it over to another member (or delete it) before leaving.');
     }
-    if (!(await leaveSpace(db(c), a.space.id, who.user.id))) throw raced();
+    if (!(await leaveSpace(db(c), a.space.id, who.user.id, now(c)))) throw raced();
     await audit(c, { type: 'member_left', spaceId: a.space.id, actorUserId: who.user.id, targetUserId: who.user.id, detail: a.role });
     return c.body(null, 204);
   });
@@ -778,7 +823,7 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     if (target.role === 'owner') throw forbidden("The owner can't be removed: the session can be handed over (transfer) instead.");
     const perm: Perm = target.role === 'manager' ? 'managers' : 'members';
     if (!can(a, perm)) throw forbidden('Only the owner of the session can remove a manager.');
-    if (!(await removeMember(db(c), a.space.id, target.userId, target.role, a.actor))) throw raced();
+    if (!(await removeMember(db(c), a.space.id, target.userId, target.role, a.actor, now(c)))) throw raced();
     await audit(c, {
       type: 'member_removed',
       spaceId: a.space.id,
@@ -946,7 +991,7 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     await h.limit(c, ['spaceWriteIp', h.ipSubject(c)], ['spaceWriteUser', who.user.id]);
     const a = await access(c, who);
     need(a, 'write');
-    const body = await input(c, ['ops']);
+    const body = await writeInput(c);
     const ops = readOps(body);
     const d = h.deps(c);
     const outcome = await writeDocs(d.db, {
@@ -998,7 +1043,13 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
 
   async function siteManager(c: Ctx): Promise<Who> {
     const who = await signedIn(c);
-    if (!who.actor.siteManager) throw forbidden('This is for site managers only.');
+    if (!who.actor.siteManager) {
+      // Only the person whose (confirmed) address is in ADMIN_EMAILS sees how to switch it on.
+      if (hasAdminAddress(h.deps(c).config, who.user)) {
+        throw forbidden('To use site-manager rights, choose a new password once with "Forgot password" (it proves this address is yours), then sign in again.');
+      }
+      throw forbidden('This is for site managers only.');
+    }
     await h.limit(c, ['adminUser', who.user.id]);
     return who;
   }
@@ -1128,9 +1179,17 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     const id = param(c, 'userId');
     const user = isId(id)
       ? await db(c)
-          .prepare('SELECT id, email, name, email_verified_at, disabled_at, created_at FROM users WHERE id = ?1')
+          .prepare('SELECT id, email, name, email_verified_at, disabled_at, password_reset_at, created_at FROM users WHERE id = ?1')
           .bind(id)
-          .first<{ id: string; email: string; name: string | null; email_verified_at: number | null; disabled_at: number | null; created_at: number }>()
+          .first<{
+            id: string;
+            email: string;
+            name: string | null;
+            email_verified_at: number | null;
+            disabled_at: number | null;
+            password_reset_at: number | null;
+            created_at: number;
+          }>()
       : null;
     if (!user) throw notFound('account');
     const spaces = await adminUserSpaces(db(c), user.id);

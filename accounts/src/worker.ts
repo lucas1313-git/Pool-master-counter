@@ -1,13 +1,13 @@
 // Cloudflare Workers entry: the accounts API over the D1 binding `DB`.
 // Planned route: poolmastercounter.com/api/account/* (same origin as the pages). See wrangler.jsonc.
 import { createAccountsApp, type Deps } from './app.ts';
-import { loadConfig } from './config.ts';
+import { loadConfig, turnstileHostnames } from './config.ts';
 import type { SqlDatabase } from './db.ts';
 import { OutboxSender, selectEmailSender, type CloudflareEmailBinding } from './email.ts';
 import { createPasswordHasher } from './password.ts';
 import { cleanupSpaces } from './space-store.ts';
 import { cleanup } from './store.ts';
-import { createTurnstileVerifier } from './turnstile.ts';
+import { createTurnstileVerifier, SITEVERIFY_TIMEOUT_MS } from './turnstile.ts';
 
 export interface WorkerEnv {
   DB: SqlDatabase;
@@ -36,7 +36,7 @@ function sharedDeps(env: WorkerEnv): Shared {
     config,
     email,
     hasher: createPasswordHasher({ pepper: config.passwordPepper }),
-    turnstile: config.turnstileSecret ? createTurnstileVerifier(config.turnstileSecret) : null,
+    turnstile: config.turnstileSecret ? createTurnstileVerifier(config.turnstileSecret, fetch, SITEVERIFY_TIMEOUT_MS, turnstileHostnames(config)) : null,
     now: Date.now,
     devOutbox: devOutbox && email === devOutbox ? devOutbox : null,
   };

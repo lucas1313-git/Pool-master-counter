@@ -16,7 +16,7 @@ the security pass build from. The code is in [`accounts/`](../accounts/): `src/s
 | session manager / owner | `owner` | Exactly one per space: its creator, or whoever it was handed to |
 | sub-manager | `manager` | Named by the owner, or a request approved by the owner or a site manager |
 | player | `player` | Was given access: reads the space's data, can't change it |
-| site manager | site manager (`ADMIN_EMAILS`) | lucas1313@gmail.com (the env var `ADMIN_EMAILS`, comma-separated). Sees and does everything on every space |
+| site manager | site manager (`ADMIN_EMAILS`) | lucas1313@gmail.com (the env var `ADMIN_EMAILS`, comma-separated). Sees and does everything on every space. The account needs a confirmed address **and its password set once with "Forgot password"** (the reset proves whoever chose the password reads the mailbox - see [the security review](security-review-2026-12-06-spaces.md), finding 1); until then `/admin` answers `403 forbidden` with a message saying so, to that account only |
 
 ## Ground rules for every client
 
@@ -166,14 +166,14 @@ success answers. `400 invalid_input` (with `field`), `401`, `403 email_not_verif
 | `POST /spaces/:id/rename` | owner | `{ name }` | **`200 { space }`**. `403`, `404`, `409 conflict` (changed meanwhile - reload) |
 | `POST /spaces/:id/invite-code` | owner, managers | `{}` | **`200 { inviteCode }`** - the old code stops working at once. `403`, `404` |
 | `POST /spaces/:id/transfer` | owner | `{ userId }` (a manager or player of this space) | **`200 { space }`** - the target is owner, the old owner a manager (the view is the caller's after the change). `404` (not a member), `409 conflict` (already the owner, or changed meanwhile), `409 limit_reached` (the target owns the maximum), `403` |
-| `POST /spaces/:id/leave` | managers, players | `{}` | **`204`**. `409 owner_must_transfer`. `404` |
+| `POST /spaces/:id/leave` | managers, players | `{}` | **`204`** - my pending requests in this space are closed (`superseded`). `409 owner_must_transfer`. `404` |
 | `POST /spaces/:id/delete` | owner | `{}` | **`200 { ok: true, deletedAt, purgeAt }`** - hidden from everyone at once; purged after 30 days (until then a site manager can restore it). `403`, `404` |
 | `GET /spaces/:id/events?before=&limit=` | owner, managers | | **`200 { events: [event], before }`** - newest first, `limit` 1-100 (default 50); pass `before` back for the next page (`null` at the end). `403`, `404` |
 | `POST /spaces/:id/request-manager` | players | `{}` | **`202 { request }`** (as `join`'s). `409 already_member` (manager/owner), `409 limit_reached`, `404` |
 | `POST /spaces/:id/requests/:requestId/approve` | join: owner, managers; manager: owner | `{}` | **`200 { request: { id, kind, status: "approved" } }`** - the person is a player (join) or a manager (manager request; an existing player is upgraded). `404` (no such request in this space), `409 not_pending` (already answered - e.g. by someone else a moment ago), `403 forbidden` (a manager answering a manager request), `403 cannot_decide_own_request`, `409 limit_reached` (space full, or they're in 200 spaces) |
 | `POST /spaces/:id/requests/:requestId/deny` | same | `{}` | **`200 { request: { id, kind, status: "denied" } }`**. Same errors |
 | `POST /spaces/:id/members/:userId/role` | owner | `{ role: "manager" \| "player" }` | **`200 { member: { userId, role } }`**. `403` (not the owner; my own role; the owner's role), `404` (not a member) |
-| `POST /spaces/:id/members/:userId/remove` | players: owner, managers; managers: owner | `{}` | **`204`**. `403` (myself - use leave; the owner; a manager removing a manager), `404`, `409 conflict` (their role changed meanwhile) |
+| `POST /spaces/:id/members/:userId/remove` | players: owner, managers; managers: owner | `{}` | **`204`** - their pending requests in this space are closed (`superseded`): an old "make me a manager" can't bring them back. `403` (myself - use leave; the owner; a manager removing a manager), `404`, `409 conflict` (their role changed meanwhile) |
 | `POST /spaces/:id/members/:userId/player` | owner, managers | `{ playerName: "<1-80 characters>" \| null }` | **`200 { member: { userId, playerName } }`** - links the member to a roster name in this space's data (`null` unlinks). One name per member, one member per name (case-insensitive): `409 conflict` (`field: "playerName"`). `404` |
 | `POST /spaces/:id/invites` | player invitations: owner, managers; manager invitations: owner | `{ email, role?: "player" \| "manager" }` | **`202 { invite }`** - **the same answer whether or not the address has an account or is already a member**. An email goes to the address (at most 3 a day to one address; past that silently none). Inviting the same address again renews the pending invitation (a manager can't turn the owner's manager invitation into a player one). `403`, `409 limit_reached` (200 waiting) |
 | `POST /spaces/:id/invites/:inviteId/revoke` | as above, by the invitation's role | `{}` | **`200 { ok: true }`**. `404`, `409 not_pending`, `403` |
@@ -183,7 +183,9 @@ success answers. `400 invalid_input` (with `field`), `401`, `403 email_not_verif
 
 ### Site managers (`/admin`)
 
-Signed-in users who aren't site managers get `403 forbidden`. Site managers answer requests, change
+Signed-in users who aren't site managers get `403 forbidden`. (The account whose confirmed address is
+in `ADMIN_EMAILS` but hasn't set its password with "Forgot password" yet gets the same `403 forbidden`,
+with a `message` telling it to do that once - show the message on `/admin`.) Site managers answer requests, change
 roles, remove members, transfer and delete **through the space endpoints above** (they may do all of it
 on every space; the audit trail marks it `viaSiteManager`). The admin endpoints add the cross-space lists,
 deleted spaces and restoring:
@@ -243,6 +245,9 @@ one **document** of the space: a key and a JSON value.
   these itself (and anything else device-only: `poolMasterCounter.challongeClientId.v1`,
   `poolMasterCounter.driveBrowserClientId.v1`, the account flash key...). Think twice about
   `poolMasterCounter.contacts.v1` too: every player of the space can read it.
+- **JavaScript's reserved names are refused too** (same answer): a key containing `__proto__`, or one
+  that is exactly `constructor` or `prototype` (any case). Even so, keep received documents in a `Map`
+  (or `Object.create(null)`), never `cache[doc.key] = doc.value` on a plain object.
 
 ### Values
 
@@ -251,6 +256,9 @@ one **document** of the space: a key and a JSON value.
   re-serialise. For IndexedDB, the structured value as JSON.
 - **At most 1,500,000 bytes** as UTF-8 JSON text (`JSON.stringify(value)`) → else `413
   payload_too_large` with `field: "ops[i].value"`. Bigger values are split into parts (below).
+- **Nested at most 1000 levels deep** (the database's JSON limit), and **at most 500,000 objects and
+  arrays in one write body** (a Worker's memory) → else `400 invalid_input` with `field: "ops"`, checked
+  before the body is parsed. A localStorage value sent as a JSON string counts as no object at all.
 - The server never looks inside a value and never renders it. It does check it is JSON.
 
 ### Versions and the change counter
@@ -340,7 +348,10 @@ The recommended convention (the server sees ordinary documents):
 4. If parts and manifest fit in one batch (≤ 100 ops, ≤ 8 MiB body), write them together - atomic.
    Otherwise write the parts first (in as many batches as needed; a new `gen` touches nothing readers
    use), then the manifest last.
-5. Then delete the previous generation's parts (`delete: true` with their versions).
+5. Then delete the previous generation's parts (`delete: true` with their versions). Each deleted part
+   stays a tombstone for 30 days and counts against the quota (twice its key + 256 bytes): a 6 MB
+   value re-split into 15 parts every 2 seconds of a 4-hour night leaves ~100,000 tombstones, ~40 MB.
+   Write a new generation only when the value changed, and debounce big values far more than small ones.
 6. Reading: get the manifest; if it has `$pmcParts`, `docs/get` its parts (ask again for `omitted`
    ones), join in order, check the length, `JSON.parse`. If a part is missing (a writer replaced the
    generation meanwhile), read the manifest again.
@@ -375,11 +386,11 @@ A player can only read: their device downloads (`changes?since=0`), never upload
 | Spaces one user may be in | 200 |
 | Members per space | 500 |
 | Pending requests / invitations per space | 200 / 200 |
-| Data per space | `SPACE_QUOTA_BYTES` (50 MiB) - each document counts its value's UTF-8 bytes + its key + 64 |
+| Data per space | `SPACE_QUOTA_BYTES` (50 MiB) - each document counts its value's UTF-8 bytes + twice its key + 256 (what the row and its indexes really take on disk; a deletion keeps the key and the 256) |
 | All spaces together | `SPACES_TOTAL_BYTES` (8 GiB; D1 stops at 10 GB) → `507 storage_full` |
 | Documents per space | 20,000 live |
 | A document's value | 1,500,000 bytes of JSON |
-| A write batch | 1-100 ops, body ≤ 8 MiB |
+| A write batch | 1-100 ops, body ≤ 8 MiB, ≤ 500,000 objects and arrays, values nested ≤ 1000 deep |
 | A get | 1-100 keys, answer ≤ ~6 MB of values (rest `omitted`) |
 | A changes page | `limit` ≤ 500 (2000 without values), ≤ ~6 MB of values |
 | Admin / events pages | `limit` ≤ 100 |
@@ -442,3 +453,8 @@ Rate limits (per user unless said; `429` + `Retry-After`):
 - Things worth attacking hardest are listed in the backend's hand-over report (races between
   approvals/removals/transfers, the write guard, enumeration through timing, the email notices,
   the invite flow, quota/storage exhaustion with many accounts).
+- **Red-team pass done 2026-12-06**: [docs/security-review-2026-12-06-spaces.md](security-review-2026-12-06-spaces.md) -
+  the findings, what was fixed (site managers need a password reset once; no typed names in emails;
+  per-/48 limits; the quota counts rows as they really are on disk; write bodies' shape checked before
+  parsing; Turnstile's hostname; dev servers answer only localhost; removal closes pending requests;
+  reserved key names) and what held up.

@@ -167,6 +167,20 @@ export class Harness {
     return { client, user };
   }
 
+  /**
+   * Signs a new user up and takes the account over with "Forgot password" (the reset confirms the address
+   * and signs in): the signed-in client and the user. Site managers need this step (isSiteManager).
+   */
+  async signedInWithReset(email: string, password = GOOD_PASSWORD, name?: string): Promise<{ client: Client; user: any }> {
+    const { user } = await this.signup(email, 'a sign-up pass phrase', name);
+    await this.client().post('/password/forgot', { email });
+    await this.settle();
+    const client = this.client();
+    const reply = await client.post('/password/reset', { token: this.tokenFromEmail(email, 'reset-password'), password });
+    if (reply.status !== 200 || !client.cookie) throw new Error(`reset failed: ${reply.status} ${JSON.stringify(reply.json)}`);
+    return { client, user: { ...user, emailVerified: true } };
+  }
+
   /** The token inside the newest email of a kind sent to `to`. */
   tokenFromEmail(to: string, kind: 'verify-email' | 'reset-password'): string {
     const message = this.outbox.latest(to, kind);

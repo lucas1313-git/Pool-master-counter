@@ -4,10 +4,10 @@
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { getCookie } from 'hono/cookie';
-import { isAllowedOrigin, type Config } from './config.ts';
+import { isAllowedOrigin, isLoopbackHost, type Config } from './config.ts';
 import { isWellFormedToken } from './crypto.ts';
 import type { SqlDatabase } from './db.ts';
-import { rateLimitIpSubject } from './ip.ts';
+import { rateLimitIpSubject, rateLimitNetworkSubject } from './ip.ts';
 import { passwordResetEmail, verificationEmail, type EmailSender, type OutboxSender } from './email.ts';
 import { ApiError, emailNotVerified, invalidCredentials, invalidToken, notSignedIn, rateLimited } from './errors.ts';
 import type { PasswordHasher } from './password.ts';
@@ -28,6 +28,7 @@ import {
   findUserByEmail,
   findUserById,
   markEmailVerified,
+  markPasswordReset,
   peekPasswordReset,
   publicUser,
   recordEvent,
@@ -167,6 +168,15 @@ function ipSubject(c: Ctx): string {
   return rateLimitIpSubject(deps(c).clientIp);
 }
 
+/**
+ * The wider per-network check that goes before a per-IP one: the caller's IPv6 /48 (none for IPv4,
+ * which has only the per-IP limit). See rateLimitNetworkSubject in src/ip.ts.
+ */
+function netCheck(c: Ctx, bucket: RateLimitBucket): Array<[RateLimitBucket, string]> {
+  const net = rateLimitNetworkSubject(deps(c).clientIp);
+  return net ? [[bucket, net]] : [];
+}
+
 /** Subject of the per-email-from-one-IP sign-in limit. Emails never contain spaces. */
 function emailIpSubject(c: Ctx, email: string): string {
   return `${email.toLowerCase()} ${ipSubject(c)}`;
@@ -217,7 +227,7 @@ function afterAnswer(c: Ctx, what: string, task: () => Promise<void>): void {
 async function sendVerification(c: Ctx, user: UserRow): Promise<void> {
   const d = deps(c);
   const token = await createEmailVerification(d.db, user.id, user.email, d.now());
-  const message = verificationEmail(user.email, user.name, link(c, '/verify-email', token));
+  const message = verificationEmail(user.email, link(c, '/verify-email', token));
   afterAnswer(c, 'sending email', () => d.email.send(message));
   await audit(c, { type: 'email_verification_sent', userId: user.id, accountId: user.account_id });
 }
@@ -315,7 +325,7 @@ export function createAccountsApp(resolve: DepsResolver): Hono<AppEnv> {
     const name = readOptionalName(input);
     const password = readPassword(input, 'password');
     checkPasswordRules(password, email, 'password');
-    await limit(c, ['signupIp', ipSubject(c)]);
+    await limit(c, ...netCheck(c, 'signupNet'), ['signupIp', ipSubject(c)]);
     await checkTurnstile(c, input);
 
     if (await findUserByEmail(d.db, email)) throw emailTaken();
@@ -338,7 +348,7 @@ export function createAccountsApp(resolve: DepsResolver): Hono<AppEnv> {
     const input = await body(c);
     const email = readEmail(input);
     const password = readPassword(input, 'password');
-    await limit(c, ['loginIp', ipSubject(c)], ['loginEmailIp', emailIpSubject(c, email)], ['loginEmail', email]);
+    await limit(c, ...netCheck(c, 'loginNet'), ['loginIp', ipSubject(c)], ['loginEmailIp', emailIpSubject(c, email)], ['loginEmail', email]);
 
     const user = await findUserByEmail(d.db, email);
     let ok = false;
@@ -397,7 +407,7 @@ export function createAccountsApp(resolve: DepsResolver): Hono<AppEnv> {
     const d = deps(c);
     const input = await body(c);
     const email = readEmail(input);
-    await limit(c, ['forgotIp', ipSubject(c)], ['forgotEmail', email]);
+    await limit(c, ...netCheck(c, 'forgotNet'), ['forgotIp', ipSubject(c)], ['forgotEmail', email]);
     await checkTurnstile(c, input);
 
     // Looked up and sent after the response, so its timing says nothing about the account existing.
@@ -407,7 +417,7 @@ export function createAccountsApp(resolve: DepsResolver): Hono<AppEnv> {
       if (!user || user.disabled_at !== null) return;
       const token = await createPasswordReset(d.db, user.id, d.now());
       await audit(c, { type: 'password_reset_requested', userId: user.id, accountId: user.account_id });
-      await d.email.send(passwordResetEmail(user.email, user.name, link(c, '/reset-password', token)));
+      await d.email.send(passwordResetEmail(user.email, link(c, '/reset-password', token)));
     });
     return c.json({ ok: true }, 202);
   });
@@ -419,7 +429,7 @@ export function createAccountsApp(resolve: DepsResolver): Hono<AppEnv> {
     const token = input.token;
     if (!isWellFormedToken(token)) throw invalidToken();
     const password = readPassword(input, 'password');
-    await limit(c, ['tokenIp', ipSubject(c)]);
+    await limit(c, ...netCheck(c, 'tokenNet'), ['tokenIp', ipSubject(c)]);
 
     const now = d.now();
     const peekUserId = await peekPasswordReset(d.db, token, now);
@@ -433,6 +443,8 @@ export function createAccountsApp(resolve: DepsResolver): Hono<AppEnv> {
     const later = d.now();
     await setPasswordHash(d.db, user.id, passwordHash, later);
     await markEmailVerified(d.db, user.id, later); // the emailed link proves the address
+    // ...and that whoever chose this password reads the mailbox (what site managers need: isSiteManager).
+    await markPasswordReset(d.db, user.id, later);
     await retirePasswordResets(d.db, user.id, later);
     await deleteUserSessions(d.db, user.id);
     await startSession(c, user);
@@ -478,7 +490,7 @@ export function createAccountsApp(resolve: DepsResolver): Hono<AppEnv> {
     const input = await body(c);
     const token = input.token;
     if (!isWellFormedToken(token)) throw invalidToken();
-    await limit(c, ['tokenIp', ipSubject(c)]);
+    await limit(c, ...netCheck(c, 'tokenNet'), ['tokenIp', ipSubject(c)]);
 
     const now = d.now();
     const used = await consumeEmailVerification(d.db, token, now);
@@ -503,7 +515,7 @@ export function createAccountsApp(resolve: DepsResolver): Hono<AppEnv> {
     const d = deps(c);
     const input = await body(c);
     const email = readEmail(input);
-    await limit(c, ['resendIp', ipSubject(c)], ['resendEmail', email]);
+    await limit(c, ...netCheck(c, 'resendNet'), ['resendIp', ipSubject(c)], ['resendEmail', email]);
     await checkTurnstile(c, input);
 
     afterAnswer(c, 'confirmation email', async () => {
@@ -511,7 +523,7 @@ export function createAccountsApp(resolve: DepsResolver): Hono<AppEnv> {
       if (!user || user.disabled_at !== null || user.email_verified_at !== null) return;
       const token = await createEmailVerification(d.db, user.id, user.email, d.now());
       await audit(c, { type: 'email_verification_sent', userId: user.id, accountId: user.account_id });
-      await d.email.send(verificationEmail(user.email, user.name, link(c, '/verify-email', token)));
+      await d.email.send(verificationEmail(user.email, link(c, '/verify-email', token)));
     });
     return c.json({ ok: true }, 202);
   });
@@ -519,7 +531,11 @@ export function createAccountsApp(resolve: DepsResolver): Hono<AppEnv> {
   // GET /dev/outbox - development only: the emails the dev outbox "sent" (newest first).
   app.get('/dev/outbox', (c) => {
     const d = deps(c);
-    if (!d.config.dev || !d.devOutbox) throw new ApiError(404, 'not_found', 'There is no such account API endpoint.');
+    // Only for a request addressed to this machine by name (DNS rebinding: see isLoopbackHost). (Under
+    // wrangler dev this sees the Host its proxy rewrote, so it can't help there - see the review.)
+    if (!d.config.dev || !d.devOutbox || !isLoopbackHost(c.req.header('host') ?? new URL(c.req.url).host)) {
+      throw new ApiError(404, 'not_found', 'There is no such account API endpoint.');
+    }
     const to = c.req.query('to')?.toLowerCase();
     const messages = d.devOutbox.messages
       .filter((m) => !to || m.to === to)

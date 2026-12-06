@@ -253,6 +253,24 @@ try {
   assert.equal(r.status, 200, JSON.stringify(r.json));
   step('a 1.4 MB document written through workerd into D1');
 
+  // D1's JSON nesting limit is 1000 (json_valid in the CHECK): 1000 lands; 1001 is refused up front
+  // (400) instead of failing the CHECK three times and answering 503 busy (security review 2026-12-06).
+  const nested = (depth: number): unknown => {
+    let v: unknown = [];
+    for (let i = 1; i < depth; i++) v = [v];
+    return v;
+  };
+  r = await call('POST', `${S}/docs/write`, { ops: [{ key: 'deep.1000', baseVersion: 0, value: nested(1000) }] });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  r = await call('POST', `${S}/docs/write`, { ops: [{ key: 'deep.1001', baseVersion: 0, value: nested(1001) }] });
+  assert.equal(r.status, 400, JSON.stringify(r.json));
+  assert.equal(r.json.field, 'ops');
+  r = await call('POST', `${S}/docs/write`, { ops: [{ key: 'deep.1000', baseVersion: 1, delete: true }] });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  step('a value nested 1000 deep lands in D1; 1001 deep -> 400 before parsing');
+  // (No DNS-rebinding check here: wrangler dev's proxy rewrites Host, the URL and even Origin to the
+  // local upstream before the Worker sees them - see docs/security-review-2026-12-06-spaces.md.)
+
   const ownerCookie = cookie;
   cookie = '';
   r = await call('POST', '/signup', { email: 'player@example.com', password: 'safety break please' });
@@ -274,11 +292,11 @@ try {
   r = await call('GET', `${S}/docs/changes?since=0`);
   assert.equal(r.status, 200);
   const live = (r.json.docs as Array<{ deleted: boolean; value: unknown }>).filter((d) => !d.deleted);
-  assert.equal(r.json.docs.length, 12); // 3 documents + the 9 deleted ones (tombstones)
+  assert.equal(r.json.docs.length, 13); // 3 documents + the 10 deleted ones (tombstones)
   assert.equal(live.length, 3);
   assert.deepEqual(live[0]?.value, state);
   assert.equal(live[2]?.value, big);
-  assert.equal(r.json.next, 21);
+  assert.equal(r.json.next, 23);
   assert.equal(r.json.more, false);
   r = await call('POST', `${S}/docs/get`, { keys: ['poolMasterCounter.theme.v1', 'nope'] });
   assert.equal(r.json.docs[0].value, 'dark');

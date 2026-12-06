@@ -24,8 +24,14 @@ export const TOMBSTONE_TTL_MS = 30 * DAY;
 export const INVITE_TTL_MS = 14 * DAY;
 /** Largest document value, as UTF-8 JSON text (a D1 row holds at most 2 MB). */
 export const MAX_DOC_VALUE_BYTES = 1_500_000;
-/** What a document row costs against the quota on top of its value and key. */
-export const DOC_ROW_OVERHEAD = 64;
+/**
+ * What a document row costs against the quota on top of its value and (twice) its key: what the row and
+ * its index entries really take in SQLite - the space id three times (the row, the key index, the seq
+ * index), the writer's id, the numbers, the cell and page overhead. Measured at about 180-200 bytes for a
+ * tiny document or a deletion (security review 2026-12-06): counting 64 let small rows fill the
+ * database ~3 times faster than SPACES_TOTAL_BYTES assumed, past D1's 10 GB, where sign-in stops too.
+ */
+export const DOC_ROW_OVERHEAD = 256;
 export const MAX_DOCS_PER_SPACE = 20_000;
 export const MAX_MEMBERS_PER_SPACE = 500;
 export const MAX_MEMBERSHIPS_PER_USER = 200;
@@ -277,16 +283,35 @@ export async function removeMember(
   targetId: string,
   seenRole: 'manager' | 'player',
   actor: Actor,
+  now: number,
 ): Promise<boolean> {
   const roles: SpaceRole[] = seenRole === 'manager' ? ['owner'] : ['owner', 'manager'];
-  const r = await db
+  const [removed] = await db.batch([
+    db
+      .prepare(
+        `DELETE FROM space_members WHERE space_id = ?1 AND user_id = ?2 AND role = ?3 AND user_id <> ?4 AND ${live(1)}
+           AND ${authority(1, 4, 5, roles)}`,
+      )
+      .bind(spaceId, targetId, seenRole, actor.userId, sm(actor)),
+    closeRequestsOfFormerMember(db, spaceId, targetId, actor.userId, now),
+  ]);
+  return changes(removed) === 1;
+}
+
+/**
+ * After a removal (or leaving): the person's pending requests in that space are closed, if they are no
+ * longer a member. Otherwise an old "make me a manager" request, still listed, could be approved without
+ * anyone noticing it brings back - as a manager - someone who was just removed (security review
+ * 2026-12-06). They can still ask again with an invite code.
+ */
+function closeRequestsOfFormerMember(db: SqlDatabase, spaceId: string, userId: string, actorId: string, now: number): SqlStatement {
+  return db
     .prepare(
-      `DELETE FROM space_members WHERE space_id = ?1 AND user_id = ?2 AND role = ?3 AND user_id <> ?4 AND ${live(1)}
-         AND ${authority(1, 4, 5, roles)}`,
+      `UPDATE space_requests SET status = 'superseded', decided_at = ?3, decided_by = ?4
+       WHERE space_id = ?1 AND user_id = ?2 AND status = 'pending'
+         AND NOT EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = ?1 AND m.user_id = ?2)`,
     )
-    .bind(spaceId, targetId, seenRole, actor.userId, sm(actor))
-    .run();
-  return r.meta.changes === 1;
+    .bind(spaceId, userId, now, actorId);
 }
 
 /** Owner or site manager: makes a (non-owner, not themselves) member a manager or a player. */
@@ -310,12 +335,12 @@ export async function setMemberRole(
 }
 
 /** A member leaves. Not the owner: they transfer the space first. */
-export async function leaveSpace(db: SqlDatabase, spaceId: string, userId: string): Promise<boolean> {
-  const r = await db
-    .prepare("DELETE FROM space_members WHERE space_id = ?1 AND user_id = ?2 AND role <> 'owner'")
-    .bind(spaceId, userId)
-    .run();
-  return r.meta.changes === 1;
+export async function leaveSpace(db: SqlDatabase, spaceId: string, userId: string, now: number): Promise<boolean> {
+  const [left] = await db.batch([
+    db.prepare("DELETE FROM space_members WHERE space_id = ?1 AND user_id = ?2 AND role <> 'owner'").bind(spaceId, userId),
+    closeRequestsOfFormerMember(db, spaceId, userId, userId, now),
+  ]);
+  return changes(left) === 1;
 }
 
 // ---- requests --------------------------------------------------------------------------------
@@ -757,9 +782,12 @@ function toMeta(r: DocMetaRow): DocMeta {
   return { key: r.doc_key, version: r.version, seq: r.seq, size: r.size, deleted: r.deleted === 1, updatedAt: r.updated_at };
 }
 
-/** What a document counts against the quota: its value's UTF-8 bytes (none when deleted) + key + row. */
+/**
+ * What a document counts against the quota: its value's UTF-8 bytes (none when deleted) + its key twice
+ * (the row and the primary-key index each hold it; keys are ASCII) + the row's overhead.
+ */
 export function docSize(key: string, valueBytes: number | null): number {
-  return (valueBytes ?? 0) + key.length + DOC_ROW_OVERHEAD;
+  return (valueBytes ?? 0) + 2 * key.length + DOC_ROW_OVERHEAD;
 }
 
 export function utf8Bytes(text: string): number {
@@ -1154,6 +1182,7 @@ export interface AdminAccountRow {
   name: string | null;
   email_verified_at: number | null;
   disabled_at: number | null;
+  password_reset_at: number | null;
   created_at: number;
   owned: number;
   memberships: number;
@@ -1166,7 +1195,7 @@ export async function adminFindAccounts(
 ): Promise<AdminAccountRow[]> {
   const { results } = await db
     .prepare(
-      `SELECT u.id, u.email, u.name, u.email_verified_at, u.disabled_at, u.created_at,
+      `SELECT u.id, u.email, u.name, u.email_verified_at, u.disabled_at, u.password_reset_at, u.created_at,
          (SELECT COUNT(*) FROM space_members m WHERE m.user_id = u.id AND m.role = 'owner') AS owned,
          (SELECT COUNT(*) FROM space_members m WHERE m.user_id = u.id) AS memberships
        FROM users u

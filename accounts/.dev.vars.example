@@ -7,7 +7,8 @@ EMAIL_PROVIDER=log
 # Cloudflare's always-pass Turnstile test keys:
 # TURNSTILE_SITE_KEY=1x00000000000000000000AA
 # TURNSTILE_SECRET=1x0000000000000000000000000000000AA
-# Site managers of shared sessions (confirmed addresses only), and the sessions' limits:
+# Site managers of shared sessions (confirmed addresses whose password was set once with "Forgot
+# password"), and the sessions' limits:
 ADMIN_EMAILS=lucas1313@gmail.com
 # SPACE_QUOTA_BYTES=52428800
 # SPACES_PER_USER=20
