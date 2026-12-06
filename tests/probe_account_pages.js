@@ -32,6 +32,8 @@ const crypto = require("crypto");
 const EXE = "/Users/lucmartin/.cache/puppeteer/chrome/mac_arm-154.0.8037.57/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
 const REPO = path.resolve(process.env.PMC_SITE || path.join(__dirname, "..")); // (PMC_SITE=<dir>: another build - the public one)
 const PORT = Number(process.env.PROBE_PORT) || 4910, ORIGIN = "http://localhost:" + PORT, BASE = ORIGIN + "/";
+// the scoreboard, where signing in goes: index.html - /play in the website's build (stood in for here: see fresh())
+const BOARD = fs.existsSync(path.join(REPO, "play.html")) ? "/play" : "/index.html";
 const OUT = process.argv[2];
 let fails = 0;
 function check(label, ok, extra) { console.log((ok ? "PASS " : "FAIL ") + label + (extra !== undefined && !ok ? "  " + JSON.stringify(extra) : "")); if (!ok) fails++; }
@@ -222,6 +224,8 @@ const FAKE_TURNSTILE = `
       if (/^https:\/\/challenges\.cloudflare\.com\/turnstile\//.test(u)) return r.respond({ status: 200, contentType: "text/javascript", body: FAKE_TURNSTILE });
       if (/^https:\/\/www\.googletagmanager\.com\//.test(u)) return r.respond({ status: 200, contentType: "text/javascript", body: "" });
       if (!u.startsWith(ORIGIN) && !u.startsWith("data:")) return r.respond({ status: 204, body: "" }); // (another site - about.html's fonts)
+      // (the scoreboard, where signing in lands: a stand-in - the app itself isn't what this probe looks at)
+      if (r.isNavigationRequest() && new URL(u).pathname === BOARD) return r.respond({ status: 200, contentType: "text/html", body: "<!doctype html><title>Scoreboard</title><p id=board>scoreboard</p>" });
       r.continue();
     });
     await pg.evaluateOnNewDocument((lang, analytics) => {
@@ -283,7 +287,7 @@ const FAKE_TURNSTILE = `
       live: document.getElementById("status").getAttribute("aria-live"),
       turnstile: document.getElementById("turnstile").hidden,
       links: [...document.querySelectorAll("a[data-page]")].map((a) => a.getAttribute("href")),
-      back: document.querySelector("a[href='index.html']") && document.querySelector("a[href='index.html']").textContent,
+      back: [...document.querySelectorAll("a[href='index.html'], a[href='play']")].map((a) => a.textContent).join(),
       title: document.title,
       analytics: window.PMCAnalytics && window.PMCAnalytics.id()
     }));
@@ -406,14 +410,16 @@ const FAKE_TURNSTILE = `
     check("…and not kept once used", vStored === null, vStored);
     if (OUT) await shot(vp, "verify_done");
 
-    // ---- confirmed: sign in → the account page ----
+    // ---- confirmed: sign in → the scoreboard (the owner: "when I am signed in, bring me to the score board"); the account page ----
     await go(pg, "signin");
     await type(pg, "#email", NEW_EMAIL);
     await type(pg, "#password", NEW_PASS);
     await submitAway(pg);
+    check("confirmed, signed in: on to the scoreboard (" + BOARD + ")", (await here(pg)) === BOARD, await here(pg));
+    await go(pg, "account");
     await pg.waitForSelector("#who:not([hidden])", { timeout: 5000 }).catch(() => {});
     const acct = await pg.evaluate(() => ({ path: location.pathname, name: document.getElementById("userName").textContent, email: document.getElementById("userEmail").textContent, badge: document.getElementById("verifiedBadge").textContent, resend: !!document.getElementById("resendBtn") || !!document.getElementById("verifyBox"), user: document.getElementById("pwUser").value }));
-    check("confirmed, signed in: the account page - the name, the email, ✓ Confirmed, no resend any more", acct.path === "/account" && acct.name === NEW_NAME && acct.email === NEW_EMAIL && /✓ Confirmed/.test(acct.badge) && !acct.resend && acct.user === NEW_EMAIL, acct);
+    check("…the account page - the name, the email, ✓ Confirmed, no resend any more", acct.path === "/account" && acct.name === NEW_NAME && acct.email === NEW_EMAIL && /✓ Confirmed/.test(acct.badge) && !acct.resend && acct.user === NEW_EMAIL, acct);
     if (OUT) await shot(pg, "account");
     const acctSent = await pg.evaluate(() => ({ tracker: !!window.PMCAnalytics, dataLayer: !!window.dataLayer }));
     check("the account page (it shows the email): no tracker, no dataLayer", !acctSent.tracker && !acctSent.dataLayer, acctSent);
@@ -479,14 +485,15 @@ const FAKE_TURNSTILE = `
     await pg.keyboard.type("green felt rails");
     await Promise.all([pg.waitForNavigation({ waitUntil: "networkidle0" }), pg.keyboard.press("Enter")]);
     check("sign in by keyboard (Tab to the password, Enter): on to ?next=/about", tabbed === "password" && (await here(pg)) === "/about", { tabbed, at: await here(pg) });
-    // another site in ?next=: the account page instead
+    // another site in ?next=: the scoreboard instead
     await pg.evaluate(() => fetch("/api/account/logout", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }));
     await go(pg, "signin?next=%2F%2Fevil.example%2F");
     await type(pg, "#email", NEW_EMAIL);
     await type(pg, "#password", "green felt rails");
     await submitAway(pg);
-    check("?next=//evil.example/ (another site): the account page instead", (await here(pg)) === "/account", await here(pg));
+    check("?next=//evil.example/ (another site): the scoreboard instead", (await here(pg)) === BOARD, await here(pg));
     // the same, dressed up: paths the browser tidies into "//evil.example" (location.replace would leave the site)
+    await go(pg, "account");
     const sneaky = await pg.evaluate(() => {
       const out = {};
       ["/.//evil.example", "/..//evil.example", "/a/..//evil.example", "/%2e//evil.example", "/./\\evil.example", "/about?x=1#y"].forEach((n) => {
@@ -503,7 +510,7 @@ const FAKE_TURNSTILE = `
     await type(pg, "#password", "green felt rails");
     await submitAway(pg);
     const landed = await pg.evaluate(() => location.origin + location.pathname);
-    check("?next=/.//evil.example/ signed in for real: still on this site, the account page", landed === ORIGIN + "/account", landed);
+    check("?next=/.//evil.example/ signed in for real: still on this site, the scoreboard", landed === ORIGIN + BOARD, landed);
 
     // ---- forgot ----
     pg = await fresh();
@@ -611,6 +618,7 @@ const FAKE_TURNSTILE = `
     await type(pg, "#email", other.email);
     await type(pg, "#password", "eight ball break");
     await submitAway(pg);
+    await go(pg, "account");
     await pg.waitForSelector("#who:not([hidden])", { timeout: 5000 }).catch(() => {});
     check("a user without a name: the account page says “—”", (await pg.$eval("#userName", (el) => el.textContent)) === "—");
     // a used link in a browser that's signed in: Go to my account instead of Sign in

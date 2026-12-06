@@ -96,6 +96,8 @@ async function apiLogin(email, password) {
       pg.on("request", (r) => {
         const u = r.url();
         if (!u.startsWith(ORIGIN) && !u.startsWith("data:")) return r.respond({ status: 204, body: "" });
+        // (the scoreboard, where signing in lands: a stand-in - the app itself isn't what this probe looks at)
+        if (r.isNavigationRequest() && new URL(u).pathname === "/index.html") return r.respond({ status: 200, contentType: "text/html", body: "<!doctype html><title>Scoreboard</title><p id=board>scoreboard</p>" });
         r.continue();
       });
       return pg;
@@ -197,12 +199,13 @@ async function apiLogin(email, password) {
     v = await pressConfirm(c);
     check("Confirm my email: “Your email address is confirmed. You can sign in now.”, Sign in - that browser not signed in", v.status === "Your email address is confirmed. You can sign in now." && v.signIn && !v.account && verifyPosts.join() === "POST" && !(await sessionCookie(c)), v);
 
-    // ---- sign in works ----
+    // ---- sign in works: on to the scoreboard (the owner: "when I am signed in, bring me to the score board") ----
     await signIn(a, LUC, PASS1);
     await submitAway(a);
-    await a.waitForSelector("#who:not([hidden])", { timeout: 8000 }).catch(() => {});
+    check("sign in now works: on to the scoreboard", (await here(a)) === "/index.html", await here(a));
+    await openAccount(a);
     let acct = await account(a);
-    check("sign in now works: the account page - name, email, ✓ Confirmed", acct.path === "/account" && acct.name === "Luc E2E" && acct.email === LUC && /✓ Confirmed/.test(acct.badge), acct);
+    check("…the account page - name, email, ✓ Confirmed", acct.path === "/account" && acct.name === "Luc E2E" && acct.email === LUC && /✓ Confirmed/.test(acct.badge), acct);
     const cookie = await sessionCookie(a);
     const days = cookie ? (cookie.expires * 1000 - Date.now()) / 86400000 : 0;
     check("the session cookie: pmc_session, HttpOnly, SameSite=Lax, Path=/, ~30 days (no Secure on http://localhost in development)", cookie && cookie.httpOnly && cookie.sameSite === "Lax" && cookie.path === "/" && !cookie.secure && days > 29 && days <= 30, cookie && { httpOnly: cookie.httpOnly, sameSite: cookie.sameSite, path: cookie.path, secure: cookie.secure, days });
@@ -235,7 +238,7 @@ async function apiLogin(email, password) {
     check("a second user's link, in another browser: confirmed", /is confirmed/.test(v.status) && v.signIn, v);
     await signIn(b, NADIA, NPASS);
     await submitAway(b);
-    await b.waitForSelector("#who:not([hidden])", { timeout: 8000 }).catch(() => {});
+    await openAccount(b);
     acct = await account(b);
     check("…signs in: the account page says “—” for no name, ✓ Confirmed", acct.path === "/account" && acct.name === "—" && /✓ Confirmed/.test(acct.badge), acct);
 
@@ -261,9 +264,10 @@ async function apiLogin(email, password) {
     check("signed out: the account page goes to sign in", (await openAccount(a)) === "/signin");
     await signIn(a, LUC, PASS1);
     await submitAway(a);
-    await a.waitForSelector("#who:not([hidden])", { timeout: 8000 }).catch(() => {});
+    check("sign in: on to the scoreboard", (await here(a)) === "/index.html", await here(a));
+    await openAccount(a);
     acct = await account(a);
-    check("sign in: on to the account page", acct.path === "/account" && acct.email === LUC, acct);
+    check("…signed in there: the account page knows them", acct.path === "/account" && acct.email === LUC, acct);
 
     // ---- a wrong password ----
     const w = await fresh();
@@ -344,7 +348,7 @@ async function apiLogin(email, password) {
     await signIn(n, NADIA, NPASS, "signin?next=%2F.%2F%2Fevil.example%2Fsteal");
     await submitAway(n);
     const landed = await n.evaluate(() => location.origin + location.pathname);
-    check("?next=/.//evil.example/steal: signed in, still on this site (the account page)", landed === ORIGIN + "/account", landed);
+    check("?next=/.//evil.example/steal: signed in, still on this site (the scoreboard)", landed === ORIGIN + "/index.html", landed);
     await signIn(n, NADIA, NPASS, "signin?next=%2Fabout");
     // (signed in already: the form signs in again and goes on)
     await submitAway(n);

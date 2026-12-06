@@ -29,7 +29,8 @@
 //     (null: not signed in - or a session for an address not confirmed, which the backend refuses)
 //   message(error) → [key, english, vars], say(el, key|[...], english, vars)
 //   page(name) → "account" or "account.html" (as this page's own address is), linkPages(), next()
-//   goSignedIn(flashKey), flash(key), takeFlash(), linkToken(kind), dropLinkToken(kind)
+//   goSignedIn(flashKey) (on to ?next=, the scoreboard - the account page after a reset), flash(key),
+//   takeFlash(), linkToken(kind), dropLinkToken(kind)
 //   form(formEl, statusEl) → { field, error, status, clear, busy, values, onSubmit, showError }
 //   passwordToggles(root), turnstile(container, siteKey, onLoadError) → { token(), reset(), failed() }
 //   resender(turnstileBox, onLoadError) → { start(), send(email) → Promise<api answer> } (📧 the link again)
@@ -197,11 +198,18 @@
       a.setAttribute("href", page(a.getAttribute("data-page")) + (n && a.hasAttribute("data-keep-next") ? "?next=" + encodeURIComponent(n) : ""));
     });
   }
-  // signed in (sign in, a reset): on to ?next=, else the account page (a word for it there)
+  // the scoreboard, as this page's own "← Back to the scoreboard" link has it (index.html - "play" on the
+  // website, where the public build rewrites the link)
+  function scoreboard() {
+    var back = document.querySelector('a[data-i18n="acct.backToScoreboard"]');
+    return back && back.getAttribute("href") || "index.html";
+  }
+  // signed in: on to ?next=, else the scoreboard (2026-12-06, the owner: "when I am signed in, bring me to
+  // the score board") - after a reset, the account page, with a word there that the new password is saved
   function goSignedIn(flashKey) {
     var n = next();
     if (!n && flashKey) flash(flashKey);
-    location.replace(n || page("account"));
+    location.replace(n || (flashKey ? page("account") : scoreboard()));
   }
 
   // ---- a word for the next page (this tab only) ----
