@@ -44,6 +44,11 @@ export async function person(h: Harness, email?: string, name?: string): Promise
   return h.signedIn(email ?? `person${counter}@example.com`, undefined, name);
 }
 
+/** The site manager: ADMIN_EMAIL, its password set with "Forgot password" (what isSiteManager needs). */
+export async function siteManagerPerson(h: Harness, email = ADMIN_EMAIL, name?: string): Promise<Person> {
+  return h.signedInWithReset(email, undefined, name);
+}
+
 /** An unconfirmed account with a session put straight into the database (the API never gives it one). */
 export async function unconfirmedPerson(h: Harness, email?: string): Promise<Person> {
   counter += 1;
@@ -82,7 +87,7 @@ export async function world(h: Harness): Promise<World> {
   const manager = await person(h, undefined, 'Manny Manager');
   const player = await person(h, undefined, 'Pat Player');
   const outsider = await person(h);
-  const admin = await person(h, ADMIN_EMAIL, 'The Boss');
+  const admin = await siteManagerPerson(h, ADMIN_EMAIL, 'The Boss');
   const unconfirmed = await unconfirmedPerson(h);
   const { id, inviteCode } = await createSpace(owner.client);
   await joinVia(owner.client, player.client, id, inviteCode);

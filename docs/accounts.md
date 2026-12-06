@@ -12,7 +12,7 @@ answers `poolmastercounter.com/api/account/*` since 2026-12-06.
 - Shared sessions (the full version's online database mode): `/api/account/spaces/*` and
   `/api/account/admin/*` - the contract is [`docs/sessions-api.md`](sessions-api.md); see "Shared
   sessions" below.
-- Tests: `cd accounts && npm test && npx tsc --noEmit` (291 tests), `npm run test:workers` (the real
+- Tests: `cd accounts && npm test && npx tsc --noEmit` (307 tests), `npm run test:workers` (the real
   Workers runtime, local D1, no login), and from the repo root `node tests/probe_account_pages.js`
   (the pages against a fake backend, 97 checks) and `node tests/probe_accounts_e2e.js` (the pages
   against the real backend in headless Chrome, emailed links read from the dev outbox, 51 checks).
@@ -81,6 +81,22 @@ For the owner to decide or know:
 3. **What's shared**: every player of a session can read all of its data. API keys and tokens are
    refused by the server; contacts (`poolMasterCounter.contacts.v1`) would be readable by every player.
    Owners and managers see members' and requesters' email addresses.
+
+## Red-team pass on shared sessions and sign-in (2026-12-06, evening)
+
+A second review, attacking the spaces backend and the live sign-in system on local instances only
+(Node + SQLite, and workerd + local D1): [security-review-2026-12-06-spaces.md](security-review-2026-12-06-spaces.md).
+Fixed in `accounts/` (each with a regression test that fails without its fix): a site manager now
+needs a password set once with "Forgot password" (an account pre-registered with the admin's address
+and confirmed by mistake was a site manager); no typed name in the emails (it was attacker-chosen text
+from our domain - live); per-IPv6-/48 limits on sign-in, sign-up, forgot, resend and links (one /48
+held 65,536 "IPs" - live); the session quota counts rows as they really take on disk (small rows were
+counted at a third, so the 8 GiB cap didn't keep D1 under 10 GB); write bodies' shape checked before
+parsing (memory, and "503 busy" for deep values); Turnstile's hostname checked (live); dev servers
+answer only `localhost` (DNS rebinding); removing a member closes their pending requests; reserved
+key names refused. **For the owner**: after deploying, use "Forgot password" once with
+lucas1313@gmail.com (site-manager rights switch on only then); the report's last section lists what
+needs a decision.
 
 ## Security review (2026-12-06)
 

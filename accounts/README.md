@@ -40,7 +40,12 @@ Development mode (the default on Node):
 - any `http://localhost:*` / `http://127.0.0.1:*` origin is allowed, and the cookie has no `Secure`
   flag on plain `http://` (Safari would drop it);
 - it only listens on localhost: `--host 0.0.0.0` (or any network address) is refused unless
-  `--production`, because the dev outbox hands every password-reset link to whoever asks.
+  `--production`, because the dev outbox hands every password-reset link to whoever asks;
+- it only answers requests whose `Host` is `localhost` / `127.0.0.1` / `[::1]` (403 otherwise): a web
+  page can point a name of its own at 127.0.0.1 ("DNS rebinding") and would otherwise read the dev
+  outbox and the repo's files as if it were this site. (`wrangler dev` can't be protected the same way:
+  its proxy rewrites `Host` and `Origin` before the Worker sees them - don't leave it running while
+  browsing other sites.)
 
 Options: `--port 4900`, `--host 127.0.0.1`, `--db .data/accounts.sqlite` (created and migrated on
 start; `:memory:` for a throwaway one), `--static <folder>`, `--production`,
@@ -80,7 +85,7 @@ folder and walks through every flow over HTTP.
 ## Tests
 
 ```sh
-npm test               # node:test over the Node + SQLite adapter (291 tests, ~6 s)
+npm test               # node:test over the Node + SQLite adapter (307 tests, ~6 s)
 npm run test:workers   # smoke test under `wrangler dev` with a local D1 (port 4932)
 npm run typecheck      # tsc --noEmit (strict)
 ```
@@ -240,8 +245,10 @@ answer. Sign-up does say `email_taken` (it has to), behind the per-IP limit.
 **Rate limits** (fixed windows in the database, so they hold across Worker instances; keys are
 SHA-256 hashes, so no email or IP is stored in the table). "Per IP" counts an IPv6 address by its
 /64 network (`src/ip.ts`): every home line and cloud server has 2^64 addresses to rotate through.
-Limits are checked broadest first and an attempt one of them refuses is not counted by the next, so
-the attempts an IP is refused don't use up an account's allowance.
+The unauthenticated endpoints also count an IPv6 caller's **/48** ("per network" below, about four
+times the per-IP limit): a /48 holds 65,536 /64s and anyone can get one free from an IPv6 tunnel
+broker (security review 2026-12-06). Limits are checked broadest first and an attempt one of them
+refuses is not counted by the next, so the attempts an IP is refused don't use up an account's allowance.
 
 | What | Limit |
 |---|---|
@@ -253,15 +260,23 @@ the attempts an IP is refused don't use up an account's allowance.
 | resend the confirmation link, per email / per IP | 5 / 20 per hour (unknown addresses counted alike) |
 | reset / verify link submissions, per IP | 30 per 15 min |
 | password change, per user | 10 per 15 min |
+| per IPv6 /48 network: sign-in / sign-up / forgot / resend / link submissions | 200 per 15 min / 60 / 60 / 60 per hour / 120 per 15 min |
 
 **Links**: reset and verification tokens are 32 random bytes, stored as SHA-256, single use (used up
 atomically). Reset links last 1 hour, and a new one retires the older ones; verification links last
 7 days, only confirm the address they were sent to, and each one sent (sign-up, every resend) works
-until used. A successful reset also confirms the email.
+until used. A successful reset also confirms the email, and records `users.password_reset_at` (what a
+site manager needs, see below).
+
+**The emails carry no name**: "Hi," - never the name typed at sign-up. Anyone can sign up with
+someone else's address, and the name would be text of their choosing in an email from our domain
+("Hi URGENT: your card is billed $499 - call ...,"). Security review 2026-12-06.
 
 **Turnstile** (optional): when `TURNSTILE_SECRET` is set, sign-up, forgot and resend need a `turnstileToken`,
 checked server-side with siteverify (`400 turnstile_failed` otherwise; siteverify not answering in
-10 s counts as failed).
+10 s counts as failed). In production the check must also have been solved on one of the
+`ALLOWED_ORIGINS` hosts (siteverify's `hostname`); a token solved on another site with our site key
+is refused.
 
 **Hygiene**: every input is validated (types, lengths, email shape, no control characters); bodies
 over 16 KB are refused; API answers carry `Cache-Control: no-store`, `X-Content-Type-Options`,
@@ -282,7 +297,10 @@ stepped around; a transfer fails as a whole if it would leave the space without 
 document writes compare versions inside the transaction. Space ids have 144 random bits and invite
 codes 100; invitations by email are stored as a hash of the address and answer the same for any
 address; the emails sent carry no token and no user-typed text. Site managers come only from
-`ADMIN_EMAILS` plus a confirmed address. Details and the red-team notes: `docs/sessions-api.md`.
+`ADMIN_EMAILS` plus a confirmed address plus a password set once with "Forgot password" (otherwise
+whoever signed up first with the admin's address, if the admin then pressed "Confirm my email", would
+know the password of a site manager). Removing a member (or leaving) closes their pending requests.
+Details: `docs/sessions-api.md`; the red-team pass: `docs/security-review-2026-12-06-spaces.md`.
 
 ## Database
 
@@ -308,8 +326,11 @@ address; the emails sent carry no token and no user-typed text. Site managers co
 | `space_requests` | join / manager requests: `kind`, `status` (`pending` / `approved` / `denied` / `cancelled` / `superseded`; one pending per person, space and kind), `decided_at/by` |
 | `space_invites` | invitations by email: `email_hash` (SHA-256 of `space-invite:` + the address), `email_hint`, `role`, `status`, `invited_by`, `expires_at`, `decided_at/by` |
 | `space_player_links` | `(space_id, user_id)` -> `player_name` (unique per space, case-insensitive); goes with the membership |
-| `space_docs` | the synced data: `(space_id, doc_key)` key, `version`, `seq` (unique per space), `size`, `deleted` (tombstone), `updated_at/by`, `value` (JSON text, last column) |
+| `space_docs` | the synced data: `(space_id, doc_key)` key, `version`, `seq` (unique per space), `size` (value bytes + twice the key + 256, what the row really takes), `deleted` (tombstone), `updated_at/by`, `value` (JSON text, last column) |
 | `space_events` | audit: `created_at, space_id, type, actor_user_id, via_site_manager, target_user_id, detail, ip` - never names, emails, codes or values |
+
+`migrations/0003_password_reset_proof.sql` - `users.password_reset_at`: when the password was last
+set through an emailed reset link. A site manager needs it (security review 2026-12-06, finding 1).
 
 Isolation: everything a customer owns hangs off `accounts(id)` with `ON DELETE CASCADE`.
 `account_data` has the account id as the first part of its primary key, and `src/account-data.ts`
@@ -331,7 +352,7 @@ the request. Tests check that one account can't read, list or delete another's r
 | `EMAIL_FROM` / `EMAIL_FROM_NAME` | var | `no-reply@poolmastercounter.com` / `Pool Master Counter` | sender |
 | `CF_ACCOUNT_ID`, `CF_EMAIL_API_TOKEN` | var / **secret** | none | Cloudflare Email Sending REST API (for Node in production) |
 | `RESEND_API_KEY` | **secret** | none | Resend, as a fallback provider |
-| `ADMIN_EMAILS` | var | none (`lucas1313@gmail.com` in `wrangler.jsonc`) | comma-separated; accounts with one of these **confirmed** addresses are site managers of every shared session (Node: also `--admin-emails`) |
+| `ADMIN_EMAILS` | var | none (`lucas1313@gmail.com` in `wrangler.jsonc`) | comma-separated; accounts with one of these **confirmed** addresses, whose password was set once with "Forgot password", are site managers of every shared session (Node: also `--admin-emails`) |
 | `SPACE_QUOTA_BYTES` | var | `52428800` (50 MiB) | most bytes one shared session's documents may take |
 | `SPACES_PER_USER` | var | `20` | most shared sessions one user may own (deleted ones count until purged) |
 | `SPACES_TOTAL_BYTES` | var | `8589934592` (8 GiB) | most bytes all shared sessions together may take (D1 stops at 10 GB; sign-in shares the database) |
@@ -380,11 +401,13 @@ Nothing below has been done. Each step changes the Cloudflare account.
 
 Later migrations: add `migrations/000N_<name>.sql`, run `npx wrangler d1 migrations apply DB --remote`.
 
-**Shared sessions (0002_spaces.sql)** - to deploy: (1) make sure lucas1313@gmail.com's account
-exists and was confirmed by its owner - if in doubt, "forgot password" on it once (a reset signs out
-everyone else); (2) `npx wrangler d1 migrations apply DB --remote`; (3) `npx wrangler deploy` (the new
-`vars` - `ADMIN_EMAILS`, `SPACE_QUOTA_BYTES`, `SPACES_PER_USER`, `SPACES_TOTAL_BYTES` - go with it);
-(4) check: `curl -s https://poolmastercounter.com/api/account/spaces` -> `401 not_signed_in`.
+**Shared sessions (0002_spaces.sql + 0003_password_reset_proof.sql)** - to deploy, in this order:
+(1) `npx wrangler d1 migrations apply DB --remote` (applies 0002 and 0003) - **before** deploying: the
+code reads `users.password_reset_at` on every sign-in; (2) `npx wrangler deploy` (the new `vars` -
+`ADMIN_EMAILS`, `SPACE_QUOTA_BYTES`, `SPACES_PER_USER`, `SPACES_TOTAL_BYTES` - go with it); (3) check:
+`curl -s https://poolmastercounter.com/api/account/spaces` -> `401 not_signed_in`; (4) use "Forgot
+password" once with lucas1313@gmail.com and choose the password from the emailed link - site-manager
+rights switch on only after that (it also signs out anyone else who knew the old password).
 To deploy on every push like the site, a Workers Builds project with root directory `accounts/` and
 deploy command `npx wrangler deploy` would do it.
 

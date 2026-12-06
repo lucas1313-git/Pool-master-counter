@@ -24,6 +24,11 @@ export interface UserRow {
   created_at: number;
   updated_at: number;
   disabled_at: number | null;
+  /**
+   * When the password was last set through an emailed reset link (migration 0003): proof that whoever
+   * chose it reads the mailbox. Site managers need it (see isSiteManager in spaces.ts).
+   */
+  password_reset_at: number | null;
 }
 
 /** What the API returns about a user. */
@@ -48,7 +53,7 @@ export function publicUser(row: UserRow): PublicUser {
 }
 
 const USER_COLUMNS =
-  'u.id, u.account_id, u.email, u.name, u.password_hash, u.role, u.email_verified_at, u.created_at, u.updated_at, u.disabled_at';
+  'u.id, u.account_id, u.email, u.name, u.password_hash, u.role, u.email_verified_at, u.created_at, u.updated_at, u.disabled_at, u.password_reset_at';
 
 // ---- users -----------------------------------------------------------------------------------
 
@@ -101,11 +106,17 @@ export async function createAccountWithOwner(
     created_at: input.now,
     updated_at: input.now,
     disabled_at: null,
+    password_reset_at: null,
   };
 }
 
 export async function setPasswordHash(db: SqlDatabase, userId: string, passwordHash: string, now: number): Promise<void> {
   await db.prepare('UPDATE users SET password_hash = ?1, updated_at = ?2 WHERE id = ?3').bind(passwordHash, now, userId).run();
+}
+
+/** A password set through an emailed reset link: whoever chose it reads the mailbox. */
+export async function markPasswordReset(db: SqlDatabase, userId: string, now: number): Promise<void> {
+  await db.prepare('UPDATE users SET password_reset_at = ?1 WHERE id = ?2').bind(now, userId).run();
 }
 
 export async function markEmailVerified(db: SqlDatabase, userId: string, now: number): Promise<void> {

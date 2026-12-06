@@ -5,12 +5,12 @@ import type { Context } from 'hono';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { BASE_PATH, createAccountsApp, type Deps } from '../app.ts';
-import { loadConfig, type Config } from '../config.ts';
+import { isLoopbackHost, loadConfig, turnstileHostnames, type Config } from '../config.ts';
 import { OutboxSender, selectEmailSender, type EmailSender } from '../email.ts';
 import { createPasswordHasher, type PasswordHasher } from '../password.ts';
 import { cleanupSpaces } from '../space-store.ts';
 import { cleanup } from '../store.ts';
-import { createTurnstileVerifier } from '../turnstile.ts';
+import { createTurnstileVerifier, SITEVERIFY_TIMEOUT_MS } from '../turnstile.ts';
 import { openDatabase, type NodeSqliteDatabase } from './sqlite.ts';
 import { createStaticHandler } from './static.ts';
 
@@ -106,7 +106,9 @@ export function startNodeServer(options: NodeServerOptions): Promise<RunningServ
   const devOutbox = config.dev ? new OutboxSender({ print: options.printOutbox ?? true }) : null;
   const email = selectEmailSender(env, config, null, devOutbox ?? undefined);
   const hasher: PasswordHasher = createPasswordHasher({ pepper: config.passwordPepper });
-  const turnstile = config.turnstileSecret ? createTurnstileVerifier(config.turnstileSecret) : null;
+  const turnstile = config.turnstileSecret
+    ? createTurnstileVerifier(config.turnstileSecret, globalThis.fetch, SITEVERIFY_TIMEOUT_MS, turnstileHostnames(config))
+    : null;
   const trustProxy = options.trustProxy ?? false;
 
   const accounts = createAccountsApp(
@@ -127,6 +129,15 @@ export function startNodeServer(options: NodeServerOptions): Promise<RunningServ
   const staticHandler = options.staticDir ? createStaticHandler(options.staticDir, [ACCOUNTS_DIR]) : null;
 
   const fetch = (request: Request, bindings: unknown): Response | Promise<Response> => {
+    // Development mode answers only requests addressed to this machine by name: a page elsewhere can
+    // point a name of its own at 127.0.0.1 (DNS rebinding) and read this server as "same origin" - the
+    // dev outbox's reset links and every file the static folder serves.
+    if (config.dev && !isLoopbackHost(request.headers.get('host'))) {
+      return new Response('This development server only answers requests for localhost.', {
+        status: 403,
+        headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
+      });
+    }
     const { pathname } = new URL(request.url);
     if (pathname === BASE_PATH || pathname.startsWith(`${BASE_PATH}/`)) return accounts.fetch(request, bindings);
     if (staticHandler) return staticHandler(request);

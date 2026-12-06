@@ -21,7 +21,7 @@ const { values, positionals } = parseArgs({
     static: { type: 'string' },
     production: { type: 'boolean', default: false },
     'trust-proxy': { type: 'string' },
-    // Site managers of the spaces (shared sessions): sets ADMIN_EMAILS (confirmed addresses only).
+    // Site managers of the spaces (shared sessions): sets ADMIN_EMAILS (confirmed, password set once by a reset).
     'admin-emails': { type: 'string' },
     help: { type: 'boolean', short: 'h', default: false },
   },
@@ -34,7 +34,8 @@ if (values.help) {
                        [--admin-emails a@example.com,b@example.com]
   node src/node/cli.ts migrate [--db .data/accounts.sqlite]
 
-  --admin-emails sets ADMIN_EMAILS: the site managers of shared sessions (their email must be confirmed).
+  --admin-emails sets ADMIN_EMAILS: the site managers of shared sessions (their email must be confirmed
+                 and their password set once with "Forgot password").
   Development mode (the default; --production turns it off) only listens on localhost.`);
   process.exit(0);
 }

@@ -27,6 +27,36 @@ export function parseJsonObject(text: string): JsonObject {
   return value as JsonObject;
 }
 
+/**
+ * Why a JSON text's shape is too much to parse, or null - checked BEFORE JSON.parse, in one pass that
+ * skips over strings. `maxDepth`: objects/arrays nested deeper than this; `maxContainers`: more objects
+ * and arrays than this in all. (Security review 2026-12-06: an 8 MiB write body of tiny objects - "{},"
+ * repeated - takes ~170 MB once parsed, more than a Worker isolate's 128 MB; and a value nested deeper
+ * than SQLite's JSON limit of 1000 failed the database's json_valid check and came back as 503 busy.)
+ * Malformed text is left to JSON.parse to refuse.
+ */
+export function jsonShapeProblem(text: string, maxDepth: number, maxContainers: number): 'too_deep' | 'too_many' | null {
+  let depth = 0;
+  let containers = 0;
+  let inString = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text.charCodeAt(i);
+    if (inString) {
+      if (ch === 0x5c) i++; // backslash: skip the escaped character
+      else if (ch === 0x22) inString = false;
+    } else if (ch === 0x22) {
+      inString = true;
+    } else if (ch === 0x7b || ch === 0x5b) {
+      // { [
+      if (++depth > maxDepth) return 'too_deep';
+      if (++containers > maxContainers) return 'too_many';
+    } else if (ch === 0x7d || ch === 0x5d) {
+      depth--;
+    }
+  }
+  return null;
+}
+
 /** A plausible email address, trimmed and lower-cased. */
 export function readEmail(body: JsonObject, field = 'email'): string {
   const raw = body[field];
@@ -83,6 +113,8 @@ export const DOC_KEY = /^[A-Za-z0-9._:-]{1,200}$/;
  * read by every player in it, so these are refused: the app keeps them on the device.
  */
 const SECRET_KEY = /api[-_.]?key|secret|token|password|passwd|credential/i;
+/** "__proto__" anywhere, or a key that is exactly "constructor" / "prototype" (any case). */
+const PROTOTYPE_KEY = /__proto__|^(constructor|prototype)$/i;
 // Characters a typed name never needs: the invisible ones of INVISIBLE, except the zero-width
 // (non-)joiners U+200C / U+200D, which emoji sequences and some scripts use.
 const NAME_INVISIBLE = /[­​‎‏⁠-⁤﻿]/;
@@ -133,5 +165,8 @@ export function docKeyProblem(key: unknown): string | null {
     return 'A key is 1-200 characters of letters, digits and . _ : - only.';
   }
   if (SECRET_KEY.test(key)) return 'This key looks like it holds a password, token or API key; those stay on the device.';
+  // A client copying documents into a plain object by key (cache[doc.key] = doc.value) would have its
+  // prototype replaced by a document called __proto__ (security review 2026-12-06). No app key is one.
+  if (PROTOTYPE_KEY.test(key)) return 'This key is a reserved JavaScript name; encode it (e.g. b64:...).';
   return null;
 }

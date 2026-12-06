@@ -32,6 +32,14 @@ export const RATE_LIMITS = {
   resendIp: { limit: 20, windowMs: HOUR },
   tokenIp: { limit: 30, windowMs: 15 * MIN }, // reset / verify link submissions
   changeUser: { limit: 10, windowMs: 15 * MIN },
+  // The same, per IPv6 /48 network (src/ip.ts rateLimitNetworkSubject): 65,536 /64s fit in one /48, so
+  // without these a single attacker could multiply every per-IP limit above by 65,536. About four times
+  // the per-IP limits: a /48 is normally one site (one pool hall, one office, one customer).
+  loginNet: { limit: 200, windowMs: 15 * MIN },
+  signupNet: { limit: 60, windowMs: HOUR },
+  forgotNet: { limit: 60, windowMs: HOUR },
+  resendNet: { limit: 60, windowMs: HOUR },
+  tokenNet: { limit: 120, windowMs: 15 * MIN },
 
   // Spaces (shared sessions; src/spaces.ts). Per user, plus per IP where one account could be many.
   spaceCreateUser: { limit: 10, windowMs: DAY },

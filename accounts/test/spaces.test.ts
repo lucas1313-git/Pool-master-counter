@@ -6,8 +6,8 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { loadConfig } from '../src/config.ts';
 import { normaliseInviteCode } from '../src/crypto.ts';
 import { isSiteManager } from '../src/spaces.ts';
-import { cleanupSpaces, inviteEmailHash, PURGE_AFTER_MS } from '../src/space-store.ts';
-import type { Client, Harness } from './helpers.ts';
+import { cleanupSpaces, inviteEmailHash, PURGE_AFTER_MS, removeMember } from '../src/space-store.ts';
+import { GOOD_PASSWORD, type Client, type Harness } from './helpers.ts';
 import {
   ADMIN_EMAIL,
   count,
@@ -16,6 +16,7 @@ import {
   joinVia,
   person,
   roleIn,
+  siteManagerPerson,
   SPACE_NAME,
   spaceHarness,
   unconfirmedPerson,
@@ -44,7 +45,7 @@ afterEach(() => {
 
 describe('site managers (ADMIN_EMAILS)', () => {
   it('GET /me says siteManager only for a confirmed address on the list, in any case', async () => {
-    const admin = await person(h, ADMIN_EMAIL);
+    const admin = await siteManagerPerson(h, ADMIN_EMAIL);
     const other = await person(h);
     assert.equal((await admin.client.get('/me')).json.user.siteManager, true);
     assert.equal((await other.client.get('/me')).json.user.siteManager, false);
@@ -58,9 +59,45 @@ describe('site managers (ADMIN_EMAILS)', () => {
     assert.equal(r.json.error, 'email_not_verified');
     // ...and its session was ended.
     assert.equal((await fake.client.get('/admin/spaces')).status, 401);
-    assert.equal(isSiteManager(h.config, { email: ADMIN_EMAIL, email_verified_at: null, disabled_at: null }), false);
-    assert.equal(isSiteManager(h.config, { email: ADMIN_EMAIL, email_verified_at: 1, disabled_at: 5 }), false);
-    assert.equal(isSiteManager(h.config, { email: 'BOSS@example.com', email_verified_at: 1, disabled_at: null }), true);
+    assert.equal(isSiteManager(h.config, { email: ADMIN_EMAIL, email_verified_at: null, disabled_at: null, password_reset_at: 1 }), false);
+    assert.equal(isSiteManager(h.config, { email: ADMIN_EMAIL, email_verified_at: 1, disabled_at: 5, password_reset_at: 1 }), false);
+    assert.equal(isSiteManager(h.config, { email: ADMIN_EMAIL, email_verified_at: 1, disabled_at: null, password_reset_at: null }), false);
+    assert.equal(isSiteManager(h.config, { email: 'BOSS@example.com', email_verified_at: 1, disabled_at: null, password_reset_at: 1 }), true);
+  });
+
+  // Security review 2026-12-06 (pre-hijacking): an attacker signs up with the admin's address before its
+  // owner does and chooses the password; the owner presses "Confirm my email" in the message they get.
+  it("a pre-hijacked admin address is not a site manager; the owner's password reset takes it back", async () => {
+    const victim = await person(h, 'league-owner@example.com');
+    const { id } = await createSpace(victim.client, 'Private league');
+    await victim.client.post(`/spaces/${id}/docs/write`, { ops: [{ key: 'poolMasterCounter.contacts.v1', baseVersion: 0, value: 'phone numbers' }] });
+
+    await h.signup(ADMIN_EMAIL, 'the attacker chose this');
+    await h.confirm(ADMIN_EMAIL); // the address's real owner presses the button
+    const attacker = h.client();
+    expectStatus(await attacker.post('/login', { email: ADMIN_EMAIL, password: 'the attacker chose this' }), 200, 'attacker signs in');
+    assert.equal((await attacker.get('/me')).json.user.siteManager, false);
+    assert.equal((await attacker.get('/spaces')).json.siteManager, false);
+    const denied = await attacker.get('/admin/spaces');
+    expectStatus(denied, 403, 'admin list');
+    assert.match(denied.json.message, /Forgot password/);
+    expectStatus(await attacker.get(`/spaces/${id}/docs/changes?since=0`), 404, "someone else's data");
+    expectStatus(await attacker.get(`/admin/spaces/${id}`), 403, 'admin view');
+
+    // The real owner uses "Forgot password": the attacker is out, the owner is the site manager.
+    await h.client().post('/password/forgot', { email: ADMIN_EMAIL });
+    await h.settle();
+    const owner = h.client();
+    expectStatus(await owner.post('/password/reset', { token: h.tokenFromEmail(ADMIN_EMAIL, 'reset-password'), password: GOOD_PASSWORD }), 200, 'reset');
+    expectStatus(await attacker.get('/me'), 401, 'attacker session after the reset');
+    expectStatus(await h.client().post('/login', { email: ADMIN_EMAIL, password: 'the attacker chose this' }), 401, "attacker's password");
+    assert.equal((await owner.get('/me')).json.user.siteManager, true);
+    expectStatus(await owner.get(`/spaces/${id}/docs/changes?since=0`), 200, 'site manager reads');
+    // Only the ADMIN_EMAILS address hears about the reset step; anyone else gets the plain refusal.
+    const other = await person(h);
+    const plain = await other.client.get('/admin/spaces');
+    expectStatus(plain, 403, 'other');
+    assert.doesNotMatch(plain.json.message, /Forgot password/);
   });
 
   it('look-alike addresses are not site managers; nothing in a body makes anyone one', async () => {
@@ -603,6 +640,43 @@ describe('members, leaving and roster links', () => {
     assert.equal(await count(h, 'SELECT COUNT(*) AS n FROM space_player_links'), 0);
     assert.equal((await w.player.client.get(`/spaces/${w.spaceId}`)).status, 404);
     assert.equal((await w.player.client.get(`/spaces/${w.spaceId}/docs/changes`)).status, 404);
+  });
+
+  // Security review 2026-12-06: a removed player's "make me a manager" request stayed in the owner's
+  // list, and approving it brought them back - as a manager.
+  it("removing a member, or leaving, closes their pending requests: nobody comes back through an old one", async () => {
+    const w = await world(h);
+    const asked = await w.player.client.post(`/spaces/${w.spaceId}/request-manager`, {});
+    expectStatus(asked, 202, 'manager request');
+    expectStatus(await w.manager.client.post(`/spaces/${w.spaceId}/members/${w.player.user.id}/remove`, {}), 204, 'remove');
+    const view = (await w.owner.client.get(`/spaces/${w.spaceId}`)).json.space;
+    assert.equal(view.requests.some((r: any) => r.id === asked.json.request.id), false);
+    const approve = await w.owner.client.post(`/spaces/${w.spaceId}/requests/${asked.json.request.id}/approve`, {});
+    expectStatus(approve, 409, 'approving the old request');
+    assert.equal(approve.json.error, 'not_pending');
+    assert.equal(await roleIn(h, w.spaceId, w.player.user.id), null);
+    assert.equal((await w.admin.client.get('/admin/requests')).json.requests.length, 0);
+    // they can still ask again with the code
+    expectStatus(await w.player.client.post('/spaces/join', { inviteCode: w.inviteCode }), 202, 'asks again');
+
+    // leaving: the same
+    const other = await person(h);
+    await joinVia(w.owner.client, other.client, w.spaceId, w.inviteCode);
+    const theirs = await other.client.post(`/spaces/${w.spaceId}/request-manager`, {});
+    expectStatus(await other.client.post(`/spaces/${w.spaceId}/leave`, {}), 204, 'leave');
+    const mine = (await other.client.get('/spaces/requests')).json.requests.find((r: any) => r.id === theirs.json.request.id);
+    assert.equal(mine.status, 'superseded');
+    // a removal refused (a manager removing a manager) closes nothing
+    const req2 = await w.admin.client.post('/spaces/join', { inviteCode: w.inviteCode, as: 'manager' });
+    expectStatus(await w.owner.client.post(`/spaces/${w.spaceId}/requests/${req2.json.request.id}/approve`, {}), 200);
+    const m2 = await person(h);
+    await joinVia(w.owner.client, m2.client, w.spaceId, w.inviteCode);
+    const pending = await m2.client.post(`/spaces/${w.spaceId}/request-manager`, {});
+    await w.owner.client.post(`/spaces/${w.spaceId}/members/${m2.user.id}/role`, { role: 'manager' });
+    expectStatus(await w.manager.client.post(`/spaces/${w.spaceId}/members/${m2.user.id}/remove`, {}), 403, 'manager removing a manager');
+    // ...and at the store, where the role is checked again in SQL
+    assert.equal(await removeMember(h.db, w.spaceId, m2.user.id, 'manager', { userId: w.manager.user.id, siteManager: false }, h.now), false);
+    assert.equal(await count(h, "SELECT COUNT(*) AS n FROM space_requests WHERE id = ?1 AND status = 'pending'", pending.json.request.id), 1);
   });
 
   it('members leave; the owner has to hand the space over first', async () => {

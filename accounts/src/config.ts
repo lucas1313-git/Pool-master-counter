@@ -92,6 +92,34 @@ export function loadConfig(env: EnvVars, defaults: { dev?: boolean } = {}): Conf
   };
 }
 
+/**
+ * The sites a Turnstile check must have been solved on: the hosts of ALLOWED_ORIGINS - none (any) in
+ * development, where Cloudflare's test keys answer "example.com".
+ */
+export function turnstileHostnames(config: Config): string[] {
+  if (config.dev) return [];
+  const hosts: string[] = [];
+  for (const o of config.allowedOrigins) {
+    try {
+      hosts.push(new URL(o).hostname.toLowerCase());
+    } catch {
+      // not a URL: no host to allow
+    }
+  }
+  return hosts;
+}
+
+const LOOPBACK_HOST = /^(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$/i;
+
+/**
+ * A Host header naming this machine. Development servers answer only those: a web page can point a
+ * name of its own at 127.0.0.1 (DNS rebinding) and then read this server as "same origin" - the dev
+ * outbox's reset links, the repo's files (security review 2026-12-06).
+ */
+export function isLoopbackHost(host: string | undefined | null): boolean {
+  return typeof host === 'string' && LOOPBACK_HOST.test(host.trim());
+}
+
 const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$/;
 
 export function isAllowedOrigin(config: Config, value: string | undefined | null): boolean {

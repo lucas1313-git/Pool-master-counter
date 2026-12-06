@@ -70,3 +70,22 @@ export function rateLimitIpSubject(ip: string | null | undefined): string {
   }
   return `${groups.slice(0, 4).map((g) => g.toString(16)).join(':')}::/64`;
 }
+
+/**
+ * The network a second, wider per-IP limit counts: an IPv6 address's /48 ("2001:db8:1::/48"), or null
+ * for IPv4 (and IPv4-mapped IPv6) and anything that isn't an address - those have only the per-IP limit.
+ *
+ * Why (security review 2026-12-06): a /48 holds 65,536 /64s, and anyone can get one for free from an
+ * IPv6 tunnel broker (many servers come with one too). Counting by /64 alone, one attacker could step
+ * around every per-IP limit 65,536 times over: spray passwords across every account, keep every
+ * account's sign-in total used up, and fill the database with failed attempts. A /48 is normally one
+ * site or one customer.
+ */
+export function rateLimitNetworkSubject(ip: string | null | undefined): string | null {
+  const value = ip?.trim();
+  if (!value || ipv4Parts(value)) return null;
+  const groups = ipv6Groups(value);
+  if (!groups) return null;
+  if (groups.slice(0, 5).every((g) => g === 0) && groups[5] === 0xffff) return null; // IPv4-mapped
+  return `${groups.slice(0, 3).map((g) => g.toString(16)).join(':')}::/48`;
+}

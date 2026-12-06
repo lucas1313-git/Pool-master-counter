@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import type { SqlDatabase, SqlStatement } from '../src/db.ts';
 import { cleanupSpaces, docMeta, MAX_DOC_VALUE_BYTES, TOMBSTONE_TTL_MS, writeDocs, type Actor, type DocOp } from '../src/space-store.ts';
+import { jsonShapeProblem } from '../src/validate.ts';
 import type { Client, Harness } from './helpers.ts';
 import { count, createSpace, expectStatus, person, spaceHarness, world, type World } from './space-helpers.ts';
 
@@ -212,6 +213,12 @@ describe('document limits', () => {
     ['the AI API key', { key: 'poolMasterCounter.anthropicApiKey.v1', baseVersion: 0, value: 'sk-ant-x' }, 'ops[0].key'],
     ['the Challonge client secret', { key: 'poolMasterCounter.challongeClientSecret.v1', baseVersion: 0, value: 's' }, 'ops[0].key'],
     ['the Drive token', { key: 'poolMasterCounter.driveBrowserToken.v1', baseVersion: 0, value: 't' }, 'ops[0].key'],
+    // security review 2026-12-06: a client copying documents into an object by key (cache[doc.key] = ...)
+    // would have its prototype replaced by whatever a manager wrote under "__proto__"
+    ['the key __proto__', { key: '__proto__', baseVersion: 0, value: { isAdmin: true } }, 'ops[0].key'],
+    ['the key constructor', { key: 'constructor', baseVersion: 0, value: 1 }, 'ops[0].key'],
+    ['the key prototype', { key: 'Prototype', baseVersion: 0, value: 1 }, 'ops[0].key'],
+    ['a key holding __proto__', { key: 'x.__proto__.y', baseVersion: 0, value: 1 }, 'ops[0].key'],
     ['a negative baseVersion', { key: 'a', baseVersion: -1, value: 1 }, 'ops[0].baseVersion'],
     ['a fractional baseVersion', { key: 'a', baseVersion: 1.5, value: 1 }, 'ops[0].baseVersion'],
     ['a string baseVersion', { key: 'a', baseVersion: '0', value: 1 }, 'ops[0].baseVersion'],
@@ -284,6 +291,58 @@ describe('document limits', () => {
       { key: 'b', baseVersion: 0, value: 'x'.repeat(2000) },
     ]);
     assert.equal(swap.status, 200);
+    await sizeMatches(w.spaceId);
+  });
+
+  // Security review 2026-12-06: deeper than SQLite's JSON limit failed json_valid and came back as
+  // "503 busy, retry" (after three failed transactions); and an 8 MiB body of tiny objects parses into
+  // ~170 MB, more than a Worker isolate's 128 MB.
+  it('refuses values nested deeper than 1000 levels, and bodies with too many objects, before parsing them', async () => {
+    const w = await world(h);
+    const raw = (value: string, key = 'v') =>
+      w.owner.client.post(`/spaces/${w.spaceId}/docs/write`, undefined, { rawBody: `{"ops":[{"key":"${key}","baseVersion":0,"value":${value}}]}`, headers: { 'content-type': 'application/json' } });
+    expectStatus(await raw(`${'['.repeat(1000)}${']'.repeat(1000)}`, 'd1000'), 200, 'depth 1000');
+    const deep = await raw(`${'['.repeat(1001)}${']'.repeat(1001)}`, 'd1001');
+    expectStatus(deep, 400, 'depth 1001');
+    assert.equal(deep.json.error, 'invalid_input');
+    assert.equal(deep.json.field, 'ops');
+    const many = await raw(`[${Array(500_001).fill('[]').join(',')}]`, 'many');
+    expectStatus(many, 400, '500,001 arrays');
+    assert.equal(many.json.field, 'ops');
+    assert.match(many.json.message, /fewer documents/);
+    // brackets and quotes inside strings are text, not structure (a localStorage value is one string)
+    const text = `${'{['.repeat(300_000)}"\\ \\\\`;
+    expectStatus(await raw(JSON.stringify(text), 'text'), 200, 'brackets inside a string');
+    const back = await w.owner.client.post(`/spaces/${w.spaceId}/docs/get`, { keys: ['text'] });
+    assert.equal(back.json.docs[0].value, text);
+    assert.equal(await count(h, "SELECT COUNT(*) AS n FROM space_docs WHERE doc_key IN ('d1001', 'many')"), 0);
+  });
+
+  // Security review 2026-12-06: a tiny document or a deletion took ~3 times what the quota counted
+  // (194 bytes on disk, 68 counted), so SPACES_TOTAL_BYTES (8 GiB) didn't keep the database under D1's
+  // 10 GB - where sign-in stops for everyone too.
+  it('counts at least what tiny documents and deletions really take on disk', async () => {
+    const w = await world(h);
+    const actor: Actor = { userId: w.owner.user.id, siteManager: false };
+    const onDisk = () => {
+      const pages = h.db.raw.prepare('PRAGMA page_count').get() as { page_count: number };
+      const size = h.db.raw.prepare('PRAGMA page_size').get() as { page_size: number };
+      return pages.page_count * size.page_size;
+    };
+    // short keys in a scattered order (what someone filling the database would send)
+    const keys = Array.from({ length: 3000 }, (_, i) => ((i * 7919) % 3000).toString(36));
+    const before = onDisk();
+    for (let b = 0; b < keys.length; b += 100) {
+      const ops = keys.slice(b, b + 100).map((key) => ({ key, baseVersion: 0, text: '0', bytes: 1 }));
+      assert.equal((await writeDocs(h.db, { spaceId: w.spaceId, actor, ops, now: h.now, quotaBytes: 1e9, totalBytes: 1e12 })).kind, 'ok');
+    }
+    for (let b = 0; b < 2000; b += 100) {
+      const ops = keys.slice(b, b + 100).map((key) => ({ key, baseVersion: 1, text: null, bytes: 0 }));
+      assert.equal((await writeDocs(h.db, { spaceId: w.spaceId, actor, ops, now: h.now, quotaBytes: 1e9, totalBytes: 1e12 })).kind, 'ok');
+    }
+    const real = onDisk() - before;
+    const counted = await count(h, 'SELECT size_bytes AS n FROM spaces WHERE id = ?1', w.spaceId);
+    assert.ok(counted >= real, `the quota counted ${counted} bytes for rows taking ${real} on disk`);
     await sizeMatches(w.spaceId);
   });
 
@@ -460,5 +519,17 @@ describe('the write guard (store level)', () => {
     const { w, owner } = await setup();
     const r = await writeDocs(h.db, { spaceId: w.spaceId, actor: owner, ops: [op('a', 1), op('b', 2)], now: h.now, ...limits, maxDocs: 1 });
     assert.equal(r.kind, 'docs_limit');
+  });
+});
+
+describe('jsonShapeProblem (checked before a write body is parsed)', () => {
+  it('counts depth and objects/arrays outside strings only', () => {
+    assert.equal(jsonShapeProblem('{"a":[[1]]}', 3, 10), null);
+    assert.equal(jsonShapeProblem('{"a":[[[1]]]}', 3, 10), 'too_deep');
+    assert.equal(jsonShapeProblem('[[],[],[]]', 5, 3), 'too_many');
+    assert.equal(jsonShapeProblem('[[],[],[]]', 5, 4), null);
+    // inside strings: brackets, escaped quotes and backslashes are text
+    assert.equal(jsonShapeProblem('["[[[[{{{{", "\\"[[[[", "\\\\", "\\\\\\"{{{{"]', 1, 1), null);
+    assert.equal(jsonShapeProblem('["\\\\"][[]]', 1, 10), 'too_deep');
   });
 });

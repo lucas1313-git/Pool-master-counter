@@ -1,6 +1,7 @@
 // The real Node server over HTTP: a SQLite file, migrations, static pages on the same origin.
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -125,6 +126,30 @@ describe('Node server', () => {
     assert.equal((await call('POST', '/login', { email: 'node@example.com', password: 'a brand new phrase' })).status, 200);
   });
 
+  // Security review 2026-12-06 (DNS rebinding): a page on evil.example points its own name at 127.0.0.1
+  // and reads this server as "same origin" - but its requests still say Host: evil.example.
+  it('in development, answers only requests addressed to localhost (pages, API, dev outbox)', async () => {
+    const port = new URL(server.url).port;
+    const raw = (path: string, host: string) =>
+      new Promise<number>((resolveStatus, reject) => {
+        const req = httpRequest({ host: '127.0.0.1', port, path, headers: { host } }, (res) => {
+          res.resume();
+          resolveStatus(res.statusCode ?? 0);
+        });
+        req.on('error', reject);
+        req.end();
+      });
+    for (const host of [`evil.example:${port}`, `localhost.evil.example:${port}`, `127.0.0.1.nip.io:${port}`]) {
+      for (const path of ['/api/account/dev/outbox', '/index.html', '/api/account/config']) {
+        assert.equal(await raw(path, host), 403, `${host} ${path}`);
+      }
+    }
+    for (const host of [`localhost:${port}`, `127.0.0.1:${port}`]) {
+      assert.equal(await raw('/api/account/dev/outbox', host), 200, host);
+      assert.equal(await raw('/index.html', host), 200, host);
+    }
+  });
+
   it('records the client IP from the socket in the audit log', async () => {
     const row = server.db.raw.prepare("SELECT ip FROM auth_events WHERE type = 'signup'").get() as { ip: string } | undefined;
     assert.equal(row?.ip, '127.0.0.1');
@@ -135,7 +160,7 @@ describe('migrations on Node', () => {
   it('apply once, record themselves in d1_migrations like wrangler, and are idempotent', () => {
     const path = join(dir, 'migrate.sqlite');
     const db = new NodeSqliteDatabase(path);
-    assert.deepEqual(applyMigrations(db, MIGRATIONS_DIR), ['0001_init.sql', '0002_spaces.sql']);
+    assert.deepEqual(applyMigrations(db, MIGRATIONS_DIR), ['0001_init.sql', '0002_spaces.sql', '0003_password_reset_proof.sql']);
     assert.deepEqual(applyMigrations(db, MIGRATIONS_DIR), []);
     const tables = db.raw
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")

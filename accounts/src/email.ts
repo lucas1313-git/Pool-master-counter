@@ -212,11 +212,12 @@ function layout(title: string, greeting: string, lines: string[], button: string
 </div></body></html>`;
 }
 
-function greeting(name: string | null): string {
-  return name ? `Hi ${name},` : 'Hi,';
-}
+// No name in the greeting: the name is whatever was typed at sign-up, and anyone can sign up with someone
+// else's address - the name would be text of their choosing in an email from our domain to that address
+// ("Hi URGENT: your card is billed $499 - call ...,"). Security review 2026-12-06.
+const GREETING = 'Hi,';
 
-export function verificationEmail(to: string, name: string | null, link: string): EmailMessage {
+export function verificationEmail(to: string, link: string): EmailMessage {
   const title = 'Confirm your email';
   const lines = [
     'Thanks for creating a Pool Master Counter account. Please confirm this is your email address - then you can sign in.',
@@ -228,13 +229,13 @@ export function verificationEmail(to: string, name: string | null, link: string)
     kind: 'verify-email',
     to,
     subject: 'Confirm your email for Pool Master Counter',
-    text: `${greeting(name)}\n\n${lines.join('\n\n')}\n\nConfirm your email:\n${link}\n\n${after}\n\nPool Master Counter`,
-    html: layout(title, greeting(name), lines, 'Confirm my email', link, after),
+    text: `${GREETING}\n\n${lines.join('\n\n')}\n\nConfirm your email:\n${link}\n\n${after}\n\nPool Master Counter`,
+    html: layout(title, GREETING, lines, 'Confirm my email', link, after),
     link,
   };
 }
 
-export function passwordResetEmail(to: string, name: string | null, link: string): EmailMessage {
+export function passwordResetEmail(to: string, link: string): EmailMessage {
   const title = 'Reset your password';
   const lines = ['Someone (hopefully you) asked to reset the password of your Pool Master Counter account.'];
   const after =
@@ -243,8 +244,8 @@ export function passwordResetEmail(to: string, name: string | null, link: string
     kind: 'reset-password',
     to,
     subject: 'Reset your Pool Master Counter password',
-    text: `${greeting(name)}\n\n${lines.join('\n\n')}\n\nChoose a new password:\n${link}\n\n${after}\n\nPool Master Counter`,
-    html: layout(title, greeting(name), lines, 'Choose a new password', link, after),
+    text: `${GREETING}\n\n${lines.join('\n\n')}\n\nChoose a new password:\n${link}\n\n${after}\n\nPool Master Counter`,
+    html: layout(title, GREETING, lines, 'Choose a new password', link, after),
     link,
   };
 }
