@@ -24,11 +24,13 @@
 <meta name="robots" content="noindex">
 <title>Confirm your email - Pool Master Counter</title>
 <link rel="icon" href="icons/favicon-32.png">
-<link rel="stylesheet" href="css/account.css?v=20261206acct">
+<link rel="stylesheet" href="css/account.css?v=20261206acct2">
 </head>
 <body>
-<!-- 👤 Confirming the email address from the emailed link (verify-email?token=...), as the page opens:
-     POST /api/account/email/verify; a link that's no good: a new one (signed in) or sign in first -->
+<!-- 👤 Confirming the email address from the emailed link (verify-email?token=...): only the "Confirm my
+     email" button POSTs /api/account/email/verify - opening the link does nothing (a mail scanner checking
+     it mustn't confirm for the person). Confirmed: sign in (confirming signs nobody in - whoever signed up
+     may not own the address). A link that's no good: a new one from here (POST email/resend { email }) -->
 <header class="acct-top">
   <p class="brand">🎱 Pool Master Counter</p>
   <a class="btn" href="index.html" data-i18n="acct.backToScoreboard">← Back to the scoreboard</a>
@@ -36,69 +38,104 @@
 <main>
   <section class="card" aria-labelledby="title">
     <h1 id="title" data-i18n="acct.verifyTitle">Confirm your email</h1>
+    <p class="intro" id="intro" hidden data-i18n="acct.verifyIntro">One more step: confirm this email address for your Pool Master Counter account.</p>
     <p class="status" id="status" role="status" aria-live="polite"></p>
-    <p class="actions">
-      <button type="button" class="secondary" id="retryBtn" hidden data-i18n="acct.tryAgain">Try again</button>
-      <button type="button" class="secondary" id="resendBtn" hidden data-i18n="acct.sendNewLink">Send a new link</button>
+    <p class="actions" id="confirmRow" hidden>
+      <button type="button" class="primary" id="confirmBtn" data-i18n="acct.verifyButton">Confirm my email</button>
     </p>
+    <form id="resendForm" method="post" novalidate hidden>
+      <p class="hint" data-i18n="acct.verifyNeedLink">Need a new link? Enter the email address you signed up with.</p>
+      <p class="status" id="resendStatus" role="status" aria-live="polite"></p>
+      <div class="field">
+        <label for="email" data-i18n="acct.email">Email</label>
+        <input id="email" name="email" type="email" autocomplete="email" required maxlength="254" spellcheck="false" autocapitalize="none" autocorrect="off" aria-describedby="email-error">
+        <p class="field-error" id="email-error" hidden></p>
+      </div>
+      <div class="turnstile" id="turnstile" hidden></div>
+      <button type="submit" class="secondary" data-i18n="acct.sendNewLink">Send a new link</button>
+    </form>
     <div class="links">
+      <p id="signInNow" hidden><a class="cta" data-page="login" href="login.html" data-i18n="acct.signIn">Sign in</a></p>
       <p id="toAccount" hidden><a data-page="account" href="account.html" data-i18n="acct.goToAccount">Go to my account</a></p>
-      <p id="toLogin" hidden><span data-i18n="acct.verifySignIn">Sign in, then ask for a new link on your account page.</span> <a data-page="login" href="login.html" data-i18n="acct.signIn">Sign in</a></p>
+      <p id="toLogin" hidden><span data-i18n="acct.verifyUsedHelp">Already confirmed? Just sign in.</span> <a data-page="login" href="login.html" data-i18n="acct.signIn">Sign in</a></p>
     </div>
   </section>
 </main>
 <script src="js/camera-i18n.js?v=20261206acct"></script>
-<script src="js/account-client.js?v=20261206acct2"></script>
+<script src="js/account-client.js?v=20261206acct3"></script>
 <script>
 (function () {
   var A = window.PMCAccount;
-  var statusEl = document.getElementById("status");
-  var retry = document.getElementById("retryBtn"), resend = document.getElementById("resendBtn");
-  var toAccount = document.getElementById("toAccount"), toLogin = document.getElementById("toLogin");
+  var $ = function (id) { return document.getElementById(id); };
+  var statusEl = $("status"), confirmBtn = $("confirmBtn"), resendForm = $("resendForm");
   var token = A.linkToken("verify");
+  var f = A.form(resendForm, $("resendStatus"));
+  var LOAD_ERROR = ["acct.errTurnstileLoad", "The security check couldn't load. Check your connection (or a content blocker), then reload the page."];
+  var resend = A.resender($("turnstile"), function () { f.status("error", LOAD_ERROR); });
 
   function show(kind, msg) {
     statusEl.className = "status " + kind;
     A.say(statusEl, msg);
   }
-  function confirmed() {
-    show("ok", ["acct.verifyDone", "Your email address is confirmed. Thank you!"]);
-    toAccount.hidden = false;
-  }
-  // no code, or one that's no good: confirmed already? else a new link - from here when signed in
-  function noGood(msg) {
+  // on from here: the account page when this browser is signed in already, else sign in
+  function onward(signInId) {
     return A.me().then(function (user) {
-      if (user && !user.error && user.emailVerified) return confirmed();
-      show("error", msg);
-      if (user && !user.error) { resend.hidden = false; toAccount.hidden = false; }
-      else toLogin.hidden = false;
+      var signedIn = !!(user && !user.error);
+      $("toAccount").hidden = !signedIn;
+      $(signInId).hidden = signedIn;
     });
   }
-  function verify() {
-    retry.hidden = true;
+  function confirmed() {
+    $("intro").hidden = true;
+    $("confirmRow").hidden = true;
+    show("ok", ["acct.verifyDoneSignIn", "Your email address is confirmed. You can sign in now."]);
+    return onward("signInNow").then(function () {
+      var next = document.querySelector("#signInNow:not([hidden]) a, #toAccount:not([hidden]) a");
+      if (next) next.focus();
+    });
+  }
+  // no code, or one that's no good (used, expired): a new link from here - or sign in, if it's confirmed
+  function noGood(msg) {
+    $("intro").hidden = true;
+    $("confirmRow").hidden = true;
+    show("error", msg);
+    resendForm.hidden = false;
+    resend.start();
+    return onward("toLogin");
+  }
+  // Only the button confirms (POST email/verify): opening the link - a mail scanner, a preview - does nothing.
+  confirmBtn.addEventListener("click", function () {
+    if (confirmBtn.disabled) return;
+    confirmBtn.disabled = true;
     show("info", ["acct.verifying", "Confirming your email address…"]);
-    return A.api("POST", "email/verify", { token: token }).then(function (r) {
+    A.api("POST", "email/verify", { token: token }).then(function (r) {
+      confirmBtn.disabled = false;
       if (r.ok) { A.dropLinkToken("verify"); return confirmed(); }
-      if (r.error.error === "invalid_token") { A.dropLinkToken("verify"); return noGood(A.message(r.error)); }
+      if (r.error.error === "invalid_token") {
+        A.dropLinkToken("verify");
+        return noGood(A.message(r.error)).then(function () { f.field("email").focus(); });
+      }
+      // (no answer, too many tries, the server...: said; the button stays for another try)
       show("error", A.message(r.error));
-      if (r.status !== 429) retry.hidden = false;
+      confirmBtn.focus();
     });
-  }
-  retry.addEventListener("click", function () { verify(); });
-  resend.addEventListener("click", function () {
-    resend.disabled = true;
-    A.api("POST", "email/resend").then(function (r) {
-      resend.disabled = false;
-      // (confirmed in the meantime - from a newer link: nothing sent)
-      if (r.ok && r.data.alreadyVerified) { resend.hidden = true; confirmed(); return; }
-      if (r.ok) { resend.hidden = true; show("ok", ["acct.resent", "Sent. Check your inbox - and the spam folder."]); return; }
-      if (r.status === 401) { resend.hidden = true; toAccount.hidden = true; toLogin.hidden = false; return; }
-      show("error", A.message(r.error));
+  });
+  // 📧 a new link: the backend answers the same whatever the address (it never says whether there's an
+  // account, or whether it's confirmed already)
+  f.onSubmit(function () {
+    if (!f.check([{ name: "email", required: ["acct.errEmailRequired", "Enter your email address."], email: true }])) return;
+    return resend.send(f.values().email).then(function (r) {
+      if (!r.ok) return f.showError(r.error);
+      f.status("ok", ["acct.resentMaybe", "If that address has an account waiting to be confirmed, we've sent a new link. Check your inbox - and the spam folder."]);
     });
   });
 
-  if (token) verify();
-  else noGood(["acct.errLinkMissing", "This link is missing its code. Open the link from the email again."]);
+  if (token) {
+    $("intro").hidden = false;
+    $("confirmRow").hidden = false;
+  } else {
+    noGood(["acct.errLinkMissing", "This link is missing its code. Open the link from the email again."]);
+  }
 })();
 </script>
 </body>

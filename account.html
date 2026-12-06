@@ -6,11 +6,11 @@
 <meta name="robots" content="noindex">
 <title>Your account - Pool Master Counter</title>
 <link rel="icon" href="icons/favicon-32.png">
-<link rel="stylesheet" href="css/account.css?v=20261206acct">
+<link rel="stylesheet" href="css/account.css?v=20261206acct2">
 </head>
 <body>
-<!-- 👤 Who's signed in (GET /api/account/me - not signed in: on to the sign-in page): name, email,
-     confirmed or not (🔁 resend the email), change the password, sign out -->
+<!-- 👤 Who's signed in (GET /api/account/me - not signed in: on to the sign-in page): name, email (always
+     confirmed - sign-in needs that), change the password, sign out -->
 <header class="acct-top">
   <p class="brand">🎱 Pool Master Counter</p>
   <a class="btn" href="index.html" data-i18n="acct.backToScoreboard">← Back to the scoreboard</a>
@@ -28,10 +28,6 @@
           <dd><span id="userEmail"></span><br><span class="badge" id="verifiedBadge"></span></dd>
         </div>
       </dl>
-      <div class="verify-box" id="verifyBox" hidden>
-        <p data-i18n="acct.verifyPrompt">We sent you an email with a link to confirm this address.</p>
-        <button type="button" class="secondary" id="resendBtn" data-i18n="acct.resend">Resend the email</button>
-      </div>
       <div class="card-foot"><button type="button" class="secondary" id="signOutBtn" data-i18n="acct.signOut">Sign out</button></div>
     </div>
   </section>
@@ -64,7 +60,7 @@
   </section>
 </main>
 <script src="js/camera-i18n.js?v=20261206acct"></script>
-<script src="js/account-client.js?v=20261206acct2"></script>
+<script src="js/account-client.js?v=20261206acct3"></script>
 <script>
 (function () {
   var A = window.PMCAccount;
@@ -82,12 +78,12 @@
     var badge = $("verifiedBadge");
     badge.className = "badge " + (user.emailVerified ? "ok" : "warn");
     A.say(badge, user.emailVerified ? ["acct.verified", "✓ Confirmed"] : ["acct.notVerified", "Not confirmed yet"]);
-    $("verifyBox").hidden = !!user.emailVerified;
     $("who").hidden = false;
     $("passwordCard").hidden = false;
   }
   function load() {
     return A.me().then(function (user) {
+      // (null: not signed in - or a session for an address not confirmed, which the backend refuses)
       if (user === null) { toLogin(); return; }
       if (user.error) { $("loading").hidden = true; show("error", A.message(user.error)); return; }
       render(user);
@@ -96,23 +92,6 @@
   var flash = A.takeFlash();
   if (flash) show("ok", flash);
   load();
-  // (confirmed in another tab - from the email's link - shows here when this one's looked at again)
-  document.addEventListener("visibilitychange", function () {
-    if (document.visibilityState === "visible" && !$("who").hidden && !$("verifyBox").hidden) load();
-  });
-
-  $("resendBtn").addEventListener("click", function () {
-    var b = $("resendBtn");
-    b.disabled = true;
-    A.api("POST", "email/resend").then(function (r) {
-      b.disabled = false;
-      // (confirmed in the meantime - another tab, another device: nothing sent, the page brought up to date)
-      if (r.ok && r.data.alreadyVerified) { show("ok", ["acct.verifyDone", "Your email address is confirmed. Thank you!"]); load(); return; }
-      if (r.ok) { show("ok", ["acct.resent", "Sent. Check your inbox - and the spam folder."]); return; }
-      if (r.status === 401) { toLogin(); return; }
-      show("error", A.message(r.error));
-    });
-  });
 
   A.config().then(function (cfg) {
     A.say($("newPassword-hint"), "acct.passwordHint", "At least {{n}} characters - a few unrelated words make a strong password.", { n: cfg.minPasswordLength });
@@ -132,8 +111,9 @@
           pw.status("ok", ["acct.passwordChanged", "Your password has been changed."]);
           return;
         }
-        // (both answer 401: told apart by the code - signed out meanwhile, or a wrong current password)
-        if (r.error.error === "not_signed_in") { toLogin(); return "leave"; }
+        // (both answer 401: told apart by the code - signed out meanwhile, or a wrong current password;
+        // 403 email_not_verified: a session for an address not confirmed, refused and ended by the backend)
+        if (r.error.error === "not_signed_in" || r.error.error === "email_not_verified") { toLogin(); return "leave"; }
         if (r.error.error === "invalid_credentials") { pw.error("currentPassword", ["acct.errWrongCurrent", "That isn't your current password."]); return pw.field("currentPassword"); }
         return pw.showError(r.error, { weak_password: "newPassword" });
       });

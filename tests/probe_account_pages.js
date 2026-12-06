@@ -2,17 +2,25 @@
 // 2026-12-06, the owner: "a separate accounts system for future paying customers: sign up, sign in, password
 // recovery, no payments yet". The backend (accounts/) isn't here: this probe's own server (4910, or PROBE_PORT) serves the
 // repo's files as Cloudflare does (/login is login.html) plus an in-memory fake of the contract at
-// /api/account/* - it checks every POST's Origin and Content-Type as the real one does.
+// /api/account/* - it checks every POST's Origin and Content-Type as the real one does, and, like the real
+// one since the owner's "require a confirmed email address" (2026-12-06), signs nobody in at sign-up, refuses
+// sign-in for an address not confirmed (403 email_not_verified, after the password check) and sends the link
+// again without a session (email/resend { email }, 202 whatever the address).
 // Checks: not signed in, /account goes to sign in; sign up - the checks before sending (nothing sent), a weak
-// password and a taken email under their fields, the button off while it's sent, then the account page with
-// the welcome; the account page - the user, confirmed or not, 🔁 resend (and too many tries), change the
-// password (wrong current one, weak, done), sign out; sign in - wrong password, by keyboard, ?next= on this
-// site only, the links carrying it; forgot - one sentence whatever the email, too many tries said; reset from
-// the link - the code out of the address bar, too short, done (signed in), a used link, no code; verify from
-// the link - done, a used one signed in (a new link from there) and signed out; Cloudflare Turnstile when the
-// config has a site key (a stand-in for Cloudflare's script: its token sent, a new one after a failure);
-// no usage tracking on these pages (a visitor with it on too), no email or code in any address or Referer;
-// French words; links as the page is addressed (login → signup, login.html → signup.html); no page errors.
+// password and a taken email under their fields, the button off while it's sent, then "📧 Check your email"
+// (the address in bold, no session cookie) with 🔁 Send it again (and too many tries); sign in before the
+// address is confirmed - "Confirm your email address first", Send the link again, the button gone for another
+// address, a wrong password still "don't match"; the link from the email - opening it confirms nothing (no
+// POST), the "Confirm my email" button does, then Sign in (not signed in); the account page - ✓ Confirmed,
+// no resend any more, change the password (wrong current one, weak, done), sign out, a session the backend
+// refuses (403) → sign in; sign in - wrong password, by keyboard, ?next= on this site only, the links carrying
+// it; forgot - one sentence whatever the email, too many tries said; reset from the link - the code out of the
+// address bar, too short, done (signed in), a used link, no code; verify - a used link (a new one from there,
+// the same sentence whatever the address), a server error then the button again, signed in (Go to my account),
+// no code; Cloudflare Turnstile when the config has a site key (a stand-in for Cloudflare's script: its token
+// sent, a new one after a failure; a box of its own for Send it again and Send the link again); no usage
+// tracking on these pages (a visitor with it on too), no email or code in any address or Referer; French
+// words; links as the page is addressed (login → signup, login.html → signup.html); no page errors.
 // usage: node tests/probe_account_pages.js [screenshot dir]   (PMC_SITE=<dir> to test another build, e.g. the
 // public one from tests/publicbuild/build-public.js; puppeteer-core from tests/node_modules - in a worktree
 // without it, NODE_PATH=<the main checkout>/tests/node_modules)
@@ -54,6 +62,9 @@ function sessionUser(req) {
   const email = m && db.sessions.get(m[1]);
   return email ? db.users.get(email) : null;
 }
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const turnstileOk = (body) => !db.config.turnstileSiteKey || (typeof body.turnstileToken === "string" && /^tok-/.test(body.turnstileToken));
+const NOT_VERIFIED = ["email_not_verified", "Confirm your email address first - we sent you a link when you signed up."];
 function signIn(res, u) {
   const sid = crypto.randomBytes(12).toString("hex");
   db.sessions.set(sid, u.email.toLowerCase());
@@ -71,7 +82,8 @@ function api(req, res, route, body) {
   if (once && once.status) { delete db.once[route]; return send(res, once.status, once.body); }
   const me = sessionUser(req);
   if (req.method === "GET" && route === "config") return send(res, 200, db.config);
-  if (req.method === "GET" && route === "me") return me ? send(res, 200, { user: pub(me) }) : err(res, 401, "not_signed_in", "Not signed in.");
+  // (as the real one: a session for an address not confirmed - there shouldn't be one - refused, 403)
+  if (req.method === "GET" && route === "me") return !me ? err(res, 401, "not_signed_in", "Not signed in.") : !me.emailVerified ? err(res, 403, ...NOT_VERIFIED) : send(res, 200, { user: pub(me) });
   if (req.method !== "POST") return err(res, 405, "method_not_allowed", "Method not allowed.");
   // (as the real one: the browser's Origin, and JSON)
   if (req.headers.origin !== ORIGIN) return err(res, 403, "bad_origin", "Cross-site request refused.");
@@ -79,17 +91,19 @@ function api(req, res, route, body) {
   if (body === null) return err(res, 400, "invalid_input", "The body isn't JSON.");
   switch (route) {
     case "signup": {
-      if (typeof body.email !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email)) return err(res, 400, "invalid_input", "Enter a valid email.", { field: "email" });
-      if (db.config.turnstileSiteKey && !(typeof body.turnstileToken === "string" && /^tok-/.test(body.turnstileToken))) return err(res, 400, "turnstile_failed", "Turnstile failed.");
+      if (typeof body.email !== "string" || !EMAIL.test(body.email)) return err(res, 400, "invalid_input", "Enter a valid email.", { field: "email" });
+      if (!turnstileOk(body)) return err(res, 400, "turnstile_failed", "Turnstile failed.");
       if (weak(body.password)) return err(res, 400, "weak_password", "Too weak.", { field: "password" });
       if (db.users.has(body.email.toLowerCase())) return err(res, 409, "email_taken", "Email taken.", { field: "email" });
-      const u = addUser(body.email, body.password, body.name, false);
-      signIn(res, u);
-      return send(res, 201, { user: pub(u) });
+      // (as the real one: the account made, a link to confirm it emailed - nobody signed in)
+      const u = addUser(body.email.toLowerCase(), body.password, body.name, false);
+      return send(res, 201, { user: pub(u), confirmationSent: true });
     }
     case "login": {
       const u = typeof body.email === "string" && db.users.get(body.email.toLowerCase());
       if (!u || u.password !== body.password) return err(res, 401, "invalid_credentials", "Wrong email or password.");
+      // (as the real one: said only after the right password - and no session)
+      if (!u.emailVerified) return err(res, 403, ...NOT_VERIFIED);
       signIn(res, u);
       return send(res, 200, { user: pub(u) });
     }
@@ -101,7 +115,7 @@ function api(req, res, route, body) {
     }
     case "password/forgot": {
       // (as the real one: the security check first - then 202, account or not)
-      if (db.config.turnstileSiteKey && !(typeof body.turnstileToken === "string" && /^tok-/.test(body.turnstileToken))) return err(res, 400, "turnstile_failed", "Turnstile failed.", { field: "turnstileToken" });
+      if (!turnstileOk(body)) return err(res, 400, "turnstile_failed", "Turnstile failed.", { field: "turnstileToken" });
       db.forgot.push(body);
       return send(res, 202, { ok: true });
     }
@@ -117,6 +131,7 @@ function api(req, res, route, body) {
     }
     case "password/change": {
       if (!me) return err(res, 401, "not_signed_in", "Not signed in.");
+      if (!me.emailVerified) return err(res, 403, ...NOT_VERIFIED);
       if (me.password !== body.currentPassword) return err(res, 401, "invalid_credentials", "Wrong password.");
       if (weak(body.newPassword)) return err(res, 400, "weak_password", "Too weak.", { field: "newPassword" });
       me.password = body.newPassword;
@@ -126,15 +141,16 @@ function api(req, res, route, body) {
       const email = db.verifyTokens.get(body.token);
       if (!email) return err(res, 400, "invalid_token", "Invalid or expired token.");
       db.verifyTokens.delete(body.token);
+      // (as the real one: confirmed - nobody signed in)
       const u = db.users.get(email);
       u.emailVerified = true;
       return send(res, 200, { user: pub(u) });
     }
     case "email/resend": {
-      if (!me) return err(res, 401, "not_signed_in", "Not signed in.");
-      // (as the real one: nothing sent when it's confirmed already)
-      if (me.emailVerified) return send(res, 202, { ok: true, alreadyVerified: true });
-      db.resent.push(me.email);
+      // (as the real one: no session needed - the address, the security check, then 202 whatever the address)
+      if (typeof body.email !== "string" || !EMAIL.test(body.email)) return err(res, 400, "invalid_input", "Enter a valid email.", { field: "email" });
+      if (!turnstileOk(body)) return err(res, 400, "turnstile_failed", "Turnstile failed.", { field: "turnstileToken" });
+      db.resent.push(body);
       return send(res, 202, { ok: true });
     }
   }
@@ -169,14 +185,15 @@ const site = http.createServer((req, res) => {
   fs.createReadStream(f).pipe(res);
 });
 
-// a stand-in for Cloudflare's Turnstile script: renders a box, hands a token, a new one after reset()
+// a stand-in for Cloudflare's Turnstile script: renders a box (several on a page, each its own), hands a
+// token, a new one for that box after reset(id)
 const FAKE_TURNSTILE = `
   (function () {
-    var n = 0, opts = null;
+    var n = 0, boxes = {};
     window.__ts = { renders: 0, resets: 0 };
     window.turnstile = {
-      render: function (el, o) { opts = o; window.__ts.renders++; window.__ts.sitekey = o.sitekey; el.textContent = "[Turnstile stand-in]"; setTimeout(function () { o.callback("tok-" + (++n)); }, 30); return "w1"; },
-      reset: function () { window.__ts.resets++; setTimeout(function () { opts.callback("tok-" + (++n)); }, 30); }
+      render: function (el, o) { var id = "w" + (++window.__ts.renders); boxes[id] = o; window.__ts.sitekey = o.sitekey; el.textContent = "[Turnstile stand-in]"; setTimeout(function () { o.callback("tok-" + (++n)); }, 30); return id; },
+      reset: function (id) { window.__ts.resets++; var o = boxes[id]; if (o) setTimeout(function () { o.callback("tok-" + (++n)); }, 30); }
     };
     var m = document.currentScript && /onload=(\\w+)/.exec(document.currentScript.src);
     if (m && typeof window[m[1]] === "function") window[m[1]]();
@@ -235,6 +252,7 @@ const FAKE_TURNSTILE = `
   const status = (pg, id) => pg.$eval("#" + (id || "status"), (el) => ({ text: el.textContent, cls: el.className, live: el.getAttribute("aria-live"), links: [...el.querySelectorAll("a")].map((a) => a.getAttribute("href")) }));
   const calls = (route) => db.log.filter((r) => r.path === "/api/account/" + route);
   const here = (pg) => pg.evaluate(() => location.pathname + location.search);
+  const sessionCookie = async (pg) => (await pg.browserContext().cookies()).find((c) => c.name === "pmc_session") || null;
   async function shot(pg, name) {
     if (!OUT) return;
     for (const w of [390, 1368]) {
@@ -245,7 +263,7 @@ const FAKE_TURNSTILE = `
     await pg.setViewport({ width: 1200, height: 900 });
   }
   const NEW_EMAIL = "new.player@example.com", NEW_PASS = "blue table chalk", NEW_NAME = "Nadia Player";
-  const typed = [NEW_EMAIL, NEW_PASS, NEW_NAME, "taken@example.com", "password1234", "short"];
+  const typed = [NEW_EMAIL, NEW_PASS, NEW_NAME, "taken@example.com", "password1234", "short", "someone@example.com"];
 
   try {
     // ---- not signed in: the account page goes to sign in ----
@@ -313,39 +331,94 @@ const FAKE_TURNSTILE = `
     const leaked = await pg.evaluate(() => ({ dataLayer: !!window.dataLayer, tracker: !!window.PMCAnalytics }));
     check("no tracker and no dataLayer on the sign-up page while things are typed", !leaked.dataLayer && !leaked.tracker, leaked);
     db.once.signup = { delay: 700 };
-    const nav = pg.waitForNavigation({ waitUntil: "networkidle0" });
     await pg.click("#form button[type=submit]");
     const during = await pg.evaluate(() => ({ disabled: document.querySelector("#form button[type=submit]").disabled, text: document.querySelector("#form button[type=submit]").textContent, busy: document.getElementById("form").getAttribute("aria-busy"), type: document.getElementById("password").type }));
     check("while it's sent: the button off (“Please wait…”), the form aria-busy, the password hidden again", during.disabled && /Please wait/.test(during.text) && during.busy === "true" && during.type === "password", during);
-    await nav;
-    await pg.waitForSelector("#who:not([hidden])", { timeout: 5000 }).catch(() => {});
-    const acct = await pg.evaluate(() => ({ path: location.pathname, name: document.getElementById("userName").textContent, email: document.getElementById("userEmail").textContent, badge: document.getElementById("verifiedBadge").textContent, resend: !document.getElementById("verifyBox").hidden, flash: document.getElementById("status").textContent, user: document.getElementById("pwUser").value }));
-    check("signed up: on to the account page - the name, the email, “Not confirmed yet” with Resend, the welcome", acct.path === "/account" && acct.name === NEW_NAME && acct.email === NEW_EMAIL && /Not confirmed yet/.test(acct.badge) && acct.resend && /Welcome!/.test(acct.flash) && acct.user === NEW_EMAIL, acct);
-    check("the backend has the new user (unconfirmed), signed in", db.users.get(NEW_EMAIL) && !db.users.get(NEW_EMAIL).emailVerified && db.users.get(NEW_EMAIL).name === NEW_NAME);
-    if (OUT) await shot(pg, "account_unconfirmed");
-    const acctSent = await pg.evaluate(() => ({ tracker: !!window.PMCAnalytics, dataLayer: !!window.dataLayer }));
-    check("the account page (it shows the email): no tracker, no dataLayer", !acctSent.tracker && !acctSent.dataLayer, acctSent);
-
-    // ---- the account page ----
+    await pg.waitForSelector("#check:not([hidden])", { timeout: 5000 }).catch(() => {});
+    await sleep(60);
+    const chk = await pg.evaluate(() => ({
+      path: location.pathname, h1: document.querySelector("h1").textContent, title: document.title,
+      sentTo: document.getElementById("sentTo").textContent, bold: (document.querySelector("#sentTo strong") || {}).textContent,
+      form: document.getElementById("form").hidden, intro: document.getElementById("intro").hidden, formLinks: document.getElementById("formLinks").hidden,
+      links: [...document.querySelectorAll("#check a[data-page]")].map((a) => a.getAttribute("href")),
+      again: document.getElementById("resendBtn").textContent, focus: document.activeElement.id
+    }));
+    check("signed up: “📧 Check your email” here (the title too) - “We sent a link to <the address, in bold>. Click it to confirm your address, then sign in.”, the form gone, the heading focused", chk.path === "/signup" && chk.h1 === "📧 Check your email" && chk.title === "📧 Check your email - Pool Master Counter" && chk.sentTo === "We sent a link to " + NEW_EMAIL + ". Click it to confirm your address, then sign in." && chk.bold === NEW_EMAIL && chk.form && chk.intro && chk.formLinks && chk.focus === "title", chk);
+    check("…with Send it again and the way to sign in", chk.again === "Send it again" && chk.links.join() === "login", chk);
+    check("sign-up signs nobody in: no session cookie; the backend's new user unconfirmed", !(await sessionCookie(pg)) && db.sessions.size === 0 && db.users.get(NEW_EMAIL) && !db.users.get(NEW_EMAIL).emailVerified && db.users.get(NEW_EMAIL).name === NEW_NAME, { sessions: db.sessions.size });
+    if (OUT) await shot(pg, "signup_check_email");
+    // 🔁 Send it again
     await pg.click("#resendBtn");
     await pg.waitForFunction(() => /Sent\./.test(document.getElementById("status").textContent), { timeout: 5000 }).catch(() => {});
     s = await status(pg);
-    check("🔁 Resend the email: POST email/resend, “Sent. Check your inbox”", /Sent\. Check your inbox/.test(s.text) && db.resent.length === 1 && /ok/.test(s.cls), s);
+    let resent = calls("email/resend").slice(-1)[0];
+    check("🔁 Send it again: POST email/resend { email } - no session needed - “Sent. Check your inbox”", /Sent\. Check your inbox/.test(s.text) && /ok/.test(s.cls) && resent && JSON.stringify(resent.body) === JSON.stringify({ email: NEW_EMAIL }) && /^application\/json/.test(resent.type) && resent.origin === ORIGIN, { s, resent });
     db.once["email/resend"] = { status: 429, body: { error: "rate_limited", message: "Slow down.", retryAfter: 300 } };
     await pg.click("#resendBtn");
     await pg.waitForFunction(() => /Too many tries/.test(document.getElementById("status").textContent), { timeout: 5000 }).catch(() => {});
     s = await status(pg);
     check("…too many tries (429, retryAfter 300): “Please wait 5 minutes”", /Too many tries\. Please wait 5 minutes/.test(s.text) && /error/.test(s.cls), s);
-    // confirmed meanwhile (another device): the backend sends nothing and says alreadyVerified
-    db.users.get(NEW_EMAIL).emailVerified = true;
-    const resentBefore = db.resent.length;
+    const checkLeak = await pg.evaluate(() => ({ tracker: !!window.PMCAnalytics, dataLayer: !!window.dataLayer }));
+    check("“check your email” (it shows the address): no tracker, no dataLayer", !checkLeak.tracker && !checkLeak.dataLayer, checkLeak);
+    await go(pg, "account");
+    await pg.waitForFunction(() => location.pathname === "/login", { timeout: 5000 }).catch(() => {});
+    check("signed up, not confirmed: the account page goes to sign in", (await here(pg)) === "/login", await here(pg));
+
+    // ---- sign in before the address is confirmed ----
+    await type(pg, "#email", NEW_EMAIL);
+    await type(pg, "#password", NEW_PASS);
+    await submit(pg);
+    s = await status(pg);
+    const un = await pg.evaluate(() => ({ row: !document.getElementById("unconfirmed").hidden, button: document.getElementById("resendBtn").textContent, focus: document.activeElement.id }));
+    check("sign in, the right password, not confirmed (403 email_not_verified): “Confirm your email address first - we sent you a link when you signed up.”, Send the link again (focused), still here, no cookie", s.text === "Confirm your email address first - we sent you a link when you signed up." && /info/.test(s.cls) && un.row && un.button === "Send the link again" && un.focus === "resendBtn" && (await here(pg)) === "/login" && !(await sessionCookie(pg)), { s, un });
+    if (OUT) await shot(pg, "login_unconfirmed");
+    const resendBefore = calls("email/resend").length;
     await pg.click("#resendBtn");
-    await pg.waitForFunction(() => document.getElementById("verifyBox").hidden, { timeout: 5000 }).catch(() => {});
-    const already = await pg.evaluate(() => ({ status: document.getElementById("status").textContent, badge: document.getElementById("verifiedBadge").textContent, box: document.getElementById("verifyBox").hidden }));
-    check("…confirmed meanwhile (202 alreadyVerified): “Your email address is confirmed”, ✓ Confirmed, no Resend - not “Sent”", /is confirmed/.test(already.status) && !/Sent\./.test(already.status) && /Confirmed/.test(already.badge) && already.box && db.resent.length === resentBefore, already);
-    db.users.get(NEW_EMAIL).emailVerified = false;
-    await pg.reload({ waitUntil: "networkidle0" });
+    await pg.waitForFunction(() => /Sent\./.test(document.getElementById("status").textContent), { timeout: 5000 }).catch(() => {});
+    resent = calls("email/resend").slice(-1)[0];
+    check("…Send the link again: POST email/resend { the address typed }, “Sent.”", calls("email/resend").length === resendBefore + 1 && JSON.stringify(resent.body) === JSON.stringify({ email: NEW_EMAIL }) && /Sent\./.test((await status(pg)).text), resent && resent.body);
+    await type(pg, "#email", "other." + NEW_EMAIL);
+    check("another address typed: Send the link again goes (it was for the one before)", await pg.$eval("#unconfirmed", (el) => el.hidden));
+    await type(pg, "#email", NEW_EMAIL);
+    await type(pg, "#password", "not the password");
+    await submit(pg);
+    s = await status(pg);
+    check("…a wrong password for that address: the usual “don't match” (the backend checks the password first), no Send the link again", /don't match/.test(s.text) && (await pg.$eval("#unconfirmed", (el) => el.hidden)), s);
+
+    // ---- the link from the email (another browser, as from a mail app): only the button confirms ----
+    db.verifyTokens.set("verify-good-55c0", NEW_EMAIL);
+    const vp = await fresh({ analytics: "G-PROBE1234" });
+    const vStart = db.log.length;
+    await go(vp, "verify-email?token=verify-good-55c0");
+    await sleep(300);
+    let v = await vp.evaluate(() => ({ addr: location.href, button: !document.getElementById("confirmRow").hidden, label: document.getElementById("confirmBtn").textContent, intro: document.getElementById("intro").hidden ? "" : document.getElementById("intro").textContent, status: document.getElementById("status").textContent, form: !document.getElementById("resendForm").hidden }));
+    check("verify: the link opened - its code out of the address bar, “Confirm my email”, and nothing confirmed by opening it (no POST)", !/verify-good|token/.test(v.addr) && v.button && v.label === "Confirm my email" && /One more step/.test(v.intro) && !v.status && !v.form && calls("email/verify").length === 0 && !db.users.get(NEW_EMAIL).emailVerified, v);
+    const vLeak = await vp.evaluate(() => !!window.PMCAnalytics || !!window.dataLayer);
+    check("verify page (its code in the link): no tracker, no dataLayer", !vLeak);
+    if (OUT) await shot(vp, "verify_button");
+    await vp.click("#confirmBtn");
+    await vp.waitForFunction(() => /confirmed/.test(document.getElementById("status").textContent) && !document.getElementById("signInNow").hidden, { timeout: 5000 }).catch(() => {});
+    v = await vp.evaluate(() => ({ status: document.getElementById("status").textContent, signIn: !document.getElementById("signInNow").hidden, account: !document.getElementById("toAccount").hidden, button: !document.getElementById("confirmRow").hidden, focus: document.activeElement.textContent, href: document.querySelector("#signInNow a").getAttribute("href") }));
+    check("…Confirm my email: POST email/verify with the code - “Your email address is confirmed. You can sign in now.”, Sign in (focused), not signed in", v.status === "Your email address is confirmed. You can sign in now." && v.signIn && v.href === "login" && !v.account && !v.button && v.focus === "Sign in" && db.users.get(NEW_EMAIL).emailVerified && calls("email/verify").length === 1 && calls("email/verify")[0].body.token === "verify-good-55c0" && !(await sessionCookie(vp)), v);
+    const vAfter = db.log.slice(vStart + 1);
+    check("the code in no address or Referer after the link itself (" + vAfter.length + " requests)", vAfter.length > 3 && vAfter.every((r) => !/verify-good/.test(r.url + r.referer)), vAfter.filter((r) => /verify-good/.test(r.url + r.referer)));
+    const vStored = await vp.evaluate(() => { try { return sessionStorage.getItem("pmcAccount.token.verify"); } catch (e) { return "?"; } });
+    check("…and not kept once used", vStored === null, vStored);
+    if (OUT) await shot(vp, "verify_done");
+
+    // ---- confirmed: sign in → the account page ----
+    await go(pg, "login");
+    await type(pg, "#email", NEW_EMAIL);
+    await type(pg, "#password", NEW_PASS);
+    await submitAway(pg);
     await pg.waitForSelector("#who:not([hidden])", { timeout: 5000 }).catch(() => {});
+    const acct = await pg.evaluate(() => ({ path: location.pathname, name: document.getElementById("userName").textContent, email: document.getElementById("userEmail").textContent, badge: document.getElementById("verifiedBadge").textContent, resend: !!document.getElementById("resendBtn") || !!document.getElementById("verifyBox"), user: document.getElementById("pwUser").value }));
+    check("confirmed, signed in: the account page - the name, the email, ✓ Confirmed, no resend any more", acct.path === "/account" && acct.name === NEW_NAME && acct.email === NEW_EMAIL && /✓ Confirmed/.test(acct.badge) && !acct.resend && acct.user === NEW_EMAIL, acct);
+    if (OUT) await shot(pg, "account");
+    const acctSent = await pg.evaluate(() => ({ tracker: !!window.PMCAnalytics, dataLayer: !!window.dataLayer }));
+    check("the account page (it shows the email): no tracker, no dataLayer", !acctSent.tracker && !acctSent.dataLayer, acctSent);
+
+    // ---- the account page ----
     const pwAuto = await pg.evaluate(() => ["currentPassword", "newPassword", "pwUser"].map((id) => document.getElementById(id).getAttribute("autocomplete")).join());
     check("change password: autocomplete current-password / new-password (+ username for password managers)", pwAuto === "current-password,new-password,username", pwAuto);
     await type(pg, "#currentPassword", "not my password");
@@ -370,6 +443,15 @@ const FAKE_TURNSTILE = `
     await go(pg, "account");
     await pg.waitForFunction(() => location.pathname === "/login", { timeout: 5000 }).catch(() => {});
     check("signed out: the account page goes to sign in again", (await here(pg)) === "/login");
+    // a session the backend refuses (403 email_not_verified: an address not confirmed - there shouldn't be one)
+    const planted = addUser("planted@example.com", "planted pass phrase", "", false);
+    db.sessions.set("planted-sid", planted.email);
+    await pg.setCookie({ name: "pmc_session", value: "planted-sid", url: ORIGIN });
+    const meBefore = calls("me").length;
+    await go(pg, "account");
+    await pg.waitForFunction(() => location.pathname === "/login", { timeout: 5000 }).catch(() => {});
+    check("a session the backend refuses (403 email_not_verified): the account page goes to sign in", (await here(pg)) === "/login" && calls("me").length > meBefore, await here(pg));
+    db.sessions.delete("planted-sid");
 
     // ---- sign in ----
     await go(pg, "login");
@@ -485,49 +567,74 @@ const FAKE_TURNSTILE = `
     s = await status(pg);
     check("reset, no code: “missing its code”, Ask for a new link", /missing its code/.test(s.text) && s.links.join() === "forgot-password", s);
 
-    // ---- verify from the email's link ----
-    db.verifyTokens.set("verify-good-55c0", NEW_EMAIL);
-    pg = await fresh({ analytics: "G-PROBE1234" });
-    await go(pg, "verify-email?token=verify-good-55c0");
-    await pg.waitForFunction(() => /confirmed/.test(document.getElementById("status").textContent), { timeout: 5000 }).catch(() => {});
-    let v = await pg.evaluate(() => ({ status: document.getElementById("status").textContent, account: !document.getElementById("toAccount").hidden, addr: location.href }));
-    check("verify: confirmed as the page opens - “Your email address is confirmed”, Go to my account", /Your email address is confirmed/.test(v.status) && v.account && db.users.get(NEW_EMAIL).emailVerified && !/verify-good/.test(v.addr), v);
-    const vLeak = await pg.evaluate(() => !!window.PMCAnalytics || !!window.dataLayer);
-    check("verify page (its code in the link): no tracker, no dataLayer", !vLeak);
-    if (OUT) await shot(pg, "verify_done");
-    // a used link, signed in and not confirmed: a new link from here
+    // ---- verify: a used link, the same sentence whatever the address, a server error, signed in, no code ----
+    // the same link again (used up): expired - a new link from here, or sign in if it's confirmed
+    await go(vp, "verify-email?token=verify-good-55c0");
+    await vp.click("#confirmBtn");
+    await vp.waitForFunction(() => !document.getElementById("resendForm").hidden && !document.getElementById("toLogin").hidden, { timeout: 5000 }).catch(() => {});
+    await sleep(100);
+    v = await vp.evaluate(() => ({ status: document.getElementById("status").textContent, form: !document.getElementById("resendForm").hidden, login: document.getElementById("toLogin").hidden ? "" : document.getElementById("toLogin").textContent, account: !document.getElementById("toAccount").hidden, button: !document.getElementById("confirmRow").hidden, focus: document.activeElement.id }));
+    check("verify, the link again (used: 400 invalid_token): “expired or has already been used”, a new-link form (the email focused), “Already confirmed? Just sign in.”", /expired or has already been used/.test(v.status) && v.form && /Already confirmed\? Just sign in\.\s*Sign in/.test(v.login) && !v.account && !v.button && v.focus === "email", v);
+    const vSentBefore = calls("email/resend").length;
+    await submit(vp, "#resendForm");
+    e = await field(vp, "email");
+    check("…Send a new link with nothing typed: “Enter your email address” under it, nothing sent", e.invalid && /Enter your email address/.test(e.error) && calls("email/resend").length === vSentBefore, e);
+    await type(vp, "#email", "someone@example.com");
+    await submit(vp, "#resendForm");
+    s = await status(vp, "resendStatus");
+    const maybe = s.text;
+    check("…an address: POST email/resend { email }, “If that address has an account waiting to be confirmed, we've sent a new link”", /^If that address has an account waiting to be confirmed, we've sent a new link\./.test(s.text) && /ok/.test(s.cls) && JSON.stringify(calls("email/resend").slice(-1)[0].body) === JSON.stringify({ email: "someone@example.com" }), s);
+    await type(vp, "#email", NEW_EMAIL);
+    await submit(vp, "#resendForm");
+    check("…the very same sentence for an address that's confirmed already (202 for any address)", (await status(vp, "resendStatus")).text === maybe);
+    if (OUT) await shot(vp, "verify_invalid");
+    db.once["email/resend"] = { status: 429, body: { error: "rate_limited", message: "Slow down.", retryAfter: 120 } };
+    await submit(vp, "#resendForm");
+    s = await status(vp, "resendStatus");
+    check("…too many tries (429): “Please wait 2 minutes”, not “we've sent”", /Please wait 2 minutes/.test(s.text) && !/we've sent/.test(s.text), s);
+
+    // a server error on confirming: said, the button stays for another try - which confirms
     const other = addUser("second@example.com", "eight ball break", "", false);
+    db.verifyTokens.set("verify-retry-77aa", other.email);
     pg = await fresh();
+    await go(pg, "verify-email?token=verify-retry-77aa");
+    db.once["email/verify"] = { status: 500, body: { error: "server_error", message: "Oops." } };
+    await pg.click("#confirmBtn");
+    await pg.waitForFunction(() => /went wrong/.test(document.getElementById("status").textContent), { timeout: 5000 }).catch(() => {});
+    v = await pg.evaluate(() => ({ status: document.getElementById("status").textContent, button: !document.getElementById("confirmRow").hidden, disabled: document.getElementById("confirmBtn").disabled, form: !document.getElementById("resendForm").hidden }));
+    check("verify, a server error (500): “Something went wrong on our side”, the button there again, no new-link form", /went wrong on our side/.test(v.status) && v.button && !v.disabled && !v.form && !other.emailVerified, v);
+    await pg.click("#confirmBtn");
+    await pg.waitForFunction(() => /is confirmed/.test(document.getElementById("status").textContent), { timeout: 5000 }).catch(() => {});
+    check("…pressed again: confirmed", other.emailVerified && /is confirmed/.test((await status(pg)).text));
+    // signed in, now that it's confirmed: a user without a name
     await go(pg, "login");
     await type(pg, "#email", other.email);
     await type(pg, "#password", "eight ball break");
     await submitAway(pg);
     await pg.waitForSelector("#who:not([hidden])", { timeout: 5000 }).catch(() => {});
     check("a user without a name: the account page says “—”", (await pg.$eval("#userName", (el) => el.textContent)) === "—");
+    // a used link in a browser that's signed in: Go to my account instead of Sign in
     await go(pg, "verify-email?token=verify-used-0000");
-    await pg.waitForFunction(() => !document.getElementById("resendBtn").hidden || !document.getElementById("toLogin").hidden, { timeout: 5000 }).catch(() => {});
-    v = await pg.evaluate(() => ({ status: document.getElementById("status").textContent, resend: !document.getElementById("resendBtn").hidden, login: !document.getElementById("toLogin").hidden }));
-    check("verify, a used link, signed in (400 invalid_token): “expired…”, Send a new link", /expired or has already been used/.test(v.status) && v.resend && !v.login, v);
-    await pg.click("#resendBtn");
-    await pg.waitForFunction(() => /Sent\./.test(document.getElementById("status").textContent), { timeout: 5000 }).catch(() => {});
-    check("…Send a new link: POST email/resend, “Sent.”", db.resent.slice(-1)[0] === other.email && /Sent\./.test(await pg.$eval("#status", (el) => el.textContent)));
-    // the newer link used meanwhile (another tab), then Send a new link here: alreadyVerified - confirmed, nothing sent
-    await go(pg, "verify-email?token=verify-used-0001");
-    await pg.waitForFunction(() => !document.getElementById("resendBtn").hidden, { timeout: 5000 }).catch(() => {});
-    other.emailVerified = true;
-    const resentBefore2 = db.resent.length;
-    await pg.click("#resendBtn");
-    await pg.waitForFunction(() => /is confirmed/.test(document.getElementById("status").textContent), { timeout: 5000 }).catch(() => {});
-    v = await pg.evaluate(() => ({ status: document.getElementById("status").textContent, resend: !document.getElementById("resendBtn").hidden, account: !document.getElementById("toAccount").hidden }));
-    check("verify, Send a new link once it's confirmed elsewhere (202 alreadyVerified): “is confirmed”, no button, nothing sent", /Your email address is confirmed/.test(v.status) && !v.resend && v.account && db.resent.length === resentBefore2, v);
-    if (OUT) await shot(pg, "verify_resent");
-    // signed out
+    await pg.click("#confirmBtn");
+    await pg.waitForFunction(() => !document.getElementById("resendForm").hidden && (!document.getElementById("toAccount").hidden || !document.getElementById("toLogin").hidden), { timeout: 5000 }).catch(() => {});
+    v = await pg.evaluate(() => ({ status: document.getElementById("status").textContent, account: !document.getElementById("toAccount").hidden, login: !document.getElementById("toLogin").hidden, form: !document.getElementById("resendForm").hidden }));
+    check("verify, a used link, this browser signed in: “expired…”, Go to my account (not Sign in), the new-link form", /expired or has already been used/.test(v.status) && v.account && !v.login && v.form, v);
+    // someone else's link confirmed in a browser that's signed in: Go to my account - still the same user
+    const third = addUser("third@example.com", "rack them up again", "Third", false);
+    db.verifyTokens.set("verify-third-99cc", third.email);
+    await go(pg, "verify-email?token=verify-third-99cc");
+    await pg.click("#confirmBtn");
+    await pg.waitForFunction(() => /is confirmed/.test(document.getElementById("status").textContent) && !document.getElementById("toAccount").hidden, { timeout: 5000 }).catch(() => {});
+    v = await pg.evaluate(() => ({ status: document.getElementById("status").textContent, account: !document.getElementById("toAccount").hidden, signIn: !document.getElementById("signInNow").hidden }));
+    const stillMe = await pg.evaluate(() => fetch("/api/account/me").then((r) => r.json()));
+    check("verify in a browser signed in as someone else: confirmed, Go to my account instead of Sign in, the session unchanged", /is confirmed/.test(v.status) && v.account && !v.signIn && third.emailVerified && stillMe.user && stillMe.user.email === other.email, { v, stillMe });
+    if (OUT) await shot(pg, "verify_signed_in");
+    // no code at all
     pg = await fresh();
-    await go(pg, "verify-email?token=verify-used-0000");
+    await go(pg, "verify-email");
     await pg.waitForFunction(() => !document.getElementById("toLogin").hidden, { timeout: 5000 }).catch(() => {});
-    v = await pg.evaluate(() => ({ status: document.getElementById("status").textContent, resend: !document.getElementById("resendBtn").hidden, login: !document.getElementById("toLogin").hidden }));
-    check("verify, a used link, signed out: “expired…”, sign in first", /expired or has already been used/.test(v.status) && !v.resend && v.login, v);
-    if (OUT) await shot(pg, "verify_invalid");
+    v = await pg.evaluate(() => ({ status: document.getElementById("status").textContent, button: !document.getElementById("confirmRow").hidden, form: !document.getElementById("resendForm").hidden, login: !document.getElementById("toLogin").hidden }));
+    check("verify, no code: “missing its code”, no Confirm button, the new-link form, sign in", /missing its code/.test(v.status) && !v.button && v.form && v.login, v);
 
     // ---- Cloudflare Turnstile (a site key in the config) ----
     db.config.turnstileSiteKey = "0x4AAAAAAProbeKey";
@@ -547,8 +654,46 @@ const FAKE_TURNSTILE = `
     const resets = await pg.evaluate(() => window.__ts.resets);
     check("Turnstile: its token sent; turnstile_failed said, a new token asked for", firstToken === "tok-1" && /security check didn't go through/.test(s.text) && resets === 1, { firstToken, s, resets });
     if (OUT) await shot(pg, "signup_turnstile");
-    await submitAway(pg);
-    check("Turnstile: the new token sent, signed up", calls("signup").slice(-1)[0].body.turnstileToken === "tok-2" && (await here(pg)) === "/account");
+    await submit(pg);
+    await pg.waitForSelector("#check:not([hidden])", { timeout: 5000 }).catch(() => {});
+    check("Turnstile: the new token sent, signed up - “check your email”", calls("signup").slice(-1)[0].body.turnstileToken === "tok-2" && !(await pg.$eval("#check", (el) => el.hidden)));
+    await pg.waitForFunction(() => window.__ts.renders === 2, { timeout: 5000 }).catch(() => {});
+    await sleep(100);
+    const tsBox = await pg.evaluate(() => ({ renders: window.__ts.renders, shown: !document.getElementById("resendTurnstile").hidden }));
+    await pg.click("#resendBtn");
+    await pg.waitForFunction(() => /Sent\./.test(document.getElementById("status").textContent), { timeout: 5000 }).catch(() => {});
+    let tsSent = calls("email/resend").slice(-1)[0].body;
+    check("Turnstile for Send it again: a box of its own under “check your email”, its token sent with the address", tsBox.renders === 2 && tsBox.shown && tsSent.turnstileToken === "tok-3" && tsSent.email === "turnstile@example.com", { tsBox, tsSent });
+    if (OUT) await shot(pg, "signup_check_turnstile");
+    // sign in before confirming, Turnstile on: no box until Send the link again shows
+    pg = await fresh();
+    await go(pg, "login");
+    await sleep(100);
+    const noBox = await pg.evaluate(() => !window.__ts);
+    await type(pg, "#email", "turnstile@example.com");
+    await type(pg, "#password", "pocket the eight");
+    await submit(pg);
+    await pg.waitForFunction(() => window.__ts && window.__ts.renders === 1, { timeout: 5000 }).catch(() => {});
+    await sleep(100);
+    await pg.click("#resendBtn");
+    await pg.waitForFunction(() => /Sent\./.test(document.getElementById("status").textContent), { timeout: 5000 }).catch(() => {});
+    tsSent = calls("email/resend").slice(-1)[0].body;
+    check("Turnstile on sign in: no box until the address turns out unconfirmed, then one for Send the link again, its token sent", noBox && tsSent.turnstileToken === "tok-1" && tsSent.email === "turnstile@example.com" && !(await pg.$eval("#resendTurnstile", (el) => el.hidden)), { noBox, tsSent });
+    // the verify page's new-link form, Turnstile on: a box with it, and a failed check said under no field
+    pg = await fresh();
+    await go(pg, "verify-email");
+    await pg.waitForFunction(() => window.__ts && window.__ts.renders === 1, { timeout: 5000 }).catch(() => {});
+    await sleep(100);
+    await type(pg, "#email", "turnstile@example.com");
+    db.once["email/resend"] = { status: 400, body: { error: "turnstile_failed", message: "Turnstile failed.", field: "turnstileToken" } };
+    await submit(pg, "#resendForm");
+    s = await status(pg, "resendStatus");
+    await sleep(100);
+    const vResets = await pg.evaluate(() => window.__ts.resets);
+    check("Turnstile on the verify page's new-link form failing (400 turnstile_failed): said, not “we've sent”, a new token asked for", /security check didn't go through/.test(s.text) && !/we've sent/.test(s.text) && vResets === 1, { s, vResets });
+    await submit(pg, "#resendForm");
+    tsSent = calls("email/resend").slice(-1)[0].body;
+    check("…the next try with the new token: the sentence", /^If that address has an account waiting/.test((await status(pg, "resendStatus")).text) && tsSent.turnstileToken === "tok-2", tsSent);
     pg = await fresh();
     await go(pg, "forgot-password");
     await pg.waitForFunction(() => window.__ts && window.__ts.renders === 1, { timeout: 5000 }).catch(() => {});
@@ -600,6 +745,24 @@ const FAKE_TURNSTILE = `
     await sleep(300);
     fr = await pg.evaluate(() => ({ h1: document.querySelector("h1").textContent, hint: document.getElementById("password-hint").textContent }));
     check("French: the sign-up page and its hint", fr.h1 === "Créer votre compte" && /Au moins 10 caractères/.test(fr.hint), fr);
+    await type(pg, "#email", "nouveau@example.com");
+    await type(pg, "#password", "queue de billard");
+    await submit(pg);
+    await pg.waitForSelector("#check:not([hidden])", { timeout: 5000 }).catch(() => {});
+    fr = await pg.evaluate(() => ({ h1: document.querySelector("h1").textContent, title: document.title, sentTo: document.getElementById("sentTo").textContent, bold: (document.querySelector("#sentTo strong") || {}).textContent, again: document.getElementById("resendBtn").textContent }));
+    check("French: signed up - “📧 Consultez vos e-mails”, the sentence in French with the address in bold, Le renvoyer", fr.h1 === "📧 Consultez vos e-mails" && fr.title === "📧 Consultez vos e-mails - Pool Master Counter" && fr.sentTo === "Nous avons envoyé un lien à nouveau@example.com. Cliquez dessus pour confirmer votre adresse, puis connectez-vous." && fr.bold === "nouveau@example.com" && fr.again === "Le renvoyer", fr);
+    if (OUT) await shot(pg, "signup_check_french");
+    await go(pg, "login");
+    await sleep(300);
+    await type(pg, "#email", "nouveau@example.com");
+    await type(pg, "#password", "queue de billard");
+    await submit(pg);
+    fr = await pg.evaluate(() => ({ status: document.getElementById("status").textContent, button: document.getElementById("resendBtn").textContent }));
+    check("French: sign in before confirming - “Confirmez d'abord votre adresse e-mail…”, Renvoyer le lien", /^Confirmez d'abord votre adresse e-mail - nous vous avons envoyé un lien/.test(fr.status) && fr.button === "Renvoyer le lien", fr);
+    await go(pg, "verify-email?token=verify-fr-1234");
+    await sleep(300);
+    fr = await pg.evaluate(() => ({ button: document.getElementById("confirmBtn").textContent, intro: document.getElementById("intro").textContent }));
+    check("French: the link's page - “Confirmer mon e-mail”", fr.button === "Confirmer mon e-mail" && /^Dernière étape/.test(fr.intro), fr);
 
     // ---- links as the page is addressed ----
     pg = await fresh();
@@ -609,11 +772,11 @@ const FAKE_TURNSTILE = `
 
     // ---- every form posts (Enter before the scripts are in must not put a password in the address) ----
     const methods = [];
-    for (const name of ["signup", "login", "forgot-password", "reset-password?token=x", "account"]) {
+    for (const name of ["signup", "login", "forgot-password", "reset-password?token=x", "verify-email", "account"]) {
       await go(pg, name);
       methods.push(...(await pg.evaluate((n) => [...document.forms].map((f) => n + ":" + f.id + ":" + f.method), name)));
     }
-    check("every account form is method=post (" + methods.length + ")", methods.length === 5 && methods.every((m) => /:post$/.test(m)), methods);
+    check("every account form is method=post (" + methods.length + ")", methods.length === 6 && methods.every((m) => /:post$/.test(m)), methods);
     // without the page's script (blocked, or not in yet): the browser's own submit doesn't put them in the address
     const noJs = await fresh();
     await noJs.setJavaScriptEnabled(false);

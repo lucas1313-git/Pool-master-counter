@@ -2,10 +2,14 @@
 // starts the backend's Node server itself (node accounts/src/node/cli.ts --static <repo> --db :memory:, port
 // 4911 or E2E_PORT; development mode, so emails go to its dev outbox), drives the real pages in headless
 // Chrome, reads the emailed links from GET /api/account/dev/outbox, and stops the server at the end.
-// Flows: sign up → the account page (session cookie HttpOnly, SameSite=Lax, out of document.cookie); verify
-// the email from the outbox link signed in, and signed out (another user), the used link again; 🔁 Resend
-// once it's confirmed elsewhere (alreadyVerified: "confirmed", nothing sent); sign out → sign in; a wrong
-// password; forgot (the same sentence for an unknown email, nothing sent to it) → the reset link from the
+// Flows (a confirmed email address is required - the owner, 2026-12-06): sign up → no session, "📧 Check your
+// email" → sign in refused (403 email_not_verified, the page's "Confirm your email address first") → 📧 Send
+// the link again (a second email in the outbox) → the outbox link opened: nothing confirmed until "Confirm my
+// email" is pressed, and that signs nobody in → sign in works (session cookie HttpOnly, SameSite=Lax, out of
+// document.cookie); the used link again (a new-link form that says the same whatever the address, nothing
+// sent but to an address waiting); a second user confirmed from another browser; a third never confirmed,
+// then "forgot password" - the reset confirms and signs in; sign out → sign in; a wrong password; forgot (the
+// same sentence for an unknown email, nothing sent to it) → the reset link from the
 // outbox (its code out of the address bar) → a new password → signed in, the other browser's session gone,
 // the link only once, the old password refused; change the password (wrong current one, weak, done) - this
 // browser kept signed in with a new session token, the other sessions signed out, the old password refused;
@@ -57,13 +61,19 @@ async function outbox(to) {
   const r = await fetch(API + "/dev/outbox?to=" + encodeURIComponent(to));
   return (await r.json()).messages;
 }
-async function emailLink(to, kind, notThis) {
+async function emailMessage(to, kind, notThis) {
   for (let i = 0; i < 40; i++) {
     const m = (await outbox(to)).find((x) => x.kind === kind && x.link !== notThis);
-    if (m) return m.link;
+    if (m) return m;
     await sleep(100);
   }
   throw new Error("no " + kind + " email for " + to);
+}
+async function emailLink(to, kind, notThis) { return (await emailMessage(to, kind, notThis)).link; }
+// sign in from Node (not a browser): the API's own answer
+async function apiLogin(email, password) {
+  const r = await fetch(API + "/login", { method: "POST", headers: { Origin: ORIGIN, "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) });
+  return { status: r.status, body: await r.json(), cookie: r.headers.getSetCookie().some((c) => /^pmc_session=[^;]/.test(c)) };
 }
 
 (async () => {
@@ -109,8 +119,7 @@ async function emailLink(to, kind, notThis) {
     }, id);
     const account = (pg) => pg.evaluate(() => ({
       path: location.pathname, name: document.getElementById("userName").textContent, email: document.getElementById("userEmail").textContent,
-      badge: document.getElementById("verifiedBadge").textContent, resend: !document.getElementById("verifyBox").hidden,
-      status: document.getElementById("status").textContent
+      badge: document.getElementById("verifiedBadge").textContent, status: document.getElementById("status").textContent
     }));
     async function openAccount(pg) {
       await go(pg, "account");
@@ -118,13 +127,26 @@ async function emailLink(to, kind, notThis) {
       return here(pg);
     }
     const sessionCookie = async (pg) => (await pg.browserContext().cookies(ORIGIN)).find((c) => c.name === "pmc_session") || null;
+    // sign up: no session - the page turns to "check your email"
     async function signUp(pg, name, email, password) {
       await go(pg, "signup");
       if (name) await type(pg, "#name", name);
       await type(pg, "#email", email);
       await type(pg, "#password", password);
-      await submitAway(pg);
-      await pg.waitForSelector("#who:not([hidden])", { timeout: 8000 }).catch(() => {});
+      await submit(pg);
+      await pg.waitForSelector("#check:not([hidden])", { timeout: 8000 }).catch(() => {});
+    }
+    const verifyPage = (pg) => pg.evaluate(() => ({
+      addr: location.href, status: document.getElementById("status").textContent, button: !document.getElementById("confirmRow").hidden,
+      signIn: !document.getElementById("signInNow").hidden, account: !document.getElementById("toAccount").hidden,
+      login: document.getElementById("toLogin").hidden ? "" : document.getElementById("toLogin").textContent, form: !document.getElementById("resendForm").hidden
+    }));
+    // the "Confirm my email" button pressed, and its answer shown
+    async function pressConfirm(pg) {
+      await pg.click("#confirmBtn");
+      await pg.waitForFunction(() => /confirmed|expired|wrong/.test(document.getElementById("status").textContent) && (!document.getElementById("signInNow").hidden || !document.getElementById("toAccount").hidden || !document.getElementById("toLogin").hidden || !document.getElementById("confirmRow").hidden), { timeout: 8000 }).catch(() => {});
+      await sleep(100);
+      return verifyPage(pg);
     }
     async function signIn(pg, email, password, page) {
       await go(pg, page || "login");
@@ -136,54 +158,105 @@ async function emailLink(to, kind, notThis) {
     const PASS1 = "chalk the cue twice", PASS2 = "eight ball corner pocket", PASS3 = "green felt and rails";
     const NPASS = "blue table chalk dust";
 
-    // ---- sign up → the account page ----
+    const PAT = "pat.e2e@example.com", PATPASS = "corner pocket bank shot", PATNEW = "rail first then the eight";
+
+    // ---- sign up → no session → "📧 Check your email" ----
     const a = await fresh();
     await signUp(a, "Luc E2E", LUC, PASS1);
+    const chk = await a.evaluate(() => ({ path: location.pathname, h1: document.querySelector("h1").textContent, sentTo: document.getElementById("sentTo").textContent, bold: (document.querySelector("#sentTo strong") || {}).textContent }));
+    check("sign up: “📧 Check your email” on the sign-up page - “We sent a link to <the address, in bold>…”", chk.path === "/signup" && chk.h1 === "📧 Check your email" && /^We sent a link to luc\.e2e@example\.com\. Click it to confirm your address, then sign in\.$/.test(chk.sentTo) && chk.bold === LUC, chk);
+    const meAfterSignup = await a.evaluate(() => fetch("/api/account/me").then((r) => r.status));
+    check("…no session: no pmc_session cookie, GET /me 401", !(await sessionCookie(a)) && meAfterSignup === 401, meAfterSignup);
+    const firstMail = await emailMessage(LUC, "verify-email");
+    check("the dev outbox has the confirmation email - its link on this server, “If you didn't create this account, ignore this email.”", firstMail.link.startsWith(ORIGIN + "/verify-email?token=") && /If you didn't create this account, ignore this email\./.test(firstMail.text), firstMail.link);
+
+    // ---- sign in before confirming: refused, no session ----
+    await signIn(a, LUC, PASS1);
+    await submit(a);
+    let s = await status(a);
+    check("sign in before confirming: “Confirm your email address first - we sent you a link when you signed up.”, Send the link again, still on sign in, no cookie", s.text === "Confirm your email address first - we sent you a link when you signed up." && !(await a.$eval("#unconfirmed", (el) => el.hidden)) && (await here(a)) === "/login" && !(await sessionCookie(a)), s);
+    let api = await apiLogin(LUC, PASS1);
+    const apiWrong = await apiLogin(LUC, "not my password at all");
+    check("…the API: 403 email_not_verified for the right password (no cookie); a wrong one is still 401 invalid_credentials", api.status === 403 && api.body.error === "email_not_verified" && !api.cookie && apiWrong.status === 401 && apiWrong.body.error === "invalid_credentials", { api, apiWrong });
+
+    // ---- 📧 send the link again ----
+    await a.click("#resendBtn");
+    await a.waitForFunction(() => /Sent\./.test(document.getElementById("status").textContent), { timeout: 8000 }).catch(() => {});
+    const secondLink = await emailLink(LUC, "verify-email", firstMail.link);
+    check("Send the link again: “Sent.”, a second confirmation email in the outbox", /Sent\./.test((await status(a)).text) && secondLink !== firstMail.link && (await outbox(LUC)).filter((m) => m.kind === "verify-email").length === 2, secondLink);
+
+    // ---- the outbox link: opening it confirms nothing; the button does - and signs nobody in ----
+    const c = await fresh(); // (the mail app's browser)
+    const verifyPosts = [];
+    c.on("request", (r) => { if (/\/api\/account\/email\/verify$/.test(r.url())) verifyPosts.push(r.method()); });
+    await go(c, secondLink);
+    await sleep(500);
+    let v = await verifyPage(c);
+    api = await apiLogin(LUC, PASS1);
+    check("the link opened: its code out of the address bar, “Confirm my email” - and nothing confirmed (no POST, sign-in still 403)", !/token/.test(v.addr) && v.button && !v.status && verifyPosts.length === 0 && api.status === 403, { v, verifyPosts, api: api.status });
+    v = await pressConfirm(c);
+    check("Confirm my email: “Your email address is confirmed. You can sign in now.”, Sign in - that browser not signed in", v.status === "Your email address is confirmed. You can sign in now." && v.signIn && !v.account && verifyPosts.join() === "POST" && !(await sessionCookie(c)), v);
+
+    // ---- sign in works ----
+    await signIn(a, LUC, PASS1);
+    await submitAway(a);
+    await a.waitForSelector("#who:not([hidden])", { timeout: 8000 }).catch(() => {});
     let acct = await account(a);
-    check("sign up: on to the account page - name, email, “Not confirmed yet” with Resend, the welcome", acct.path === "/account" && acct.name === "Luc E2E" && acct.email === LUC && /Not confirmed yet/.test(acct.badge) && acct.resend && /Welcome!/.test(acct.status), acct);
+    check("sign in now works: the account page - name, email, ✓ Confirmed", acct.path === "/account" && acct.name === "Luc E2E" && acct.email === LUC && /✓ Confirmed/.test(acct.badge), acct);
     const cookie = await sessionCookie(a);
     const days = cookie ? (cookie.expires * 1000 - Date.now()) / 86400000 : 0;
     check("the session cookie: pmc_session, HttpOnly, SameSite=Lax, Path=/, ~30 days (no Secure on http://localhost in development)", cookie && cookie.httpOnly && cookie.sameSite === "Lax" && cookie.path === "/" && !cookie.secure && days > 29 && days <= 30, cookie && { httpOnly: cookie.httpOnly, sameSite: cookie.sameSite, path: cookie.path, secure: cookie.secure, days });
     check("…and out of reach of the page's scripts (document.cookie)", !(await a.evaluate(() => document.cookie)).includes("pmc_session"));
     const me = await a.evaluate(() => fetch("/api/account/me").then((r) => r.json()));
-    check("GET /me: the user, not confirmed", me.user && me.user.email === LUC && me.user.emailVerified === false && me.user.role === "owner", me);
+    check("GET /me: the user, confirmed", me.user && me.user.email === LUC && me.user.emailVerified === true && me.user.role === "owner", me);
 
-    // ---- verify the email from the outbox link, signed in ----
-    const verifyLink = await emailLink(LUC, "verify-email");
-    check("the dev outbox has the confirmation email, its link on this server", verifyLink.startsWith(ORIGIN + "/verify-email?token="), verifyLink);
-    await go(a, verifyLink);
-    await a.waitForFunction(() => /confirmed|expired/.test(document.getElementById("status").textContent), { timeout: 8000 }).catch(() => {});
-    let v = await a.evaluate(() => ({ status: document.getElementById("status").textContent, addr: location.href, account: !document.getElementById("toAccount").hidden }));
-    check("verify (signed in): “Your email address is confirmed”, the code out of the address bar, Go to my account", /Your email address is confirmed/.test(v.status) && !/token/.test(v.addr) && v.account, v);
-    await openAccount(a);
-    acct = await account(a);
-    check("…the account page: ✓ Confirmed, no Resend", /Confirmed/.test(acct.badge) && !/Not/.test(acct.badge) && !acct.resend, acct);
-    await go(a, verifyLink);
-    await a.waitForFunction(() => /confirmed|expired/.test(document.getElementById("status").textContent), { timeout: 8000 }).catch(() => {});
-    v = await a.evaluate(() => document.getElementById("status").textContent);
-    check("the same link again (used up; 400 invalid_token), signed in and confirmed: still “confirmed”", /is confirmed/.test(v), v);
+    // ---- the used link again; the new-link form says the same whatever the address ----
+    await go(c, secondLink);
+    v = await pressConfirm(c);
+    check("the same link again (used up): “expired or has already been used”, “Already confirmed? Just sign in.”, a new-link form", /expired or has already been used/.test(v.status) && /Already confirmed\? Just sign in\./.test(v.login) && v.form, v);
+    const lucMails = (await outbox(LUC)).length;
+    await type(c, "#email", "nobody.e2e@example.com");
+    await submit(c, "#resendForm");
+    const sayUnknown = (await status(c, "resendStatus")).text;
+    await type(c, "#email", LUC);
+    await submit(c, "#resendForm");
+    const sayConfirmed = (await status(c, "resendStatus")).text;
+    await sleep(300);
+    check("Send a new link: the same sentence for an unknown address and a confirmed one (“If that address has an account waiting…”)", /^If that address has an account waiting to be confirmed/.test(sayUnknown) && sayUnknown === sayConfirmed, { sayUnknown, sayConfirmed });
+    check("…and nothing sent to either", (await outbox("nobody.e2e@example.com")).length === 0 && (await outbox(LUC)).length === lucMails);
 
-    // ---- verify signed out (another user), and 🔁 Resend once it's confirmed elsewhere ----
+    // ---- a second user, confirmed from another browser ----
     const b = await fresh();
     await signUp(b, "", NADIA, NPASS);
-    acct = await account(b);
-    check("a second user (no name): the account page says “—”, not confirmed", acct.name === "—" && acct.resend, acct);
     const nadiaLink = await emailLink(NADIA, "verify-email");
     const x = await fresh();
     await go(x, nadiaLink);
-    await x.waitForFunction(() => /confirmed|expired/.test(document.getElementById("status").textContent), { timeout: 8000 }).catch(() => {});
-    v = await x.evaluate(() => document.getElementById("status").textContent);
-    check("verify with no session (another browser): “Your email address is confirmed”", /Your email address is confirmed/.test(v), v);
-    const sentBefore = (await outbox(NADIA)).length;
-    await b.click("#resendBtn");
-    await b.waitForFunction(() => document.getElementById("verifyBox").hidden, { timeout: 8000 }).catch(() => {});
+    v = await pressConfirm(x);
+    check("a second user's link, in another browser: confirmed", /is confirmed/.test(v.status) && v.signIn, v);
+    await signIn(b, NADIA, NPASS);
+    await submitAway(b);
+    await b.waitForSelector("#who:not([hidden])", { timeout: 8000 }).catch(() => {});
     acct = await account(b);
-    check("🔁 Resend on the page that still says “not confirmed” (202 alreadyVerified): “is confirmed”, ✓ Confirmed, nothing sent", /is confirmed/.test(acct.status) && !/Sent\./.test(acct.status) && /Confirmed/.test(acct.badge) && !acct.resend && (await outbox(NADIA)).length === sentBefore, acct);
+    check("…signs in: the account page says “—” for no name, ✓ Confirmed", acct.path === "/account" && acct.name === "—" && /✓ Confirmed/.test(acct.badge), acct);
+
+    // ---- a third, never confirmed: "forgot password" - the reset proves the address, confirms it, signs in ----
+    const pt = await fresh();
+    await signUp(pt, "Pat", PAT, PATPASS);
+    await go(pt, "forgot-password");
+    await type(pt, "#email", PAT);
+    await submit(pt);
+    const patReset = await emailLink(PAT, "reset-password");
+    await go(pt, patReset);
+    await type(pt, "#password", PATNEW);
+    await submitAway(pt);
+    await pt.waitForSelector("#who:not([hidden])", { timeout: 8000 }).catch(() => {});
+    acct = await account(pt);
+    check("never confirmed, then a password reset from the emailed link: signed in, ✓ Confirmed (the link proves the address)", acct.path === "/account" && acct.email === PAT && /✓ Confirmed/.test(acct.badge) && /new password is saved/.test(acct.status), acct);
 
     // ---- sign out → sign in ----
     await openAccount(a);
     await Promise.all([a.waitForNavigation({ waitUntil: "networkidle0" }), a.click("#signOutBtn")]);
-    let s = await status(a);
+    s = await status(a);
     check("Sign out: on to sign in - “You've signed out.”, the cookie gone", (await here(a)) === "/login" && /You've signed out/.test(s.text) && !(await sessionCookie(a)), { at: await here(a), s });
     check("signed out: the account page goes to sign in", (await openAccount(a)) === "/login");
     await signIn(a, LUC, PASS1);
