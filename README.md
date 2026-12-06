@@ -207,6 +207,17 @@ After the file's name, **"Where should the backup go?"**: **☁️ Google Drive 
 
 Every sound is synthesized on the fly with the Web Audio API — no audio files, nothing to download. A win or loss plays a short tone; reaching a race-to-N milestone (a regular session or a bracket Tournament) plays a bigger fanfare: the full 30-note main theme of Beethoven's 9th Symphony ("Ode to Joy"), pitched low and drenched in a synthetic reverb tail for a deep, triumphant feel, starting about a second after the win is announced so it doesn't step on the announcement itself.
 
+### 🎬 Recording on the website
+
+On poolmastercounter.com in **Chrome or Edge on a computer**, 🎬 Record opens the same recording page as the Mac's, in a tab of its own: the camera, 🔍 zoom and 🎥 follow, ⏺ ⏸ ⏹, ⭐ Mark / ✔ Finish, 🎯 Auto cue, 🎱 game marks, the cues list and 🗑 Delete. It talks with the scoreboard in the other tab just as on the Mac. The browser saves the video itself, so there's no server:
+
+- **📁 Choose a folder** once (Movies is a good choice: a "Pool Master Counter" folder is made inside it, the Mac's own). The files are the same as the Mac's: a folder per recording with `session.json` and `part-001.mp4`..., then `cues.json`. Chrome asks to allow the folder again on a later visit, unless you pick **"Allow on every visit"**.
+- **Nothing is lost if the tab closes**: the file being recorded is kept in the browser as it comes, and written to the folder when it ends (every 10 minutes, ⏸ or ⏹), or the next time the page opens.
+- **🗑 Delete** moves a recording to **Deleted recordings** inside that folder, from where you can put it back or empty it yourself.
+- **Not on the website yet:** cutting clips (⬇ Export, 📌, 📤, 🏆's clips), 📁 daily cue folders, 🔍 finding the last shot and 🎞 One video. On the Mac's own page (localhost) they all work.
+
+Safari, an iPad, or any browser that can't save to a folder keeps the in-app **🎬 Record this session**.
+
 ### ☑ Clips, together
 
 A checkbox on every cue - on the Mac's Cues page and in this device's own recordings - and a bar above them: **☑ All**, **🗑 Delete** (asked twice), **⬇ Export** (each cut out and downloaded), **📌 Save (keep forever)** (cut out and kept for good: never cleaned up, and it stays - with its clip - when its recording is deleted; 📌 on its row) and **📤 Share** (the device's share menu - on an iPad the share sheet: a first tap gets them ready, "📤 Share now" opens it, as Safari asks).

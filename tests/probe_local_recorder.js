@@ -67,6 +67,9 @@ function makeY4m(file) {
     if (opts.ua) await page.setUserAgent(opts.ua);
     await page.evaluateOnNewDocument((tablet) => {
       window.__downloads = []; window.__shares = []; window.__opened = []; window.__printed = [];
+      // (a browser with no folder to save to - Safari, an iPad: Chrome on a computer gets the recording
+      // page instead - probe_rec_website.js)
+      window.showDirectoryPicker = undefined;
       window.print = () => { const s = document.getElementById("pmc-camera-sign"); window.__printed.push(s ? s.textContent : null); };
       window.open = (u) => { window.__opened.push(u); return null; };
       const click = HTMLAnchorElement.prototype.click;

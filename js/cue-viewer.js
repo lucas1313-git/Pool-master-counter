@@ -56,8 +56,13 @@
     if (window.CT) return window.CT(key, english, vars);
     return String(english).replace(/\{\{(\w+)\}\}/g, function (m, k) { return vars && vars[k] !== undefined ? vars[k] : m; });
   }
+  // (the computer's server - or, on the website, js/rec-store.js answering the same in the page)
+  function recFetch(u, o) { return window.PMCRecStore ? window.PMCRecStore.fetch(u, o) : fetch(u, o); }
+  function onWebsite() { return !!(window.PMCRecStore && window.PMCRecStore.isLocal()); }
+  // (what can't be cut out here: no ffmpeg on the computer - or the website, which can't yet)
+  function noCutWhy() { return onWebsite() ? tr("rec.cutNotOnWebsite", "Cutting clips isn't on the website yet") : "Needs ffmpeg on the computer"; }
   function api(path, body, method) {
-    return fetch(path, { method: method || (body === undefined ? "GET" : "POST"), headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) })
+    return recFetch(path, { method: method || (body === undefined ? "GET" : "POST"), headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) })
       .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || r.status); return j; }); });
   }
   // 🧊 The night in 3D's scripts (js/night-play.js and a view's - 🎞 One video's 3D scenes), fetched only
@@ -374,7 +379,7 @@
     function seekTo(t, stopAt, autoplay) {
       var at = locate(t, sel && sel.session);
       if (!at) { status("That moment isn't in a recording (was it recording then?)"); return false; }
-      var sameFile = play && play.session.id === at.session.id && play.index === at.index && video.src && video.readyState >= 1;
+      var sameFile = !wanted && play && play.session.id === at.session.id && play.index === at.index && video.src && video.readyState >= 1;
       play = { session: at.session, parts: at.parts, index: at.index, stopAt: stopAt || null };
       if (sameFile && !(play.parts[at.index].endedAt === null && at.offset > (video.duration || 0) - 1)) {
         try { video.currentTime = at.offset; } catch (e) {}
@@ -415,6 +420,7 @@
       else if (e.key === ".") { e.preventDefault(); stepFrame(1); }
       else if (e.key === "s" || e.key === "S") { e.preventDefault(); setRate(rate === 1 ? 0.5 : rate === 0.5 ? 0.25 : rate === 0.25 ? 0.125 : 1); }
     });
+    var wanted = null; // (on the website: the file a URL is being made for, to play once it's there)
     function load(index, offset, autoplay) {
       var p = play.parts[index];
       play.index = index;
@@ -423,14 +429,23 @@
       // (the player comes in above the lines and the list the first time: the page moves
       // along with it, so what was clicked stays under the finger)
       var below = q(".cv-name"), top0 = video.getAttribute("src") ? null : below.getBoundingClientRect().top;
-      video.src = "/api/rec/" + encodeURIComponent(play.session.id) + "/file/" + encodeURIComponent(p.file) + (p.endedAt ? "" : "?live=" + Date.now());
-      if (top0 !== null) { var moved = below.getBoundingClientRect().top - top0; if (moved > 0) window.scrollBy(0, moved); }
+      var url = "/api/rec/" + encodeURIComponent(play.session.id) + "/file/" + encodeURIComponent(p.file) + (p.endedAt ? "" : "?live=" + Date.now());
       video.onloadedmetadata = function () {
         video.onloadedmetadata = null;
         video.playbackRate = rate;
         try { video.currentTime = Math.max(0, offset); } catch (e) {}
         if (autoplay) { var go = video.play(); if (go && go.catch) go.catch(function () {}); }
       };
+      var show = function (u) {
+        video.src = u;
+        if (top0 !== null) { var moved = below.getBoundingClientRect().top - top0; if (moved > 0) window.scrollBy(0, moved); }
+      };
+      if (!onWebsite()) { wanted = null; show(url); return; }
+      // (on the website: the file from the folder - or as recorded so far - made here first; only
+      // the last one asked for is shown)
+      var want = wanted = { file: play.session.id + "/" + p.file };
+      window.PMCRecStore.src(url).then(function (u) { if (wanted === want) { wanted = null; show(u); } })
+        .catch(function (e) { if (wanted === want) wanted = null; status("Couldn't open the recording: " + e.message); });
     }
     function wallTime() {
       if (!play || !play.parts[play.index]) return null;
@@ -655,7 +670,7 @@
       q('[data-a="revert"]').disabled = !dirty;
       // (a 🎱 game mark is a moment - no clip of it)
       q('[data-a="export"]').disabled = !finished || !ffmpeg || sel.kind === "game";
-      q('[data-a="export"]').title = ffmpeg ? "Save, cut it out and download it" : "Needs ffmpeg on the computer";
+      q('[data-a="export"]').title = ffmpeg ? "Save, cut it out and download it" : noCutWhy();
       ["e-1", "e+1", "e-here"].forEach(function (a) { q('[data-a="' + a + '"]').disabled = !finished; });
     }
     function select(id, autoplay) {
@@ -800,11 +815,13 @@
     }
     function deleteSession(id) {
       if (!askSure("session", id)) return;
-      status("Moving the recording to the Trash...");
+      status(onWebsite() ? "Moving the recording to “Deleted recordings”..." : "Moving the recording to the Trash...");
       api("/api/rec/sessions/" + encodeURIComponent(id), undefined, "DELETE").then(function (r) {
         if (play && play.session.id === id) { video.pause(); video.removeAttribute("src"); video.load(); play = null; }
         if (sel && sel.session === id) { sel = saved = null; dirty = false; q(".cv-edit").hidden = true; renderName(); }
-        status("Recording " + id + " is in the Trash" + (r.cues ? " (with its " + r.cues + " cue" + (r.cues === 1 ? "" : "s") + ")" : "") + " - the exported clips are kept.");
+        var withCues = r.cues ? " (with its " + r.cues + " cue" + (r.cues === 1 ? "" : "s") + ")" : "";
+        status(r.local ? tr("rec.deletedWebsite", "Recording {{id}} is in “{{where}}”{{cues}} - in {{folder}}, to put back or empty there.", { id: id, where: "Deleted recordings", cues: withCues, folder: folder })
+          : "Recording " + id + " is in the Trash" + withCues + " - the exported clips are kept.");
         return refresh();
       }).catch(function (e) { status("Couldn't delete it: " + e.message); });
     }
@@ -1014,7 +1031,7 @@
         }, Promise.resolve()); }).then(function () {
           var todo = mine().filter(function (c) { return !c.clip; }), total = mine().length;
           if (!todo.length) return done(said(made.length ? tr("rec.winDone", "🏆 {{n}} winning shots - green in the list, and in {{folder}}.", { n: total, folder: folder + "/Clips" }) : tr("rec.winAllWhere", "🏆 This recording's {{n}} winning shots are already in the list (in green), and in {{folder}}.", { n: total, folder: folder + "/Clips" })), true);
-          if (!ffmpeg) return done(said(tr("rec.winNoFfmpeg", "🏆 {{n}} winning shots added to the list (in green) - cutting the clips needs ffmpeg on the computer.", { n: total })), true);
+          if (!ffmpeg) return done(said(onWebsite() ? tr("rec.winNoCutWebsite", "🏆 {{n}} winning shots added to the list (in green) - cutting them out as clips isn't on the website yet.", { n: total }) : tr("rec.winNoFfmpeg", "🏆 {{n}} winning shots added to the list (in green) - cutting the clips needs ffmpeg on the computer.", { n: total })), true);
           var i = 0, where = folder + "/Clips";
           return todo.reduce(function (chain, c) {
             return chain.then(function () {
@@ -1504,7 +1521,7 @@
               frame: function (ctx, t) { NP.drawFrame(ctx, s.night, sc.p(t), v.picture, { scale: 1920 / NP.VIDEO_W, fam: fam, words: words, scene: sc }); },
               onProgress: function (d, n) { told(i, 0.9 * d / n); }
             }).then(function (made) {
-              return fetch("/api/rec/reel/scene", { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Scene-Format": made.format }, body: made.blob })
+              return recFetch("/api/rec/reel/scene", { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Scene-Format": made.format }, body: made.blob })
                 .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || r.status); return j; }); })
                 .then(function (j) { out[s.cue.id] = { id: j.id, secs: made.secs }; told(i, 1); });
             });
@@ -1574,11 +1591,21 @@
       });
     }
     function downloadFrom(href, file) {
-      var a = document.createElement("a");
-      a.href = href;
-      a.download = file;
-      document.body.appendChild(a); a.click(); a.remove();
+      // (on the website: the file from the folder, made here)
+      (window.PMCRecStore ? window.PMCRecStore.src(href) : Promise.resolve(href)).then(function (u) {
+        var a = document.createElement("a");
+        a.href = u;
+        a.download = file;
+        document.body.appendChild(a); a.click(); a.remove();
+      }).catch(function (e) { status("Couldn't download it: " + e.message); });
     }
+    // (a clip's ⬇ in the list, on the website: the same, the link itself leads nowhere there)
+    root.addEventListener("click", function (e) {
+      var a = e.target.closest('a[href^="/api/rec/"][download]');
+      if (!a || !onWebsite()) return;
+      e.preventDefault();
+      downloadFrom(a.getAttribute("href"), a.getAttribute("download"));
+    });
     root.querySelector(".cv-group").addEventListener("click", function (e) {
       var b = e.target.closest("button[data-g]");
       if (!b || b.disabled) return;
@@ -1626,7 +1653,7 @@
         b.disabled = true;
         cutPicked().then(function (made) {
           return Promise.all(made.map(function (m) {
-            return fetch("/api/rec/clips/" + encodeURIComponent(m.file)).then(function (r) { return r.blob(); }).then(function (blob) { return new File([blob], m.file, { type: "video/mp4" }); });
+            return recFetch("/api/rec/clips/" + encodeURIComponent(m.file)).then(function (r) { return r.blob(); }).then(function (blob) { return new File([blob], m.file, { type: "video/mp4" }); });
           }));
         }).then(function (files) {
           shareReady = files;
@@ -1652,7 +1679,7 @@
         }).join("");
         return '<div class="cv-session"><div class="cv-session-head"><b>' + esc(s.id) + "</b> " + (sp.live ? '<span style="color:#ff4d4d">● recording</span> ' : sp.paused ? '<span style="color:var(--accent, #e8b923)">' + esc(tr("rec.pauseGap", "⏸ paused")) + "</span> " : "") + '<span class="dim">' + esc(len(total)) + " · " + n + " file" + (n === 1 ? "" : "s") + "</span>" +
           '<button class="cv-wins" data-id="' + esc(s.id) + '"' + (winsBusy ? " disabled" : "") + ' title="' + esc(tr("rec.winButtonTitle", "A clip of the winning shot of every game won during this recording (its start and stop: the 🏆 numbers above the recordings): winning shot [player] vs [player]-[game]-[score]")) + '">' + esc(tr("rec.winButton", "🏆 Winning shots")) + "</button>" +
-          '<button class="cv-del" data-del="session" data-id="' + esc(s.id) + '"' + (sp.live || sp.paused ? ' disabled title="Stop the recording first"' : ' title="Move this recording to the Trash, with its cues (exported clips are kept)"') + ">🗑 Delete</button></div>" +
+          '<button class="cv-del" data-del="session" data-id="' + esc(s.id) + '"' + (sp.live || sp.paused ? ' disabled title="Stop the recording first"' : ' title="' + (onWebsite() ? "Move this recording to “Deleted recordings” in its folder, with its cues" : "Move this recording to the Trash, with its cues (exported clips are kept)") + '"') + ">🗑 Delete</button></div>" +
           '<div class="cv-tl" data-s="' + sp.start + '" data-e="' + sp.end + '">' + marks + '<div class="h" hidden></div></div></div>';
       }).join("");
       renderSure();
@@ -1663,7 +1690,9 @@
     function renderFolders() {
       if (!opts.sessions) return;
       var box = q(".cv-folders");
-      q(".cv-folders-where").textContent = cueFolders.folder ? "in " + cueFolders.folder + " - each day made once it's over" : "";
+      q(".cv-folders-where").textContent = cueFolders.folder && !cueFolders.local ? "in " + cueFolders.folder + " - each day made once it's over" : "";
+      // (on the website: they're clips cut out - not there yet)
+      if (cueFolders.local) { box.textContent = tr("rec.cutNotOnWebsite", "Cutting clips isn't on the website yet"); return; }
       if (!cueFolders.days.length) { box.innerHTML = "No cues yet."; return; }
       box.innerHTML = cueFolders.days.map(function (d) {
         var count = d.cues + " cue" + (d.cues === 1 ? "" : "s");
@@ -1723,7 +1752,7 @@
         sessions = r[1].sessions || [];
         folder = r[1].folder || "";
         var games = cues.filter(function (c) { return c.kind === "game"; }).length, wins = cues.filter(function (c) { return c.kind === "win"; }).length, own = cues.length - games - wins;
-        q(".cv-info").innerHTML = esc(own + " cue" + (own === 1 ? "" : "s") + (games ? " · " + games + " game mark" + (games === 1 ? "" : "s") : "") + (wins ? " · " + tr("rec.winCount", "🏆 {{n}}", { n: wins }) : "") + (ffmpeg ? "" : " · exporting needs ffmpeg on the computer")) +
+        q(".cv-info").innerHTML = esc(own + " cue" + (own === 1 ? "" : "s") + (games ? " · " + games + " game mark" + (games === 1 ? "" : "s") : "") + (wins ? " · " + tr("rec.winCount", "🏆 {{n}}", { n: wins }) : "") + (ffmpeg ? "" : onWebsite() ? " · " + tr("rec.cutNotOnWebsite", "Cutting clips isn't on the website yet") : " · exporting needs ffmpeg on the computer")) +
           '<span class="cv-legend"><span class="lg" style="background:var(--accent, #e8b923)"></span>⭐ your cues<span class="lg" style="background:#3fa9f5"></span>🎱 a game starts<span class="lg" style="background:#4fd18b"></span>' + esc(tr("rec.winLegend", "🏆 winning shots")) + "</span>";
         // the cue being viewed: kept as edited; picked up again if it was still being marked
         if (sel) {
@@ -1734,7 +1763,7 @@
         Object.keys(picked).forEach(function (id) { if (!cues.some(function (c) { return c.id === id; })) delete picked[id]; });
         renderRows(); renderSessions(); renderLine(); renderButtons(); renderGroup(); renderWhole();
         refreshFolders();
-      }).catch(function (e) { q(".cv-info").textContent = "The computer's server isn't answering (" + e.message + ")"; });
+      }).catch(function (e) { q(".cv-info").textContent = onWebsite() ? e.message : "The computer's server isn't answering (" + e.message + ")"; });
     }
     refresh();
     refreshTimer = setInterval(refresh, POLL_MS);

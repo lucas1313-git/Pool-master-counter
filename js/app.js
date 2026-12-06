@@ -36390,7 +36390,9 @@
   if (btnRecorderCue) btnRecorderCue.addEventListener("click", function () { recorderToggleCue("scoreboard button"); });
   if (btnRecorderAuto) btnRecorderAuto.addEventListener("click", function () { recorderToggleAuto("scoreboard button"); });
   var btnOpenRecorder = document.getElementById("btn-open-recorder");
-  // (no local server here: the recording happens in the app - 🎬 Record this session)
+  // (no local server here, and no folder this browser can save to - an iPad: the recording happens in
+  // the app, 🎬 Record this session; on the website in Chrome or Edge on a computer, the recording page
+  // in a tab of its own, as on the Mac - js/rec-store.js does the server's part)
   if (btnOpenRecorder) btnOpenRecorder.addEventListener("click", function () {
     if (window.PMCLocalRecordPanel && window.PMCLocalRecordPanel.available()) { window.PMCLocalRecordPanel.open(); return; }
     window.open("record.html", "pmc-record");
@@ -43313,10 +43315,13 @@
   // its cues in the app itself - where no local server can (an iPad on the
   // GitHub site), not on an iPhone. Player recognition (the same camera)
   // pauses while it records, and comes back after.
+  // Not where the browser can save to a folder (Chrome, Edge on a computer - 2026-12-06, the user: "if I
+  // run it all from the website, could it run in a second tab and can we keep the same
+  // functionnality?"): there 🎬 Record opens the recording page, as on the Mac (js/rec-store.js).
   var localRecordPanel = document.getElementById("local-record-panel");
   var IS_IPHONE = /iPhone|iPod/.test(navigator.userAgent || "");
   var localRecorderMounted = false;
-  function localRecordingAvailable() { return driveServerHere === false && !IS_IPHONE && !!window.PMCLocalRecorder && !!window.MediaRecorder && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia); }
+  function localRecordingAvailable() { return driveServerHere === false && !IS_IPHONE && typeof window.showDirectoryPicker !== "function" && !!window.PMCLocalRecorder && !!window.MediaRecorder && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia); }
   function renderLocalRecordPanel() {
     var on = localRecordingAvailable();
     localRecordPanel.classList.toggle("hidden", !on);

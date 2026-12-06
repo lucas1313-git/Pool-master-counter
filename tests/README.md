@@ -237,8 +237,18 @@ Not part of the app - helpers for testing and for running this machine's own cop
 - `test_mp4_clip.js` - js/mp4-clip.js in Node: an ffmpeg-made fragmented MP4 (like MediaRecorder's)
   fed to the Indexer in random pieces, then cut at three stretches: each clip starts on the right key
   frame, is as long as asked, decodes cleanly. `node tests/test_mp4_clip.js`.
+- `probe_rec_website.js` - 🎬 recording on the website (js/rec-store.js answering record.html's and
+  cues.html's /api/rec/... in the page), on a Cloudflare-like file server (4519) with a fake camera;
+  the folder is this browser's storage handed over as if picked (a probe can't drive the folder picker):
+  the scoreboard's 🎬 Record opens record.html; no folder: the 📁 line asks; recording with ⭐ mark, ⏸ ▶
+  ⏹ writes the Mac's files (session.json with parts, pauses and end, part files their noted size,
+  cues.json); the live part plays; ffprobe decodes a part; the scoreboard is heard; a cue plays from
+  the folder; a clip: 501 "not on the website yet"; a tab closed mid-recording: its pieces written out
+  next time, the recording ended; 🗑 to "Deleted recordings"; cues.html sees the same.
+  `node tests/probe_rec_website.js [screenshot dir]`.
 - `probe_local_recorder.js` - 🎬 Record this session (js/local-recorder.js), on a GitHub-like file
-  server (4247) with a fake camera and microphone: the panel only without a server and not on an
+  server (4247) with a fake camera and microphone, as a browser with no folder to save to (Chrome on a
+  computer gets the recording page - probe_rec_website.js): the panel only without a server and not on an
   iPhone; the header's 🎬 Record opens it; recording (MP4), the score card's ⭐ Cue there (no 🎯 Auto
   cue), "/" sets and ends a cue named as usual; kept on this device with its fragments indexed; ⬇ Save
   clip = an ordinary MP4 about as long as the cue (ffprobe, decodes); the whole recording saved; on a
