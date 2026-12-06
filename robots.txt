@@ -1,0 +1,15 @@
+# Pool Master Counter - https://poolmastercounter.com/
+User-agent: *
+Allow: /
+
+# Helper pages the app opens by itself (camera recognition, recorder, cue viewer, stream overlay,
+# follow-along board): nothing on them to find in a search. "/camera$" is the page alone - the
+# camera/ folder holds scripts the app loads.
+Disallow: /camera.html
+Disallow: /camera$
+Disallow: /record
+Disallow: /cues
+Disallow: /overlay
+Disallow: /follow
+
+Sitemap: https://poolmastercounter.com/sitemap.xml
