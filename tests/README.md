@@ -895,3 +895,18 @@ Not part of the app - helpers for testing and for running this machine's own cop
   detail levels (📰 headlines, 🔎 everything - everyone's night, the skunk), 🎙️ Earlier scrolling,
   😏 trash talk (lots / none); ✕ a graph; a reload; French. `node tests/probe_history.js [shots]` (PMC_SITE=<dir> to test another build). The
   influencers and ticks: tests/unit/history-charts.test.js, in `npm test`.
+- **probe_features.js** — 🧩 Features (2026-12-06, "a setting page that would remove features and keep
+  only the bare minimum ... a default basic and the actual setup"), its own file server on 4735, at
+  1368x738: nothing chosen is Full (no feature hidden, all 29 boxes ticked - ids `feature-<id>`, ☰ Menu
+  with 🧩 Features in Settings); ☰ Menu › 🧩 Features opens the panel on the full page; 🌱 Basic saved and
+  hiding all but Standings, Recent games and Backup - the header down to ▶️ New game and ❓ Help (no
+  empty box), the full page's panels, Current Session's and the Players section's extra switches, the
+  help sections, ☰ Menu (New game, Players, Standings, Stats, Features, Sounds, Theme, Language, Backup,
+  Help, See all), ⚙️ Quick settings (☰, ↩, 👥, 📋, 🎱), 🎱 Current game settings (game, target, race
+  only), 👥 Players' Individual / Teams and Winner Stays - nothing in the session changed; then two
+  players added from 👥 Players and a rack scored with + (no popup); a voice sentence refused ("Voice
+  Control is hidden"), "/" and "*" opening nothing; a third player at 8-Ball turns Winner Stays on by
+  itself and it shows until switched off; a reload keeps Basic; the 🏆 Tournaments box alone brings
+  back only it (Custom, saved), unticked again Basic; 🧰 Full brings everything back with the session
+  untouched; no sideways scroll at 1368x738 and 390x844; no page errors.
+  `node tests/probe_features.js [screenshot dir]`.
