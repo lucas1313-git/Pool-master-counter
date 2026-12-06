@@ -1,0 +1,125 @@
+/* 👤 The account pages (signup, login, forgot-password, reset-password, verify-email, account): the
+   recording pages' dark red and gold (record.html, cues.html), big fields to read and type into at the
+   table, a phone's width up to a desktop's. */
+:root {
+  color-scheme: dark;
+  --bg: #1a0a0a;
+  --panel: #241010;
+  --field: #120606;
+  --accent: #e8b923;
+  --text: #f6efe9;
+  --text-dim: #c9a2a2;
+  --border: #4a1e1e;
+  --border-strong: #7a3a3a;
+  --ok: #4cd07d;
+  --error: #ff8f87;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body {
+  margin: 0; min-height: 100vh; background: var(--bg); color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-size: 17px; line-height: 1.45;
+  background-image: radial-gradient(ellipse 900px 420px at 50% -120px, rgba(232, 185, 35, 0.10), transparent 70%);
+  background-repeat: no-repeat;
+}
+[hidden] { display: none !important; }
+a { color: var(--accent); text-underline-offset: 3px; }
+a:hover { color: #ffd34d; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+/* the top: the app's name, and the way back to the scoreboard */
+.acct-top {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px 12px; flex-wrap: wrap;
+  padding: 10px 16px; border-bottom: 1px solid var(--border);
+}
+.acct-top .brand { margin: 0; font-size: 1.15rem; font-weight: 800; color: var(--accent); white-space: nowrap; }
+a.btn {
+  font: inherit; font-size: 0.95rem; border-radius: 10px; border: 1px solid var(--border); background: var(--panel); color: var(--text);
+  padding: 8px 14px; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; min-height: 44px;
+}
+a.btn:hover { border-color: var(--border-strong); color: var(--text); }
+
+main { max-width: 500px; margin: 0 auto; padding: 28px 16px 56px; }
+.card { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 26px 24px 24px; box-shadow: 0 18px 50px -24px rgba(0, 0, 0, 0.7); }
+.card + .card { margin-top: 18px; }
+h1 { margin: 0 0 16px; font-size: 1.75rem; line-height: 1.2; color: var(--accent); }
+h2 { margin: 0 0 14px; font-size: 1.25rem; color: var(--accent); }
+.intro { margin: -8px 0 18px; color: var(--text-dim); }
+
+/* fields: a label over each, big enough to read across the table, its error right under it */
+form { display: grid; gap: 18px; margin: 0; }
+.field { display: grid; gap: 6px; min-width: 0; }
+.field > label { font-weight: 700; font-size: 1rem; }
+.field input {
+  font: inherit; font-size: 1.15rem; width: 100%; min-height: 54px; padding: 12px 14px;
+  background: var(--field); color: var(--text); border: 2px solid var(--border-strong); border-radius: 10px;
+}
+.field input:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px rgba(232, 185, 35, 0.35); }
+.field input[aria-invalid="true"] { border-color: var(--error); }
+.field input:-webkit-autofill { -webkit-box-shadow: 0 0 0 100px var(--field) inset; -webkit-text-fill-color: var(--text); caret-color: var(--text); }
+.hint { margin: 0; font-size: 0.92rem; color: var(--text-dim); }
+.field-error { margin: 0; color: var(--error); font-weight: 650; font-size: 0.97rem; }
+.field-error::before { content: "⚠ "; }
+.under { display: flex; justify-content: flex-end; margin: -8px 0 0; font-size: 0.95rem; }
+
+/* 👁 Show / Hide inside the password field */
+.pw-wrap { position: relative; }
+.pw-wrap input { padding-right: 104px; }
+.pw-toggle {
+  position: absolute; right: 7px; top: 50%; transform: translateY(-50%);
+  font: inherit; font-size: 0.92rem; font-weight: 700; min-height: 40px; min-width: 84px; padding: 6px 10px;
+  border-radius: 8px; border: 1px solid var(--border-strong); background: var(--panel); color: var(--text); cursor: pointer;
+}
+.pw-toggle:hover { border-color: var(--accent); }
+
+button.primary {
+  font: inherit; font-size: 1.15rem; font-weight: 800; width: 100%; min-height: 56px; padding: 12px 18px;
+  border: 2px solid var(--accent); border-radius: 12px; background: var(--accent); color: #1a0a0a; cursor: pointer;
+}
+button.primary:hover { background: #ffd34d; border-color: #ffd34d; }
+button.primary:disabled { opacity: 0.6; cursor: progress; }
+button.secondary {
+  font: inherit; font-size: 1rem; font-weight: 700; min-height: 48px; padding: 10px 16px; cursor: pointer;
+  border: 2px solid var(--border-strong); border-radius: 10px; background: transparent; color: var(--text);
+}
+button.secondary:hover { border-color: var(--accent); }
+button.secondary:disabled { opacity: 0.6; cursor: progress; }
+
+/* the status line: what happened (it stays in the page, empty, for screen readers) */
+.status { margin: 0; border-radius: 10px; font-weight: 600; }
+.status:empty { display: block; padding: 0; margin: 0; border: 0; }
+.status:not(:empty) { padding: 12px 14px; margin: 0 0 18px; border-left: 4px solid var(--text-dim); background: rgba(255, 255, 255, 0.04); }
+.status.error:not(:empty) { border-left-color: var(--error); background: rgba(255, 90, 80, 0.12); color: #ffd9d5; }
+.status.ok:not(:empty) { border-left-color: var(--ok); background: rgba(76, 208, 125, 0.12); color: #d9f7e4; }
+.status a { white-space: nowrap; font-weight: 700; }
+form .status:not(:empty) { margin: 0; }
+
+/* the way to the other pages */
+.links { margin: 22px 0 0; display: grid; gap: 10px; justify-items: center; text-align: center; }
+.links p { margin: 0; }
+.links a { font-weight: 700; }
+
+/* the turnstile box (Cloudflare's own) */
+.turnstile { min-height: 65px; }
+
+/* account.html: who's signed in */
+.details { margin: 0; display: grid; gap: 14px; }
+.details > div { display: grid; gap: 4px; min-width: 0; }
+.details dt { font-size: 0.9rem; font-weight: 700; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.05em; }
+.details dd { margin: 0; font-size: 1.15rem; overflow-wrap: anywhere; }
+.badge { display: inline-block; margin-top: 4px; padding: 3px 10px; border-radius: 999px; font-size: 0.9rem; font-weight: 800; }
+.badge.ok { background: rgba(76, 208, 125, 0.16); color: var(--ok); }
+.badge.warn { background: rgba(232, 185, 35, 0.16); color: var(--accent); }
+.verify-box { margin-top: 10px; display: grid; gap: 10px; justify-items: start; }
+.verify-box p { margin: 0; color: var(--text-dim); }
+.actions { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin: 0; }
+.card-foot { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; }
+
+@media (max-width: 480px) {
+  main { padding: 18px 12px 40px; }
+  .card { padding: 20px 16px 18px; border-radius: 14px; }
+  h1 { font-size: 1.5rem; }
+  .acct-top { padding: 8px 12px; }
+  .acct-top .brand { font-size: 1.05rem; }
+}
