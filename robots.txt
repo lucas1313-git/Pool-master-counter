@@ -11,5 +11,8 @@ Disallow: /record
 Disallow: /cues
 Disallow: /overlay
 Disallow: /follow
+# The shared-session pages (signed in only): someone's sessions, the site manager's
+Disallow: /manage
+Disallow: /admin
 
 Sitemap: https://poolmastercounter.com/sitemap.xml

@@ -14,9 +14,12 @@ const out = path.resolve(process.argv[3]);
 const esbuild = require(path.join(repo, "installer/node_modules/esbuild"));
 
 // 👤 the account pages (js/account-client.js; the backend in accounts/ answers /api/account/* on the
-// same site) - on the website since 2026-12-06, the backend deployed (accounts/wrangler.jsonc)
+// same site) - on the website since 2026-12-06, the backend deployed (accounts/wrangler.jsonc); with them
+// 👥 manage.html (my shared sessions) and 🛡 admin.html (the site manager's), js/spaces-client.js - the same
+// headers (never framed, the Referer only the bare site)
 const ACCOUNTS_LIVE = true;
-const ACCOUNT_PAGES = ["signup.html", "signin.html", "forgot-password.html", "reset-password.html", "verify-email.html", "account.html"];
+const ACCOUNT_PAGES = ["signup.html", "signin.html", "forgot-password.html", "reset-password.html", "verify-email.html", "account.html",
+  "manage.html", "admin.html"];
 const ROOT_FILES = ["index.html", "camera.html", "record.html", "cues.html", "overlay.html", "follow.html", "manifest.json", "sw.js",
   "about.html", "about.fr.html", "about.es.html", "about.tl.html", "about.zh-yue.html",
   // for search engines on poolmastercounter.com (the Mac app's own file lists don't need them)

@@ -10,7 +10,8 @@
 </head>
 <body>
 <!-- 👤 Who's signed in (GET /api/account/me - not signed in: on to the sign-in page): name, email (always
-     confirmed - sign-in needs that), change the password, sign out -->
+     confirmed - sign-in needs that), 👥 Manage my sessions (and 🛡 Site admin for a site manager), change the
+     password, sign out -->
 <header class="acct-top">
   <p class="brand">🎱 Pool Master Counter</p>
   <a class="btn" href="index.html" data-i18n="acct.backToScoreboard">← Back to the scoreboard</a>
@@ -28,6 +29,11 @@
           <dd><span id="userEmail"></span><br><span class="badge" id="verifiedBadge"></span></dd>
         </div>
       </dl>
+      <!-- 👥 shared sessions (manage.html) - and, for a site manager (GET /me says siteManager), admin.html -->
+      <p class="actions space-links" style="margin-top:20px">
+        <a class="btn" id="manageLink" data-page="manage" href="manage.html" data-i18n="manage.linkFromAccount">👥 Manage my sessions</a>
+        <a class="btn" id="adminLink" data-page="admin" href="admin.html" data-i18n="admin.linkFromAccount" hidden>🛡 Site admin</a>
+      </p>
       <div class="card-foot"><button type="button" class="secondary" id="signOutBtn" data-i18n="acct.signOut">Sign out</button></div>
     </div>
   </section>
@@ -75,6 +81,7 @@
     $("userName").textContent = user.name || "—";
     $("userEmail").textContent = user.email || "";
     $("pwUser").value = user.email || "";
+    $("adminLink").hidden = user.siteManager !== true;
     var badge = $("verifiedBadge");
     badge.className = "badge " + (user.emailVerified ? "ok" : "warn");
     A.say(badge, user.emailVerified ? ["acct.verified", "✓ Confirmed"] : ["acct.notVerified", "Not confirmed yet"]);
