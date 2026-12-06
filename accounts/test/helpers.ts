@@ -3,6 +3,7 @@
 import { createAccountsApp, type Deps } from '../src/app.ts';
 import { loadConfig, type Config } from '../src/config.ts';
 import { OutboxSender } from '../src/email.ts';
+import { RATE_LIMITS, type RateLimitBucket, type RateLimitRule } from '../src/rate-limit.ts';
 import { createPasswordHasher, type PasswordHasher } from '../src/password.ts';
 import type { TurnstileVerifier } from '../src/turnstile.ts';
 import { openDatabase, type NodeSqliteDatabase } from '../src/node/sqlite.ts';
@@ -21,6 +22,8 @@ export interface HarnessOptions {
   turnstile?: TurnstileVerifier | null;
   /** Base URL requests are sent to (defaults to the production origin). */
   baseUrl?: string;
+  /** Rate limits to use instead of some of RATE_LIMITS. */
+  rateLimits?: Partial<Record<RateLimitBucket, RateLimitRule>>;
 }
 
 export interface Reply {
@@ -95,6 +98,7 @@ export class Harness {
     this.hasher = options.hasher ?? createPasswordHasher({ params: FAST_SCRYPT, pepper: this.config.passwordPepper });
     this.turnstile = options.turnstile ?? null;
     this.baseUrl = options.baseUrl ?? PROD_ORIGIN;
+    const rateLimits = options.rateLimits ? { ...RATE_LIMITS, ...options.rateLimits } : undefined;
     this.app = createAccountsApp(
       (c): Deps => ({
         db: this.db,
@@ -108,6 +112,7 @@ export class Harness {
           this.pending.push(task);
         },
         devOutbox: this.outbox,
+        ...(rateLimits ? { rateLimits } : {}),
       }),
     );
   }

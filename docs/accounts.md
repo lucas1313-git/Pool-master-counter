@@ -2,14 +2,17 @@
 
 The sign-up / sign-in system for paying customers (later) lives in [`accounts/`](../accounts/): a
 separate TypeScript service (Hono) with its own database, running on Cloudflare Workers + D1 in
-production and on Node.js + SQLite locally. It is not part of the public site build and is not
-deployed yet.
+production and on Node.js + SQLite locally. It is not part of the public site build; the Worker
+answers `poolmastercounter.com/api/account/*` since 2026-12-06.
 
 - API: `/api/account/*` (signup, login, logout, me, password forgot/reset/change, email verify/resend).
   A confirmed email address is required to sign in (see below).
 - Run locally with the pages on the same origin: `cd accounts && npm ci && npm run dev` → http://localhost:4900
 - Everything else (security design, schema, environment variables, deploy steps): [`accounts/README.md`](../accounts/README.md)
-- Tests: `cd accounts && npm test && npx tsc --noEmit` (164 tests), `npm run test:workers` (the real
+- Shared sessions (the full version's online database mode): `/api/account/spaces/*` and
+  `/api/account/admin/*` - the contract is [`docs/sessions-api.md`](sessions-api.md); see "Shared
+  sessions" below.
+- Tests: `cd accounts && npm test && npx tsc --noEmit` (291 tests), `npm run test:workers` (the real
   Workers runtime, local D1, no login), and from the repo root `node tests/probe_account_pages.js`
   (the pages against a fake backend, 97 checks) and `node tests/probe_accounts_e2e.js` (the pages
   against the real backend in headless Chrome, emailed links read from the dev outbox, 51 checks).
@@ -30,6 +33,54 @@ confirmed:
 | `/me`, `/password/change` | | refuse a session whose user isn't confirmed (`403 email_not_verified`) and end it - defence in depth |
 | account.html | "Not confirmed yet" + Resend | gone: a signed-in user is always confirmed |
 | the email | | "…then you can sign in. … If you didn't create this account, ignore this email." |
+
+## Shared sessions - the online database (2026-12-06)
+
+The owner: *"in the full version, I would like the option to be using the DB or the local (default).
+If we are using the db, we need security access permissions, and the capability to create named
+sessions … the session creator should be the session manager or can name sub managers … permission to
+be manager should be requested to either session owner or to me lucas1313@gmail.com site manager … a
+special page to manage all managers and sessions … if someone decides to use the DB, all local data
+should be in the db, including imported data."*
+
+The backend part is done (`accounts/src/spaces.ts`, `src/space-store.ts`, `migrations/0002_spaces.sql`;
+the contract for the app's storage switch, the `/manage` and `/admin` pages and the security pass is
+[`docs/sessions-api.md`](sessions-api.md)). A "session" is a **space** in the code (the sign-in table is
+already called `sessions`):
+
+- **Roles**: one `owner` (the creator; renames, deletes, transfers, names and removes managers),
+  `manager`s (manage players and their requests and invitations, link members to roster names, read and
+  write the data), `player`s (read the data, leave). **Site managers** = confirmed accounts whose address
+  is in `ADMIN_EMAILS` (`lucas1313@gmail.com`): everything on every space, plus `/admin` (all spaces,
+  deleted ones and restoring, pending manager requests, all managers, account lookup, the audit trail).
+- **Getting in**: the invite code (20 characters, shown to owners and managers, regenerated at will)
+  makes a *request* that the owner or a manager approves; asking to be a manager goes to the owner or a
+  site manager, who get a short email (no token, no names). Owners and managers can also invite by email
+  (the answer never tells whether an account exists).
+- **The data**: each localStorage key / IndexedDB value is a document; writes are all-or-nothing with
+  versions (a conflict sends back the current value), devices poll for changes with a cursor; values up
+  to 1.5 MB, bigger ones in parts; 50 MB per space, 20 spaces per owner, 8 GiB all together.
+- **Soft delete**: a deleted space disappears at once, a site manager can restore it for 30 days, then
+  the daily cron purges it.
+- Every change of who may do what is in an audit trail (`space_events`).
+- 127 new tests (the permission matrix of every endpoint × 7 kinds of caller, IDOR, role fields in
+  bodies, approving your own request, races, invitations, limits, quotas, sync), and the Workers smoke
+  test does a space round trip on workerd + D1.
+
+For the owner to decide or know:
+
+1. **Before turning it on**, make sure lucas1313@gmail.com's account was created and confirmed by you.
+   Someone could have signed up with your address first and waited for you to click "Confirm my email"
+   in their confirmation email; with `ADMIN_EMAILS` that account would be a site manager. If in doubt,
+   use "Forgot password" on it once: the reset gives you the password and signs out everyone else.
+2. **Capacity**: a Cloudflare D1 database stops at 10 GB, and sign-in lives in the same one. With 50 MB
+   per session and 20 sessions per owner, 8 owners filling theirs reach the 8 GiB cap
+   (`SPACES_TOTAL_BYTES`), after which writes to sessions answer "the online database is full" (sign-in
+   keeps working). Lower `SPACE_QUOTA_BYTES` / `SPACES_PER_USER` in `wrangler.jsonc`, or allow sessions
+   only for approved accounts, before many people use it.
+3. **What's shared**: every player of a session can read all of its data. API keys and tokens are
+   refused by the server; contacts (`poolMasterCounter.contacts.v1`) would be readable by every player.
+   Owners and managers see members' and requesters' email addresses.
 
 ## Security review (2026-12-06)
 

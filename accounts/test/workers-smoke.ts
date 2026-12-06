@@ -5,7 +5,9 @@
 // port 4932, walks through sign-up (no session) / sign-in refused until the address is confirmed /
 // resend / confirm / sign-in / sign-out / forgot / reset / sign-in / change over HTTP, and
 // reads the stored password hash back with `wrangler d1 execute --local` to prove scrypt (N=2^15,
-// r=8, p=3) runs inside workerd.
+// r=8, p=3) runs inside workerd. Then a space (shared session) round trip: create, write documents,
+// a conflict, a second user joining with the invite code, approval, reading as a player, a 1.4 MB
+// document, soft delete and a site manager's restore - every new SQL statement shape on D1.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -46,11 +48,11 @@ async function waitForServer(): Promise<void> {
 }
 
 let cookie = '';
-async function call(method: string, path: string, body?: unknown, origin: string | null = BASE) {
+async function call(method: string, path: string, body?: unknown, origin: string | null = BASE, contentType = 'application/json') {
   const headers: Record<string, string> = {};
   if (origin) headers.origin = origin;
   if (cookie) headers.cookie = cookie;
-  if (body !== undefined) headers['content-type'] = 'application/json';
+  if (body !== undefined) headers['content-type'] = contentType;
   const init: RequestInit = { method, headers };
   if (body !== undefined) init.body = JSON.stringify(body);
   const started = performance.now();
@@ -94,9 +96,14 @@ try {
       '--inspector-port', String(INSPECTOR_PORT),
       '--persist-to', persist,
       '--show-interactive-dev-session=false',
+      // wrangler.jsonc has a route (poolmastercounter.com/api/account/*): without these, wrangler dev
+      // rewrites an Origin naming this server to the route's host, which the Origin check refuses.
+      '--local-upstream', `localhost:${PORT}`,
+      '--upstream-protocol', 'http',
       '--var', 'ENVIRONMENT:development',
       '--var', 'EMAIL_PROVIDER:log',
       '--var', `APP_ORIGIN:${BASE}`,
+      '--var', 'ADMIN_EMAILS:worker@example.com',
     ],
     { cwd: ACCOUNTS_DIR, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true },
   );
@@ -188,6 +195,117 @@ try {
   r = await call('POST', '/password/change', { currentPassword: 'a new rack every night', newPassword: 'cue ball in hand now' });
   assert.equal(r.status, 204);
   step('login with the new password, then change it');
+
+  // ---- spaces (shared sessions) ----
+  r = await call('GET', '/me');
+  assert.equal(r.json.user.siteManager, true);
+  r = await call('POST', '/spaces', { name: "Tuesday 8-Ball at Joe's 🎱" });
+  assert.equal(r.status, 201, JSON.stringify(r.json));
+  const spaceId: string = r.json.space.id;
+  const inviteCode: string = r.json.space.inviteCode;
+  assert.match(spaceId, /^[A-Za-z0-9_-]{24}$/);
+  assert.equal(r.json.space.role, 'owner');
+  step(`POST /spaces -> 201, owner, invite code ${inviteCode.slice(0, 5)}-... (GET /me says siteManager)`);
+
+  const S = `/spaces/${spaceId}`;
+  const state = { players: ['Luc', 'Zoë'], scores: [5, 3] };
+  r = await call('POST', `${S}/docs/write`, {
+    ops: [
+      { key: 'poolMasterCounter.state.v2', baseVersion: 0, value: state },
+      { key: 'poolMasterCounter.theme.v1', baseVersion: 0, value: 'dark' },
+    ],
+  });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(r.json.seq, 2);
+  r = await call('POST', `${S}/docs/write`, { ops: [{ key: 'poolMasterCounter.state.v2', baseVersion: 0, value: {} }] });
+  assert.equal(r.status, 409);
+  assert.deepEqual(r.json.conflicts[0].value, state);
+  r = await call('POST', `${S}/docs/write`, { ops: [{ key: 'x', baseVersion: 0, value: 1 }] }, BASE, 'text/plain');
+  assert.equal(r.status, 415);
+  step('docs/write -> seq 2; a stale version -> 409 with the current value; text/plain -> 415');
+
+  // Eight write batches at once (the write guard: a batch that loses the race re-reads and retries).
+  const parallel = await Promise.all(
+    Array.from({ length: 8 }, (_, i) => call('POST', `${S}/docs/write`, { ops: [{ key: `parallel.${i}`, baseVersion: 0, value: i }] })),
+  );
+  assert.deepEqual(parallel.map((x) => x.status), new Array(8).fill(200), JSON.stringify(parallel.map((x) => x.json)));
+  const seqs = parallel.map((x) => x.json.docs[0].seq as number).sort((a, b) => a - b);
+  assert.deepEqual(seqs, [3, 4, 5, 6, 7, 8, 9, 10]);
+  r = await call('POST', `${S}/docs/write`, {
+    ops: Array.from({ length: 8 }, (_, i) => ({ key: `parallel.${i}`, baseVersion: 1, delete: true })),
+  });
+  assert.equal(r.status, 200);
+  step('8 parallel write batches all land with distinct change numbers 3..10; then deleted in one batch');
+
+  // Six creations of the same key at once: exactly one wins, the others are conflicts (no lost update).
+  const sameKey = await Promise.all(
+    Array.from({ length: 6 }, (_, i) => call('POST', `${S}/docs/write`, { ops: [{ key: 'race.same', baseVersion: 0, value: i }] })),
+  );
+  assert.deepEqual(sameKey.map((x) => x.status).sort(), [200, 409, 409, 409, 409, 409]);
+  const winner = sameKey.find((x) => x.status === 200)!;
+  for (const loser of sameKey.filter((x) => x.status === 409)) assert.equal(loser.json.conflicts[0].version, 1);
+  r = await call('POST', `${S}/docs/write`, { ops: [{ key: 'race.same', baseVersion: 1, delete: true }] });
+  assert.equal(r.status, 200);
+  step(`6 parallel creations of one key: one wins (seq ${winner.json.seq}), 5 conflicts`);
+
+  const big = 'b'.repeat(1_400_000);
+  r = await call('POST', `${S}/docs/write`, { ops: [{ key: 'poolMasterCounter.big', baseVersion: 0, value: big }] });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  step('a 1.4 MB document written through workerd into D1');
+
+  const ownerCookie = cookie;
+  cookie = '';
+  r = await call('POST', '/signup', { email: 'player@example.com', password: 'safety break please' });
+  assert.equal(r.status, 201);
+  const playerLink = await latestLink('player@example.com', 'verify-email');
+  assert.equal((await call('POST', '/email/verify', { token: playerLink.searchParams.get('token') })).status, 200);
+  assert.equal((await call('POST', '/login', { email: 'player@example.com', password: 'safety break please' })).status, 200);
+  assert.equal((await call('GET', S)).status, 404);
+  r = await call('POST', '/spaces/join', { inviteCode: inviteCode.toLowerCase() });
+  assert.equal(r.status, 202, JSON.stringify(r.json));
+  const requestId: string = r.json.request.id;
+  const playerCookie = cookie;
+  step('a second user: not a member -> 404; asks to join with the invite code -> 202');
+
+  cookie = ownerCookie;
+  r = await call('POST', `${S}/requests/${requestId}/approve`, {});
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  cookie = playerCookie;
+  r = await call('GET', `${S}/docs/changes?since=0`);
+  assert.equal(r.status, 200);
+  const live = (r.json.docs as Array<{ deleted: boolean; value: unknown }>).filter((d) => !d.deleted);
+  assert.equal(r.json.docs.length, 12); // 3 documents + the 9 deleted ones (tombstones)
+  assert.equal(live.length, 3);
+  assert.deepEqual(live[0]?.value, state);
+  assert.equal(live[2]?.value, big);
+  assert.equal(r.json.next, 21);
+  assert.equal(r.json.more, false);
+  r = await call('POST', `${S}/docs/get`, { keys: ['poolMasterCounter.theme.v1', 'nope'] });
+  assert.equal(r.json.docs[0].value, 'dark');
+  assert.deepEqual(r.json.missing, ['nope']);
+  r = await call('POST', `${S}/docs/write`, { ops: [{ key: 'poolMasterCounter.theme.v1', baseVersion: 1, value: 'light' }] });
+  assert.equal(r.status, 403);
+  step('approved: the player reads every document (changes, get) and may not write (403)');
+
+  cookie = ownerCookie;
+  assert.equal((await call('POST', `${S}/members/${(await call('GET', S)).json.space.members[1].userId}/player`, { playerName: 'Pat' })).status, 200);
+  assert.equal((await call('POST', `${S}/delete`, {})).status, 200);
+  cookie = playerCookie;
+  assert.equal((await call('GET', S)).status, 404);
+  cookie = ownerCookie;
+  r = await call('GET', '/admin/spaces?deleted=only');
+  assert.equal(r.json.spaces.length, 1);
+  assert.equal((await call('POST', `/admin/spaces/${spaceId}/restore`, {})).status, 200);
+  cookie = playerCookie;
+  assert.equal((await call('GET', S)).json.space.me.playerName, 'Pat');
+  step('roster link; soft delete hides the space; the site manager lists and restores it');
+
+  const logBefore = devLog.length;
+  const cron = await fetch(`${BASE}/cdn-cgi/local/scheduled?cron=${encodeURIComponent('17 3 * * *')}`);
+  assert.equal(cron.status, 200);
+  await new Promise((done) => setTimeout(done, 1500));
+  assert.doesNotMatch(devLog.slice(logBefore), /Uncaught|Error|failed/i);
+  step('the daily cron (accounts + spaces clean-up) runs on D1 without an error');
 
   console.log('Workers smoke test passed.');
 } catch (err) {

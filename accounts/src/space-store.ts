@@ -1,0 +1,1269 @@
+// All SQL for spaces: the shared datasets the app and the owner call SESSIONS ("Tuesday 8-Ball at
+// Joe's"). `sessions` is the sign-in table, so here they are spaces. Members, requests, email
+// invitations, roster-name links, documents (the synced data) and the audit trail.
+//
+// Rules:
+//   * every function that touches one space's rows takes the space id and filters on it; the routes
+//     (src/spaces.ts) call them only after checking the signed-in user's membership in this database;
+//   * a write that depends on a role checks that role again in its own SQL (authority()), so a removal,
+//     demotion or deletion landing between the route's check and the write can't be stepped around;
+//   * statements that belong together go in one db.batch() - one transaction on D1 and on Node.
+import { Buffer } from 'node:buffer';
+import { newId, newInviteCode, newSpaceId, sha256Hex } from './crypto.ts';
+import type { SqlDatabase, SqlStatement } from './db.ts';
+
+const DAY = 24 * 60 * 60 * 1000;
+
+export const SPACE_ROLES = ['owner', 'manager', 'player'] as const;
+export type SpaceRole = (typeof SPACE_ROLES)[number];
+
+/** A soft-deleted space is purged this long after its deletion (until then a site manager can restore it). */
+export const PURGE_AFTER_MS = 30 * DAY;
+/** Deleted documents (tombstones) are forgotten this long after the deletion. */
+export const TOMBSTONE_TTL_MS = 30 * DAY;
+export const INVITE_TTL_MS = 14 * DAY;
+/** Largest document value, as UTF-8 JSON text (a D1 row holds at most 2 MB). */
+export const MAX_DOC_VALUE_BYTES = 1_500_000;
+/** What a document row costs against the quota on top of its value and key. */
+export const DOC_ROW_OVERHEAD = 64;
+export const MAX_DOCS_PER_SPACE = 20_000;
+export const MAX_MEMBERS_PER_SPACE = 500;
+export const MAX_MEMBERSHIPS_PER_USER = 200;
+export const MAX_PENDING_REQUESTS_PER_SPACE = 200;
+export const MAX_PENDING_INVITES_PER_SPACE = 200;
+
+/** Who is acting: the signed-in user, and whether ADMIN_EMAILS makes them a site manager. */
+export interface Actor {
+  userId: string;
+  siteManager: boolean;
+}
+
+export interface SpaceRow {
+  id: string;
+  name: string;
+  invite_code: string;
+  seq: number;
+  purged_seq: number;
+  size_bytes: number;
+  doc_count: number;
+  created_by: string | null;
+  created_at: number;
+  updated_at: number;
+  deleted_at: number | null;
+  deleted_by: string | null;
+}
+
+const SPACE_COLUMNS =
+  's.id, s.name, s.invite_code, s.seq, s.purged_seq, s.size_bytes, s.doc_count, s.created_by, s.created_at, s.updated_at, s.deleted_at, s.deleted_by';
+
+function changes(result: unknown): number {
+  const meta = (result as { meta?: { changes?: unknown } } | null | undefined)?.meta;
+  return typeof meta?.changes === 'number' ? meta.changes : 0;
+}
+
+function sm(actor: Actor): number {
+  return actor.siteManager ? 1 : 0;
+}
+
+/**
+ * SQL that is true when the user bound at ?<me> holds one of `roles` in the space bound at ?<space>,
+ * or when ?<siteManager> is 1. The roles are the code's own constants, never request input.
+ */
+function authority(space: number, me: number, siteManager: number, roles: readonly SpaceRole[]): string {
+  for (const r of roles) if (!SPACE_ROLES.includes(r)) throw new Error('unknown role');
+  const list = roles.map((r) => `'${r}'`).join(', ');
+  return `(?${siteManager} = 1 OR EXISTS (SELECT 1 FROM space_members au WHERE au.space_id = ?${space} AND au.user_id = ?${me} AND au.role IN (${list})))`;
+}
+
+/** SQL that is true when the space bound at ?<space> exists and isn't deleted. */
+function live(space: number): string {
+  return `EXISTS (SELECT 1 FROM spaces lv WHERE lv.id = ?${space} AND lv.deleted_at IS NULL)`;
+}
+
+/** Whoever approves or accepts upgrades a player to manager, never the other way, never the owner. */
+const ROLE_UPSERT = `ON CONFLICT (space_id, user_id) DO UPDATE SET
+  role = CASE WHEN space_members.role = 'player' AND excluded.role = 'manager' THEN 'manager' ELSE space_members.role END,
+  updated_at = excluded.updated_at`;
+
+// ---- spaces ----------------------------------------------------------------------------------
+
+/** A space and the user's role in it (null when not a member), deleted or not. */
+export async function findSpaceWithRole(
+  db: SqlDatabase,
+  spaceId: string,
+  userId: string,
+): Promise<{ space: SpaceRow; role: SpaceRole | null } | null> {
+  const row = await db
+    .prepare(
+      `SELECT ${SPACE_COLUMNS}, m.role AS my_role FROM spaces s
+       LEFT JOIN space_members m ON m.space_id = s.id AND m.user_id = ?2
+       WHERE s.id = ?1`,
+    )
+    .bind(spaceId, userId)
+    .first<SpaceRow & { my_role: SpaceRole | null }>();
+  if (!row) return null;
+  const { my_role, ...space } = row;
+  return { space, role: my_role };
+}
+
+/**
+ * Creates a space with its creator as owner - unless they already own `maxOwned` (deleted ones awaiting
+ * their purge count too). Checked in the same statement as the insert, so parallel requests can't pass it.
+ */
+export async function createSpace(
+  db: SqlDatabase,
+  input: { name: string; userId: string; now: number; maxOwned: number },
+): Promise<string | null> {
+  const id = newSpaceId();
+  const [made] = await db.batch([
+    db
+      .prepare(
+        `INSERT INTO spaces (id, name, invite_code, seq, purged_seq, size_bytes, doc_count, created_by, created_at, updated_at)
+         SELECT ?1, ?2, ?3, 0, 0, 0, 0, ?4, ?5, ?5
+         WHERE (SELECT COUNT(*) FROM space_members m WHERE m.user_id = ?4 AND m.role = 'owner') < ?6`,
+      )
+      .bind(id, input.name, newInviteCode(), input.userId, input.now, input.maxOwned),
+    db
+      .prepare(
+        `INSERT INTO space_members (space_id, user_id, role, added_by, created_at, updated_at)
+         SELECT ?1, ?2, 'owner', ?2, ?3, ?3 WHERE EXISTS (SELECT 1 FROM spaces WHERE id = ?1)`,
+      )
+      .bind(id, input.userId, input.now),
+  ]);
+  return changes(made) === 1 ? id : null;
+}
+
+export interface MySpaceRow {
+  id: string;
+  name: string;
+  role: SpaceRole;
+  seq: number;
+  size_bytes: number;
+  doc_count: number;
+  created_at: number;
+  updated_at: number;
+  player_name: string | null;
+  member_count: number;
+}
+
+/** The spaces the user is a member of (not deleted), with their role. */
+export async function listMySpaces(db: SqlDatabase, userId: string): Promise<MySpaceRow[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT s.id, s.name, m.role, s.seq, s.size_bytes, s.doc_count, s.created_at, s.updated_at, l.player_name,
+         (SELECT COUNT(*) FROM space_members c WHERE c.space_id = s.id) AS member_count
+       FROM space_members m JOIN spaces s ON s.id = m.space_id
+       LEFT JOIN space_player_links l ON l.space_id = m.space_id AND l.user_id = m.user_id
+       WHERE m.user_id = ?1 AND s.deleted_at IS NULL
+       ORDER BY s.created_at, s.id LIMIT ?2`,
+    )
+    .bind(userId, MAX_MEMBERSHIPS_PER_USER + 50)
+    .all<MySpaceRow>();
+  return results;
+}
+
+export async function countRow(db: SqlDatabase, sql: string, ...values: Array<string | number>): Promise<number> {
+  const row = await db.prepare(sql).bind(...values).first<{ n: number }>();
+  return row?.n ?? 0;
+}
+
+export const countMembers = (db: SqlDatabase, spaceId: string) =>
+  countRow(db, 'SELECT COUNT(*) AS n FROM space_members WHERE space_id = ?1', spaceId);
+export const countMemberships = (db: SqlDatabase, userId: string) =>
+  countRow(db, 'SELECT COUNT(*) AS n FROM space_members WHERE user_id = ?1', userId);
+export const countOwned = (db: SqlDatabase, userId: string) =>
+  countRow(db, "SELECT COUNT(*) AS n FROM space_members WHERE user_id = ?1 AND role = 'owner'", userId);
+export const countPendingRequests = (db: SqlDatabase, spaceId: string) =>
+  countRow(db, "SELECT COUNT(*) AS n FROM space_requests WHERE space_id = ?1 AND status = 'pending'", spaceId);
+export const countPendingInvites = (db: SqlDatabase, spaceId: string, now: number) =>
+  countRow(db, "SELECT COUNT(*) AS n FROM space_invites WHERE space_id = ?1 AND status = 'pending' AND expires_at > ?2", spaceId, now);
+
+export async function memberRole(db: SqlDatabase, spaceId: string, userId: string): Promise<SpaceRole | null> {
+  const row = await db
+    .prepare('SELECT role FROM space_members WHERE space_id = ?1 AND user_id = ?2')
+    .bind(spaceId, userId)
+    .first<{ role: SpaceRole }>();
+  return row?.role ?? null;
+}
+
+export async function renameSpace(db: SqlDatabase, spaceId: string, name: string, actor: Actor, now: number): Promise<boolean> {
+  const r = await db
+    .prepare(`UPDATE spaces SET name = ?2, updated_at = ?3 WHERE id = ?1 AND deleted_at IS NULL AND ${authority(1, 4, 5, ['owner'])}`)
+    .bind(spaceId, name, now, actor.userId, sm(actor))
+    .run();
+  return r.meta.changes === 1;
+}
+
+/** A new invite code (the old one stops working at once); null if the actor may not. */
+export async function regenerateInviteCode(db: SqlDatabase, spaceId: string, actor: Actor, now: number): Promise<string | null> {
+  const code = newInviteCode();
+  const r = await db
+    .prepare(
+      `UPDATE spaces SET invite_code = ?2, updated_at = ?3 WHERE id = ?1 AND deleted_at IS NULL AND ${authority(1, 4, 5, ['owner', 'manager'])}`,
+    )
+    .bind(spaceId, code, now, actor.userId, sm(actor))
+    .run();
+  return r.meta.changes === 1 ? code : null;
+}
+
+export async function softDeleteSpace(db: SqlDatabase, spaceId: string, actor: Actor, now: number): Promise<boolean> {
+  const r = await db
+    .prepare(
+      `UPDATE spaces SET deleted_at = ?2, deleted_by = ?3, updated_at = ?2 WHERE id = ?1 AND deleted_at IS NULL AND ${authority(1, 3, 4, ['owner'])}`,
+    )
+    .bind(spaceId, now, actor.userId, sm(actor))
+    .run();
+  return r.meta.changes === 1;
+}
+
+/** Site managers only (the route checks): brings a soft-deleted space back before its purge. */
+export async function restoreSpace(db: SqlDatabase, spaceId: string, now: number): Promise<boolean> {
+  const r = await db
+    .prepare('UPDATE spaces SET deleted_at = NULL, deleted_by = NULL, updated_at = ?2 WHERE id = ?1 AND deleted_at IS NOT NULL')
+    .bind(spaceId, now)
+    .run();
+  return r.meta.changes === 1;
+}
+
+/**
+ * Makes `targetId` (a manager or player of the space) its owner; the old owner becomes a manager. Only
+ * the owner or a site manager. The last statement fails - rolling everything back - if the space would
+ * be left without an owner, so no interleaving (a removal, another transfer) can leave it ownerless.
+ */
+export async function transferOwnership(
+  db: SqlDatabase,
+  spaceId: string,
+  targetId: string,
+  actor: Actor,
+  now: number,
+): Promise<boolean> {
+  const results = await db.batch([
+    db
+      .prepare(
+        `UPDATE space_members SET role = 'manager', updated_at = ?4
+         WHERE space_id = ?1 AND role = 'owner' AND (?5 = 1 OR user_id = ?3) AND ${live(1)}
+           AND EXISTS (SELECT 1 FROM space_members t WHERE t.space_id = ?1 AND t.user_id = ?2 AND t.role IN ('manager', 'player'))`,
+      )
+      .bind(spaceId, targetId, actor.userId, now, sm(actor)),
+    db
+      .prepare(
+        `UPDATE space_members SET role = 'owner', updated_at = ?3
+         WHERE space_id = ?1 AND user_id = ?2 AND role IN ('manager', 'player')
+           AND NOT EXISTS (SELECT 1 FROM space_members o WHERE o.space_id = ?1 AND o.role = 'owner')`,
+      )
+      .bind(spaceId, targetId, now),
+    ownerGuard(db, spaceId),
+  ]);
+  return changes(results[0]) === 1 && changes(results[1]) === 1;
+}
+
+/** A statement that fails (NOT NULL on spaces.seq) if the space has no owner - ending its batch. */
+function ownerGuard(db: SqlDatabase, spaceId: string): SqlStatement {
+  return db
+    .prepare(
+      `UPDATE spaces SET seq = CASE WHEN EXISTS (SELECT 1 FROM space_members o WHERE o.space_id = ?1 AND o.role = 'owner')
+         THEN seq ELSE NULL END WHERE id = ?1`,
+    )
+    .bind(spaceId);
+}
+
+/**
+ * Removes a member who still has the role the caller saw (`seenRole`): a manager only by the owner or a
+ * site manager, a player also by a manager. Never the owner, never the actor (that is leaving).
+ */
+export async function removeMember(
+  db: SqlDatabase,
+  spaceId: string,
+  targetId: string,
+  seenRole: 'manager' | 'player',
+  actor: Actor,
+): Promise<boolean> {
+  const roles: SpaceRole[] = seenRole === 'manager' ? ['owner'] : ['owner', 'manager'];
+  const r = await db
+    .prepare(
+      `DELETE FROM space_members WHERE space_id = ?1 AND user_id = ?2 AND role = ?3 AND user_id <> ?4 AND ${live(1)}
+         AND ${authority(1, 4, 5, roles)}`,
+    )
+    .bind(spaceId, targetId, seenRole, actor.userId, sm(actor))
+    .run();
+  return r.meta.changes === 1;
+}
+
+/** Owner or site manager: makes a (non-owner, not themselves) member a manager or a player. */
+export async function setMemberRole(
+  db: SqlDatabase,
+  spaceId: string,
+  targetId: string,
+  role: 'manager' | 'player',
+  actor: Actor,
+  now: number,
+): Promise<boolean> {
+  const r = await db
+    .prepare(
+      `UPDATE space_members SET role = ?3, updated_at = ?4
+       WHERE space_id = ?1 AND user_id = ?2 AND role IN ('manager', 'player') AND user_id <> ?5 AND ${live(1)}
+         AND ${authority(1, 5, 6, ['owner'])}`,
+    )
+    .bind(spaceId, targetId, role, now, actor.userId, sm(actor))
+    .run();
+  return r.meta.changes === 1;
+}
+
+/** A member leaves. Not the owner: they transfer the space first. */
+export async function leaveSpace(db: SqlDatabase, spaceId: string, userId: string): Promise<boolean> {
+  const r = await db
+    .prepare("DELETE FROM space_members WHERE space_id = ?1 AND user_id = ?2 AND role <> 'owner'")
+    .bind(spaceId, userId)
+    .run();
+  return r.meta.changes === 1;
+}
+
+// ---- requests --------------------------------------------------------------------------------
+
+export type RequestKind = 'join' | 'manager';
+
+export interface RequestRow {
+  id: string;
+  space_id: string;
+  user_id: string;
+  kind: RequestKind;
+  status: string;
+  created_at: number;
+  decided_at: number | null;
+}
+
+export async function findSpaceByInviteCode(db: SqlDatabase, code: string): Promise<{ id: string; name: string } | null> {
+  return db
+    .prepare('SELECT id, name FROM spaces WHERE invite_code = ?1 AND deleted_at IS NULL')
+    .bind(code)
+    .first<{ id: string; name: string }>();
+}
+
+/** Makes a pending request, or finds the one already pending (one per person, space and kind). */
+export async function createRequest(
+  db: SqlDatabase,
+  input: { spaceId: string; userId: string; kind: RequestKind; now: number },
+): Promise<{ request: RequestRow; created: boolean }> {
+  const id = newId();
+  await db
+    .prepare(
+      `INSERT INTO space_requests (id, space_id, user_id, kind, status, created_at) VALUES (?1, ?2, ?3, ?4, 'pending', ?5)
+       ON CONFLICT (space_id, user_id, kind) WHERE status = 'pending' DO NOTHING`,
+    )
+    .bind(id, input.spaceId, input.userId, input.kind, input.now)
+    .run();
+  const request = await db
+    .prepare(
+      `SELECT id, space_id, user_id, kind, status, created_at, decided_at FROM space_requests
+       WHERE space_id = ?1 AND user_id = ?2 AND kind = ?3 AND status = 'pending'`,
+    )
+    .bind(input.spaceId, input.userId, input.kind)
+    .first<RequestRow>();
+  if (!request) throw new Error('request vanished');
+  return { request, created: request.id === id };
+}
+
+export async function findRequest(db: SqlDatabase, spaceId: string, requestId: string): Promise<RequestRow | null> {
+  return db
+    .prepare('SELECT id, space_id, user_id, kind, status, created_at, decided_at FROM space_requests WHERE id = ?1 AND space_id = ?2')
+    .bind(requestId, spaceId)
+    .first<RequestRow>();
+}
+
+/** Who may decide a request: a join request the owner or a manager, a manager request only the owner (and site managers always). */
+export function deciders(kind: RequestKind): SpaceRole[] {
+  return kind === 'manager' ? ['owner'] : ['owner', 'manager'];
+}
+
+/**
+ * Approves a pending request and makes (or upgrades) the membership, in one transaction. Only once (the
+ * status must still be pending), only by someone with the right role at that moment, never by the
+ * person who asked, never in a deleted space.
+ */
+export async function approveRequest(db: SqlDatabase, request: RequestRow, actor: Actor, now: number): Promise<boolean> {
+  const role = request.kind === 'manager' ? 'manager' : 'player';
+  const statements = [
+    db
+      .prepare(
+        `UPDATE space_requests SET status = 'approved', decided_at = ?3, decided_by = ?4
+         WHERE id = ?1 AND space_id = ?2 AND status = 'pending' AND user_id <> ?4 AND ${live(2)}
+           AND ${authority(2, 4, 5, deciders(request.kind))}`,
+      )
+      .bind(request.id, request.space_id, now, actor.userId, sm(actor)),
+    db
+      .prepare(
+        `INSERT INTO space_members (space_id, user_id, role, added_by, created_at, updated_at)
+         SELECT r.space_id, r.user_id, ?2, ?3, ?4, ?4 FROM space_requests r
+         WHERE r.id = ?1 AND r.status = 'approved' AND r.decided_by = ?3 AND r.decided_at = ?4
+         ${ROLE_UPSERT}`,
+      )
+      .bind(request.id, role, actor.userId, now),
+  ];
+  if (request.kind === 'manager') {
+    // A manager needs no "let me in" any more.
+    statements.push(
+      db
+        .prepare(
+          `UPDATE space_requests SET status = 'superseded', decided_at = ?3, decided_by = ?4
+           WHERE space_id = ?1 AND user_id = ?2 AND kind = 'join' AND status = 'pending'
+             AND EXISTS (SELECT 1 FROM space_requests r WHERE r.id = ?5 AND r.status = 'approved' AND r.decided_by = ?4 AND r.decided_at = ?3)`,
+        )
+        .bind(request.space_id, request.user_id, now, actor.userId, request.id),
+    );
+  }
+  const results = await db.batch(statements);
+  return changes(results[0]) === 1;
+}
+
+export async function denyRequest(db: SqlDatabase, request: RequestRow, actor: Actor, now: number): Promise<boolean> {
+  const r = await db
+    .prepare(
+      `UPDATE space_requests SET status = 'denied', decided_at = ?3, decided_by = ?4
+       WHERE id = ?1 AND space_id = ?2 AND status = 'pending' AND user_id <> ?4 AND ${live(2)}
+         AND ${authority(2, 4, 5, deciders(request.kind))}`,
+    )
+    .bind(request.id, request.space_id, now, actor.userId, sm(actor))
+    .run();
+  return r.meta.changes === 1;
+}
+
+/** The person who asked takes their pending request back. */
+export async function cancelRequest(db: SqlDatabase, requestId: string, userId: string, now: number): Promise<RequestRow | null> {
+  return db
+    .prepare(
+      `UPDATE space_requests SET status = 'cancelled', decided_at = ?3, decided_by = ?2
+       WHERE id = ?1 AND user_id = ?2 AND status = 'pending'
+       RETURNING id, space_id, user_id, kind, status, created_at, decided_at`,
+    )
+    .bind(requestId, userId, now)
+    .first<RequestRow>();
+}
+
+export interface PendingRequestView {
+  id: string;
+  kind: RequestKind;
+  status: string;
+  created_at: number;
+  user_id: string;
+  email: string;
+  name: string | null;
+}
+
+export async function pendingRequests(db: SqlDatabase, spaceId: string): Promise<PendingRequestView[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT r.id, r.kind, r.status, r.created_at, r.user_id, u.email, u.name
+       FROM space_requests r JOIN users u ON u.id = r.user_id
+       WHERE r.space_id = ?1 AND r.status = 'pending' ORDER BY r.created_at, r.id LIMIT ?2`,
+    )
+    .bind(spaceId, MAX_PENDING_REQUESTS_PER_SPACE + 50)
+    .all<PendingRequestView>();
+  return results;
+}
+
+export interface MyRequestRow {
+  id: string;
+  kind: RequestKind;
+  status: string;
+  created_at: number;
+  decided_at: number | null;
+  space_name: string;
+}
+
+/** The user's own requests, newest first (their spaces' names, never ids: they may not be members). */
+export async function listMyRequests(db: SqlDatabase, userId: string): Promise<MyRequestRow[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT r.id, r.kind, r.status, r.created_at, r.decided_at, s.name AS space_name
+       FROM space_requests r JOIN spaces s ON s.id = r.space_id
+       WHERE r.user_id = ?1 AND s.deleted_at IS NULL ORDER BY r.created_at DESC, r.id LIMIT 50`,
+    )
+    .bind(userId)
+    .all<MyRequestRow>();
+  return results;
+}
+
+// ---- email invitations -----------------------------------------------------------------------
+
+/** What an invitation is kept against: no address is stored, only this. */
+export function inviteEmailHash(email: string): string {
+  return sha256Hex(`space-invite:${email.trim().toLowerCase()}`);
+}
+
+/** "l***@example.com": enough for the inviter's list to tell invitations apart. */
+export function emailHint(email: string): string {
+  const [local = '', domain = ''] = email.split('@');
+  return `${[...local][0] ?? ''}***@${domain}`;
+}
+
+export interface InviteRow {
+  id: string;
+  space_id: string;
+  email_hint: string;
+  role: 'manager' | 'player';
+  status: string;
+  invited_by: string | null;
+  created_at: number;
+  expires_at: number;
+}
+
+const INVITE_COLUMNS = 'id, space_id, email_hint, role, status, invited_by, created_at, expires_at';
+
+/**
+ * Invites an address (or renews the pending invitation for it): a manager invitation only by the owner
+ * or a site manager, a player invitation also by a manager. Null if the actor may not.
+ */
+export async function upsertInvite(
+  db: SqlDatabase,
+  input: { spaceId: string; email: string; role: 'manager' | 'player'; actor: Actor; now: number },
+): Promise<InviteRow | null> {
+  const roles: SpaceRole[] = input.role === 'manager' ? ['owner'] : ['owner', 'manager'];
+  const hash = inviteEmailHash(input.email);
+  // A pending MANAGER invitation is only renewed or changed by someone who may invite managers: a
+  // manager inviting the same address as a player leaves it as it is (or they could undo the owner's).
+  const r = await db
+    .prepare(
+      `INSERT INTO space_invites (id, space_id, email_hash, email_hint, role, status, invited_by, created_at, expires_at)
+       SELECT ?1, ?2, ?3, ?4, ?5, 'pending', ?6, ?7, ?8 WHERE ${live(2)} AND ${authority(2, 6, 9, roles)}
+       ON CONFLICT (space_id, email_hash) WHERE status = 'pending' DO UPDATE SET
+         email_hint = excluded.email_hint, role = excluded.role, invited_by = excluded.invited_by,
+         created_at = excluded.created_at, expires_at = excluded.expires_at
+       WHERE space_invites.role = 'player' OR ${authority(2, 6, 9, ['owner'])}`,
+    )
+    .bind(newId(), input.spaceId, hash, emailHint(input.email), input.role, input.actor.userId, input.now, input.now + INVITE_TTL_MS, sm(input.actor))
+    .run();
+  const invite = await db
+    .prepare(`SELECT ${INVITE_COLUMNS} FROM space_invites WHERE space_id = ?1 AND email_hash = ?2 AND status = 'pending'`)
+    .bind(input.spaceId, hash)
+    .first<InviteRow>();
+  // Nothing written and nothing pending: the actor lost the right (or the space went) in the meantime.
+  return r.meta.changes === 1 || invite ? invite : null;
+}
+
+export async function findInviteInSpace(db: SqlDatabase, spaceId: string, inviteId: string): Promise<InviteRow | null> {
+  return db
+    .prepare(`SELECT ${INVITE_COLUMNS} FROM space_invites WHERE id = ?1 AND space_id = ?2`)
+    .bind(inviteId, spaceId)
+    .first<InviteRow>();
+}
+
+export async function pendingInvites(db: SqlDatabase, spaceId: string, now: number): Promise<InviteRow[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT ${INVITE_COLUMNS} FROM space_invites WHERE space_id = ?1 AND status = 'pending' AND expires_at > ?2
+       ORDER BY created_at, id LIMIT ?3`,
+    )
+    .bind(spaceId, now, MAX_PENDING_INVITES_PER_SPACE + 50)
+    .all<InviteRow>();
+  return results;
+}
+
+/** Revokes a pending invitation that still has the role the caller saw (manager invitations: owner only). */
+export async function revokeInvite(
+  db: SqlDatabase,
+  invite: InviteRow,
+  actor: Actor,
+  now: number,
+): Promise<boolean> {
+  const roles: SpaceRole[] = invite.role === 'manager' ? ['owner'] : ['owner', 'manager'];
+  const r = await db
+    .prepare(
+      `UPDATE space_invites SET status = 'revoked', decided_at = ?3, decided_by = ?4
+       WHERE id = ?1 AND space_id = ?2 AND status = 'pending' AND role = ?6 AND ${live(2)} AND ${authority(2, 4, 5, roles)}`,
+    )
+    .bind(invite.id, invite.space_id, now, actor.userId, sm(actor), invite.role)
+    .run();
+  return r.meta.changes === 1;
+}
+
+export interface MyInviteRow {
+  id: string;
+  role: 'manager' | 'player';
+  created_at: number;
+  expires_at: number;
+  space_name: string;
+}
+
+/** The pending invitations for an address (the caller passes the signed-in user's confirmed address). */
+export async function listInvitesForEmail(db: SqlDatabase, email: string, now: number): Promise<MyInviteRow[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT i.id, i.role, i.created_at, i.expires_at, s.name AS space_name
+       FROM space_invites i JOIN spaces s ON s.id = i.space_id
+       WHERE i.email_hash = ?1 AND i.status = 'pending' AND i.expires_at > ?2 AND s.deleted_at IS NULL
+       ORDER BY i.created_at DESC, i.id LIMIT 100`,
+    )
+    .bind(inviteEmailHash(email), now)
+    .all<MyInviteRow>();
+  return results;
+}
+
+/** A pending, unexpired invitation for this address, in a live space - or null. */
+export async function findInviteForEmail(db: SqlDatabase, inviteId: string, email: string, now: number): Promise<InviteRow | null> {
+  return db
+    .prepare(
+      `SELECT ${INVITE_COLUMNS} FROM space_invites i
+       WHERE i.id = ?1 AND i.email_hash = ?2 AND i.status = 'pending' AND i.expires_at > ?3
+         AND EXISTS (SELECT 1 FROM spaces s WHERE s.id = i.space_id AND s.deleted_at IS NULL)`,
+    )
+    .bind(inviteId, inviteEmailHash(email), now)
+    .first<InviteRow>();
+}
+
+/**
+ * Accepts an invitation for the user's own (confirmed) address: the membership is made (or a player
+ * upgraded by a manager invitation) in the same transaction, and their pending requests it answers are closed.
+ */
+export async function acceptInvite(db: SqlDatabase, inviteId: string, user: { id: string; email: string }, now: number): Promise<boolean> {
+  const hash = inviteEmailHash(user.email);
+  const results = await db.batch([
+    db
+      .prepare(
+        `UPDATE space_invites SET status = 'accepted', decided_at = ?3, decided_by = ?4
+         WHERE id = ?1 AND email_hash = ?2 AND status = 'pending' AND expires_at > ?3
+           AND EXISTS (SELECT 1 FROM spaces lv WHERE lv.id = space_invites.space_id AND lv.deleted_at IS NULL)`,
+      )
+      .bind(inviteId, hash, now, user.id),
+    db
+      .prepare(
+        `INSERT INTO space_members (space_id, user_id, role, added_by, created_at, updated_at)
+         SELECT i.space_id, ?2, i.role, i.invited_by, ?3, ?3 FROM space_invites i
+         WHERE i.id = ?1 AND i.status = 'accepted' AND i.decided_by = ?2 AND i.decided_at = ?3
+         ${ROLE_UPSERT}`,
+      )
+      .bind(inviteId, user.id, now),
+    db
+      .prepare(
+        `UPDATE space_requests SET status = 'superseded', decided_at = ?3, decided_by = ?2
+         WHERE user_id = ?2 AND status = 'pending'
+           AND space_id = (SELECT i.space_id FROM space_invites i WHERE i.id = ?1 AND i.status = 'accepted' AND i.decided_by = ?2 AND i.decided_at = ?3)
+           AND (kind = 'join' OR (SELECT i.role FROM space_invites i WHERE i.id = ?1) = 'manager')`,
+      )
+      .bind(inviteId, user.id, now),
+  ]);
+  return changes(results[0]) === 1;
+}
+
+export async function declineInvite(db: SqlDatabase, inviteId: string, user: { id: string; email: string }, now: number): Promise<boolean> {
+  const r = await db
+    .prepare(
+      `UPDATE space_invites SET status = 'declined', decided_at = ?3, decided_by = ?4
+       WHERE id = ?1 AND email_hash = ?2 AND status = 'pending'`,
+    )
+    .bind(inviteId, inviteEmailHash(user.email), now, user.id)
+    .run();
+  return r.meta.changes === 1;
+}
+
+// ---- roster-name links -----------------------------------------------------------------------
+
+export class PlayerNameTakenError extends Error {}
+
+/** Links a member to a roster player name (owner, managers, site managers). False if not allowed / not a member. */
+export async function setPlayerLink(
+  db: SqlDatabase,
+  spaceId: string,
+  userId: string,
+  playerName: string,
+  actor: Actor,
+  now: number,
+): Promise<boolean> {
+  try {
+    const r = await db
+      .prepare(
+        `INSERT INTO space_player_links (space_id, user_id, player_name, linked_by, created_at)
+         SELECT ?1, ?2, ?3, ?4, ?5 WHERE ${live(1)} AND ${authority(1, 4, 6, ['owner', 'manager'])}
+           AND EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = ?1 AND m.user_id = ?2)
+         ON CONFLICT (space_id, user_id) DO UPDATE SET
+           player_name = excluded.player_name, linked_by = excluded.linked_by, created_at = excluded.created_at`,
+      )
+      .bind(spaceId, userId, playerName, actor.userId, now, sm(actor))
+      .run();
+    return r.meta.changes === 1;
+  } catch (err) {
+    if (err instanceof Error && /UNIQUE constraint failed/i.test(err.message)) throw new PlayerNameTakenError('taken');
+    throw err;
+  }
+}
+
+export async function removePlayerLink(db: SqlDatabase, spaceId: string, userId: string, actor: Actor): Promise<boolean> {
+  const r = await db
+    .prepare(`DELETE FROM space_player_links WHERE space_id = ?1 AND user_id = ?2 AND ${live(1)} AND ${authority(1, 3, 4, ['owner', 'manager'])}`)
+    .bind(spaceId, userId, actor.userId, sm(actor))
+    .run();
+  return r.meta.changes === 1;
+}
+
+export interface MemberView {
+  user_id: string;
+  email: string;
+  name: string | null;
+  role: SpaceRole;
+  created_at: number;
+  player_name: string | null;
+}
+
+export async function spaceMembers(db: SqlDatabase, spaceId: string): Promise<MemberView[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT m.user_id, u.email, u.name, m.role, m.created_at, l.player_name
+       FROM space_members m JOIN users u ON u.id = m.user_id
+       LEFT JOIN space_player_links l ON l.space_id = m.space_id AND l.user_id = m.user_id
+       WHERE m.space_id = ?1
+       ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'manager' THEN 1 ELSE 2 END, m.created_at, m.user_id
+       LIMIT ?2`,
+    )
+    .bind(spaceId, MAX_MEMBERS_PER_SPACE + 50)
+    .all<MemberView>();
+  return results;
+}
+
+export async function playerNameOf(db: SqlDatabase, spaceId: string, userId: string): Promise<string | null> {
+  const row = await db
+    .prepare('SELECT player_name FROM space_player_links WHERE space_id = ?1 AND user_id = ?2')
+    .bind(spaceId, userId)
+    .first<{ player_name: string }>();
+  return row?.player_name ?? null;
+}
+
+// ---- documents (the synced data) -------------------------------------------------------------
+
+export interface DocMeta {
+  key: string;
+  version: number;
+  seq: number;
+  size: number;
+  deleted: boolean;
+  updatedAt: number;
+}
+
+export interface DocWithValue extends DocMeta {
+  /** The stored JSON text; null for a deleted document. */
+  value: string | null;
+}
+
+interface DocMetaRow {
+  doc_key: string;
+  version: number;
+  seq: number;
+  size: number;
+  deleted: number;
+  updated_at: number;
+}
+
+const META_COLUMNS = 'doc_key, version, seq, size, deleted, updated_at';
+
+function toMeta(r: DocMetaRow): DocMeta {
+  return { key: r.doc_key, version: r.version, seq: r.seq, size: r.size, deleted: r.deleted === 1, updatedAt: r.updated_at };
+}
+
+/** What a document counts against the quota: its value's UTF-8 bytes (none when deleted) + key + row. */
+export function docSize(key: string, valueBytes: number | null): number {
+  return (valueBytes ?? 0) + key.length + DOC_ROW_OVERHEAD;
+}
+
+export function utf8Bytes(text: string): number {
+  return Buffer.byteLength(text, 'utf8');
+}
+
+/** Versions etc. of some documents (never their values). One bound JSON list: D1 allows 100 parameters. */
+export async function docMeta(db: SqlDatabase, spaceId: string, keys: string[]): Promise<Map<string, DocMeta>> {
+  const { results } = await db
+    .prepare(
+      `SELECT ${META_COLUMNS} FROM space_docs WHERE space_id = ?1 AND doc_key IN (SELECT j.value FROM json_each(?2) AS j)`,
+    )
+    .bind(spaceId, JSON.stringify(keys))
+    .all<DocMetaRow>();
+  return new Map(results.map((r) => [r.doc_key, toMeta(r)]));
+}
+
+/** Some documents with their values. */
+export async function docValues(db: SqlDatabase, spaceId: string, keys: string[]): Promise<Map<string, DocWithValue>> {
+  if (keys.length === 0) return new Map();
+  const { results } = await db
+    .prepare(
+      `SELECT ${META_COLUMNS}, value FROM space_docs WHERE space_id = ?1 AND doc_key IN (SELECT j.value FROM json_each(?2) AS j)`,
+    )
+    .bind(spaceId, JSON.stringify(keys))
+    .all<DocMetaRow & { value: string | null }>();
+  return new Map(results.map((r) => [r.doc_key, { ...toMeta(r), value: r.value }]));
+}
+
+/** The documents written after change number `since`, oldest change first (metadata only). */
+export async function changedDocs(db: SqlDatabase, spaceId: string, since: number, limit: number): Promise<DocMeta[]> {
+  const { results } = await db
+    .prepare(`SELECT ${META_COLUMNS} FROM space_docs WHERE space_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3`)
+    .bind(spaceId, since, limit)
+    .all<DocMetaRow>();
+  return results.map(toMeta);
+}
+
+/** One write in a batch: `text` is the value's JSON text, or null to delete the document. */
+export interface DocOp {
+  key: string;
+  baseVersion: number;
+  text: string | null;
+  bytes: number;
+}
+
+export type WriteOutcome =
+  | { kind: 'ok'; seq: number; docs: Array<{ key: string; version: number; seq: number; deleted: boolean }> }
+  | { kind: 'conflict'; conflicts: DocMeta[] }
+  | { kind: 'quota'; sizeBytes: number; adding: number }
+  | { kind: 'docs_limit' }
+  | { kind: 'storage_full' }
+  /** The space was deleted, or the writer lost the right to write, while the batch was on its way. */
+  | { kind: 'gone' }
+  /** Other writers kept getting in first. */
+  | { kind: 'busy' };
+
+/**
+ * Writes a batch of documents, all or nothing, with optimistic concurrency: each op names the version
+ * it was based on (0 = "it doesn't exist"; that also matches a deleted document), and if any doesn't
+ * match nothing is written and every mismatch comes back.
+ *
+ * How it stays exact when others write at the same time, in one transaction:
+ *   1. the space's change counter moves on by the number of documents written - only if the space is
+ *      live, the writer may still write, and the quota still holds; otherwise the statement sets it to
+ *      NULL, which its NOT NULL constraint refuses, rolling the whole batch back;
+ *   2. each document takes its change number from that counter, and its version moves on only if it
+ *      is still the one read (else NULL again: a NOT NULL refusal, everything rolled back).
+ * Writes to different documents never get in each other's way (D1 runs one batch at a time); after a
+ * refusal it reads again and says why (a conflict, the quota, the space or the right to write gone).
+ */
+export async function writeDocs(
+  db: SqlDatabase,
+  input: {
+    spaceId: string;
+    actor: Actor;
+    ops: DocOp[];
+    now: number;
+    quotaBytes: number;
+    totalBytes: number;
+    maxDocs?: number;
+  },
+): Promise<WriteOutcome> {
+  const { spaceId, actor, ops, now } = input;
+  const keys = ops.map((o) => o.key);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const space = await db
+      .prepare('SELECT seq, size_bytes, doc_count, deleted_at FROM spaces WHERE id = ?1')
+      .bind(spaceId)
+      .first<{ seq: number; size_bytes: number; doc_count: number; deleted_at: number | null }>();
+    if (!space || space.deleted_at !== null) return { kind: 'gone' };
+    if (attempt > 0 && !actor.siteManager) {
+      const role = await memberRole(db, spaceId, actor.userId);
+      if (role !== 'owner' && role !== 'manager') return { kind: 'gone' };
+    }
+    const current = await docMeta(db, spaceId, keys);
+
+    const conflicts: DocMeta[] = [];
+    const writes: Array<{ op: DocOp; readVersion: number }> = [];
+    let sizeDelta = 0;
+    let countDelta = 0;
+    for (const op of ops) {
+      const cur = current.get(op.key);
+      const absent = !cur || cur.deleted;
+      const curVersion = cur?.version ?? 0;
+      if (op.baseVersion !== curVersion && !(absent && op.baseVersion === 0)) {
+        conflicts.push(cur ?? { key: op.key, version: 0, seq: 0, size: 0, deleted: true, updatedAt: 0 });
+        continue;
+      }
+      if (op.text === null && absent) continue; // deleting what isn't there: nothing to do
+      sizeDelta += docSize(op.key, op.text === null ? null : op.bytes) - (cur?.size ?? 0);
+      countDelta += (op.text === null ? 0 : 1) - (absent ? 0 : 1);
+      writes.push({ op, readVersion: curVersion });
+    }
+    if (conflicts.length > 0) return { kind: 'conflict', conflicts };
+
+    const result = (lastSeq: number) => {
+      const written = new Map(writes.map((w, i) => [w.op.key, { version: w.readVersion + 1, seq: lastSeq - (writes.length - 1 - i) }]));
+      return ops.map((op) => {
+        const w = written.get(op.key);
+        if (w) return { key: op.key, version: w.version, seq: w.seq, deleted: op.text === null };
+        const cur = current.get(op.key);
+        return { key: op.key, version: cur?.version ?? 0, seq: cur?.seq ?? 0, deleted: true };
+      });
+    };
+    if (writes.length === 0) return { kind: 'ok', seq: space.seq, docs: result(space.seq) };
+
+    if (sizeDelta > 0 && space.size_bytes + sizeDelta > input.quotaBytes) {
+      return { kind: 'quota', sizeBytes: space.size_bytes, adding: sizeDelta };
+    }
+    if (countDelta > 0 && space.doc_count + countDelta > (input.maxDocs ?? MAX_DOCS_PER_SPACE)) return { kind: 'docs_limit' };
+    if (sizeDelta > 0) {
+      const total = await countRow(db, 'SELECT COALESCE(SUM(size_bytes), 0) AS n FROM spaces');
+      if (total + sizeDelta > input.totalBytes) return { kind: 'storage_full' };
+    }
+
+    const statements: SqlStatement[] = [
+      db
+        .prepare(
+          `UPDATE spaces SET
+             seq = CASE WHEN deleted_at IS NULL AND ${authority(1, 2, 3, ['owner', 'manager'])}
+                         AND (?5 <= 0 OR size_bytes + ?5 <= ?8) THEN seq + ?4 ELSE NULL END,
+             size_bytes = size_bytes + ?5, doc_count = doc_count + ?6, updated_at = ?7
+           WHERE id = ?1 RETURNING seq`,
+        )
+        .bind(spaceId, actor.userId, sm(actor), writes.length, sizeDelta, countDelta, now, input.quotaBytes),
+      ...writes.map((w, i) =>
+        db
+          .prepare(
+            `INSERT INTO space_docs (space_id, doc_key, version, seq, size, deleted, updated_at, updated_by, value)
+             VALUES (?1, ?2, ?3, (SELECT s.seq FROM spaces s WHERE s.id = ?1) - ?4, ?5, ?6, ?7, ?8, ?9)
+             ON CONFLICT (space_id, doc_key) DO UPDATE SET
+               version = CASE WHEN space_docs.version = ?10 THEN excluded.version ELSE NULL END,
+               seq = excluded.seq, size = excluded.size, deleted = excluded.deleted,
+               updated_at = excluded.updated_at, updated_by = excluded.updated_by, value = excluded.value`,
+          )
+          .bind(
+            spaceId,
+            w.op.key,
+            w.readVersion + 1,
+            writes.length - 1 - i,
+            docSize(w.op.key, w.op.text === null ? null : w.op.bytes),
+            w.op.text === null ? 1 : 0,
+            now,
+            actor.userId,
+            w.op.text,
+            w.readVersion,
+          ),
+      ),
+    ];
+    let lastSeq: number | null = null;
+    try {
+      const results = await db.batch(statements);
+      const row = (results[0] as { results?: Array<{ seq?: unknown }> } | undefined)?.results?.[0];
+      lastSeq = typeof row?.seq === 'number' ? row.seq : null;
+    } catch (err) {
+      // Refused (NOT NULL / foreign key): a document changed since it was read, the quota filled up, or
+      // the space / the right to write went away. The next round reads again and says which.
+      if (err instanceof Error && /constraint failed/i.test(err.message)) continue;
+      throw err;
+    }
+    if (lastSeq === null) throw new Error('space write returned no change number');
+    return { kind: 'ok', seq: lastSeq, docs: result(lastSeq) };
+  }
+  return { kind: 'busy' };
+}
+
+// ---- audit -----------------------------------------------------------------------------------
+
+export type SpaceEventType =
+  | 'space_created'
+  | 'space_renamed'
+  | 'space_deleted'
+  | 'space_restored'
+  | 'space_purged'
+  | 'invite_code_regenerated'
+  | 'owner_transferred'
+  | 'member_role_changed'
+  | 'member_removed'
+  | 'member_left'
+  | 'request_created'
+  | 'request_approved'
+  | 'request_denied'
+  | 'request_cancelled'
+  | 'invite_created'
+  | 'invite_revoked'
+  | 'invite_accepted'
+  | 'invite_declined'
+  | 'player_linked'
+  | 'player_unlinked';
+
+export interface SpaceEvent {
+  type: SpaceEventType;
+  spaceId: string | null;
+  actorUserId: string | null;
+  viaSiteManager?: boolean;
+  targetUserId?: string | null;
+  /** A short code (e.g. "player->manager", "join"). Never a secret, never text a user typed. */
+  detail?: string | null;
+  ip?: string | null;
+}
+
+export async function recordSpaceEvent(db: SqlDatabase, event: SpaceEvent, now: number): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO space_events (created_at, space_id, type, actor_user_id, via_site_manager, target_user_id, detail, ip)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`,
+    )
+    .bind(
+      now,
+      event.spaceId,
+      event.type,
+      event.actorUserId,
+      event.viaSiteManager ? 1 : 0,
+      event.targetUserId ?? null,
+      event.detail ?? null,
+      event.ip ?? null,
+    )
+    .run();
+}
+
+export interface SpaceEventView {
+  id: number;
+  created_at: number;
+  space_id: string | null;
+  type: string;
+  actor_user_id: string | null;
+  actor_email: string | null;
+  actor_name: string | null;
+  via_site_manager: number;
+  target_user_id: string | null;
+  target_email: string | null;
+  target_name: string | null;
+  detail: string | null;
+}
+
+const EVENT_SELECT = `SELECT e.id, e.created_at, e.space_id, e.type, e.actor_user_id, au.email AS actor_email, au.name AS actor_name,
+    e.via_site_manager, e.target_user_id, tu.email AS target_email, tu.name AS target_name, e.detail
+  FROM space_events e LEFT JOIN users au ON au.id = e.actor_user_id LEFT JOIN users tu ON tu.id = e.target_user_id`;
+
+/** A space's trail (or, with spaceId null, every space's), newest first, before event id `before`. */
+export async function listSpaceEvents(
+  db: SqlDatabase,
+  spaceId: string | null,
+  before: number,
+  limit: number,
+): Promise<SpaceEventView[]> {
+  const statement =
+    spaceId === null
+      ? db.prepare(`${EVENT_SELECT} WHERE e.id < ?1 ORDER BY e.id DESC LIMIT ?2`).bind(before, limit)
+      : db.prepare(`${EVENT_SELECT} WHERE e.space_id = ?1 AND e.id < ?2 ORDER BY e.id DESC LIMIT ?3`).bind(spaceId, before, limit);
+  return (await statement.all<SpaceEventView>()).results;
+}
+
+// ---- site managers' lists --------------------------------------------------------------------
+
+export interface AdminSpaceRow {
+  id: string;
+  name: string;
+  seq: number;
+  size_bytes: number;
+  doc_count: number;
+  created_at: number;
+  updated_at: number;
+  deleted_at: number | null;
+  owner_user_id: string | null;
+  owner_email: string | null;
+  owner_name: string | null;
+  member_count: number;
+  manager_count: number;
+}
+
+const ADMIN_SPACE_SELECT = `SELECT s.id, s.name, s.seq, s.size_bytes, s.doc_count, s.created_at, s.updated_at, s.deleted_at,
+    o.user_id AS owner_user_id, ou.email AS owner_email, ou.name AS owner_name,
+    (SELECT COUNT(*) FROM space_members c WHERE c.space_id = s.id) AS member_count,
+    (SELECT COUNT(*) FROM space_members c WHERE c.space_id = s.id AND c.role = 'manager') AS manager_count
+  FROM spaces s
+  LEFT JOIN space_members o ON o.space_id = s.id AND o.role = 'owner'
+  LEFT JOIN users ou ON ou.id = o.user_id`;
+
+/**
+ * Every space, newest first, keyset-paged by (created_at, id). `q` matches the name or the owner's
+ * email (instr, not LIKE: no wildcards to escape, and D1 caps LIKE patterns at 50 bytes).
+ */
+export async function adminListSpaces(
+  db: SqlDatabase,
+  input: { q: string; deleted: 'any' | 'only' | 'none'; after: [number, string] | null; limit: number },
+): Promise<AdminSpaceRow[]> {
+  const [afterAt, afterId] = input.after ?? [Number.MAX_SAFE_INTEGER, ''];
+  const { results } = await db
+    .prepare(
+      `${ADMIN_SPACE_SELECT}
+       WHERE (?1 = '' OR instr(lower(s.name), lower(?1)) > 0 OR instr(lower(COALESCE(ou.email, '')), lower(?1)) > 0)
+         AND (?2 = 'any' OR (?2 = 'only' AND s.deleted_at IS NOT NULL) OR (?2 = 'none' AND s.deleted_at IS NULL))
+         AND (s.created_at < ?3 OR (s.created_at = ?3 AND (?4 = '' OR s.id < ?4)))
+       ORDER BY s.created_at DESC, s.id DESC LIMIT ?5`,
+    )
+    .bind(input.q, input.deleted, afterAt, afterId, input.limit)
+    .all<AdminSpaceRow>();
+  return results;
+}
+
+export async function adminFindSpace(db: SqlDatabase, spaceId: string): Promise<AdminSpaceRow | null> {
+  return db.prepare(`${ADMIN_SPACE_SELECT} WHERE s.id = ?1`).bind(spaceId).first<AdminSpaceRow>();
+}
+
+export interface AdminRequestRow {
+  id: string;
+  space_id: string;
+  space_name: string;
+  user_id: string;
+  email: string;
+  name: string | null;
+  created_at: number;
+  current_role: SpaceRole | null;
+}
+
+/** Every pending manager request (live spaces), oldest first, keyset-paged by (created_at, id). */
+export async function adminPendingManagerRequests(
+  db: SqlDatabase,
+  after: [number, string] | null,
+  limit: number,
+): Promise<AdminRequestRow[]> {
+  const [afterAt, afterId] = after ?? [-1, ''];
+  const { results } = await db
+    .prepare(
+      `SELECT r.id, r.space_id, s.name AS space_name, r.user_id, u.email, u.name, r.created_at,
+         (SELECT m.role FROM space_members m WHERE m.space_id = r.space_id AND m.user_id = r.user_id) AS current_role
+       FROM space_requests r JOIN spaces s ON s.id = r.space_id JOIN users u ON u.id = r.user_id
+       WHERE r.kind = 'manager' AND r.status = 'pending' AND s.deleted_at IS NULL
+         AND (r.created_at > ?1 OR (r.created_at = ?1 AND r.id > ?2))
+       ORDER BY r.created_at, r.id LIMIT ?3`,
+    )
+    .bind(afterAt, afterId, limit)
+    .all<AdminRequestRow>();
+  return results;
+}
+
+export interface AdminManagerRow {
+  space_id: string;
+  space_name: string;
+  user_id: string;
+  email: string;
+  name: string | null;
+  role: SpaceRole;
+  created_at: number;
+}
+
+/** Every owner and manager of a live space, by email then space, keyset-paged. */
+export async function adminListManagers(
+  db: SqlDatabase,
+  input: { q: string; after: [string, string] | null; limit: number },
+): Promise<AdminManagerRow[]> {
+  const [afterEmail, afterSpace] = input.after ?? ['', ''];
+  const { results } = await db
+    .prepare(
+      `SELECT m.space_id, s.name AS space_name, m.user_id, u.email, u.name, m.role, m.created_at
+       FROM space_members m JOIN spaces s ON s.id = m.space_id JOIN users u ON u.id = m.user_id
+       WHERE m.role IN ('owner', 'manager') AND s.deleted_at IS NULL
+         AND (?1 = '' OR instr(lower(u.email), lower(?1)) > 0 OR instr(lower(s.name), lower(?1)) > 0)
+         AND (lower(u.email) > ?2 OR (lower(u.email) = ?2 AND m.space_id > ?3))
+       ORDER BY lower(u.email), m.space_id LIMIT ?4`,
+    )
+    .bind(input.q, afterEmail, afterSpace, input.limit)
+    .all<AdminManagerRow>();
+  return results;
+}
+
+export interface AdminAccountRow {
+  id: string;
+  email: string;
+  name: string | null;
+  email_verified_at: number | null;
+  disabled_at: number | null;
+  created_at: number;
+  owned: number;
+  memberships: number;
+}
+
+/** Accounts whose email contains `q`, by email, keyset-paged. Never a hash or a token. */
+export async function adminFindAccounts(
+  db: SqlDatabase,
+  input: { q: string; after: string | null; limit: number },
+): Promise<AdminAccountRow[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT u.id, u.email, u.name, u.email_verified_at, u.disabled_at, u.created_at,
+         (SELECT COUNT(*) FROM space_members m WHERE m.user_id = u.id AND m.role = 'owner') AS owned,
+         (SELECT COUNT(*) FROM space_members m WHERE m.user_id = u.id) AS memberships
+       FROM users u
+       WHERE (?1 = '' OR instr(lower(u.email), lower(?1)) > 0) AND lower(u.email) > ?2
+       ORDER BY lower(u.email) LIMIT ?3`,
+    )
+    .bind(input.q, input.after ?? '', input.limit)
+    .all<AdminAccountRow>();
+  return results;
+}
+
+export interface AdminUserSpaceRow {
+  space_id: string;
+  space_name: string;
+  role: SpaceRole;
+  deleted_at: number | null;
+}
+
+export async function adminUserSpaces(db: SqlDatabase, userId: string): Promise<AdminUserSpaceRow[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT m.space_id, s.name AS space_name, m.role, s.deleted_at
+       FROM space_members m JOIN spaces s ON s.id = m.space_id WHERE m.user_id = ?1
+       ORDER BY s.created_at, s.id LIMIT ?2`,
+    )
+    .bind(userId, MAX_MEMBERSHIPS_PER_USER + 50)
+    .all<AdminUserSpaceRow>();
+  return results;
+}
+
+// ---- housekeeping ----------------------------------------------------------------------------
+
+const PURGE_SPACES_PER_RUN = 10;
+const PURGE_CHUNK = 100; // document rows per DELETE (they can be 1.5 MB each)
+const PURGE_CHUNKS_PER_RUN = 300;
+export const DECIDED_REQUEST_TTL_MS = 90 * DAY;
+export const SPACE_EVENT_RETENTION_MS = 365 * DAY;
+
+/**
+ * Daily clean-up for spaces (after cleanup() in store.ts):
+ *   * purges spaces deleted more than 30 days ago - their documents in chunks, then the row (members,
+ *     requests, invitations and links go with it); a few per run, the rest on the next;
+ *   * forgets deletions (tombstones) older than 30 days, moving purged_seq up so devices that last
+ *     synced before them read everything again; counts every space's size and documents again;
+ *   * deletes decided requests / invitations and expired invitations after a while, and year-old events.
+ */
+export async function cleanupSpaces(db: SqlDatabase, now: number): Promise<void> {
+  const { results: due } = await db
+    .prepare('SELECT id FROM spaces WHERE deleted_at IS NOT NULL AND deleted_at <= ?1 ORDER BY deleted_at LIMIT ?2')
+    .bind(now - PURGE_AFTER_MS, PURGE_SPACES_PER_RUN)
+    .all<{ id: string }>();
+  let chunks = 0;
+  for (const { id } of due) {
+    let done = false;
+    while (chunks < PURGE_CHUNKS_PER_RUN) {
+      chunks += 1;
+      const r = await db
+        .prepare(
+          'DELETE FROM space_docs WHERE space_id = ?1 AND doc_key IN (SELECT doc_key FROM space_docs WHERE space_id = ?1 LIMIT ?2)',
+        )
+        .bind(id, PURGE_CHUNK)
+        .run();
+      if (r.meta.changes === 0) {
+        done = true;
+        break;
+      }
+    }
+    if (!done) break; // more next time
+    const gone = await db
+      .prepare('DELETE FROM spaces WHERE id = ?1 AND deleted_at IS NOT NULL AND deleted_at <= ?2')
+      .bind(id, now - PURGE_AFTER_MS)
+      .run();
+    if (gone.meta.changes === 1) await recordSpaceEvent(db, { type: 'space_purged', spaceId: id, actorUserId: null }, now);
+  }
+
+  const tombstoneCutoff = now - TOMBSTONE_TTL_MS;
+  await db.batch([
+    db
+      .prepare(
+        `UPDATE spaces SET
+           purged_seq = max(purged_seq, (SELECT MAX(d.seq) FROM space_docs d WHERE d.space_id = spaces.id AND d.deleted = 1 AND d.updated_at <= ?1))
+         WHERE id IN (SELECT d.space_id FROM space_docs d WHERE d.deleted = 1 AND d.updated_at <= ?1)`,
+      )
+      .bind(tombstoneCutoff),
+    db.prepare('DELETE FROM space_docs WHERE deleted = 1 AND updated_at <= ?1').bind(tombstoneCutoff),
+    // Counted again from the rows (writes keep these exact; this also mends anything that drifted).
+    db.prepare(
+      `UPDATE spaces SET
+         size_bytes = (SELECT COALESCE(SUM(d.size), 0) FROM space_docs d WHERE d.space_id = spaces.id),
+         doc_count = (SELECT COUNT(*) FROM space_docs d WHERE d.space_id = spaces.id AND d.deleted = 0)`,
+    ),
+    db
+      .prepare("DELETE FROM space_requests WHERE (status <> 'pending' AND decided_at <= ?1) OR created_at <= ?1")
+      .bind(now - DECIDED_REQUEST_TTL_MS),
+    db
+      .prepare("DELETE FROM space_invites WHERE (status <> 'pending' AND decided_at <= ?1) OR expires_at <= ?1")
+      .bind(now - PURGE_AFTER_MS),
+    db.prepare('DELETE FROM space_events WHERE created_at <= ?1').bind(now - SPACE_EVENT_RETENTION_MS),
+  ]);
+}

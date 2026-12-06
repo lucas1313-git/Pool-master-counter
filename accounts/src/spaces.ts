@@ -1,0 +1,1201 @@
+// The spaces API: the "online database" mode of the full version. A space is what the app and the owner
+// call a SESSION - a named, shared dataset (one group's players, games and history, e.g. "Tuesday
+// 8-Ball at Joe's"). `sessions` is the sign-in table, so the code and the paths say "space".
+// Contract for the pages and the app: docs/sessions-api.md.
+//
+// Mounted by app.ts under /api/account:
+//   /spaces/...  signed-in users with a confirmed email; what each may do comes from their role in the
+//                space, read from the database on every request (owner / manager / player), or from
+//                being a site manager (ADMIN_EMAILS + a confirmed email);
+//   /admin/...   site managers only.
+//
+// Rules every route here keeps:
+//   * nothing about who may do what comes from the request: not a role, not an owner, not a space id
+//     in a body (bodies with unexpected fields are refused). Space ids come from the path and are
+//     checked against the signed-in user's membership;
+//   * someone who can't see a space gets 404, whether it exists or not, deleted or not;
+//   * a member whose role doesn't allow something gets 403;
+//   * writes that depend on a role check it again in their own SQL (src/space-store.ts).
+import { Buffer } from 'node:buffer';
+import type { Hono } from 'hono';
+import type { AppEnv, Ctx, Deps } from './app.ts';
+import type { Config } from './config.ts';
+import { formatInviteCode, isId, isSpaceId, normaliseInviteCode } from './crypto.ts';
+import { managerRequestEmail, spaceInviteEmail } from './email.ts';
+import { ApiError, forbidden, invalidInput, notFound } from './errors.ts';
+import { hitRateLimit, RATE_LIMITS, type RateLimitBucket } from './rate-limit.ts';
+import {
+  acceptInvite,
+  adminFindAccounts,
+  adminFindSpace,
+  adminListManagers,
+  adminListSpaces,
+  adminPendingManagerRequests,
+  adminUserSpaces,
+  approveRequest,
+  cancelRequest,
+  changedDocs,
+  countMembers,
+  countMemberships,
+  countOwned,
+  countPendingInvites,
+  countPendingRequests,
+  createRequest,
+  createSpace,
+  declineInvite,
+  denyRequest,
+  docMeta,
+  docValues,
+  findInviteForEmail,
+  findInviteInSpace,
+  findRequest,
+  findSpaceByInviteCode,
+  findSpaceWithRole,
+  leaveSpace,
+  listInvitesForEmail,
+  listMyRequests,
+  listMySpaces,
+  listSpaceEvents,
+  MAX_DOC_VALUE_BYTES,
+  MAX_MEMBERS_PER_SPACE,
+  MAX_MEMBERSHIPS_PER_USER,
+  MAX_PENDING_INVITES_PER_SPACE,
+  MAX_PENDING_REQUESTS_PER_SPACE,
+  memberRole,
+  pendingInvites,
+  pendingRequests,
+  playerNameOf,
+  PlayerNameTakenError,
+  PURGE_AFTER_MS,
+  recordSpaceEvent,
+  regenerateInviteCode,
+  removeMember,
+  removePlayerLink,
+  renameSpace,
+  restoreSpace,
+  revokeInvite,
+  setMemberRole,
+  setPlayerLink,
+  softDeleteSpace,
+  spaceMembers,
+  transferOwnership,
+  upsertInvite,
+  utf8Bytes,
+  writeDocs,
+  type Actor,
+  type DocMeta,
+  type DocOp,
+  type DocWithValue,
+  type InviteRow,
+  type RequestKind,
+  type RequestRow,
+  type SpaceEvent,
+  type SpaceEventView,
+  type SpaceRole,
+  type SpaceRow,
+} from './space-store.ts';
+import type { SessionWithUser, UserRow } from './store.ts';
+import { allowOnly, docKeyProblem, readChoice, readEmail, readPlayerName, readSpaceName, DOC_KEY, type JsonObject } from './validate.ts';
+
+/** What app.ts lends these routes (its session, rate-limit and email helpers). */
+export interface RouteHelpers {
+  deps(c: Ctx): Deps;
+  body(c: Ctx): Promise<JsonObject>;
+  requireSession(c: Ctx): Promise<SessionWithUser>;
+  limit(c: Ctx, ...checks: Array<[RateLimitBucket, string]>): Promise<void>;
+  ipSubject(c: Ctx): string;
+  afterAnswer(c: Ctx, what: string, task: () => Promise<void>): void;
+}
+
+// ---- limits ----------------------------------------------------------------------------------
+
+export const MAX_WRITE_OPS = 100;
+export const MAX_GET_KEYS = 100;
+/** A write batch's body: up to 100 documents, together at most 8 MiB. */
+export const MAX_WRITE_BODY_BYTES = 8 * 1024 * 1024;
+const MAX_GET_BODY_BYTES = 64 * 1024;
+const DEFAULT_BODY_BYTES = 16 * 1024;
+/** Values in one answer (changes, get, a write's conflicts) stop after about this many bytes (at least one is always sent). */
+export const ANSWER_VALUE_BUDGET = 6_000_000;
+const CONFLICT_VALUE_BUDGET = 4_000_000;
+export const MAX_CHANGES_LIMIT = 500;
+export const MAX_CHANGES_LIMIT_NO_VALUES = 2000;
+const MAX_PAGE = 100;
+
+/** The body-size limit app.ts applies to a path (a document write may be big; nothing else is). */
+export function bodyLimitFor(path: string): number {
+  if (/\/spaces\/[^/]+\/docs\/write$/.test(path)) return MAX_WRITE_BODY_BYTES;
+  if (/\/spaces\/[^/]+\/docs\/get$/.test(path)) return MAX_GET_BODY_BYTES;
+  return DEFAULT_BODY_BYTES;
+}
+
+// ---- who is asking ---------------------------------------------------------------------------
+
+/**
+ * A site manager: an enabled account whose CONFIRMED email is in ADMIN_EMAILS. Nothing a client sends
+ * can make anyone one.
+ */
+export function isSiteManager(config: Config, user: Pick<UserRow, 'email' | 'email_verified_at' | 'disabled_at'>): boolean {
+  return user.email_verified_at !== null && user.disabled_at === null && config.adminEmails.includes(user.email.toLowerCase());
+}
+
+interface Who {
+  user: UserRow;
+  actor: Actor;
+}
+
+interface Access extends Who {
+  space: SpaceRow;
+  /** The user's own role; null for a site manager who isn't a member. */
+  role: SpaceRole | null;
+}
+
+/** What each role may do; site managers may do everything. */
+const PERMS = {
+  read: ['owner', 'manager', 'player'],
+  write: ['owner', 'manager'],
+  /** players: their requests to join, their invitations, removing them, roster links, the invite code */
+  members: ['owner', 'manager'],
+  /** managers: naming and removing them, their requests and invitations */
+  managers: ['owner'],
+  /** rename, transfer, delete */
+  owner: ['owner'],
+} as const satisfies Record<string, readonly SpaceRole[]>;
+type Perm = keyof typeof PERMS;
+
+function byRole(role: SpaceRole | null, perm: Perm): boolean {
+  return role !== null && (PERMS[perm] as readonly SpaceRole[]).includes(role);
+}
+
+function can(a: Access, perm: Perm): boolean {
+  return a.actor.siteManager || byRole(a.role, perm);
+}
+
+function need(a: Access, perm: Perm): void {
+  if (!can(a, perm)) throw forbidden();
+}
+
+/** True when only being a site manager allows it (recorded in the audit trail). */
+function viaSiteManager(a: Access, perm: Perm): boolean {
+  return a.actor.siteManager && !byRole(a.role, perm);
+}
+
+function raced(): ApiError {
+  return new ApiError(409, 'conflict', 'Something changed in the meantime. Reload and try again.');
+}
+
+function limitReached(message: string): ApiError {
+  return new ApiError(409, 'limit_reached', message);
+}
+
+function param(c: Ctx, name: string): string | undefined {
+  return c.req.param(name) as string | undefined;
+}
+
+// ---- answers ---------------------------------------------------------------------------------
+
+/**
+ * A JSON answer whose document values are put in as the stored JSON text, without parsing them again
+ * (they can be megabytes). The database only holds valid JSON there (json_valid check, and the API
+ * stores what JSON.stringify made), so the answer is valid JSON.
+ */
+function rawJson(c: Ctx, status: 200 | 409, fields: Record<string, unknown>, docsField: string, docs: string[]): Response {
+  const head = JSON.stringify(fields).slice(0, -1);
+  const sep = head.length > 1 ? ',' : '';
+  return c.body(`${head}${sep}${JSON.stringify(docsField)}:[${docs.join(',')}]}`, status, {
+    'content-type': 'application/json; charset=UTF-8',
+  });
+}
+
+function docJson(d: DocMeta, value: string | null | undefined, includeValue: boolean): string {
+  const meta = JSON.stringify({ key: d.key, version: d.version, seq: d.seq, deleted: d.deleted, updatedAt: d.updatedAt });
+  if (!includeValue) return meta;
+  return `${meta.slice(0, -1)},"value":${d.deleted || value === null || value === undefined ? 'null' : value}}`;
+}
+
+/** The longest prefix of `docs` whose sizes fit `budget` (at least one). */
+function withinBudget(docs: DocMeta[], budget: number): DocMeta[] {
+  const out: DocMeta[] = [];
+  let used = 0;
+  for (const d of docs) {
+    if (out.length > 0 && used + d.size > budget) break;
+    out.push(d);
+    used += d.size;
+  }
+  return out;
+}
+
+function memberJson(m: { user_id: string; email: string; name: string | null; role: SpaceRole; created_at: number; player_name: string | null }) {
+  return { userId: m.user_id, email: m.email, name: m.name, role: m.role, playerName: m.player_name, joinedAt: m.created_at };
+}
+
+function inviteJson(i: InviteRow) {
+  return { id: i.id, emailHint: i.email_hint, role: i.role, status: i.status, invitedBy: i.invited_by, createdAt: i.created_at, expiresAt: i.expires_at };
+}
+
+function eventJson(e: SpaceEventView) {
+  return {
+    id: e.id,
+    at: e.created_at,
+    spaceId: e.space_id,
+    type: e.type,
+    actor: e.actor_user_id ? { userId: e.actor_user_id, email: e.actor_email, name: e.actor_name } : null,
+    viaSiteManager: e.via_site_manager === 1,
+    target: e.target_user_id ? { userId: e.target_user_id, email: e.target_email, name: e.target_name } : null,
+    detail: e.detail,
+  };
+}
+
+// ---- paging and query strings ----------------------------------------------------------------
+
+function encodeCursor(values: Array<string | number>): string {
+  return Buffer.from(JSON.stringify(values), 'utf8').toString('base64url');
+}
+
+/** A cursor this API gave out, checked against the shape it must have ('n' number, 's' string). */
+function decodeCursor(c: Ctx, shape: string): Array<string | number> | null {
+  const raw = c.req.query('cursor');
+  if (raw === undefined || raw === '') return null;
+  const bad = () => invalidInput('cursor', 'This cursor is not valid. Start from the first page.');
+  if (raw.length > 400 || !/^[A-Za-z0-9_-]+$/.test(raw)) throw bad();
+  let value: unknown;
+  try {
+    value = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'));
+  } catch {
+    throw bad();
+  }
+  if (!Array.isArray(value) || value.length !== shape.length) throw bad();
+  value.forEach((v, i) => {
+    const ok = shape[i] === 'n' ? Number.isSafeInteger(v) : typeof v === 'string' && v.length <= 300;
+    if (!ok) throw bad();
+  });
+  return value as Array<string | number>;
+}
+
+function queryInt(c: Ctx, name: string, fallback: number, min: number, max: number): number {
+  const raw = c.req.query(name);
+  if (raw === undefined || raw === '') return fallback;
+  if (!/^\d{1,16}$/.test(raw)) throw invalidInput(name, `${name} must be a whole number.`);
+  const n = Number(raw);
+  if (!Number.isSafeInteger(n) || n < min || n > max) throw invalidInput(name, `${name} must be between ${min} and ${max}.`);
+  return n;
+}
+
+function querySearch(c: Ctx, name = 'q'): string {
+  const raw = c.req.query(name) ?? '';
+  const q = raw.trim();
+  if (q.length > 64 || /[\u0000-\u001f\u007f]/.test(q)) throw invalidInput(name, 'Search for at most 64 plain characters.');
+  return q;
+}
+
+// ---- the routes ------------------------------------------------------------------------------
+
+// (the Hono app's exact type - its base path - doesn't matter here)
+export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers): void {
+  const db = (c: Ctx) => h.deps(c).db;
+  const now = (c: Ctx) => h.deps(c).now();
+
+  async function signedIn(c: Ctx): Promise<Who> {
+    const session = await h.requireSession(c);
+    return { user: session.user, actor: { userId: session.user.id, siteManager: isSiteManager(h.deps(c).config, session.user) } };
+  }
+
+  /** The space in the path (or `opts.spaceId`), as this user may see it - or 404. */
+  async function access(c: Ctx, who: Who, opts: { allowDeleted?: boolean; spaceId?: string } = {}): Promise<Access> {
+    const id = opts.spaceId ?? param(c, 'spaceId');
+    if (!isSpaceId(id)) throw notFound();
+    const found = await findSpaceWithRole(db(c), id, who.user.id);
+    if (!found) throw notFound();
+    if (found.space.deleted_at !== null && !(opts.allowDeleted && who.actor.siteManager)) throw notFound();
+    if (found.role === null && !who.actor.siteManager) throw notFound();
+    return { ...who, space: found.space, role: found.role };
+  }
+
+  async function audit(c: Ctx, event: Omit<SpaceEvent, 'ip'>): Promise<void> {
+    const d = h.deps(c);
+    try {
+      await recordSpaceEvent(d.db, { ...event, ip: d.clientIp }, d.now());
+    } catch (err) {
+      console.error('[accounts] space audit write failed:', err instanceof Error ? err.message : 'unknown error');
+    }
+  }
+
+  async function input(c: Ctx, allowed: readonly string[]): Promise<JsonObject> {
+    const body = await h.body(c);
+    allowOnly(body, allowed);
+    return body;
+  }
+
+  const readLimits = (c: Ctx, who: Who) => h.limit(c, ['spaceReadIp', h.ipSubject(c)], ['spaceReadUser', who.user.id]);
+  const manageLimits = (c: Ctx, who: Who) => h.limit(c, ['spaceManageUser', who.user.id]);
+
+  async function spaceView(c: Ctx, a: Access) {
+    const s = a.space;
+    const view: Record<string, unknown> = {
+      id: s.id,
+      name: s.name,
+      role: a.role,
+      siteManager: a.actor.siteManager,
+      createdAt: s.created_at,
+      updatedAt: s.updated_at,
+      seq: s.seq,
+      sizeBytes: s.size_bytes,
+      docCount: s.doc_count,
+      quotaBytes: h.deps(c).config.spaceQuotaBytes,
+      memberCount: await countMembers(db(c), s.id),
+      me: { userId: a.user.id, role: a.role, playerName: a.role ? await playerNameOf(db(c), s.id, a.user.id) : null },
+    };
+    if (s.deleted_at !== null) {
+      view.deletedAt = s.deleted_at;
+      view.purgeAt = s.deleted_at + PURGE_AFTER_MS;
+    }
+    // Players see the space; the owner, managers and site managers also see who is in it.
+    if (can(a, 'members')) {
+      view.inviteCode = formatInviteCode(s.invite_code);
+      view.members = (await spaceMembers(db(c), s.id)).map(memberJson);
+      view.requests = (await pendingRequests(db(c), s.id)).map((r) => ({
+        id: r.id,
+        kind: r.kind,
+        status: r.status,
+        createdAt: r.created_at,
+        user: { id: r.user_id, email: r.email, name: r.name },
+        canDecide: r.user_id !== a.user.id && can(a, r.kind === 'manager' ? 'managers' : 'members'),
+      }));
+      view.invites = (await pendingInvites(db(c), s.id, now(c))).map(inviteJson);
+    }
+    return view;
+  }
+
+  /** Reads the space again (after a change) and answers its view. */
+  async function freshView(c: Ctx, who: Who, spaceId?: string) {
+    return spaceView(c, await access(c, who, spaceId ? { spaceId } : {}));
+  }
+
+  // Every state-changing request here is JSON, said so in its Content-Type (as well as the Origin check
+  // every POST already has): a form or a "simple" cross-site request can't produce it.
+  app.use('*', async (c, next) => {
+    const path = c.req.path;
+    const ours = /\/api\/account\/(spaces|admin)(\/|$)/.test(path);
+    const method = c.req.method;
+    if (ours && method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS') {
+      const type = c.req.header('content-type') ?? '';
+      if (!/^application\/json\s*(;|$)/i.test(type)) {
+        throw new ApiError(415, 'unsupported_media_type', 'Send the request as JSON (Content-Type: application/json).');
+      }
+    }
+    await next();
+  });
+
+  // ---- my spaces, requests and invitations (static paths before /spaces/:spaceId) ---------------
+
+  // POST /spaces { name } - a new, empty space; its creator is the owner.
+  app.post('/spaces', async (c) => {
+    const who = await signedIn(c);
+    await h.limit(c, ['spaceCreateIp', h.ipSubject(c)], ['spaceCreateUser', who.user.id]);
+    const body = await input(c, ['name']);
+    const name = readSpaceName(body);
+    const d = h.deps(c);
+    if ((await countMemberships(d.db, who.user.id)) >= MAX_MEMBERSHIPS_PER_USER) {
+      throw limitReached(`You are in ${MAX_MEMBERSHIPS_PER_USER} sessions already. Leave one first.`);
+    }
+    const id = await createSpace(d.db, { name, userId: who.user.id, now: d.now(), maxOwned: d.config.maxSpacesPerUser });
+    if (!id) {
+      throw limitReached(
+        `You can own at most ${d.config.maxSpacesPerUser} sessions (deleted ones count until they are purged, 30 days after). Delete or hand one over first.`,
+      );
+    }
+    await audit(c, { type: 'space_created', spaceId: id, actorUserId: who.user.id });
+    return c.json({ space: await freshView(c, who, id) }, 201);
+  });
+
+  // GET /spaces - the spaces I'm in, with my role.
+  app.get('/spaces', async (c) => {
+    const who = await signedIn(c);
+    await readLimits(c, who);
+    const rows = await listMySpaces(db(c), who.user.id);
+    return c.json({
+      siteManager: who.actor.siteManager,
+      spaces: rows.map((r) => ({
+        id: r.id,
+        name: r.name,
+        role: r.role,
+        playerName: r.player_name,
+        memberCount: r.member_count,
+        seq: r.seq,
+        sizeBytes: r.size_bytes,
+        docCount: r.doc_count,
+        createdAt: r.created_at,
+        updatedAt: r.updated_at,
+      })),
+    });
+  });
+
+  // POST /spaces/join { inviteCode, as?: 'player' | 'manager' } - asks to join (or to be a manager).
+  app.post('/spaces/join', async (c) => {
+    const who = await signedIn(c);
+    // Counted before the code is looked up: every code tried counts.
+    await h.limit(c, ['spaceRequestIp', h.ipSubject(c)], ['spaceRequestUser', who.user.id]);
+    const body = await input(c, ['inviteCode', 'as']);
+    const as = readChoice(body, 'as', ['player', 'manager'] as const, 'player');
+    const code = normaliseInviteCode(body.inviteCode);
+    const space = code ? await findSpaceByInviteCode(db(c), code) : null;
+    if (!space) throw new ApiError(404, 'not_found', 'No session has this invite code. Check it, or ask for a new one.', { field: 'inviteCode' });
+    const role = await memberRole(db(c), space.id, who.user.id);
+    if (as === 'player' && role !== null) throw new ApiError(409, 'already_member', 'You are already in this session.');
+    if (as === 'manager' && (role === 'manager' || role === 'owner')) {
+      throw new ApiError(409, 'already_member', 'You already manage this session.');
+    }
+    if (role === null && (await countMemberships(db(c), who.user.id)) >= MAX_MEMBERSHIPS_PER_USER) {
+      throw limitReached(`You are in ${MAX_MEMBERSHIPS_PER_USER} sessions already. Leave one first.`);
+    }
+    return makeRequest(c, who, space, as === 'manager' ? 'manager' : 'join');
+  });
+
+  async function makeRequest(c: Ctx, who: Who, space: { id: string; name: string }, kind: RequestKind): Promise<Response> {
+    if ((await countPendingRequests(db(c), space.id)) >= MAX_PENDING_REQUESTS_PER_SPACE) {
+      throw limitReached('This session has too many requests waiting. Try again later.');
+    }
+    const { request, created } = await createRequest(db(c), { spaceId: space.id, userId: who.user.id, kind, now: now(c) });
+    if (created) {
+      await audit(c, { type: 'request_created', spaceId: space.id, actorUserId: who.user.id, targetUserId: who.user.id, detail: kind });
+      if (kind === 'manager') notifyManagerRequest(c, space.id, who.user.id);
+    }
+    return c.json(
+      { request: { id: request.id, kind: request.kind, status: request.status, spaceName: space.name, createdAt: request.created_at } },
+      202,
+    );
+  }
+
+  /**
+   * Emails the space's owner and the site managers that a manager request is waiting - no token, no
+   * name (see email.ts), after the answer. At most 5 a day per person asking, 10 per space and 30 per
+   * site manager; past that the request is still made, just without an email.
+   */
+  function notifyManagerRequest(c: Ctx, spaceId: string, requesterId: string): void {
+    const d = h.deps(c);
+    h.afterAnswer(c, 'manager request notice', async () => {
+      const rules = d.rateLimits ?? RATE_LIMITS;
+      if (!(await hitRateLimit(d.db, 'managerNoticeUser', requesterId, d.now(), rules)).allowed) return;
+      if (!(await hitRateLimit(d.db, 'managerNoticeSpace', spaceId, d.now(), rules)).allowed) return;
+      const owner = await d.db
+        .prepare(
+          `SELECT u.id, u.email, u.email_verified_at FROM space_members m JOIN users u ON u.id = m.user_id
+           WHERE m.space_id = ?1 AND m.role = 'owner' AND u.disabled_at IS NULL`,
+        )
+        .bind(spaceId)
+        .first<{ id: string; email: string; email_verified_at: number | null }>();
+      const recipients = new Map<string, boolean>(); // address -> as a site manager
+      for (const admin of d.config.adminEmails) recipients.set(admin, true);
+      if (owner && owner.email_verified_at !== null && owner.id !== requesterId && !recipients.has(owner.email)) {
+        recipients.set(owner.email.toLowerCase(), false);
+      }
+      for (const [to, asSiteManager] of recipients) {
+        // (a site manager hears about every space: at most 30 a day, the rest wait on /admin)
+        if (asSiteManager && !(await hitRateLimit(d.db, 'managerNoticeAdmin', to, d.now(), rules)).allowed) continue;
+        await d.email.send(managerRequestEmail(to, `${d.config.appOrigin}${asSiteManager ? '/admin' : '/manage'}`, asSiteManager));
+      }
+    });
+  }
+
+  // GET /spaces/requests - my own requests (newest first).
+  app.get('/spaces/requests', async (c) => {
+    const who = await signedIn(c);
+    await readLimits(c, who);
+    const rows = await listMyRequests(db(c), who.user.id);
+    return c.json({
+      requests: rows.map((r) => ({ id: r.id, kind: r.kind, status: r.status, spaceName: r.space_name, createdAt: r.created_at, decidedAt: r.decided_at })),
+    });
+  });
+
+  // POST /spaces/requests/:requestId/cancel - takes my pending request back.
+  app.post('/spaces/requests/:requestId/cancel', async (c) => {
+    const who = await signedIn(c);
+    await manageLimits(c, who);
+    await input(c, []);
+    const id = param(c, 'requestId');
+    const row = isId(id) ? await cancelRequest(db(c), id, who.user.id, now(c)) : null;
+    if (!row) throw notFound('pending request');
+    await audit(c, { type: 'request_cancelled', spaceId: row.space_id, actorUserId: who.user.id, targetUserId: who.user.id, detail: row.kind });
+    return c.json({ request: { id: row.id, kind: row.kind, status: row.status } });
+  });
+
+  // GET /spaces/invites - invitations sent to my (confirmed) address.
+  app.get('/spaces/invites', async (c) => {
+    const who = await signedIn(c);
+    await readLimits(c, who);
+    const rows = await listInvitesForEmail(db(c), who.user.email, now(c));
+    return c.json({
+      invites: rows.map((i) => ({ id: i.id, role: i.role, spaceName: i.space_name, createdAt: i.created_at, expiresAt: i.expires_at })),
+    });
+  });
+
+  // POST /spaces/invites/:inviteId/accept - joins the space the invitation is for.
+  app.post('/spaces/invites/:inviteId/accept', async (c) => {
+    const who = await signedIn(c);
+    await manageLimits(c, who);
+    await input(c, []);
+    const id = param(c, 'inviteId');
+    const invite = isId(id) ? await findInviteForEmail(db(c), id, who.user.email, now(c)) : null;
+    if (!invite) throw notFound('invitation');
+    const role = await memberRole(db(c), invite.space_id, who.user.id);
+    if (role === null) {
+      if ((await countMemberships(db(c), who.user.id)) >= MAX_MEMBERSHIPS_PER_USER) {
+        throw limitReached(`You are in ${MAX_MEMBERSHIPS_PER_USER} sessions already. Leave one first.`);
+      }
+      if ((await countMembers(db(c), invite.space_id)) >= MAX_MEMBERS_PER_SPACE) throw limitReached('This session is full.');
+    }
+    if (!(await acceptInvite(db(c), invite.id, who.user, now(c)))) throw notFound('invitation');
+    await audit(c, { type: 'invite_accepted', spaceId: invite.space_id, actorUserId: who.user.id, targetUserId: who.user.id, detail: invite.role });
+    return c.json({ ok: true, spaceId: invite.space_id, role: (await memberRole(db(c), invite.space_id, who.user.id)) ?? invite.role });
+  });
+
+  // POST /spaces/invites/:inviteId/decline
+  app.post('/spaces/invites/:inviteId/decline', async (c) => {
+    const who = await signedIn(c);
+    await manageLimits(c, who);
+    await input(c, []);
+    const id = param(c, 'inviteId');
+    const invite = isId(id) ? await findInviteForEmail(db(c), id, who.user.email, now(c)) : null;
+    if (!invite || !(await declineInvite(db(c), invite.id, who.user, now(c)))) throw notFound('invitation');
+    await audit(c, { type: 'invite_declined', spaceId: invite.space_id, actorUserId: who.user.id, targetUserId: who.user.id, detail: invite.role });
+    return c.json({ ok: true });
+  });
+
+  // ---- one space -------------------------------------------------------------------------------
+
+  // GET /spaces/:spaceId - members see the space; the owner and managers also see members, requests, invitations.
+  app.get('/spaces/:spaceId', async (c) => {
+    const who = await signedIn(c);
+    await readLimits(c, who);
+    return c.json({ space: await spaceView(c, await access(c, who)) });
+  });
+
+  // POST /spaces/:spaceId/rename { name } - the owner.
+  app.post('/spaces/:spaceId/rename', async (c) => {
+    const who = await signedIn(c);
+    await manageLimits(c, who);
+    const a = await access(c, who);
+    need(a, 'owner');
+    const name = readSpaceName(await input(c, ['name']));
+    if (!(await renameSpace(db(c), a.space.id, name, a.actor, now(c)))) throw raced();
+    await audit(c, { type: 'space_renamed', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: viaSiteManager(a, 'owner') });
+    return c.json({ space: await freshView(c, who) });
+  });
+
+  // POST /spaces/:spaceId/invite-code - a new invite code; the old one stops working. Owner and managers.
+  app.post('/spaces/:spaceId/invite-code', async (c) => {
+    const who = await signedIn(c);
+    await manageLimits(c, who);
+    const a = await access(c, who);
+    need(a, 'members');
+    await input(c, []);
+    const code = await regenerateInviteCode(db(c), a.space.id, a.actor, now(c));
+    if (!code) throw raced();
+    await audit(c, { type: 'invite_code_regenerated', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: viaSiteManager(a, 'members') });
+    return c.json({ inviteCode: formatInviteCode(code) });
+  });
+
+  // POST /spaces/:spaceId/transfer { userId } - hands the space to another member. Owner or site manager.
+  app.post('/spaces/:spaceId/transfer', async (c) => {
+    const who = await signedIn(c);
+    await manageLimits(c, who);
+    const a = await access(c, who);
+    need(a, 'owner');
+    const body = await input(c, ['userId']);
+    if (!isId(body.userId)) throw invalidInput('userId', 'Choose a member of this session.');
+    const target = body.userId;
+    const role = await memberRole(db(c), a.space.id, target);
+    if (role === null) throw notFound('member');
+    if (role === 'owner') throw new ApiError(409, 'conflict', 'That member already owns this session.');
+    if ((await countOwned(db(c), target)) >= h.deps(c).config.maxSpacesPerUser) {
+      throw limitReached('That member owns as many sessions as anyone can.');
+    }
+    const previous = await ownerOf(c, a.space.id);
+    if (!(await transferOwnership(db(c), a.space.id, target, a.actor, now(c)))) throw raced();
+    await audit(c, {
+      type: 'owner_transferred',
+      spaceId: a.space.id,
+      actorUserId: who.user.id,
+      viaSiteManager: viaSiteManager(a, 'owner'),
+      targetUserId: target,
+      detail: previous ? `previous:${previous}` : null,
+    });
+    return c.json({ space: await freshView(c, who) });
+  });
+
+  async function ownerOf(c: Ctx, spaceId: string): Promise<string | null> {
+    const row = await db(c)
+      .prepare("SELECT user_id FROM space_members WHERE space_id = ?1 AND role = 'owner'")
+      .bind(spaceId)
+      .first<{ user_id: string }>();
+    return row?.user_id ?? null;
+  }
+
+  // POST /spaces/:spaceId/leave - any member but the owner (who transfers first).
+  app.post('/spaces/:spaceId/leave', async (c) => {
+    const who = await signedIn(c);
+    await manageLimits(c, who);
+    const a = await access(c, who);
+    await input(c, []);
+    if (a.role === null) throw notFound('membership');
+    if (a.role === 'owner') {
+      throw new ApiError(409, 'owner_must_transfer', 'You own this session: hand it over to another member (or delete it) before leaving.');
+    }
+    if (!(await leaveSpace(db(c), a.space.id, who.user.id))) throw raced();
+    await audit(c, { type: 'member_left', spaceId: a.space.id, actorUserId: who.user.id, targetUserId: who.user.id, detail: a.role });
+    return c.body(null, 204);
+  });
+
+  // POST /spaces/:spaceId/delete - soft delete (purged after 30 days). Owner or site manager.
+  app.post('/spaces/:spaceId/delete', async (c) => {
+    const who = await signedIn(c);
+    await manageLimits(c, who);
+    const a = await access(c, who);
+    need(a, 'owner');
+    await input(c, []);
+    const at = now(c);
+    if (!(await softDeleteSpace(db(c), a.space.id, a.actor, at))) throw raced();
+    await audit(c, { type: 'space_deleted', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: viaSiteManager(a, 'owner') });
+    return c.json({ ok: true, deletedAt: at, purgeAt: at + PURGE_AFTER_MS });
+  });
+
+  // GET /spaces/:spaceId/events?before=&limit= - the space's audit trail. Owner, managers, site managers.
+  app.get('/spaces/:spaceId/events', async (c) => {
+    const who = await signedIn(c);
+    await readLimits(c, who);
+    const a = await access(c, who);
+    need(a, 'members');
+    return c.json(await eventsPage(c, a.space.id));
+  });
+
+  async function eventsPage(c: Ctx, spaceId: string | null) {
+    const before = queryInt(c, 'before', Number.MAX_SAFE_INTEGER, 1, Number.MAX_SAFE_INTEGER);
+    const limit = queryInt(c, 'limit', 50, 1, MAX_PAGE);
+    const rows = await listSpaceEvents(db(c), spaceId, before, limit);
+    const last = rows[rows.length - 1];
+    return { events: rows.map(eventJson), before: rows.length === limit && last ? last.id : null };
+  }
+
+  // ---- requests --------------------------------------------------------------------------------
+
+  // POST /spaces/:spaceId/request-manager - a player of the space asks to be a manager.
+  app.post('/spaces/:spaceId/request-manager', async (c) => {
+    const who = await signedIn(c);
+    await h.limit(c, ['spaceRequestIp', h.ipSubject(c)], ['spaceRequestUser', who.user.id]);
+    const a = await access(c, who);
+    await input(c, []);
+    if (a.role === null) throw notFound();
+    if (a.role !== 'player') throw new ApiError(409, 'already_member', 'You already manage this session.');
+    return makeRequest(c, who, { id: a.space.id, name: a.space.name }, 'manager');
+  });
+
+  async function decide(c: Ctx, approve: boolean): Promise<Response> {
+    const who = await signedIn(c);
+    await manageLimits(c, who);
+    const a = await access(c, who);
+    need(a, 'members');
+    await input(c, []);
+    const id = param(c, 'requestId');
+    const request: RequestRow | null = isId(id) ? await findRequest(db(c), a.space.id, id) : null;
+    if (!request) throw notFound('request');
+    if (request.status !== 'pending') throw new ApiError(409, 'not_pending', 'This request was already answered.');
+    const perm: Perm = request.kind === 'manager' ? 'managers' : 'members';
+    if (!can(a, perm)) throw forbidden('Only the owner of the session (or a site manager) can answer a manager request.');
+    if (request.user_id === who.user.id) {
+      throw new ApiError(403, 'cannot_decide_own_request', 'Someone else has to answer your own request.');
+    }
+    if (approve && (await memberRole(db(c), a.space.id, request.user_id)) === null) {
+      if ((await countMembers(db(c), a.space.id)) >= MAX_MEMBERS_PER_SPACE) throw limitReached('This session is full.');
+      if ((await countMemberships(db(c), request.user_id)) >= MAX_MEMBERSHIPS_PER_USER) {
+        throw limitReached('That person is in too many sessions already.');
+      }
+    }
+    const done = approve ? await approveRequest(db(c), request, a.actor, now(c)) : await denyRequest(db(c), request, a.actor, now(c));
+    if (!done) {
+      const again = await findRequest(db(c), a.space.id, request.id);
+      if (again && again.status !== 'pending') throw new ApiError(409, 'not_pending', 'This request was already answered.');
+      throw raced();
+    }
+    await audit(c, {
+      type: approve ? 'request_approved' : 'request_denied',
+      spaceId: a.space.id,
+      actorUserId: who.user.id,
+      viaSiteManager: viaSiteManager(a, perm),
+      targetUserId: request.user_id,
+      detail: request.kind,
+    });
+    return c.json({ request: { id: request.id, kind: request.kind, status: approve ? 'approved' : 'denied' } });
+  }
+
+  // POST /spaces/:spaceId/requests/:requestId/approve | deny - join requests: owner and managers;
+  // manager requests: the owner (and site managers). Never your own.
+  app.post('/spaces/:spaceId/requests/:requestId/approve', (c) => decide(c, true));
+  app.post('/spaces/:spaceId/requests/:requestId/deny', (c) => decide(c, false));
+
+  // ---- members ---------------------------------------------------------------------------------
+
+  async function targetMember(c: Ctx, a: Access): Promise<{ userId: string; role: SpaceRole }> {
+    const id = param(c, 'userId');
+    const role = isId(id) ? await memberRole(db(c), a.space.id, id) : null;
+    if (!id || role === null) throw notFound('member');
+    return { userId: id, role };
+  }
+
+  // POST /spaces/:spaceId/members/:userId/role { role: 'manager' | 'player' } - owner or site manager.
+  app.post('/spaces/:spaceId/members/:userId/role', async (c) => {
+    const who = await signedIn(c);
+    await manageLimits(c, who);
+    const a = await access(c, who);
+    need(a, 'managers');
+    const body = await input(c, ['role']);
+    const role = readChoice(body, 'role', ['manager', 'player'] as const);
+    const target = await targetMember(c, a);
+    if (target.userId === who.user.id) throw forbidden("You can't change your own role.");
+    if (target.role === 'owner') throw forbidden("The owner's role only changes by handing the session over (transfer).");
+    if (target.role !== role) {
+      if (!(await setMemberRole(db(c), a.space.id, target.userId, role, a.actor, now(c)))) throw raced();
+      await audit(c, {
+        type: 'member_role_changed',
+        spaceId: a.space.id,
+        actorUserId: who.user.id,
+        viaSiteManager: viaSiteManager(a, 'managers'),
+        targetUserId: target.userId,
+        detail: `${target.role}->${role}`,
+      });
+    }
+    return c.json({ member: { userId: target.userId, role } });
+  });
+
+  // POST /spaces/:spaceId/members/:userId/remove - players: owner and managers; managers: the owner.
+  app.post('/spaces/:spaceId/members/:userId/remove', async (c) => {
+    const who = await signedIn(c);
+    await manageLimits(c, who);
+    const a = await access(c, who);
+    need(a, 'members');
+    await input(c, []);
+    const target = await targetMember(c, a);
+    if (target.userId === who.user.id) throw forbidden('To leave the session yourself, use leave.');
+    if (target.role === 'owner') throw forbidden("The owner can't be removed: the session can be handed over (transfer) instead.");
+    const perm: Perm = target.role === 'manager' ? 'managers' : 'members';
+    if (!can(a, perm)) throw forbidden('Only the owner of the session can remove a manager.');
+    if (!(await removeMember(db(c), a.space.id, target.userId, target.role, a.actor))) throw raced();
+    await audit(c, {
+      type: 'member_removed',
+      spaceId: a.space.id,
+      actorUserId: who.user.id,
+      viaSiteManager: viaSiteManager(a, perm),
+      targetUserId: target.userId,
+      detail: target.role,
+    });
+    return c.body(null, 204);
+  });
+
+  // POST /spaces/:spaceId/members/:userId/player { playerName: string | null } - links a member to a
+  // roster player name (null unlinks). Owner and managers.
+  app.post('/spaces/:spaceId/members/:userId/player', async (c) => {
+    const who = await signedIn(c);
+    await manageLimits(c, who);
+    const a = await access(c, who);
+    need(a, 'members');
+    const body = await input(c, ['playerName']);
+    const target = await targetMember(c, a);
+    const via = viaSiteManager(a, 'members');
+    if (body.playerName === null) {
+      if (await removePlayerLink(db(c), a.space.id, target.userId, a.actor)) {
+        await audit(c, { type: 'player_unlinked', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: via, targetUserId: target.userId });
+      }
+      return c.json({ member: { userId: target.userId, playerName: null } });
+    }
+    const playerName = readPlayerName(body);
+    try {
+      if (!(await setPlayerLink(db(c), a.space.id, target.userId, playerName, a.actor, now(c)))) throw raced();
+    } catch (err) {
+      if (err instanceof PlayerNameTakenError) {
+        throw new ApiError(409, 'conflict', 'That player name is already linked to another member.', { field: 'playerName' });
+      }
+      throw err;
+    }
+    await audit(c, { type: 'player_linked', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: via, targetUserId: target.userId });
+    return c.json({ member: { userId: target.userId, playerName } });
+  });
+
+  // ---- invitations by email --------------------------------------------------------------------
+
+  // POST /spaces/:spaceId/invites { email, role?: 'player' | 'manager' } - always the same answer,
+  // whether the address has an account, is a member already or not (no enumeration).
+  app.post('/spaces/:spaceId/invites', async (c) => {
+    const who = await signedIn(c);
+    await h.limit(c, ['spaceInviteIp', h.ipSubject(c)], ['spaceInviteUser', who.user.id]);
+    const a = await access(c, who);
+    need(a, 'members');
+    const body = await input(c, ['email', 'role']);
+    const email = readEmail(body);
+    const role = readChoice(body, 'role', ['player', 'manager'] as const, 'player');
+    const perm: Perm = role === 'manager' ? 'managers' : 'members';
+    if (!can(a, perm)) throw forbidden('Only the owner of the session can invite a manager.');
+    if ((await countPendingInvites(db(c), a.space.id, now(c))) >= MAX_PENDING_INVITES_PER_SPACE) {
+      throw limitReached(`At most ${MAX_PENDING_INVITES_PER_SPACE} invitations can wait at once. Revoke some first.`);
+    }
+    const invite = await upsertInvite(db(c), { spaceId: a.space.id, email, role, actor: a.actor, now: now(c) });
+    if (!invite) throw raced();
+    await audit(c, { type: 'invite_created', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: viaSiteManager(a, perm), detail: role });
+    // Sent whether or not the address has an account (the answer is the same either way); at most 3 a day to one address.
+    const d = h.deps(c);
+    h.afterAnswer(c, 'invitation email', async () => {
+      if (!(await hitRateLimit(d.db, 'inviteEmailAddress', email, d.now(), d.rateLimits ?? RATE_LIMITS)).allowed) return;
+      await d.email.send(spaceInviteEmail(email, `${d.config.appOrigin}/manage`));
+    });
+    return c.json({ invite: inviteJson(invite) }, 202);
+  });
+
+  // POST /spaces/:spaceId/invites/:inviteId/revoke - player invitations: owner and managers; manager invitations: the owner.
+  app.post('/spaces/:spaceId/invites/:inviteId/revoke', async (c) => {
+    const who = await signedIn(c);
+    await manageLimits(c, who);
+    const a = await access(c, who);
+    need(a, 'members');
+    await input(c, []);
+    const id = param(c, 'inviteId');
+    const invite = isId(id) ? await findInviteInSpace(db(c), a.space.id, id) : null;
+    if (!invite) throw notFound('invitation');
+    if (invite.status !== 'pending') throw new ApiError(409, 'not_pending', 'This invitation was already answered or revoked.');
+    const perm: Perm = invite.role === 'manager' ? 'managers' : 'members';
+    if (!can(a, perm)) throw forbidden('Only the owner of the session can revoke a manager invitation.');
+    if (!(await revokeInvite(db(c), invite, a.actor, now(c)))) throw raced();
+    await audit(c, { type: 'invite_revoked', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: viaSiteManager(a, perm), detail: invite.role });
+    return c.json({ ok: true });
+  });
+
+  // ---- documents (the synced data) -------------------------------------------------------------
+
+  // GET /spaces/:spaceId/docs/changes?since=0&limit=100&values=1 - documents written after change
+  // number `since`, oldest first. Any member.
+  app.get('/spaces/:spaceId/docs/changes', async (c) => {
+    const who = await signedIn(c);
+    await readLimits(c, who);
+    const a = await access(c, who);
+    need(a, 'read');
+    const values = (c.req.query('values') ?? '1') !== '0';
+    const since = queryInt(c, 'since', 0, 0, Number.MAX_SAFE_INTEGER);
+    const limit = queryInt(c, 'limit', 100, 1, values ? MAX_CHANGES_LIMIT : MAX_CHANGES_LIMIT_NO_VALUES);
+    const space = a.space;
+    // Deletions this device may not have heard of were forgotten (or the cursor isn't this space's).
+    if (since > space.seq || (since > 0 && since < space.purged_seq)) {
+      return c.json({ seq: space.seq, next: 0, more: false, resync: true, docs: [] });
+    }
+    const rows = await changedDocs(db(c), space.id, since, limit);
+    const chosen = values ? withinBudget(rows, ANSWER_VALUE_BUDGET) : rows;
+    const more = chosen.length < rows.length || rows.length === limit;
+    const lastSeq = chosen[chosen.length - 1]?.seq ?? since;
+    const next = more ? lastSeq : Math.max(lastSeq, space.seq, since);
+    let docs: string[];
+    if (values) {
+      const found = await docValues(db(c), space.id, chosen.map((d) => d.key));
+      // (a document written again since the first read comes back newer, with its newer seq: harmless)
+      docs = chosen.map((d) => {
+        const v = found.get(d.key);
+        return v ? docJson(v, v.value, true) : docJson({ ...d, deleted: true }, null, true);
+      });
+    } else {
+      docs = chosen.map((d) => docJson(d, null, false));
+    }
+    return rawJson(c, 200, { seq: Math.max(space.seq, lastSeq), next, more, resync: false }, 'docs', docs);
+  });
+
+  // POST /spaces/:spaceId/docs/get { keys: [...] } - some documents with their values. Any member.
+  app.post('/spaces/:spaceId/docs/get', async (c) => {
+    const who = await signedIn(c);
+    await readLimits(c, who);
+    const a = await access(c, who);
+    need(a, 'read');
+    const body = await input(c, ['keys']);
+    const keys = body.keys;
+    if (!Array.isArray(keys) || keys.length === 0 || keys.length > MAX_GET_KEYS) {
+      throw invalidInput('keys', `Ask for 1 to ${MAX_GET_KEYS} keys at a time.`);
+    }
+    keys.forEach((k, i) => {
+      if (typeof k !== 'string' || !DOC_KEY.test(k)) throw invalidInput(`keys[${i}]`, 'A key is 1-200 characters of letters, digits and . _ : - only.');
+    });
+    const wanted = [...new Set(keys as string[])];
+    const meta = await docMeta(db(c), a.space.id, wanted);
+    const present = wanted.map((k) => meta.get(k)).filter((m): m is DocMeta => m !== undefined);
+    const chosen = withinBudget(present, ANSWER_VALUE_BUDGET);
+    const chosenKeys = new Set(chosen.map((d) => d.key));
+    const found = await docValues(db(c), a.space.id, [...chosenKeys]);
+    const docs = chosen.map((d) => {
+      const v = found.get(d.key);
+      return v ? docJson(v, v.value, true) : docJson({ ...d, deleted: true }, null, true);
+    });
+    return rawJson(
+      c,
+      200,
+      {
+        seq: a.space.seq,
+        missing: wanted.filter((k) => !meta.has(k)),
+        omitted: present.filter((d) => !chosenKeys.has(d.key)).map((d) => d.key),
+      },
+      'docs',
+      docs,
+    );
+  });
+
+  // POST /spaces/:spaceId/docs/write { ops: [{ key, baseVersion, value } | { key, baseVersion, delete: true }] }
+  // - all or nothing. Owner, managers, site managers.
+  app.post('/spaces/:spaceId/docs/write', async (c) => {
+    const who = await signedIn(c);
+    await h.limit(c, ['spaceWriteIp', h.ipSubject(c)], ['spaceWriteUser', who.user.id]);
+    const a = await access(c, who);
+    need(a, 'write');
+    const body = await input(c, ['ops']);
+    const ops = readOps(body);
+    const d = h.deps(c);
+    const outcome = await writeDocs(d.db, {
+      spaceId: a.space.id,
+      actor: a.actor,
+      ops,
+      now: d.now(),
+      quotaBytes: d.config.spaceQuotaBytes,
+      totalBytes: d.config.spacesTotalBytes,
+    });
+    switch (outcome.kind) {
+      case 'ok':
+        return c.json({ seq: outcome.seq, docs: outcome.docs });
+      case 'conflict': {
+        const chosen = withinBudget(outcome.conflicts.filter((x) => !x.deleted), CONFLICT_VALUE_BUDGET);
+        const found: Map<string, DocWithValue> = await docValues(d.db, a.space.id, chosen.map((x) => x.key));
+        const docs = outcome.conflicts.map((x) => {
+          const v = found.get(x.key);
+          if (v) return docJson(v, v.value, true);
+          if (x.deleted) return docJson(x, null, true);
+          return `${docJson(x, null, false).slice(0, -1)},"valueOmitted":true}`;
+        });
+        return rawJson(
+          c,
+          409,
+          { error: 'conflict', message: 'Some documents changed since you read them. Nothing was written.' },
+          'conflicts',
+          docs,
+        );
+      }
+      case 'quota':
+        throw new ApiError(413, 'quota_exceeded', 'This session is full: it has no room for this much more data.', {
+          details: { quotaBytes: d.config.spaceQuotaBytes, sizeBytes: outcome.sizeBytes, adding: outcome.adding },
+        });
+      case 'docs_limit':
+        throw limitReached('This session has as many documents as it can hold.');
+      case 'storage_full':
+        throw new ApiError(507, 'storage_full', 'The online database is full. Nothing was written; please tell the site manager.');
+      case 'gone': {
+        need(await access(c, who), 'write'); // answers 404 or 403 as it now stands
+        throw raced();
+      }
+      case 'busy':
+        throw new ApiError(503, 'busy', 'Others are writing to this session right now. Try again in a moment.', { retryAfter: 1 });
+    }
+  });
+
+  // ---- site managers (ADMIN_EMAILS) ------------------------------------------------------------
+
+  async function siteManager(c: Ctx): Promise<Who> {
+    const who = await signedIn(c);
+    if (!who.actor.siteManager) throw forbidden('This is for site managers only.');
+    await h.limit(c, ['adminUser', who.user.id]);
+    return who;
+  }
+
+  // GET /admin/spaces?q=&deleted=any|only|none&limit=&cursor=
+  app.get('/admin/spaces', async (c) => {
+    await siteManager(c);
+    const q = querySearch(c);
+    const deleted = c.req.query('deleted') ?? 'any';
+    if (deleted !== 'any' && deleted !== 'only' && deleted !== 'none') throw invalidInput('deleted', 'deleted must be any, only or none.');
+    const limit = queryInt(c, 'limit', 50, 1, MAX_PAGE);
+    const after = decodeCursor(c, 'ns') as [number, string] | null;
+    const rows = await adminListSpaces(db(c), { q, deleted, after, limit });
+    const last = rows[rows.length - 1];
+    return c.json({
+      spaces: rows.map((s) => ({
+        id: s.id,
+        name: s.name,
+        owner: s.owner_user_id ? { userId: s.owner_user_id, email: s.owner_email, name: s.owner_name } : null,
+        memberCount: s.member_count,
+        managerCount: s.manager_count,
+        seq: s.seq,
+        sizeBytes: s.size_bytes,
+        docCount: s.doc_count,
+        createdAt: s.created_at,
+        updatedAt: s.updated_at,
+        deletedAt: s.deleted_at,
+        purgeAt: s.deleted_at === null ? null : s.deleted_at + PURGE_AFTER_MS,
+      })),
+      cursor: rows.length === limit && last ? encodeCursor([last.created_at, last.id]) : null,
+    });
+  });
+
+  // GET /admin/spaces/:spaceId - one space as its owner sees it, deleted or not.
+  app.get('/admin/spaces/:spaceId', async (c) => {
+    const who = await siteManager(c);
+    const a = await access(c, who, { allowDeleted: true });
+    const summary = await adminFindSpace(db(c), a.space.id);
+    const view = await spaceView(c, a);
+    return c.json({
+      space: {
+        ...view,
+        owner: summary?.owner_user_id ? { userId: summary.owner_user_id, email: summary.owner_email, name: summary.owner_name } : null,
+        deletedAt: a.space.deleted_at,
+      },
+    });
+  });
+
+  // POST /admin/spaces/:spaceId/restore - brings a deleted space back (before its purge).
+  app.post('/admin/spaces/:spaceId/restore', async (c) => {
+    const who = await siteManager(c);
+    const a = await access(c, who, { allowDeleted: true });
+    await input(c, []);
+    if (a.space.deleted_at === null) throw new ApiError(409, 'conflict', 'This session is not deleted.');
+    if (!(await restoreSpace(db(c), a.space.id, now(c)))) throw raced();
+    await audit(c, { type: 'space_restored', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: true });
+    return c.json({ space: await freshView(c, who) });
+  });
+
+  // GET /admin/requests?cursor=&limit= - every pending manager request.
+  app.get('/admin/requests', async (c) => {
+    await siteManager(c);
+    const limit = queryInt(c, 'limit', 50, 1, MAX_PAGE);
+    const after = decodeCursor(c, 'ns') as [number, string] | null;
+    const rows = await adminPendingManagerRequests(db(c), after, limit);
+    const last = rows[rows.length - 1];
+    return c.json({
+      requests: rows.map((r) => ({
+        id: r.id,
+        kind: 'manager',
+        status: 'pending',
+        createdAt: r.created_at,
+        space: { id: r.space_id, name: r.space_name },
+        user: { id: r.user_id, email: r.email, name: r.name, currentRole: r.current_role },
+      })),
+      cursor: rows.length === limit && last ? encodeCursor([last.created_at, last.id]) : null,
+    });
+  });
+
+  // GET /admin/managers?q=&cursor=&limit= - every owner and manager, by email.
+  app.get('/admin/managers', async (c) => {
+    await siteManager(c);
+    const q = querySearch(c);
+    const limit = queryInt(c, 'limit', 50, 1, MAX_PAGE);
+    const after = decodeCursor(c, 'ss') as [string, string] | null;
+    const rows = await adminListManagers(db(c), { q, after, limit });
+    const last = rows[rows.length - 1];
+    return c.json({
+      managers: rows.map((m) => ({
+        space: { id: m.space_id, name: m.space_name },
+        user: { id: m.user_id, email: m.email, name: m.name },
+        role: m.role,
+        since: m.created_at,
+      })),
+      cursor: rows.length === limit && last ? encodeCursor([last.email.toLowerCase(), last.space_id]) : null,
+    });
+  });
+
+  // GET /admin/accounts?q=&cursor=&limit= - accounts by email (never a hash or a token).
+  app.get('/admin/accounts', async (c) => {
+    await siteManager(c);
+    const q = querySearch(c);
+    const limit = queryInt(c, 'limit', 50, 1, MAX_PAGE);
+    const after = decodeCursor(c, 's') as [string] | null;
+    const rows = await adminFindAccounts(db(c), { q, after: after ? after[0] : null, limit });
+    const config = h.deps(c).config;
+    const last = rows[rows.length - 1];
+    return c.json({
+      accounts: rows.map((u) => ({
+        userId: u.id,
+        email: u.email,
+        name: u.name,
+        emailVerified: u.email_verified_at !== null,
+        disabled: u.disabled_at !== null,
+        siteManager: isSiteManager(config, u),
+        createdAt: u.created_at,
+        ownedSpaces: u.owned,
+        memberships: u.memberships,
+      })),
+      cursor: rows.length === limit && last ? encodeCursor([last.email.toLowerCase()]) : null,
+    });
+  });
+
+  // GET /admin/accounts/:userId - one account and its spaces.
+  app.get('/admin/accounts/:userId', async (c) => {
+    await siteManager(c);
+    const id = param(c, 'userId');
+    const user = isId(id)
+      ? await db(c)
+          .prepare('SELECT id, email, name, email_verified_at, disabled_at, created_at FROM users WHERE id = ?1')
+          .bind(id)
+          .first<{ id: string; email: string; name: string | null; email_verified_at: number | null; disabled_at: number | null; created_at: number }>()
+      : null;
+    if (!user) throw notFound('account');
+    const spaces = await adminUserSpaces(db(c), user.id);
+    return c.json({
+      account: {
+        userId: user.id,
+        email: user.email,
+        name: user.name,
+        emailVerified: user.email_verified_at !== null,
+        disabled: user.disabled_at !== null,
+        siteManager: isSiteManager(h.deps(c).config, user),
+        createdAt: user.created_at,
+      },
+      spaces: spaces.map((s) => ({ id: s.space_id, name: s.space_name, role: s.role, deletedAt: s.deleted_at })),
+    });
+  });
+
+  // GET /admin/events?spaceId=&before=&limit= - the audit trail, of one space or all.
+  app.get('/admin/events', async (c) => {
+    await siteManager(c);
+    const spaceId = c.req.query('spaceId');
+    if (spaceId !== undefined && spaceId !== '' && !isSpaceId(spaceId)) throw invalidInput('spaceId', 'Not a session id.');
+    return c.json(await eventsPage(c, spaceId ? spaceId : null));
+  });
+
+  function readOps(body: JsonObject): DocOp[] {
+    const raw = body.ops;
+    if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_WRITE_OPS) {
+      throw invalidInput('ops', `Send 1 to ${MAX_WRITE_OPS} documents at a time.`);
+    }
+    const seen = new Set<string>();
+    return raw.map((op: unknown, i): DocOp => {
+      const at = `ops[${i}]`;
+      if (op === null || typeof op !== 'object' || Array.isArray(op)) throw invalidInput(at, 'Each op is an object.');
+      const o = op as JsonObject;
+      for (const k of Object.keys(o)) {
+        if (k !== 'key' && k !== 'baseVersion' && k !== 'value' && k !== 'delete') throw invalidInput(`${at}.${k.slice(0, 40)}`, `Unexpected field "${k.slice(0, 40)}".`);
+      }
+      const problem = docKeyProblem(o.key);
+      if (problem) throw invalidInput(`${at}.key`, problem);
+      const key = o.key as string;
+      if (seen.has(key)) throw invalidInput(`${at}.key`, 'The same key twice in one batch.');
+      seen.add(key);
+      if (!Number.isSafeInteger(o.baseVersion) || (o.baseVersion as number) < 0) {
+        throw invalidInput(`${at}.baseVersion`, 'baseVersion is the version you read (0 for a new document).');
+      }
+      const baseVersion = o.baseVersion as number;
+      if (o.delete !== undefined) {
+        if (o.delete !== true || 'value' in o) throw invalidInput(`${at}.delete`, 'A delete op is { key, baseVersion, delete: true }.');
+        return { key, baseVersion, text: null, bytes: 0 };
+      }
+      if (!('value' in o) || o.value === undefined) throw invalidInput(`${at}.value`, 'Give the value (any JSON), or delete: true.');
+      let text: string;
+      try {
+        text = JSON.stringify(o.value);
+      } catch {
+        throw invalidInput(`${at}.value`, 'This value is not valid JSON.');
+      }
+      const bytes = utf8Bytes(text);
+      if (bytes > MAX_DOC_VALUE_BYTES) {
+        throw new ApiError(413, 'payload_too_large', `A value can be at most ${MAX_DOC_VALUE_BYTES} bytes as JSON; split it into parts.`, {
+          field: `${at}.value`,
+        });
+      }
+      return { key, baseVersion, text, bytes };
+    });
+  }
+}

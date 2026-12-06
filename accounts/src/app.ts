@@ -13,6 +13,7 @@ import { ApiError, emailNotVerified, invalidCredentials, invalidToken, notSigned
 import type { PasswordHasher } from './password.ts';
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, passwordProblem } from './password-policy.ts';
 import { clearRateLimit, hitRateLimit, RATE_LIMITS, type RateLimitBucket, type RateLimitRule } from './rate-limit.ts';
+import { bodyLimitFor, isSiteManager, registerSpaceRoutes } from './spaces.ts';
 import {
   consumeEmailVerification,
   consumePasswordReset,
@@ -44,7 +45,6 @@ import { parseJsonObject, readEmail, readOptionalName, readOptionalString, readP
 
 export const COOKIE_NAME = 'pmc_session';
 export const BASE_PATH = '/api/account';
-const MAX_BODY_BYTES = 16 * 1024;
 
 /** Everything a request needs from its runtime. */
 export interface Deps {
@@ -67,8 +67,8 @@ export interface Deps {
 
 export type DepsResolver = (c: Context) => Deps;
 
-type AppEnv = { Variables: { deps: Deps; session: SessionWithUser | null | undefined } };
-type Ctx = Context<AppEnv>;
+export type AppEnv = { Variables: { deps: Deps; session: SessionWithUser | null | undefined } };
+export type Ctx = Context<AppEnv>;
 
 // ---- helpers ---------------------------------------------------------------------------------
 
@@ -268,15 +268,22 @@ export function createAccountsApp(resolve: DepsResolver): Hono<AppEnv> {
     await next();
   });
 
-  app.use(
-    '*',
-    bodyLimit({
-      maxSize: MAX_BODY_BYTES,
-      onError: () => {
-        throw new ApiError(413, 'payload_too_large', 'The request is too large.');
-      },
-    }),
-  );
+  // 16 KB, except a spaces document write (8 MiB) and read (64 KB): see bodyLimitFor() in spaces.ts.
+  const bodyLimits = new Map<number, ReturnType<typeof bodyLimit>>();
+  app.use('*', (c, next) => {
+    const maxSize = bodyLimitFor(c.req.path);
+    let check = bodyLimits.get(maxSize);
+    if (!check) {
+      check = bodyLimit({
+        maxSize,
+        onError: () => {
+          throw new ApiError(413, 'payload_too_large', 'The request is too large.');
+        },
+      });
+      bodyLimits.set(maxSize, check);
+    }
+    return check(c, next);
+  });
 
   app.onError((err, c) => {
     if (err instanceof ApiError) {
@@ -379,10 +386,10 @@ export function createAccountsApp(resolve: DepsResolver): Hono<AppEnv> {
     return c.body(null, 204);
   });
 
-  // GET /me
+  // GET /me - siteManager: whether ADMIN_EMAILS makes this (confirmed) user a site manager.
   app.get('/me', async (c) => {
     const session = await requireSession(c);
-    return c.json({ user: publicUser(session.user) });
+    return c.json({ user: { ...publicUser(session.user), siteManager: isSiteManager(deps(c).config, session.user) } });
   });
 
   // POST /password/forgot { email, turnstileToken? } - always 202, whether or not the account exists.
@@ -521,6 +528,9 @@ export function createAccountsApp(resolve: DepsResolver): Hono<AppEnv> {
       .map(({ kind, to: recipient, subject, link: url, text }) => ({ kind, to: recipient, subject, link: url, text }));
     return c.json({ messages });
   });
+
+  // The spaces (shared sessions) and the site managers' API: src/spaces.ts, docs/sessions-api.md.
+  registerSpaceRoutes(app, { deps, body, requireSession, limit, ipSubject, afterAnswer });
 
   return app;
 }

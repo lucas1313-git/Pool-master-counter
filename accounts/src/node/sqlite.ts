@@ -69,14 +69,24 @@ export class NodeSqliteDatabase implements SqlDatabase {
     return new NodeStatement(this, sql);
   }
 
-  /** Like D1: all statements in one transaction, rolled back if any fails. */
+  /**
+   * Like D1: all statements in one transaction, rolled back if any fails. Each result is
+   * { results, meta: { changes } } as D1 gives it - `results` holds the rows of a RETURNING clause.
+   */
   async batch(statements: SqlStatement[]): Promise<unknown[]> {
     const results: unknown[] = [];
     this.raw.exec('BEGIN IMMEDIATE');
     try {
       for (const s of statements) {
         if (!(s instanceof NodeStatement)) throw new TypeError('batch() takes statements from this database');
-        results.push(s.runSync());
+        if (/\bRETURNING\b/i.test(s.sql)) {
+          const rows = this.statement(s.sql)
+            .all(...(s.params as SQLInputValue[]))
+            .map((r) => ({ ...r }));
+          results.push({ results: rows, meta: { changes: rows.length } });
+        } else {
+          results.push({ results: [], ...s.runSync() });
+        }
       }
       this.raw.exec('COMMIT');
     } catch (err) {

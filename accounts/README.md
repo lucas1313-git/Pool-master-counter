@@ -1,12 +1,14 @@
 # Pool Master Counter accounts
 
 The sign-up / sign-in backend for Pool Master Counter: accounts, users, sessions, email
-verification and password recovery, over an SQL database that will later hold what the app keeps
-on the local machine today. No payments yet. A confirmed email address is required to sign in.
+verification and password recovery - and the **shared sessions** of the full version's online
+database mode ("spaces" in the code: named, shared datasets with owners, managers and players, synced
+document by document; contract: [`docs/sessions-api.md`](../docs/sessions-api.md)). No payments yet.
+A confirmed email address is required to sign in.
 
 It is a separate system from the scoreboard: its own folder, package, Worker and database. The
-public site build (`tests/publicbuild/build-public.js`) does not copy this folder, and nothing here
-is deployed yet.
+public site build (`tests/publicbuild/build-public.js`) does not copy this folder. The Worker answers
+`poolmastercounter.com/api/account/*` since 2026-12-06.
 
 - **TypeScript** (strict) on **[Hono](https://hono.dev)**, one codebase for two runtimes:
   - **Cloudflare Workers + D1** in production (`src/worker.ts`, `wrangler.jsonc`);
@@ -42,6 +44,7 @@ Development mode (the default on Node):
 
 Options: `--port 4900`, `--host 127.0.0.1`, `--db .data/accounts.sqlite` (created and migrated on
 start; `:memory:` for a throwaway one), `--static <folder>`, `--production`,
+`--admin-emails a@example.com,b@example.com` (sets `ADMIN_EMAILS`: the site managers of shared sessions),
 `--trust-proxy cloudflare|x-forwarded-for` (behind a proxy: take the client IP from the one header
 that proxy sets - `CF-Connecting-IP` only when every request comes through Cloudflare, else the last
 `X-Forwarded-For` entry; a client can send either header itself, so never both). Without it the
@@ -77,10 +80,14 @@ folder and walks through every flow over HTTP.
 ## Tests
 
 ```sh
-npm test               # node:test over the Node + SQLite adapter (164 tests, ~3 s)
+npm test               # node:test over the Node + SQLite adapter (291 tests, ~6 s)
 npm run test:workers   # smoke test under `wrangler dev` with a local D1 (port 4932)
 npm run typecheck      # tsc --noEmit (strict)
 ```
+
+(The smoke test starts `wrangler dev` with `--local-upstream localhost:4932 --upstream-protocol http`:
+since `wrangler.jsonc` has a route, wrangler dev otherwise rewrites an `Origin` naming the local
+server to the route's host, and the Origin check refuses every POST.)
 
 `npm test` covers every endpoint (happy and failure paths), the confirmed-email rule (sign-up and
 confirming never start a session, sign-in refused for an unconfirmed address only after the right
@@ -91,6 +98,19 @@ answers, token expiry and single use, sessions revoked after reset and change (a
 change), the 90-day session cap, account isolation, the stored password (not plaintext, verifies,
 upgrades), the email senders, Turnstile (its timeout too), the client IP behind a proxy, the static
 file server and the migration runner.
+
+The shared sessions (127 of the tests): `test/space-permissions.test.ts` is the permission matrix -
+every spaces / admin endpoint against the owner, a manager, a player, a signed-in outsider, a
+signed-out browser, an unconfirmed address and a site manager, each in a fresh world;
+`test/spaces.test.ts` covers creating, requests and approvals (twice at once, your own, after a
+demotion), invitations by email (the same answer for any address, only a hash stored, accept /
+decline / revoke / expiry), members, roster links, transfer racing a removal, soft delete / restore /
+purge, the emails (no token, no names), the site managers' lists, the audit trail, ADMIN_EMAILS (an
+unconfirmed admin address gets nothing), role fields in bodies and other spaces' ids (IDOR);
+`test/space-docs.test.ts` covers the document sync - versions, all-or-nothing conflicts, tombstones,
+the change cursor, paging and answer budgets, resync, every limit and quota, the first upload with
+parts, and the write guard under concurrency (store level). The smoke test does a space round trip on
+workerd + D1, with 8 parallel writes and 6 parallel creations of one key.
 
 The pages against this backend, in a real browser: `node tests/probe_accounts_e2e.js` from the repo
 root (it starts and stops `npm run dev`'s server itself, on port 4911; see tests/README.md).
@@ -121,6 +141,19 @@ User object: `{ id, email, name, emailVerified, accountId, role }` - `name` is `
 
 Other errors any endpoint can give: `413 payload_too_large` (body over 16 KB), `404 not_found`,
 `500 server_error`.
+
+`GET /me`'s user also says `siteManager: true | false` (whether `ADMIN_EMAILS` makes this confirmed
+user a site manager of shared sessions).
+
+**Shared sessions** (`/spaces/...`, `/admin/...`): the full contract - endpoints, the permission
+matrix, the sync protocol, limits, the first upload - is [`docs/sessions-api.md`](../docs/sessions-api.md).
+In short: `POST /spaces` creates one (its creator is the owner); `POST /spaces/join` asks to join with
+the invite code; owners and managers approve, invite by email, remove players and link members to
+roster names; the owner names managers, renames, transfers, deletes; documents are read with
+`GET /spaces/:id/docs/changes?since=` and `POST /spaces/:id/docs/get`, and written all-or-nothing
+with versions by `POST /spaces/:id/docs/write`; site managers have `/admin/...`. Those endpoints
+also need `Content-Type: application/json` on every POST (`415` otherwise) and refuse fields they
+don't list.
 
 Notes for the pages:
 
@@ -238,7 +271,18 @@ sign-ups, sign-ins, failures, resets and blocks with IP and user agent, never se
 typed into a failed sign-in. (Exception, development only: the dev outbox prints email links.)
 
 **Housekeeping**: a daily cron (Workers) / hourly timer (Node) deletes expired sessions, old links,
-stale rate-limit rows and audit events older than a year.
+stale rate-limit rows and audit events older than a year; then purges shared sessions deleted 30
+days before, forgets 30-day-old document deletions, counts every space's size again, and deletes old
+answered requests and invitations.
+
+**Shared sessions** (spaces): who may do what is read from the database on every request (never
+from the request); a space you can't see answers 404 whatever its state; every write that depends on
+a role checks the role again in its own SQL, so a demotion or removal at the same moment can't be
+stepped around; a transfer fails as a whole if it would leave the space without exactly one owner;
+document writes compare versions inside the transaction. Space ids have 144 random bits and invite
+codes 100; invitations by email are stored as a hash of the address and answer the same for any
+address; the emails sent carry no token and no user-typed text. Site managers come only from
+`ADMIN_EMAILS` plus a confirmed address. Details and the red-team notes: `docs/sessions-api.md`.
 
 ## Database
 
@@ -253,7 +297,19 @@ stale rate-limit rows and audit events older than a year.
 | `email_verifications` | `token_hash, user_id, email, created_at, expires_at, used_at` |
 | `rate_limits` | `key (SHA-256), window_start, count, expires_at` |
 | `auth_events` | audit: `created_at, type, user_id, account_id, ip, user_agent, detail` |
-| `account_data` | placeholder for syncing the app's data later: `(account_id, collection, doc_id)` key, `data` (JSON, checked), `created_at, updated_at, updated_by`. Not used by any route yet |
+| `account_data` | placeholder for syncing the app's data later: `(account_id, collection, doc_id)` key, `data` (JSON, checked), `created_at, updated_at, updated_by`. Not used by any route (the shared sessions' `space_docs` took that job) |
+
+`migrations/0002_spaces.sql` - shared sessions ("spaces"; the pages say "session"):
+
+| Table | What |
+|---|---|
+| `spaces` | `id` (24 random base64url characters), `name`, `invite_code` (unique), `seq` (change counter), `purged_seq`, `size_bytes`, `doc_count`, `created_by/at`, `updated_at`, `deleted_at/by` (soft delete) |
+| `space_members` | `(space_id, user_id)` key, `role` (`owner` / `manager` / `player`; a partial unique index allows one owner), `added_by`, times |
+| `space_requests` | join / manager requests: `kind`, `status` (`pending` / `approved` / `denied` / `cancelled` / `superseded`; one pending per person, space and kind), `decided_at/by` |
+| `space_invites` | invitations by email: `email_hash` (SHA-256 of `space-invite:` + the address), `email_hint`, `role`, `status`, `invited_by`, `expires_at`, `decided_at/by` |
+| `space_player_links` | `(space_id, user_id)` -> `player_name` (unique per space, case-insensitive); goes with the membership |
+| `space_docs` | the synced data: `(space_id, doc_key)` key, `version`, `seq` (unique per space), `size`, `deleted` (tombstone), `updated_at/by`, `value` (JSON text, last column) |
+| `space_events` | audit: `created_at, space_id, type, actor_user_id, via_site_manager, target_user_id, detail, ip` - never names, emails, codes or values |
 
 Isolation: everything a customer owns hangs off `accounts(id)` with `ON DELETE CASCADE`.
 `account_data` has the account id as the first part of its primary key, and `src/account-data.ts`
@@ -275,6 +331,10 @@ the request. Tests check that one account can't read, list or delete another's r
 | `EMAIL_FROM` / `EMAIL_FROM_NAME` | var | `no-reply@poolmastercounter.com` / `Pool Master Counter` | sender |
 | `CF_ACCOUNT_ID`, `CF_EMAIL_API_TOKEN` | var / **secret** | none | Cloudflare Email Sending REST API (for Node in production) |
 | `RESEND_API_KEY` | **secret** | none | Resend, as a fallback provider |
+| `ADMIN_EMAILS` | var | none (`lucas1313@gmail.com` in `wrangler.jsonc`) | comma-separated; accounts with one of these **confirmed** addresses are site managers of every shared session (Node: also `--admin-emails`) |
+| `SPACE_QUOTA_BYTES` | var | `52428800` (50 MiB) | most bytes one shared session's documents may take |
+| `SPACES_PER_USER` | var | `20` | most shared sessions one user may own (deleted ones count until purged) |
+| `SPACES_TOTAL_BYTES` | var | `8589934592` (8 GiB) | most bytes all shared sessions together may take (D1 stops at 10 GB; sign-in shares the database) |
 | `PORT`, `ACCOUNTS_DB` | Node only | `4900`, `.data/accounts.sqlite` | same as `--port` / `--db` |
 
 Automatic email choice: development → dev outbox; production → the `EMAIL` binding if present, else
@@ -318,7 +378,13 @@ Nothing below has been done. Each step changes the Cloudflare account.
 12. **www**: if `www.poolmastercounter.com` ever serves the pages, add it to `ALLOWED_ORIGINS`
     (otherwise every POST from there is refused) - or, better, redirect www to the apex.
 
-Later migrations: add `migrations/0002_<name>.sql`, run `npx wrangler d1 migrations apply DB --remote`.
+Later migrations: add `migrations/000N_<name>.sql`, run `npx wrangler d1 migrations apply DB --remote`.
+
+**Shared sessions (0002_spaces.sql)** - to deploy: (1) make sure lucas1313@gmail.com's account
+exists and was confirmed by its owner - if in doubt, "forgot password" on it once (a reset signs out
+everyone else); (2) `npx wrangler d1 migrations apply DB --remote`; (3) `npx wrangler deploy` (the new
+`vars` - `ADMIN_EMAILS`, `SPACE_QUOTA_BYTES`, `SPACES_PER_USER`, `SPACES_TOTAL_BYTES` - go with it);
+(4) check: `curl -s https://poolmastercounter.com/api/account/spaces` -> `401 not_signed_in`.
 To deploy on every push like the site, a Workers Builds project with root directory `accounts/` and
 deploy command `npx wrangler deploy` would do it.
 
@@ -328,6 +394,9 @@ deploy command `npx wrangler deploy` would do it.
 migrations/0001_init.sql   schema
 src/app.ts                 routes and middleware (runtime-neutral)
 src/store.ts               SQL for users, sessions, tokens, audit, cleanup
+src/spaces.ts              shared sessions + site managers' routes (/spaces, /admin)
+src/space-store.ts         their SQL: spaces, members, requests, invitations, documents, audit, purge
+migrations/0002_spaces.sql their schema
 src/account-data.ts        account-scoped access to account_data (not routed yet)
 src/password.ts            scrypt hashing   src/password-policy.ts  password rules
 src/rate-limit.ts          D1 counters      src/email.ts            senders and messages
@@ -336,5 +405,5 @@ src/ip.ts                  what a per-IP limit counts (IPv6 by /64)
 src/validate.ts, errors.ts, crypto.ts, db.ts
 src/worker.ts              Cloudflare Workers entry (D1 binding DB, cron cleanup)
 src/node/                  Node entry: cli.ts, server.ts, sqlite.ts (adapter + migrations), static.ts
-test/                      node:test suites, helpers.ts, workers-smoke.ts
+test/                      node:test suites, helpers.ts, space-helpers.ts, workers-smoke.ts
 ```

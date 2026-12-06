@@ -135,7 +135,7 @@ describe('migrations on Node', () => {
   it('apply once, record themselves in d1_migrations like wrangler, and are idempotent', () => {
     const path = join(dir, 'migrate.sqlite');
     const db = new NodeSqliteDatabase(path);
-    assert.deepEqual(applyMigrations(db, MIGRATIONS_DIR), ['0001_init.sql']);
+    assert.deepEqual(applyMigrations(db, MIGRATIONS_DIR), ['0001_init.sql', '0002_spaces.sql']);
     assert.deepEqual(applyMigrations(db, MIGRATIONS_DIR), []);
     const tables = db.raw
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
@@ -150,6 +150,13 @@ describe('migrations on Node', () => {
       'password_resets',
       'rate_limits',
       'sessions',
+      'space_docs',
+      'space_events',
+      'space_invites',
+      'space_members',
+      'space_player_links',
+      'space_requests',
+      'spaces',
       'users',
     ]);
     db.close();

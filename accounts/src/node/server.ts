@@ -8,6 +8,7 @@ import { BASE_PATH, createAccountsApp, type Deps } from '../app.ts';
 import { loadConfig, type Config } from '../config.ts';
 import { OutboxSender, selectEmailSender, type EmailSender } from '../email.ts';
 import { createPasswordHasher, type PasswordHasher } from '../password.ts';
+import { cleanupSpaces } from '../space-store.ts';
 import { cleanup } from '../store.ts';
 import { createTurnstileVerifier } from '../turnstile.ts';
 import { openDatabase, type NodeSqliteDatabase } from './sqlite.ts';
@@ -133,7 +134,10 @@ export function startNodeServer(options: NodeServerOptions): Promise<RunningServ
   };
 
   const sweep = setInterval(() => {
-    cleanup(db, Date.now()).catch((err: unknown) => console.error('[accounts] cleanup failed:', err));
+    const now = Date.now();
+    cleanup(db, now)
+      .then(() => cleanupSpaces(db, now))
+      .catch((err: unknown) => console.error('[accounts] cleanup failed:', err));
   }, 60 * 60 * 1000);
   sweep.unref();
 

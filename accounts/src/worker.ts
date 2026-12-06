@@ -5,6 +5,7 @@ import { loadConfig } from './config.ts';
 import type { SqlDatabase } from './db.ts';
 import { OutboxSender, selectEmailSender, type CloudflareEmailBinding } from './email.ts';
 import { createPasswordHasher } from './password.ts';
+import { cleanupSpaces } from './space-store.ts';
 import { cleanup } from './store.ts';
 import { createTurnstileVerifier } from './turnstile.ts';
 
@@ -57,8 +58,10 @@ export default {
   fetch(request: Request, env: WorkerEnv, ctx: ExecutionContextLike): Response | Promise<Response> {
     return app.fetch(request, env, ctx as never);
   },
-  // Daily housekeeping (cron in wrangler.jsonc): expired sessions, old tokens, stale counters.
+  // Daily housekeeping (cron in wrangler.jsonc): expired sessions, old tokens, stale counters; then the
+  // spaces' - deleted spaces purged after 30 days, old deletions forgotten, old requests and invitations.
   scheduled(_event: unknown, env: WorkerEnv, ctx: ExecutionContextLike): void {
-    ctx.waitUntil(cleanup(env.DB, Date.now()));
+    const now = Date.now();
+    ctx.waitUntil(cleanup(env.DB, now).then(() => cleanupSpaces(env.DB, now)));
   },
 };
