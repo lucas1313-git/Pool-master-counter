@@ -41,6 +41,24 @@ Not part of the app - helpers for testing and for running this machine's own cop
   where it was, no flashing, and the colour kept across a redraw of the cards.
   `node tests/probe_camera_icon_states.js http://localhost:4237/ [screenshot dir]` against a test
   server (`HOME=tests/tmphome PORT=4237 node server/server.js`).
+- `probe_account_pages.js` - 👤 the account pages (signup, login, forgot-password, reset-password,
+  verify-email, account - js/account-client.js, css/account.css) against the backend's contract, with
+  no backend: its own server on 4957 serves the files as Cloudflare does (/login is login.html) and an
+  in-memory fake of /api/account/* that checks each POST's Origin and JSON as the real one does.
+  Not signed in, /account goes to /login; sign up - the checks before sending (nothing sent), a weak
+  password and a taken email inline under their fields, 👁 Show, the button off while it's sent, the
+  account page after with the welcome; the account page - the user, "Not confirmed yet", 🔁 Resend
+  (and 429), change the password (wrong current one, weak, done), sign out; sign in - wrong password,
+  429, by keyboard, ?next= on this site only (//evil.example → the account page), the links carrying
+  it; forgot - the same sentence whatever the email, 429 said; reset from the link - the code out of
+  the address bar and out of every Referer, too short, done (signed in), a used link, no code; verify
+  - done, a used link signed in (Send a new link) and signed out; Turnstile with a site key in the
+  config (a stand-in for Cloudflare's script: its token sent, a new one after turnstile_failed);
+  analytics on: nothing typed, no link code in what it sends; no backend (a 404 page): "Accounts
+  aren't available right now"; French; links as the page is addressed (login → signup, login.html →
+  signup.html); nothing wider than 390px; no page errors. `node tests/probe_account_pages.js
+  [screenshot dir]` (PMC_SITE=<dir> for another build - the public one; in a worktree without
+  tests/node_modules, NODE_PATH=<the main checkout>/tests/node_modules).
 - `test_voice_parser.js` - the voice commands' sentence parser on its own, in Node: every sentence
   on the "Voice commands" sheet and the usual mishearings ("Luke" for Luc, "at one point", "race 2
   7", "Luigi's", "queue score") into the right command and players; unknown and doubled names
