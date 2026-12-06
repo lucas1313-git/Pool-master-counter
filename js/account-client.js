@@ -1,5 +1,5 @@
 // 👤 Accounts (2026-12-06, the owner: "a separate accounts system for future paying customers: sign up,
-// sign in, password recovery, no payments yet"): what the account pages share - signup.html, login.html,
+// sign in, password recovery, no payments yet"): what the account pages share - signup.html, signin.html,
 // forgot-password.html, reset-password.html, verify-email.html and account.html (no link to them from the
 // scoreboard yet: the owner decides).
 // - The backend (accounts/, on Cloudflare Workers) answers at /api/account/* on this same site, so its
@@ -175,7 +175,7 @@
   // the other account pages as this one is addressed: "account" on poolmastercounter.com (Cloudflare
   // serves /account.html at /account), "account.html" where the files are served as they are
   function page(name) { return name + (/\.html$/.test(location.pathname) ? ".html" : ""); }
-  var SELF = /\/(login|signup|forgot-password|reset-password|verify-email)(\.html)?$/;
+  var SELF = /\/(signin|login|signup|forgot-password|reset-password|verify-email)(\.html)?$/;
   // ?next= - only a path on this site (not another site's address, not an account form, not the API)
   function next() {
     var raw = null;

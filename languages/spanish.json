@@ -3461,5 +3461,8 @@
   "leaderboard.whyTermSkunk": "Blanqueadas: {{count}} = {{points}}",
   "leaderboard.whyTermActivity": "Partidas jugadas: log₂({{games}}) × 2 = {{points}}",
   "board.quickSettings": "Ajustes rápidos",
-  "tips.quickSettings": "⚙️ Deshacer, los ajustes de la partida y el menú están aquí"
+  "tips.quickSettings": "⚙️ Deshacer, los ajustes de la partida y el menú están aquí",
+  "welcome.tagline": "El marcador para la mesa en la que realmente juegas. Gratis, en tu navegador, incluso sin conexión.",
+  "welcome.play": "▶ Jugar",
+  "welcome.about": "Qué hace"
 }

@@ -71,8 +71,8 @@ for (const m of html.matchAll(/data-i18n(?:-[a-z-]+)?="([a-zA-Z][a-zA-Z0-9_]*\.[
 const camera = fs.readFileSync(path.join(REPO, "camera.html"), "utf8");
 for (const m of camera.matchAll(/data-i18n(?:-[a-z-]+)?="([a-zA-Z][a-zA-Z0-9_]*\.[a-zA-Z0-9_.]+)"/g)) used.add(m[1]);
 for (const m of camera.matchAll(/\bCT\("([a-zA-Z][a-zA-Z0-9_]*\.[a-zA-Z0-9_.]*[a-zA-Z0-9_])"/g)) used.add(m[1]);
-// the account pages' (👤 signup, login...): data-i18n there, CT("…") and their "acct.*" words in js/account-client.js
-const ACCOUNT_PAGES = ["signup.html", "login.html", "forgot-password.html", "reset-password.html", "verify-email.html", "account.html", "js/account-client.js"];
+// the account pages' (👤 signup, signin...): data-i18n there, CT("…") and their "acct.*" words in js/account-client.js
+const ACCOUNT_PAGES = ["signup.html", "signin.html", "forgot-password.html", "reset-password.html", "verify-email.html", "account.html", "js/account-client.js"];
 for (const f of ACCOUNT_PAGES) {
   const s = fs.readFileSync(path.join(REPO, f), "utf8");
   for (const m of s.matchAll(/data-i18n(?:-[a-z-]+)?="([a-zA-Z][a-zA-Z0-9_]*\.[a-zA-Z0-9_.]+)"/g)) used.add(m[1]);

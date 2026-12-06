@@ -49,7 +49,7 @@
     var ua = navigator.userAgent || "";
     var kind = /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? "iPad" : /iPhone/.test(ua) ? "iPhone" : /Android/.test(ua) ? "Android" : /Mac/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : "Device";
     var page = (location.pathname.split("/").pop() || "index.html").replace(/\.html$/, "");
-    return kind + " (" + (page === "index" || !page ? "scoreboard" : page) + ")";
+    return kind + " (" + (page === "index" || page === "play" || !page ? "scoreboard" : page) + ")";
   }
 
   function pairWith(code) {

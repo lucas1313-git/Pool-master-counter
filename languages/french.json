@@ -3461,5 +3461,8 @@
   "leaderboard.whyTermSkunk": "Blanchissages : {{count}} = {{points}}",
   "leaderboard.whyTermActivity": "Parties jouées : log₂({{games}}) × 2 = {{points}}",
   "board.quickSettings": "Réglages rapides",
-  "tips.quickSettings": "⚙️ Annuler, les réglages de la partie et le menu sont ici"
+  "tips.quickSettings": "⚙️ Annuler, les réglages de la partie et le menu sont ici",
+  "welcome.tagline": "Le tableau de score pour la table sur laquelle vous jouez vraiment. Gratuit, dans votre navigateur, même hors ligne.",
+  "welcome.play": "▶ Jouer",
+  "welcome.about": "Ce qu’il fait"
 }

@@ -1,5 +1,5 @@
 // Builds the public, minified copy of the web app from the source repo.
-// usage: node build-public.js <repo root> <out dir>
+// usage: node build-public.js <repo root> <out dir> [--website]
 // - JS (app, camera client, camera page, osnet loader, inline <script>s) and
 //   CSS (stylesheet, inline <style>s) minified with esbuild; no source maps.
 // - HTML comments and indentation dropped (not inside <pre>/<textarea>).
@@ -16,11 +16,35 @@ const esbuild = require(path.join(repo, "installer/node_modules/esbuild"));
 // 👤 the account pages (js/account-client.js; the backend in accounts/ answers /api/account/* on the
 // same site) - on the website since 2026-12-06, the backend deployed (accounts/wrangler.jsonc)
 const ACCOUNTS_LIVE = true;
-const ACCOUNT_PAGES = ["signup.html", "login.html", "forgot-password.html", "reset-password.html", "verify-email.html", "account.html"];
+const ACCOUNT_PAGES = ["signup.html", "signin.html", "forgot-password.html", "reset-password.html", "verify-email.html", "account.html"];
 const ROOT_FILES = ["index.html", "camera.html", "record.html", "cues.html", "overlay.html", "follow.html", "manifest.json", "sw.js",
   "about.html", "about.fr.html", "about.es.html", "about.tl.html", "about.zh-yue.html",
   // for search engines on poolmastercounter.com (the Mac app's own file lists don't need them)
   "robots.txt", "sitemap.xml"].concat(ACCOUNTS_LIVE ? ACCOUNT_PAGES : []);
+// 🏠 poolmastercounter.com (--website: the Cloudflare build, wrangler.jsonc): its home page is a welcome page
+// (welcome.html) and the scoreboard is at /play (2026-12-06, the owner: "move the play in
+// https://poolmastercounter.com/play ... i will have a welcome page at https://poolmastercounter.com/") - the
+// links back to the scoreboard go there, the service worker keeps that page, an installed app opens there;
+// the Mac app's builds keep the scoreboard as index.html
+const WEBSITE = process.argv.indexOf("--website") !== -1;
+const AS = WEBSITE ? { "index.html": "play.html", "welcome.html": "index.html" } : {};
+if (WEBSITE) ROOT_FILES.push("welcome.html");
+function swap(code, from, to, label) {
+  if (code.indexOf(from) === -1) throw new Error(label + ": " + JSON.stringify(from) + " not found");
+  return code.split(from).join(to);
+}
+function forWebsite(rel, code) {
+  if (rel === "sw.js") return swap(code, 'var PAGE = "index.html";', 'var PAGE = "play";', rel);
+  if (rel === "manifest.json") {
+    // (the app's id kept as it was - index.html - so an app added before the move still takes this manifest)
+    const m = JSON.parse(code);
+    m.id = "/index.html";
+    m.start_url = "play";
+    return JSON.stringify(m, null, 2) + "\n";
+  }
+  if (path.extname(rel) === ".html" && rel !== "welcome.html") return code.split('href="index.html"').join('href="play"');
+  return code;
+}
 const DIRS = ["css", "js", "languages", "icons", "camera", "data", "settings", "rules", "docs/screenshots"];
 // source-only files inside the copied folders
 const SKIP = [/(^|\/)README\.md$/, /^camera\/models\/(osnet|dinov2|depth|segment)\/convert\.py$/, /(^|\/)\.DS_Store$/];
@@ -71,14 +95,15 @@ const files = ROOT_FILES.concat(DIRS.flatMap(listFiles))
   .filter((f) => KEEP.some((r) => r.test(f)) || !SKIP.some((r) => r.test(f)));
 let before = 0, after = 0;
 for (const rel of files) {
-  const src = path.join(repo, rel), dst = path.join(out, rel);
+  const src = path.join(repo, rel), dst = path.join(out, AS[rel] || rel);
   fs.mkdirSync(path.dirname(dst), { recursive: true });
   const ext = path.extname(rel);
   if (VENDOR.some((r) => r.test(rel)) || ![".js", ".css", ".html", ".json"].includes(ext)) {
     fs.copyFileSync(src, dst);
     continue;
   }
-  const code = fs.readFileSync(src, "utf8");
+  let code = fs.readFileSync(src, "utf8");
+  if (WEBSITE) code = forWebsite(rel, code);
   let min;
   if (ext === ".js") min = minJs(code, rel);
   else if (ext === ".css") min = minCss(code, rel);
@@ -92,7 +117,7 @@ for (const rel of files) {
 // stops the build
 const PART = 24 * 1024 * 1024, SPLIT_OK = ["camera/models/depth/depth.bin"];
 for (const rel of files) {
-  const dst = path.join(out, rel);
+  const dst = path.join(out, AS[rel] || rel);
   if (!fs.existsSync(dst) || fs.statSync(dst).size <= PART) continue;
   if (SPLIT_OK.indexOf(rel) === -1) throw new Error(rel + " is over 24 MiB and nothing puts it back together from parts");
   const buf = fs.readFileSync(dst);
@@ -113,4 +138,6 @@ fs.writeFileSync(path.join(out, ".nojekyll"), "");
 const accountPaths = ACCOUNT_PAGES.map((f) => f.replace(/\.html$/, "")).reduce((list, p) => list.concat(["/" + p, "/" + p + ".html"]), []);
 fs.writeFileSync(path.join(out, "_headers"), ["/*", "  Strict-Transport-Security: max-age=31536000", "  X-Content-Type-Options: nosniff", ""].concat(
   accountPaths.reduce((lines, p) => lines.concat([p, "  X-Frame-Options: DENY", "  Content-Security-Policy: frame-ancestors 'none'", "  Referrer-Policy: strict-origin", ""]), [])).join("\n"));
-console.log("public build: " + files.length + " files, code " + (before / 1024 / 1024).toFixed(2) + " MB -> " + (after / 1024 / 1024).toFixed(2) + " MB, in " + out);
+// (the sign-in page's address before 2026-12-06)
+if (WEBSITE) fs.writeFileSync(path.join(out, "_redirects"), ["/login /signin 301", "/login.html /signin 301", ""].join("\n"));
+console.log("public build: " + (WEBSITE ? "website, " : "") + files.length + " files, code " + (before / 1024 / 1024).toFixed(2) + " MB -> " + (after / 1024 / 1024).toFixed(2) + " MB, in " + out);

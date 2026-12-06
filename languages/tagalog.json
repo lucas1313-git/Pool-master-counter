@@ -3461,5 +3461,8 @@
   "leaderboard.whyTermSkunk": "Panalong may skunk: {{count}} = {{points}}",
   "leaderboard.whyTermActivity": "Mga nalarong laro: log₂({{games}}) × 2 = {{points}}",
   "board.quickSettings": "Quick settings",
-  "tips.quickSettings": "⚙️ Narito ang I-undo, ang Settings ng laro at ang Menu"
+  "tips.quickSettings": "⚙️ Narito ang I-undo, ang Settings ng laro at ang Menu",
+  "welcome.tagline": "Ang scoreboard para sa mesang tunay mong nilalaruan. Libre, sa browser mo, kahit offline.",
+  "welcome.play": "▶ Maglaro",
+  "welcome.about": "Ano ang ginagawa nito"
 }

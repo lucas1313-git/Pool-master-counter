@@ -3461,5 +3461,8 @@
   "leaderboard.whyTermSkunk": "Skunk wins: {{count}} = {{points}}",
   "leaderboard.whyTermActivity": "Games played: log₂({{games}}) × 2 = {{points}}",
   "board.quickSettings": "Quick settings",
-  "tips.quickSettings": "⚙️ Undo, the game's settings and the menu are here"
+  "tips.quickSettings": "⚙️ Undo, the game's settings and the menu are here",
+  "welcome.tagline": "The scoreboard for the table you actually play on. Free, runs in your browser, works offline.",
+  "welcome.play": "▶ Play",
+  "welcome.about": "What it does"
 }

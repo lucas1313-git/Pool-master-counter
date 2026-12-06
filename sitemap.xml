@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- poolmastercounter.com: the app and its About page in each language, at the clean addresses Cloudflare
+<!-- poolmastercounter.com: the welcome page, the app (/play, 2026-12-06) and its About page in each language, at the clean addresses Cloudflare
      serves (about.fr.html is at /about.fr). The About pages list each other with hreflang themselves. -->
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://poolmastercounter.com/</loc></url>
+  <url><loc>https://poolmastercounter.com/play</loc></url>
   <url><loc>https://poolmastercounter.com/about</loc></url>
   <url><loc>https://poolmastercounter.com/about.fr</loc></url>
   <url><loc>https://poolmastercounter.com/about.es</loc></url>

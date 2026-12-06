@@ -41,14 +41,14 @@ Not part of the app - helpers for testing and for running this machine's own cop
   where it was, no flashing, and the colour kept across a redraw of the cards.
   `node tests/probe_camera_icon_states.js http://localhost:4237/ [screenshot dir]` against a test
   server (`HOME=tests/tmphome PORT=4237 node server/server.js`).
-- `probe_account_pages.js` - 👤 the account pages (signup, login, forgot-password, reset-password,
+- `probe_account_pages.js` - 👤 the account pages (signup, signin, forgot-password, reset-password,
   verify-email, account - js/account-client.js, css/account.css) against the backend's contract, with
   no backend: its own server on 4910 (PROBE_PORT to change it) serves the files as Cloudflare does
-  (/login is login.html) and an in-memory fake of /api/account/* that checks each POST's Origin and
+  (/signin is signin.html) and an in-memory fake of /api/account/* that checks each POST's Origin and
   JSON as the real one does - and, like it, requires a confirmed email address (sign-up signs nobody
   in, sign-in for an unconfirmed address 403 email_not_verified, email/resend { email } without a
   session, 202 for any address).
-  Not signed in, /account goes to /login; sign up - the checks before sending (nothing sent), a weak
+  Not signed in, /account goes to /signin; sign up - the checks before sending (nothing sent), a weak
   password and a taken email inline under their fields, 👁 Show, the button off while it's sent, then
   "📧 Check your email" (the address in bold, no session cookie, 🔁 Send it again - and 429); sign in
   before confirming - "Confirm your email address first", Send the link again (gone when another
@@ -68,7 +68,7 @@ Not part of the app - helpers for testing and for running this machine's own cop
   again, sign in's Send the link again and the verify page's new-link form); French (the new states
   too); analytics on: nothing typed, no
   link code in what it sends; no backend (a 404 page): "Accounts aren't available right now";
-  links as the page is addressed (login → signup, login.html → signup.html); every form method=post
+  links as the page is addressed (signin → signup, signin.html → signup.html); every form method=post
   (with scripts off, Enter puts no password in the address); framed by another site: hidden, by this
   site: shown; nothing wider than 390px; no page errors. `node tests/probe_account_pages.js
   [screenshot dir]` (PMC_SITE=<dir> for another build - the public one; in a worktree without

@@ -23,6 +23,10 @@ var SHELL = "pmc-shell-" + VERSION;
 var DATA = "pmc-data";
 var MODELS = "pmc-models";
 var NETWORK_WAIT_MS = 3000;
+// the app's page: index.html - "play" on poolmastercounter.com, whose home is a welcome page since
+// 2026-12-06 (the public build's --website sets it: tests/publicbuild/build-public.js)
+var PAGE = "index.html";
+var PAGE_PATHS = PAGE === "index.html" ? ["/", "/index.html"] : ["/" + PAGE, "/" + PAGE + ".html"];
 
 function scopePath(path) {
   return new URL(path, self.registration.scope).href;
@@ -58,7 +62,7 @@ function cachePage(cache, response) {
         });
       });
     })).then(function () {
-      return cache.put(scopePath("index.html"), plain(response, html));
+      return cache.put(scopePath(PAGE), plain(response, html));
     });
   });
 }
@@ -66,7 +70,7 @@ function cachePage(cache, response) {
 self.addEventListener("install", function (event) {
   event.waitUntil(
     caches.open(SHELL).then(function (cache) {
-      return fetch(scopePath("index.html"), { cache: "reload" }).then(function (res) {
+      return fetch(scopePath(PAGE), { cache: "reload" }).then(function (res) {
         if (!res.ok) throw new Error("the page: " + res.status);
         return Promise.all([
           cachePage(cache, res),
@@ -84,7 +88,7 @@ self.addEventListener("install", function (event) {
 self.addEventListener("activate", function (event) {
   event.waitUntil(
     // the caches of the versions before go only once this one's holds the page
-    caches.open(SHELL).then(function (cache) { return cache.match(scopePath("index.html")); }).then(function (page) {
+    caches.open(SHELL).then(function (cache) { return cache.match(scopePath(PAGE)); }).then(function (page) {
       if (!page) return null;
       return caches.keys().then(function (keys) {
         return Promise.all(keys.filter(function (k) { return k.indexOf("pmc-shell-") === 0 && k !== SHELL; }).map(function (k) { return caches.delete(k); }));
@@ -128,7 +132,7 @@ function fromNetworkFirst(cacheName, request, key) {
 var pageRefresh = Promise.resolve(); // the background fetch of the page, while it runs
 function pageFromCache(request, event) {
   return caches.open(SHELL).then(function (cache) {
-    var key = scopePath("index.html");
+    var key = scopePath(PAGE);
     return cache.match(key).then(function (hit) {
       var update = fetch(request, { cache: "no-store" }).then(function (res) {
         // (kept only whole - the page still goes to who asked for it)
@@ -151,7 +155,7 @@ function pageFromCache(request, event) {
 // the tag of the page kept now (its js/app.js?v=), once the refresh is done
 function keptPageTag() {
   return pageRefresh.then(function () {
-    return caches.open(SHELL).then(function (cache) { return cache.match(scopePath("index.html")); });
+    return caches.open(SHELL).then(function (cache) { return cache.match(scopePath(PAGE)); });
   }).then(function (hit) {
     return hit ? hit.text().then(function (html) { var m = /js\/app\.js\?v=([^"']+)/.exec(html); return m ? m[1] : null; }) : null;
   }).catch(function () { return null; });
@@ -172,8 +176,16 @@ self.addEventListener("fetch", function (event) {
   var path = url.pathname.slice(new URL(self.registration.scope).pathname.length - 1);
   if (/^\/(api|voice|ws)(\/|$)/.test(path)) return;
   if (request.mode === "navigate") {
-    if (path === "/" || path === "/index.html") {
+    if (PAGE_PATHS.indexOf(path) !== -1) {
       event.respondWith(pageFromCache(request, event));
+      return;
+    }
+    // (the website's welcome page - an app added to a home screen before the move opens it, then goes on
+    // to the scoreboard: with no network and none kept, the scoreboard itself)
+    if (PAGE !== "index.html" && (path === "/" || path === "/index.html")) {
+      event.respondWith(fromNetworkFirst(DATA, request, url.origin + url.pathname).catch(function (err) {
+        return caches.open(SHELL).then(function (cache) { return cache.match(scopePath(PAGE)); }).then(function (page) { if (page) return page; throw err; });
+      }));
       return;
     }
     event.respondWith(fromNetworkFirst(DATA, request, url.origin + url.pathname));

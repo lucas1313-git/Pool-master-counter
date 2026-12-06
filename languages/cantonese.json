@@ -3461,5 +3461,8 @@
   "leaderboard.whyTermSkunk": "剃光頭贏局：{{count}} = {{points}}",
   "leaderboard.whyTermActivity": "打咗嘅局：log₂({{games}}) × 2 = {{points}}",
   "board.quickSettings": "快速設定",
-  "tips.quickSettings": "⚙️ 撤銷、今局設定同選單喺度"
+  "tips.quickSettings": "⚙️ 撤銷、今局設定同選單喺度",
+  "welcome.tagline": "為你真正打緊嗰張枱而設嘅計分板。免費、喺瀏覽器度就用得，冇網都得。",
+  "welcome.play": "▶ 開始玩",
+  "welcome.about": "佢做到啲乜"
 }

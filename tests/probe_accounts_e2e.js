@@ -149,7 +149,7 @@ async function apiLogin(email, password) {
       return verifyPage(pg);
     }
     async function signIn(pg, email, password, page) {
-      await go(pg, page || "login");
+      await go(pg, page || "signin");
       await type(pg, "#email", email);
       await type(pg, "#password", password);
     }
@@ -174,7 +174,7 @@ async function apiLogin(email, password) {
     await signIn(a, LUC, PASS1);
     await submit(a);
     let s = await status(a);
-    check("sign in before confirming: “Confirm your email address first - we sent you a link when you signed up.”, Send the link again, still on sign in, no cookie", s.text === "Confirm your email address first - we sent you a link when you signed up." && !(await a.$eval("#unconfirmed", (el) => el.hidden)) && (await here(a)) === "/login" && !(await sessionCookie(a)), s);
+    check("sign in before confirming: “Confirm your email address first - we sent you a link when you signed up.”, Send the link again, still on sign in, no cookie", s.text === "Confirm your email address first - we sent you a link when you signed up." && !(await a.$eval("#unconfirmed", (el) => el.hidden)) && (await here(a)) === "/signin" && !(await sessionCookie(a)), s);
     let api = await apiLogin(LUC, PASS1);
     const apiWrong = await apiLogin(LUC, "not my password at all");
     check("…the API: 403 email_not_verified for the right password (no cookie); a wrong one is still 401 invalid_credentials", api.status === 403 && api.body.error === "email_not_verified" && !api.cookie && apiWrong.status === 401 && apiWrong.body.error === "invalid_credentials", { api, apiWrong });
@@ -257,8 +257,8 @@ async function apiLogin(email, password) {
     await openAccount(a);
     await Promise.all([a.waitForNavigation({ waitUntil: "networkidle0" }), a.click("#signOutBtn")]);
     s = await status(a);
-    check("Sign out: on to sign in - “You've signed out.”, the cookie gone", (await here(a)) === "/login" && /You've signed out/.test(s.text) && !(await sessionCookie(a)), { at: await here(a), s });
-    check("signed out: the account page goes to sign in", (await openAccount(a)) === "/login");
+    check("Sign out: on to sign in - “You've signed out.”, the cookie gone", (await here(a)) === "/signin" && /You've signed out/.test(s.text) && !(await sessionCookie(a)), { at: await here(a), s });
+    check("signed out: the account page goes to sign in", (await openAccount(a)) === "/signin");
     await signIn(a, LUC, PASS1);
     await submitAway(a);
     await a.waitForSelector("#who:not([hidden])", { timeout: 8000 }).catch(() => {});
@@ -271,7 +271,7 @@ async function apiLogin(email, password) {
     await submit(w);
     s = await status(w);
     const pf = await field(w, "password");
-    check("a wrong password (401 invalid_credentials): “don't match”, the password marked, still on sign in", /don't match/.test(s.text) && pf.invalid && (await here(w)) === "/login", { s, pf });
+    check("a wrong password (401 invalid_credentials): “don't match”, the password marked, still on sign in", /don't match/.test(s.text) && pf.invalid && (await here(w)) === "/signin", { s, pf });
 
     // ---- forgot → the outbox link → reset → signed in ----
     const r = await fresh();
@@ -299,7 +299,7 @@ async function apiLogin(email, password) {
     await r.waitForSelector("#who:not([hidden])", { timeout: 8000 }).catch(() => {});
     acct = await account(r);
     check("reset: done - signed in on the account page, “Your new password is saved”", acct.path === "/account" && acct.email === LUC && /new password is saved/.test(acct.status), acct);
-    check("…the session the other browser had is gone (signed out everywhere)", (await openAccount(a)) === "/login");
+    check("…the session the other browser had is gone (signed out everywhere)", (await openAccount(a)) === "/signin");
     await go(r, resetLink);
     await type(r, "#password", "another long pass phrase");
     await submit(r);
@@ -331,7 +331,7 @@ async function apiLogin(email, password) {
     const after = (await sessionCookie(r) || {}).value;
     check("change password: “Your password has been changed”", /Your password has been changed/.test(s.text), s);
     check("…this browser still signed in, with a new session token", after && after !== before && (await openAccount(r)) === "/account", { changed: after !== before });
-    check("…the other browser's session signed out", (await openAccount(a)) === "/login");
+    check("…the other browser's session signed out", (await openAccount(a)) === "/signin");
     await signIn(a, LUC, PASS2);
     await submit(a);
     check("…the old password refused", /don't match/.test((await status(a)).text));
@@ -341,11 +341,11 @@ async function apiLogin(email, password) {
 
     // ---- ?next= that the browser tidies into another site ----
     const n = await fresh();
-    await signIn(n, NADIA, NPASS, "login?next=%2F.%2F%2Fevil.example%2Fsteal");
+    await signIn(n, NADIA, NPASS, "signin?next=%2F.%2F%2Fevil.example%2Fsteal");
     await submitAway(n);
     const landed = await n.evaluate(() => location.origin + location.pathname);
     check("?next=/.//evil.example/steal: signed in, still on this site (the account page)", landed === ORIGIN + "/account", landed);
-    await signIn(n, NADIA, NPASS, "login?next=%2Fabout");
+    await signIn(n, NADIA, NPASS, "signin?next=%2Fabout");
     // (signed in already: the form signs in again and goes on)
     await submitAway(n);
     check("?next=/about: on to /about", (await here(n)) === "/about");
@@ -363,7 +363,7 @@ async function apiLogin(email, password) {
     check("the 11th: “Too many tries. Please wait 15 minutes”", /Too many tries\. Please wait 15 minutes/.test(answers[10]), answers[10]);
     await type(l, "#password", PASS3);
     await submit(l);
-    check("…and the right password too, while it lasts (still on sign in)", /Too many tries/.test((await status(l)).text) && (await here(l)) === "/login");
+    check("…and the right password too, while it lasts (still on sign in)", /Too many tries/.test((await status(l)).text) && (await here(l)) === "/signin");
     const limited = await fetch(API + "/login", { method: "POST", headers: { Origin: ORIGIN, "Content-Type": "application/json" }, body: JSON.stringify({ email: LUC, password: PASS3 }) });
     const limitedBody = await limited.json();
     check("…the API: 429 rate_limited with retryAfter and a Retry-After header", limited.status === 429 && limitedBody.error === "rate_limited" && limitedBody.retryAfter > 800 && limited.headers.get("retry-after") === String(limitedBody.retryAfter), { status: limited.status, limitedBody });

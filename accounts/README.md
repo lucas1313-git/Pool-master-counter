@@ -309,7 +309,7 @@ Nothing below has been done. Each step changes the Cloudflare account.
 10. **Pages**: the public build (`tests/publicbuild/build-public.js`) must list the new account pages
     (`ROOT_FILES`) for them to reach the site.
 11. **Headers on the pages** (the API sends its own; the pages are the site Worker's static files,
-    which send none): a `_headers` file in the built site (`dist/`) with, for `/login`, `/signup`,
+    which send none): a `_headers` file in the built site (`dist/`) with, for `/signin`, `/signup`,
     `/forgot-password`, `/reset-password`, `/verify-email`, `/account` (and their `.html`):
     `X-Frame-Options: SAMEORIGIN`, `Content-Security-Policy: frame-ancestors 'self'`,
     `Referrer-Policy: strict-origin-when-cross-origin`, `X-Content-Type-Options: nosniff`, and
