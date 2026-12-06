@@ -13561,3 +13561,146 @@ body.network-guest-mode #league-add-member-contact-fields {
 #app:not(.focus-mode) .board-show-all-btn {
   display: none;
 }
+
+/* ---------------------------------------------------------------------
+   🧩 Features (js/app.js FEATURE_GROUPS, applyFeatureClasses): a feature
+   switched off puts html.feature-off-<id> on the page, and everything
+   marked data-feature="<id>" goes - with the bits each one builds in code
+   (rating badges, the score cards' camera icons, a name's › to its page).
+   data-feature-any boxes go once all they hold has gone (.feature-empty).
+   --------------------------------------------------------------------- */
+html.feature-off-teams [data-feature~="teams"],
+html.feature-off-winnerStays [data-feature~="winnerStays"],
+html.feature-off-rotation [data-feature~="rotation"],
+html.feature-off-shotClock [data-feature~="shotClock"],
+html.feature-off-timedSession [data-feature~="timedSession"],
+html.feature-off-practice [data-feature~="practice"],
+html.feature-off-events [data-feature~="events"],
+html.feature-off-raceTools [data-feature~="raceTools"],
+html.feature-off-standings [data-feature~="standings"],
+html.feature-off-recentGames [data-feature~="recentGames"],
+html.feature-off-ratings [data-feature~="ratings"],
+html.feature-off-ratings .rating-badge,
+html.feature-off-ratings .rating-pronostic,
+html.feature-off-ratings .roster-edit-rating-btn,
+html.feature-off-ratings .all-player-rating-status,
+html.feature-off-ratings .player-rating-graph-wrap,
+html.feature-off-leaderboard [data-feature~="leaderboard"],
+html.feature-off-historyGraphs [data-feature~="historyGraphs"],
+html.feature-off-stats [data-feature~="stats"],
+html.feature-off-stats .player-link-icon,
+html.feature-off-stats .roster-stats-btn,
+html.feature-off-dayReport [data-feature~="dayReport"],
+html.feature-off-endNight [data-feature~="endNight"],
+html.feature-off-night3d [data-feature~="night3d"],
+html.feature-off-aiTake [data-feature~="aiTake"],
+html.feature-off-tournaments [data-feature~="tournaments"],
+html.feature-off-leagues [data-feature~="leagues"],
+html.feature-off-challonge [data-feature~="challonge"],
+html.feature-off-multiTables [data-feature~="multiTables"],
+html.feature-off-camera [data-feature~="camera"],
+html.feature-off-camera .scorecard-camera-badge,
+html.feature-off-camera .roster-camera-enrolled,
+html.feature-off-camera .roster-camera-enroll-btn,
+html.feature-off-recording [data-feature~="recording"],
+html.feature-off-voiceControl [data-feature~="voiceControl"],
+html.feature-off-audioScore [data-feature~="audioScore"],
+html.feature-off-contacts [data-feature~="contacts"],
+html.feature-off-wizard [data-feature~="wizard"],
+html.feature-off-backup [data-feature~="backup"],
+.feature-empty {
+  display: none !important;
+}
+
+/* the panel: Basic / Full side by side (Custom when it's that), then a
+   bordered box per group with its switches - big enough for the table */
+.features-presets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+.features-preset {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  padding: 10px 16px;
+  border: 2px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg-card);
+  color: var(--text);
+  cursor: pointer;
+}
+.features-preset:has(input:checked) {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 22%, var(--bg-card));
+}
+.features-preset input {
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  flex: 0 0 auto;
+  accent-color: var(--accent);
+}
+.features-preset:has(input:disabled) {
+  cursor: default;
+}
+.features-preset-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.features-preset-text b {
+  font-size: 1.25rem;
+}
+.features-preset-text small {
+  color: var(--text-dim);
+  font-size: 0.95rem;
+}
+.features-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+  gap: 12px 14px;
+  margin-top: 12px;
+}
+.features-group {
+  min-width: 0;
+  margin: 0;
+  padding: 0 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 2px solid color-mix(in srgb, var(--text) 30%, transparent);
+  border-radius: 14px;
+}
+.features-group-name {
+  padding: 0 8px;
+  font-size: 1.1rem;
+  font-weight: 800;
+  color: var(--accent);
+}
+.checkbox-row.checkbox-row-prominent.feature-row {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  min-height: 56px;
+  gap: 12px;
+}
+.feature-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.feature-name {
+  font-size: 1.1rem;
+}
+.feature-hint,
+.feature-in-use {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+.feature-in-use {
+  font-style: italic;
+}

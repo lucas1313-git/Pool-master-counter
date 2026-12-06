@@ -796,6 +796,9 @@
   var finishTimer = null, maxTimer = null, liveHideTimer = null, session = 0;
 
   function bridge() { return root.PMCVoiceBridge || null; }
+  // 🧩 Voice Control hidden on the scoreboard (☰ Menu › 🧩 Features): no
+  // listening - the "." key and the clicker are plain keys again
+  function allowed() { var b = bridge(); return !b || !b.allowed || b.allowed(); }
   function t(key, vars) { var b = bridge(); return b ? b.t(key, vars) : key; }
   function el(id) { return document.getElementById(id); }
 
@@ -826,6 +829,7 @@
   function start(from) {
     if (listening) return;
     if (!supported()) return;
+    if (!allowed()) return;
     if (rec) { try { rec.abort(); } catch (e) {} rec = null; }
     clearTimeout(finishTimer);
     var my = ++session;
@@ -955,6 +959,11 @@
     var remote = !!(opts && opts.remote);
     var b = bridge();
     if (!b) return null;
+    if (!allowed()) {
+      var off = { ok: false, text: t("features.hiddenVoice", { feature: t("features.voiceControl") }) };
+      report(off, remote);
+      return { heard: alternatives[0], cmd: null, result: off };
+    }
     var ctx = b.context();
     var u = understand(alternatives, ctx);
     showLive("🎤 “" + (u.heard || alternatives[0]) + "”", u.cmd ? "heard" : "missed");
@@ -1183,7 +1192,7 @@
         return;
       }
       var clicker = clickerCode();
-      if (clicker && (e.code || e.key) === clicker && !typingInText(e.target)) {
+      if (clicker && (e.code || e.key) === clicker && !typingInText(e.target) && allowed()) {
         e.preventDefault();
         e.stopPropagation();
         if (e.repeat) return;
@@ -1196,15 +1205,15 @@
         closeSheet();
         return;
       }
-      if (e.code !== HOLD_KEY_CODE || typingInText(e.target)) return;
+      if (e.code !== HOLD_KEY_CODE || typingInText(e.target) || !allowed()) return;
       e.preventDefault();
       e.stopPropagation();
       if (!e.repeat) start("key");
     }, true);
     document.addEventListener("keyup", function (e) {
       var clicker = clickerCode();
-      if (clicker && (e.code || e.key) === clicker && !typingInText(e.target)) { e.preventDefault(); e.stopPropagation(); return; }
-      if (e.code !== HOLD_KEY_CODE || typingInText(e.target)) return;
+      if (clicker && (e.code || e.key) === clicker && !typingInText(e.target) && allowed()) { e.preventDefault(); e.stopPropagation(); return; }
+      if (e.code !== HOLD_KEY_CODE || typingInText(e.target) || !allowed()) return;
       e.preventDefault();
       e.stopPropagation();
       stop();

@@ -186,6 +186,134 @@
     if (changed) saveState();
   })();
 
+  // ---------------------------------------------------------------------
+  // 🧩 Features (2026-12-06, the user: "a setting page that would remove
+  // features and keep only the bare minimum, players and score, and current
+  // session ... a bunch of checkboxes clickeable to add or remove
+  // functionnality ... a default basic and the actual setup"): ☰ Menu ›
+  // 🧩 Features opens its panel on the full page. A feature switched off
+  // hides its ways in - buttons, panels, ☰ Menu and ⚙️ Quick settings items,
+  // help lines, its keys, its voice sentences and its popups. Nothing is
+  // deleted or changed: switched on again, everything is back as it was. A
+  // session switch that's on (Teams, Winner Stays, a rotation, a clock,
+  // Practice...) stays on the screen until it's turned off, so hiding never
+  // strands it. Presets Basic and Full; any box changed after one is Custom.
+  // This device's own, like the theme - and in a backup with it
+  // (deviceSettingKeys), put back only where the theme is.
+  // ---------------------------------------------------------------------
+  var FEATURES_KEY = "poolMasterCounter.features.v1";
+  // ⬇ THE SWITCH for new visitors. false: everyone starts on Full - the whole
+  // app, as it has always been (the browser tests start from empty storage
+  // and expect it). true: a new visitor - nothing on this device yet, the
+  // first-launch screen showing - starts on Basic. A device already in use
+  // keeps its own choice either way (none made: Full).
+  var BASIC_FOR_NEW_VISITORS = false;
+  // The switches, in their groups, in order. Each box's id is "feature-" +
+  // its id, so Usage tracking's setting_change says which ones get turned off.
+  var FEATURE_GROUPS = [
+    { key: "features.grpTable", ids: ["teams", "winnerStays", "rotation", "shotClock", "timedSession", "practice", "events", "raceTools"] },
+    { key: "features.grpScores", ids: ["standings", "recentGames", "ratings", "leaderboard", "historyGraphs", "stats"] },
+    { key: "features.grpReports", ids: ["dayReport", "endNight", "night3d", "aiTake"] },
+    { key: "features.grpEvents", ids: ["tournaments", "leagues", "challonge", "multiTables"] },
+    { key: "features.grpVideo", ids: ["camera", "recording", "voiceControl", "audioScore"] },
+    { key: "features.grpData", ids: ["contacts", "wizard", "backup"] }
+  ];
+  var FEATURE_ICONS = {
+    teams: "👥", winnerStays: "🎱", rotation: "🔄", shotClock: "⏱️", timedSession: "⏰", practice: "🧪", events: "🎯", raceTools: "🏁",
+    standings: "📋", recentGames: "🕘", ratings: "🔢", leaderboard: "🏆", historyGraphs: "📈", stats: "📊",
+    dayReport: "📝", endNight: "🌙", night3d: "🧊", aiTake: "🤖",
+    tournaments: "🏆", leagues: "🏅", challonge: "☁️", multiTables: "🎯",
+    camera: "📷", recording: "🎬", voiceControl: "🎤", audioScore: "🔊",
+    contacts: "📇", wizard: "🧙", backup: "💾"
+  };
+  // Basic: these on, everything else off. Always there whatever is picked:
+  // players, the score (+ / −), ↩ Undo, Current Session and the game
+  // settings, ☰ Menu, ▶️ New game, sounds, theme, language and Help.
+  // (Standings and Recent games are just the score written down; Backup &
+  // Restore keeps the data safe - its weekly reminder, and Usage tracking's
+  // Turn off live there too.)
+  var FEATURES_BASIC_ON = ["standings", "recentGames", "backup"];
+  var featureSetup = loadFeatureSetup();
+  applyFeatureClasses();
+
+  function allFeatureIds() {
+    return FEATURE_GROUPS.reduce(function (all, g) { return all.concat(g.ids); }, []);
+  }
+  // { id: true } for each feature a preset hides
+  function presetFeaturesOff(preset) {
+    var off = {};
+    if (preset === "basic") allFeatureIds().forEach(function (id) { if (FEATURES_BASIC_ON.indexOf(id) === -1) off[id] = true; });
+    return off;
+  }
+  // Basic and Full are worked out from the lists above each time (a feature
+  // added later follows its preset); Custom is the boxes as they were left
+  // (a feature added later starts on).
+  function loadFeatureSetup() {
+    var saved = null;
+    try { saved = JSON.parse(localStorage.getItem(FEATURES_KEY) || "null"); } catch (e) { saved = null; }
+    if (saved && (saved.preset === "basic" || saved.preset === "full")) return { preset: saved.preset, off: presetFeaturesOff(saved.preset) };
+    if (saved && saved.preset === "custom" && Array.isArray(saved.off)) {
+      var off = {};
+      saved.off.forEach(function (id) { if (typeof id === "string") off[id] = true; });
+      return { preset: "custom", off: off };
+    }
+    if (BASIC_FOR_NEW_VISITORS && isNewVisitorDevice()) {
+      var basic = { preset: "basic", off: presetFeaturesOff("basic") };
+      saveFeatureSetup(basic);
+      return basic;
+    }
+    return { preset: "full", off: {} };
+  }
+  // nothing on this device yet: the first-launch screen's own test
+  // (hasSeenOnboarding / isFirstTimeUser - their key spelled out, as it's
+  // set further down the file)
+  function isNewVisitorDevice() {
+    var seen = false;
+    try { seen = localStorage.getItem("poolMasterCounter.onboardingSeen.v1") === "1"; } catch (e) { seen = true; }
+    return !seen && !(state.players && state.players.length);
+  }
+  function saveFeatureSetup(setup) {
+    try {
+      localStorage.setItem(FEATURES_KEY, JSON.stringify({ preset: setup.preset, off: Object.keys(setup.off).filter(function (id) { return setup.off[id]; }) }));
+    } catch (e) {
+      if (typeof noteSaveFailure === "function") noteSaveFailure("features", e);
+    }
+  }
+  // switched on (the box ticked)
+  function featureOn(id) {
+    return !featureSetup.off[id];
+  }
+  // on the screen: switched on, or a session switch that's on right now
+  function featureShown(id) {
+    return featureOn(id) || featureInUse(id);
+  }
+  function featureInUse(id) {
+    var g = (state && state.currentGame) || {};
+    switch (id) {
+      case "teams": return g.mode === "teams";
+      case "winnerStays": return !!g.queueEnabled;
+      case "rotation": return !!(state.rotation && state.rotation.enabled && (state.rotation.order || []).length >= 2);
+      case "shotClock": return !!g.shotCounterEnabled;
+      case "timedSession": return !!g.timedTournamentEnabled;
+      case "practice": return !!noStatsMode;
+      case "events": return !!g.trackEvents;
+    }
+    return false;
+  }
+  // The page follows: html.feature-off-<id> hides everything marked
+  // data-feature="<id>" (and the feature's own built-in bits - css/style.css,
+  // "🧩 Features"); data-feature-any="<id> <id>" goes when all of them are
+  // hidden (a box holding only switchable things). Again after every redraw:
+  // a session switch turned off there goes from the screen then.
+  function applyFeatureClasses() {
+    var root = document.documentElement;
+    allFeatureIds().forEach(function (id) { root.classList.toggle("feature-off-" + id, !featureShown(id)); });
+    Array.prototype.forEach.call(document.querySelectorAll("[data-feature-any]"), function (el) {
+      var ids = el.getAttribute("data-feature-any").split(/\s+/).filter(Boolean);
+      el.classList.toggle("feature-empty", ids.length > 0 && !ids.some(featureShown));
+    });
+  }
+
   // yyyy-mm-dd-<unix seconds>-<short random> - readable creation date
   // baked right into the id, plus enough uniqueness (the random suffix)
   // that adding several players in the same second - loading a saved
@@ -1094,6 +1222,8 @@
   // lineup set by voice, the game sheet or the wizard), hasn't played in the
   // race under way
   function isRaceNewcomer(p) {
+    // (🧩 Race extras hidden: the newcomer just joins this race - no question)
+    if (!featureOn("raceTools")) return false;
     if (!p || secondRaceAsking || state.secondRace || quickCounterMode || state.currentGame.mode !== "individual" || state.currentGame.queueEnabled || !isRacing()) return false;
     // (the race under way: someone has a win in it)
     var wins = state.playerWins || {};
@@ -4514,7 +4644,7 @@
   // PMCCameraBridge.reportEnrollResult).
   var CAMERA_KEY_MAX_PLAYERS = 6;
   function cameraKeysActive() {
-    return typeof window.PMCCameraBridge.isCameraLive === "function" && window.PMCCameraBridge.isCameraLive() &&
+    return featureOn("camera") && typeof window.PMCCameraBridge.isCameraLive === "function" && window.PMCCameraBridge.isCameraLive() &&
       keypadOrderedPlayerIds.length <= CAMERA_KEY_MAX_PLAYERS;
   }
   function handleCameraKey(key) {
@@ -4724,13 +4854,14 @@
 
     // While the recording page records, "/" sets a cue - and ends it on
     // the next press (the shot counter's pause gets "/" back otherwise).
-    if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey && recorderCueReady()) {
+    // (🧩 Recording & cues hidden: they're the shot counter's again)
+    if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey && featureOn("recording") && recorderCueReady()) {
       e.preventDefault();
       recorderToggleCue("key");
       return;
     }
     // ...and "*" a 🎯 Auto cue (the shot counter's show / hide otherwise)
-    if (e.key === "*" && !e.ctrlKey && !e.metaKey && !e.altKey && recorderCueReady()) {
+    if (e.key === "*" && !e.ctrlKey && !e.metaKey && !e.altKey && featureOn("recording") && recorderCueReady()) {
       e.preventDefault();
       recorderToggleAuto("key");
       return;
@@ -5091,6 +5222,7 @@
   }
 
   function renderAll() {
+    applyFeatureClasses();
     dataChanged(); // (whatever changed before this redraw: worked out again, once)
     renderRoster();
     if (playersSheetOpen()) renderPlayersSheet();
@@ -7760,6 +7892,7 @@
   }
 
   function renderBoardStatus() {
+    applyFeatureClasses();
     var el = document.getElementById("board-status");
     if (!el) return;
     if (editingTitleNumber(el)) return; // (drawn again once the number's typed - see titleNumberInput)
@@ -8334,56 +8467,58 @@
     return [
       { key: "menu.secPlay", items: [
         { icon: "▶️", key: "menu.newGame", primary: true, when: notGuest, run: function () { closeBoardMenu(); openQuickGameModal(); } },
-        { icon: "⏹", key: "menu.stopRace", when: canStopRace, run: function () { openStopSheet("race"); } },
-        { icon: "✏️", key: "menu.fixScore", when: canFixScores, run: openFixScoreSheet },
+        { icon: "⏹", key: "menu.stopRace", feature: "raceTools", when: canStopRace, run: function () { openStopSheet("race"); } },
+        { icon: "✏️", key: "menu.fixScore", feature: "raceTools", when: canFixScores, run: openFixScoreSheet },
         { icon: "👥", key: "menu.players", children: [
           { icon: "👥", key: "menu.playersRoster", run: panel("players-panel") },
           { icon: "↕️", key: "menu.arrange", run: function () { closeBoardMenu(); setArrangeMode(true); } },
-          { icon: "👋", key: "menu.welcomePlayer", when: notGuest, run: click("btn-test-onboarding") },
-          { icon: "📇", key: "menu.contactSheet", run: click("btn-open-contact-sheet") }
+          { icon: "👋", key: "menu.welcomePlayer", feature: "contacts", when: notGuest, run: click("btn-test-onboarding") },
+          { icon: "📇", key: "menu.contactSheet", feature: "contacts", run: click("btn-open-contact-sheet") }
         ] }
       ] },
       { key: "menu.secCompete", items: [
-        { icon: "🏆", key: "menu.tournament", run: click("btn-open-tournament") },
-        { icon: "🏅", key: "menu.league", run: click("btn-open-league") },
-        { icon: "☁️", key: "menu.challonge", run: panel("challonge-panel") }
+        { icon: "🏆", key: "menu.tournament", feature: "tournaments", run: click("btn-open-tournament") },
+        { icon: "🏅", key: "menu.league", feature: "leagues", run: click("btn-open-league") },
+        { icon: "☁️", key: "menu.challonge", feature: "challonge", run: panel("challonge-panel") }
       ] },
       { key: "menu.secScores", items: [
         // (straight to them - also under 📊 Stats / the full page)
-        { icon: "📋", key: "menu.standings", run: panel("standings-panel") },
+        { icon: "📋", key: "menu.standings", feature: "standings", run: panel("standings-panel") },
         { icon: "📊", key: "menu.stats", children: [
-          { icon: "🏆", key: "menu.leaderboard", run: click("btn-open-leaderboard") },
-          { icon: "📊", key: "menu.allPlayers", run: click("btn-open-global-stats") },
-          { icon: "📋", key: "menu.standings", run: panel("standings-panel") },
-          { icon: "🕘", key: "menu.recentGames", run: panel("history-panel") }
+          { icon: "🏆", key: "menu.leaderboard", feature: "leaderboard", run: click("btn-open-leaderboard") },
+          { icon: "📊", key: "menu.allPlayers", feature: "stats", run: click("btn-open-global-stats") },
+          { icon: "📋", key: "menu.standings", feature: "standings", run: panel("standings-panel") },
+          { icon: "🕘", key: "menu.recentGames", feature: "recentGames", run: panel("history-panel") }
         ] },
         { icon: "📝", key: "menu.dayReport", children: [
-          { icon: "📝", key: "menu.todaysReport", run: panel("day-notes-panel") },
-          { icon: "🗂️", key: "menu.pastReports", run: panel("report-archive-panel") },
-          { icon: "🧊", key: "menu.night3d", run: panel("night-3d-panel") }
+          { icon: "📝", key: "menu.todaysReport", feature: "dayReport", run: panel("day-notes-panel") },
+          { icon: "🗂️", key: "menu.pastReports", feature: "dayReport", run: panel("report-archive-panel") },
+          { icon: "🧊", key: "menu.night3d", feature: "night3d", run: panel("night-3d-panel") }
         ] },
         // (tonight in one sheet: the standings, the MVP, Share)
-        { icon: "🌙", key: "menu.endNight", run: openEndNight }
+        { icon: "🌙", key: "menu.endNight", feature: "endNight", run: openEndNight }
       ] },
       { key: "menu.secVideo", items: [
-        { icon: "📷", key: "menu.camera", run: click("btn-open-camera-wizard-header") },
-        { icon: "🎬", key: "menu.recording", run: click("btn-open-recorder") },
-        { icon: "✨", key: "menu.highlights", run: openHighlightsSheet }
+        { icon: "📷", key: "menu.camera", feature: "camera", run: click("btn-open-camera-wizard-header") },
+        { icon: "🎬", key: "menu.recording", feature: "recording", run: click("btn-open-recorder") },
+        { icon: "✨", key: "menu.highlights", feature: "recording", run: openHighlightsSheet }
       ] },
       { key: "menu.secSettings", items: [
+        // 🧩 what the app shows: Basic / Full / Custom - always here, the way back
+        { icon: "🧩", key: "menu.features", run: function () { closeBoardMenu(); openFeaturesPanel(); } },
         // (2026-12-04, the user: "the term "voice" should be "Audio Score" and the button that get
         // to me telling commands should be titled "Voice Control"")
-        { icon: "🔊", key: "menu.audioScore", page: "voice" },
-        { icon: "🎤", key: "menu.voiceControl", page: "voiceControl" },
+        { icon: "🔊", key: "menu.audioScore", feature: "audioScore", page: "voice" },
+        { icon: "🎤", key: "menu.voiceControl", feature: "voiceControl", page: "voiceControl" },
         { icon: "🔊", key: "menu.sounds", page: "sounds" },
         { icon: "🎨", key: "menu.theme", select: "theme-select" },
         { icon: "🌐", key: "menu.language", select: "language-select" }
       ] },
       { key: "menu.secData", items: [
-        { icon: "💾", key: "menu.backup", run: panel("backup-panel") },
-        { icon: "🎯", key: "menu.multiTables", run: click("btn-open-group-session") },
+        { icon: "💾", key: "menu.backup", feature: "backup", run: panel("backup-panel") },
+        { icon: "🎯", key: "menu.multiTables", feature: "multiTables", run: click("btn-open-group-session") },
         { icon: "📱", key: "menu.pairedDevices", when: function () { return !document.getElementById("pairing-panel").classList.contains("hidden"); }, run: panel("pairing-panel") },
-        { icon: "🧙", key: "menu.wizard", when: notGuest, run: click("btn-open-wizard") },
+        { icon: "🧙", key: "menu.wizard", feature: "wizard", when: notGuest, run: click("btn-open-wizard") },
         { icon: "❓", key: "menu.help", run: click("btn-open-help") },
         { icon: "🔍", key: "menu.allSettings", run: function () { closeBoardMenu(); setFocusMode(false); window.scrollTo(0, 0); } }
       ] }
@@ -8433,7 +8568,12 @@
   function renderBoardMenu() {
     var list = document.getElementById("board-menu-list");
     var page = boardMenuPage;
-    var shown = function (it) { return !it.when || it.when(); };
+    // (a hidden feature's items go - 🧩 Features - and a page whose items all went)
+    var shown = function (it) {
+      if (it.feature && !featureShown(it.feature)) return false;
+      if (it.children && !it.children.some(shown)) return false;
+      return !it.when || it.when();
+    };
     list.innerHTML = "";
     document.getElementById("btn-board-menu-back").classList.toggle("hidden", !page);
     document.getElementById("board-menu-title").textContent = page ? page.icon + " " + T(page.key) : T("board.menu");
@@ -8478,6 +8618,123 @@
 
   function closeBoardMenu() {
     boardMenuOverlay.classList.add("hidden");
+  }
+
+  // ---- 🧩 Features: the panel (the switches themselves: FEATURE_GROUPS, near the top) ----
+  function openFeaturesPanel() {
+    expandAndScrollToPanel("features-panel", "btn-toggle-features-panel");
+  }
+  // the boxes, built once in their groups (their words through data-i18n)
+  function buildFeaturesPanel() {
+    var box = document.getElementById("features-groups");
+    if (!box || box.childElementCount) return;
+    FEATURE_GROUPS.forEach(function (group) {
+      var set = document.createElement("fieldset");
+      set.className = "features-group";
+      var legend = document.createElement("legend");
+      legend.className = "features-group-name";
+      legend.setAttribute("data-i18n", group.key);
+      legend.textContent = T(group.key);
+      set.appendChild(legend);
+      group.ids.forEach(function (id) {
+        var row = document.createElement("label");
+        row.className = "checkbox-row checkbox-row-prominent feature-row";
+        row.dataset.featureRow = id;
+        var input = document.createElement("input");
+        input.type = "checkbox";
+        input.id = "feature-" + id;
+        var text = document.createElement("span");
+        text.className = "feature-text";
+        var name = document.createElement("span");
+        name.className = "feature-name";
+        name.appendChild(document.createTextNode(FEATURE_ICONS[id] + " "));
+        var nameWords = document.createElement("span");
+        nameWords.setAttribute("data-i18n", "features." + id);
+        nameWords.textContent = T("features." + id);
+        name.appendChild(nameWords);
+        var hint = document.createElement("span");
+        hint.className = "feature-hint";
+        hint.setAttribute("data-i18n", "features." + id + "Hint");
+        hint.textContent = T("features." + id + "Hint");
+        var inUse = document.createElement("span");
+        inUse.className = "feature-in-use hidden";
+        inUse.setAttribute("data-i18n", "features.inUse");
+        inUse.textContent = T("features.inUse");
+        text.appendChild(name);
+        text.appendChild(hint);
+        text.appendChild(inUse);
+        row.appendChild(input);
+        row.appendChild(text);
+        set.appendChild(row);
+      });
+      box.appendChild(set);
+    });
+  }
+  function renderFeaturesPanel() {
+    buildFeaturesPanel();
+    Array.prototype.forEach.call(document.getElementsByName("features-preset"), function (r) { r.checked = r.value === featureSetup.preset; });
+    document.getElementById("features-preset-custom-option").classList.toggle("hidden", featureSetup.preset !== "custom");
+    allFeatureIds().forEach(function (id) {
+      var input = document.getElementById("feature-" + id);
+      if (!input) return;
+      input.checked = featureOn(id);
+      // (off, but on in this session: shown until it's turned off there)
+      var note = input.parentNode.querySelector(".feature-in-use");
+      if (note) note.classList.toggle("hidden", featureOn(id) || !featureInUse(id));
+    });
+    var hidden = allFeatureIds().filter(function (id) { return !featureOn(id); }).length;
+    var summary = document.getElementById("features-panel-summary");
+    if (summary) {
+      summary.textContent = featureSetup.preset === "basic" ? T("features.summaryBasic")
+        : featureSetup.preset === "full" ? T("features.summaryFull")
+        : TP("features.summaryCustom", hidden, { n: hidden });
+    }
+  }
+  // a new setup: kept, the page and the board drawn again with it (a menu
+  // open on a hidden feature's page goes back to its first page)
+  function setFeatureSetup(setup) {
+    featureSetup = setup;
+    saveFeatureSetup(setup);
+    applyFeatureClasses();
+    renderFeaturesPanel();
+    renderAll();
+    renderBoardStatus();
+    if (!boardMenuOverlay.classList.contains("hidden")) {
+      if (boardMenuPage && boardMenuPage.feature && !featureShown(boardMenuPage.feature)) boardMenuPage = null;
+      renderBoardMenu();
+    }
+  }
+  function pickFeaturePreset(preset) {
+    setFeatureSetup({ preset: preset, off: presetFeaturesOff(preset) });
+    showToast(T(preset === "basic" ? "features.toastBasic" : "features.toastFull"), "🧩 ");
+  }
+  // one box: Custom from then on - unless the boxes now match a preset
+  function toggleFeature(id, on) {
+    var off = {};
+    Object.keys(featureSetup.off).forEach(function (k) { if (featureSetup.off[k]) off[k] = true; });
+    if (on) delete off[id];
+    else off[id] = true;
+    var preset = "custom";
+    ["basic", "full"].forEach(function (p) {
+      var want = presetFeaturesOff(p);
+      var same = allFeatureIds().every(function (k) { return !!want[k] === !!off[k]; });
+      if (same) preset = p;
+    });
+    setFeatureSetup({ preset: preset, off: preset === "custom" ? off : presetFeaturesOff(preset) });
+  }
+  function wireFeaturesPanel() {
+    buildFeaturesPanel();
+    Array.prototype.forEach.call(document.getElementsByName("features-preset"), function (r) {
+      r.addEventListener("change", function () {
+        if (r.checked && (r.value === "basic" || r.value === "full")) pickFeaturePreset(r.value);
+      });
+    });
+    document.getElementById("features-groups").addEventListener("change", function (e) {
+      var t = e.target;
+      if (!t || t.type !== "checkbox" || !/^feature-/.test(t.id)) return;
+      toggleFeature(t.id.slice("feature-".length), t.checked);
+    });
+    renderFeaturesPanel();
   }
 
   // ---- 🌙 End night ----
@@ -9416,6 +9673,7 @@
   }
 
   function renderScoreboard() {
+    applyFeatureClasses();
     noteBoardScoreLine();
     renderEventBar();
     postRecorderContext(); // (the recording page names its cues from what's shown)
@@ -22918,7 +23176,9 @@
       "pmc-camera-selected-device", "pmc-camera-wizard-done",
       "pmc-room-plan", "pmc-camera-room-tags", "pmc-room-map-options", "pmc-camera-view", "poolMasterCounter.quickGameRace.v1",
       // (how the Leaderboard picks its leader; 📈 History's graphs, players and range)
-      "poolMasterCounter.leaderboardMethod.v1", "poolMasterCounter.historyView.v1"];
+      "poolMasterCounter.leaderboardMethod.v1", "poolMasterCounter.historyView.v1",
+      // (🧩 which features show - Basic / Full / Custom, like the theme)
+      "poolMasterCounter.features.v1"];
   }
   function collectDeviceSettings() {
     var out = {};
@@ -28428,6 +28688,9 @@
   // a screen the browser already navigated to) — it must never push or
   // replace history again in that case.
   function openPlayerStatsPage(name, skipHistory) {
+    // (🧩 All players & player pages hidden: a name tapped elsewhere - the
+    // Leaderboard's - opens nothing)
+    if (!featureOn("stats") && !skipHistory) return;
     if (!name) return;
     if (!skipHistory) pushScreenHistory("player", { name: name });
     currentStatsPlayerName = name;
@@ -35143,6 +35406,7 @@
   var keypadSpeechLastDue = 0;
   var keypadSpeechQueue = []; // (see runKeypadSpeechQueue)
   function speakKeypadText(text, force, noWait) {
+    if (!force && !featureOn("audioScore")) return; // (🧩 Audio Score hidden: quiet)
     if ((!keypadSpeechEnabled && !force) || !window.speechSynthesis || !text) return;
     function speakNow() {
       try {
@@ -35702,7 +35966,22 @@
       r: state.rotation, race: state.raceToWinsTarget, q: state.queue || []
     });
   }
+  // 🧩 a sentence that would use a hidden feature (or Voice Control itself
+  // hidden - a Siri Shortcut): refused, saying where it's switched back on
+  var VOICE_COMMAND_FEATURES = {
+    rotationSet: "rotation", rotationAdd: "rotation", rotationRemove: "rotation", rotationClear: "rotation", rotationMode: "rotation", rotationEvery: "rotation",
+    shotExtension: "shotClock", shotClockReset: "shotClock", recMark: "recording", recFinish: "recording", recAuto: "recording", qscore: "ratings"
+  };
+  function voiceCommandFeature(cmd) {
+    if (!featureShown("voiceControl")) return "voiceControl";
+    var needs = VOICE_COMMAND_FEATURES[cmd.type];
+    if (!needs && cmd.type === "session" && ((cmd.rotation && cmd.rotation.length) || cmd.every)) needs = "rotation";
+    if (!needs && cmd.type === "versus" && cmd.sides && (cmd.sides[0].length > 1 || cmd.sides[1].length > 1)) needs = "teams";
+    return needs && !featureShown(needs) ? needs : null;
+  }
   function voiceExecute(cmd) {
+    var hiddenFeature = voiceCommandFeature(cmd);
+    if (hiddenFeature) return { ok: false, text: T("features.hiddenVoice", { feature: T("features." + hiddenFeature) }), speak: "never" };
     if (cmd.type === "undo") return voiceUndo();
     var undoable = !VOICE_NOT_UNDOABLE[cmd.type];
     var stateBefore = undoable ? JSON.stringify(state) : null, depth = undoStack.length;
@@ -36104,7 +36383,9 @@
     t: function (key, vars) { return T(key, vars); },
     toast: function (text, icon) { showToast(text, icon); },
     speak: function (text, always) { speakKeypadText(text, !!always); },
-    missSound: playVoiceMissSound
+    missSound: playVoiceMissSound,
+    // (🧩 Voice Control hidden: the hold key, the clicker and Siri do nothing)
+    allowed: function () { return featureShown("voiceControl"); }
   };
 
   document.getElementById("btn-voice-heard-undo").addEventListener("click", function () {
@@ -45010,6 +45291,7 @@
   // those previously did anything beyond flipping the state flag.
   function resumeSameDeviceCameraIfNeeded() {
     if (sameDeviceCameraRunning) return;
+    if (!featureOn("camera")) return; // (🧩 Camera hidden: it isn't started)
     if (!state.cameraInputEnabled || !state.sameDeviceCameraSetUp) return;
     if (!window.isSecureContext) return;
     openSameDeviceCameraOverlay();
@@ -46741,6 +47023,7 @@
   wireCollapsiblePanel("day-notes-panel", "btn-toggle-day-notes-panel");
   wireCollapsiblePanel("report-archive-panel", "btn-toggle-report-archive-panel");
   wireCollapsiblePanel("night-3d-panel", "btn-toggle-night-3d-panel");
+  wireCollapsiblePanel("features-panel", "btn-toggle-features-panel");
   wireCollapsiblePanel("resets-panel", "btn-toggle-resets-panel");
   wireCollapsiblePanel("focus-players-wrap", "btn-toggle-focus-players");
   wireCollapsiblePanel("player-page-synopsis-panel", "btn-toggle-player-page-synopsis-panel");
@@ -47589,6 +47872,7 @@
   // moment.
   setFocusMode(true);
   wireBoardHome();
+  wireFeaturesPanel();
   btnToggleFocus.addEventListener("click", function () {
     setFocusMode(!appRoot.classList.contains("focus-mode"));
   });
@@ -47721,7 +48005,7 @@
   // anything else in this file.
   window.PMCCameraBridge = {
     isEnabled: function () {
-      return !!state.cameraInputEnabled;
+      return !!state.cameraInputEnabled && featureOn("camera");
     },
     // the camera's shots -> the recording page (its 🎯 Auto cue)
     reportShot: function (msg) { recorderShot(msg); noteTableShot(msg); },
@@ -47733,6 +48017,7 @@
     // announce false: no spoken "X playing" (a camera switch that
     // shouldn't be spoken - see cameraShotVoiceAllowed).
     selectPlayer: function (id, announce) {
+      if (!featureOn("camera")) return; // (🧩 Camera hidden: the board isn't driven by it)
       selectingForCamera = true;
       try { selectKeypadPlayer(id, null, announce !== false); } finally { selectingForCamera = false; }
     },
