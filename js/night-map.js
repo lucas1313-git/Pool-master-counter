@@ -87,10 +87,10 @@
     "nightMap.reset": "Reset the view",
     "nightMap.savePicture": "🖼️ Save as picture",
     "nightMap.chipStats": "{{played}} played · {{won}} won",
-    "nightMap.qScore": "Rating",
-    "nightMap.qScoreTitle": "Rating {{rating}} at the end of that day ({{change}} that day)",
-    "nightMap.infoQ": "Rating: {{list}}",
-    "nightMap.keyQ": "Numbers: the rating, and what a match did to it",
+    "nightMap.qScore": "Q-Score",
+    "nightMap.qScoreTitle": "Q-Score {{rating}} at the end of that day ({{change}} that day)",
+    "nightMap.infoQ": "Q-Score: {{list}}",
+    "nightMap.keyQ": "Numbers: the Q-Score, and what a match did to it",
     "nightMap.keyTrunk": "White line: the table, match after match",
     "nightMap.keyPlay": "Solid: playing that match",
     "nightMap.keyAside": "Faint: not playing it",
@@ -357,7 +357,7 @@
     }
     var model = null, hi = null, sel = null, dead = false, ro = null, lastW = 0, chips = [], viewBtns = {};
     var cam = { yaw: 0, pitch: 0, zoom: 1, panX: 0, panY: 0, name: "3d" };
-    var W = 0, H = 0, dpr = 1, hits = [], tall = false, shape = opts.shape === "line" ? "line" : "spiral", nightNow = null, shapeBtns = {};
+    var W = 0, H = 0, dpr = 1, hits = [], tall = false, shape = opts.shape === "spiral" ? "spiral" : "line", nightNow = null, shapeBtns = {};
     // ▶ Play: the matches drawn so far (js/night-play.js), null for the whole map; where the picture
     // goes (offX, offY: the video's frame) and whether it is drawn on what's there (bare)
     var reveal = null, player = null, pendingNight = null, drawn = 0, offX = 0, offY = 0, bare = false;

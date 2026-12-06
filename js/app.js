@@ -1484,11 +1484,13 @@
     return list.map(function (s) { return s.names.join(" & "); }).join(" & ");
   }
 
-  // A race can be stopped while it has games in it (not a guest's to stop,
+  // A race can be stopped while it is on (not a guest's to stop,
   // not the quick counter's) - the rule of ☰ Menu › Stop the race…, of the
   // board's ⏹ Stop the race and of the one beside "Racing to" on the full page.
   function canStopRace() {
-    return !document.body.classList.contains("network-guest-mode") && isRacing() && !quickCounterMode && state.gameHistory.length > 0;
+    // (from the race's start - 2026-12-06, the owner: there before a game is in it too; with nothing
+    // played yet the button says so, see openStopSheet)
+    return !document.body.classList.contains("network-guest-mode") && isRacing() && !quickCounterMode;
   }
   // (the board's button: there only while it can be used - see renderBoardStatus)
   function renderStopRaceButtons() {

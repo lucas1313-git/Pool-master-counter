@@ -90,13 +90,18 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
       return page.evaluate(() => window.__copied[window.__copied.length - 1] || "");
     };
 
-    // ---- the board's own ⏹ Stop the race: there once the race has a game in it ----
+    // ---- the board's own ⏹ Stop the race: there while a race is on, from its start (2026-12-06) ----
     // (in ⚙️ Quick settings since 2026-12-04: looked at with it open)
     const stopBtn = async () => { await page.click("#btn-quick-settings"); await sleep(150); const s = await page.evaluate(() => { const b = document.getElementById("btn-board-stop-race"), r = b.getBoundingClientRect(); return { shown: !b.classList.contains("hidden") && r.width > 0 && r.height >= 44, text: b.textContent, inBar: !!b.closest("#quick-settings-panel") }; }); await page.keyboard.press("Escape"); await sleep(150); return s; };
     const none = await stopBtn();
+    // (tapped with nothing played yet: it says so, no sheet)
+    await page.click("#btn-quick-settings"); await page.click("#btn-board-stop-race");
+    await sleep(400);
+    const early = await page.evaluate(() => ({ sheet: !document.getElementById("stop-overlay").classList.contains("hidden"), toast: [document.getElementById("win-toast"), document.getElementById("page-toast")].map((t) => t && !t.classList.contains("hidden") ? t.textContent : "").join("") }));
+    await page.keyboard.press("Escape"); await sleep(200);
     await win("Kim");
     const one = await stopBtn();
-    check("the board: no ⏹ Stop the race before a game of the race is played; there (in ⚙️ Quick settings) after one", !none.shown && one.shown && one.inBar && one.text === "⏹ Stop the race", { none, one });
+    check("the board: ⏹ Stop the race is there (in ⚙️ Quick settings) from the race's start - tapped with nothing played: \"Nothing played yet\", no sheet; still there after a game", none.shown && none.inBar && none.text === "⏹ Stop the race" && !early.sheet && /Nothing played yet/.test(early.toast) && one.shown, { none, early, one });
 
     // ---- a race: Kim 3 – Jo 2, Jo the last two ----
     for (const n of ["Kim", "Kim", "Jo", "Jo"]) await win(n);
@@ -122,7 +127,7 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
     await sleep(400);
     s = await sheet();
     if (OUT) await page.screenshot({ path: path.join(OUT, "stop_race_board_button.png") });
-    check("the board's ⏹ Stop the race: gone with the stopped race, back in the next one - and it opens the same sheet (Kim 1 – Jo 1)", !gone.shown && s.shown && /Kim 1 – Jo 1/.test(s.standing) && s.by.join() === "All players,Kim,Jo", { gone, s });
+    check("the board's ⏹ Stop the race: there in the next race from its start - and it opens the same sheet (Kim 1 – Jo 1)", gone.shown && s.shown && /Kim 1 – Jo 1/.test(s.standing) && s.by.join() === "All players,Kim,Jo", { gone, s });
     // ...and beside "Racing to" on the full page
     const full = await page.evaluate(() => { const b = document.getElementById("btn-now-playing-stop-race"); return { there: !!b, text: b && b.textContent, besideRace: !!(b && b.parentElement.querySelector(".racing-to-live")) }; });
     check("...the same button beside \"Racing to\" in the Now playing line (the full page)", full.there && full.text === "⏹ Stop the race" && full.besideRace, full);

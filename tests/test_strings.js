@@ -1,7 +1,7 @@
 // The app's words (P18), checked without a browser:
 // - every key in all five language files, none empty;
 // - no English UI string with "(target 1)" or "1 wins", no "game(s)"-style plurals in any language,
-//   no "Q-Score" (the rating is "Rating"; Fargo only for real FargoRate numbers);
+//   no "Q-Score" but in the 3D map (the rating is "Rating"; Fargo only for real FargoRate numbers);
 // - every key the code, index.html and camera.html name literally (T("…"), TP("…"), CT("…"),
 //   data-i18n="…") exists;
 // - every sentence the code counts with TP("…", n) that has a plural noun after its count has its
@@ -38,8 +38,10 @@ const parens = [];
 LANGS.forEach((l) => Object.keys(dict[l]).forEach((k) => { if (/[a-zà-ÿ]\((s|es|x)\)/i.test(dict[l][k])) parens.push(l + ": " + k + " = " + dict[l][k].slice(0, 60)); }));
 check("no \"game(s)\"-style plurals, in any language", parens.length === 0, parens);
 const qscore = [];
-LANGS.forEach((l) => Object.keys(dict[l]).forEach((k) => { if (/Q-Score/i.test(dict[l][k])) qscore.push(l + ": " + k); }));
-check("no \"Q-Score\" left (the word is Rating)", qscore.length === 0, qscore);
+// (the 3D map alone says "Q-Score" - 2026-12-06, the owner's choice: its chips, its legend, a match's words and its help line)
+const QSCORE_OK = /^nightMap\.|^help\.main\.night3d$/;
+LANGS.forEach((l) => Object.keys(dict[l]).forEach((k) => { if (/Q-Score/i.test(dict[l][k]) && !QSCORE_OK.test(k)) qscore.push(l + ": " + k); }));
+check("no \"Q-Score\" left (the word is Rating) - but in the 3D map", qscore.length === 0, qscore);
 
 // the glossary (docs/glossary.md): one name per idea
 const oldNames = Object.keys(en).filter((k) => /Global Stats|Export Stats|Tournament Type|\bSingle [Gg]ame\b|Tourney Victories|FargoRate-inspired/.test(en[k]));

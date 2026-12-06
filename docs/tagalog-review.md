@@ -6,7 +6,7 @@ Some are English on purpose - the app's Taglish keeps a few pool and app words a
 practice, Winner stays, bracket). Keep those where they read naturally; translate the rest.
 Written by `node tests/tagalog_review.js` - run it again after changes.
 
-## Identical to English (260)
+## Identical to English (272)
 
 | Key | English (= Tagalog now) |
 |---|---|
@@ -38,6 +38,16 @@ Written by `node tests/tagalog_review.js` - run it again after changes.
 | `aiTake.toneSportswriter` | 📰 Sportswriter |
 | `aiTake.keyChange` | 🔑 AI key |
 | `fargo.comparisonText` | Rating: · Fargo: |
+| `features.basic` | 🌱 Basic |
+| `features.teamsHint` | Individual / Teams, Rotating Teams |
+| `features.winnerStays` | Winner Stays |
+| `features.shotClock` | Shot clock |
+| `features.standings` | Standings |
+| `features.leaderboard` | Leaderboard |
+| `features.camera` | Camera |
+| `features.recordingHint` | Record, ⭐ Cue, 🎯 Auto cue, ✨ highlights |
+| `features.voiceControl` | Voice Control |
+| `features.audioScore` | Audio Score |
 | `gameSetup.raceModeRaceTo` | 🏁 Race to Wins |
 | `gameSetup.shotCounterEnable` | ⏱️ Shot clock |
 | `gameSetup.summaryLine` | ( ) · · Race to wins |
@@ -202,6 +212,8 @@ Written by `node tests/tagalog_review.js` - run it again after changes.
 | `endNight.standings` | Standings |
 | `race2.statusOne` | 🏁 Race 1 · race 2: |
 | `race2.statusTwo` | 🏁 Race 2 · race 1: |
+| `acct.email` | Email |
+| `acct.password` | Password |
 | `report.colRating` | Rating |
 | `report.playerLine` | — , , rating () |
 | `report.highlights` | Highlights |
@@ -247,8 +259,8 @@ Written by `node tests/tagalog_review.js` - run it again after changes.
 | `nightBraid.skunk` | 🦨 Skunk |
 | `nightMap.view3d` | 3D |
 | `nightMap.shapeSpiral` | 🌀 Spiral |
-| `nightMap.qScore` | Rating |
-| `nightMap.infoQ` | Rating: |
+| `nightMap.qScore` | Q-Score |
+| `nightMap.infoQ` | Q-Score: |
 | `nightMap.raceTo` | Race to |
 | `nightMap.tournament` | Tournament |
 | `nightMap.skunk` | 🦨 Skunk |
