@@ -20,8 +20,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // The app opens on the board (Focus Mode, where the icon grows with the card); the sizes below
 // are the normal layout's, so 🔍 Show All once it's up.
 const showAll = async (pg) => {
-  await pg.waitForFunction(() => document.getElementById("app") && document.getElementById("app").classList.contains("focus-mode"), { timeout: 10000 });
-  await pg.evaluate(() => document.getElementById("btn-toggle-focus").click());
+  // (a reload stays where it was since every place has an address - #settings: the full page already)
+  await pg.waitForFunction(() => document.getElementById("app") && (document.getElementById("app").classList.contains("focus-mode") || /^#settings/.test(location.hash) && history.state && history.state.pmcNav), { timeout: 10000 });
+  await pg.evaluate(() => { if (document.getElementById("app").classList.contains("focus-mode")) document.getElementById("btn-toggle-focus").click(); });
 };
 
 // a synthetic camera (as in probe_room_map.js): table inches, z up from the felt

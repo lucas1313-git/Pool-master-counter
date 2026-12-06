@@ -455,6 +455,9 @@
     if (panel.classList.contains("collapsed")) {
       document.getElementById(toggleBtnElId).click();
     }
+    // (a panel with an address - #settings/features... - is where the full page is now)
+    if (NAV_PANELS[panelElId] && appRoot.contains(panel)) navSettingsPanel = panelElId;
+    navSoon();
     panel.scrollIntoView({ behavior: smoothOrInstant(), block: "start" });
   }
 
@@ -5143,6 +5146,7 @@
   var FOCUS_MODE_KEY = "poolMasterCounter.focusMode";
 
   function setFocusMode(on) {
+    if (on) navSettingsPanel = null; // (the board: no panel of the full page is where you are)
     appRoot.classList.toggle("focus-mode", on);
     if (!on) flushHiddenRenders(); // (the full page's lists, now they show)
     // (the banner sits under the board's top bar only on the board; the
@@ -8598,6 +8602,7 @@
   function renderBoardMenu() {
     var list = document.getElementById("board-menu-list");
     var page = boardMenuPage;
+    navSoon(); // (a "›" page of its own has an address: #menu/stats...)
     // (a hidden feature's items go - 🧩 Features - and a page whose items all went)
     var shown = function (it) {
       if (it.feature && !featureShown(it.feature)) return false;
@@ -18661,7 +18666,6 @@
   }
 
   function openLeaguePage(skipHistory) {
-    if (!skipHistory) pushScreenHistory("league");
     renderLeaguePage();
     appRoot.classList.add("hidden");
     allPlayersPageView.classList.add("hidden");
@@ -18677,7 +18681,7 @@
 
   function closeLeaguePage(skipHistory) {
     if (!skipHistory) {
-      navigateBack();
+      navigateBack(function () { closeLeaguePage(true); });
       return;
     }
     leaguePageView.classList.add("hidden");
@@ -19155,7 +19159,7 @@
     // Strip the params immediately - importAllData's own flow always
     // ends in a location.reload() of the current URL, and this must not
     // fire the prompt a second time once that happens.
-    history.replaceState({}, "", location.pathname);
+    history.replaceState(history.state, "", location.pathname + location.hash);
     confirmModal(T("multiTable.loadSettingPrompt"), function () {
       try {
         localStorage.setItem(PENDING_WIZARD_REOPEN_KEY, settingStep);
@@ -28610,17 +28614,6 @@
       });
   }
 
-  // ---------------------------------------------------------------------
-  // Screen navigation / browser history — makes the physical browser back
-  // button do exactly what the in-app "← Back" buttons do: no reload, no
-  // leaving the app, just the same screen transition. main -> subscreen
-  // pushes a new entry (so one physical Back returns to main); moving
-  // sideways between two subscreens (e.g. Player Stats -> All Players via
-  // "Global Stats") replaces the current entry instead, so depth never
-  // exceeds one level — Back always means "back to main," matching how
-  // the in-app Back buttons already behaved before this existed.
-  // ---------------------------------------------------------------------
-
   // 📊 Usage tracking (js/analytics.js): a game as it's saved - what was played and how it came in (the
   // board, a fixed score, a tournament), never who played it
   function trackGame(g, via) {
@@ -28645,57 +28638,510 @@
     show();
   }
 
-  function pushScreenHistory(screen, extra) {
-    if (window.PMCAnalytics) window.PMCAnalytics.screen(screen); // (📊 its name only - never whose page)
-    var onMain = !appRoot.classList.contains("hidden");
-    var state = { screen: screen };
-    var hash = "#" + screen;
-    if (extra && extra.name) {
-      state.name = extra.name;
-      hash += "/" + encodeURIComponent(extra.name);
-    }
-    if (onMain) {
-      history.pushState(state, "", hash);
-    } else {
-      history.replaceState(state, "", hash);
-    }
+  // ---------------------------------------------------------------------
+  // Screen navigation / browser history (2026-12-06, the user: "add a url
+  // tag for all the different sections of the app, so we can use the back
+  // button to go where we were before using browser history"). Every place
+  // a person goes to has its own address after the # - the pages
+  // (#leaderboard, #player/<name>...), the full page and each of its
+  // panels (#settings, #settings/features...) and the sheets over the
+  // board (#menu, #quick-settings, #players...). Back goes to where you
+  // were, one place at a time, and Forward comes back; the in-app ← and ×
+  // buttons walk the same history, so neither leaves an entry behind that
+  // reopens something later. Opening or reloading an address opens that
+  // place on top of the board. Only the part after # ever changes: the
+  // page's own path and query stay whatever they are (poolmastercounter.com
+  // /play, GitHub Pages' index.html, the Mac app's localhost, the iOS app).
+  //
+  // How: what's on the screen is read from the screen itself (navHere: a
+  // sheet on top, a page, the full page or the board), a moment after
+  // anything opens or closes (navSoon - a watch on their classes), and the
+  // history follows it (navSync): back over the entries of sheets that
+  // closed (☰ Menu › Stats › Leaderboard: Back then goes to the board, not
+  // into the menu), one entry back when it's the place before (a page's
+  // ←, a panel folded again) or back to the board's (🎱 Back to the
+  // board), a new entry when it sits over the last one (a page from the
+  // board, a player from the Leaderboard, a sheet over a page), the same
+  // entry rewritten otherwise. The browser's own Back and Forward bring
+  // the screen to their entry's place (navGo). Score keypads,
+  // confirmations, the win popup and other passing popups have no address:
+  // they're left as they are.
+  // ---------------------------------------------------------------------
+
+  // The full page's panels with an address of their own: #settings/<slug>.
+  var NAV_PANELS = {
+    "players-panel": "players", "rotation-panel": "rotation", "local-record-panel": "recording",
+    "game-setup-panel": "current-session", "visual-scoring-panel": "camera", "standings-panel": "standings",
+    "day-notes-panel": "day-report", "report-archive-panel": "past-reports", "night-3d-panel": "night-3d",
+    "history-panel": "recent-games", "features-panel": "features", "backup-panel": "backup",
+    "usage-panel": "usage-tracking", "resets-panel": "resets", "challonge-panel": "challonge",
+    "pairing-panel": "paired-devices"
+  };
+  // ☰ Menu's own pages (a "›" row): #menu/<slug>, by the row's words' key.
+  var NAV_MENU_PAGES = {
+    "menu.players": "players", "menu.stats": "stats", "menu.dayReport": "day-report",
+    "menu.audioScore": "audio-score", "menu.voiceControl": "voice-control", "menu.sounds": "sounds"
+  };
+  var NAV_SAVED_KEY = "poolMasterCounter.navHistory.v1";
+  // navStack[i]: the place of this tab's history entry i (state.idx), as
+  // far as it's known - kept for the tab (sessionStorage), so a reload
+  // still knows what Back goes to.
+  var navStack = [""], navIdx = 0, navStarted = false, navTimer = null, navAwaitingPop = null, navNextReplace = false;
+  // the panel a menu item, a button or an address went to on the full page
+  // (expandAndScrollToPanel) - its address while it stays unfolded
+  var navSettingsPanel = null;
+  var navSheetList = null, navPageList = null;
+  // how far down the page was at the last tap, and when (navWrite)
+  var navTapY = null;
+
+  function navNotGuest() {
+    return !document.body.classList.contains("network-guest-mode");
+  }
+  // The sheets with an address. el: what shows it; board: it belongs to the
+  // board (a page under it is closed first); base: the page under it.
+  function navSheets() {
+    if (navSheetList) return navSheetList;
+    var quick = function () { return document.getElementById("quick-settings-panel"); };
+    var toggleQuick = function (open) {
+      if (quick().classList.contains("hidden") === open) document.getElementById("btn-quick-settings").click();
+    };
+    navSheetList = [
+      { slug: "rules", el: "game-rules-overlay", open: openGameRules, close: closeGameRules },
+      { slug: "help", el: "help-overlay", open: openHelp, close: closeHelp },
+      { slug: "voice-commands", el: "voice-sheet-overlay", feature: "voiceControl", board: true,
+        can: function () { return !!(window.PMCVoice && window.PMCVoice.openSheet) && !document.getElementById("voice-command-group").classList.contains("hidden"); },
+        open: function () { window.PMCVoice.openSheet(); },
+        close: function () { document.getElementById("btn-voice-sheet-close").click(); } },
+      { slug: "tournament/payouts", el: "payouts-overlay", feature: "tournaments", base: "tournament",
+        can: function () { return !!TOURNAMENT; }, open: openPayoutsSheet, close: closePayoutsSheet },
+      { slug: "league/wizard", el: "league-wizard-overlay", feature: "leagues", base: "league",
+        can: function () { return !!leagueWizardOrganizerLeague(); }, open: openLeagueWizard, close: closeLeagueWizard },
+      { slug: "wizard", el: "wizard-overlay", feature: "wizard", board: true, can: navNotGuest, open: openWizard, close: closeWizard },
+      { slug: "welcome", el: "onboarding-overlay", feature: "contacts", board: true, can: navNotGuest, open: openOnboarding, close: closeOnboarding },
+      { slug: "new-game", el: "quick-game-overlay", board: true, can: navNotGuest, open: openQuickGameModal, close: closeQuickGameModal },
+      { slug: "fix-score", el: "fix-score-overlay", feature: "fixScore", board: true, can: canFixScores, open: openFixScoreSheet, close: closeFixScoreSheet },
+      { slug: "game-settings", el: "game-sheet-overlay", feature: "gameSettings", board: true, open: openGameSheet, close: closeGameSheet },
+      { slug: "end-night", el: "end-night-overlay", feature: "endNight", board: true, open: openEndNight, close: closeEndNight },
+      { slug: "highlights", el: "highlights-overlay", feature: "recording", board: true, open: openHighlightsSheet, close: closeHighlightsSheet },
+      { slug: "players", el: "players-sheet-overlay", board: true, open: openPlayersSheet, close: closePlayersSheet },
+      { slug: "menu", el: "board-menu-overlay", board: true, open: openBoardMenu, close: closeBoardMenu },
+      // (a drop-down, not a popup: under any sheet)
+      { slug: "quick-settings", el: "quick-settings-panel", board: true, open: function () { toggleQuick(true); }, close: function () { toggleQuick(false); } }
+    ];
+    return navSheetList;
+  }
+  // The pages, in the order they win if two were ever up at once.
+  function navPages() {
+    if (navPageList) return navPageList;
+    var closeHistory = function () {
+      stopHistoryReplay();
+      historyPageView.classList.add("hidden");
+      appRoot.classList.remove("hidden");
+    };
+    navPageList = [
+      { slug: "graveyard", view: graveyardPageView, feature: "contacts",
+        open: function () { openContactSheetPage(true); openGraveyardPage(true); }, close: function () { closeContactSheetPage(true); } },
+      { slug: "history", view: historyPageView, feature: "historyGraphs", open: function () { openHistoryPage(true); }, close: closeHistory },
+      { slug: "player", view: playerPageView, feature: "stats", close: function () { closePlayerStatsPage(true); } },
+      { slug: "all-players", view: allPlayersPageView, feature: "stats", open: function () { openAllPlayersPage(true); }, close: function () { closeAllPlayersPage(true); } },
+      { slug: "contact-sheet", view: contactSheetPageView, feature: "contacts", open: function () { openContactSheetPage(true); }, close: function () { closeContactSheetPage(true); } },
+      { slug: "leaderboard", view: leaderboardPageView, feature: "leaderboard", open: function () { openLeaderboardPage(true); }, close: function () { closeLeaderboardPage(true); } },
+      { slug: "tournament", view: tournamentPageView, feature: "tournaments", open: function () { openTournamentPage(true); }, close: function () { closeTournamentPage(true); } },
+      { slug: "league", view: leaguePageView, feature: "leagues", open: function () { openLeaguePage(true); }, close: function () { closeLeaguePage(true); } },
+      { slug: "group-session", view: groupSessionPageView, feature: "multiTables", open: function () { openGroupSessionPage(true); }, close: function () { closeGroupSessionPage(true); } }
+    ];
+    return navPageList;
+  }
+  function navSheetEl(s) {
+    return document.getElementById(s.el);
+  }
+  function navSheetIsOpen(s) {
+    var el = navSheetEl(s);
+    return !!el && !el.classList.contains("hidden");
+  }
+  // the sheet an address names (#menu/stats: ☰ Menu)
+  function navSheetFor(slug) {
+    var head = String(slug || "").split("/")[0];
+    return navSheets().filter(function (s) { return s.slug === slug || (s.slug === "menu" && head === "menu"); })[0] || null;
+  }
+  function navPageFor(head) {
+    return navPages().filter(function (p) { return p.slug === head; })[0] || null;
+  }
+  function navPanelFor(slug) {
+    for (var id in NAV_PANELS) if (NAV_PANELS[id] === slug) return id;
+    return null;
+  }
+  // ☰ Menu's "›" row for #menu/<slug>, while it's in the menu (🧩 Features...)
+  function navMenuItem(slug) {
+    var found = null;
+    var shown = function (it) {
+      if (it.feature && !featureShown(it.feature)) return false;
+      if (it.children && !it.children.some(shown)) return false;
+      return !it.when || it.when();
+    };
+    boardMenuSections().forEach(function (sec) {
+      sec.items.forEach(function (it) {
+        if (!found && (it.children || it.page) && NAV_MENU_PAGES[it.key] === slug && shown(it)) found = it;
+      });
+    });
+    return found;
+  }
+  // a panel unfolded and on the screen (not inside a folded one, not hidden)
+  function navPanelOpen(panel) {
+    if (!panel || panel.classList.contains("collapsed")) return false;
+    if (panel.parentElement && panel.parentElement.closest(".collapsible-panel.collapsed")) return false;
+    return panel.getClientRects().length > 0;
   }
 
-  function navigateBack() {
-    history.back();
+  // The place on the screen now, as its address (without the #).
+  function navHere() {
+    var sheets = navSheets(), top = null, i, j;
+    // the sheet on top: the newest popup with an address, then any open one
+    for (i = dialogStack.length - 1; i >= 0 && !top; i--) {
+      if (!dialogIsOpen(dialogStack[i].el)) continue;
+      for (j = 0; j < sheets.length; j++) if (navSheetEl(sheets[j]) === dialogStack[i].el) top = sheets[j];
+    }
+    if (!top) top = sheets.filter(navSheetIsOpen)[0] || null;
+    if (top) {
+      if (top.slug === "menu" && boardMenuPage && NAV_MENU_PAGES[boardMenuPage.key]) return "menu/" + NAV_MENU_PAGES[boardMenuPage.key];
+      return top.slug;
+    }
+    var page = navPages().filter(function (p) { return !p.view.classList.contains("hidden"); })[0];
+    if (page) return page.slug === "player" ? "player/" + navPlayerCode(currentStatsPlayerName || "") : page.slug;
+    if (appRoot.classList.contains("hidden") || appRoot.classList.contains("focus-mode")) return "";
+    if (navSettingsPanel && navPanelOpen(document.getElementById(navSettingsPanel))) return "settings/" + NAV_PANELS[navSettingsPanel];
+    return "settings";
+  }
+
+  // A player's page is "#player/<code>": a short code worked out from their
+  // name, not the name itself - an address can reach usage tracking (Google's
+  // own listener for history changes) and a name never may. A name as the
+  // address (an older link) still opens their page, written as the code.
+  function navPlayerCode(name) {
+    var key = normalizeNameKey(name), h = 2166136261;
+    for (var i = 0; i < key.length; i++) { h ^= key.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+    return "p" + h.toString(36);
+  }
+  // An address (location.hash) as one of ours: "" for none, null when it
+  // isn't an address of the app. Lower case, a player's part as it was.
+  function navParse(hash) {
+    var raw = String(hash || "").replace(/^#/, "");
+    if (!raw) return "";
+    var cut = raw.indexOf("/");
+    var head = (cut === -1 ? raw : raw.slice(0, cut)).toLowerCase();
+    var rest = cut === -1 ? "" : raw.slice(cut + 1);
+    if (head === "player") {
+      try { decodeURIComponent(rest); } catch (e) { return null; }
+      return rest ? "player/" + rest : null;
+    }
+    var slug = rest ? head + "/" + rest.toLowerCase() : head;
+    return navKnown(slug) ? slug : null;
+  }
+  // one of the addresses above (a player's page aside)
+  function navKnown(slug) {
+    var parts = String(slug).split("/");
+    if (parts.length > 2) return false;
+    if (parts[0] === "settings") return parts.length === 1 || !!navPanelFor(parts[1]);
+    if (parts[0] === "menu") return parts.length === 1 || Object.keys(NAV_MENU_PAGES).some(function (k) { return NAV_MENU_PAGES[k] === parts[1]; });
+    if (navSheets().some(function (s) { return s.slug === slug; })) return true;
+    return parts.length === 1 && parts[0] !== "player" && !!navPageFor(parts[0]);
+  }
+  // 📊 The screen's name for usage tracking: never a player's name - their
+  // page is "player" - and only ever one of the addresses above.
+  function navScreenName(slug) {
+    if (!slug) return "main";
+    if (slug.indexOf("player/") === 0) return "player";
+    return navKnown(slug) ? slug.replace(/\//g, "-") : "main";
+  }
+
+  // What an address opens, or null: not an address of the app, switched
+  // off in 🧩 Features, or not there to open (a player nobody knows,
+  // Payouts with no tournament, a panel this device doesn't show).
+  function navTarget(slug) {
+    if (!slug) return { kind: "board" };
+    var parts = String(slug).split("/"), head = parts[0], rest = parts.slice(1).join("/");
+    if (head === "settings") {
+      if (!rest) return featureShown("fullPage") ? { kind: "settings" } : null;
+      var id = navPanelFor(rest), panel = id && document.getElementById(id);
+      if (!panel || !appRoot.contains(panel)) return null;
+      for (var el = panel; el && el !== appRoot; el = el.parentElement) {
+        var f = el.getAttribute("data-feature");
+        if (f && !featureShown(f)) return null;
+      }
+      // (the camera's panel shows itself as it's opened; the others are hidden on a device without them)
+      if (id !== "visual-scoring-panel" && panel.classList.contains("hidden")) return null;
+      return { kind: "settings", panel: id };
+    }
+    if (head === "menu") {
+      if (!rest) return { kind: "sheet", sheet: navSheetFor("menu") };
+      var item = navMenuItem(rest);
+      return item ? { kind: "sheet", sheet: navSheetFor("menu"), menuItem: item } : null;
+    }
+    var sheet = navSheets().filter(function (s) { return s.slug === slug; })[0];
+    if (sheet) return (!sheet.feature || featureShown(sheet.feature)) && (!sheet.can || sheet.can()) ? { kind: "sheet", sheet: sheet } : null;
+    var page = navPageFor(head);
+    if (!page || (page.feature && !featureShown(page.feature))) return null;
+    if (head === "player") {
+      var names = getAllKnownPlayerNames(), code = rest.toLowerCase();
+      var known = names.filter(function (n) { return navPlayerCode(n) === code; })[0];
+      if (!known) {
+        var name = "";
+        try { name = decodeURIComponent(rest); } catch (e) { return null; }
+        var key = normalizeNameKey(name);
+        known = names.filter(function (n) { return n === name; })[0] || names.filter(function (n) { return normalizeNameKey(n) === key; })[0];
+      }
+      return known ? { kind: "page", page: page, name: known } : null;
+    }
+    return rest ? null : { kind: "page", page: page };
+  }
+
+  // Each level sits over the one before: the board, the full page, a page, a sheet.
+  function navLevel(slug) {
+    if (!slug) return 0;
+    if (slug === "settings" || slug.indexOf("settings/") === 0) return 1;
+    return navSheetFor(slug) ? 3 : 2;
+  }
+  // Does going from a to b add a step (a new entry), or only change this one?
+  function navIsOver(b, a) {
+    var lb = navLevel(b), la = navLevel(a);
+    if (lb !== la) return lb > la;
+    if (!lb) return false;
+    if (b.indexOf(a + "/") === 0) return true; // (further into the same place: #menu → #menu/stats, #settings → #settings/features)
+    if (lb === 1) return a !== "settings" && b !== "settings"; // (another panel, from a link to it)
+    if (lb === 2) return true; // (another page - a player's from the Leaderboard, the next player's)
+    var sa = navSheetFor(a), sb = navSheetFor(b);
+    return !!sa && sa !== sb && navSheetIsOpen(sa); // (a sheet over another still open: Help over the wizard)
+  }
+
+  function navUrl(slug) {
+    return location.pathname + location.search + (slug ? "#" + slug : "");
+  }
+  function navRemember() {
+    try { sessionStorage.setItem(NAV_SAVED_KEY, JSON.stringify(navStack)); } catch (e) {}
+  }
+  function navTell() {
+    if (window.PMCAnalytics) window.PMCAnalytics.screen(navScreenName(navStack[navIdx] || "")); // (📊 its name only - never whose page)
+  }
+  // A new entry for this place (push), or this entry rewritten.
+  function navWrite(slug, push) {
+    if (push) {
+      // (how far down the page was, for coming back to it: navGo - the
+      // browser's own scroll restoring is off, see navStart. As it was
+      // tapped: a page opened by the tap is at its top by now.)
+      var y = navTapY && Date.now() - navTapY.at < 1500 ? navTapY.y : window.pageYOffset || 0;
+      try { history.replaceState({ pmcNav: 1, idx: navIdx, place: navStack[navIdx], y: y }, "", location.href); } catch (e) {}
+      navIdx++;
+      navStack.length = navIdx;
+    }
+    navStack[navIdx] = slug;
+    var st = { pmcNav: 1, idx: navIdx, place: slug };
+    try {
+      if (push) history.pushState(st, "", navUrl(slug));
+      else history.replaceState(st, "", navUrl(slug));
+    } catch (e) {}
+    navRemember();
+    navTell();
+  }
+  // Back by steps entries, the screen already showing what it needs: the
+  // popstate that follows only takes note (and meanwhile nothing else is
+  // written - a push now would land before the browser's step back).
+  function navStepBack(steps) {
+    var at = Date.now();
+    navAwaitingPop = { idx: navIdx - steps, at: at };
+    setTimeout(function () {
+      if (navAwaitingPop && navAwaitingPop.at === at) {
+        navAwaitingPop = null;
+        navSoon();
+      }
+    }, 1500);
+    history.go(-steps);
+  }
+
+  function navSoon() {
+    if (!navStarted || navTimer) return;
+    navTimer = setTimeout(navSync, 0);
+  }
+  // The history brought to what's on the screen.
+  function navSync() {
+    navTimer = null;
+    if (!navStarted || navAwaitingPop) return;
+    var here = navHere(), was = navStack[navIdx];
+    var replaceOnly = navNextReplace;
+    navNextReplace = false;
+    if (here === was) return;
+    if (replaceOnly) {
+      navWrite(here, false);
+      return;
+    }
+    // sheets closed (☰ Menu › Stats › Leaderboard, a sheet's ×): back past
+    // their entries to the place they were opened over, then on from there
+    // (the popstate's navSync) - so Back never opens them again
+    var steps = 0;
+    while (navIdx - steps > 0 && navLevel(navStack[navIdx - steps] || "") === 3 && !navSheetIsOpen(navSheetFor(navStack[navIdx - steps]))) steps++;
+    if (steps) {
+      navStepBack(steps);
+      return;
+    }
+    // the place before (a panel folded again...), or the board (🎱 Back to
+    // the board): back there, with no entry left behind to reopen
+    var board = here === "" && navIdx > 0 ? navStack.lastIndexOf("", navIdx - 1) : -1;
+    if (navIdx > 0 && navStack[navIdx - 1] === here) navStepBack(1);
+    else if (board >= 0) navStepBack(navIdx - board);
+    else navWrite(here, navIsOver(here, was || ""));
+  }
+
+  // The screen brought to an entry's place (the browser's Back or Forward,
+  // an address opened): the sheets that aren't it close, the page or the
+  // full page under it as it was there, scrolled where it was left (y).
+  // What can't open is the board.
+  function navGo(slug, y) {
+    var t = navTarget(slug) || { kind: "board" };
+    clearTimeout(navTimer);
+    navTimer = null;
+    navSheets().forEach(function (s) {
+      if (navSheetIsOpen(s) && !(t.kind === "sheet" && t.sheet === s)) s.close();
+    });
+    var shownPage = navPages().filter(function (p) { return !p.view.classList.contains("hidden"); })[0] || null;
+    var closePages = function () {
+      navPages().forEach(function (p) { if (!p.view.classList.contains("hidden")) p.close(); });
+    };
+    // (what's under the sheets already there - a sheet closed over it - is left as it is, scroll and all)
+    var moved = false;
+    if (t.kind === "sheet") {
+      var base = t.sheet.base && navPageFor(t.sheet.base);
+      if (base && base.view.classList.contains("hidden")) {
+        closePages();
+        base.open();
+      } else if (t.sheet.board) {
+        closePages();
+      }
+      if (!navSheetIsOpen(t.sheet)) t.sheet.open();
+      if (t.sheet.slug === "menu") {
+        boardMenuPage = t.menuItem || null;
+        renderBoardMenu();
+      }
+    } else if (t.kind === "page") {
+      if (shownPage !== t.page || (t.page.slug === "player" && currentStatsPlayerName !== t.name)) {
+        moved = true;
+        closePages();
+        if (t.page.slug === "player") openPlayerStatsPage(t.name, true);
+        else t.page.open();
+      }
+    } else if (t.kind === "board") {
+      // (back from a page: the page closes, on whatever was left under it,
+      // as it always did; back from the full page: the board)
+      if (shownPage) {
+        moved = true;
+        closePages();
+        window.scrollTo(0, 0);
+      } else if (!appRoot.classList.contains("focus-mode")) {
+        moved = true;
+        setFocusMode(true);
+        window.scrollTo(0, 0);
+      }
+    } else if (shownPage || appRoot.classList.contains("focus-mode") || (navSettingsPanel || null) !== (t.panel || null) ||
+               (t.panel && !navPanelOpen(document.getElementById(t.panel)))) {
+      moved = true;
+      closePages();
+      if (t.panel === "visual-scoring-panel") {
+        document.getElementById("btn-open-camera-wizard-header").click(); // (openCameraSetup, in boot)
+      } else if (t.panel) {
+        var outer = document.getElementById(t.panel).parentElement.closest(".collapsible-panel");
+        if (outer && outer.classList.contains("collapsed")) document.getElementById("btn-toggle-" + outer.id).click();
+        expandAndScrollToPanel(t.panel, "btn-toggle-" + t.panel);
+      } else {
+        navSettingsPanel = null;
+        if (appRoot.classList.contains("focus-mode")) setFocusMode(false);
+        window.scrollTo(0, 0);
+      }
+    }
+    if (moved && typeof y === "number") window.scrollTo(0, y);
+    var here = navHere();
+    if (here !== navStack[navIdx]) navWrite(here, false);
+    else navTell();
+  }
+
+  // A page's ← (and the Leaderboard's Play): back to where it was opened
+  // from - the browser's own Back, so the history stays true - or, with
+  // nothing of the app's before it in this tab, closed here.
+  function navigateBack(closeHere) {
+    if (navStarted && navIdx > 0) history.back();
+    else closeHere();
+  }
+  // A ← that goes to one place (the History page's to the Leaderboard):
+  // the browser's Back when that's the entry before, else there, in this entry.
+  function navigateBackTo(slug, goThere) {
+    if (navStarted && navIdx > 0 && navStack[navIdx - 1] === slug) {
+      history.back();
+      return;
+    }
+    navNextReplace = true;
+    goThere();
   }
 
   window.addEventListener("popstate", function (e) {
-    var state = e.state;
-    if (window.PMCAnalytics) window.PMCAnalytics.screen(state && state.screen ? state.screen : "main");
-    if (!state || !state.screen || state.screen === "main") {
-      if (!playerPageView.classList.contains("hidden")) closePlayerStatsPage(true);
-      else if (!allPlayersPageView.classList.contains("hidden")) closeAllPlayersPage(true);
-      else if (!tournamentPageView.classList.contains("hidden")) closeTournamentPage(true);
-      else if (!contactSheetPageView.classList.contains("hidden")) closeContactSheetPage(true);
-      else if (!graveyardPageView.classList.contains("hidden")) closeContactSheetPage(true);
-      else if (!leaderboardPageView.classList.contains("hidden")) closeLeaderboardPage(true);
-      else if (!historyPageView.classList.contains("hidden")) {
-        stopHistoryReplay();
-        historyPageView.classList.add("hidden");
-        appRoot.classList.remove("hidden");
-      }
-      else if (!groupSessionPageView.classList.contains("hidden")) closeGroupSessionPage(true);
-      else if (!leaguePageView.classList.contains("hidden")) closeLeaguePage(true);
+    if (!navStarted) return;
+    var st = e.state && e.state.pmcNav ? e.state : null;
+    var ours = navAwaitingPop;
+    navAwaitingPop = null;
+    if (!st) {
+      // an address typed in (or a link to one): the browser made a new
+      // entry - ours from now on, written as what it opens
+      navIdx++;
+      navStack.length = navIdx;
+      navStack[navIdx] = null;
+      navGo(navParse(location.hash) || "");
       return;
     }
-    if (state.screen === "all-players") openAllPlayersPage(true);
-    else if (state.screen === "tournament") openTournamentPage(true);
-    else if (state.screen === "player") openPlayerStatsPage(state.name, true);
-    else if (state.screen === "contact-sheet") openContactSheetPage(true);
-    else if (state.screen === "graveyard") openGraveyardPage(true);
-    else if (state.screen === "leaderboard") openLeaderboardPage(true);
-    else if (state.screen === "history") openHistoryPage(true);
-    else if (state.screen === "group-session") openGroupSessionPage(true);
-    else if (state.screen === "league") openLeaguePage(true);
+    navIdx = st.idx;
+    navStack[navIdx] = st.place;
+    navRemember();
+    if (ours && ours.idx === st.idx) {
+      // our own step back: the screen is there already (and anything changed meanwhile is written now)
+      navTell();
+      navSync();
+      return;
+    }
+    navGo(st.place, st.y);
   });
 
-  history.replaceState({ screen: "main" }, "", location.pathname + location.search);
+  // At the end of boot: this tab's history taken up, and the address's
+  // place opened on top of the board. True when it opened one.
+  function navStart() {
+    var st = history.state && history.state.pmcNav ? history.state : null;
+    var want = navParse(location.hash);
+    navStarted = true;
+    // The app puts the scroll back itself (navGo): the browser's own would
+    // also jump when a closed sheet's entry is stepped back over, after the
+    // page under it had moved (☰ Menu › 🧩 Features: to the panel).
+    try { if ("scrollRestoration" in history) history.scrollRestoration = "manual"; } catch (e) {}
+    if (st) {
+      // reloaded: the entries before this one are still there (and what
+      // they were, if this tab kept it)
+      var saved = null;
+      try { saved = JSON.parse(sessionStorage.getItem(NAV_SAVED_KEY) || "null"); } catch (e) {}
+      navIdx = st.idx;
+      navStack = Array.isArray(saved) && saved[navIdx] === st.place ? saved : [];
+      navStack[navIdx] = null; // (written again as what opens)
+      navGo(want || "");
+    } else {
+      // a new visit: the board first, then the address's place over it (Back: the board)
+      navIdx = 0;
+      navStack = [""];
+      try { history.replaceState({ pmcNav: 1, idx: 0, place: "" }, "", navUrl("")); } catch (e) {}
+      navRemember();
+      if (want && navTarget(want)) {
+        navWrite(want, true);
+        navGo(want);
+      }
+    }
+    document.addEventListener("click", function () { navTapY = { y: window.pageYOffset || 0, at: Date.now() }; }, true);
+    var watch = new MutationObserver(navSoon);
+    var watched = [appRoot].concat(navPages().map(function (p) { return p.view; }), navSheets().map(navSheetEl));
+    Object.keys(NAV_PANELS).forEach(function (id) { watched.push(document.getElementById(id)); });
+    watched.forEach(function (el) { if (el) watch.observe(el, { attributes: true, attributeFilter: ["class"] }); });
+    return navStack[navIdx] !== "";
+  }
 
   // Fills the Player Stats page's player-switcher dropdown with every
   // known player name (alphabetical) and selects the one currently being
@@ -28724,15 +29170,15 @@
 
   // name: the player's name — works whether or not they're currently on
   // the roster, since saved stats are keyed by name, not id. skipHistory
-  // is true only when called from the popstate handler above (restoring
-  // a screen the browser already navigated to) — it must never push or
-  // replace history again in that case.
+  // is true when the page is drawn again or restored (the browser's Back
+  // or Forward, an address - navGo above, which checked 🧩 Features
+  // itself); the address bar follows the page either way (navSync).
   function openPlayerStatsPage(name, skipHistory) {
     // (🧩 All players & player pages hidden: a name tapped elsewhere - the
     // Leaderboard's - opens nothing)
     if (!featureOn("stats") && !skipHistory) return;
     if (!name) return;
-    if (!skipHistory) pushScreenHistory("player", { name: name });
+    navSoon(); // (another player's page, the page already up: another address)
     currentStatsPlayerName = name;
     currentStatsSessions = null;
     ratingHistoryVisibleCount = RATING_HISTORY_DISPLAY_STEP;
@@ -28802,7 +29248,7 @@
 
   function closePlayerStatsPage(skipHistory) {
     if (!skipHistory) {
-      navigateBack();
+      navigateBack(function () { closePlayerStatsPage(true); });
       return;
     }
     playerPageView.classList.add("hidden");
@@ -30681,7 +31127,6 @@
   }
 
   function openAllPlayersPage(skipHistory) {
-    if (!skipHistory) pushScreenHistory("all-players");
     renderAllPlayersPage();
     appRoot.classList.add("hidden");
     tournamentPageView.classList.add("hidden");
@@ -30696,7 +31141,7 @@
 
   function closeAllPlayersPage(skipHistory) {
     if (!skipHistory) {
-      navigateBack();
+      navigateBack(function () { closeAllPlayersPage(true); });
       return;
     }
     allPlayersPageView.classList.add("hidden");
@@ -31122,7 +31567,6 @@
   }
 
   function openContactSheetPage(skipHistory) {
-    if (!skipHistory) pushScreenHistory("contact-sheet");
     renderContactSheetPage();
     appRoot.classList.add("hidden");
     allPlayersPageView.classList.add("hidden");
@@ -31137,7 +31581,7 @@
 
   function closeContactSheetPage(skipHistory) {
     if (!skipHistory) {
-      navigateBack();
+      navigateBack(function () { closeContactSheetPage(true); });
       return;
     }
     contactSheetPageView.classList.add("hidden");
@@ -31189,7 +31633,6 @@
   }
 
   function openGraveyardPage(skipHistory) {
-    if (!skipHistory) pushScreenHistory("graveyard");
     renderGraveyardPage();
     contactSheetPageView.classList.add("hidden");
     graveyardPageView.classList.remove("hidden");
@@ -31198,7 +31641,7 @@
 
   function closeGraveyardPage(skipHistory) {
     if (!skipHistory) {
-      navigateBack();
+      navigateBackTo("contact-sheet", function () { closeGraveyardPage(true); });
       return;
     }
     graveyardPageView.classList.add("hidden");
@@ -33275,7 +33718,6 @@
 
   // ---- the page
   function openHistoryPage(skipHistory) {
-    if (!skipHistory) pushScreenHistory("history");
     if (!historyView) historyView = loadHistoryView() || historyDefaultView();
     leaderboardPageView.classList.add("hidden");
     appRoot.classList.add("hidden");
@@ -33284,12 +33726,11 @@
     renderHistoryPage();
   }
 
-  // ← back to the leaderboard it came from (the browser's back goes to the board, as from the
-  // leaderboard itself)
+  // ← back to the leaderboard it came from (the browser's Back, when that's
+  // the entry before - else the Leaderboard in this one)
   function closeHistoryPage() {
     stopHistoryReplay();
-    history.replaceState({ screen: "leaderboard" }, "", "#leaderboard");
-    openLeaderboardPage(true);
+    navigateBackTo("leaderboard", function () { openLeaderboardPage(true); });
   }
 
   function renderHistoryPage() {
@@ -34860,7 +35301,6 @@
   }
 
   function openLeaderboardPage(skipHistory) {
-    if (!skipHistory) pushScreenHistory("leaderboard");
     renderLeaderboardPage();
     appRoot.classList.add("hidden");
     allPlayersPageView.classList.add("hidden");
@@ -34878,7 +35318,7 @@
 
   function closeLeaderboardPage(skipHistory) {
     if (!skipHistory) {
-      navigateBack();
+      navigateBack(function () { closeLeaderboardPage(true); });
       return;
     }
     leaderboardPageView.classList.add("hidden");
@@ -36874,7 +37314,6 @@
   }
 
   function openGroupSessionPage(skipHistory) {
-    if (!skipHistory) pushScreenHistory("group-session");
     renderGroupSessionPage();
     appRoot.classList.add("hidden");
     allPlayersPageView.classList.add("hidden");
@@ -36890,7 +37329,7 @@
 
   function closeGroupSessionPage(skipHistory) {
     if (!skipHistory) {
-      navigateBack();
+      navigateBack(function () { closeGroupSessionPage(true); });
       return;
     }
     groupSessionPageView.classList.add("hidden");
@@ -42952,7 +43391,6 @@
 
   function openTournamentPage(skipHistory) {
     renderTournamentNewHeading();
-    if (!skipHistory) pushScreenHistory("tournament");
     if (!TOURNAMENT) tournamentSetupStep = 1;
     renderTournamentPage();
     appRoot.classList.add("hidden");
@@ -42968,7 +43406,7 @@
 
   function closeTournamentPage(skipHistory) {
     if (!skipHistory) {
-      navigateBack();
+      navigateBack(function () { closeTournamentPage(true); });
       return;
     }
     tournamentPageView.classList.add("hidden");
@@ -46415,6 +46853,7 @@
     if (appRoot.classList.contains("focus-mode")) setFocusMode(false);
     var panel = document.getElementById("backup-panel");
     if (panel.classList.contains("collapsed")) document.getElementById("btn-toggle-backup-panel").click();
+    navSettingsPanel = "backup-panel"; // (#settings/backup)
     renderStorageMeter();
     document.getElementById("bk-storage-details").open = true;
     document.getElementById("bk-storage").scrollIntoView({ block: "center" });
@@ -47950,7 +48389,10 @@
   setInterval(tickShotCounter, 1000);
   setInterval(tickTimedTournament, 1000);
 
-  maybeAutoShowLeaderboard();
+  // This tab's browser history taken up, and the address's place
+  // (#leaderboard, #settings/features...) opened over the board - with no
+  // Leaderboard popping up over it then.
+  if (!navStart()) maybeAutoShowLeaderboard();
   // Also re-check periodically so a session left open continuously for
   // 12+ hours still gets the pop-up, not just a fresh app launch.
   setInterval(maybeAutoShowLeaderboard, 5 * 60 * 1000);
