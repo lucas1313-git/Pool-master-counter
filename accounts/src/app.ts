@@ -1,0 +1,489 @@
+// The accounts API (all under /api/account). Runtime-neutral: the Worker entry (src/worker.ts) and
+// the Node entry (src/node/server.ts) each give it a `resolve` function that supplies the database,
+// email sender, clock, client IP, etc. for a request.
+import { Hono, type Context } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
+import { getCookie } from 'hono/cookie';
+import { isAllowedOrigin, type Config } from './config.ts';
+import { isWellFormedToken } from './crypto.ts';
+import type { SqlDatabase } from './db.ts';
+import { passwordResetEmail, verificationEmail, type EmailSender, type OutboxSender } from './email.ts';
+import { ApiError, invalidCredentials, invalidToken, notSignedIn, rateLimited } from './errors.ts';
+import type { PasswordHasher } from './password.ts';
+import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, passwordProblem } from './password-policy.ts';
+import { clearRateLimit, hitRateLimit, RATE_LIMITS, type RateLimitBucket, type RateLimitRule } from './rate-limit.ts';
+import {
+  consumeEmailVerification,
+  consumePasswordReset,
+  createAccountWithOwner,
+  createEmailVerification,
+  createPasswordReset,
+  createSession,
+  deleteSessionByToken,
+  deleteUserSessions,
+  EmailTakenError,
+  findSession,
+  findUserByEmail,
+  findUserById,
+  markEmailVerified,
+  peekPasswordReset,
+  publicUser,
+  recordEvent,
+  retirePasswordResets,
+  SESSION_REFRESH_MS,
+  SESSION_TTL_MS,
+  setPasswordHash,
+  touchSession,
+  type AuthEvent,
+  type SessionWithUser,
+  type UserRow,
+} from './store.ts';
+import type { TurnstileVerifier } from './turnstile.ts';
+import { parseJsonObject, readEmail, readOptionalName, readOptionalString, readPassword, type JsonObject } from './validate.ts';
+
+export const COOKIE_NAME = 'pmc_session';
+export const BASE_PATH = '/api/account';
+const MAX_BODY_BYTES = 16 * 1024;
+
+/** Everything a request needs from its runtime. */
+export interface Deps {
+  db: SqlDatabase;
+  config: Config;
+  email: EmailSender;
+  hasher: PasswordHasher;
+  /** null when TURNSTILE_SECRET is not set. */
+  turnstile: TurnstileVerifier | null;
+  now: () => number;
+  /** The caller's IP address (CF-Connecting-IP on Workers, the socket on Node), if known. */
+  clientIp: string | null;
+  /** Runs work after the response (ctx.waitUntil on Workers). Used for sending email. */
+  defer: (task: Promise<unknown>) => void;
+  /** Overrides for tests. */
+  rateLimits?: Record<RateLimitBucket, RateLimitRule>;
+  /** The development outbox; when set and config.dev, GET /api/account/dev/outbox lists its messages. */
+  devOutbox?: OutboxSender | null;
+}
+
+export type DepsResolver = (c: Context) => Deps;
+
+type AppEnv = { Variables: { deps: Deps; session: SessionWithUser | null | undefined } };
+type Ctx = Context<AppEnv>;
+
+// ---- helpers ---------------------------------------------------------------------------------
+
+function deps(c: Ctx): Deps {
+  return c.get('deps');
+}
+
+async function body(c: Ctx): Promise<JsonObject> {
+  return parseJsonObject(await c.req.text());
+}
+
+function userAgent(c: Ctx): string | null {
+  const ua = c.req.header('user-agent');
+  return ua ? ua.slice(0, 256) : null;
+}
+
+function useSecureCookie(c: Ctx): boolean {
+  // Secure everywhere except plain http:// in development (Safari drops Secure cookies on http://localhost).
+  return !(deps(c).config.dev && new URL(c.req.url).protocol === 'http:');
+}
+
+function setSessionCookie(c: Ctx, token: string): void {
+  const maxAge = Math.floor(SESSION_TTL_MS / 1000);
+  const secure = useSecureCookie(c) ? '; Secure' : '';
+  c.header('Set-Cookie', `${COOKIE_NAME}=${token}; Max-Age=${maxAge}; Path=/; HttpOnly; SameSite=Lax${secure}`, { append: true });
+}
+
+function clearSessionCookie(c: Ctx): void {
+  const secure = useSecureCookie(c) ? '; Secure' : '';
+  c.header(
+    'Set-Cookie',
+    `${COOKIE_NAME}=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/; HttpOnly; SameSite=Lax${secure}`,
+    { append: true },
+  );
+}
+
+function cookieToken(c: Ctx): string | null {
+  const value = getCookie(c, COOKIE_NAME);
+  return isWellFormedToken(value) ? value : null;
+}
+
+/** The signed-in session, or null. Slides the expiry (and re-sends the cookie) at most once an hour. */
+async function currentSession(c: Ctx): Promise<SessionWithUser | null> {
+  const cached = c.get('session');
+  if (cached !== undefined) return cached;
+  const d = deps(c);
+  const token = cookieToken(c);
+  let session: SessionWithUser | null = null;
+  if (token) {
+    const now = d.now();
+    session = await findSession(d.db, token, now);
+    if (session && now - session.lastSeenAt >= SESSION_REFRESH_MS) {
+      await touchSession(d.db, session.tokenHash, now);
+      session = { ...session, lastSeenAt: now, expiresAt: now + SESSION_TTL_MS };
+      setSessionCookie(c, token);
+    }
+  }
+  c.set('session', session);
+  return session;
+}
+
+async function requireSession(c: Ctx): Promise<SessionWithUser> {
+  const session = await currentSession(c);
+  if (!session) throw notSignedIn();
+  return session;
+}
+
+async function limit(c: Ctx, ...checks: Array<[RateLimitBucket, string]>): Promise<void> {
+  const d = deps(c);
+  const now = d.now();
+  let retryAfter = 0;
+  const justBlocked: string[] = [];
+  for (const [bucket, subject] of checks) {
+    const outcome = await hitRateLimit(d.db, bucket, subject, now, d.rateLimits ?? RATE_LIMITS);
+    if (!outcome.allowed) retryAfter = Math.max(retryAfter, outcome.retryAfter);
+    if (outcome.firstBlocked) justBlocked.push(bucket);
+  }
+  // Logged once per window, not on every refused request (hammering mustn't fill the audit table).
+  if (justBlocked.length > 0) await audit(c, { type: 'rate_limited', detail: justBlocked.join(',') });
+  if (retryAfter > 0) throw rateLimited(retryAfter);
+}
+
+function ipSubject(c: Ctx): string {
+  return deps(c).clientIp ?? 'unknown';
+}
+
+async function audit(c: Ctx, event: AuthEvent): Promise<void> {
+  const d = deps(c);
+  try {
+    await recordEvent(d.db, { ip: d.clientIp, userAgent: userAgent(c), ...event }, d.now());
+  } catch (err) {
+    // The audit log must never break sign-in.
+    console.error('[accounts] audit write failed:', err instanceof Error ? err.message : 'unknown error');
+  }
+}
+
+async function checkTurnstile(c: Ctx, input: JsonObject): Promise<void> {
+  const d = deps(c);
+  if (!d.turnstile) return;
+  const token = readOptionalString(input, 'turnstileToken', 4096);
+  if (!token || !(await d.turnstile(token, d.clientIp))) {
+    throw new ApiError(400, 'turnstile_failed', 'Please complete the "I am human" check and try again.', {
+      field: 'turnstileToken',
+    });
+  }
+}
+
+function checkPasswordRules(password: string, email: string, field: string): void {
+  const problem = passwordProblem(password, { email });
+  if (problem) throw new ApiError(400, 'weak_password', problem, { field });
+}
+
+function link(c: Ctx, path: string, token: string): string {
+  return `${deps(c).config.appOrigin}${path}?token=${token}`;
+}
+
+/** Sends after the response, so the answer's timing doesn't depend on the email provider. */
+function sendLater(c: Ctx, task: () => Promise<void>): void {
+  const d = deps(c);
+  d.defer(
+    task().catch((err: unknown) => {
+      console.error('[accounts] sending email failed:', err instanceof Error ? err.message : 'unknown error');
+    }),
+  );
+}
+
+async function sendVerification(c: Ctx, user: UserRow): Promise<void> {
+  const d = deps(c);
+  const token = await createEmailVerification(d.db, user.id, user.email, d.now());
+  const message = verificationEmail(user.email, user.name, link(c, '/verify-email', token));
+  sendLater(c, () => d.email.send(message));
+  await audit(c, { type: 'email_verification_sent', userId: user.id, accountId: user.account_id });
+}
+
+/** Starts a fresh session (dropping the one this browser had, if any) and sets the cookie. */
+async function startSession(c: Ctx, user: UserRow): Promise<void> {
+  const d = deps(c);
+  const old = cookieToken(c);
+  if (old) await deleteSessionByToken(d.db, old);
+  const token = await createSession(d.db, user.id, userAgent(c), d.now());
+  setSessionCookie(c, token);
+}
+
+// ---- the app ---------------------------------------------------------------------------------
+
+export function createAccountsApp(resolve: DepsResolver): Hono<AppEnv> {
+  const app = new Hono<AppEnv>().basePath(BASE_PATH);
+
+  // Security headers on every API answer, errors included.
+  app.use('*', async (c, next) => {
+    await next();
+    const h = c.res.headers;
+    h.set('Cache-Control', 'no-store');
+    h.set('X-Content-Type-Options', 'nosniff');
+    h.set('X-Frame-Options', 'DENY');
+    h.set('Referrer-Policy', 'no-referrer');
+    h.set('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
+    h.set('Cross-Origin-Resource-Policy', 'same-origin');
+    h.set('Cross-Origin-Opener-Policy', 'same-origin');
+    const d = c.get('deps');
+    if (d && !d.config.dev) h.set('Strict-Transport-Security', 'max-age=31536000');
+  });
+
+  app.use('*', async (c, next) => {
+    c.set('deps', resolve(c));
+    c.set('session', undefined);
+    await next();
+  });
+
+  // CSRF: anything that changes state must come from one of our own pages.
+  app.use('*', async (c, next) => {
+    const method = c.req.method;
+    if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS') {
+      if (!isAllowedOrigin(deps(c).config, c.req.header('origin'))) {
+        throw new ApiError(403, 'origin_not_allowed', 'This request did not come from an allowed page.');
+      }
+    }
+    await next();
+  });
+
+  app.use(
+    '*',
+    bodyLimit({
+      maxSize: MAX_BODY_BYTES,
+      onError: () => {
+        throw new ApiError(413, 'payload_too_large', 'The request is too large.');
+      },
+    }),
+  );
+
+  app.onError((err, c) => {
+    if (err instanceof ApiError) {
+      if (err.retryAfter !== undefined) c.header('Retry-After', String(err.retryAfter));
+      return c.json(err.toJSON(), err.status);
+    }
+    console.error('[accounts] unexpected error:', err instanceof Error ? (err.stack ?? err.message) : 'unknown');
+    return c.json({ error: 'server_error', message: 'Something went wrong on our side. Please try again.' }, 500);
+  });
+
+  app.notFound((c) => c.json({ error: 'not_found', message: 'There is no such account API endpoint.' }, 404));
+
+  // GET /config - what the pages need to know before showing a form.
+  app.get('/config', (c) => {
+    const { config } = deps(c);
+    return c.json({
+      minPasswordLength: MIN_PASSWORD_LENGTH,
+      maxPasswordLength: MAX_PASSWORD_LENGTH,
+      turnstileSiteKey: config.turnstileSecret ? config.turnstileSiteKey : null,
+    });
+  });
+
+  // POST /signup { email, password, name?, turnstileToken? }
+  app.post('/signup', async (c) => {
+    const d = deps(c);
+    const input = await body(c);
+    const email = readEmail(input);
+    const name = readOptionalName(input);
+    const password = readPassword(input, 'password');
+    checkPasswordRules(password, email, 'password');
+    await limit(c, ['signupIp', ipSubject(c)]);
+    await checkTurnstile(c, input);
+
+    if (await findUserByEmail(d.db, email)) throw emailTaken();
+    const passwordHash = await d.hasher.hash(password);
+    let user: UserRow;
+    try {
+      user = await createAccountWithOwner(d.db, { email, name, passwordHash, now: d.now() });
+    } catch (err) {
+      if (err instanceof EmailTakenError) throw emailTaken();
+      throw err;
+    }
+    await startSession(c, user);
+    await audit(c, { type: 'signup', userId: user.id, accountId: user.account_id });
+    await sendVerification(c, user);
+    return c.json({ user: publicUser(user) }, 201);
+  });
+
+  // POST /login { email, password }
+  app.post('/login', async (c) => {
+    const d = deps(c);
+    const input = await body(c);
+    const email = readEmail(input);
+    const password = readPassword(input, 'password');
+    await limit(c, ['loginIp', ipSubject(c)], ['loginEmail', email]);
+
+    const user = await findUserByEmail(d.db, email);
+    let ok = false;
+    if (user && [...password].length <= MAX_PASSWORD_LENGTH) {
+      ok = await d.hasher.verify(password, user.password_hash);
+    } else {
+      await d.hasher.verifyDummy(password); // same work whether or not the email exists
+    }
+    if (!ok || !user || user.disabled_at !== null) {
+      await audit(c, {
+        type: 'login_failed',
+        userId: user?.id ?? null,
+        accountId: user?.account_id ?? null,
+        detail: !user ? 'unknown_email' : user.disabled_at !== null ? 'disabled' : 'wrong_password',
+      });
+      throw invalidCredentials();
+    }
+
+    await clearRateLimit(d.db, 'loginEmail', email);
+    if (d.hasher.needsRehash(user.password_hash)) {
+      await setPasswordHash(d.db, user.id, await d.hasher.hash(password), d.now());
+    }
+    await startSession(c, user);
+    await audit(c, { type: 'login', userId: user.id, accountId: user.account_id });
+    return c.json({ user: publicUser(user) });
+  });
+
+  // POST /logout
+  app.post('/logout', async (c) => {
+    const d = deps(c);
+    const token = cookieToken(c);
+    if (token) {
+      const session = await findSession(d.db, token, d.now());
+      await deleteSessionByToken(d.db, token);
+      if (session) await audit(c, { type: 'logout', userId: session.user.id, accountId: session.user.account_id });
+    }
+    clearSessionCookie(c);
+    return c.body(null, 204);
+  });
+
+  // GET /me
+  app.get('/me', async (c) => {
+    const session = await requireSession(c);
+    return c.json({ user: publicUser(session.user) });
+  });
+
+  // POST /password/forgot { email, turnstileToken? } - always 202, whether or not the account exists.
+  app.post('/password/forgot', async (c) => {
+    const d = deps(c);
+    const input = await body(c);
+    const email = readEmail(input);
+    await limit(c, ['forgotIp', ipSubject(c)], ['forgotEmail', email]);
+    await checkTurnstile(c, input);
+
+    // Looked up and sent after the response, so its timing says nothing about the account existing.
+    d.defer(
+      (async () => {
+        const user = await findUserByEmail(d.db, email);
+        if (!user || user.disabled_at !== null) return;
+        const token = await createPasswordReset(d.db, user.id, d.now());
+        await audit(c, { type: 'password_reset_requested', userId: user.id, accountId: user.account_id });
+        await d.email.send(passwordResetEmail(user.email, user.name, link(c, '/reset-password', token)));
+      })().catch((err: unknown) => {
+        console.error('[accounts] password reset email failed:', err instanceof Error ? err.message : 'unknown error');
+      }),
+    );
+    return c.json({ ok: true }, 202);
+  });
+
+  // POST /password/reset { token, password } - sets the password, signs out everywhere, signs in here.
+  app.post('/password/reset', async (c) => {
+    const d = deps(c);
+    const input = await body(c);
+    const token = input.token;
+    if (!isWellFormedToken(token)) throw invalidToken();
+    const password = readPassword(input, 'password');
+    await limit(c, ['tokenIp', ipSubject(c)]);
+
+    const now = d.now();
+    const peekUserId = await peekPasswordReset(d.db, token, now);
+    const user = peekUserId ? await findUserById(d.db, peekUserId) : null;
+    if (!user || user.disabled_at !== null) throw invalidToken();
+    checkPasswordRules(password, user.email, 'password'); // before using the link up, so it can be retried
+    const passwordHash = await d.hasher.hash(password);
+    const usedBy = await consumePasswordReset(d.db, token, d.now());
+    if (usedBy !== user.id) throw invalidToken(); // used by a parallel request in the meantime
+
+    const later = d.now();
+    await setPasswordHash(d.db, user.id, passwordHash, later);
+    await markEmailVerified(d.db, user.id, later); // the emailed link proves the address
+    await retirePasswordResets(d.db, user.id, later);
+    await deleteUserSessions(d.db, user.id);
+    await startSession(c, user);
+    await clearRateLimit(d.db, 'loginEmail', user.email);
+    await audit(c, { type: 'password_reset', userId: user.id, accountId: user.account_id });
+    const fresh = (await findUserById(d.db, user.id)) ?? user;
+    return c.json({ user: publicUser(fresh) });
+  });
+
+  // POST /password/change { currentPassword, newPassword } (signed in) - signs out the other sessions.
+  app.post('/password/change', async (c) => {
+    const d = deps(c);
+    const session = await requireSession(c);
+    const input = await body(c);
+    const currentPassword = readPassword(input, 'currentPassword');
+    const newPassword = readPassword(input, 'newPassword');
+    const user = session.user;
+    checkPasswordRules(newPassword, user.email, 'newPassword');
+    await limit(c, ['changeUser', user.id]);
+
+    const ok =
+      [...currentPassword].length <= MAX_PASSWORD_LENGTH && (await d.hasher.verify(currentPassword, user.password_hash));
+    if (!ok) {
+      await audit(c, { type: 'password_change_failed', userId: user.id, accountId: user.account_id });
+      throw new ApiError(401, 'invalid_credentials', 'Your current password is not right.', { field: 'currentPassword' });
+    }
+    const now = d.now();
+    await setPasswordHash(d.db, user.id, await d.hasher.hash(newPassword), now);
+    await retirePasswordResets(d.db, user.id, now);
+    await deleteUserSessions(d.db, user.id, session.tokenHash);
+    await audit(c, { type: 'password_changed', userId: user.id, accountId: user.account_id });
+    return c.body(null, 204);
+  });
+
+  // POST /email/verify { token }
+  app.post('/email/verify', async (c) => {
+    const d = deps(c);
+    const input = await body(c);
+    const token = input.token;
+    if (!isWellFormedToken(token)) throw invalidToken();
+    await limit(c, ['tokenIp', ipSubject(c)]);
+
+    const now = d.now();
+    const used = await consumeEmailVerification(d.db, token, now);
+    const user = used ? await findUserById(d.db, used.userId) : null;
+    if (!used || !user || user.disabled_at !== null || user.email.toLowerCase() !== used.email.toLowerCase()) {
+      throw invalidToken();
+    }
+    await markEmailVerified(d.db, user.id, now);
+    await audit(c, { type: 'email_verified', userId: user.id, accountId: user.account_id });
+    const fresh = (await findUserById(d.db, user.id)) ?? user;
+    return c.json({ user: publicUser(fresh) });
+  });
+
+  // POST /email/resend (signed in)
+  app.post('/email/resend', async (c) => {
+    const session = await requireSession(c);
+    const user = session.user;
+    if (user.email_verified_at !== null) return c.json({ ok: true, alreadyVerified: true }, 202);
+    await limit(c, ['resendUser', user.id]);
+    await sendVerification(c, user);
+    return c.json({ ok: true }, 202);
+  });
+
+  // GET /dev/outbox - development only: the emails the dev outbox "sent" (newest first).
+  app.get('/dev/outbox', (c) => {
+    const d = deps(c);
+    if (!d.config.dev || !d.devOutbox) throw new ApiError(404, 'not_found', 'There is no such account API endpoint.');
+    const to = c.req.query('to')?.toLowerCase();
+    const messages = d.devOutbox.messages
+      .filter((m) => !to || m.to === to)
+      .slice()
+      .reverse()
+      .map(({ kind, to: recipient, subject, link: url, text }) => ({ kind, to: recipient, subject, link: url, text }));
+    return c.json({ messages });
+  });
+
+  return app;
+}
+
+function emailTaken(): ApiError {
+  return new ApiError(409, 'email_taken', 'An account with this email already exists. Sign in or reset your password.', {
+    field: 'email',
+  });
+}

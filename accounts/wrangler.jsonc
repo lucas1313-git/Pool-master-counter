@@ -1,0 +1,52 @@
+// Pool Master Counter accounts API on Cloudflare Workers + D1. Separate from the site's Worker
+// (the repo-root wrangler.jsonc, "pool-master-counter-release"); nothing here is deployed yet.
+// Deploy steps (for the owner to approve) are in README.md "Deploying to Cloudflare (later)".
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "pool-master-counter-accounts",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-01",
+  // node:crypto (scrypt for passwords, SHA-256, random bytes) and node:buffer.
+  "compatibility_flags": ["nodejs_compat"],
+
+  // Planned: same origin as the pages, so the session cookie is first-party. A route Worker runs in
+  // front of the site's Custom Domain Worker, which stays the origin for every other path.
+  // "routes": [
+  //   { "pattern": "poolmastercounter.com/api/account/*", "zone_name": "poolmastercounter.com" }
+  // ],
+  // Until a route is set, keep it off the public workers.dev address too.
+  "workers_dev": false,
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "pool-master-counter-accounts",
+      // Placeholder until `npx wrangler d1 create pool-master-counter-accounts` prints the real id.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+
+  // Cloudflare Email Sending (the domain must be onboarded first; see README). Under `wrangler dev`
+  // it is simulated: messages are printed and saved locally, nothing is sent.
+  "send_email": [{ "name": "EMAIL" }],
+
+  // Not secret. Secrets (PASSWORD_PEPPER, TURNSTILE_SECRET, ...) go in with `wrangler secret put`,
+  // and in .dev.vars for local runs (see .dev.vars.example).
+  "vars": {
+    "ENVIRONMENT": "production",
+    "APP_ORIGIN": "https://poolmastercounter.com",
+    "ALLOWED_ORIGINS": "https://poolmastercounter.com",
+    "EMAIL_FROM": "no-reply@poolmastercounter.com",
+    "EMAIL_FROM_NAME": "Pool Master Counter"
+  },
+
+  // Daily housekeeping: expired sessions, old reset/verification links, stale rate-limit counters.
+  "triggers": { "crons": ["17 3 * * *"] },
+
+  // Password hashing (scrypt) takes about 0.1-0.5 s of CPU per sign-in / sign-up: more than the
+  // Workers Free plan's 10 ms. Needs the Workers Paid plan, where this limit can be raised:
+  // "limits": { "cpu_ms": 5000 },
+
+  "observability": { "enabled": true }
+}

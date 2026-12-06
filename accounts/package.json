@@ -1,0 +1,30 @@
+{
+  "name": "pool-master-counter-accounts",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Accounts backend for Pool Master Counter: sign-up, sign-in, sessions, password recovery. Runs on Cloudflare Workers + D1 and on plain Node.js + SQLite.",
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "node src/node/cli.ts",
+    "dev": "node src/node/cli.ts --static ..",
+    "migrate": "node src/node/cli.ts migrate",
+    "test": "node --test --test-reporter=spec \"test/**/*.test.ts\"",
+    "test:workers": "node test/workers-smoke.ts",
+    "typecheck": "tsc --noEmit",
+    "dev:worker": "wrangler dev --port 4902",
+    "d1:migrate:local": "wrangler d1 migrations apply DB --local"
+  },
+  "dependencies": {
+    "@hono/node-server": "2.1.11",
+    "hono": "4.13.23"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "typescript": "7.0.2",
+    "wrangler": "4.171.0"
+  }
+}

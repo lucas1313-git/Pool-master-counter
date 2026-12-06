@@ -1,0 +1,9 @@
+# Copy to .dev.vars for `wrangler dev` (never commit .dev.vars). Production values are set with
+# `npx wrangler secret put NAME` instead.
+ENVIRONMENT=development
+APP_ORIGIN=http://localhost:4902
+EMAIL_PROVIDER=log
+# PASSWORD_PEPPER=a-long-random-string
+# Cloudflare's always-pass Turnstile test keys:
+# TURNSTILE_SITE_KEY=1x00000000000000000000AA
+# TURNSTILE_SECRET=1x0000000000000000000000000000000AA

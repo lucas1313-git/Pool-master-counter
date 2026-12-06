@@ -1,0 +1,276 @@
+# Pool Master Counter accounts
+
+The sign-up / sign-in backend for Pool Master Counter: accounts, users, sessions, email
+verification and password recovery, over an SQL database that will later hold what the app keeps
+on the local machine today. No payments yet.
+
+It is a separate system from the scoreboard: its own folder, package, Worker and database. The
+public site build (`tests/publicbuild/build-public.js`) does not copy this folder, and nothing here
+is deployed yet.
+
+- **TypeScript** (strict) on **[Hono](https://hono.dev)**, one codebase for two runtimes:
+  - **Cloudflare Workers + D1** in production (`src/worker.ts`, `wrangler.jsonc`);
+  - **plain Node.js + SQLite** (`node:sqlite`) for local runs and tests (`src/node/`).
+- **SQL migrations** in `migrations/`, applied by `wrangler d1 migrations` and by the Node runner.
+- Dependencies: `hono`, `@hono/node-server`; for development `typescript`, `@types/node`, `wrangler`.
+  Tests use Node's built-in `node:test`.
+
+## Run it on Node, with the pages on the same origin
+
+Needs Node 22.18 or newer (it runs the `.ts` files directly; tested on Node 26.8.1).
+
+```sh
+cd accounts
+npm ci
+npm run dev          # = node src/node/cli.ts --static ..
+```
+
+That serves the repo (the scoreboard and the account pages) **and** the API from one origin,
+`http://localhost:4900`, so the session cookie is first-party and the Origin check passes, as it
+will on poolmastercounter.com. Pages are resolved like Cloudflare does (`/reset-password` serves
+`reset-password.html`). Dotfiles, `node_modules` and this `accounts/` folder are never served.
+
+Development mode (the default on Node):
+
+- emails are not sent; they go to an in-memory **dev outbox**, are printed in the terminal with their
+  links, and can be read at `GET http://localhost:4900/api/account/dev/outbox` (`?to=address` to filter);
+- email links point at the local server (`http://localhost:4900/verify-email?token=...`);
+- any `http://localhost:*` / `http://127.0.0.1:*` origin is allowed, and the cookie has no `Secure`
+  flag on plain `http://` (Safari would drop it).
+
+Options: `--port 4900`, `--host 127.0.0.1`, `--db .data/accounts.sqlite` (created and migrated on
+start; `:memory:` for a throwaway one), `--static <folder>`, `--production`, `--trust-proxy`
+(take the client IP from `CF-Connecting-IP` / `X-Forwarded-For`; only behind your own proxy).
+`npm run migrate` only applies migrations. Load variables from a file with
+`node --env-file=.env src/node/cli.ts ...`.
+
+Quick check from a terminal:
+
+```sh
+curl -s localhost:4900/api/account/config
+curl -si -X POST localhost:4900/api/account/signup -H 'Origin: http://localhost:4900' \
+     -H 'content-type: application/json' -d '{"email":"me@example.com","password":"a long pass phrase"}'
+```
+
+## Run it on the Workers runtime locally (wrangler dev + local D1)
+
+No Cloudflare account or login needed: wrangler runs workerd and a local D1 (SQLite) on this machine.
+
+```sh
+cd accounts
+cp .dev.vars.example .dev.vars
+npx wrangler d1 migrations apply DB --local
+npm run dev:worker   # = wrangler dev --port 4902  -> http://localhost:4902/api/account/config
+```
+
+This serves only the API (no pages). `npm run test:workers` does all of the above in a temporary
+folder and walks through every flow over HTTP.
+
+## Tests
+
+```sh
+npm test               # node:test over the Node + SQLite adapter (133 tests, ~3 s)
+npm run test:workers   # smoke test under `wrangler dev` with a local D1 (port 4932)
+npm run typecheck      # tsc --noEmit (strict)
+```
+
+`npm test` covers every endpoint (happy and failure paths), cookie flags, Origin checks, every rate
+limit, enumeration-safe answers, token expiry and single use, sessions revoked after reset and
+change, account isolation, the stored password (not plaintext, verifies, upgrades), the email
+senders, Turnstile, the static file server and the migration runner.
+
+## API
+
+JSON in and out, all under `/api/account`. Every state-changing request (`POST`) must carry an
+`Origin` header from `ALLOWED_ORIGINS`, or it gets `403 origin_not_allowed`.
+
+Errors: `{ "error": "<code>", "message": "<plain English>", "field"?: "<name>", "retryAfter"?: <seconds> }`
+(`429` also sends a `Retry-After` header).
+User object: `{ id, email, name, emailVerified, accountId, role }` - `name` is `null` when not given,
+`email` is lower-cased, `role` is `"owner"` or `"member"`.
+
+| Method and path | Body | Success | Errors |
+|---|---|---|---|
+| `GET /config` | | `200 { minPasswordLength, maxPasswordLength, turnstileSiteKey }` (`turnstileSiteKey` is `null` unless Turnstile is on) | |
+| `POST /signup` | `{ email, password, name?, turnstileToken? }` | `201 { user }`, sets the cookie, sends the verification email | `400 invalid_input / weak_password / turnstile_failed`, `409 email_taken`, `429` |
+| `POST /login` | `{ email, password }` | `200 { user }`, sets the cookie | `400 invalid_input`, `401 invalid_credentials`, `429` |
+| `POST /logout` | | `204`, deletes the session, clears the cookie | |
+| `GET /me` | | `200 { user }` | `401 not_signed_in` |
+| `POST /password/forgot` | `{ email, turnstileToken? }` | always `202 { ok: true }` (emails a link if the account exists) | `400 invalid_input / turnstile_failed`, `429` |
+| `POST /password/reset` | `{ token, password }` | `200 { user }`, signs out every session, sets a new cookie | `400 invalid_token / weak_password / invalid_input`, `429` |
+| `POST /password/change` (signed in) | `{ currentPassword, newPassword }` | `204`, signs out the user's other sessions | `401 not_signed_in / invalid_credentials`, `400 weak_password / invalid_input`, `429` |
+| `POST /email/verify` | `{ token }` | `200 { user }` (no sign-in needed) | `400 invalid_token`, `429` |
+| `POST /email/resend` (signed in) | | `202 { ok: true }` (or `{ ok: true, alreadyVerified: true }`) | `401 not_signed_in`, `429` |
+| `GET /dev/outbox` (development only) | | `200 { messages: [{ kind, to, subject, link, text }] }`, newest first | `404` in production |
+
+Other errors any endpoint can give: `413 payload_too_large` (body over 16 KB), `404 not_found`,
+`500 server_error`.
+
+Notes for the pages:
+
+- Signing in is not blocked by an unconfirmed email; `emailVerified` says whether it is confirmed.
+- Email links are `${APP_ORIGIN}/verify-email?token=...` and `${APP_ORIGIN}/reset-password?token=...`;
+  the pages post the token to `/email/verify` or `/password/reset`.
+- A reset link stays usable after a `weak_password` answer (it is only used up on success).
+- A Turnstile token is checked once: get a fresh one after any failed attempt.
+- Password rules: 10 to 256 characters (counted as characters, not bytes), not a very common
+  password or trivial pattern (`aaaaaaaaaa`, `1234567890`, `qwertyuiop`...), not the email address.
+
+## Security design
+
+**Passwords** are hashed, never stored or encrypted. **scrypt** (memory-hard), `N = 2^15, r = 8,
+p = 3`, a random 16-byte salt per hash, 32-byte key, stored as a self-describing string:
+
+    $scrypt$ln=15,r=8,p=3$<salt>$<key>          ($scrypt$ln=15,r=8,p=3,pep=1$... with the pepper)
+
+Why scrypt with these settings:
+
+- It has to run on both runtimes. Workers' WebCrypto only offers PBKDF2, capped at 100,000
+  iterations - a sixth of OWASP's 600,000 for PBKDF2-SHA256. Argon2 is not available in Workers'
+  `node:crypto` (it is on Cloudflare's list of exceptions) and would need a WebAssembly build.
+  `node:crypto`'s **scrypt** is native in Node and in Workers (`nodejs_compat`), with identical output.
+- `N = 2^15, r = 8, p = 3` is one of OWASP's recommended scrypt settings (equivalent to their
+  `N = 2^17, r = 8, p = 1` baseline). It uses 32 MiB per hash, which fits a Worker's 128 MB memory;
+  the `2^17` variant would need all 128 MiB.
+- The string keeps the algorithm and cost, so they can be raised later: change
+  `DEFAULT_SCRYPT_PARAMS` in `src/password.ts`, and each user's hash is upgraded at their next sign-in.
+- Optional **pepper** (`PASSWORD_PEPPER` secret): the password goes through HMAC-SHA256 with it before
+  scrypt, so a stolen database alone can't be attacked offline. If you set it, never lose or change it
+  (existing hashes would stop verifying and everyone would have to reset). Hashes made before it was
+  set keep working and are re-hashed with it at sign-in.
+- Passwords are Unicode-normalised (NFKC) first, so the same password typed on different devices matches.
+
+Cost: about 0.2 s of CPU per hash in workerd on this Mac (`npm run test:workers` prints it). That is
+far above the **Workers Free plan's 10 ms CPU limit**, so the accounts Worker needs the **Workers
+Paid plan** (which allows 30 s by default). No proper password hash fits in 10 ms.
+
+**Sessions**: a random 32-byte token in the `pmc_session` cookie (`HttpOnly; Secure; SameSite=Lax;
+Path=/`, 30 days); the database keeps only its SHA-256. The 30 days slide forward when used (at
+most one write per hour). Sign-in replaces the browser's previous session; sign-out deletes it;
+a password reset signs out every session; a password change signs out all the others. Disabled
+users (`users.disabled_at`) are signed out at once.
+
+**CSRF**: every `POST` needs an `Origin` in `ALLOWED_ORIGINS` (plus `http://localhost:*` in
+development). `SameSite=Lax` adds a second layer. There are no CORS headers: the API is same-origin.
+
+**No account enumeration**: a wrong password and an unknown email give the same `401
+invalid_credentials` after the same scrypt work; `forgot` always answers `202` and does the lookup
+and sending after the answer. Sign-up does say `email_taken` (it has to), behind the per-IP limit.
+
+**Rate limits** (fixed windows in the database, so they hold across Worker instances; keys are
+SHA-256 hashes, so no email or IP is stored in the table):
+
+| What | Limit |
+|---|---|
+| sign-in, per email | 10 per 15 min (a successful sign-in clears it) |
+| sign-in, per IP | 50 per 15 min (a whole pool hall may share one IP) |
+| sign-up, per IP | 20 per hour |
+| forgot password, per email / per IP | 5 / 20 per hour |
+| resend verification, per user | 5 per hour |
+| reset / verify link submissions, per IP | 30 per 15 min |
+| password change, per user | 10 per 15 min |
+
+**Links**: reset and verification tokens are 32 random bytes, stored as SHA-256, single use (used up
+atomically). Reset links last 1 hour, and a new one retires the older ones; verification links last
+7 days and only confirm the address they were sent to. A successful reset also confirms the email.
+
+**Turnstile** (optional): when `TURNSTILE_SECRET` is set, sign-up and forgot need a `turnstileToken`,
+checked server-side with siteverify (`400 turnstile_failed` otherwise).
+
+**Hygiene**: every input is validated (types, lengths, email shape, no control characters); bodies
+over 16 KB are refused; API answers carry `Cache-Control: no-store`, `X-Content-Type-Options`,
+`X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, a `default-src 'none'` CSP, CORP/COOP and,
+in production, HSTS. Passwords and tokens are never logged; the audit log (`auth_events`) records
+sign-ups, sign-ins, failures, resets and blocks with IP and user agent, never secrets nor the email
+typed into a failed sign-in. (Exception, development only: the dev outbox prints email links.)
+
+**Housekeeping**: a daily cron (Workers) / hourly timer (Node) deletes expired sessions, old links,
+stale rate-limit rows and audit events older than a year.
+
+## Database
+
+`migrations/0001_init.sql` (SQLite / D1). Ids are random UUIDs; times are Unix milliseconds.
+
+| Table | What |
+|---|---|
+| `accounts` | the customer: `id, name, plan ('free'), created_at, updated_at`; billing columns later |
+| `users` | `id, account_id → accounts, email (unique, case-insensitive), name, password_hash, role ('owner'/'member'), email_verified_at, created_at, updated_at, disabled_at`. Sign-up makes an account and its owner; more members per account are possible later |
+| `sessions` | `token_hash (SHA-256, key), user_id, created_at, expires_at, last_seen_at, user_agent` |
+| `password_resets` | `token_hash, user_id, created_at, expires_at, used_at` |
+| `email_verifications` | `token_hash, user_id, email, created_at, expires_at, used_at` |
+| `rate_limits` | `key (SHA-256), window_start, count, expires_at` |
+| `auth_events` | audit: `created_at, type, user_id, account_id, ip, user_agent, detail` |
+| `account_data` | placeholder for syncing the app's data later: `(account_id, collection, doc_id)` key, `data` (JSON, checked), `created_at, updated_at, updated_by`. Not used by any route yet |
+
+Isolation: everything a customer owns hangs off `accounts(id)` with `ON DELETE CASCADE`.
+`account_data` has the account id as the first part of its primary key, and `src/account-data.ts`
+(the only code that touches it) takes the account id as a required first argument and filters every
+query on it. That id must come from the signed-in session (`session.user.account_id`), never from
+the request. Tests check that one account can't read, list or delete another's rows.
+
+## Environment variables and secrets
+
+| Name | Kind | Default | What |
+|---|---|---|---|
+| `ENVIRONMENT` | var | `production` (Worker) / `development` (Node, unless `--production`) | `development` enables the dev outbox, localhost origins, no `Secure` on `http://` |
+| `APP_ORIGIN` | var | `https://poolmastercounter.com` (Node dev: the local server) | base of the links in emails |
+| `ALLOWED_ORIGINS` | var | `https://poolmastercounter.com` | comma-separated origins allowed to `POST` |
+| `PASSWORD_PEPPER` | **secret** | none | optional pepper (see above) |
+| `TURNSTILE_SITE_KEY` | var | none | given to the pages by `/config` (only when the secret is set) |
+| `TURNSTILE_SECRET` | **secret** | none | turns Turnstile on for sign-up and forgot |
+| `EMAIL_PROVIDER` | var | automatic | `cloudflare` (binding), `cloudflare-api`, `resend`, `log` (dev only), `none` |
+| `EMAIL_FROM` / `EMAIL_FROM_NAME` | var | `no-reply@poolmastercounter.com` / `Pool Master Counter` | sender |
+| `CF_ACCOUNT_ID`, `CF_EMAIL_API_TOKEN` | var / **secret** | none | Cloudflare Email Sending REST API (for Node in production) |
+| `RESEND_API_KEY` | **secret** | none | Resend, as a fallback provider |
+| `PORT`, `ACCOUNTS_DB` | Node only | `4900`, `.data/accounts.sqlite` | same as `--port` / `--db` |
+
+Automatic email choice: development → dev outbox; production → the `EMAIL` binding if present, else
+the Cloudflare REST API if configured, else Resend if configured, else none (messages dropped with a
+warning). Secrets for `wrangler dev` go in `.dev.vars` (git-ignored; see `.dev.vars.example`).
+
+## Deploying to Cloudflare (later - for the owner to approve)
+
+Nothing below has been done. Each step changes the Cloudflare account.
+
+1. **Plan**: the Worker needs the **Workers Paid** plan (password hashing takes more than the Free
+   plan's 10 ms of CPU). Optionally uncomment `"limits": { "cpu_ms": 5000 }` in `wrangler.jsonc`.
+2. **Sign in**: `cd accounts && npx wrangler login`.
+3. **Database**: `npx wrangler d1 create pool-master-counter-accounts`, and put the printed
+   `database_id` into `wrangler.jsonc` (replacing the zeros).
+4. **Schema**: `npx wrangler d1 migrations apply DB --remote`.
+5. **Email Sending**: onboard the domain (dashboard: Compute & AI › Email Service › Email Sending ›
+   Onboard Domain, or `npx wrangler email sending enable poolmastercounter.com`), which adds the
+   SPF/DKIM DNS records; check them with `npx wrangler email sending dns get poolmastercounter.com`.
+   The `EMAIL` binding is already in `wrangler.jsonc`; the sender is `EMAIL_FROM`. Make sure the
+   plan allows sending to any address (not only verified ones), or use `RESEND_API_KEY` instead.
+6. **Turnstile** (optional, recommended): dashboard › Turnstile › Add widget for
+   `poolmastercounter.com`; then `npx wrangler secret put TURNSTILE_SECRET` and add
+   `"TURNSTILE_SITE_KEY": "<site key>"` to `vars`.
+7. **Pepper** (optional): `openssl rand -base64 32 | npx wrangler secret put PASSWORD_PEPPER` - and
+   keep a copy somewhere safe; it can never change.
+8. **Route**: uncomment `routes` in `wrangler.jsonc` (`poolmastercounter.com/api/account/*`). A route
+   Worker runs in front of the site's Custom Domain Worker, which stays the origin for every other
+   path, so the pages and the API share the origin and the cookie is first-party.
+9. **Deploy**: `npx wrangler deploy`, then `curl https://poolmastercounter.com/api/account/config`.
+10. **Pages**: the public build (`tests/publicbuild/build-public.js`) must list the new account pages
+    (`ROOT_FILES`) for them to reach the site.
+
+Later migrations: add `migrations/0002_<name>.sql`, run `npx wrangler d1 migrations apply DB --remote`.
+To deploy on every push like the site, a Workers Builds project with root directory `accounts/` and
+deploy command `npx wrangler deploy` would do it.
+
+## Files
+
+```
+migrations/0001_init.sql   schema
+src/app.ts                 routes and middleware (runtime-neutral)
+src/store.ts               SQL for users, sessions, tokens, audit, cleanup
+src/account-data.ts        account-scoped access to account_data (not routed yet)
+src/password.ts            scrypt hashing   src/password-policy.ts  password rules
+src/rate-limit.ts          D1 counters      src/email.ts            senders and messages
+src/turnstile.ts           siteverify       src/config.ts           env variables
+src/validate.ts, errors.ts, crypto.ts, db.ts
+src/worker.ts              Cloudflare Workers entry (D1 binding DB, cron cleanup)
+src/node/                  Node entry: cli.ts, server.ts, sqlite.ts (adapter + migrations), static.ts
+test/                      node:test suites, helpers.ts, workers-smoke.ts
+```
