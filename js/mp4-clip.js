@@ -27,7 +27,10 @@
 //     much later it's shown (B-frames - what a player's edit list takes off; a browser's: 0)
 //   Mp4Clip.stretch(blob, index, startSec, endSec, only) -> Promise<{ keep, t0, end }> - either kind,
 //     only the bytes needed read ("vide": the video alone); Mp4Clip.write([stretches]) -> as join
-//   Mp4Clip.videoConfig(index) -> a VideoDecoder's config for its H.264 (🔍 on the website)
+//   Mp4Clip.videoConfig(index) -> a VideoDecoder's config for its H.264 (🔍 on the website);
+//     audioConfig(index) -> an AudioDecoder's for its AAC
+//   new Mp4Clip.Writer() - an MP4 written as it's made, its index last (🎞 One video on the website);
+//     stsdAvc(w, h, avcC), stsdAac(rate, channels, asc) - its tracks' descriptions
 // Works in a browser (window.Mp4Clip) and in Node (require) for tests.
 (function (root) {
   "use strict";
@@ -494,7 +497,103 @@
     return cfg;
   }
 
-  var api = { Indexer: Indexer, pick: pick, cut: cut, join: join, write: write, indexBlob: indexBlob, stretch: stretch, videoConfig: videoConfig, readInit: readInit };
+  // What an AudioDecoder needs for the sound (AAC - mp4a): { codec, sampleRate, numberOfChannels,
+  // description (the AudioSpecificConfig) } or null
+  function audioConfig(index) {
+    var tracks = index.tracks || readInit(index.init), a = tracks.filter(function (t) { return t.handler === "soun"; })[0];
+    if (!a) return null;
+    var st = a.stsd, entry = boxes(st, 16, st.length)[0];
+    if (!entry || entry.type !== "mp4a") return null;
+    var b = entry.body, channels = (st[b + 16] << 8) | st[b + 17], rate = u32(st, b + 24) >>> 16;
+    var esds = boxes(st, b + 28, entry.end).filter(function (x) { return x.type === "esds"; })[0];
+    if (!esds) return null;
+    // (its descriptors: ES 3 > DecoderConfig 4 > DecoderSpecificInfo 5 - the AudioSpecificConfig)
+    var o = esds.body + 4, end = esds.end, asc = null;
+    while (o < end && !asc) {
+      var tag = st[o++], len = 0, c;
+      do { c = st[o++]; len = (len << 7) | (c & 0x7f); } while (c & 0x80 && o < end);
+      if (tag === 3) { var fl = st[o + 2]; o += 3 + (fl & 0x80 ? 2 : 0) + (fl & 0x40 ? 1 + st[o + 3] : 0) + (fl & 0x20 ? 2 : 0); }
+      else if (tag === 4) o += 13;
+      else if (tag === 5) asc = st.slice(o, o + len);
+      else o += len;
+    }
+    if (!asc || !asc.length) return null;
+    return { codec: "mp4a.40." + (asc[0] >> 3), sampleRate: rate, numberOfChannels: channels || 2, description: asc };
+  }
+
+  // ---- an MP4 written as it's made (🎞 One video on the website - js/reel-worker.js): ftyp and the
+  // mdat's head first, each sample appended as it comes (whatever track), the index (moov) last, the
+  // mdat's size put in at the end - an ordinary MP4, its index at the end ----
+  //   var w = new Mp4Clip.Writer(); out(w.head())
+  //   var v = w.track({ handler: "vide", timescale, width, height, stsd: Mp4Clip.stsdAvc(w, h, avcC) })
+  //   out(bytes) with w.sample(v, bytes.length, duration, sync)  ...  var end = w.tail()
+  //   out(end.moov); then end.size (8 bytes) at end.sizeAt
+  function Writer() { this.tracks = []; this.pos = 0; this.mdatAt = 0; }
+  Writer.prototype.head = function () {
+    var ftyp = box("ftyp", [new Uint8Array([].concat(str("isom"), be32(0x200), str("isom"), str("iso2"), str("avc1"), str("mp41")))]);
+    this.mdatAt = ftyp.length;
+    var mdat = new Uint8Array([].concat(be32(1), str("mdat"), be32(0), be32(0)));
+    this.pos = ftyp.length + mdat.length;
+    return concat([ftyp, mdat]);
+  };
+  Writer.prototype.track = function (t) { t.samples = []; this.tracks.push(t); return t; };
+  Writer.prototype.sample = function (t, size, duration, sync) {
+    t.samples.push({ offset: this.pos, size: size, duration: duration, sync: sync !== false });
+    this.pos += size;
+  };
+  Writer.prototype.tail = function () {
+    var MOVIE_TS = 1000, movieDur = 0, traks = [];
+    this.tracks.forEach(function (t, n) {
+      var s = t.samples, dur = 0;
+      if (!s.length) return;
+      s.forEach(function (x) { dur += x.duration; });
+      var mdur = Math.round(dur / t.timescale * MOVIE_TS);
+      movieDur = Math.max(movieDur, mdur);
+      var stts = [], last = null;
+      s.forEach(function (x) { if (last && last[1] === x.duration) last[0]++; else { last = [1, x.duration]; stts.push(last); } });
+      var allSync = s.every(function (x) { return x.sync; }), stss = [];
+      if (!allSync) s.forEach(function (x, i) { if (x.sync) stss.push(i + 1); });
+      var off = [];
+      s.forEach(function (x) { off = off.concat(be32(Math.floor(x.offset / 4294967296)), be32(x.offset >>> 0)); });
+      var stbl = box("stbl", [
+        t.stsd,
+        full("stts", 0, 0, [new Uint8Array(be32(stts.length))].concat(stts.map(function (r) { return new Uint8Array(be32(r[0]).concat(be32(r[1]))); }))),
+        allSync ? new Uint8Array(0) : full("stss", 0, 0, [new Uint8Array(be32(stss.length))].concat(stss.map(function (v) { return new Uint8Array(be32(v)); }))),
+        // (a chunk per sample: each one's place on its own)
+        full("stsc", 0, 0, [new Uint8Array(be32(1).concat(be32(1), be32(1), be32(1)))]),
+        full("stsz", 0, 0, [new Uint8Array(be32(0).concat(be32(s.length)))].concat(s.map(function (x) { return new Uint8Array(be32(x.size)); }))),
+        full("co64", 0, 0, [new Uint8Array(be32(s.length)), new Uint8Array(off)])
+      ]);
+      var vide = t.handler === "vide";
+      var minf = box("minf", [vide ? full("vmhd", 0, 1, [new Uint8Array(8)]) : full("smhd", 0, 0, [new Uint8Array(4)]), box("dinf", [full("dref", 0, 0, [new Uint8Array(be32(1)), full("url ", 0, 1, [])])]), stbl]);
+      var mdia = box("mdia", [
+        full("mdhd", 0, 0, [new Uint8Array([].concat(be32(0), be32(0), be32(t.timescale), be32(dur), [0x55, 0xc4, 0, 0]))]),
+        full("hdlr", 0, 0, [new Uint8Array([].concat(be32(0), str(t.handler), be32(0), be32(0), be32(0), [80, 77, 67, 0]))]),
+        minf
+      ]);
+      var tkhd = full("tkhd", 0, 3, [new Uint8Array([].concat(be32(0), be32(0), be32(n + 1), be32(0), be32(mdur), be32(0), be32(0), [0, 0, 0, 0], [vide ? 0 : 1, 0, 0, 0], MATRIX, be32(Math.round((t.width || 0) * 65536)), be32(Math.round((t.height || 0) * 65536))))]);
+      traks.push(box("trak", [tkhd, mdia]));
+    });
+    var mvhd = full("mvhd", 0, 0, [new Uint8Array([].concat(be32(0), be32(0), be32(MOVIE_TS), be32(movieDur), be32(0x10000), [1, 0], [0, 0], be32(0), be32(0), MATRIX, be32(0), be32(0), be32(0), be32(0), be32(0), be32(0), be32(this.tracks.length + 1)))]);
+    var size = this.pos - this.mdatAt;
+    return { moov: box("moov", [mvhd].concat(traks)), sizeAt: this.mdatAt + 8, size: new Uint8Array(be32(Math.floor(size / 4294967296)).concat(be32(size >>> 0))) };
+  };
+  // (the sample descriptions: H.264 with its avcC - the encoder's description; AAC with its
+  // AudioSpecificConfig, in an esds)
+  function stsdAvc(w, h, avcC) {
+    var entry = box("avc1", [new Uint8Array([].concat([0, 0, 0, 0, 0, 0], [0, 1], [0, 0, 0, 0], be32(0), be32(0), be32(0), [(w >> 8) & 255, w & 255, (h >> 8) & 255, h & 255], be32(0x480000), be32(0x480000), be32(0), [0, 1], new Array(32).fill(0), [0, 0x18], [0xff, 0xff])), box("avcC", [new Uint8Array(avcC)])]);
+    return full("stsd", 0, 0, [new Uint8Array(be32(1)), entry]);
+  }
+  function stsdAac(rate, channels, asc) {
+    asc = new Uint8Array(asc);
+    var dsi = [5, asc.length].concat(Array.prototype.slice.call(asc));
+    var dcd = [4, 13 + dsi.length, 0x40, 0x15, 0, 0, 0].concat(be32(128000), be32(128000), dsi);
+    var es = [3, 3 + dcd.length + 3, 0, 1, 0].concat(dcd, [6, 1, 2]);
+    var entry = box("mp4a", [new Uint8Array([].concat([0, 0, 0, 0, 0, 0], [0, 1], be32(0), be32(0), [0, channels], [0, 16], [0, 0], [0, 0], be32((rate << 16) >>> 0))), full("esds", 0, 0, [new Uint8Array(es)])]);
+    return full("stsd", 0, 0, [new Uint8Array(be32(1)), entry]);
+  }
+
+  var api = { Indexer: Indexer, pick: pick, cut: cut, join: join, write: write, indexBlob: indexBlob, stretch: stretch, videoConfig: videoConfig, audioConfig: audioConfig, Writer: Writer, stsdAvc: stsdAvc, stsdAac: stsdAac, readInit: readInit };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.Mp4Clip = api;
 })(typeof window !== "undefined" ? window : this);

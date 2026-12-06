@@ -2800,6 +2800,7 @@
   "rec.oneNotOnWebsite": "Wala pa sa website ang 🎞 Isang video",
   "rec.cutNoWebm": "WebM ang ni-record ng browser na ito - MP4 lang ang mapuputol dito",
   "rec.cantScan": "hindi kayang suriin ng browser na ito ang video (kailangan ng Chrome o Edge)",
+  "rec.cantReel": "hindi kayang gumawa ng video ng browser na ito (kailangan ng Chrome o Edge)",
   "rec.winFailed": "🏆 Hindi magawa ang mga panalong tira: {{error}}",
   "rec.follow": "🎥 Sundan ang tumitira",
   "rec.followHint": "Habang nakayuko ang player sa tira, lumalawak at gumagalaw nang kaunti ang recording para makita rin siya - laging buo ang mesa - at dahan-dahang bumabalik pagkatapos. Kailangan ang camera page na nakatingin sa mesa gamit ang parehong camera.",

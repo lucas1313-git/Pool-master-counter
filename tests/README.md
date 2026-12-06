@@ -271,7 +271,10 @@ Not part of the app - helpers for testing and for running this machine's own cop
   ⏹ writes the Mac's files (session.json with parts, pauses and end, part files their noted size,
   cues.json); the live part plays; ffprobe decodes a part; the scoreboard is heard; a cue plays from
   the folder; a clip: 501 "not on the website yet"; a tab closed mid-recording: its pieces written out
-  next time, the recording ended; 🗑 to "Deleted recordings"; cues.html sees the same.
+  next time, the recording ended; 🗑 to "Deleted recordings"; cues.html sees the same. Also ⬇ Export
+  (Clips/, downloaded, decodes), 🏆 a clip joined across two parts, 📁 the day's cue folder, and 🎞 One
+  video made in the browser (js/reel-worker.js: card, caption, 3D scene - an H.264 + AAC MP4 that
+  decodes). PMC_BASE=<url> (and PMC_RESOLVE=<host:ip>) runs it against the live site instead.
   `node tests/probe_rec_website.js [screenshot dir]`.
 - `probe_local_recorder.js` - 🎬 Record this session (js/local-recorder.js), on a GitHub-like file
   server (4247) with a fake camera and microphone, as a browser with no folder to save to (Chrome on a

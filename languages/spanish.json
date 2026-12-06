@@ -2800,6 +2800,7 @@
   "rec.oneNotOnWebsite": "🎞 Un solo video aún no está en el sitio web",
   "rec.cutNoWebm": "este navegador grabó en WebM - aquí solo se puede cortar MP4",
   "rec.cantScan": "este navegador no puede revisar un video (necesita Chrome o Edge)",
+  "rec.cantReel": "este navegador no puede hacer un video (necesita Chrome o Edge)",
   "rec.winFailed": "🏆 No se pudieron hacer los tiros ganadores: {{error}}",
   "rec.follow": "🎥 Seguir al tirador",
   "rec.followHint": "Mientras un jugador está inclinado en un tiro, la grabación se abre y se mueve un poco para mostrarlo también - siempre con toda la mesa - y luego vuelve suavemente. Necesita la página de la cámara mirando la mesa con esta misma cámara.",

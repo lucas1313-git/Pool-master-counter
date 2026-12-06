@@ -293,7 +293,8 @@
     var video = q(".cv-video");
     // (ffmpeg: the Mac's - 🔍, 🎞 One video; cutOk: clips can be cut - the Mac with ffmpeg, or the website)
     // (scanOk: 🔍 the last shot can be looked for in the video - the Mac with ffmpeg, or the website)
-    var cues = [], sessions = [], ffmpeg = false, cutOk = false, scanOk = false, folder = "";
+    // (reelOk: 🎞 One video can be made - the Mac with ffmpeg, or the website)
+    var cues = [], sessions = [], ffmpeg = false, cutOk = false, scanOk = false, reelOk = false, folder = "";
     var sel = null;   // the cue being viewed: a copy with the edits { id, startedAt, endedAt, name, ... }
     var saved = null; // as stored
     var play = null;  // { session, parts, index, stopAt }
@@ -1154,7 +1155,7 @@
       q(".cv-picked").textContent = list.length ? list.length + " checked" : "none checked";
       root.querySelectorAll(".cv-group button").forEach(function (b) {
         var g = b.getAttribute("data-g");
-        b.disabled = !list.length || (g !== "delete" && !clips.length) || ((g === "export" || g === "keep" || g === "share") && !cutOk) || (g === "one" && !ffmpeg) || (g === "one" && oneBusy);
+        b.disabled = !list.length || (g !== "delete" && !clips.length) || ((g === "export" || g === "keep" || g === "share") && !cutOk) || (g === "one" && !reelOk) || (g === "one" && oneBusy);
       });
       var all = q(".cv-pick-all"), shown = shownCues();
       all.checked = !!shown.length && shown.every(function (c) { return picked[c.id]; });
@@ -1748,10 +1749,11 @@
         ffmpeg = !!r[0].ffmpeg;
         cutOk = r[0].cut !== undefined ? !!r[0].cut : ffmpeg;
         scanOk = r[0].scan !== undefined ? !!r[0].scan : ffmpeg;
+        reelOk = r[0].reel !== undefined ? !!r[0].reel : ffmpeg;
         sessions = r[1].sessions || [];
         folder = r[1].folder || "";
         var games = cues.filter(function (c) { return c.kind === "game"; }).length, wins = cues.filter(function (c) { return c.kind === "win"; }).length, own = cues.length - games - wins;
-        q(".cv-info").innerHTML = esc(own + " cue" + (own === 1 ? "" : "s") + (games ? " · " + games + " game mark" + (games === 1 ? "" : "s") : "") + (wins ? " · " + tr("rec.winCount", "🏆 {{n}}", { n: wins }) : "") + (ffmpeg ? "" : onWebsite() ? " · " + tr("rec.oneNotOnWebsite", "🎞 One video isn't on the website yet") : " · exporting needs ffmpeg on the computer")) +
+        q(".cv-info").innerHTML = esc(own + " cue" + (own === 1 ? "" : "s") + (games ? " · " + games + " game mark" + (games === 1 ? "" : "s") : "") + (wins ? " · " + tr("rec.winCount", "🏆 {{n}}", { n: wins }) : "") + (cutOk && reelOk ? "" : onWebsite() ? " · " + tr("rec.oneNotOnWebsite", "🎞 One video isn't on the website yet") : " · exporting needs ffmpeg on the computer")) +
           '<span class="cv-legend"><span class="lg" style="background:var(--accent, #e8b923)"></span>⭐ your cues<span class="lg" style="background:#3fa9f5"></span>🎱 a game starts<span class="lg" style="background:#4fd18b"></span>' + esc(tr("rec.winLegend", "🏆 winning shots")) + "</span>";
         // the cue being viewed: kept as edited; picked up again if it was still being marked
         if (sel) {

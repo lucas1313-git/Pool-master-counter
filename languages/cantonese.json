@@ -2800,6 +2800,7 @@
   "rec.oneNotOnWebsite": "網站上未有 🎞 合成一條片",
   "rec.cutNoWebm": "呢個瀏覽器錄咗 WebM - 呢度淨係剪得 MP4",
   "rec.cantScan": "呢個瀏覽器睇唔到條片（要用 Chrome 或者 Edge）",
+  "rec.cantReel": "呢個瀏覽器整唔到片（要用 Chrome 或者 Edge）",
   "rec.winFailed": "🏆 整唔到致勝一桿：{{error}}",
   "rec.follow": "🎥 跟住出桿嘅人",
   "rec.followHint": "有人伏低打波嗰陣，錄影會擴闊少少、移少少，連佢都影埋 - 成張枱永遠喺畫面入面 - 之後慢慢返轉頭。要鏡頭頁用同一部鏡頭望住張枱。",

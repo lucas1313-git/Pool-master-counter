@@ -2800,6 +2800,7 @@
   "rec.oneNotOnWebsite": "🎞 Une seule vidéo n'est pas encore sur le site web",
   "rec.cutNoWebm": "ce navigateur a enregistré en WebM - seul le MP4 peut être découpé ici",
   "rec.cantScan": "ce navigateur ne peut pas parcourir une vidéo (il faut Chrome ou Edge)",
+  "rec.cantReel": "ce navigateur ne peut pas faire de vidéo (il faut Chrome ou Edge)",
   "rec.winFailed": "🏆 Impossible de faire les coups gagnants : {{error}}",
   "rec.follow": "🎥 Suivre le tireur",
   "rec.followHint": "Quand un joueur est penché sur un coup, l'enregistrement s'élargit et se déplace un peu pour le montrer aussi - toute la table reste dans l'image - puis revient en douceur. Il faut la page caméra qui regarde la table avec cette même caméra.",

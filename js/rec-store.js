@@ -25,7 +25,9 @@
 // the browser's VideoDecoder and js/lib/shot-scan.js looks, as the Mac's ffmpeg + server/shot-scan.js
 // do - found kept in the recording's scan.json, the Mac's own (each reads what the other found).
 // The Mac's parts (made "faststart" by its ffmpeg) are read too: their clips cut, their shots looked for.
-// Not here yet - answered "not on the website yet" (501): 🎞 One video.
+// 🎞 One video (POST reel - the 🧊 3D scenes sent before it, POST reel/scene, kept here till then):
+// js/reel-worker.js decodes, draws and encodes it in the browser as server/reel.js has ffmpeg do,
+// written into Highlights/ as it's made.
 //
 // window.PMCRecStore: {
 //   ready() -> "server" | "local" (once: does /api/rec/info answer?), isLocal(),
@@ -668,6 +670,91 @@
     }).then(null, function (e) { finish(); throw e; });
   }
 
+  // ---- 🎞 One video: the clips with their captions, cards, rolls and 3D scenes, made in a worker ----
+  var reelJobs = {}, sceneFilms = {}, SCENE_KEEP_MS = 3 * 3600000;
+  function canReel() { return canScan() && typeof VideoEncoder === "function" && typeof VideoFrame === "function"; }
+  function reelFileName(name) { return (String(name || "Highlights").replace(/[\/\\:*?"<>|]+/g, "-").replace(/\s+/g, " ").trim().slice(0, 120) || "Highlights") + ".mp4"; }
+  function sizeFor(aspect, short) {
+    short = Math.max(240, Math.min(2160, Math.round((short || 1080) / 2) * 2));
+    var long = Math.round((short * 16) / 9 / 2) * 2;
+    return aspect === "9:16" ? { w: short, h: long } : { w: long, h: short };
+  }
+  // (the app's PNGs come as data: URLs)
+  function pngOf(v) {
+    var m = /^data:image\/png;base64,([A-Za-z0-9+\/=]+)$/.exec(String(v || ""));
+    if (!m) return null;
+    var bin = atob(m[1]), u = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    return new Blob([u], { type: "image/png" });
+  }
+  function rollOf(r) {
+    var strip = pngOf(r && r.strip), at = r ? [r.x, r.y, r.w, r.h, r.fx || 0, r.fy || 0].map(Number) : [];
+    if (!strip || !at.every(isFinite) || !(at[2] > 0 && at[3] > 0)) return null;
+    return { strip: strip, flash: pngOf(r.flash), x: Math.round(at[0]), y: Math.round(at[1]), w: Math.round(at[2]), h: Math.round(at[3]), fx: Math.round(at[4]), fy: Math.round(at[5]) };
+  }
+  function debugOf(d) {
+    if (!d || typeof d !== "object") return null;
+    var marks = Array.isArray(d.marks) ? d.marks.slice(0, 6).map(function (m) { return { at: Number(m && m.at), png: pngOf(m && m.png) }; }).filter(function (m) { return m.png && m.at > 0; }) : [];
+    var panel = pngOf(d.panel);
+    return panel || marks.length ? { panel: panel, marks: marks } : null;
+  }
+  // (a 🧊 scene sent before its reel: kept in this page, 3 hours at most)
+  function keepScene(blob, format) {
+    var now = Date.now();
+    Object.keys(sceneFilms).forEach(function (k) { if (now - sceneFilms[k].at > SCENE_KEEP_MS) delete sceneFilms[k]; });
+    var id = "s" + now.toString(36) + Math.random().toString(36).slice(2, 8);
+    sceneFilms[id] = { blob: blob, format: format === "mjpeg" ? "mjpeg" : "h264", at: now };
+    return id;
+  }
+  function makeReel(body) {
+    var J = function (status, json) { return { status: status, json: json }; };
+    if (!body || !Array.isArray(body.clips)) return Promise.resolve(J(400, { error: "no clips" }));
+    if (!canReel()) return Promise.resolve(J(409, { error: tr("rec.cantReel", "this browser can't make a video (it needs Chrome or Edge)") }));
+    var job = /^[A-Za-z0-9_-]{1,40}$/.test(String(body.job || "")) ? String(body.job) : null, used = [];
+    var finish = function () { if (!job) return; reelJobs[job] = Object.assign({}, reelJobs[job], { finished: true }); var j = job; setTimeout(function () { delete reelJobs[j]; }, 60000); };
+    var clips = body.clips.slice(0, 200).map(function (c) {
+      var card = pngOf(c && c.card), sid = c && c.scene && /^s[a-z0-9]{6,30}$/.test(String(c.scene.id || "")) ? String(c.scene.id) : null, film = sid && sceneFilms[sid];
+      if (film) used.push(sid);
+      return { from: Number(c && c.from), to: Number(c && c.to), bug: pngOf(c && c.bug), card: card, cardSecs: card ? Math.max(1, Math.min(12, Number(c.cardSecs) || 3)) : 0, roll: card ? rollOf(c.roll) : null,
+        qroll: card && Array.isArray(c.qroll) ? c.qroll.slice(0, 12).map(rollOf).filter(Boolean) : [], debug: debugOf(c && c.debug),
+        film: film && Number(c.scene.secs) > 0 ? { blob: film.blob, format: film.format, secs: Math.max(0.5, Math.min(20, Number(c.scene.secs))) } : null };
+    }).filter(function (c) { return c.from > 0 && c.to > c.from && c.to - c.from <= 120000; });
+    if (!clips.length) return Promise.resolve(J(500, { error: "no clips" }));
+    var name = reelFileName(String(body.name || "Highlights").slice(0, 100)), skipped = [];
+    // (each clip's recording, with its card's seconds after it - none: left out, its scene with it)
+    return Promise.all(clips.map(function (c) {
+      return piecesFor(c.from, c.card ? c.to + c.cardSecs * 1000 : c.to).then(function (ps) {
+        return Promise.all(ps.map(function (pc) { return partFile(pc.x, pc.p).then(function (blob) { return { blob: blob, from: pc.from, to: pc.to, at: pc.at }; }); }));
+      });
+    })).then(function (all) {
+      var steps = [];
+      clips.forEach(function (c, k) {
+        if (!all[k].length) { skipped.push(k); return; }
+        if (c.film) steps.push({ whose: k, film: c.film });
+        steps.push({ whose: k, from: c.from, to: c.to, pieces: all[k], bug: c.bug, card: c.card, cardSecs: c.cardSecs, roll: c.roll, qroll: c.qroll, debug: c.debug });
+      });
+      if (!steps.length) throw fail(404, "no recording covers those moments");
+      steps[steps.length - 1].last = true;
+      return root.getDirectoryHandle("Highlights", { create: true }).then(function (dir) { return dir.getFileHandle(name, { create: true }); }).then(function (out) {
+        return new Promise(function (ok, no) {
+          var w = new Worker("js/reel-worker.js" + (VER ? "?v=" + VER : ""));
+          w.onmessage = function (e) {
+            var m = e.data || {};
+            if (m.type === "progress") { if (job) reelJobs[job] = { clip: m.clip, clips: m.clips, done: m.done, total: m.total, joining: m.joining, elapsed: m.elapsed }; }
+            else if (m.type === "done") { w.terminate(); ok(m); }
+            else if (m.type === "error") { w.terminate(); no(fail(500, m.message)); }
+          };
+          w.onerror = function (e) { w.terminate(); no(fail(500, e.message || "the video couldn't be made")); };
+          w.postMessage({ size: sizeFor(body.aspect === "9:16" ? "9:16" : "16:9", Number(body.size) || 1080), sound: body.sound === true, fade: body.fade === undefined ? undefined : Number(body.fade), clips: clips.length, out: out, steps: steps });
+        });
+      });
+    }).then(function (r) {
+      used.forEach(function (id) { delete sceneFilms[id]; });
+      finish();
+      return J(200, { file: name, seconds: r.seconds, clips: r.clips, scenes: r.scenes, skipped: skipped, sound: r.sound, folder: rootName + " › Highlights" });
+    }, function (e) { used.forEach(function (id) { delete sceneFilms[id]; }); finish(); throw e; });
+  }
+
   function pickCue(b, into) {
     CUE_FIELDS.forEach(function (k) {
       if (b[k] === undefined) return;
@@ -711,7 +798,7 @@
       });
     }
     if (p === "cues") {
-      if (method === "GET") return loadCues().then(function (cues) { return J(200, { cues: cues.slice().sort(function (a, b) { return (b.markedAt || 0) - (a.markedAt || 0); }), ffmpeg: false, cut: true, scan: canScan(), local: true }); });
+      if (method === "GET") return loadCues().then(function (cues) { return J(200, { cues: cues.slice().sort(function (a, b) { return (b.markedAt || 0) - (a.markedAt || 0); }), ffmpeg: false, cut: true, scan: canScan(), reel: canReel(), local: true }); });
       if (method === "POST") {
         if (!body) return Promise.resolve(J(400, { error: "bad request" }));
         var cue = pickCue(body, { id: "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), createdAt: Date.now() });
@@ -769,7 +856,13 @@
       if (method === "POST") return buildCueFolder(m[1]).then(function (r) { return J(200, { name: r.name, folder: rootName + " › " + r.name, cut: r.cut, files: r.files }); });
       if (method === "DELETE") return deleteCueFolder(m[1]).then(function (where) { return J(200, { trash: where, where: where, local: true }); });
     }
-    if (p === "reel" || p === "reel/scene") return Promise.resolve().then(LATER);
+    if (p === "reel" && method === "POST") return makeReel(body);
+    if (p === "reel/scene" && method === "POST") {
+      if (!(body instanceof Blob) || !body.size) return Promise.resolve(J(400, { error: "no video" }));
+      if (body.size > 300 * 1024 * 1024) return Promise.resolve(J(413, { error: "the scene is too big" }));
+      return Promise.resolve(J(200, { id: keepScene(body, headerOf("X-Scene-Format")), bytes: body.size }));
+    }
+    if ((m = /^reel\/progress\/([^\/]+)$/.exec(p)) && method === "GET") return Promise.resolve(reelJobs[m[1]] ? J(200, reelJobs[m[1]]) : J(404, { error: "no such job" }));
     if ((m = /^scan\/progress\/([^\/]+)$/.exec(p)) && method === "GET") return Promise.resolve(scanJobs[m[1]] ? J(200, scanJobs[m[1]]) : J(404, { error: "no such job" }));
     if ((m = /^([^\/]+)\/scan$/.exec(p)) && method === "POST") return scanWin(decodeURIComponent(m[1]), body);
     if ((m = /^(clips|highlights)\/([^\/]+\.mp4)$/.exec(p)) && method === "GET") {

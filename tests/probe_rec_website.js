@@ -11,7 +11,7 @@
 // the files decode (ffprobe); the scoreboard heard (who's playing, for the cue's name); the cues list
 // lists the recording, plays a cue from the folder's file; ⬇ Export cuts it (Clips/, downloaded, decodes);
 // 🏆 a game won while recording: its clip joined across two files; 📁 the day's cue folder; 🎞 One
-// video still greyed;
+// video made in the browser (cards, captions, 3D scenes - an MP4 with sound that decodes);
 // the tab closed mid-recording: its pieces written out when the page opens again; 🗑 Delete: to
 // "Deleted recordings", its cues gone; the cues page (cues.html) sees the same.
 // usage: node tests/probe_rec_website.js [screenshot dir]
@@ -22,7 +22,8 @@ const path = require("path");
 const { execFileSync } = require("child_process");
 const EXE = "/Users/lucmartin/.cache/puppeteer/chrome/mac_arm-154.0.8037.57/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
 const REPO = path.join(__dirname, "..");
-const PORT = 4519, BASE = "http://localhost:" + PORT + "/";
+// (PMC_BASE: the live site instead - PMC_RESOLVE "host ip" if this computer's DNS doesn't know it yet)
+const PORT = 4519, BASE = process.env.PMC_BASE || "http://localhost:" + PORT + "/";
 const OUT = process.argv[2];
 let fails = 0;
 function check(label, ok, extra) { console.log((ok ? "PASS " : "FAIL ") + label + (extra !== undefined && !ok ? "  " + JSON.stringify(extra) : "")); if (!ok) fails++; }
@@ -90,10 +91,10 @@ const piecesLeft = (pg) => pg.evaluate(() => new Promise((ok) => {
     res.writeHead(200, { "Content-Type": TYPES[path.extname(f)] || "application/octet-stream" });
     fs.createReadStream(f).pipe(res);
   });
-  await new Promise((ok) => site.listen(PORT, ok));
+  if (!process.env.PMC_BASE) await new Promise((ok) => site.listen(PORT, ok));
   const browser = await puppeteer.launch({
     executablePath: EXE, headless: "new", defaultViewport: { width: 1200, height: 900 },
-    args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--use-file-for-fake-video-capture=" + y4m, "--autoplay-policy=no-user-gesture-required"]
+    args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--use-file-for-fake-video-capture=" + y4m, "--autoplay-policy=no-user-gesture-required"].concat(process.env.PMC_RESOLVE ? ["--host-resolver-rules=MAP " + process.env.PMC_RESOLVE] : [])
   });
   const errors = [];
   try {
@@ -242,8 +243,39 @@ const piecesLeft = (pg) => pg.evaluate(() => new Promise((ok) => {
     });
     const dayDir = Object.keys(await listing(rec)).filter((n) => n.indexOf("Pool Master Cues ") === 0)[0], dayFiles = dayDir ? Object.keys((await listing(rec))[dayDir].files) : [];
     check("📁 the day's cue folder on the website: \"" + dayDir + "\" with both cues cut (" + dayFiles.length + ")", /^Pool Master Cues \d{4}-\d{2}-\d{2} .*Luc.*Luigi/.test(dayDir || "") && dayFiles.length === 2 && /📁 Pool Master Cues/.test(madeFolder.said || ""), { madeFolder, dayDir, dayFiles });
-    const oneBtn = await rec.evaluate(() => ({ disabled: document.querySelector('.cv-group [data-g="one"]').disabled, info: document.querySelector(".cv-info").textContent }));
-    check("🎞 One video: still greyed on the website, the list says so", oneBtn.disabled && /One video isn't on the website yet/.test(oneBtn.info), oneBtn);
+    // 🎞 One video, made in the browser (js/reel-worker.js): both cues checked, score cards, captions,
+    // 🧊 3D scenes - into Highlights/, downloaded
+    // (after 🏆 the list shows the day's winning shots: that one - its score card, its 3D scene)
+    const pickIds = JSON.parse(await readText(rec, ["cues.json"])).filter((c) => c.session === id && c.kind === "win").map((c) => c.id);
+    const one = await rec.evaluate(async (ids) => {
+      // (each box looked up afresh: a click draws the list again)
+      document.querySelectorAll("input.cv-pick:checked").forEach((x) => x.click());
+      ids.forEach((cid) => { const x = document.querySelector('input.cv-pick[data-id="' + cid + '"]'); if (x && !x.checked) x.click(); });
+      const d3 = document.querySelector(".cv-one-3d");
+      if (d3 && !d3.checked) d3.click();
+      window.__downloads = [];
+      const btn = document.querySelector('.cv-group [data-g="one"]'), was = { disabled: btn.disabled, info: document.querySelector(".cv-info").textContent };
+      btn.click();
+      const t = Date.now();
+      let said = "";
+      for (let i = 0; i < 600; i++) { said = document.querySelector(".cv-status").textContent; if (/^🎞 (One video:|Couldn't)/.test(said)) break; await new Promise((r) => setTimeout(r, 250)); }
+      return { was, said, ms: Date.now() - t, downloads: window.__downloads };
+    }, pickIds);
+    const hl = (await listing(rec)).Highlights, reelName = hl && Object.keys(hl.files).filter((n) => /\.mp4$/.test(n))[0];
+    check("🎞 One video on the website: \"" + one.said.slice(0, 160) + "\" (" + Math.round(one.ms / 1000) + " s) - in Highlights/, downloaded", !one.was.disabled && !/One video isn't on the website/.test(one.was.info) && /^🎞 One video: 1 clips/.test(one.said) && /3D scenes: \d/.test(one.said) && reelName && one.downloads.length === 1 && one.downloads[0].url === "blob:", { one, hl });
+    if (FF && reelName) {
+      const f = path.join(TMP, "reel.mp4");
+      fs.writeFileSync(f, await readBytes(rec, ["Highlights", reelName]));
+      let info = null, err = "";
+      try {
+        info = JSON.parse(execFileSync(FF + "ffprobe", ["-v", "error", "-show_entries", "stream=codec_type,codec_name,width,height:format=duration", "-of", "json", f]).toString());
+        execFileSync(FF + "ffmpeg", ["-v", "error", "-i", f, "-f", "null", "-"]);
+      } catch (e) { err = String(e.stderr || e.message).slice(0, 300); }
+      const v = info && info.streams.filter((x) => x.codec_type === "video")[0], a = info && info.streams.filter((x) => x.codec_type === "audio")[0], dur = info ? parseFloat(info.format.duration) : 0;
+      const clipsLen = (JSON.parse(await readText(rec, ["cues.json"])).filter((c) => c.session === id && c.kind === "win").reduce((t, c) => t + (c.endedAt - c.startedAt) / 1000, 0));
+      check("...an ordinary MP4: H.264 1920x1080" + (a ? " + AAC sound" : "") + ", " + dur.toFixed(1) + " s (the clip " + clipsLen.toFixed(1) + " s, a 3 s score card, the 3D scene), it decodes", !err && v && v.codec_name === "h264" && v.width === 1920 && v.height === 1080 && a && a.codec_name === "aac" && dur > clipsLen + 3 + 2, { err, info, clipsLen });
+      if (OUT) for (const [n, at] of [["start", 1], ["mid", dur / 2], ["card", dur - 1.5]]) try { execFileSync(FF + "ffmpeg", ["-v", "error", "-y", "-ss", String(at), "-i", f, "-frames:v", "1", path.join(OUT, "rec_website_one_" + n + ".png")]); } catch (e) {}
+    }
     if (OUT) await rec.screenshot({ path: path.join(OUT, "rec_website_2_recorded.png"), fullPage: true });
 
     // ---- the tab closed mid-recording: its pieces written out next time ----
@@ -286,7 +318,7 @@ const piecesLeft = (pg) => pg.evaluate(() => new Promise((ok) => {
   }
   check("no page errors", errors.length === 0, errors);
   await browser.close();
-  site.close();
+  if (!process.env.PMC_BASE) site.close();
   console.log(fails ? fails + " FAILED" : "ALL PASSED");
   process.exit(fails ? 1 : 0);
 })();
