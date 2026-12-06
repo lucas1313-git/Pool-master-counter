@@ -21,8 +21,8 @@
     {
       "binding": "DB",
       "database_name": "pool-master-counter-accounts",
-      // Placeholder until `npx wrangler d1 create pool-master-counter-accounts` prints the real id.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      // (created 2026-12-06 on the owner's account)
+      "database_id": "3b9fd116-4ba0-40d0-b9ef-bdf531d67624",
       "migrations_dir": "migrations"
     }
   ],
@@ -38,7 +38,9 @@
     "APP_ORIGIN": "https://poolmastercounter.com",
     "ALLOWED_ORIGINS": "https://poolmastercounter.com",
     "EMAIL_FROM": "no-reply@poolmastercounter.com",
-    "EMAIL_FROM_NAME": "Pool Master Counter"
+    "EMAIL_FROM_NAME": "Pool Master Counter",
+    // Cloudflare Turnstile on sign-up and forgot (its secret: wrangler secret put TURNSTILE_SECRET)
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAGin2KnmS8uVLMZh"
   },
 
   // Daily housekeeping: expired sessions, old reset/verification links, stale rate-limit counters.
