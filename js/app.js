@@ -216,7 +216,7 @@
     { key: "features.grpReports", ids: ["dayReport", "endNight", "night3d", "aiTake"] },
     { key: "features.grpEvents", ids: ["tournaments", "leagues", "challonge", "multiTables"] },
     { key: "features.grpVideo", ids: ["camera", "recording", "voiceControl", "audioScore"] },
-    { key: "features.grpData", ids: ["contacts", "wizard", "backup", "fullPage", "looks", "tips"] }
+    { key: "features.grpData", ids: ["contacts", "wizard", "backup", "onlineData", "fullPage", "looks", "tips"] }
   ];
   var FEATURE_ICONS = {
     teams: "👥", winnerStays: "🎱", rotation: "🔄", shotClock: "⏱️", timedSession: "⏰", practice: "🧪", events: "🎯", ballsLeft: "⚪",
@@ -225,7 +225,7 @@
     dayReport: "📝", endNight: "🌙", night3d: "🧊", aiTake: "🤖",
     tournaments: "🏆", leagues: "🏅", challonge: "☁️", multiTables: "🎯",
     camera: "📷", recording: "🎬", voiceControl: "🎤", audioScore: "🔊",
-    contacts: "📇", wizard: "🧙", backup: "💾", fullPage: "🔍", looks: "🎨", tips: "💡"
+    contacts: "📇", wizard: "🧙", backup: "💾", onlineData: "☁️", fullPage: "🔍", looks: "🎨", tips: "💡"
   };
   // Basic: these on, everything else off. Always there whatever is picked:
   // the board (names, the score, +), ↩ Undo, 👥 Players, ▶️ New game, ☰ Menu,
@@ -313,6 +313,8 @@
       case "timedSession": return !!g.timedTournamentEnabled;
       case "practice": return !!noStatsMode;
       case "events": return !!g.trackEvents;
+      // (☁️ a device working from an online session: its panel stays, the way back to this device)
+      case "onlineData": return cloudIsOnline();
     }
     return false;
   }
@@ -6365,7 +6367,8 @@
     minusBtn.textContent = "−";
     // A guest whose host has dropped can't do anything meaningful - stay
     // disabled until host-status:true comes back over the relay.
-    var networkBlocked = networkMode === "guest" && !networkHostConnected;
+    // (☁️ nor a player of an online session: they view it, only its managers score)
+    var networkBlocked = (networkMode === "guest" && !networkHostConnected) || cloudViewOnly();
     if (undoOnMinus) {
       minusBtn.setAttribute("aria-label", T("aria.undoLastWinFor", { name: player.name }));
       var lastGame = state.gameHistory[0];
@@ -7064,7 +7067,7 @@
     });
     panel.appendChild(credit);
 
-    var networkBlocked = networkMode === "guest" && !networkHostConnected;
+    var networkBlocked = (networkMode === "guest" && !networkHostConnected) || cloudViewOnly();
     var plusZone = document.createElement("div");
     plusZone.className = "card-plus-zone";
     if (!isSingleRackGame) {
@@ -8497,7 +8500,8 @@
     var click = function (id) {
       return function () { closeBoardMenu(); document.getElementById(id).click(); };
     };
-    var notGuest = function () { return !document.body.classList.contains("network-guest-mode"); };
+    // (☁️ a player of an online session changes nothing either - cloudViewOnly)
+    var notGuest = function () { return !document.body.classList.contains("network-guest-mode") && !cloudViewOnly(); };
     return [
       { key: "menu.secPlay", items: [
         { icon: "▶️", key: "menu.newGame", primary: true, when: notGuest, run: function () { closeBoardMenu(); openQuickGameModal(); } },
@@ -8550,6 +8554,8 @@
       ] },
       { key: "menu.secData", items: [
         { icon: "💾", key: "menu.backup", feature: "backup", run: panel("backup-panel") },
+        // ☁️ on this device or online, in a named session (wireOnlinePanel)
+        { icon: "☁️", key: "cloud.menu", feature: "onlineData", run: function () { closeBoardMenu(); openOnlinePanel(); } },
         { icon: "🎯", key: "menu.multiTables", feature: "multiTables", run: click("btn-open-group-session") },
         { icon: "📱", key: "menu.pairedDevices", feature: "multiTables", when: function () { return !document.getElementById("pairing-panel").classList.contains("hidden"); }, run: panel("pairing-panel") },
         { icon: "🧙", key: "menu.wizard", feature: "wizard", when: notGuest, run: click("btn-open-wizard") },
@@ -8941,7 +8947,7 @@
   // pair's wins, taken back or added the same way.
   var fixScoreOverlay = document.getElementById("fix-score-overlay");
   function canFixScores() {
-    return !quickCounterMode && state.players.length >= 2 && !document.body.classList.contains("network-guest-mode");
+    return !quickCounterMode && state.players.length >= 2 && !document.body.classList.contains("network-guest-mode") && !cloudViewOnly();
   }
   function fixingTeams() {
     return state.currentGame.mode === "teams";
@@ -28639,6 +28645,732 @@
   }
 
   // ---------------------------------------------------------------------
+  // ☁️ Where your data lives (2026-12-06, the owner: "in the full version, I
+  // would like the option to be using the DB or the local (default). If we
+  // are using the db, we need security access permissions, and the
+  // capability to create names sessions ... if someone decides to use the
+  // DB, all local data should be in the db, including imported data"):
+  // 📱 On this device - the default, nothing changes for anyone who doesn't
+  // choose Online - or ☁️ Online, in a named session of the accounts backend
+  // on poolmastercounter.com (accounts/, docs/sessions-api.md). The syncing
+  // itself is js/cloud-sync.js; this is what it syncs, how the app takes in
+  // what comes back, and the panel (#settings/online, ☰ Menu › Data).
+  // - Who does what: anyone signed in creates a session and is its owner;
+  //   owners, managers and site managers score; a player of a session views
+  //   it - nothing they do is saved or sent, and the screen says so.
+  // - What goes up (cloudSyncedLsKeys + the four big values): everything a
+  //   backup carries (importStorageKeys - imported data lives in those same
+  //   keys) except this device's own settings (deviceSettingKeys: theme,
+  //   language, 🧩 features...) and its own bookkeeping (the big store's
+  //   generation, the last file sync, the Drive folder link, the camera's
+  //   picks tonight, the ratings-rebuild flag). Never a key or a token: the
+  //   Anthropic key, Challonge's secret and token, Drive's key and token are
+  //   in no backup and in no list here, and js/cloud-sync.js refuses any key
+  //   that looks like one.
+  // - Joining someone's session never mixes this device's data into theirs:
+  //   a backup file first if wanted, then the session's data replaces this
+  //   device's (the page reloads with it).
+  // - Two managers changing the same thing at once: see js/cloud-sync.js's
+  //   own notes - games and history entries are merged one by one, the
+  //   race's win counts add up, and anything else takes the session's value
+  //   with this device's kept as a copy (a backup-shaped file, put back with
+  //   Restore › Add to what's here).
+  // ---------------------------------------------------------------------
+  var CLOUD_BIG_PREFIX = "idb:pmc-big:";
+  var CLOUD_BIG_NAMES = ["playerStats", "reportArchive", "resetSnapshots", "cameraEnrollments"];
+  var CLOUD_FLASH_KEY = "pmcCloud.flash";
+  var CLOUD_CHOOSING_KEY = "pmcCloud.choosing";
+  var cloudChoosing = false; // ☁️ Online picked in the panel, no session chosen yet (still on this device)
+  var cloudBusy = false; // creating or switching: the panel's buttons wait
+  var cloudAccount = null; // { user, spaces, siteManager, requests } or { user: null, error }
+  var cloudBooted = false;
+  var cloudWasViewOnly = false;
+
+  function cloudReady() {
+    return !!window.PMCCloud;
+  }
+  function cloudIsOnline() {
+    return cloudReady() && window.PMCCloud.isOnline();
+  }
+  function cloudViewOnly() {
+    return cloudReady() && window.PMCCloud.isReadOnly();
+  }
+  // a player's device: the tap goes nowhere, with the reason
+  function cloudRefuses() {
+    if (!cloudViewOnly()) return false;
+    showToast(T("cloud.viewOnly"), ""); // (its 👀 is in the words)
+    return true;
+  }
+
+  // The localStorage keys that go up (see above).
+  function cloudSyncedLsKeys() {
+    var deviceOnly = {};
+    deviceSettingKeys().concat([BIG_STORE_GEN_KEY, LAST_SYNC_IMPORT_KEY, LAST_SYNC_IMPORT_NAME_KEY, DRIVE_FOLDER_LINK_KEY, CAMERA_CALLS_KEY, RATINGS_RECOMPUTE_KEY,
+      // (the big values' old localStorage keys: they go up as "idb:pmc-big:<name>")
+      PLAYER_STATS_KEY, REPORT_ARCHIVE_KEY, RESET_SNAPSHOTS_KEY, CAMERA_ENROLLMENTS_KEY]).forEach(function (k) { deviceOnly[k] = true; });
+    return importStorageKeys().filter(function (k) { return !deviceOnly[k]; });
+  }
+
+  // Values from the session were written by other people's devices: their
+  // shape is checked before anything here reads them (js/cloud-sync.js has
+  // already parsed them as JSON and taken out __proto__ / constructor /
+  // prototype keys).
+  function cloudIsObj(v) {
+    return !!v && typeof v === "object" && !Array.isArray(v);
+  }
+  function cloudValidState(v) {
+    if (!cloudIsObj(v) || !Array.isArray(v.players)) return false;
+    var okPlayers = v.players.every(function (p) {
+      return cloudIsObj(p) && typeof p.name === "string" && p.name.length <= 200 && (typeof p.id === "string" || typeof p.id === "number");
+    });
+    var strings = function (list) { return list === undefined || list === null || (Array.isArray(list) && list.every(function (x) { return typeof x === "string"; })); };
+    var okHistory = v.gameHistory === undefined || (Array.isArray(v.gameHistory) && v.gameHistory.every(function (e) {
+      return typeof e === "string" || (cloudIsObj(e) && (e.ts === undefined || typeof e.ts === "string") && strings(e.winnerNames) && strings(e.opponentNames));
+    }));
+    var counts = ["playerWins", "teamWins", "teamMvpWins"].every(function (f) {
+      return v[f] === undefined || (cloudIsObj(v[f]) && Object.keys(v[f]).every(function (k) { return typeof v[f][k] === "number"; }));
+    });
+    return okPlayers && okHistory && counts && (v.currentGame === undefined || cloudIsObj(v.currentGame)) &&
+      (v.queue === undefined || Array.isArray(v.queue)) && (v.rotation === undefined || cloudIsObj(v.rotation));
+  }
+  function cloudValidate(key, v) {
+    if (key === STORAGE_KEY) return cloudValidState(v);
+    var lists = [ROSTERS_KEY, TEAMS_KEY, ROTATIONS_KEY, GAME_SETUPS_KEY, TOURNAMENT_RESULTS_KEY, LEAGUES_KEY, CLOUD_BIG_PREFIX + "reportArchive", CLOUD_BIG_PREFIX + "resetSnapshots"];
+    if (lists.indexOf(key) !== -1) return Array.isArray(v) && v.every(cloudIsObj);
+    if (key === RATED_GAMES_KEY || key === REPORT_ARCHIVE_DELETED_KEY) return Array.isArray(v) && v.every(function (x) { return typeof x === "string"; });
+    if (key === TOURNAMENT_KEY) return v === null || cloudIsObj(v);
+    if (key === CLOUD_BIG_PREFIX + "playerStats") {
+      return cloudIsObj(v) && Object.keys(v).every(function (n) { return cloudIsObj(v[n]) && (v[n].sessions === undefined || Array.isArray(v[n].sessions)); });
+    }
+    if (key === RATINGS_KEY) {
+      return cloudIsObj(v) && Object.keys(v).every(function (n) { return cloudIsObj(v[n]) && (v[n].history === undefined || Array.isArray(v[n].history)); });
+    }
+    // (every other synced key is a map: contacts, notes, runs, names...)
+    return cloudIsObj(v);
+  }
+
+  // How two devices' changes to one key come together (js/cloud-sync.js
+  // merge3): counters add up, derived numbers are worked out again, and the
+  // report archive (rebuilt from the games) never needs a kept copy.
+  function cloudMergeOptions() {
+    var m = {};
+    m[STORAGE_KEY] = {
+      counters: [["playerWins", "*"], ["teamWins", "*"], ["teamMvpWins", "*"], ["comboWins", "*"], ["gamesPlayedCount"]],
+      derived: [["currentGame", "startedAt"]]
+    };
+    m[RATINGS_KEY] = {
+      derived: [["*", "rating"], ["*", "gamesPlayed"]],
+      // (each history merged game by game: the next start rebuilds every rating from all the games)
+      after: function (v) { try { localStorage.setItem(RATINGS_RECOMPUTE_KEY, "1"); } catch (e) {} return v; }
+    };
+    m[CLOUD_BIG_PREFIX + "playerStats"] = {
+      derived: [["*", "sessions", "*", "wins"], ["*", "sessions", "*", "gamesWon"], ["*", "sessions", "*", "opponents"]],
+      after: cloudRebuildSessions
+    };
+    m[CLOUD_BIG_PREFIX + "reportArchive"] = { quiet: true };
+    m[CLOUD_BIG_PREFIX + "cameraEnrollments"] = { quiet: true };
+    return m;
+  }
+  // a merged day of a player's log: its wins, games won and opponents
+  // counted again from its games (as an import's merge does)
+  function cloudRebuildSessions(stats) {
+    if (!cloudIsObj(stats)) return stats;
+    Object.keys(stats).forEach(function (name) {
+      var entry = stats[name];
+      if (!cloudIsObj(entry) || !Array.isArray(entry.sessions)) return;
+      entry.sessions = entry.sessions.map(function (s) {
+        if (!cloudIsObj(s) || !Array.isArray(s.games) || !s.games.length || !s.games.every(function (g) { return g && g.ts; })) return s;
+        var again = mergeTwoSessionsForSameDate(s, { games: [] });
+        var out = {};
+        Object.keys(s).forEach(function (k) { out[k] = s[k]; });
+        ["wins", "gamesWon", "opponents", "games"].forEach(function (k) { out[k] = again[k]; });
+        return out;
+      });
+    });
+    return stats;
+  }
+
+  // What came from the session (or was refused on a player's device) is in
+  // storage: this page's copies read again from it, and the screens drawn -
+  // no reload. A Practice session (nothing saved) stays on the screen.
+  var cloudReloadKeys = {}, cloudReloadTimer = null;
+  function cloudReload(keys) {
+    (keys || []).forEach(function (k) { cloudReloadKeys[k] = true; });
+    if (cloudReloadTimer || !cloudBooted) return;
+    cloudReloadTimer = setTimeout(cloudReloadNow, 0);
+  }
+  function cloudReloaders() {
+    var r = {};
+    r[STORAGE_KEY] = function () {
+      if (noStatsMode) return;
+      state = loadState();
+      if (!state.currentGame.unit) {
+        var type = GAME_TYPES[state.currentGame.gameType];
+        state.currentGame.unit = type ? type.unit : "rack";
+      }
+      state.rotation.order = state.rotation.order.map(normalizeRotationEntry).filter(Boolean);
+    };
+    r[ROSTERS_KEY] = function () { SAVED_ROSTERS = loadRostersFromStorage(); populateRosterLoadSelect(); };
+    r[TEAMS_KEY] = function () { SAVED_TEAMS = loadTeamsFromStorage(); };
+    r[RATINGS_KEY] = function () { PLAYER_RATINGS = loadRatingsFromStorage(); };
+    r[RATED_GAMES_KEY] = function () {
+      var list = null;
+      try { list = JSON.parse(localStorage.getItem(RATED_GAMES_KEY) || "null"); } catch (e) { list = null; }
+      if (!Array.isArray(list)) { RATED_GAMES = null; return; }
+      RATED_GAMES = {};
+      list.forEach(function (ts) { RATED_GAMES[ts] = true; });
+    };
+    r[CONTACTS_KEY] = function () { PLAYER_CONTACTS = loadContactsFromStorage(); };
+    r[PLAYER_ADDED_KEY] = function () { PLAYER_ADDED = loadPlayerAddedFromStorage(); };
+    r[RUN_RECORDS_KEY] = function () { RUN_RECORDS = loadRunRecordsFromStorage(); };
+    r[PLAYER_BEST_RUNS_KEY] = function () { PLAYER_BEST_RUNS = loadPlayerBestRunsFromStorage(); };
+    r[DAY_NOTES_KEY] = function () { DAY_NOTES = loadDayNotesFromStorage(); };
+    r[ROTATIONS_KEY] = function () { SAVED_ROTATIONS = loadRotationsFromStorage(); populateRotationLoadSelect(); };
+    r[GAME_SETUPS_KEY] = function () { SAVED_GAME_SETUPS = loadGameSetupsFromStorage(); populateGameSetupLoadSelect(); };
+    r[PLAYER_NAME_TRANSLATIONS_KEY] = function () { PLAYER_NAME_TRANSLATIONS = loadPlayerNameTranslationsFromStorage(); };
+    r[REMOVED_PLAYERS_KEY] = function () { REMOVED_PLAYERS = loadRemovedPlayersFromStorage(); };
+    r[GRAVEYARD_PLAYERS_KEY] = function () { GRAVEYARD_PLAYERS = loadGraveyardPlayersFromStorage(); };
+    r[MERGED_INTO_KEY] = function () { PLAYER_MERGED_INTO = loadMergedIntoFromStorage(); };
+    r[PLAYER_DAILY_BEST_RUNS_KEY] = function () { PLAYER_DAILY_BEST_RUNS = loadPlayerDailyBestRunsFromStorage(); };
+    r[CHALLONGE_DAY_PUSHES_KEY] = function () { CHALLONGE_DAY_PUSHES = loadChallongeDayPushes(); };
+    r[TOURNAMENT_KEY] = function () { TOURNAMENT = loadTournamentFromStorage(); };
+    r[TOURNAMENT_RESULTS_KEY] = function () { TOURNAMENT_RESULTS = loadTournamentResultsFromStorage(); };
+    r[LEAGUES_KEY] = function () {
+      LEAGUES = loadLeaguesFromStorage();
+      if (!LEAGUES.some(function (l) { return l.id === activeLeagueId; })) activeLeagueId = LEAGUES.length ? LEAGUES[0].id : null;
+    };
+    // (read where they're used: the report archive's deleted days, Challonge's race pushes)
+    return r;
+  }
+  function cloudReloadNow() {
+    cloudReloadTimer = null;
+    var keys = Object.keys(cloudReloadKeys);
+    cloudReloadKeys = {};
+    if (!keys.length) return;
+    var loaders = cloudReloaders(), big = [];
+    keys.forEach(function (k) {
+      if (k.indexOf(CLOUD_BIG_PREFIX) === 0) big.push(k.slice(CLOUD_BIG_PREFIX.length));
+      else if (loaders[k]) {
+        try { loaders[k](); } catch (e) { console.warn("Could not read " + k + " again.", e); }
+      }
+    });
+    var redraw = function () {
+      [renderAll, renderBoardStatus,
+        function () { if (!tournamentPageView.classList.contains("hidden")) renderTournamentPage(); },
+        function () { if (!leaderboardPageView.classList.contains("hidden")) renderLeaderboardPage(); },
+        function () { if (!allPlayersPageView.classList.contains("hidden")) renderAllPlayersPage(); },
+        function () { if (!contactSheetPageView.classList.contains("hidden")) renderContactSheetPage(); },
+        function () { if (!historyPageView.classList.contains("hidden")) renderHistoryPage(); }
+      ].forEach(function (fn) {
+        try { fn(); } catch (e) { console.warn("Could not draw the screen again after the online session changed.", e); }
+      });
+    };
+    if (!big.length || !window.PMCBigStore) { redraw(); return; }
+    Promise.all(big.map(function (name) {
+      return window.PMCBigStore.load(name, null).then(function (v) {
+        if (name === "playerStats") PLAYER_STATS = cloudIsObj(v) ? v : {};
+        else if (name === "reportArchive") REPORT_ARCHIVE = Array.isArray(v) ? v : [];
+        else if (name === "resetSnapshots") RESET_SNAPSHOTS = Array.isArray(v) ? v : [];
+        else if (name === "cameraEnrollments") CAMERA_ENROLLMENTS_CACHE = cloudIsObj(v) ? v : {};
+      }, function () {});
+    })).then(redraw, redraw);
+  }
+
+  // A moment to take in a change from the session: no popup open, nothing
+  // being typed, no tap in the last 1.5 s (a player's device: only not typing).
+  function cloudQuiet() {
+    if (isTypingIntoField(document.activeElement)) return false;
+    if (cloudViewOnly()) return true;
+    if (topDialog() || isAnyOverlayOpen()) return false;
+    return Date.now() - window.PMCCloud.lastInput() > 1500;
+  }
+
+  function cloudNotice(code, info) {
+    info = info || {};
+    if (code === "conflict") showToast(T("cloud.conflictToast"), "☁️ ");
+    else if (code === "viewOnly") showToast(T("cloud.viewOnly"), ""); // (its 👀 is in the words)
+    else if (code === "viewOnlyNow") alertModal(T("cloud.nowViewOnly"));
+    else if (code === "full") showToast(T("cloud.full"), "⚠️ ");
+    else if (code === "gone") {
+      alertModal(T("cloud.gone", { name: info.name || "" }));
+      renderAll();
+      renderOnlinePanel(false);
+    }
+  }
+
+  // Before boot: the device's record read, and on a device working from a
+  // session its saves watched from the start (a player's refused).
+  function cloudInit() {
+    if (!cloudReady()) return;
+    window.PMCCloud.init({
+      lsKeys: cloudSyncedLsKeys(),
+      bigNames: CLOUD_BIG_NAMES,
+      validate: cloudValidate,
+      merge: cloudMergeOptions(),
+      reload: cloudReload,
+      quiet: cloudQuiet,
+      onStatus: renderCloudStatus,
+      onNotice: cloudNotice,
+      // (another tab switched this device to a session, or back: this one follows)
+      onElsewhere: function () { setTimeout(function () { location.reload(); }, 200); }
+    });
+  }
+  // At the end of boot: the syncing starts (online only).
+  function cloudStart() {
+    if (!cloudReady()) return;
+    cloudBooted = true;
+    wireOnlinePanel();
+    window.PMCCloud.start();
+    renderCloudStatus(window.PMCCloud.status());
+    cloudReload([]);
+    var flash = null;
+    try { flash = sessionStorage.getItem(CLOUD_FLASH_KEY); sessionStorage.removeItem(CLOUD_FLASH_KEY); } catch (e) {}
+    if (flash && cloudIsOnline()) showToast(T("cloud.usingToast", { name: window.PMCCloud.status().space.name }), "☁️ ");
+  }
+
+  // ---- the status: ⚙️ Quick settings, the panel, the board's view-only line ----
+  function cloudPercent(f) {
+    return Math.round(Math.max(0, Math.min(1, f || 0)) * 100);
+  }
+  function cloudStatusText(s) {
+    if (s.phase === "uploading") return T("cloud.statusUploading", { pct: cloudPercent(s.progress) });
+    if (s.phase === "downloading") return T("cloud.statusDownloading", { pct: cloudPercent(s.progress) });
+    if (s.phase === "offline") return T("cloud.statusOffline");
+    if (s.phase === "signedOut") return T("cloud.statusSignedOut");
+    if (s.phase === "error") return T("cloud.statusError");
+    if (s.unseen) return T("cloud.statusConflict");
+    if (s.pending) return TP("cloud.statusPending", s.pending, { n: s.pending });
+    if (s.phase === "syncing") return T("cloud.statusSyncing");
+    return T("cloud.statusSynced");
+  }
+  function cloudRoleLabel(role) {
+    return T(role === "owner" ? "cloud.roleOwner" : role === "manager" ? "cloud.roleManager" : "cloud.rolePlayer");
+  }
+  function renderCloudStatus(s) {
+    if (!s && cloudReady()) s = window.PMCCloud.status();
+    if (!s) return;
+    var on = s.mode === "online";
+    var viewOnly = on && !!s.readOnly;
+    document.body.classList.toggle("cloud-online", on);
+    document.body.classList.toggle("cloud-view-only", viewOnly);
+    var line = document.getElementById("cloud-view-only-line");
+    if (line) line.classList.toggle("hidden", !viewOnly);
+    var text = cloudStatusText(s);
+    var btn = document.getElementById("btn-cloud-status");
+    if (btn) {
+      btn.classList.toggle("hidden", !on);
+      btn.dataset.cloudPhase = s.unseen ? "conflict" : s.phase || "";
+      document.getElementById("cloud-status-label").textContent = text;
+    }
+    var statusLine = document.getElementById("cloud-status-line");
+    if (statusLine) statusLine.textContent = on ? text + (s.space ? " · " + s.space.name + " (" + cloudRoleLabel(s.space.role) + ")" : "") : "";
+    var summary = document.getElementById("online-panel-summary");
+    if (summary) summary.textContent = on && s.space ? T("cloud.summaryOnline", { name: s.space.name, role: cloudRoleLabel(s.space.role) }) : T("cloud.summaryLocal");
+    var busyPhase = s.phase === "uploading" || s.phase === "downloading";
+    cloudProgress(busyPhase ? s.progress : null, s.phase === "downloading" ? "down" : "up");
+    if (cloudBooted && viewOnly !== cloudWasViewOnly) {
+      // (the score buttons on or off with it)
+      cloudWasViewOnly = viewOnly;
+      renderAll();
+    }
+    if (cloudBooted) applyFeatureClasses();
+  }
+  function cloudProgress(f, way) {
+    var box = document.getElementById("cloud-progress-box");
+    if (!box) return;
+    var show = typeof f === "number";
+    box.classList.toggle("hidden", !show);
+    if (!show) return;
+    document.getElementById("cloud-progress").value = cloudPercent(f);
+    document.getElementById("cloud-progress-text").textContent = T(way === "down" ? "cloud.statusDownloading" : "cloud.statusUploading", { pct: cloudPercent(f) });
+  }
+
+  // ---- the panel ----
+  function openOnlinePanel() {
+    expandAndScrollToPanel("online-panel", "btn-toggle-online-panel");
+    renderOnlinePanel(true);
+  }
+  function wireOnlinePanel() {
+    var local = document.getElementById("cloud-where-local"), online = document.getElementById("cloud-where-online");
+    if (!local || local.__wired) return;
+    local.__wired = true;
+    try {
+      if (sessionStorage.getItem(CLOUD_CHOOSING_KEY)) cloudChoosing = true;
+      sessionStorage.removeItem(CLOUD_CHOOSING_KEY);
+    } catch (e) {}
+    local.addEventListener("change", function () { if (local.checked) cloudPickLocal(); });
+    online.addEventListener("change", function () {
+      if (!online.checked) return;
+      cloudChoosing = true;
+      renderOnlinePanel(true);
+    });
+    // (unfolded - by a tap, the menu or #settings/online: what's there now)
+    document.getElementById("btn-toggle-online-panel").addEventListener("click", function () {
+      setTimeout(function () { if (!document.getElementById("online-panel").classList.contains("collapsed")) renderOnlinePanel(true); }, 0);
+    });
+    document.getElementById("btn-cloud-status").addEventListener("click", openOnlinePanel);
+    // (back from another tab - signed in there, approved meanwhile: what's true now)
+    window.addEventListener("focus", function () {
+      var panel = document.getElementById("online-panel");
+      if (!cloudBusy && (cloudChoosing || cloudIsOnline()) && !panel.classList.contains("collapsed") && panel.getClientRects().length) renderOnlinePanel(true);
+    });
+    // (opened already by its address - #settings/online - before this was wired)
+    renderOnlinePanel(!document.getElementById("online-panel").classList.contains("collapsed"));
+  }
+  function cloudEl(tag, cls, text) {
+    var el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (text !== undefined) el.textContent = text;
+    return el;
+  }
+  function cloudButton(cls, text, id, run) {
+    var b = cloudEl("button", "btn " + cls, text);
+    b.type = "button";
+    if (id) b.id = id;
+    b.disabled = cloudBusy;
+    b.addEventListener("click", run);
+    return b;
+  }
+  // (links only to this site's own pages, by fixed paths - ?next= brings the person back here)
+  function cloudLink(path, cls, text, id) {
+    var a = cloudEl("a", cls, text);
+    a.setAttribute("href", path);
+    if (id) a.id = id;
+    return a;
+  }
+  function cloudErrorText(e) {
+    var code = (e && (e.code || e.error)) || "network";
+    var known = {
+      network: "cloud.errNetwork", limit_reached: "cloud.errLimit", rate_limited: "cloud.errRateLimited", invalid_input: "cloud.errInvalid",
+      not_found: "cloud.errNotFound", already_member: "cloud.errAlreadyMember", quota_exceeded: "cloud.errFull", storage_full: "cloud.errFull",
+      not_signed_in: "cloud.statusSignedOut", email_not_verified: "cloud.statusSignedOut", forbidden: "cloud.errForbidden"
+    };
+    return T(known[code] || "cloud.errOther");
+  }
+  function renderOnlinePanel(refresh) {
+    if (!cloudReady() || !document.getElementById("online-panel")) return;
+    var s = window.PMCCloud.status(), on = s.mode === "online";
+    if (on) cloudChoosing = false;
+    var local = document.getElementById("cloud-where-local"), online = document.getElementById("cloud-where-online");
+    local.checked = !on && !cloudChoosing;
+    online.checked = on || cloudChoosing;
+    var box = document.getElementById("cloud-online-box");
+    box.classList.toggle("hidden", !(on || cloudChoosing));
+    renderCloudStatus(s);
+    renderCloudKept();
+    if (!refresh) {
+      if (cloudAccount) drawCloudAccount();
+      return;
+    }
+    window.PMCCloud.available().then(function (yes) {
+      document.getElementById("cloud-unavailable").classList.toggle("hidden", yes);
+      online.disabled = !yes && !on;
+      if (!yes && !on) {
+        cloudChoosing = false;
+        local.checked = true;
+        box.classList.add("hidden");
+        return;
+      }
+      if (!(on || cloudChoosing)) return;
+      if (!cloudAccount) {
+        box.textContent = "";
+        box.appendChild(cloudEl("p", "player-stats-note", T("cloud.checking")));
+      }
+      return window.PMCCloud.me().then(function (user) {
+        if (!user || user.error) {
+          cloudAccount = { user: null, error: user && user.error };
+          drawCloudAccount();
+          return;
+        }
+        return Promise.all([window.PMCCloud.spaces(), window.PMCCloud.requests().then(null, function () { return []; })]).then(function (r) {
+          cloudAccount = { user: user, spaces: r[0].spaces, siteManager: r[0].siteManager || user.siteManager === true, requests: r[1] };
+          drawCloudAccount();
+        });
+      });
+    }).then(null, function (e) {
+      cloudAccount = { user: null, error: { error: (e && e.code) || "network" } };
+      drawCloudAccount();
+    });
+  }
+  function drawCloudAccount() {
+    var box = document.getElementById("cloud-online-box");
+    if (!box) return;
+    // (what was being typed stays through a redraw)
+    var typed = {};
+    ["cloud-new-name", "cloud-join-code"].forEach(function (id) { var el = document.getElementById(id); if (el) typed[id] = el.value; });
+    box.textContent = "";
+    var acc = cloudAccount || {};
+    var here = "?next=" + encodeURIComponent(location.pathname + "#settings/online");
+    if (!acc.user) {
+      if (acc.error && acc.error.error && acc.error.error !== "unavailable") box.appendChild(cloudEl("p", "player-stats-note cloud-error", cloudErrorText(acc.error)));
+      box.appendChild(cloudEl("p", "player-stats-note", T("cloud.signedOutIntro")));
+      var row = cloudEl("div", "row cloud-links");
+      row.appendChild(cloudLink("/signin" + here, "btn btn-primary", T("cloud.signIn"), "cloud-signin-link"));
+      row.appendChild(cloudLink("/signup" + here, "btn btn-ghost", T("cloud.createAccount"), "cloud-signup-link"));
+      // (back from signing in, ☁️ Online is still the choice being made - this tab only)
+      Array.prototype.forEach.call(row.querySelectorAll("a"), function (a) {
+        a.addEventListener("click", function () { try { sessionStorage.setItem(CLOUD_CHOOSING_KEY, "1"); } catch (e) {} });
+      });
+      box.appendChild(row);
+      return;
+    }
+    var st = window.PMCCloud.status(), current = st.mode === "online" && st.space ? st.space.id : null;
+    var who = cloudEl("p", "player-stats-note cloud-who", T("cloud.signedInAs", { email: acc.user.email }));
+    who.id = "cloud-who";
+    box.appendChild(who);
+    var links = cloudEl("div", "row cloud-links");
+    links.appendChild(cloudLink("/account", "btn btn-ghost", T("cloud.account"), "cloud-account-link"));
+    var manages = acc.siteManager || (acc.spaces || []).some(function (sp) { return sp.role !== "player"; });
+    if (manages) links.appendChild(cloudLink("/manage", "btn btn-ghost", T("cloud.manage"), "cloud-manage-link"));
+    box.appendChild(links);
+
+    // my sessions, my role in each, which one this device works from
+    box.appendChild(cloudEl("h3", "backup-subsection-title", T("cloud.yourSessions")));
+    var spaces = acc.spaces || [];
+    if (!spaces.length) box.appendChild(cloudEl("p", "player-stats-note", T("cloud.noSessions")));
+    var ul = cloudEl("ul", "cloud-sessions");
+    ul.id = "cloud-sessions";
+    spaces.forEach(function (sp, i) {
+      var li = cloudEl("li", "cloud-session" + (sp.id === current ? " is-current" : ""));
+      li.dataset.cloudIndex = String(i);
+      var words = cloudEl("span", "cloud-session-words");
+      words.appendChild(cloudEl("span", "cloud-session-name", sp.name));
+      words.appendChild(cloudEl("span", "cloud-session-role", cloudRoleLabel(sp.role)));
+      li.appendChild(words);
+      if (sp.id === current) li.appendChild(cloudEl("span", "cloud-session-here", T("cloud.thisDevice")));
+      else li.appendChild(cloudButton("btn-primary cloud-use-btn", T("cloud.use"), "btn-cloud-use-" + i, function () { cloudUseSpace(sp); }));
+      // (a player asks to be a manager: the owner or a site manager answers - not twice)
+      var asked = (acc.requests || []).some(function (r) { return r.status === "pending" && r.kind === "manager" && r.spaceName === sp.name; });
+      if (sp.role === "player" && !asked) li.appendChild(cloudButton("btn-ghost cloud-ask-manager-btn", T("cloud.askManager"), "btn-cloud-ask-manager-" + i, function () { cloudAskManager(sp); }));
+      // (the owner hands the session over or deletes it on /manage - it can't just be left)
+      if (sp.role !== "owner") li.appendChild(cloudButton("btn-ghost cloud-leave-btn", T("cloud.leave"), "btn-cloud-leave-" + i, function () { cloudLeave(sp); }));
+      ul.appendChild(li);
+    });
+    box.appendChild(ul);
+    (acc.requests || []).filter(function (r) { return r.status === "pending"; }).forEach(function (r, i) {
+      var p = cloudEl("p", "player-stats-note cloud-waiting", T(r.kind === "manager" ? "cloud.waitingManager" : "cloud.waiting", { name: r.spaceName }));
+      p.appendChild(document.createTextNode(" "));
+      p.appendChild(cloudButton("btn-ghost cloud-cancel-btn", T("cloud.cancelRequest"), "btn-cloud-cancel-" + i, function () {
+        window.PMCCloud.cancelRequest(r.id).then(function () { renderOnlinePanel(true); }, function (e) { showToast(cloudErrorText(e), "⚠️ "); });
+      }));
+      box.appendChild(p);
+    });
+
+    // ➕ a new session, from this device's data (not while it works from one: its data is that session's)
+    var create = cloudEl("div", "cloud-form bk-card");
+    create.appendChild(cloudEl("h3", "backup-subsection-title", T("cloud.createTitle")));
+    if (current) {
+      create.appendChild(cloudEl("p", "player-stats-note", T("cloud.createWhenLocal")));
+    } else {
+      create.appendChild(cloudEl("p", "player-stats-note", T("cloud.createHelp")));
+      var nameLabel = cloudEl("label", null, T("cloud.nameLabel"));
+      nameLabel.htmlFor = "cloud-new-name";
+      create.appendChild(nameLabel);
+      var nameRow = cloudEl("div", "row");
+      var nameInput = cloudEl("input");
+      nameInput.type = "text";
+      nameInput.id = "cloud-new-name";
+      nameInput.maxLength = 80;
+      nameInput.autocomplete = "off";
+      nameInput.placeholder = T("cloud.namePlaceholder");
+      nameInput.value = typed["cloud-new-name"] || "";
+      nameInput.addEventListener("keydown", function (e) { if (e.key === "Enter") cloudCreate(); });
+      nameRow.appendChild(nameInput);
+      nameRow.appendChild(cloudButton("btn-primary", T("cloud.create"), "btn-cloud-create", cloudCreate));
+      create.appendChild(nameRow);
+    }
+    box.appendChild(create);
+
+    // 🔑 someone else's session, with its invite code
+    var join = cloudEl("div", "cloud-form bk-card");
+    join.appendChild(cloudEl("h3", "backup-subsection-title", T("cloud.joinTitle")));
+    join.appendChild(cloudEl("p", "player-stats-note", T("cloud.joinHelp")));
+    var codeLabel = cloudEl("label", null, T("cloud.codeLabel"));
+    codeLabel.htmlFor = "cloud-join-code";
+    join.appendChild(codeLabel);
+    var codeRow = cloudEl("div", "row");
+    var codeInput = cloudEl("input");
+    codeInput.type = "text";
+    codeInput.id = "cloud-join-code";
+    codeInput.maxLength = 40;
+    codeInput.autocomplete = "off";
+    codeInput.spellcheck = false;
+    codeInput.setAttribute("autocapitalize", "characters");
+    codeInput.placeholder = "XXXXX-XXXXX-XXXXX-XXXXX";
+    codeInput.value = typed["cloud-join-code"] || "";
+    codeInput.addEventListener("keydown", function (e) { if (e.key === "Enter") cloudJoin(); });
+    codeRow.appendChild(codeInput);
+    codeRow.appendChild(cloudButton("btn-primary", T("cloud.join"), "btn-cloud-join", cloudJoin));
+    join.appendChild(codeRow);
+    box.appendChild(join);
+  }
+
+  // ➕ Create: the session, then everything here goes up into it - this
+  // device works from it afterwards.
+  function cloudCreate() {
+    var input = document.getElementById("cloud-new-name");
+    var name = input ? input.value.replace(/\s+/g, " ").trim() : "";
+    if (!name) {
+      if (input) input.focus();
+      showToast(T("cloud.nameNeeded"), "⚠️ ");
+      return;
+    }
+    if (cloudBusy || !cloudAccount || !cloudAccount.user) return;
+    confirmModal(T("cloud.confirmCreate", { name: name }), function () {
+      cloudBusy = true;
+      drawCloudAccount();
+      cloudProgress(0, "up");
+      window.PMCCloud.create(name, cloudAccount.user.email, function (f) { cloudProgress(f, "up"); }).then(function () {
+        cloudBusy = false;
+        cloudChoosing = false;
+        showToast(T("cloud.createdToast", { name: name }), "☁️ ");
+        renderOnlinePanel(true);
+        renderAll();
+      }, function (e) {
+        cloudBusy = false;
+        // (made, but not all of it up yet: it goes on by itself - the status says so)
+        alertModal(cloudIsOnline() ? T("cloud.uploadInterrupted") : cloudErrorText(e));
+        renderOnlinePanel(true);
+      });
+    });
+  }
+  // 🔑 Join: a request the session's owner or a manager approves
+  function cloudJoin() {
+    var input = document.getElementById("cloud-join-code");
+    var code = input ? input.value.trim() : "";
+    if (!code) {
+      if (input) input.focus();
+      return;
+    }
+    if (cloudBusy) return;
+    window.PMCCloud.join(code).then(function (d) {
+      var name = d && d.request && typeof d.request.spaceName === "string" ? d.request.spaceName : "";
+      if (input) input.value = "";
+      showToast(T("cloud.askedToast", { name: name }), "🔑 ");
+      renderOnlinePanel(true);
+    }, function (e) {
+      showToast(cloudErrorText(e), "⚠️ ");
+    });
+  }
+  // A session to this device: a backup file first if wanted, then the
+  // session's data replaces this device's (never mixed in) and the page
+  // opens again with it.
+  function cloudUseSpace(sp) {
+    if (cloudBusy || !cloudAccount || !cloudAccount.user) return;
+    var go = function (backup) {
+      if (backup) exportAllData();
+      cloudBusy = true;
+      drawCloudAccount();
+      cloudProgress(0, "down");
+      window.PMCCloud.use(sp, cloudAccount.user.email, function (f) { cloudProgress(f, "down"); }).then(function () {
+        try { sessionStorage.setItem(CLOUD_FLASH_KEY, "1"); } catch (e) {}
+        // (a beat for the backup's download to start first)
+        setTimeout(function () { location.reload(); }, backup ? 700 : 50);
+      }, function (e) {
+        cloudBusy = false;
+        cloudProgress(null);
+        alertModal(cloudErrorText(e));
+        renderOnlinePanel(true);
+      });
+    };
+    tournamentChooser(T("cloud.replaceTitle", { name: sp.name }), [
+      { label: T("cloud.backupThenUse"), primary: true, id: "btn-cloud-backup-then-use", run: function () { go(true); } },
+      { label: T("cloud.useWithoutBackup"), id: "btn-cloud-use-no-backup", run: function () { go(false); } }
+    ]);
+  }
+  // 📱 Back to this device: the syncing stops, everything stays here, the
+  // session stays online (Leave is in its row, for a manager or a player).
+  function cloudPickLocal() {
+    if (!cloudIsOnline()) {
+      cloudChoosing = false;
+      renderOnlinePanel(false);
+      return;
+    }
+    var name = window.PMCCloud.status().space.name;
+    confirmModal(T("cloud.confirmLocal", { name: name }), function () {
+      window.PMCCloud.goLocal();
+      showToast(T("cloud.localToast"), "📱 ");
+      renderOnlinePanel(true);
+      renderAll();
+    }, function () { renderOnlinePanel(false); });
+  }
+  // 🙋 A player of a session asks to manage it (the owner and the site managers get a short email)
+  function cloudAskManager(sp) {
+    window.PMCCloud.askManager(sp.id).then(function () {
+      showToast(T("cloud.askedManagerToast", { name: sp.name }), "🙋 ");
+      renderOnlinePanel(true);
+    }, function (e) { showToast(cloudErrorText(e), "⚠️ "); });
+  }
+  function cloudLeave(sp) {
+    confirmModal(T("cloud.confirmLeave", { name: sp.name }), function () {
+      window.PMCCloud.leave(sp.id).then(function () {
+        showToast(T("cloud.leftToast", { name: sp.name }), "🚪 ");
+        renderOnlinePanel(true);
+        renderAll();
+      }, function (e) { showToast(cloudErrorText(e), "⚠️ "); });
+    });
+  }
+
+  // ---- the copies kept when two devices changed the same thing ----
+  // Each downloads as a backup of everything here with this device's
+  // version of that one thing in it: 💾 Restore › Add to what's here brings
+  // back whatever was only on this device (games are never counted twice).
+  function cloudBackupField(key) {
+    var f = {};
+    f[STORAGE_KEY] = "state"; f[ROSTERS_KEY] = "rosters"; f[TEAMS_KEY] = "teams"; f[RATINGS_KEY] = "ratings"; f[RATED_GAMES_KEY] = "ratedGames";
+    f[CONTACTS_KEY] = "contacts"; f[PLAYER_ADDED_KEY] = "playerAdded"; f[RUN_RECORDS_KEY] = "runRecords"; f[PLAYER_BEST_RUNS_KEY] = "playerBestRuns";
+    f[DAY_NOTES_KEY] = "dayNotes"; f[ROTATIONS_KEY] = "rotations"; f[GAME_SETUPS_KEY] = "gameSetups"; f[PLAYER_NAME_TRANSLATIONS_KEY] = "playerNameTranslations";
+    f[REMOVED_PLAYERS_KEY] = "removedPlayers"; f[GRAVEYARD_PLAYERS_KEY] = "graveyardPlayers"; f[MERGED_INTO_KEY] = "mergedInto";
+    f[REPORT_ARCHIVE_DELETED_KEY] = "reportArchiveDeleted"; f[PLAYER_DAILY_BEST_RUNS_KEY] = "playerDailyBestRuns"; f[CHALLONGE_DAY_PUSHES_KEY] = "challongeDayPushes";
+    f[CHALLONGE_RACE_PUSHES_KEY] = "challongeRacePushes"; f[TOURNAMENT_KEY] = "tournament"; f[TOURNAMENT_RESULTS_KEY] = "tournamentResults"; f[LEAGUES_KEY] = "leagues";
+    CLOUD_BIG_NAMES.forEach(function (n) { f[CLOUD_BIG_PREFIX + n] = n; });
+    return f[key] || null;
+  }
+  function cloudKeyLabel(key) {
+    if (key === STORAGE_KEY) return T("cloud.keptState");
+    if (key === CLOUD_BIG_PREFIX + "playerStats") return T("cloud.keptStats");
+    return T("cloud.keptOther");
+  }
+  function renderCloudKept() {
+    var box = document.getElementById("cloud-kept-box");
+    if (!box || !cloudReady()) return;
+    window.PMCCloud.keptList().then(function (list) {
+      box.textContent = "";
+      box.classList.toggle("hidden", !list.length);
+      if (!list.length) return;
+      box.appendChild(cloudEl("h3", "backup-subsection-title", T("cloud.keptTitle")));
+      box.appendChild(cloudEl("p", "player-stats-note", T("cloud.keptHelp")));
+      var ul = cloudEl("ul", "cloud-kept-list");
+      ul.id = "cloud-kept-list";
+      list.forEach(function (k, i) {
+        var li = cloudEl("li", "cloud-kept");
+        li.appendChild(cloudEl("span", "cloud-kept-what", formatTimestamp(new Date(k.at).toISOString(), true) + " · " + cloudKeyLabel(k.key)));
+        li.appendChild(cloudButton("btn-ghost", T("cloud.keptDownload"), "btn-cloud-kept-download-" + i, function () { cloudDownloadKept(k.id); }));
+        li.appendChild(cloudButton("btn-ghost", T("cloud.keptRemove"), "btn-cloud-kept-remove-" + i, function () {
+          window.PMCCloud.keptDrop(k.id).then(renderCloudKept);
+        }));
+        ul.appendChild(li);
+      });
+      box.appendChild(ul);
+      // (seen: the ⚠️ in the status goes)
+      if (!document.getElementById("online-panel").classList.contains("collapsed")) window.PMCCloud.seenConflicts();
+    });
+  }
+  function cloudDownloadKept(id) {
+    window.PMCCloud.keptGet(id).then(function (entry) {
+      if (!entry) return;
+      var payload = buildBackupPayload();
+      var field = cloudBackupField(entry.key);
+      // (what was kept: a localStorage key's JSON text, or a big value as JSON)
+      var value = null;
+      try { value = JSON.parse(entry.text); } catch (e) { value = null; }
+      if (field && value !== null) payload[field] = value;
+      payload.keptFromConflict = { key: entry.key, at: new Date(entry.at).toISOString(), session: entry.spaceName || "" };
+      downloadJSON("pool-master-counter-kept-copy-" + new Date(entry.at).toISOString().replace(/[:.]/g, "-") + ".json", payload);
+    });
+  }
+
+  // ---------------------------------------------------------------------
   // Screen navigation / browser history (2026-12-06, the user: "add a url
   // tag for all the different sections of the app, so we can use the back
   // button to go where we were before using browser history"). Every place
@@ -28673,7 +29405,7 @@
     "players-panel": "players", "rotation-panel": "rotation", "local-record-panel": "recording",
     "game-setup-panel": "current-session", "visual-scoring-panel": "camera", "standings-panel": "standings",
     "day-notes-panel": "day-report", "report-archive-panel": "past-reports", "night-3d-panel": "night-3d",
-    "history-panel": "recent-games", "features-panel": "features", "backup-panel": "backup",
+    "history-panel": "recent-games", "features-panel": "features", "online-panel": "online", "backup-panel": "backup",
     "usage-panel": "usage-tracking", "resets-panel": "resets", "challonge-panel": "challonge",
     "pairing-panel": "paired-devices"
   };
@@ -35653,6 +36385,7 @@
   }
 
   function requestAdjustScore(playerId, delta, opts) {
+    if (cloudRefuses()) return;
     if (networkMode === "guest") {
       if (networkWs) networkWs.send(JSON.stringify({ type: "action", fn: "adjustScore", args: [playerId, delta, opts || null] }));
       return;
@@ -35666,6 +36399,7 @@
   // happen until the host responds, so this shows its own toast rather
   // than leaving that silent.
   function requestUndoLastWin(playerId) {
+    if (cloudRefuses()) return;
     if (networkMode === "guest") {
       if (networkWs) networkWs.send(JSON.stringify({ type: "action", fn: "undoLastWin", args: [playerId] }));
       showToast(T("groupSession.waitingForHostUndo"));
@@ -35675,6 +36409,7 @@
   }
 
   function requestTournamentAdjustScore(active, side, delta) {
+    if (cloudRefuses()) return;
     if (networkMode === "guest") {
       if (!myTableNumber || active.table !== myTableNumber) return;
       if (networkWs) {
@@ -42664,7 +43399,7 @@
     var unit = GAME_TYPES[t.gameType].unit;
     var oneRackWins = unit === "rack" && (t.target || 1) <= 1;
     // (a guest scores its own table only, P22)
-    var networkBlocked = networkMode === "guest" && (!networkHostConnected || !active || active.table !== myTableNumber);
+    var networkBlocked = (networkMode === "guest" && (!networkHostConnected || !active || active.table !== myTableNumber)) || cloudViewOnly();
     var controls = document.createElement("div");
     controls.className = "ball-controls tournament-plus-zone";
     if (!oneRackWins) {
@@ -44348,6 +45083,9 @@
   btnFullResetStep2Yes.addEventListener("click", function () {
     closeFullResetStep2();
     exportAllData();
+    // (☁️ a device working from an online session leaves it first: this device is wiped, never the
+    // session - nothing removed below goes up as a deletion)
+    if (cloudReady()) window.PMCCloud.forget();
     var keysToRemove = [];
     for (var i = 0; i < localStorage.length; i++) {
       var key = localStorage.key(i);
@@ -47503,6 +48241,7 @@
   wireCollapsiblePanel("report-archive-panel", "btn-toggle-report-archive-panel");
   wireCollapsiblePanel("night-3d-panel", "btn-toggle-night-3d-panel");
   wireCollapsiblePanel("features-panel", "btn-toggle-features-panel");
+  wireCollapsiblePanel("online-panel", "btn-toggle-online-panel");
   wireCollapsiblePanel("resets-panel", "btn-toggle-resets-panel");
   wireCollapsiblePanel("focus-players-wrap", "btn-toggle-focus-players");
   wireCollapsiblePanel("player-page-synopsis-panel", "btn-toggle-player-page-synopsis-panel");
@@ -48399,6 +49138,8 @@
 
   checkPendingWizardReopen();
   checkLoadSettingUrlParam();
+  // ☁️ on a device working from an online session: the syncing starts
+  cloudStart();
   }
 
   // ---------------------------------------------------------------------
@@ -48415,6 +49156,8 @@
       return DEFAULT_GAME_TYPES;
     });
 
+  // ☁️ (an online session's device: its saves watched from here on - before boot saves anything)
+  cloudInit();
   loadBigStores().then(function () {
     return Promise.all([gameTypesPromise, languagePromise]);
   }).then(function (results) {

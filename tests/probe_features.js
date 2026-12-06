@@ -2,8 +2,8 @@
 // minimum, players and score, and current session ... a bunch of checkboxes clickeable to add or remove
 // functionnality ... a default basic and the actual setup"; Basic chosen with a usability test, "Gary,
 // 62, hates computers"):
-// - a device with nothing chosen is Full: no feature hidden, all 35 boxes ticked, ☰ Menu as before (with
-//   🧩 Features in Settings), ⚙️ Quick settings as before;
+// - a device with nothing chosen is Full: no feature hidden, all 37 boxes ticked (☁️ Online database the
+//   37th, 2026-12-06), ☰ Menu as before (with 🧩 Features in Settings), ⚙️ Quick settings as before;
 // - ☰ Menu › 🧩 Features opens its panel on the full page; 🌱 Basic hides the header's buttons, the
 //   full page's panels (Players and Current Session too), 🔍 Show all, ⚙️ Quick settings' 📋 / 🎱 (and
 //   gives it ▶️ New game, ✏️ Fix a score, 🌙 Tonight), ☰ Menu's items, the game sheet's and the Players
@@ -35,7 +35,7 @@ const KEY = "poolMasterCounter.features.v1";
 const ALL = ["teams", "winnerStays", "rotation", "shotClock", "timedSession", "practice", "events", "ballsLeft", "fixScore", "raceTools", "gameSettings", "boardExtras",
   "standings", "recentGames", "ratings", "leaderboard", "historyGraphs", "stats", "dayReport", "endNight", "night3d", "aiTake",
   "tournaments", "leagues", "challonge", "multiTables", "camera", "recording", "voiceControl", "audioScore",
-  "contacts", "wizard", "backup", "fullPage", "looks", "tips"];
+  "contacts", "wizard", "backup", "onlineData", "fullPage", "looks", "tips"];
 const BASIC_ON = ["winnerStays", "fixScore", "endNight", "backup"];
 const WANT_OFF = ALL.filter((id) => BASIC_ON.indexOf(id) === -1).sort();
 // 🏆 Only tournament / 🏅 Only league (2026-12-06, the owner: "a "only tournament" "only league" button")
@@ -126,7 +126,7 @@ const ONLY_ON = { tournament: ["tournaments", "fixScore", "backup"], league: ["l
   });
   check("☰ Menu › 🧩 Features: the full page, the panel open and in view", opened.fullPage && opened.expanded && opened.inView && opened.menuClosed, opened);
   const fullPanel = await panelState();
-  check("the panel: 35 boxes with feature- ids, all ticked, Full picked, no Custom", fullPanel.boxes.length === ALL.length && fullPanel.boxes.every((id) => /^feature-[a-zA-Z0-9]+$/.test(id)) && fullPanel.ticked.length === ALL.length && fullPanel.preset === "full" && !fullPanel.custom, fullPanel);
+  check("the panel: " + ALL.length + " boxes with feature- ids, all ticked, Full picked, no Custom", fullPanel.boxes.length === ALL.length && fullPanel.boxes.every((id) => /^feature-[a-zA-Z0-9]+$/.test(id)) && fullPanel.ticked.length === ALL.length && fullPanel.preset === "full" && !fullPanel.custom, fullPanel);
   if (OUT) await page.screenshot({ path: path.join(OUT, "features_full_1368.png") });
 
   // ---- 🌱 Basic ----

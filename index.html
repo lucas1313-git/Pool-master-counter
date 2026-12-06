@@ -461,6 +461,8 @@
       <div class="quick-settings" id="quick-settings">
         <button type="button" id="btn-quick-settings" class="board-topbar-btn quick-settings-btn" aria-expanded="false" aria-controls="quick-settings-panel"><span aria-hidden="true">⚙️</span><span class="board-topbar-label" data-i18n="board.quickSettings">Quick settings</span><span class="quick-settings-caret" aria-hidden="true">▾</span></button>
         <div class="quick-settings-panel hidden" id="quick-settings-panel">
+          <!-- ☁️ an online session's status (synced / syncing / offline or conflict): opens ☁️ Where your data lives -->
+          <button type="button" id="btn-cloud-status" class="board-topbar-btn cloud-status-btn hidden" data-feature="onlineData"><span aria-hidden="true">☁️</span><span class="board-topbar-label" id="cloud-status-label" aria-live="polite"></span></button>
           <!-- 🎤 Voice Control first, a plain item like the others (2026-12-05, the user: "put the voice control at the top of the drop down menu and it should not be a primary button") -->
           <span class="voice-control-group voice-command-group hidden" id="voice-command-group" data-feature="voiceControl">
             <button type="button" id="btn-voice-hold" class="btn voice-hold-btn" data-i18n="voice.sheetTitle" data-i18n-aria-label="voice.holdHint" aria-label="Hold to talk - tap for the sentences">🎤 Voice Control</button>
@@ -507,6 +509,8 @@
       <span data-i18n="update.ready">🆕 A new version of the app is ready</span>
       <button type="button" id="btn-update-ready" class="btn btn-primary" data-i18n="update.now">🔄 Update now</button>
     </div>
+    <!-- ☁️ a player of an online session: they view it, only its managers change it (js/app.js renderCloudStatus) -->
+    <div class="cloud-view-only-line hidden" id="cloud-view-only-line" role="status" data-i18n="cloud.viewOnly">👀 You can view this session; only its managers can change it.</div>
     <div class="practice-badge hidden" id="practice-badge" data-feature="practice" role="status" data-i18n="practice.badge">PRACTICE · NOT SAVED</div>
     <!-- Winner Stays: the winner's streak and who's next (js/app.js renderWinnerStaysLine) -->
     <div class="winner-stays-line hidden" id="winner-stays-line" data-feature="winnerStays" role="status"></div>
@@ -1017,6 +1021,29 @@
       </div>
       <p class="player-stats-note" data-i18n="features.always">Always there: the score cards, ↩ Undo, 👥 Players, ▶️ New game, ☰ Menu, Help and 🧩 Features.</p>
       <div class="features-groups" id="features-groups"></div>
+    </div>
+  </section>
+
+  <!-- ☁️ Where your data lives: 📱 On this device (the default) or ☁️ Online, in a named session of the accounts
+       backend (js/app.js wireOnlinePanel, js/cloud-sync.js, docs/sessions-api.md) - #settings/online, ☰ Menu › Data.
+       What's signed in, the sessions and the forms are drawn by js/app.js (drawCloudAccount), as text only. -->
+  <section class="panel collapsible-panel collapsed" id="online-panel" data-feature="onlineData">
+    <button type="button" class="panel-toggle" id="btn-toggle-online-panel" aria-expanded="false" aria-controls="online-panel-body">
+      <h2 data-i18n="cloud.heading">☁️ Where your data lives</h2>
+      <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
+    </button>
+    <p class="panel-summary" id="online-panel-summary" data-i18n="cloud.summaryLocal">On this device.</p>
+    <div class="panel-body" id="online-panel-body">
+      <p class="player-stats-note" data-i18n="cloud.intro">Keep everything on this device, or online in a named session that its managers and players open from their own devices.</p>
+      <div class="features-presets cloud-where" role="radiogroup" data-i18n-aria-label="cloud.whereAria" aria-label="Where your data lives">
+        <label class="features-preset" for="cloud-where-local"><input type="radio" name="cloud-where" id="cloud-where-local" value="local" checked> <span class="features-preset-text"><b data-i18n="cloud.local">📱 On this device</b><small data-i18n="cloud.localNote">The usual way: your games and players stay here, and nothing is sent anywhere.</small></span></label>
+        <label class="features-preset" for="cloud-where-online"><input type="radio" name="cloud-where" id="cloud-where-online" value="online"> <span class="features-preset-text"><b data-i18n="cloud.online">☁️ Online</b><small data-i18n="cloud.onlineNote">Everything goes into a session you name. Its managers score from their own devices; its players can watch.</small></span></label>
+      </div>
+      <p class="player-stats-note cloud-unavailable hidden" id="cloud-unavailable" data-i18n="cloud.needsSite">Online needs poolmastercounter.com: open the app there (poolmastercounter.com/play) to use it.</p>
+      <p class="player-stats-note cloud-status-line" id="cloud-status-line" aria-live="polite"></p>
+      <div class="cloud-progress hidden" id="cloud-progress-box"><progress id="cloud-progress" max="100" value="0"></progress> <span id="cloud-progress-text" aria-live="polite"></span></div>
+      <div class="cloud-online-box hidden" id="cloud-online-box"></div>
+      <div class="cloud-kept-box hidden" id="cloud-kept-box"></div>
     </div>
   </section>
 
@@ -3562,6 +3589,7 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
 <script src="js/analytics.js?v=20261206t"></script>
 <script src="js/pairing.js?v=20261206t"></script>
 <script src="js/big-store.js?v=20261206t"></script>
+<script src="js/cloud-sync.js?v=20261206cloud1"></script>
 <script src="js/mp4-clip.js?v=20261206t"></script>
 <script src="js/recording-consent.js?v=20261206t"></script>
 <script src="js/local-recorder.js?v=20261206t"></script>
