@@ -237,6 +237,15 @@ Not part of the app - helpers for testing and for running this machine's own cop
 - `test_mp4_clip.js` - js/mp4-clip.js in Node: an ffmpeg-made fragmented MP4 (like MediaRecorder's)
   fed to the Indexer in random pieces, then cut at three stretches: each clip starts on the right key
   frame, is as long as asked, decodes cleanly. `node tests/test_mp4_clip.js`.
+- `probe_shot_scan_web.js` - 🔍 on the website: js/shot-scan-worker.js (the browser's VideoDecoder +
+  js/lib/shot-scan.js) against the Mac's look (server/shot-scan.js, ffmpeg) on the made-up recordings
+  of `shot-scan-videos.js`, each laid out three ways (faststart as the Mac's parts, fragmented as a
+  browser records, index at the end): the ball in, the shot and the cue ball hit at the same times, no
+  ball in by hand, the far end's balls rolling; js/rec-store.js's POST /api/rec/:id/scan: found, kept in
+  scan.json under the Mac's key, asked again - no look, progress finished. Own file server (4522).
+  `node tests/probe_shot_scan_web.js`.
+- `shot-scan-videos.js` - the made-up 🔍 recordings (a table, a cue, a ball into a pocket...) shared by
+  test_shot_scan.js and probe_shot_scan_web.js.
 - `probe_rec_website.js` - 🎬 recording on the website (js/rec-store.js answering record.html's and
   cues.html's /api/rec/... in the page), on a Cloudflare-like file server (4519) with a fake camera;
   the folder is this browser's storage handed over as if picked (a probe can't drive the folder picker):

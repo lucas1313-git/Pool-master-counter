@@ -215,7 +215,9 @@ On poolmastercounter.com in **Chrome or Edge on a computer**, 🎬 Record opens 
 - **Nothing is lost if the tab closes**: the file being recorded is kept in the browser as it comes, and written to the folder when it ends (every 10 minutes, ⏸ or ⏹), or the next time the page opens.
 - **🗑 Delete** moves a recording to **Deleted recordings** inside that folder, from where you can put it back or empty it yourself.
 - **Clips are cut by the browser too**: ⬇ Export, 📌 Save, 📤 Share, 🏆 Winning shots and 📁 daily cue folders. Like ffmpeg on the Mac, it copies the frames without re-encoding, so a clip takes a moment, and a clip that crosses into the next 10-minute file is joined into one. They land in `Clips/` (or the day's folder), and old recordings are cleaned up (Keep recordings) after their cues are saved as clips.
-- **Not on the website yet:** 🔍 finding the last shot in the video, and 🎞 One video. On the Mac's own page (localhost) they both work.
+- **🔍 Finding the last shot** works too: the browser decodes the recording with its own video decoder and runs the Mac's same shot-finding code (about 13 s per win for 1080p, against a few on the Mac). What it finds is kept in the recording's `scan.json`, the same file the Mac uses, so neither looks twice.
+- **The Mac's recordings** in the same folder can be cut and looked through from the website too.
+- **Not on the website yet:** 🎞 One video. On the Mac's own page (localhost) it works.
 
 Safari, an iPad, or any browser that can't save to a folder keeps the in-app **🎬 Record this session**.
 

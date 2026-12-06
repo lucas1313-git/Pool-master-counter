@@ -590,7 +590,7 @@ function attachRecorderRoutes(app) {
   // operation"): job - the page's name for it - GET /api/rec/scan/progress/:job -> { done, total }
   // (seconds of video looked at, of all there is to look at), back (looking further back now - the
   // 45 s first: first), kept a minute after
-  var SCAN_VERSION = 4, SCAN_BEFORE_MS = 45000, SCAN_BACK_MS = 3 * 60000, SCAN_AFTER_MS = 800;
+  var SCAN_VERSION = shotScan.SCAN_VERSION, SCAN_BEFORE_MS = 45000, SCAN_BACK_MS = 3 * 60000, SCAN_AFTER_MS = 800;
   var scanJobs = {};
   app.get("/api/rec/scan/progress/:job", function (req, res) {
     var p = scanJobs[req.params.job];

@@ -22,6 +22,12 @@
 //   Mp4Clip.join(pieces) -> { bytes, start, end, joined } - stretches of several files (a clip across
 //     a new part) as one MP4: pieces [{ init, bytes, start, end }] as cut() takes them; files that
 //     don't match (another size, another camera) can't be: the longest stretch alone (joined: false)
+//   indexBlob also reads an ordinary MP4 (the Mac's parts, made "faststart" by ffmpeg): { progressive,
+//     tracks (each sample's place) }; start: the file's first frame's (decode) time (s); shift: how
+//     much later it's shown (B-frames - what a player's edit list takes off; a browser's: 0)
+//   Mp4Clip.stretch(blob, index, startSec, endSec, only) -> Promise<{ keep, t0, end }> - either kind,
+//     only the bytes needed read ("vide": the video alone); Mp4Clip.write([stretches]) -> as join
+//   Mp4Clip.videoConfig(index) -> a VideoDecoder's config for its H.264 (🔍 on the website)
 // Works in a browser (window.Mp4Clip) and in Node (require) for tests.
 (function (root) {
   "use strict";
@@ -223,6 +229,10 @@
       var frag = readFragment(b, x.start, x.end, byId, true);
       Object.keys(frag).forEach(function (id) { Array.prototype.push.apply(byId[id].samples, frag[id]); });
     });
+    return choose(tracks, startSec, endSec);
+  }
+  // (tracks with their samples -> the ones in [startSec, endSec]; only: "vide" - the video alone)
+  function choose(tracks, startSec, endSec, only) {
     var video = tracks.filter(function (t) { return t.handler === "vide"; })[0] || tracks[0];
     if (!video || !video.samples.length) throw new Error("no video in that stretch");
     // the video: from the last key frame at or before the start
@@ -234,6 +244,7 @@
     var t0 = vs[from].dts / video.timescale;
     var keep = [];
     tracks.forEach(function (t) {
+      if (only && t !== video) return;
       var list = t.samples.filter(function (s, k) {
         var sec = s.dts / t.timescale;
         if (t === video) return k >= from && sec < endSec;
@@ -253,8 +264,12 @@
     return true;
   }
   function join(pieces) {
-    var kept = pieces.map(function (p) { return samplesOf(p.init, p.bytes, p.start, p.end); });
+    return write(pieces.map(function (p) { return samplesOf(p.init, p.bytes, p.start, p.end); }));
+  }
+  // stretches (as stretch() gives them), one after the other -> { bytes, start, end, joined }
+  function write(kept) {
     var a = kept[0];
+    if (kept.length === 1) return { bytes: writeMp4(a.keep, a.t0), start: a.t0, end: a.end, joined: true };
     // (the same tracks, each described the same way: the samples follow on as they are)
     var fits = kept.every(function (k) {
       return k.keep.length === a.keep.length && k.keep.every(function (x, i) { var y = a.keep[i].track; return x.track.handler === y.handler && x.track.timescale === y.timescale && sameBytes(x.track.stsd, y.stsd); });
@@ -269,15 +284,66 @@
     return { bytes: writeMp4(keep, a.t0), start: a.t0, end: a.t0 + total, joined: true };
   }
 
+  // ---- an ordinary MP4 (ftyp, moov with every sample's place, mdat - as ffmpeg leaves the Mac's
+  // parts, "faststart"): the samples from the moov's tables ----
+  function readTables(b) {
+    var top = boxes(b, 0, b.length), moov = null, byId = {};
+    top.forEach(function (x) { if (x.type === "moov") moov = x; });
+    if (!moov) throw new Error("no moov");
+    var tracks = readInit(b);
+    tracks.forEach(function (t) { byId[t.id] = t; t.samples = []; });
+    boxes(b, moov.body, moov.end).forEach(function (trak) {
+      if (trak.type !== "trak") return;
+      var tkhd = child(b, trak, "tkhd"), stbl = path(b, trak, ["mdia", "minf", "stbl"]);
+      if (!tkhd || !stbl) return;
+      var t = byId[u32(b, tkhd.body + (b[tkhd.body] === 1 ? 20 : 12))];
+      if (!t) return;
+      var get = function (n) { return child(b, stbl, n); };
+      var stts = get("stts"), ctts = get("ctts"), stss = get("stss"), stsz = get("stsz"), stsc = get("stsc"), stco = get("stco"), co64 = get("co64");
+      if (!stts || !stsz || !stsc || !(stco || co64)) return;
+      var n = u32(b, stsz.body + 8), fixed = u32(b, stsz.body + 4), i, k, o;
+      var sizes = new Array(n);
+      for (i = 0; i < n; i++) sizes[i] = fixed || u32(b, stsz.body + 12 + i * 4);
+      var durs = [];
+      for (k = 0, o = stts.body + 8; k < u32(b, stts.body + 4); k++, o += 8) for (i = 0; i < u32(b, o); i++) durs.push(u32(b, o + 4));
+      var ctss = null;
+      if (ctts) { ctss = []; var v1 = b[ctts.body] === 1; for (k = 0, o = ctts.body + 8; k < u32(b, ctts.body + 4); k++, o += 8) for (i = 0; i < u32(b, o); i++) ctss.push(v1 ? i32(b, o + 4) : u32(b, o + 4)); }
+      var sync = null;
+      if (stss) { sync = {}; for (k = 0; k < u32(b, stss.body + 4); k++) sync[u32(b, stss.body + 8 + k * 4)] = true; }
+      var chunks = [], cn = co64 ? u32(b, co64.body + 4) : u32(b, stco.body + 4);
+      for (k = 0; k < cn; k++) chunks.push(co64 ? u64(b, co64.body + 8 + k * 8) : u32(b, stco.body + 8 + k * 4));
+      var runs = [];
+      for (k = 0, o = stsc.body + 8; k < u32(b, stsc.body + 4); k++, o += 12) runs.push({ first: u32(b, o), per: u32(b, o + 4) });
+      var dts = 0, si = 0;
+      for (var c = 0; c < chunks.length && si < n; c++) {
+        var per = 0;
+        for (k = 0; k < runs.length; k++) if (runs[k].first <= c + 1) per = runs[k].per;
+        var off = chunks[c];
+        for (i = 0; i < per && si < n; i++, si++) {
+          var d = durs[si] || 0;
+          t.samples.push({ dts: dts, duration: d, size: sizes[si], sync: sync ? !!sync[si + 1] : true, cts: ctss ? ctss[si] || 0 : 0, offset: off });
+          off += sizes[si];
+          dts += d;
+        }
+      }
+    });
+    return tracks;
+  }
+
   // ---- a whole file, indexed without reading its video ----
   function indexBlob(blob) {
-    var size = blob.size, pos = 0, head = [], init = null, byId = null, videoId = null, fragments = [];
+    var size = blob.size, pos = 0, head = [], init = null, byId = null, videoId = null, fragments = [], shift = 0;
     function read(from, to) { return blob.slice(from, to).arrayBuffer().then(function (x) { return new Uint8Array(x); }); }
     function done() {
+      // (an ordinary MP4 - no fragments, its samples in the moov: the Mac's parts)
+      if (!init && head.length) {
+        var all = concat(head), tracks = readTables(all), v = tracks.filter(function (t) { return t.handler === "vide"; })[0] || tracks[0];
+        return { init: all, progressive: true, tracks: tracks, fragments: [], start: v && v.samples.length ? v.samples[0].dts / v.timescale : 0, shift: v && v.samples.length ? v.samples[0].cts / v.timescale : 0 };
+      }
       // (a fragment whose video didn't all come - the file still being written: left out)
       while (fragments.length && !fragments[fragments.length - 1].whole) fragments.pop();
       fragments.forEach(function (f) { delete f.whole; });
-      return { init: init, fragments: fragments };
+      return { init: init, fragments: fragments, start: fragments.length ? fragments[0].time : 0, shift: shift };
     }
     function step() {
       if (pos + 8 > size) return Promise.resolve(done());
@@ -298,6 +364,7 @@
             }
             var v = readFragment(b, 0, b.length, byId, false)[videoId] || [], track = byId[videoId];
             var time = v.length ? v[0].dts / track.timescale : (fragments.length ? fragments[fragments.length - 1].time : 0);
+            if (!fragments.length && v.length) shift = v[0].cts / track.timescale;
             fragments.push({ offset: at, size: bsize, time: time, sync: v.length ? v[0].sync : false, whole: false });
             return step();
           });
@@ -390,7 +457,44 @@
     return concat(parts);
   }
 
-  var api = { Indexer: Indexer, pick: pick, cut: cut, join: join, indexBlob: indexBlob, readInit: readInit };
+  // The stretch [startSec, endSec] of a file indexed by indexBlob - only its bytes read ->
+  // Promise<{ keep, t0, end }> (null: nothing there); only: "vide" - the video alone (🔍 looking)
+  function stretch(blob, index, startSec, endSec, only) {
+    if (!index.progressive) {
+      var r = pick(index.fragments, startSec, endSec);
+      if (!r) return Promise.resolve(null);
+      return blob.slice(r.from, r.to).arrayBuffer().then(function (x) {
+        var k = samplesOf(index.init, new Uint8Array(x), startSec, endSec);
+        if (only) k.keep = k.keep.filter(function (e) { return e.track.handler === "vide"; });
+        return k;
+      });
+    }
+    var k = choose(index.tracks, startSec, endSec, only), lo = Infinity, hi = 0;
+    k.keep.forEach(function (e) { e.samples.forEach(function (s) { lo = Math.min(lo, s.offset); hi = Math.max(hi, s.offset + s.size); }); });
+    if (!(hi > lo)) return Promise.resolve(null);
+    return blob.slice(lo, hi).arrayBuffer().then(function (x) {
+      var b = new Uint8Array(x);
+      k.keep = k.keep.map(function (e) {
+        return { track: e.track, samples: e.samples.map(function (s) { return { dts: s.dts, duration: s.duration, size: s.size, sync: s.sync, cts: s.cts, data: b.subarray(s.offset - lo, s.offset - lo + s.size) }; }) };
+      });
+      return k;
+    });
+  }
+  // What a VideoDecoder needs for the video (H.264 - avc1/avc3): { codec, description, codedWidth,
+  // codedHeight, timescale } or null
+  function videoConfig(index) {
+    var tracks = index.tracks || readInit(index.init), v = tracks.filter(function (t) { return t.handler === "vide"; })[0];
+    if (!v) return null;
+    var st = v.stsd, entry = boxes(st, 16, st.length)[0];
+    if (!entry || !/^avc[13]$/.test(entry.type)) return null;
+    var avcC = boxes(st, entry.body + 78, entry.end).filter(function (x) { return x.type === "avcC"; })[0];
+    var hex = function (n) { return (n < 16 ? "0" : "") + n.toString(16); };
+    var cfg = { codec: entry.type + (avcC ? "." + hex(st[avcC.body + 1]) + hex(st[avcC.body + 2]) + hex(st[avcC.body + 3]) : ""), codedWidth: Math.round(v.width), codedHeight: Math.round(v.height), timescale: v.timescale };
+    if (avcC && entry.type === "avc1") cfg.description = st.slice(avcC.body, avcC.end);
+    return cfg;
+  }
+
+  var api = { Indexer: Indexer, pick: pick, cut: cut, join: join, write: write, indexBlob: indexBlob, stretch: stretch, videoConfig: videoConfig, readInit: readInit };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.Mp4Clip = api;
 })(typeof window !== "undefined" ? window : this);

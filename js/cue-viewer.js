@@ -292,7 +292,8 @@
     var q = function (sel) { return root.querySelector(sel); };
     var video = q(".cv-video");
     // (ffmpeg: the Mac's - 🔍, 🎞 One video; cutOk: clips can be cut - the Mac with ffmpeg, or the website)
-    var cues = [], sessions = [], ffmpeg = false, cutOk = false, folder = "";
+    // (scanOk: 🔍 the last shot can be looked for in the video - the Mac with ffmpeg, or the website)
+    var cues = [], sessions = [], ffmpeg = false, cutOk = false, scanOk = false, folder = "";
     var sel = null;   // the cue being viewed: a copy with the edits { id, startedAt, endedAt, name, ... }
     var saved = null; // as stored
     var play = null;  // { session, parts, index, stopAt }
@@ -918,7 +919,7 @@
     function tableSeen(r) { return !!r && r.tableFrames > 0 && r.tableFrames >= 0.4 * r.frames; }
     function scanWins(s, wins) {
       var out = {}, began = Date.now();
-      if (!winRule().ballIn || !ffmpeg || !wins.length) return Promise.resolve(out);
+      if (!winRule().ballIn || !scanOk || !wins.length) return Promise.resolve(out);
       return wins.reduce(function (chain, w, k) {
         return chain.then(function () {
           return lookFor(s.id, w.at, k ? wins[k - 1].at : 0, k, wins.length, began, w.gameType).then(function (r) { out[w.at] = r; }).catch(function () {});
@@ -1418,7 +1419,7 @@
     function scanPicked(list, src) {
       var W = window.PMCLib.winningShots, rule = winRule(), found = {}, i = 0, began = Date.now();
       var appMade = function (c) { return typeof c.autoStart === "number" && typeof c.autoEnd === "number" && Math.abs(c.startedAt - c.autoStart) < 1000 && Math.abs(c.endedAt - c.autoEnd) < 1000; };
-      var todo = !ffmpeg ? [] : list.filter(function (c) { return c.kind === "win" && c.winAt && c.session && ((rule.ballIn && appMade(c)) || oneOpts.debug); });
+      var todo = !scanOk ? [] : list.filter(function (c) { return c.kind === "win" && c.winAt && c.session && ((rule.ballIn && appMade(c)) || oneOpts.debug); });
       return todo.reduce(function (chain, c) {
         return chain.then(function () {
           var s = sessions.filter(function (x) { return x.id === c.session; })[0];
@@ -1746,10 +1747,11 @@
         cues = (r[0].cues || []).sort(function (a, b) { return (b.startedAt || 0) - (a.startedAt || 0); });
         ffmpeg = !!r[0].ffmpeg;
         cutOk = r[0].cut !== undefined ? !!r[0].cut : ffmpeg;
+        scanOk = r[0].scan !== undefined ? !!r[0].scan : ffmpeg;
         sessions = r[1].sessions || [];
         folder = r[1].folder || "";
         var games = cues.filter(function (c) { return c.kind === "game"; }).length, wins = cues.filter(function (c) { return c.kind === "win"; }).length, own = cues.length - games - wins;
-        q(".cv-info").innerHTML = esc(own + " cue" + (own === 1 ? "" : "s") + (games ? " · " + games + " game mark" + (games === 1 ? "" : "s") : "") + (wins ? " · " + tr("rec.winCount", "🏆 {{n}}", { n: wins }) : "") + (ffmpeg ? "" : onWebsite() ? " · " + tr("rec.oneNotOnWebsite", "🎞 One video and 🔍 finding the last shot aren't on the website yet") : " · exporting needs ffmpeg on the computer")) +
+        q(".cv-info").innerHTML = esc(own + " cue" + (own === 1 ? "" : "s") + (games ? " · " + games + " game mark" + (games === 1 ? "" : "s") : "") + (wins ? " · " + tr("rec.winCount", "🏆 {{n}}", { n: wins }) : "") + (ffmpeg ? "" : onWebsite() ? " · " + tr("rec.oneNotOnWebsite", "🎞 One video isn't on the website yet") : " · exporting needs ffmpeg on the computer")) +
           '<span class="cv-legend"><span class="lg" style="background:var(--accent, #e8b923)"></span>⭐ your cues<span class="lg" style="background:#3fa9f5"></span>🎱 a game starts<span class="lg" style="background:#4fd18b"></span>' + esc(tr("rec.winLegend", "🏆 winning shots")) + "</span>";
         // the cue being viewed: kept as edited; picked up again if it was still being marked
         if (sel) {

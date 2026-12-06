@@ -21,7 +21,11 @@
 // live <id>") so another tab never takes it for one left open.
 // A cue cut out as a clip (⬇ Export, 📌, 📤, 🏆, 📁 the daily cue folders): js/mp4-clip.js copies its
 // frames as they are, as ffmpeg -c copy does on the Mac - joined across two parts when it spans both.
-// Not here yet - answered "not on the website yet" (501): 🔍 the last shot looked for, 🎞 One video.
+// 🔍 The last shot looked for in the recording (POST :id/scan): js/shot-scan-worker.js decodes it with
+// the browser's VideoDecoder and js/lib/shot-scan.js looks, as the Mac's ffmpeg + server/shot-scan.js
+// do - found kept in the recording's scan.json, the Mac's own (each reads what the other found).
+// The Mac's parts (made "faststart" by its ffmpeg) are read too: their clips cut, their shots looked for.
+// Not here yet - answered "not on the website yet" (501): 🎞 One video.
 //
 // window.PMCRecStore: {
 //   ready() -> "server" | "local" (once: does /api/rec/info answer?), isLocal(),
@@ -469,17 +473,16 @@
       return Promise.all(pieces.map(function (pc) {
         return partFile(pc.x, pc.p).then(function (blob) {
           return window.Mp4Clip.indexBlob(blob).then(function (ix) {
-            if (!ix.init || !ix.fragments.length) return null;
+            if (!ix.init || !(ix.progressive || ix.fragments.length)) return null;
             // (the part's own clock starts at its first frame's time)
-            var t0 = ix.fragments[0].time, from = pc.from + t0, to = pc.to + t0, r = window.Mp4Clip.pick(ix.fragments, from, to);
-            return r && blob.slice(r.from, r.to).arrayBuffer().then(function (b) { return { init: ix.init, bytes: new Uint8Array(b), start: from, end: to }; });
+            return window.Mp4Clip.stretch(blob, ix, pc.from + ix.start, pc.to + ix.start);
           });
         });
       }));
     }).then(function (list) {
       list = list.filter(Boolean);
       if (!list.length) throw fail(404, "no video at that moment");
-      var made = list.length === 1 ? window.Mp4Clip.cut(list[0].init, list[0].bytes, list[0].start, list[0].end) : window.Mp4Clip.join(list);
+      var made = window.Mp4Clip.write(list);
       var name = safeFileName(cue.name) + ".mp4";
       return (outDir ? Promise.resolve(outDir) : root.getDirectoryHandle("Clips", { create: true })).then(function (d) {
         return writeFile(d, name, new Blob([made.bytes], { type: "video/mp4" }));
@@ -592,6 +595,79 @@
     });
   }
 
+  // ---- 🔍 The ball that won it, looked for in the recording (as server/recorder.js's POST :id/scan) ----
+  // the 45 s before the win was entered (from the game before's, if nearer) to a moment after - no shot
+  // there: back to 3 minutes; what was found kept in scan.json, per win
+  var SCAN_VERSION = 4; // (js/lib/shot-scan.js's - tests/probe_shot_scan_web.js checks they agree)
+  var SCAN_BEFORE_MS = 45000, SCAN_BACK_MS = 3 * 60000, SCAN_AFTER_MS = 800, scanJobs = {};
+  var VER = (function () { var c = document.currentScript, m = c && /[?&]v=([^&#]+)/.exec(c.src || ""); return m ? m[1] : ""; })();
+  function canScan() { return typeof VideoDecoder === "function" && typeof OffscreenCanvas === "function" && typeof Worker === "function"; }
+  // (the looking itself, in a worker of its own: the page goes on)
+  function lookInWorker(pieces, striker, until, tell) {
+    return new Promise(function (ok, no) {
+      var w = new Worker("js/shot-scan-worker.js" + (VER ? "?v=" + VER : ""));
+      w.onmessage = function (e) {
+        var m = e.data || {};
+        if (m.type === "progress") tell({ done: m.done, total: m.total });
+        else if (m.type === "done") { w.terminate(); ok(m.found); }
+        else if (m.type === "error") { w.terminate(); no(fail(500, m.message)); }
+      };
+      w.onerror = function (e) { w.terminate(); no(fail(500, e.message || "the video couldn't be looked at")); };
+      w.postMessage({ pieces: pieces, striker: striker, until: until });
+    });
+  }
+  function scanWin(id, b) {
+    var at = b && Number(b.at), notBefore = b && Number(b.notBefore) > 0 ? Number(b.notBefore) : 0, striker = b && b.striker === "black" ? "black" : "white";
+    var job = b && typeof b.job === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(b.job) ? b.job : null, before = 0;
+    var tell = function (p) { if (job) scanJobs[job] = { done: before + p.done, total: before + p.total, back: before > 0, first: before || p.total }; };
+    var finish = function () { if (!job) return; scanJobs[job] = Object.assign({}, scanJobs[job], { finished: true }); var j = job; setTimeout(function () { delete scanJobs[j]; }, 60000); };
+    var J = function (status, json) { return { status: status, json: json }; };
+    return loadSession(id).then(function (x) {
+      if (!x || !(at > 0)) return J(404, { error: "no such recording" });
+      if (!canScan()) return J(409, { error: tr("rec.cantScan", "this browser can't look through a video (it needs Chrome or Edge)") });
+      var key = SCAN_VERSION + "|" + Math.round(at) + "|" + Math.round(notBefore) + "|" + striker;
+      return readJson(x.dir, "scan.json", {}).then(function (kept) {
+        if (kept && kept[key]) { tell({ done: 1, total: 1 }); finish(); return J(200, kept[key]); }
+        var began = Date.now(), from = Math.max(notBefore, at - SCAN_BEFORE_MS), to = at + SCAN_AFTER_MS;
+        var look = function (a, z) {
+          return piecesFor(a, z).then(function (pieces) {
+            pieces = pieces.filter(function (pc) { return pc.x.s.id === id; });
+            if (!pieces.length) return null;
+            var span = pieces.reduce(function (t, pc) { return t + Math.max(0, pc.to - pc.from); }, 0);
+            tell({ done: 0, total: span });
+            return Promise.all(pieces.map(function (pc) { return partFile(pc.x, pc.p).then(function (blob) { return { blob: blob, from: pc.from, to: pc.to, at: pc.at }; }); }))
+              .then(function (list) { return lookInWorker(list, striker, at, tell); })
+              .then(function (found) { before += span; return found; });
+          });
+        };
+        var said = function (found, a) {
+          var out = { shots: found ? found.shots : [], hits: found ? found.struck : [], drops: found ? found.drops.map(function (d) { return d.at; }) : [], cues: found ? found.cueSeen.length : 0,
+            moved: found ? found.moved : [], hidden: found ? found.hidden : [], frames: found ? found.frames : 0, tableFrames: found ? found.tableFrames : 0, from: a, to: to, ms: Date.now() - began, source: "website" };
+          return locked(META + id + " scan", function () {
+            return readJson(x.dir, "scan.json", {}).then(function (k2) {
+              if (!k2 || typeof k2 !== "object" || Array.isArray(k2)) k2 = {};
+              k2[key] = out;
+              return writeJson(x.dir, "scan.json", k2);
+            });
+          }).then(function () { finish(); return J(200, out); });
+        };
+        return look(from, to).then(function (found) {
+          var back = Math.max(notBefore, at - SCAN_BACK_MS);
+          if ((found && found.shots.length) || back >= from - 1000) return said(found, from);
+          // (nothing in the 45 s: further back, the two looked at as one)
+          return look(back, from + 3000).then(function (more) {
+            if (!more) return said(found, from);
+            if (found) {
+              more.drops = more.drops.concat(found.drops); more.cueSeen = more.cueSeen.concat(found.cueSeen); more.shots = more.shots.concat(found.shots); more.struck = more.struck.concat(found.struck);
+              more.frames += found.frames; more.tableFrames += found.tableFrames; more.moved = more.moved.concat(found.moved); more.hidden = more.hidden.concat(found.hidden);
+            }
+            return said(more, back);
+          }, function () { return said(found, from); });
+        });
+      });
+    }).then(null, function (e) { finish(); throw e; });
+  }
+
   function pickCue(b, into) {
     CUE_FIELDS.forEach(function (k) {
       if (b[k] === undefined) return;
@@ -635,7 +711,7 @@
       });
     }
     if (p === "cues") {
-      if (method === "GET") return loadCues().then(function (cues) { return J(200, { cues: cues.slice().sort(function (a, b) { return (b.markedAt || 0) - (a.markedAt || 0); }), ffmpeg: false, cut: true, local: true }); });
+      if (method === "GET") return loadCues().then(function (cues) { return J(200, { cues: cues.slice().sort(function (a, b) { return (b.markedAt || 0) - (a.markedAt || 0); }), ffmpeg: false, cut: true, scan: canScan(), local: true }); });
       if (method === "POST") {
         if (!body) return Promise.resolve(J(400, { error: "bad request" }));
         var cue = pickCue(body, { id: "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), createdAt: Date.now() });
@@ -693,7 +769,9 @@
       if (method === "POST") return buildCueFolder(m[1]).then(function (r) { return J(200, { name: r.name, folder: rootName + " › " + r.name, cut: r.cut, files: r.files }); });
       if (method === "DELETE") return deleteCueFolder(m[1]).then(function (where) { return J(200, { trash: where, where: where, local: true }); });
     }
-    if (p === "reel" || p === "reel/scene" || /^[^\/]+\/scan$/.test(p)) return Promise.resolve().then(LATER);
+    if (p === "reel" || p === "reel/scene") return Promise.resolve().then(LATER);
+    if ((m = /^scan\/progress\/([^\/]+)$/.exec(p)) && method === "GET") return Promise.resolve(scanJobs[m[1]] ? J(200, scanJobs[m[1]]) : J(404, { error: "no such job" }));
+    if ((m = /^([^\/]+)\/scan$/.exec(p)) && method === "POST") return scanWin(decodeURIComponent(m[1]), body);
     if ((m = /^(clips|highlights)\/([^\/]+\.mp4)$/.exec(p)) && method === "GET") {
       var name = decodeURIComponent(m[2]);
       return root.getDirectoryHandle(m[1] === "clips" ? "Clips" : "Highlights").then(function (d) { return fileOf(d, name); }).then(function (f) { return { status: 200, blob: f }; }, function () { return J(404, { error: "not found" }); });

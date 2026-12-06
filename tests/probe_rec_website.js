@@ -243,7 +243,7 @@ const piecesLeft = (pg) => pg.evaluate(() => new Promise((ok) => {
     const dayDir = Object.keys(await listing(rec)).filter((n) => n.indexOf("Pool Master Cues ") === 0)[0], dayFiles = dayDir ? Object.keys((await listing(rec))[dayDir].files) : [];
     check("📁 the day's cue folder on the website: \"" + dayDir + "\" with both cues cut (" + dayFiles.length + ")", /^Pool Master Cues \d{4}-\d{2}-\d{2} .*Luc.*Luigi/.test(dayDir || "") && dayFiles.length === 2 && /📁 Pool Master Cues/.test(madeFolder.said || ""), { madeFolder, dayDir, dayFiles });
     const oneBtn = await rec.evaluate(() => ({ disabled: document.querySelector('.cv-group [data-g="one"]').disabled, info: document.querySelector(".cv-info").textContent }));
-    check("🎞 One video: still greyed on the website, the list says so", oneBtn.disabled && /One video and 🔍 finding the last shot aren't on the website yet/.test(oneBtn.info), oneBtn);
+    check("🎞 One video: still greyed on the website, the list says so", oneBtn.disabled && /One video isn't on the website yet/.test(oneBtn.info), oneBtn);
     if (OUT) await rec.screenshot({ path: path.join(OUT, "rec_website_2_recorded.png"), fullPage: true });
 
     // ---- the tab closed mid-recording: its pieces written out next time ----
