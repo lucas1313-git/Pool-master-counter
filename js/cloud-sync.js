@@ -1,0 +1,1698 @@
+// ☁️ The online database (2026-12-06, the owner: "in the full version, I would like the option to be using
+// the DB or the local (default). If we are using the db, we need security access permissions, and the
+// capability to create names sessions ... if someone decides to use the DB, all local data should be in the
+// db, including imported data"): this device's side of a shared session. The backend (accounts/) calls a
+// session a "space"; docs/sessions-api.md is the contract this file follows.
+//
+// What it does, in the app's own words:
+// - On this device (the default): nothing here runs - no hooks, no requests. Only the ☁️ panel asks
+//   /api/account/config once, to know whether Online can be offered at all.
+// - Online: every synced localStorage key, and each IndexedDB big value (js/big-store.js) as
+//   "idb:pmc-big:<name>", is one document of the session. app.js hands over the list (cloudSyncedKeys) -
+//   what a backup carries, minus this device's own settings and anything secret. A key that looks like a
+//   credential (apikey, secret, token, password, credential) is never sent nor written, whatever the list.
+// - Pushing: every save of a synced key is seen in one place - localStorage's setItem/removeItem and
+//   PMCBigStore.set, wrapped once the device is online (136 save points in app.js, the camera page's
+//   writes through the "storage" event) - and pushed about 2 s later, in all-or-nothing batches with the
+//   version last read for each key (baseVersion). A value over ~1.4 MB goes up in parts.
+// - The queue survives anything: the keys waiting (rec.pending) are kept with the device's record, and
+//   each key's last synced value is remembered as a hash, so a change made offline, in a closed tab or in
+//   a crash is found again (local hash ≠ synced hash) and pushed once the network is back.
+// - Pulling: GET docs/changes?since=<cursor> about every 8 s while the page shows (every minute when
+//   hidden), at once on focus and when the network comes back; errors back off up to a minute. What
+//   comes in is checked (JSON only, no __proto__/constructor/prototype keys, the shape app.js expects),
+//   written to localStorage / IndexedDB, and app.js reloads its in-memory copies without a page reload.
+//   Applied only at a quiet moment (no popup open, nothing being typed, no tap in the last 1.5 s) on a
+//   device that can score, so a remote change never lands under a half-finished tap.
+// - Two devices changing the same key (a 409, or a change arriving for a key with unsent changes here):
+//   a three-way merge against the last synced value (kept in IndexedDB, "pmc-cloud"):
+//     · a side that didn't change a part takes the other side's;
+//     · lists of records with an identity (games and history entries by ts, players by id, days by
+//       date...) are merged record by record: added on either side → kept, removed on one side and left
+//       as it was on the other → removed (an ↩ undo stays undone), changed on both → merged field by field;
+//       lists of plain values (a queue of ids, the rated games) as sets the same way;
+//     · counters app.js names (each player's and team's wins in the race, games played) add both sides'
+//       changes - two racks scored at once on two devices are two wins;
+//     · anything else changed on both sides: the session's value wins, and this device's whole value of
+//       that key is kept as a copy here (IndexedDB "pmc-cloud" › kept) to download from ☁️ Where your
+//       data lives, with a short notice - nothing is ever dropped silently. app.js marks derived data
+//       (the report archive, rebuilt from the games) "quiet": no copy, no notice for it.
+// - One tab syncs per device (Web Locks; a localStorage lease where there are none); the other tabs
+//   follow its writes through the "storage" event and a BroadcastChannel.
+// - A player of a session (read-only): the device downloads and follows the session but never pushes;
+//   a save of a synced key is refused before it reaches storage and app.js puts the screen back.
+//
+// window.PMCCloud: {
+//   init(cfg), start() - see app.js cloudInit (cfg: lsKeys, bigNames, validate, merge, reload, quiet,
+//     onStatus, onNotice, onElsewhere)
+//   status(), record(), isOnline(), isReadOnly(), available(), me(), api(method, path, body),
+//   spaces(), requests(), join(code), askManager(spaceId), cancelRequest(id), leave(spaceId), forget(),
+//   create(name, email, onProgress), use(space, email, onProgress), goLocal(), syncNow(),
+//   keptList(), keptGet(id), keptDrop(id), seenConflicts(), lastInput()
+//   _stats, _merge3, _clean, _hash (for the tests)
+// }
+(function () {
+  "use strict";
+
+  var API = "/api/account/";
+  var RECORD_KEY = "poolMasterCounter.cloud.v1";
+  var LEASE_KEY = "poolMasterCounter.cloudLeader.v1";
+  var GEN_KEY = "poolMasterCounter.bigStoreGen.v1";
+  var BIG_PREFIX = "idb:pmc-big:";
+  var DOC_KEY_RE = /^[A-Za-z0-9._:-]{1,200}$/;
+  var PART_RE = /^(.+):part:([A-Za-z0-9]{8,32}):(\d{1,4})$/;
+  var GEN_RE = /^[A-Za-z0-9]{8,32}$/;
+  // (the server refuses these keys too - docs/sessions-api.md "Keys")
+  var SECRET_RE = /api[-_.]?key|secret|token|password|passwd|credential/i;
+  var UNSAFE_KEYS = { "__proto__": true, "constructor": true, "prototype": true };
+  var MAX_DOC_BYTES = 1400000; // (the server's cap is 1,500,000 bytes of JSON; parts above this)
+  var PART_CHARS = 400000;
+  var BATCH_OPS = 100, BATCH_BYTES = 6000000;
+  var POLL_MS = 8000, HIDDEN_POLL_MS = 60000, PUSH_DELAY_MS = 2000, MAX_BACKOFF_MS = 60000;
+  var ROLE_CHECK_MS = 5 * 60 * 1000;
+
+  var LS = null;
+  try { LS = window.localStorage; } catch (e) { LS = null; }
+  var hasStorage = typeof Storage !== "undefined" && !!LS;
+  var rawGetItem = hasStorage ? Storage.prototype.getItem : null;
+  var rawSetItem = hasStorage ? Storage.prototype.setItem : null;
+  var rawRemoveItem = hasStorage ? Storage.prototype.removeItem : null;
+  function lsGet(k) {
+    try { return rawGetItem.call(LS, k); } catch (e) { return null; }
+  }
+  function lsSet(k, v) {
+    rawSetItem.call(LS, k, v);
+  }
+  function lsRemove(k) {
+    try { rawRemoveItem.call(LS, k); } catch (e) {}
+  }
+
+  var cfg = null;
+  var lsKeySet = {}, bigNameSet = {};
+  var rec = freshRecord();
+  var started = false, hooked = false, applying = 0;
+  var leader = false, releaseLock = null, leaseTimer = null;
+  var tabId = Math.random().toString(36).slice(2);
+  var channel = null;
+  var timer = null, timerAt = 0, busy = false, failures = 0, lastRoleCheck = 0;
+  var stamps = {}; // key -> how many local writes so far (a push clears only what it sent)
+  var state = { phase: "off", code: null, progress: null };
+  var lastInputAt = 0;
+  var memBase = {}, memKept = [], memKeptId = 0;
+  var stats = { pushes: 0, pushConflicts: 0, pulls: 0, applied: 0, merges: 0, keptFields: 0, blocked: 0 }; // (for the tests)
+  var availablePromise = null;
+
+  // ---------------------------------------------------------------- the device's record
+  function freshRecord() {
+    return { v: 1, mode: "local", space: null, email: "", phase: "ready", cursor: 0, versions: {}, hashes: {}, pending: [], unseen: 0, lastSyncAt: 0 };
+  }
+  function loadRecord() {
+    var r = freshRecord(), raw = lsGet(RECORD_KEY), parsed = null;
+    try { parsed = raw ? JSON.parse(raw) : null; } catch (e) { parsed = null; }
+    if (!isPlain(parsed)) return r;
+    if (parsed.mode === "online") r.mode = "online";
+    if (isPlain(parsed.space) && typeof parsed.space.id === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(parsed.space.id)) {
+      r.space = {
+        id: parsed.space.id,
+        name: typeof parsed.space.name === "string" ? parsed.space.name.slice(0, 120) : "",
+        role: ["owner", "manager", "player"].indexOf(parsed.space.role) !== -1 ? parsed.space.role : "player",
+        siteManager: parsed.space.siteManager === true
+      };
+    }
+    if (!r.space) r.mode = "local";
+    if (typeof parsed.email === "string") r.email = parsed.email.slice(0, 254);
+    if (parsed.phase === "uploading" || parsed.phase === "ready") r.phase = parsed.phase;
+    if (typeof parsed.cursor === "number" && parsed.cursor >= 0) r.cursor = Math.floor(parsed.cursor);
+    ["versions", "hashes"].forEach(function (f) {
+      if (!isPlain(parsed[f])) return;
+      Object.keys(parsed[f]).forEach(function (k) {
+        var v = parsed[f][k];
+        if (!DOC_KEY_RE.test(k)) return;
+        if (f === "versions" ? typeof v === "number" && v >= 0 : typeof v === "string") r[f][k] = v;
+      });
+    });
+    if (Array.isArray(parsed.pending)) r.pending = parsed.pending.filter(function (k) { return typeof k === "string" && DOC_KEY_RE.test(k); });
+    if (typeof parsed.unseen === "number") r.unseen = parsed.unseen;
+    if (typeof parsed.lastSyncAt === "number") r.lastSyncAt = parsed.lastSyncAt;
+    return r;
+  }
+  function saveRecord() {
+    try { lsSet(RECORD_KEY, JSON.stringify(rec)); } catch (e) { console.warn("Could not keep the online session's record.", e); }
+  }
+
+  // ---------------------------------------------------------------- small helpers
+  function isPlain(o) {
+    return !!o && typeof o === "object" && !Array.isArray(o);
+  }
+  function has(o, k) {
+    return Object.prototype.hasOwnProperty.call(o, k);
+  }
+  function deepEqual(a, b) {
+    if (a === b) return true;
+    if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return false;
+    var arr = Array.isArray(a);
+    if (arr !== Array.isArray(b)) return false;
+    var i;
+    if (arr) {
+      if (a.length !== b.length) return false;
+      for (i = 0; i < a.length; i++) if (!deepEqual(a[i], b[i])) return false;
+      return true;
+    }
+    var ka = Object.keys(a), kb = Object.keys(b);
+    if (ka.length !== kb.length) return false;
+    for (i = 0; i < ka.length; i++) if (!has(b, ka[i]) || !deepEqual(a[ka[i]], b[ka[i]])) return false;
+    return true;
+  }
+  // cyrb53: a quick fingerprint of a value's text - is it still what was last synced?
+  function hash(str) {
+    var h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+    for (var i = 0; i < str.length; i++) {
+      var ch = str.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 2654435761);
+      h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return (h2 >>> 0).toString(36) + "." + (h1 >>> 0).toString(36) + "." + str.length.toString(36);
+  }
+  function utf8Length(s) {
+    var n = 0;
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charCodeAt(i);
+      if (c < 0x80) n += 1;
+      else if (c < 0x800) n += 2;
+      else if (c >= 0xd800 && c <= 0xdbff) { n += 4; i++; }
+      else n += 3;
+    }
+    return n;
+  }
+  function newGen() {
+    var chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789", out = "";
+    var bytes = new Uint8Array(12);
+    if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(bytes);
+    else for (var j = 0; j < bytes.length; j++) bytes[j] = Math.floor(Math.random() * 256);
+    for (var i = 0; i < bytes.length; i++) out += chars.charAt(bytes[i] % chars.length);
+    return out;
+  }
+  function uniq(list) {
+    var seen = {}, out = [];
+    list.forEach(function (k) { if (!seen[k]) { seen[k] = true; out.push(k); } });
+    return out;
+  }
+  function wait(ms) {
+    return new Promise(function (ok) { setTimeout(ok, ms); });
+  }
+
+  // Every value from the server is someone else's input: plain JSON only, and never a key that could
+  // reach an object's prototype once app.js merges it (__proto__, constructor, prototype).
+  function clean(v, depth) {
+    depth = depth || 0;
+    if (depth > 200) throw new Error("too deep");
+    if (v === null || typeof v === "string" || typeof v === "boolean") return v;
+    if (typeof v === "number") { if (!isFinite(v)) throw new Error("not a JSON number"); return v; }
+    if (Array.isArray(v)) return v.map(function (x) { return clean(x, depth + 1); });
+    if (typeof v === "object") {
+      var out = {};
+      Object.keys(v).forEach(function (k) {
+        if (UNSAFE_KEYS[k]) return;
+        out[k] = clean(v[k], depth + 1);
+      });
+      return out;
+    }
+    throw new Error("not JSON");
+  }
+  function hasUnsafeKeys(v, depth) {
+    depth = depth || 0;
+    if (depth > 200 || !v || typeof v !== "object") return false;
+    if (Array.isArray(v)) return v.some(function (x) { return hasUnsafeKeys(x, depth + 1); });
+    return Object.keys(v).some(function (k) { return UNSAFE_KEYS[k] || hasUnsafeKeys(v[k], depth + 1); });
+  }
+
+  // ---------------------------------------------------------------- which keys
+  function isBigKey(k) {
+    return k.indexOf(BIG_PREFIX) === 0 && bigNameSet[k.slice(BIG_PREFIX.length)] === true;
+  }
+  function isSyncedKey(k) {
+    if (typeof k !== "string" || !DOC_KEY_RE.test(k) || SECRET_RE.test(k) || PART_RE.test(k)) return false;
+    return lsKeySet[k] === true || isBigKey(k);
+  }
+  function docKeys() {
+    return Object.keys(lsKeySet).concat(Object.keys(bigNameSet).map(function (n) { return BIG_PREFIX + n; })).filter(isSyncedKey);
+  }
+  function bigDocKeys() {
+    return Object.keys(bigNameSet).map(function (n) { return BIG_PREFIX + n; });
+  }
+
+  // ---------------------------------------------------------------- the backend
+  function apiError(status, err) {
+    var e = new Error((err && err.error) || "error");
+    e.status = status;
+    e.code = (err && err.error) || "unavailable";
+    if (err && typeof err.retryAfter === "number") e.retryAfter = err.retryAfter;
+    if (err && Array.isArray(err.conflicts)) e.conflicts = err.conflicts;
+    return e;
+  }
+  function api(method, path, body) {
+    var opts = { method: method, credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" } };
+    if (method !== "GET") {
+      opts.headers["Content-Type"] = "application/json";
+      opts.body = JSON.stringify(body || {});
+    }
+    return fetch(API + path, opts).then(function (res) {
+      return res.text().then(function (text) {
+        var data = null;
+        // (JSON.parse only - never anything that could run what came back)
+        if (text) { try { data = JSON.parse(text); } catch (e) { data = null; } }
+        if (data !== null && !isPlain(data)) data = null;
+        if (res.ok) {
+          if (!data && res.status !== 204) return { ok: false, status: res.status, error: { error: "unavailable" } };
+          return { ok: true, status: res.status, data: data || {} };
+        }
+        var err = { error: data && typeof data.error === "string" ? data.error : res.status === 429 ? "rate_limited" : res.status >= 500 ? "server_error" : "unavailable" };
+        if (data && typeof data.message === "string") err.message = data.message;
+        if (data && typeof data.field === "string") err.field = data.field;
+        if (data && typeof data.retryAfter === "number") err.retryAfter = data.retryAfter;
+        if (data && Array.isArray(data.conflicts)) err.conflicts = data.conflicts;
+        if (res.status === 429 && err.retryAfter === undefined) {
+          var h = res.headers.get("Retry-After");
+          if (h && /^\d+$/.test(h)) err.retryAfter = Number(h);
+        }
+        return { ok: false, status: res.status, error: err };
+      });
+    }, function () {
+      return { ok: false, status: 0, error: { error: "network" } };
+    });
+  }
+  // the same, rejecting with an error that says what went wrong (status, code)
+  function call(method, path, body) {
+    return api(method, path, body).then(function (r) {
+      if (!r.ok) throw apiError(r.status, r.error);
+      return r.data;
+    });
+  }
+  function spacePath(rest) {
+    return "spaces/" + encodeURIComponent(rec.space.id) + rest;
+  }
+
+  // Is there an accounts backend on this site? (poolmastercounter.com: yes; github.io, the Mac app's
+  // localhost:4173 and the iOS app: no - their /api/account/config isn't the accounts JSON)
+  function available() {
+    if (!availablePromise) {
+      if (!/^https?:$/.test(location.protocol) || typeof fetch !== "function") availablePromise = Promise.resolve(false);
+      else {
+        availablePromise = api("GET", "config").then(function (r) {
+          var yes = !!(r.ok && typeof r.data.minPasswordLength === "number");
+          if (!yes && r.status === 0) availablePromise = null; // (no network: asked again later)
+          return yes;
+        });
+      }
+    }
+    return availablePromise;
+  }
+  // the signed-in user; null when signed out; { error } when the backend couldn't say
+  function me() {
+    return api("GET", "me").then(function (r) {
+      if (r.ok && isPlain(r.data.user) && typeof r.data.user.email === "string") return r.data.user;
+      if (r.status === 401 || (!r.ok && r.error.error === "email_not_verified")) return null;
+      return { error: r.ok ? { error: "unavailable" } : r.error };
+    });
+  }
+
+  // ---------------------------------------------------------------- IndexedDB: last synced values, kept copies
+  var dbPromise = null;
+  function cloudDb() {
+    if (!dbPromise) {
+      dbPromise = new Promise(function (ok, fail) {
+        var req;
+        try { req = indexedDB.open("pmc-cloud", 1); } catch (e) { fail(e); return; }
+        req.onupgradeneeded = function () {
+          var db = req.result;
+          if (!db.objectStoreNames.contains("base")) db.createObjectStore("base");
+          if (!db.objectStoreNames.contains("kept")) db.createObjectStore("kept", { keyPath: "id", autoIncrement: true });
+        };
+        req.onsuccess = function () { ok(req.result); };
+        req.onerror = function () { fail(req.error || new Error("IndexedDB unavailable")); };
+      });
+      dbPromise.catch(function () {});
+    }
+    return dbPromise;
+  }
+  function idb(storeName, mode, run) {
+    return cloudDb().then(function (db) {
+      return new Promise(function (ok, fail) {
+        var tx = db.transaction(storeName, mode), req = run(tx.objectStore(storeName));
+        tx.oncomplete = function () { ok(req ? req.result : undefined); };
+        tx.onerror = tx.onabort = function () { fail(tx.error || new Error("IndexedDB failed")); };
+      });
+    });
+  }
+  function baseGet(key) {
+    if (has(memBase, key)) return Promise.resolve(memBase[key]);
+    return idb("base", "readonly", function (s) { return s.get(key); }).then(function (v) {
+      return v && has(v, "value") ? v.value : undefined;
+    }, function () { return undefined; });
+  }
+  function basePut(key, value) {
+    memBase[key] = value;
+    return idb("base", "readwrite", function (s) { return value === undefined ? s.delete(key) : s.put({ value: value }, key); }).then(function () {
+      delete memBase[key];
+    }, function () {});
+  }
+  function baseClear() {
+    memBase = {};
+    return idb("base", "readwrite", function (s) { return s.clear(); }).then(null, function () {});
+  }
+  function keptAdd(entry) {
+    return idb("kept", "readwrite", function (s) { return s.add(entry); }).then(null, function () {
+      entry.id = "m" + (++memKeptId);
+      memKept.push(entry);
+    });
+  }
+  function keptList() {
+    return idb("kept", "readonly", function (s) { return s.getAll(); }).then(function (all) {
+      return (all || []).concat(memKept);
+    }, function () { return memKept.slice(); }).then(function (all) {
+      return all.map(function (e) { return { id: e.id, key: e.key, at: e.at, spaceName: e.spaceName, paths: e.paths }; }).sort(function (a, b) { return b.at - a.at; });
+    });
+  }
+  function keptGet(id) {
+    var mem = memKept.filter(function (e) { return e.id === id; })[0];
+    if (mem) return Promise.resolve(mem);
+    return idb("kept", "readonly", function (s) { return s.get(id); });
+  }
+  function keptDrop(id) {
+    memKept = memKept.filter(function (e) { return e.id !== id; });
+    return idb("kept", "readwrite", function (s) { return s.delete(id); }).then(null, function () {});
+  }
+
+  // ---------------------------------------------------------------- the local values
+  function bigName(k) {
+    return k.slice(BIG_PREFIX.length);
+  }
+  // { present, value, text }: an LS key's stored string as it is; a big value as JSON
+  function readLocal(k) {
+    if (isBigKey(k)) {
+      if (!window.PMCBigStore) return Promise.resolve({ present: false, value: undefined, text: "" });
+      return window.PMCBigStore.load(bigName(k), null).then(function (v) {
+        var present = v !== null && v !== undefined;
+        return { present: present, value: present ? v : undefined, text: present ? JSON.stringify(v) : "" };
+      }, function () { return { present: false, value: undefined, text: "", failed: true }; });
+    }
+    var s = lsGet(k);
+    return Promise.resolve({ present: s !== null, value: s === null ? undefined : s, text: s === null ? "" : s });
+  }
+  var rawBigSet = null;
+  // writes what came from the session (never seen as a local change)
+  function writeLocal(k, value) {
+    applying++;
+    try {
+      if (isBigKey(k)) {
+        if (!window.PMCBigStore) return Promise.resolve();
+        var setter = rawBigSet || window.PMCBigStore.set;
+        return Promise.resolve(setter.call(window.PMCBigStore, bigName(k), value === undefined ? null : value)).then(function () { applying--; }, function (e) { applying--; throw e; });
+      }
+      if (value === undefined) lsRemove(k);
+      else lsSet(k, value);
+      applying--;
+      return Promise.resolve();
+    } catch (e) {
+      applying--;
+      return Promise.reject(e);
+    }
+  }
+  function textOf(k, value) {
+    if (value === undefined) return "";
+    return isBigKey(k) ? JSON.stringify(value) : value;
+  }
+
+  // A value from the session, checked before anything uses it. LS keys hold JSON text: parsed, cleaned of
+  // prototype keys, its shape checked by app.js (cfg.validate). Big values: cleaned and checked the same.
+  // → { ok, value (as stored: a string for LS, the structure for big), parsed } or { ok: false }
+  function vet(k, value) {
+    try {
+      if (value === undefined || value === null && isBigKey(k)) return { ok: true, value: undefined, parsed: undefined };
+      var parsed;
+      if (isBigKey(k)) parsed = value;
+      else {
+        if (typeof value !== "string") return { ok: false };
+        parsed = JSON.parse(value);
+      }
+      var unsafe = hasUnsafeKeys(parsed);
+      var cleaned = clean(parsed);
+      if (cfg.validate && !cfg.validate(k, cleaned)) return { ok: false };
+      if (isBigKey(k)) return { ok: true, value: cleaned, parsed: cleaned };
+      return { ok: true, value: unsafe ? JSON.stringify(cleaned) : value, parsed: cleaned };
+    } catch (e) {
+      return { ok: false };
+    }
+  }
+  function parseLocal(k, local) {
+    if (!local.present) return undefined;
+    if (isBigKey(k)) return local.value;
+    try { return JSON.parse(local.value); } catch (e) { return local.value; }
+  }
+
+  // ---------------------------------------------------------------- the three-way merge
+  var ID_FIELDS = ["ts", "id", "dateStr", "date"];
+  function matches(path, patterns) {
+    return (patterns || []).some(function (p) {
+      if (p.length !== path.length) return false;
+      for (var i = 0; i < p.length; i++) if (p[i] !== "*" && p[i] !== path[i]) return false;
+      return true;
+    });
+  }
+  // what identifies each item of these lists: "=" (plain values, each once), a field every item has
+  // (ts, id, dateStr, date), or null (no identity - the list is one value)
+  function listIdentity(lists) {
+    var all = [];
+    lists.forEach(function (l) { if (Array.isArray(l)) all.push(l); });
+    var unique = function (l, f) {
+      var seen = {};
+      for (var i = 0; i < l.length; i++) {
+        var id = itemId(l[i], f);
+        if (id === null || seen[id]) return false;
+        seen[id] = true;
+      }
+      return true;
+    };
+    var prim = all.every(function (l) { return l.every(function (x) { return x === null || typeof x !== "object"; }); });
+    if (prim) return all.every(function (l) { return unique(l, "="); }) ? "=" : null;
+    for (var j = 0; j < ID_FIELDS.length; j++) {
+      var f = ID_FIELDS[j];
+      if (all.every(function (l) { return unique(l, f); })) return f;
+    }
+    return null;
+  }
+  function itemId(x, f) {
+    if (f === "=") return x !== null && typeof x === "object" ? null : "=" + JSON.stringify(x);
+    if (!isPlain(x)) return null;
+    var v = x[f];
+    return typeof v === "string" || typeof v === "number" ? "#" + v : null;
+  }
+  function byId(list, f) {
+    var map = {};
+    (Array.isArray(list) ? list : []).forEach(function (x) { map[itemId(x, f)] = x; });
+    return map;
+  }
+  function merge3(base, local, server, opts) {
+    // (hasBase: the last synced value is known - a counter missing from it was 0 then)
+    var ctx = { opts: opts || {}, conflicts: [], hasBase: base !== undefined };
+    var value = m3(base, local, server, [], ctx);
+    // (on a copy: the merge shares parts of both sides, which stay as they came)
+    if (ctx.opts.after && value !== undefined) value = ctx.opts.after(JSON.parse(JSON.stringify(value)));
+    return { value: value, conflicts: ctx.conflicts };
+  }
+  function m3(base, local, server, path, ctx) {
+    // A counter adds up both sides' changes - before anything else: two racks scored at once take a
+    // count from 4 to 5 on each device, and that's 6, not 5. (Only against a known last synced value:
+    // without one, the same number on both sides is taken as it is.)
+    if (typeof local === "number" && typeof server === "number" && (typeof base === "number" || ctx.hasBase) && matches(path, ctx.opts.counters)) {
+      var b = typeof base === "number" ? base : 0;
+      return Math.max(0, b + (local - b) + (server - b));
+    }
+    if (deepEqual(local, server)) return local;
+    if (deepEqual(local, base)) return server; // (only the session changed it)
+    if (deepEqual(server, base)) return local; // (only this device changed it)
+    // changed on both sides
+    if (isPlain(local) && isPlain(server)) {
+      var bo = isPlain(base) ? base : {}, out = {};
+      var keys = uniq(Object.keys(server).concat(Object.keys(local)));
+      keys.forEach(function (k) {
+        if (UNSAFE_KEYS[k]) return;
+        var v = m3(has(bo, k) ? bo[k] : undefined, has(local, k) ? local[k] : undefined, has(server, k) ? server[k] : undefined, path.concat(k), ctx);
+        if (v !== undefined) out[k] = v;
+      });
+      return out;
+    }
+    if (Array.isArray(local) && Array.isArray(server)) {
+      var f = listIdentity([base, local, server]);
+      if (f) return mergeLists(Array.isArray(base) ? base : [], local, server, f, path, ctx);
+    }
+    if (!matches(path, ctx.opts.derived)) ctx.conflicts.push(path.join("."));
+    return server;
+  }
+  function mergeLists(base, local, server, f, path, ctx) {
+    var b = byId(base, f), l = byId(local, f), s = byId(server, f), out = [];
+    server.forEach(function (item) {
+      var id = itemId(item, f);
+      if (has(l, id)) out.push(m3(has(b, id) ? b[id] : undefined, l[id], item, path.concat(id), ctx));
+      else if (has(b, id) && deepEqual(item, b[id])) return; // (removed here, untouched there: removed)
+      else {
+        // (added there - or removed here but changed there: the change is kept)
+        if (has(b, id) && !matches(path.concat(id), ctx.opts.derived)) ctx.conflicts.push(path.concat(id).join("."));
+        out.push(item);
+      }
+    });
+    local.forEach(function (item) {
+      var id = itemId(item, f);
+      if (has(s, id)) return;
+      if (has(b, id) && deepEqual(item, b[id])) return; // (removed there, untouched here: removed)
+      out.push(item); // (added here - or changed here while removed there: kept)
+    });
+    if (f === "ts" && out.length > 1) {
+      var desc = server.length > 1 ? String(server[0].ts) >= String(server[server.length - 1].ts) : local.length > 1 ? String(local[0].ts) >= String(local[local.length - 1].ts) : true;
+      out.sort(function (x, y) {
+        var a = String(x.ts), c = String(y.ts);
+        return desc ? (a < c ? 1 : a > c ? -1 : 0) : (a < c ? -1 : a > c ? 1 : 0);
+      });
+    }
+    return out;
+  }
+
+  // ---------------------------------------------------------------- hooks: the app's saves
+  function online() {
+    return rec.mode === "online" && !!rec.space;
+  }
+  function readOnly() {
+    return online() && rec.space.role === "player" && !rec.space.siteManager;
+  }
+  function watching() {
+    return started && online() && rec.phase !== "downloading";
+  }
+  var blockedKeys = [], blockTimer = null;
+  function blocked(keys) {
+    stats.blocked++;
+    blockedKeys = blockedKeys.concat(keys);
+    if (blockTimer) return;
+    blockTimer = setTimeout(function () {
+      var ks = uniq(blockedKeys);
+      blockedKeys = [];
+      blockTimer = null;
+      // (the screen back to what's stored - the session's)
+      if (cfg.reload) cfg.reload(ks);
+      if (Date.now() - lastInputAt < 3000 && cfg.onNotice) cfg.onNotice("viewOnly");
+    }, 0);
+  }
+  function installHooks() {
+    if (hooked || !hasStorage) return;
+    hooked = true;
+    Storage.prototype.setItem = function (k, v) {
+      if (this !== LS || !watching() || applying) return rawSetItem.call(this, k, v);
+      k = String(k);
+      if (k === GEN_KEY) {
+        if (readOnly()) { blocked(bigDocKeys()); return; }
+        rawSetItem.call(this, k, v);
+        localWrite(bigDocKeys());
+        return;
+      }
+      if (!isSyncedKey(k)) return rawSetItem.call(this, k, v);
+      if (readOnly()) {
+        // (the same as what's stored - nothing to refuse, nothing to put back)
+        if (lsGet(k) !== String(v)) blocked([k]);
+        return;
+      }
+      rawSetItem.call(this, k, v);
+      localWrite([k]);
+    };
+    Storage.prototype.removeItem = function (k) {
+      if (this !== LS || !watching() || applying) return rawRemoveItem.call(this, k);
+      k = String(k);
+      if (k === RECORD_KEY) {
+        // (this device's record wiped - ⚠️ Reset everything takes every poolMasterCounter.* key: the
+        // device leaves the session, and none of what's being wiped here goes up as deletions)
+        rawRemoveItem.call(this, k);
+        forget();
+        return;
+      }
+      if (!isSyncedKey(k)) return rawRemoveItem.call(this, k);
+      if (readOnly()) { blocked([k]); return; }
+      rawRemoveItem.call(this, k);
+      localWrite([k]);
+    };
+    var rawClear = Storage.prototype.clear;
+    Storage.prototype.clear = function () {
+      if (this === LS && watching() && !applying) forget();
+      return rawClear.call(this);
+    };
+    hookBigStore();
+  }
+  // The device back to "on this device" without saving anything (its storage is being emptied).
+  function forget() {
+    stopSync();
+    rec = freshRecord();
+    started = false;
+    blockedKeys = [];
+    setState("off", null);
+  }
+  function hookBigStore() {
+    var store = window.PMCBigStore;
+    if (!store || rawBigSet) return;
+    rawBigSet = store.set;
+    store.set = function (name, value, g) {
+      var p = rawBigSet.call(store, name, value, g);
+      if (!watching() || applying || !bigNameSet[name]) return p;
+      var current = g === undefined || g === null || String(g) === store.gen();
+      if (!current) return p; // (an import's new generation: counted once it's switched to - GEN_KEY)
+      var k = BIG_PREFIX + name;
+      return Promise.resolve(p).then(function (r) {
+        if (readOnly()) {
+          // (a player's device: back to the session's value)
+          baseGet(k).then(function (b) { if (b !== undefined) writeLocal(k, b).then(function () { blocked([k]); }); });
+        } else localWrite([k]);
+        return r;
+      });
+    };
+  }
+  function localWrite(keys) {
+    keys.forEach(function (k) { stamps[k] = (stamps[k] || 0) + 1; });
+    if (!leader) {
+      // (another tab syncs: it hears this - the "storage" event for localStorage, this for the rest)
+      post({ t: "dirty", keys: keys });
+      return;
+    }
+    addPending(keys);
+    schedule(PUSH_DELAY_MS);
+    emit();
+  }
+  function addPending(keys) {
+    var before = rec.pending.length;
+    rec.pending = uniq(rec.pending.concat(keys.filter(isSyncedKey)));
+    if (rec.pending.length !== before) saveRecord();
+  }
+
+  // ---------------------------------------------------------------- tabs
+  function post(msg) {
+    try { if (channel) channel.postMessage(msg); } catch (e) {}
+  }
+  function listenTabs() {
+    try {
+      if (typeof BroadcastChannel !== "undefined") {
+        channel = new BroadcastChannel("pmc-cloud");
+        channel.onmessage = function (e) {
+          var m = e.data;
+          if (!isPlain(m) || !Array.isArray(m.keys) && m.t !== "status") return;
+          if (m.t === "dirty" && leader) {
+            var ks = m.keys.filter(isSyncedKey);
+            addPending(ks);
+            schedule(PUSH_DELAY_MS);
+            if (cfg.reload) cfg.reload(ks);
+          } else if (m.t === "applied" && !leader) {
+            if (cfg.reload) cfg.reload(m.keys.filter(isSyncedKey));
+          } else if (m.t === "status" && !leader && isPlain(m.state)) {
+            state = { phase: String(m.state.phase || ""), code: m.state.code ? String(m.state.code) : null, progress: typeof m.state.progress === "number" ? m.state.progress : null };
+            emit(true);
+          }
+        };
+      }
+    } catch (e) { channel = null; }
+    window.addEventListener("storage", function (e) {
+      if (e.storageArea !== LS) return;
+      if (e.key === RECORD_KEY) {
+        var was = rec, now = loadRecord();
+        var moved = was.mode !== now.mode || (was.space && was.space.id) !== (now.space && now.space.id);
+        if (moved) {
+          if (cfg.onElsewhere) cfg.onElsewhere();
+          return;
+        }
+        if (!leader) { rec = now; emit(); }
+        return;
+      }
+      if (!started || !online() || e.key === null) return;
+      if (isSyncedKey(e.key) || e.key === GEN_KEY) {
+        var keys = e.key === GEN_KEY ? bigDocKeys() : [e.key];
+        // (another tab saved, or the syncing tab took in the session's change: this tab's copy follows)
+        if (cfg.reload) cfg.reload(keys);
+        if (leader && !readOnly()) {
+          addPending(keys);
+          schedule(PUSH_DELAY_MS);
+        }
+      } else if (e.key === "pmc-camera-enrollments-rev" && leader && !readOnly()) {
+        // (the camera page saved its player samples in the database)
+        addPending([BIG_PREFIX + "cameraEnrollments"]);
+        schedule(PUSH_DELAY_MS);
+      }
+    });
+  }
+  // One tab per device syncs: the one holding the Web Lock (or, without Web Locks, a lease renewed in
+  // localStorage every 4 s and taken over after 12 s of silence).
+  // → a promise, kept once this tab syncs
+  var seeking = false, leaderWaiters = [];
+  function seekLeadership() {
+    return new Promise(function (resolve) {
+      if (leader) { resolve(true); return; }
+      leaderWaiters.push(resolve);
+      if (seeking) return;
+      seeking = true;
+      if (navigator.locks && navigator.locks.request) {
+        navigator.locks.request("pmc-cloud-sync", function () {
+          seeking = false;
+          if (!online()) return null;
+          return new Promise(function (release) {
+            releaseLock = release;
+            becomeLeader();
+          });
+        }).catch(function () { seeking = false; });
+        return;
+      }
+      var renew = function () {
+        var now = Date.now(), cur = null;
+        try { cur = JSON.parse(lsGet(LEASE_KEY) || "null"); } catch (e) { cur = null; }
+        if (!online()) return;
+        if (!cur || cur.id === tabId || now - (cur.at || 0) > 12000) {
+          try { lsSet(LEASE_KEY, JSON.stringify({ id: tabId, at: now })); } catch (e) {}
+          if (!leader) { seeking = false; becomeLeader(); }
+        } else if (leader && cur.id !== tabId) {
+          leader = false;
+        }
+      };
+      renew();
+      leaseTimer = setInterval(renew, 4000);
+    });
+  }
+  function becomeLeader() {
+    leader = true;
+    // (the record as the last syncing tab left it - unless this tab is busy with it: an upload)
+    if (!busy) rec = loadRecord();
+    var waiters = leaderWaiters;
+    leaderWaiters = [];
+    waiters.forEach(function (w) { w(true); });
+    if (!online()) { dropLeadership(); return; }
+    // (what changed while no tab was syncing - another tab, a crash, the camera page)
+    scanAll().then(function () { schedule(0); });
+  }
+  function dropLeadership() {
+    leader = false;
+    seeking = false;
+    if (releaseLock) { releaseLock(); releaseLock = null; }
+    if (leaseTimer) { clearInterval(leaseTimer); leaseTimer = null; }
+    clearTimeout(timer);
+    timer = null;
+  }
+
+  // ---------------------------------------------------------------- status
+  function status() {
+    var s = { mode: online() ? "online" : "local", phase: state.phase, code: state.code, progress: state.progress, pending: rec.pending.length,
+      readOnly: readOnly(), space: rec.space ? { id: rec.space.id, name: rec.space.name, role: rec.space.role, siteManager: rec.space.siteManager } : null,
+      uploading: rec.phase === "uploading", unseen: rec.unseen, lastSyncAt: rec.lastSyncAt, leader: leader };
+    return s;
+  }
+  function setState(phase, code, progress) {
+    state = { phase: phase, code: code || null, progress: typeof progress === "number" ? progress : null };
+    emit();
+  }
+  function emit(fromOtherTab) {
+    if (leader && !fromOtherTab) post({ t: "status", state: state });
+    if (cfg && cfg.onStatus) cfg.onStatus(status());
+  }
+
+  // ---------------------------------------------------------------- the loop
+  function schedule(ms) {
+    if (!leader || !online()) return;
+    var at = Date.now() + ms;
+    if (timer && timerAt <= at) return;
+    clearTimeout(timer);
+    timerAt = at;
+    timer = setTimeout(tick, ms);
+  }
+  function nextPoll() {
+    return document.visibilityState === "hidden" ? HIDDEN_POLL_MS : POLL_MS;
+  }
+  function tick() {
+    timer = null;
+    if (!leader || !online()) return;
+    if (busy) { schedule(500); return; }
+    busy = true;
+    var work;
+    if (rec.phase === "uploading") work = uploadAll(null);
+    else {
+      work = refreshRole().then(function () {
+        return pull(false);
+      }).then(function (pulled) {
+        return push(0).then(function (pushed) { return pulled !== "later" && pushed !== "later"; });
+      });
+    }
+    work.then(function (done) {
+      busy = false;
+      failures = 0;
+      rec.lastSyncAt = Date.now();
+      setState(rec.pending.length || done === false ? "syncing" : "synced", null);
+      schedule(done === false ? 1500 : rec.pending.length ? PUSH_DELAY_MS : nextPoll());
+    }, function (e) {
+      busy = false;
+      handleError(e);
+    });
+  }
+  function handleError(e) {
+    var status = e && typeof e.status === "number" ? e.status : -1;
+    var code = (e && e.code) || "error";
+    failures++;
+    var backoff = Math.min(MAX_BACKOFF_MS, 2000 * Math.pow(2, Math.min(failures - 1, 5)));
+    if (status === 0) {
+      setState("offline", "network");
+    } else if (status === 401 || code === "email_not_verified") {
+      setState("signedOut", code);
+      backoff = Math.max(backoff, 15000);
+    } else if (status === 404 && code === "not_found") {
+      // (the session was deleted, or this account isn't in it any more - the backend's own answer, not a
+      // page missing on a site without it)
+      gone();
+      return;
+    } else if (status === 403 && code === "forbidden") {
+      lastRoleCheck = 0;
+      setState("syncing", code);
+      backoff = 1000;
+    } else if (status === 429) {
+      setState("syncing", code);
+      backoff = Math.max(1000, ((e && e.retryAfter) || 30) * 1000);
+    } else if (status === 503) {
+      setState("syncing", code);
+      backoff = 1000;
+    } else if (code === "quota_exceeded" || code === "storage_full" || code === "limit_reached" || code === "payload_too_large") {
+      setState("error", code);
+      if (cfg.onNotice && failures === 1) cfg.onNotice("full", { code: code });
+      backoff = MAX_BACKOFF_MS;
+    } else {
+      setState("error", code);
+      if (e && !e.status) console.warn("Online sync:", e);
+    }
+    schedule(backoff);
+  }
+  function gone() {
+    var name = rec.space ? rec.space.name : "";
+    stopSync();
+    rec.mode = "local";
+    rec.pending = [];
+    saveRecord();
+    setState("off", null);
+    if (cfg.onNotice) cfg.onNotice("gone", { name: name });
+  }
+  function stopSync() {
+    dropLeadership();
+    busy = false;
+  }
+
+  // The role this account has now (a manager made a player, or the other way round)
+  function refreshRole() {
+    if (Date.now() - lastRoleCheck < ROLE_CHECK_MS) return Promise.resolve();
+    lastRoleCheck = Date.now();
+    return call("GET", spacePath("")).then(function (d) {
+      var sp = d.space;
+      if (!isPlain(sp)) return;
+      var role = ["owner", "manager", "player"].indexOf(sp.role) !== -1 ? sp.role : null;
+      var siteManager = sp.siteManager === true;
+      if (!role && !siteManager) throw apiError(404, { error: "not_found" });
+      var wasReadOnly = readOnly();
+      rec.space.role = role || "manager";
+      rec.space.siteManager = siteManager;
+      if (typeof sp.name === "string") rec.space.name = sp.name.slice(0, 120);
+      saveRecord();
+      if (!wasReadOnly && readOnly()) return becameReadOnly();
+      emit();
+    });
+  }
+  // A manager made a player: unsent changes can't go up any more - each is kept as a copy (☁️), and the
+  // screen goes back to the session's values.
+  function becameReadOnly() {
+    var keys = rec.pending.slice();
+    rec.pending = [];
+    saveRecord();
+    return Promise.all(keys.map(function (k) {
+      return readLocal(k).then(function (local) {
+        if (local.present) keepCopy(k, local.text, ["(role)"]);
+        return baseGet(k).then(function (b) { return writeLocal(k, b); });
+      });
+    })).then(function () {
+      if (cfg.reload && keys.length) cfg.reload(keys);
+      if (cfg.onNotice) cfg.onNotice("viewOnlyNow", { kept: keys.length });
+      emit();
+    });
+  }
+
+  // ---------------------------------------------------------------- pull
+  // every change since the cursor (or everything, from 0), all pages
+  function fetchChanges(since) {
+    var docs = [], seq = since;
+    var page = function (from) {
+      return call("GET", spacePath("/docs/changes?since=" + from + "&limit=500&values=1")).then(function (d) {
+        if (d.resync === true) return { resync: true };
+        (Array.isArray(d.docs) ? d.docs : []).forEach(function (doc) { if (isPlain(doc) && typeof doc.key === "string") docs.push(doc); });
+        seq = typeof d.next === "number" ? d.next : seq;
+        if (d.more === true && typeof d.next === "number" && d.next > from) return page(d.next);
+        return { docs: docs, next: seq };
+      });
+    };
+    return page(since);
+  }
+  function pull(fromZero) {
+    var quiet = readOnly() || !cfg.quiet || cfg.quiet();
+    if (!quiet) return Promise.resolve("later");
+    return fetchChanges(fromZero ? 0 : rec.cursor).then(function (r) {
+      if (r.resync) return pull(true);
+      return applyDocs(r.docs, r.next, !!fromZero);
+    });
+  }
+  // the newest of each key (a key written again between two pages comes back twice)
+  function newest(docs) {
+    var best = {};
+    docs.forEach(function (d) {
+      if (typeof d.version !== "number") return;
+      if (!best[d.key] || best[d.key].version < d.version) best[d.key] = d;
+    });
+    return best;
+  }
+  // a big value's parts back into one value - from the ones already here, else asked for
+  function assemble(key, manifest, stash) {
+    var m = manifest.$pmcParts;
+    if (!isPlain(m) || m.v !== 1 || typeof m.gen !== "string" || !GEN_RE.test(m.gen) || typeof m.count !== "number" || m.count < 1 || m.count > 2000 || Math.floor(m.count) !== m.count || typeof m.length !== "number") {
+      return Promise.reject(apiError(-1, { error: "bad_parts" }));
+    }
+    var keys = [], i;
+    for (i = 0; i < m.count; i++) keys.push(key + ":part:" + m.gen + ":" + i);
+    var got = {};
+    keys.forEach(function (k) { if (stash && typeof stash[k] === "string") got[k] = stash[k]; });
+    var missing = keys.filter(function (k) { return !has(got, k); });
+    var fetchSome = function (list) {
+      if (!list.length) return Promise.resolve();
+      return call("POST", spacePath("/docs/get"), { keys: list.slice(0, 100) }).then(function (d) {
+        var gone = false;
+        (Array.isArray(d.docs) ? d.docs : []).forEach(function (doc) {
+          if (!isPlain(doc) || keys.indexOf(doc.key) === -1) return;
+          if (doc.deleted || typeof doc.value !== "string") gone = true;
+          else {
+            got[doc.key] = doc.value;
+            // (known, so the next write of this value deletes them)
+            if (typeof doc.version === "number") rec.versions[doc.key] = doc.version;
+          }
+        });
+        // (a part deleted or never there: a writer replaced this value meanwhile - read again next time)
+        if (gone || (Array.isArray(d.missing) && d.missing.some(function (k) { return list.indexOf(k) !== -1; }))) throw apiError(-1, { error: "parts_missing" });
+        var omitted = Array.isArray(d.omitted) ? d.omitted.filter(function (k) { return list.indexOf(k) !== -1; }) : [];
+        return fetchSome(list.slice(100).concat(omitted).filter(function (k) { return !has(got, k); }));
+      });
+    };
+    return fetchSome(missing).then(function () {
+      if (keys.some(function (k) { return !has(got, k); })) throw apiError(-1, { error: "parts_missing" });
+      var text = keys.map(function (k) { return got[k]; }).join("");
+      if (text.length !== m.length) throw apiError(-1, { error: "parts_length" });
+      try { return JSON.parse(text); } catch (e) { throw apiError(-1, { error: "bad_parts" }); }
+    });
+  }
+  function isManifest(v) {
+    return isPlain(v) && isPlain(v.$pmcParts) && Object.keys(v).length === 1;
+  }
+  // a document's value, whole: parts joined, an omitted value fetched
+  function wholeValue(doc, stash) {
+    if (doc.deleted) return Promise.resolve(undefined);
+    var start = doc.valueOmitted ? call("POST", spacePath("/docs/get"), { keys: [doc.key] }).then(function (d) {
+      var got = (Array.isArray(d.docs) ? d.docs : []).filter(function (x) { return isPlain(x) && x.key === doc.key; })[0];
+      if (!got) throw apiError(-1, { error: "missing" });
+      doc.version = got.version;
+      return got.deleted ? undefined : got.value;
+    }) : Promise.resolve(doc.value);
+    return start.then(function (v) {
+      if (isManifest(v)) return assemble(doc.key, v, stash);
+      return v;
+    });
+  }
+  function applyDocs(docs, next, everything) {
+    var best = newest(docs), stash = {}, changed = [];
+    Object.keys(best).forEach(function (k) {
+      var d = best[k];
+      if (!PART_RE.test(k)) return;
+      if (d.deleted) delete rec.versions[k];
+      else {
+        rec.versions[k] = d.version;
+        if (typeof d.value === "string") stash[k] = d.value;
+      }
+    });
+    var keys = Object.keys(best).filter(function (k) {
+      if (!isSyncedKey(k)) return false;
+      return everything || best[k].version > (rec.versions[k] || 0);
+    });
+    var chain = Promise.resolve();
+    keys.forEach(function (k) {
+      chain = chain.then(function () {
+        return wholeValue(best[k], stash).then(null, function (e) {
+          // (parts that don't add up: left out, like any value this app can't use - unless a writer is
+          // replacing them right now, then read again at the next pull)
+          if (e && e.status === -1 && e.code !== "parts_missing") return BAD;
+          throw e;
+        }).then(function (remote) {
+          return takeRemote(k, best[k].version, remote).then(function (did) { if (did) changed.push(k); });
+        });
+      });
+    });
+    return chain.then(function () {
+      if (!everything) return;
+      // (read again from the start: what's here and no longer there was deleted meanwhile)
+      return docKeys().filter(function (k) { return !best[k]; }).reduce(function (p, k) {
+        return p.then(function () {
+          return readLocal(k).then(function (local) {
+            if (!local.present) { delete rec.versions[k]; delete rec.hashes[k]; return; }
+            return takeRemote(k, 0, undefined).then(function (did) { if (did) changed.push(k); });
+          });
+        });
+      }, Promise.resolve());
+    }).then(function () {
+      if (typeof next === "number") rec.cursor = next;
+      stats.pulls++;
+      stats.applied += changed.length;
+      saveRecord();
+      if (changed.length) {
+        if (cfg.reload) cfg.reload(changed);
+        post({ t: "applied", keys: changed });
+      }
+      emit();
+    });
+  }
+  // One key from the session: kept as it is here when it's unchanged here; merged when this device has
+  // changes not sent yet. True when the value here changed.
+  var BAD = { bad: true }; // (a value that couldn't be read whole: its parts don't add up)
+  function takeRemote(k, version, rawRemote) {
+    var v = rawRemote === BAD ? { ok: false } : vet(k, rawRemote);
+    if (!v.ok) {
+      // (not a shape this app can use: never loaded here; a manager's device sends its own over it)
+      console.warn("Online sync: left out a value that isn't what this app expects (" + k + ").");
+      var badText = rawRemote === BAD ? "bad:" + version : rawRemote === undefined ? "" : isBigKey(k) ? JSON.stringify(rawRemote) : String(rawRemote);
+      rec.versions[k] = version;
+      rec.hashes[k] = hash(badText);
+      return Promise.resolve(false);
+    }
+    var remoteText = textOf(k, v.value);
+    return readLocal(k).then(function (local) {
+      // (changed here since it was last synced? a key never synced counts as changed when it's here)
+      var localHash = local.present ? hash(local.text) : "";
+      var synced = has(rec.hashes, k) ? rec.hashes[k] : null;
+      var dirty = !readOnly() && (synced === null ? local.present : localHash !== synced);
+      if (!dirty || local.failed) {
+        if (local.text === remoteText && local.present === (v.value !== undefined)) {
+          rec.versions[k] = version;
+          rec.hashes[k] = hash(remoteText);
+          return basePut(k, v.parsed).then(function () { return false; });
+        }
+        return writeLocal(k, v.value).then(function () {
+          rec.versions[k] = version;
+          rec.hashes[k] = hash(remoteText);
+          rec.pending = rec.pending.filter(function (x) { return x !== k; });
+          return basePut(k, v.parsed).then(function () { return true; });
+        });
+      }
+      return resolveConflict(k, version, v, local).then(function () { return true; });
+    });
+  }
+  // Changed here and there: merged (see the top of this file). The merged value is this device's now,
+  // based on the session's version - it goes up with the next push.
+  function resolveConflict(k, version, v, local) {
+    return baseGet(k).then(function (base) {
+      var mine = parseLocal(k, local);
+      var theirs = v.parsed;
+      var opts = (cfg.merge && cfg.merge[k]) || {};
+      var result;
+      if (deepEqual(mine, theirs)) result = { value: theirs, conflicts: [] };
+      else result = merge3(base, mine, theirs, opts);
+      var merged = result.value;
+      // (as it's kept: one side's own text byte for byte when that side won whole, else the merge as JSON)
+      var mergedStored;
+      if (merged === undefined) mergedStored = undefined;
+      else if (isBigKey(k)) mergedStored = merged;
+      else if (merged === theirs) mergedStored = v.value;
+      else if (merged === mine && local.present) mergedStored = local.value;
+      else mergedStored = JSON.stringify(merged);
+      stats.merges++;
+      if (result.conflicts.length) stats.keptFields += result.conflicts.length;
+      var remoteText = textOf(k, v.value);
+      var keepIt = result.conflicts.length && !opts.quiet && local.present;
+      return (keepIt ? keepCopy(k, local.text, result.conflicts) : Promise.resolve()).then(function () {
+        return writeLocal(k, mergedStored);
+      }).then(function () {
+        rec.versions[k] = version;
+        rec.hashes[k] = hash(remoteText);
+        var same = textOf(k, mergedStored) === remoteText;
+        if (same) rec.pending = rec.pending.filter(function (x) { return x !== k; });
+        else addPending([k]);
+        return basePut(k, theirs);
+      });
+    });
+  }
+  function keepCopy(k, text, paths) {
+    rec.unseen = (rec.unseen || 0) + 1;
+    saveRecord();
+    if (cfg.onNotice) cfg.onNotice("conflict", { key: k });
+    return keptAdd({ key: k, at: Date.now(), spaceName: rec.space ? rec.space.name : "", paths: (paths || []).slice(0, 20), text: text });
+  }
+
+  // ---------------------------------------------------------------- push
+  // Everything to send for one key: one op - or its parts, then the manifest - plus the old parts to delete.
+  function opsFor(k, local) {
+    var base = rec.versions[k] || 0;
+    var oldParts = Object.keys(rec.versions).filter(function (pk) {
+      var m = PART_RE.exec(pk);
+      return m && m[1] === k;
+    }).map(function (pk) { return { key: pk, baseVersion: rec.versions[pk], delete: true }; });
+    if (!local.present) {
+      if (!base) return { ops: [], parts: [], deletes: oldParts, bytes: 0 };
+      return { ops: [{ key: k, baseVersion: base, delete: true }], parts: [], deletes: oldParts, bytes: 64 };
+    }
+    var value = local.value;
+    var text = JSON.stringify(value);
+    var bytes = utf8Length(text);
+    if (bytes <= MAX_DOC_BYTES) return { ops: [{ key: k, baseVersion: base, value: value }], parts: [], deletes: oldParts, bytes: bytes + k.length + 64 };
+    var gen = newGen(), parts = [], i = 0, at = 0;
+    while (at < text.length) {
+      var end = Math.min(text.length, at + PART_CHARS);
+      var c = text.charCodeAt(end - 1);
+      if (end < text.length && c >= 0xd800 && c <= 0xdbff) end--; // (never between a surrogate pair's halves)
+      parts.push({ key: k + ":part:" + gen + ":" + i, baseVersion: 0, value: text.slice(at, end) });
+      at = end;
+      i++;
+    }
+    // (each part goes as a JSON string: its quotes escaped - counted as they'll be sent)
+    var sent = utf8Length(JSON.stringify(text));
+    return { ops: [{ key: k, baseVersion: base, value: { $pmcParts: { v: 1, gen: gen, count: parts.length, length: text.length } } }], parts: parts, deletes: oldParts, bytes: sent + parts.length * 300 };
+  }
+  // the units, packed into batches of at most 100 ops and ~6 MB; a unit too big for one batch goes alone:
+  // its parts first, then its manifest with the old parts' deletions
+  function batchesOf(units) {
+    var batches = [], cur = { ops: [], bytes: 0, units: [] };
+    var flush = function () { if (cur.ops.length) batches.push(cur); cur = { ops: [], bytes: 0, units: [] }; };
+    units.forEach(function (u) {
+      var all = u.parts.concat(u.ops, u.deletes);
+      if (all.length <= BATCH_OPS && u.bytes <= BATCH_BYTES) {
+        if (cur.ops.length + all.length > BATCH_OPS || cur.bytes + u.bytes > BATCH_BYTES) flush();
+        cur.ops = cur.ops.concat(all);
+        cur.bytes += u.bytes;
+        cur.units.push(u);
+        return;
+      }
+      flush();
+      var partBatch = { ops: [], bytes: 0, units: [] };
+      u.parts.forEach(function (p) {
+        var b = utf8Length(JSON.stringify(p.value)) + 300;
+        if (partBatch.ops.length >= BATCH_OPS || partBatch.bytes + b > BATCH_BYTES) { batches.push(partBatch); partBatch = { ops: [], bytes: 0, units: [] }; }
+        partBatch.ops.push(p);
+        partBatch.bytes += b;
+      });
+      if (partBatch.ops.length) batches.push(partBatch);
+      var tail = u.ops.concat(u.deletes), first = true;
+      while (tail.length) {
+        batches.push({ ops: tail.slice(0, BATCH_OPS), bytes: 1000, units: first ? [u] : [] });
+        tail = tail.slice(BATCH_OPS);
+        first = false;
+      }
+    });
+    flush();
+    return batches;
+  }
+  function writeBatch(ops) {
+    return call("POST", spacePath("/docs/write"), { ops: ops }).then(function (d) {
+      stats.pushes++;
+      (Array.isArray(d.docs) ? d.docs : []).forEach(function (doc) {
+        if (!isPlain(doc) || typeof doc.key !== "string" || typeof doc.version !== "number") return;
+        if (PART_RE.test(doc.key) && doc.deleted) delete rec.versions[doc.key];
+        else rec.versions[doc.key] = doc.version;
+      });
+      return d;
+    });
+  }
+  // The keys to look at: those waiting, and (scanAll) any whose value here isn't what was last synced.
+  function scanAll() {
+    var keys = docKeys();
+    return Promise.all(keys.map(function (k) {
+      return readLocal(k).then(function (local) {
+        if (local.failed) return;
+        var h = local.present ? hash(local.text) : "";
+        var synced = rec.hashes[k] || "";
+        if (h !== synced && (local.present || rec.versions[k])) addPending([k]);
+      });
+    })).then(function () { emit(); });
+  }
+  function push(attempt) {
+    if (readOnly()) {
+      if (rec.pending.length) { rec.pending = []; saveRecord(); }
+      return Promise.resolve();
+    }
+    var keys = rec.pending.filter(isSyncedKey);
+    if (!keys.length) return Promise.resolve();
+    var sentStamps = {};
+    keys.forEach(function (k) { sentStamps[k] = stamps[k] || 0; });
+    return Promise.all(keys.map(readLocal)).then(function (locals) {
+      var units = [];
+      keys.forEach(function (k, i) {
+        var local = locals[i];
+        if (local.failed) return;
+        // (the same as last synced - nothing to send; "" is a key not there, on both sides)
+        var h = local.present ? hash(local.text) : "";
+        if (h === (rec.hashes[k] || "")) { donePending(k, sentStamps[k]); return; }
+        var u = opsFor(k, local);
+        if (!u.ops.length && !u.deletes.length) { rec.hashes[k] = h; donePending(k, sentStamps[k]); return; }
+        u.key = k;
+        u.hash = h;
+        u.parsed = parseLocal(k, local);
+        units.push(u);
+      });
+      saveRecord();
+      if (!units.length) return;
+      setState("syncing", null);
+      var batches = batchesOf(units);
+      var chain = Promise.resolve();
+      batches.forEach(function (b) {
+        chain = chain.then(function () {
+          return writeBatch(b.ops).then(function () {
+            b.units.forEach(function (u) {
+              rec.hashes[u.key] = u.hash;
+              donePending(u.key, sentStamps[u.key]);
+              basePut(u.key, u.parsed);
+            });
+            saveRecord();
+          });
+        });
+      });
+      return chain.then(null, function (e) {
+        if (!(e && e.status === 409 && e.code === "conflict" && Array.isArray(e.conflicts))) throw e;
+        if (attempt >= 6) throw e;
+        stats.pushConflicts++;
+        // (someone changed one of these keys meanwhile: merged here, then sent again)
+        var quiet = !cfg.quiet || cfg.quiet();
+        if (!quiet) return "later";
+        return resolvePushConflicts(e.conflicts).then(function () { return push(attempt + 1); });
+      });
+    });
+  }
+  function donePending(k, sentStamp) {
+    if ((stamps[k] || 0) !== sentStamp) return; // (saved again while it was going up: it goes again)
+    rec.pending = rec.pending.filter(function (x) { return x !== k; });
+  }
+  function resolvePushConflicts(conflicts) {
+    var changed = [];
+    return conflicts.reduce(function (p, c) {
+      return p.then(function () {
+        if (!isPlain(c) || typeof c.key !== "string" || typeof c.version !== "number") return;
+        if (PART_RE.test(c.key)) { rec.versions[c.key] = c.version; return; }
+        if (!isSyncedKey(c.key)) { rec.versions[c.key] = c.version; return; }
+        return wholeValue(c, null).then(function (remote) {
+          return takeRemote(c.key, c.version, remote).then(function (did) { if (did) changed.push(c.key); });
+        });
+      });
+    }, Promise.resolve()).then(function () {
+      saveRecord();
+      if (changed.length) {
+        if (cfg.reload) cfg.reload(changed);
+        post({ t: "applied", keys: changed });
+      }
+    });
+  }
+
+  // ---------------------------------------------------------------- the first upload (create from this device)
+  // Everything synced goes into the session, in batches; resumable - an interrupted upload goes on from
+  // what the server already has (its keys and versions, listed without values).
+  function listServerKeys() {
+    var versions = {}, next = 0;
+    var page = function (from) {
+      return call("GET", spacePath("/docs/changes?since=" + from + "&limit=2000&values=0")).then(function (d) {
+        (Array.isArray(d.docs) ? d.docs : []).forEach(function (doc) {
+          if (!isPlain(doc) || typeof doc.key !== "string" || typeof doc.version !== "number") return;
+          if (doc.deleted) delete versions[doc.key];
+          else versions[doc.key] = doc.version;
+        });
+        next = typeof d.next === "number" ? d.next : next;
+        if (d.more === true && typeof d.next === "number" && d.next > from) return page(d.next);
+        return { versions: versions, next: next };
+      });
+    };
+    return page(0);
+  }
+  function uploadAll(onProgress) {
+    setState("uploading", null, 0);
+    var report = function (f) {
+      setState("uploading", null, f);
+      if (onProgress) onProgress(f);
+    };
+    return listServerKeys().then(function (server) {
+      var keys = docKeys();
+      return Promise.all(keys.map(readLocal)).then(function (locals) {
+        var units = [], total = 0;
+        keys.forEach(function (k, i) {
+          var local = locals[i];
+          if (local.failed || !local.present) return;
+          var h = hash(local.text);
+          // (already up from an earlier try: the same value at the version it got)
+          if (rec.hashes[k] === h && server.versions[k] && rec.versions[k] === server.versions[k]) return;
+          rec.versions[k] = server.versions[k] || 0;
+          // (parts of an earlier try: deleted at the end)
+          Object.keys(rec.versions).forEach(function (pk) { var m = PART_RE.exec(pk); if (m && m[1] === k) delete rec.versions[pk]; });
+          var u = opsFor(k, local);
+          u.key = k;
+          u.hash = h;
+          u.parsed = parseLocal(k, local);
+          units.push(u);
+          total += u.bytes;
+        });
+        var batches = batchesOf(units), sent = 0;
+        report(total ? 0 : 1);
+        return batches.reduce(function (p, b) {
+          return p.then(function () {
+            return writeUpload(b.ops).then(function () {
+              b.units.forEach(function (u) {
+                rec.hashes[u.key] = u.hash;
+                basePut(u.key, u.parsed);
+              });
+              sent += b.bytes;
+              saveRecord();
+              report(total ? Math.min(0.98, sent / total) : 1);
+            });
+          });
+        }, Promise.resolve());
+      });
+    }).then(function () {
+      // (the parts no manifest points at - left by an interrupted try - go; then the cursor)
+      return listServerKeys();
+    }).then(function (server) {
+      var live = {};
+      return Promise.all(docKeys().map(function (k) {
+        if (!server.versions[k]) return null;
+        return readLocal(k).then(function (local) {
+          if (!local.present) return;
+          var text = JSON.stringify(local.value);
+          if (utf8Length(text) > MAX_DOC_BYTES) live[k] = true;
+        });
+      })).then(function () {
+        var stale = Object.keys(server.versions).filter(function (pk) {
+          var m = PART_RE.exec(pk);
+          if (!m) return false;
+          var mine = Object.keys(rec.versions).some(function (x) { return x === pk; });
+          return !mine || !live[m[1]];
+        });
+        var dels = stale.map(function (pk) { return { key: pk, baseVersion: server.versions[pk], delete: true }; });
+        var chain = Promise.resolve();
+        for (var i = 0; i < dels.length; i += BATCH_OPS) {
+          (function (slice) { chain = chain.then(function () { return writeBatch(slice).then(null, function () {}); }); })(dels.slice(i, i + BATCH_OPS));
+        }
+        return chain.then(function () {
+          Object.keys(server.versions).forEach(function (k) { if (!PART_RE.test(k) || rec.versions[k]) rec.versions[k] = server.versions[k]; });
+          rec.cursor = server.next;
+          rec.phase = "ready";
+          rec.pending = [];
+          saveRecord();
+          report(1);
+          return scanAll();
+        });
+      });
+    });
+  }
+  // a batch of the first upload: a lost answer is sent again; a 409 whose values are exactly the ones sent
+  // means it had landed - otherwise this device's value goes over the server's (it's the source now)
+  function writeUpload(ops, tries) {
+    tries = tries || 0;
+    return writeBatch(ops).then(null, function (e) {
+      if (tries >= 4) throw e;
+      if (e && e.status === 0) return wait(1500 * (tries + 1)).then(function () { return writeUpload(ops, tries + 1); });
+      if (e && e.status === 503) return wait(1000).then(function () { return writeUpload(ops, tries + 1); });
+      if (e && e.status === 409 && e.code === "conflict" && Array.isArray(e.conflicts)) {
+        var byKey = {};
+        e.conflicts.forEach(function (c) { if (isPlain(c) && typeof c.key === "string") byKey[c.key] = c; });
+        var again = [];
+        ops.forEach(function (op) {
+          var c = byKey[op.key];
+          if (!c) { again.push(op); return; }
+          if (!op.delete && !c.deleted && !c.valueOmitted && deepEqual(c.value, op.value)) { rec.versions[op.key] = c.version; return; }
+          var o = { key: op.key, baseVersion: c.version };
+          if (op.delete) o.delete = true; else o.value = op.value;
+          again.push(o);
+        });
+        if (!again.length) return;
+        return writeUpload(again, tries + 1);
+      }
+      throw e;
+    });
+  }
+
+  // ---------------------------------------------------------------- download (a session to this device)
+  // The session's data replaces this device's: every synced key written at once (the big values into a
+  // new generation first, switched to in the same localStorage write - js/big-store.js), nothing merged.
+  function downloadAll(onProgress) {
+    var report = function (f) {
+      setState("downloading", null, f);
+      if (onProgress) onProgress(f);
+    };
+    report(0);
+    var docs = [], pages = 0;
+    var page = function (from) {
+      return call("GET", spacePath("/docs/changes?since=" + from + "&limit=500&values=1")).then(function (d) {
+        (Array.isArray(d.docs) ? d.docs : []).forEach(function (doc) { if (isPlain(doc) && typeof doc.key === "string") docs.push(doc); });
+        pages++;
+        report(Math.min(0.8, pages * 0.15));
+        if (d.more === true && typeof d.next === "number" && d.next > from) return page(d.next);
+        return typeof d.next === "number" ? d.next : 0;
+      });
+    };
+    return page(0).then(function (next) {
+      var best = newest(docs), stash = {}, versions = {}, values = {};
+      Object.keys(best).forEach(function (k) {
+        var d = best[k];
+        if (d.deleted) return;
+        versions[k] = d.version;
+        if (PART_RE.test(k) && typeof d.value === "string") stash[k] = d.value;
+      });
+      var keys = docKeys().filter(function (k) { return best[k] && !best[k].deleted; });
+      return keys.reduce(function (p, k) {
+        return p.then(function () {
+          return wholeValue(best[k], stash).then(function (raw) {
+            var v = vet(k, raw);
+            values[k] = v.ok ? { value: v.value, parsed: v.parsed } : { bad: true, text: textOf(k, isBigKey(k) ? raw : String(raw)) };
+            if (best[k].version) versions[k] = best[k].version;
+          });
+        });
+      }, Promise.resolve()).then(function () {
+        report(0.9);
+        return { next: next, versions: versions, values: values };
+      });
+    }).then(function (got) {
+      return writeAllLocal(got.values).then(function () { return got; });
+    }).then(function (got) {
+      rec.versions = got.versions;
+      rec.hashes = {};
+      docKeys().forEach(function (k) {
+        var v = got.values[k];
+        // (a value left out stays out: empty here, nothing to send until this device saves that key)
+        if (v && !v.bad) rec.hashes[k] = hash(textOf(k, v.value));
+      });
+      rec.cursor = got.next;
+      rec.pending = [];
+      rec.phase = "ready";
+      saveRecord();
+      return baseClear().then(function () {
+        return Promise.all(Object.keys(got.values).map(function (k) { return got.values[k].bad ? null : basePut(k, got.values[k].parsed); }));
+      }).then(function () { report(1); });
+    });
+  }
+  function writeAllLocal(values) {
+    var store = window.PMCBigStore;
+    var gen = store && store.available() ? store.newGen() : null;
+    // (a value the session holds in a shape this app can't use: left empty here - never this device's own)
+    var bigWrites = gen ? bigDocKeys().map(function (k) {
+      var v = values[k];
+      return (rawBigSet || store.set).call(store, bigName(k), v && !v.bad ? v.value : null, gen);
+    }) : [];
+    applying++;
+    return Promise.all(bigWrites).then(function () {
+      // (all of it or none of it: what was here comes back if a write fails - storage full)
+      var lsKeys = Object.keys(lsKeySet).filter(isSyncedKey);
+      var before = {};
+      lsKeys.concat([GEN_KEY]).forEach(function (k) { before[k] = lsGet(k); });
+      try {
+        lsKeys.forEach(function (k) {
+          var v = values[k];
+          if (v && !v.bad) lsSet(k, v.value);
+          else lsRemove(k);
+        });
+        if (!gen && store) {
+          bigDocKeys().forEach(function (k) {
+            var v = values[k];
+            store.set(bigName(k), v && !v.bad ? v.value : null); // (no IndexedDB: their old localStorage keys)
+          });
+        }
+        if (gen) lsSet(GEN_KEY, gen);
+      } catch (e) {
+        Object.keys(before).forEach(function (k) { lsRemove(k); });
+        Object.keys(before).forEach(function (k) { if (before[k] !== null) { try { lsSet(k, before[k]); } catch (e2) {} } });
+        throw e;
+      }
+    }).then(function () { applying--; }, function (e) { applying--; throw e; });
+  }
+
+  // ---------------------------------------------------------------- what the ☁️ panel asks for
+  function spaces() {
+    return call("GET", "spaces").then(function (d) {
+      var list = (Array.isArray(d.spaces) ? d.spaces : []).filter(function (s) {
+        return isPlain(s) && typeof s.id === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(s.id) && typeof s.name === "string";
+      }).map(function (s) {
+        return { id: s.id, name: s.name.slice(0, 120), role: ["owner", "manager", "player"].indexOf(s.role) !== -1 ? s.role : "player", memberCount: typeof s.memberCount === "number" ? s.memberCount : null };
+      });
+      return { siteManager: d.siteManager === true, spaces: list };
+    });
+  }
+  function requests() {
+    return call("GET", "spaces/requests").then(function (d) {
+      return (Array.isArray(d.requests) ? d.requests : []).filter(function (r) {
+        return isPlain(r) && typeof r.id === "string" && typeof r.status === "string";
+      }).map(function (r) {
+        return { id: r.id, kind: r.kind === "manager" ? "manager" : "join", status: r.status, spaceName: typeof r.spaceName === "string" ? r.spaceName.slice(0, 120) : "", createdAt: typeof r.createdAt === "number" ? r.createdAt : 0 };
+      });
+    });
+  }
+  function join(code) {
+    return call("POST", "spaces/join", { inviteCode: String(code || "").slice(0, 64) });
+  }
+  function askManager(spaceId) {
+    return call("POST", "spaces/" + encodeURIComponent(spaceId) + "/request-manager", {});
+  }
+  function cancelRequest(id) {
+    return call("POST", "spaces/requests/" + encodeURIComponent(id) + "/cancel", {});
+  }
+  function leave(spaceId) {
+    return call("POST", "spaces/" + encodeURIComponent(spaceId) + "/leave", {}).then(function () {
+      if (rec.space && rec.space.id === spaceId) {
+        stopSync();
+        rec = freshRecord();
+        saveRecord();
+        setState("off", null);
+      }
+    });
+  }
+  function goOnline(space, email, keep) {
+    stopSync();
+    rec = freshRecord();
+    rec.mode = "online";
+    rec.space = { id: space.id, name: space.name, role: space.role, siteManager: !!space.siteManager };
+    rec.email = email || "";
+    if (keep !== false) saveRecord();
+  }
+  // ➕ A new session from this device: created empty (its owner), then everything here goes up.
+  function create(name, email, onProgress) {
+    return call("POST", "spaces", { name: String(name || "").slice(0, 80) }).then(function (d) {
+      var sp = d.space;
+      if (!isPlain(sp) || typeof sp.id !== "string") throw apiError(-1, { error: "unavailable" });
+      goOnline({ id: sp.id, name: String(sp.name || name).slice(0, 120), role: "owner", siteManager: sp.siteManager === true }, email);
+      rec.phase = "uploading";
+      saveRecord();
+      return baseClear();
+    }).then(function () {
+      started = true;
+      installHooks();
+      // (this tab syncs from now on - the one uploading; another tab of this device reloads and follows)
+      busy = true;
+      return Promise.race([seekLeadership(), wait(3000)]);
+    }).then(function () {
+      return uploadAll(onProgress).then(function () {
+        busy = false;
+        lastRoleCheck = Date.now();
+        setState("synced", null);
+        schedule(0);
+      }, function (e) {
+        busy = false;
+        schedule(5000); // (it goes on from where it stopped)
+        throw e;
+      });
+    });
+  }
+  // A session to this device (joined, or one of mine made elsewhere): its data replaces this device's.
+  function use(space, email, onProgress) {
+    stopSync();
+    var was = rec;
+    // (kept in storage only once all of it is here: a download cut short leaves this device as it was)
+    goOnline(space, email, false);
+    rec.phase = "downloading";
+    started = true;
+    installHooks();
+    return downloadAll(onProgress).then(function () {
+      rec.phase = "ready";
+      saveRecord();
+    }, function (e) {
+      // (nothing changed here: back as it was)
+      rec = was;
+      saveRecord();
+      setState(online() ? "syncing" : "off", null);
+      throw e;
+    });
+  }
+  // 📱 Back to this device only: the sync stops, everything stays here (the session stays online).
+  function goLocal() {
+    stopSync();
+    var space = rec.space;
+    rec.mode = "local";
+    rec.pending = [];
+    rec.phase = "ready";
+    saveRecord();
+    setState("off", null);
+    return space;
+  }
+  function syncNow() {
+    if (!online()) return;
+    lastRoleCheck = 0;
+    if (leader) {
+      clearTimeout(timer);
+      timer = null;
+      schedule(0);
+    } else seekLeadership();
+  }
+
+  // ---------------------------------------------------------------- start-up
+  function init(c) {
+    cfg = c || {};
+    lsKeySet = {};
+    bigNameSet = {};
+    (cfg.lsKeys || []).forEach(function (k) { if (typeof k === "string" && DOC_KEY_RE.test(k) && !SECRET_RE.test(k)) lsKeySet[k] = true; });
+    (cfg.bigNames || []).forEach(function (n) { if (typeof n === "string" && /^[A-Za-z0-9]{1,60}$/.test(n)) bigNameSet[n] = true; });
+    rec = loadRecord();
+    if (online()) {
+      // (hooked before anything else is saved: a player's device refuses its own saves from the start)
+      started = true;
+      installHooks();
+    }
+    document.addEventListener("pointerdown", function () { lastInputAt = Date.now(); }, true);
+    document.addEventListener("keydown", function () { lastInputAt = Date.now(); }, true);
+    listenTabs();
+    // (on whenever this device is online - from the start, or from a session made or picked later)
+    document.addEventListener("visibilitychange", function () {
+      if (!online()) return;
+      // (back to the app: at once; leaving it: what's waiting goes now)
+      schedule(document.visibilityState === "hidden" ? (rec.pending.length ? 0 : HIDDEN_POLL_MS) : 0);
+    });
+    window.addEventListener("focus", function () { if (online()) schedule(0); });
+    window.addEventListener("online", function () { if (online()) { failures = 0; schedule(0); } });
+    window.addEventListener("offline", function () { if (online()) setState("offline", "network"); });
+  }
+  function start() {
+    if (!cfg || !online()) { setState("off", null); return; }
+    started = true;
+    installHooks();
+    setState(rec.phase === "uploading" ? "uploading" : "syncing", null);
+    seekLeadership();
+  }
+  function lastInput() {
+    return lastInputAt;
+  }
+
+  window.PMCCloud = {
+    RECORD_KEY: RECORD_KEY,
+    init: init,
+    start: start,
+    status: status,
+    record: function () { return JSON.parse(JSON.stringify(rec)); },
+    isOnline: online,
+    isReadOnly: readOnly,
+    available: available,
+    me: me,
+    api: api,
+    spaces: spaces,
+    requests: requests,
+    join: join,
+    askManager: askManager,
+    cancelRequest: cancelRequest,
+    leave: leave,
+    create: create,
+    use: use,
+    goLocal: goLocal,
+    forget: forget,
+    syncNow: syncNow,
+    keptList: keptList,
+    keptGet: keptGet,
+    keptDrop: keptDrop,
+    lastInput: lastInput,
+    seenConflicts: function () { if (rec.unseen) { rec.unseen = 0; saveRecord(); emit(); } },
+    _stats: function () { return JSON.parse(JSON.stringify(stats)); },
+    _merge3: merge3,
+    _clean: clean,
+    _hash: hash
+  };
+})();

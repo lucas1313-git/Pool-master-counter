@@ -13717,3 +13717,155 @@ html:not(.feature-off-fullPage) [data-feature-when-off~="fullPage"] {
 .feature-in-use {
   font-style: italic;
 }
+
+/* ---------------------------------------------------------------------
+   ☁️ Where your data lives (js/app.js wireOnlinePanel, js/cloud-sync.js):
+   the panel's two choices reuse 🧩 Features' preset boxes; the sessions
+   are rows with their role; the status sits in ⚙️ Quick settings; a
+   player of an online session gets the view-only line on the board and
+   no buttons that change anything.
+   --------------------------------------------------------------------- */
+html.feature-off-onlineData [data-feature~="onlineData"] {
+  display: none !important;
+}
+.cloud-where .features-preset:has(input:disabled) {
+  opacity: 0.55;
+}
+.cloud-unavailable {
+  font-weight: 700;
+  color: var(--accent);
+}
+.cloud-status-line:empty {
+  display: none;
+}
+.cloud-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0;
+}
+.cloud-progress progress {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 18px;
+  accent-color: var(--accent);
+}
+.cloud-links {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cloud-links a.btn {
+  text-decoration: none;
+}
+.cloud-who {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.cloud-sessions {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cloud-session {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  border: 2px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg-card);
+}
+.cloud-session.is-current {
+  border-color: var(--accent);
+}
+.cloud-session-words {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.cloud-session-name {
+  font-size: 1.1rem;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+.cloud-session-role,
+.cloud-session-here {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+.cloud-session-here {
+  color: var(--accent);
+}
+.cloud-form {
+  margin-top: 12px;
+}
+.cloud-form .row {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cloud-form input[type="text"] {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.cloud-waiting {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.cloud-error {
+  color: var(--danger, #e05656);
+  font-weight: 700;
+}
+.cloud-kept-list {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+}
+.cloud-kept {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+}
+.cloud-kept-what {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.cloud-status-btn[data-cloud-phase="offline"],
+.cloud-status-btn[data-cloud-phase="conflict"],
+.cloud-status-btn[data-cloud-phase="signedOut"],
+.cloud-status-btn[data-cloud-phase="error"] {
+  border-color: var(--danger, #e05656);
+}
+.cloud-view-only-line {
+  display: block;
+  width: fit-content;
+  max-width: calc(100% - 32px);
+  margin: 0 auto 8px;
+  padding: 6px 18px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 22%, var(--bg-card));
+  border: 2px solid var(--accent);
+  color: var(--text);
+  font-weight: 700;
+  font-size: clamp(0.95rem, 1.8vw, 1.25rem);
+  text-align: center;
+}
+/* a player of an online session: what would change it goes (js/cloud-sync.js
+   refuses the saves anyway) */
+body.cloud-view-only #btn-board-new-game,
+body.cloud-view-only #btn-board-fix-score,
+body.cloud-view-only #btn-board-undo,
+body.cloud-view-only #btn-board-stop-race,
+body.cloud-view-only #board-winner-stays,
+body.cloud-view-only #bk-restore,
+body.cloud-view-only #resets-panel,
+body.cloud-view-only .card-swap-btn {
+  display: none !important;
+}

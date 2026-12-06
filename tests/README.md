@@ -961,7 +961,7 @@ Not part of the app - helpers for testing and for running this machine's own cop
   influencers and ticks: tests/unit/history-charts.test.js, in `npm test`.
 - **probe_features.js** — 🧩 Features (2026-12-06, "a setting page that would remove features and keep
   only the bare minimum ... a default basic and the actual setup"; Basic from a usability test), its own
-  file server on 4735, at 1368x738: nothing chosen is Full (no feature hidden, all 35 boxes ticked - ids
+  file server on 4735, at 1368x738: nothing chosen is Full (no feature hidden, all 37 boxes ticked - ids
   `feature-<id>` - ☰ Menu with 🧩 Features in Settings, ⚙️ Quick settings as before); ☰ Menu › 🧩 Features
   opens the panel on the full page; 🌱 Basic saved and hiding all but Winner Stays, Fix a score, End night
   and Backup - the header down to ▶️ New game and ❓ Help (no empty box, no theme / language), every
@@ -976,3 +976,22 @@ Not part of the app - helpers for testing and for running this machine's own cop
   back only it (Custom, saved), unticked again Basic; 🧰 Full brings everything back with the session
   untouched; no sideways scroll at 1368x738 and 390x844; no page errors.
   `node tests/probe_features.js [screenshot dir]`.
+- **probe_online_data.js** — ☁️ the online database, app side (2026-12-06, "in the full version, I would
+  like the option to be using the DB or the local (default) ... all local data should be in the db,
+  including imported data"), against the REAL accounts backend: it starts `node accounts/src/node/cli.ts
+  --static <repo>` itself on 4950 (ONLINE_PORT; a SQLite file in a temp folder, development mode - the
+  dev outbox confirms three accounts) and a plain file server on 4951 for "the Mac app". 🧩 ☁️ Online
+  database in the Data group (on in Full, off in Basic); A's device with games, contacts, a 7 MB
+  IndexedDB big value and an imported backup (Restore › Add), plus the Anthropic / Challonge / Drive
+  secrets and the theme: #settings/online, ☰ Menu › Data, the sign-in links (?next= back here), a session
+  created - its upload cut short by a reload after the first batch and finished by itself (what landed
+  not sent again, no stray parts); on the server every synced key byte for byte, the big value in parts,
+  the imported data, no secret, no device setting; B signs in from the panel, asks with the invite code
+  ("waiting for approval"), is approved through the API, switches after a backup of his own data (none of
+  it reaches the session) and gets the view-only line, no score buttons, a forced tap and a direct save
+  refused, nothing pushed, no refusal loop; A scores, B sees it after a poll without a reload; two
+  managers at once - the 409 path and the pull path (offline: the queue kept in the record, pushed when
+  back) - both games kept and the race's wins added up; a note changed on both: the session's kept, C's
+  copy listed under ☁️ and downloaded as a backup; back to 📱 On this device stops the syncing; the Mac
+  app: Online disabled ("needs poolmastercounter.com"); no page errors. ~2 min.
+  `node tests/probe_online_data.js` (once: `cd accounts && npm ci`; NODE_PATH as above in a worktree).
