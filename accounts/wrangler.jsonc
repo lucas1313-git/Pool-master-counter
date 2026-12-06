@@ -1,5 +1,5 @@
 // Pool Master Counter accounts API on Cloudflare Workers + D1. Separate from the site's Worker
-// (the repo-root wrangler.jsonc, "pool-master-counter-release"); nothing here is deployed yet.
+// (the repo-root wrangler.jsonc, "pool-master-counter-release"); deployed 2026-12-06 with `npx wrangler deploy`.
 // Deploy steps (for the owner to approve) are in README.md "Deploying to Cloudflare (later)".
 {
   "$schema": "node_modules/wrangler/config-schema.json",
@@ -11,10 +11,10 @@
 
   // Planned: same origin as the pages, so the session cookie is first-party. A route Worker runs in
   // front of the site's Custom Domain Worker, which stays the origin for every other path.
-  // "routes": [
-  //   { "pattern": "poolmastercounter.com/api/account/*", "zone_name": "poolmastercounter.com" }
-  // ],
-  // Until a route is set, keep it off the public workers.dev address too.
+  "routes": [
+    { "pattern": "poolmastercounter.com/api/account/*", "zone_name": "poolmastercounter.com" }
+  ],
+  // (only there - not on the public workers.dev address)
   "workers_dev": false,
 
   "d1_databases": [
@@ -39,7 +39,7 @@
     "ALLOWED_ORIGINS": "https://poolmastercounter.com",
     "EMAIL_FROM": "no-reply@poolmastercounter.com",
     "EMAIL_FROM_NAME": "Pool Master Counter",
-    // Cloudflare Turnstile on sign-up and forgot (its secret: wrangler secret put TURNSTILE_SECRET)
+    // Cloudflare Turnstile on sign-up, forgot and "send the link again" (its secret: wrangler secret put TURNSTILE_SECRET)
     "TURNSTILE_SITE_KEY": "0x4AAAAAAGin2KnmS8uVLMZh"
   },
 

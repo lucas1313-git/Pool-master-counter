@@ -14,8 +14,8 @@ const out = path.resolve(process.argv[3]);
 const esbuild = require(path.join(repo, "installer/node_modules/esbuild"));
 
 // 👤 the account pages (js/account-client.js; the backend in accounts/ answers /api/account/* on the
-// same site) - kept off the website until that backend is deployed and the owner says so (2026-12-06)
-const ACCOUNTS_LIVE = false;
+// same site) - on the website since 2026-12-06, the backend deployed (accounts/wrangler.jsonc)
+const ACCOUNTS_LIVE = true;
 const ACCOUNT_PAGES = ["signup.html", "login.html", "forgot-password.html", "reset-password.html", "verify-email.html", "account.html"];
 const ROOT_FILES = ["index.html", "camera.html", "record.html", "cues.html", "overlay.html", "follow.html", "manifest.json", "sw.js",
   "about.html", "about.fr.html", "about.es.html", "about.tl.html", "about.zh-yue.html",
