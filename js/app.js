@@ -211,28 +211,32 @@
   // The switches, in their groups, in order. Each box's id is "feature-" +
   // its id, so Usage tracking's setting_change says which ones get turned off.
   var FEATURE_GROUPS = [
-    { key: "features.grpTable", ids: ["teams", "winnerStays", "rotation", "shotClock", "timedSession", "practice", "events", "raceTools"] },
+    { key: "features.grpTable", ids: ["teams", "winnerStays", "rotation", "shotClock", "timedSession", "practice", "events", "ballsLeft", "fixScore", "raceTools", "gameSettings", "boardExtras"] },
     { key: "features.grpScores", ids: ["standings", "recentGames", "ratings", "leaderboard", "historyGraphs", "stats"] },
     { key: "features.grpReports", ids: ["dayReport", "endNight", "night3d", "aiTake"] },
     { key: "features.grpEvents", ids: ["tournaments", "leagues", "challonge", "multiTables"] },
     { key: "features.grpVideo", ids: ["camera", "recording", "voiceControl", "audioScore"] },
-    { key: "features.grpData", ids: ["contacts", "wizard", "backup"] }
+    { key: "features.grpData", ids: ["contacts", "wizard", "backup", "fullPage", "looks", "tips"] }
   ];
   var FEATURE_ICONS = {
-    teams: "👥", winnerStays: "🎱", rotation: "🔄", shotClock: "⏱️", timedSession: "⏰", practice: "🧪", events: "🎯", raceTools: "🏁",
+    teams: "👥", winnerStays: "🎱", rotation: "🔄", shotClock: "⏱️", timedSession: "⏰", practice: "🧪", events: "🎯", ballsLeft: "⚪",
+    fixScore: "✏️", raceTools: "🏁", gameSettings: "🎛️", boardExtras: "➕",
     standings: "📋", recentGames: "🕘", ratings: "🔢", leaderboard: "🏆", historyGraphs: "📈", stats: "📊",
     dayReport: "📝", endNight: "🌙", night3d: "🧊", aiTake: "🤖",
     tournaments: "🏆", leagues: "🏅", challonge: "☁️", multiTables: "🎯",
     camera: "📷", recording: "🎬", voiceControl: "🎤", audioScore: "🔊",
-    contacts: "📇", wizard: "🧙", backup: "💾"
+    contacts: "📇", wizard: "🧙", backup: "💾", fullPage: "🔍", looks: "🎨", tips: "💡"
   };
   // Basic: these on, everything else off. Always there whatever is picked:
-  // players, the score (+ / −), ↩ Undo, Current Session and the game
-  // settings, ☰ Menu, ▶️ New game, sounds, theme, language and Help.
-  // (Standings and Recent games are just the score written down; Backup &
-  // Restore keeps the data safe - its weekly reminder, and Usage tracking's
-  // Turn off live there too.)
-  var FEATURES_BASIC_ON = ["standings", "recentGames", "backup"];
+  // the board (names, the score, +), ↩ Undo, 👥 Players, ▶️ New game, ☰ Menu,
+  // Help and 🧩 Features. Chosen with a usability test (2026-12-06, "Gary,
+  // 62, hates computers", phone and tablet): Winner Stays, ✏️ Fix a score
+  // and 🌙 Tonight (who won tonight) worked for him; the full page, the
+  // game settings, balls left, the tips and the board's extras got in his
+  // way. Backup & Restore keeps the data safe (its weekly reminder, and
+  // Usage tracking's Turn off, live there too). Without the full page, ⚙️
+  // Quick settings holds ▶️ New game, ✏️ Fix a score and 🌙 Tonight itself.
+  var FEATURES_BASIC_ON = ["winnerStays", "fixScore", "endNight", "backup"];
   var featureSetup = loadFeatureSetup();
   applyFeatureClasses();
 
@@ -703,6 +707,7 @@
     return ios && !standalone && !IS_NATIVE && !/CriOS|FxiOS|EdgiOS/.test(ua);
   }
   function maybeShowHomeScreenTip() {
+    if (!featureOn("tips")) return; // (🧩 Tips hidden)
     var seen = "1";
     try { seen = localStorage.getItem(HOME_SCREEN_TIP_KEY); } catch (e) {}
     if (seen || !isIosSafariTab()) return;
@@ -4396,7 +4401,7 @@
   // picking the player; their name picks them in any game, and so does their
   // number key (the shooter for the recording's cues, the shot clock).
   function numberWinsTheRack() {
-    return !quickCounterMode && state.currentGame.mode === "individual" && state.currentGame.unit === "rack";
+    return featureOn("boardExtras") && !quickCounterMode && state.currentGame.mode === "individual" && state.currentGame.unit === "rack";
   }
 
   function cancelKeypadEntry() {
@@ -5223,6 +5228,9 @@
 
   function renderAll() {
     applyFeatureClasses();
+    // (🧩 the panel's boxes and "On in this session" notes, once it's built)
+    var featureBoxes = document.getElementById("features-groups");
+    if (featureBoxes && featureBoxes.childElementCount) renderFeaturesPanel();
     dataChanged(); // (whatever changed before this redraw: worked out again, once)
     renderRoster();
     if (playersSheetOpen()) renderPlayersSheet();
@@ -7930,6 +7938,14 @@
   // title"): the line's own font, as wide as its digits; kept on Enter or leaving it, put back on
   // Escape or a number out of range.
   function titleNumberInput(value, min, max, aria, commit) {
+    // (🧩 Game settings hidden: just the number - a stray tap mid-race
+    // mustn't change the race)
+    if (!featureShown("gameSettings")) {
+      var plain = document.createElement("span");
+      plain.className = "title-number";
+      plain.textContent = value;
+      return plain;
+    }
     var input = document.createElement("input");
     input.type = "number";
     input.min = String(min);
@@ -8468,10 +8484,10 @@
       { key: "menu.secPlay", items: [
         { icon: "▶️", key: "menu.newGame", primary: true, when: notGuest, run: function () { closeBoardMenu(); openQuickGameModal(); } },
         { icon: "⏹", key: "menu.stopRace", feature: "raceTools", when: canStopRace, run: function () { openStopSheet("race"); } },
-        { icon: "✏️", key: "menu.fixScore", feature: "raceTools", when: canFixScores, run: openFixScoreSheet },
+        { icon: "✏️", key: "menu.fixScore", feature: "fixScore", when: canFixScores, run: openFixScoreSheet },
         { icon: "👥", key: "menu.players", children: [
-          { icon: "👥", key: "menu.playersRoster", run: panel("players-panel") },
-          { icon: "↕️", key: "menu.arrange", run: function () { closeBoardMenu(); setArrangeMode(true); } },
+          { icon: "👥", key: "menu.playersRoster", feature: "fullPage", run: panel("players-panel") },
+          { icon: "↕️", key: "menu.arrange", feature: "boardExtras", run: function () { closeBoardMenu(); setArrangeMode(true); } },
           { icon: "👋", key: "menu.welcomePlayer", feature: "contacts", when: notGuest, run: click("btn-test-onboarding") },
           { icon: "📇", key: "menu.contactSheet", feature: "contacts", run: click("btn-open-contact-sheet") }
         ] }
@@ -8510,17 +8526,17 @@
         // to me telling commands should be titled "Voice Control"")
         { icon: "🔊", key: "menu.audioScore", feature: "audioScore", page: "voice" },
         { icon: "🎤", key: "menu.voiceControl", feature: "voiceControl", page: "voiceControl" },
-        { icon: "🔊", key: "menu.sounds", page: "sounds" },
-        { icon: "🎨", key: "menu.theme", select: "theme-select" },
-        { icon: "🌐", key: "menu.language", select: "language-select" }
+        { icon: "🔊", key: "menu.sounds", feature: "looks", page: "sounds" },
+        { icon: "🎨", key: "menu.theme", feature: "looks", select: "theme-select" },
+        { icon: "🌐", key: "menu.language", feature: "looks", select: "language-select" }
       ] },
       { key: "menu.secData", items: [
         { icon: "💾", key: "menu.backup", feature: "backup", run: panel("backup-panel") },
         { icon: "🎯", key: "menu.multiTables", feature: "multiTables", run: click("btn-open-group-session") },
-        { icon: "📱", key: "menu.pairedDevices", when: function () { return !document.getElementById("pairing-panel").classList.contains("hidden"); }, run: panel("pairing-panel") },
+        { icon: "📱", key: "menu.pairedDevices", feature: "multiTables", when: function () { return !document.getElementById("pairing-panel").classList.contains("hidden"); }, run: panel("pairing-panel") },
         { icon: "🧙", key: "menu.wizard", feature: "wizard", when: notGuest, run: click("btn-open-wizard") },
         { icon: "❓", key: "menu.help", run: click("btn-open-help") },
-        { icon: "🔍", key: "menu.allSettings", run: function () { closeBoardMenu(); setFocusMode(false); window.scrollTo(0, 0); } }
+        { icon: "🔍", key: "menu.allSettings", feature: "fullPage", run: function () { closeBoardMenu(); setFocusMode(false); window.scrollTo(0, 0); } }
       ] }
     ];
   }
@@ -8622,6 +8638,7 @@
 
   // ---- 🧩 Features: the panel (the switches themselves: FEATURE_GROUPS, near the top) ----
   function openFeaturesPanel() {
+    renderFeaturesPanel();
     expandAndScrollToPanel("features-panel", "btn-toggle-features-panel");
   }
   // the boxes, built once in their groups (their words through data-i18n)
@@ -9452,6 +9469,7 @@
   // ---- two tips on the board, once: + and ⚙️ Quick settings ----
   var BOARD_TIPS_KEY = "poolMasterCounter.boardTipsSeen.v1";
   function showBoardTips() {
+    if (!featureOn("tips")) return; // (🧩 Tips hidden)
     try { if (localStorage.getItem(BOARD_TIPS_KEY) === "1") return; } catch (e) {}
     var plus = scoreboard.querySelector(".btn-ball.plus"), quick = document.getElementById("btn-quick-settings");
     if (!plus || !appRoot.classList.contains("focus-mode") || appRoot.classList.contains("hidden")) return;
@@ -9549,6 +9567,12 @@
     document.getElementById("btn-board-menu").addEventListener("click", openBoardMenu);
     document.getElementById("btn-board-game").addEventListener("click", openGameSheet);
     document.getElementById("btn-board-players").addEventListener("click", openPlayersSheet);
+    // (🧩 without the full page: ▶️ New game, ✏️ Fix a score and 🌙 Tonight in ⚙️ Quick settings)
+    document.getElementById("btn-board-new-game").addEventListener("click", function () {
+      if (!document.body.classList.contains("network-guest-mode")) openQuickGameModal();
+    });
+    document.getElementById("btn-board-fix-score").addEventListener("click", function () { if (canFixScores()) openFixScoreSheet(); });
+    document.getElementById("btn-board-end-night").addEventListener("click", openEndNight);
     // (2026-12-04, the user: "in the focused board, I would like also to be able to go straight to the "Current session"")
     document.getElementById("btn-board-session").addEventListener("click", function () {
       expandAndScrollToPanel("game-setup-panel", "btn-toggle-game-setup-panel");
@@ -11356,7 +11380,8 @@
   }
 
   function ballsLeftApplies(entry) {
-    return !!entry && BALLS_LEFT_HIDDEN_GAME_TYPES.indexOf(entry.gameType) === -1;
+    // (🧩 Balls left hidden: never asked - the win banner and the race-won screen without it)
+    return featureOn("ballsLeft") && !!entry && BALLS_LEFT_HIDDEN_GAME_TYPES.indexOf(entry.gameType) === -1;
   }
   // A rack or a points game just won (not 9- or 10-Ball, not 15 Ball
   // Rotation - its number pad types scores): the balls-left row opens by
@@ -11967,7 +11992,9 @@
 
     milestoneDetails.innerHTML = "";
     milestoneDetails.appendChild(playerStatsListRow(T("milestone.players"), playerNames, true));
-    milestoneDetails.appendChild(playerStatsRow(T("milestone.tournamentGoal"), T("milestone.raceToWins", { target: target })));
+    var goalRow = playerStatsRow(T("milestone.tournamentGoal"), T("milestone.raceToWins", { target: target }));
+    goalRow.setAttribute("data-feature", "boardExtras");
+    milestoneDetails.appendChild(goalRow);
     if (state.rotation.enabled && state.rotation.order.length > 0) {
       var rotationLabels = state.rotation.order.map(rotationEntryLabel);
       milestoneDetails.appendChild(playerStatsListRow(T("milestone.gameRotation"), rotationLabels));

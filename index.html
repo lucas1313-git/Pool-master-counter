@@ -100,7 +100,7 @@
           <button type="button" id="btn-open-recorder" data-feature="recording" class="btn btn-ghost all-players-nav-btn" data-i18n="header.record">🎬 Record</button>
           <button type="button" id="btn-open-help" class="btn btn-ghost all-players-nav-btn" data-i18n="header.help">❓ Help</button>
         </div>
-      <div class="theme-select-row">
+      <div class="theme-select-row" data-feature="looks">
         <label for="theme-select" data-i18n="header.theme">🎨 Theme</label>
         <select id="theme-select">
           <optgroup label="Dark" data-i18n-label="header.themeGroupDark">
@@ -130,7 +130,7 @@
           </optgroup>
         </select>
       </div>
-      <div class="language-select-row">
+      <div class="language-select-row" data-feature="looks">
         <label for="language-select" data-i18n="header.language">🌐 Language</label>
         <select id="language-select"></select>
       </div>
@@ -138,7 +138,7 @@
     </div>
   </header>
 
-  <section class="panel collapsible-panel collapsed" id="players-panel">
+  <section class="panel collapsible-panel collapsed" id="players-panel" data-feature="fullPage">
     <button type="button" class="panel-toggle" id="btn-toggle-players-panel" aria-expanded="false" aria-controls="players-panel-body">
       <h2 data-i18n="players.heading">Players</h2>
       <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
@@ -286,7 +286,7 @@
     </div>
   </section>
 
-  <section class="panel collapsible-panel collapsed" id="game-setup-panel">
+  <section class="panel collapsible-panel collapsed" id="game-setup-panel" data-feature="fullPage">
     <button type="button" class="panel-toggle" id="btn-toggle-game-setup-panel" aria-expanded="false" aria-controls="game-setup-panel-body">
       <h2 data-i18n="gameSetup.heading">Current Session</h2>
       <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
@@ -400,11 +400,15 @@
           <button type="button" id="btn-board-menu" class="board-topbar-btn" data-i18n-aria-label="board.menuAria" aria-label="Menu"><span aria-hidden="true">☰</span><span class="board-topbar-label" data-i18n="board.menu">Menu</span></button>
           <!-- ↩ Undo the last scoring action (js/app.js boardUndo) -->
           <button type="button" id="btn-board-undo" class="board-undo-btn" disabled data-i18n="undo.button" data-i18n-aria-label="undo.aria" aria-label="Undo the last score">↩ Undo</button>
+          <!-- 🧩 without the full page (Basic): the essentials straight from here - js/app.js wireBoardHome -->
+          <button type="button" id="btn-board-fix-score" class="board-topbar-btn" data-feature="fixScore" data-feature-when-off="fullPage"><span aria-hidden="true">✏️</span><span class="board-topbar-label" data-i18n="menu.fixScore">Fix a score</span></button>
+          <button type="button" id="btn-board-new-game" class="board-topbar-btn" data-feature-when-off="fullPage"><span aria-hidden="true">▶️</span><span class="board-topbar-label" data-i18n="menu.newGame">New game</span></button>
+          <button type="button" id="btn-board-end-night" class="board-topbar-btn" data-feature="endNight" data-feature-when-off="fullPage"><span aria-hidden="true">🌙</span><span class="board-topbar-label" data-i18n="menu.endNight">End night</span></button>
           <!-- 👥 Players: who sits, who's on standby, who plays with whom - a sheet over the board (js/app.js openPlayersSheet) -->
           <button type="button" id="btn-board-players" class="board-topbar-btn" data-i18n-aria-label="board.playersAria" aria-label="Players - who plays, who's on standby, the teams"><span aria-hidden="true">👥</span><span class="board-topbar-label" data-i18n="board.players">Players</span></button>
           <!-- 📋 Current Session: the panel itself, on the full page -->
-          <button type="button" id="btn-board-session" class="board-topbar-btn" data-i18n-aria-label="board.sessionAria" aria-label="Current Session - every setting of the session"><span aria-hidden="true">📋</span><span class="board-topbar-label" data-i18n="board.session">Current Session</span></button>
-          <button type="button" id="btn-board-game" class="board-topbar-btn board-game-btn" data-i18n-aria-label="board.gameAria" aria-label="Current game settings"><span aria-hidden="true">🎱</span><span class="board-topbar-label" data-i18n="board.game">Current game settings</span></button>
+          <button type="button" id="btn-board-session" data-feature="fullPage" class="board-topbar-btn" data-i18n-aria-label="board.sessionAria" aria-label="Current Session - every setting of the session"><span aria-hidden="true">📋</span><span class="board-topbar-label" data-i18n="board.session">Current Session</span></button>
+          <button type="button" id="btn-board-game" data-feature="gameSettings" class="board-topbar-btn board-game-btn" data-i18n-aria-label="board.gameAria" aria-label="Current game settings"><span aria-hidden="true">🎱</span><span class="board-topbar-label" data-i18n="board.game">Current game settings</span></button>
           <!-- 🎱 Winner Stays on the board (js/app.js renderBoardWinnerStays) - the same switch as the Players section's -->
           <label class="board-winner-stays hidden" id="board-winner-stays" data-feature="winnerStays"><input type="checkbox" id="board-winner-stays-checkbox"> <span data-i18n="board.winnerStaysToggle">🎱 Winner Stays - the loser goes to the back of the line</span></label>
           <!-- actions that belong at the table, only while they can be used: stop the race, the recording's cues -->
@@ -419,7 +423,7 @@
         </div>
       </div>
       <!-- 🔍 Show all: the full page (🎱 Back to the board returns) - beside ⚙️ Quick settings, one tap (2026-12-05, the user: "beside the menu in the scoreboard I want a show all button") -->
-      <button type="button" id="btn-board-show-all" class="board-topbar-btn board-show-all-btn" data-i18n-aria-label="board.showAllAria" aria-label="Show all - the full page"><span aria-hidden="true">🔍</span><span class="board-topbar-label" data-i18n="board.showAll">Show all</span></button>
+      <button type="button" id="btn-board-show-all" data-feature="fullPage" class="board-topbar-btn board-show-all-btn" data-i18n-aria-label="board.showAllAria" aria-label="Show all - the full page"><span aria-hidden="true">🔍</span><span class="board-topbar-label" data-i18n="board.showAll">Show all</span></button>
       <div class="board-status" id="board-status"></div>
       <!-- ✓ Done arranging: only while the cards are being arranged - the way out, so not in the drop-down -->
       <button type="button" id="btn-arrange-done" class="btn btn-primary arrange-done-btn hidden" data-i18n="board.arrangeDone">✓ Done arranging</button>
@@ -458,7 +462,7 @@
         <ul id="focus-players-list" class="roster-list"></ul>
       </div>
     </div>
-    <div id="now-playing-banner" class="now-playing-banner"></div>
+    <div id="now-playing-banner" class="now-playing-banner" data-feature="gameSettings"></div>
     <div class="rotation-position-row hidden" id="rotation-position-row" data-feature="rotation">
       <div class="rotation-position-label" data-i18n="players.rotationPositionLabel">Rotation Position</div>
       <div class="rotation-position-sequence" id="rotation-position-sequence"></div>
@@ -937,11 +941,11 @@
     <div class="panel-body" id="features-panel-body">
       <p class="player-stats-note" data-i18n="features.intro">Show only what you use. A hidden feature keeps everything it saved and comes back as it was when you switch it on again.</p>
       <div class="features-presets" role="radiogroup" data-i18n-aria-label="features.presetAria" aria-label="Which features">
-        <label class="features-preset" for="features-preset-basic"><input type="radio" name="features-preset" id="features-preset-basic" value="basic"> <span class="features-preset-text"><b data-i18n="features.basic">🌱 Basic</b><small data-i18n="features.basicNote">Players, the score and Current Session - nothing to learn.</small></span></label>
+        <label class="features-preset" for="features-preset-basic"><input type="radio" name="features-preset" id="features-preset-basic" value="basic"> <span class="features-preset-text"><b data-i18n="features.basic">🌱 Basic</b><small data-i18n="features.basicNote">Players, the score, ↩ Undo, Fix a score, Winner Stays and who won tonight - nothing to learn.</small></span></label>
         <label class="features-preset" for="features-preset-full"><input type="radio" name="features-preset" id="features-preset-full" value="full"> <span class="features-preset-text"><b data-i18n="features.full">🧰 Full</b><small data-i18n="features.fullNote">Everything the app can do.</small></span></label>
         <label class="features-preset hidden" for="features-preset-custom" id="features-preset-custom-option"><input type="radio" name="features-preset" id="features-preset-custom" value="custom" disabled> <span class="features-preset-text"><b data-i18n="features.custom">✏️ Custom</b><small data-i18n="features.customNote">Your own choice of the boxes below.</small></span></label>
       </div>
-      <p class="player-stats-note" data-i18n="features.always">Always there: players, the score, ↩ Undo, Current Session, the game settings, ☰ Menu, sounds, theme, language and Help.</p>
+      <p class="player-stats-note" data-i18n="features.always">Always there: the score cards, ↩ Undo, 👥 Players, ▶️ New game, ☰ Menu, Help and 🧩 Features.</p>
       <div class="features-groups" id="features-groups"></div>
     </div>
   </section>
@@ -1205,7 +1209,7 @@
 <div id="win-banner" class="win-banner hidden"></div>
 <div id="score-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
 <!-- 📲 once, in Safari on an iPad or iPhone: Add to Home Screen (js/app.js maybeShowHomeScreenTip) -->
-<div id="home-screen-tip" class="home-screen-tip hidden" role="note">
+<div id="home-screen-tip" data-feature="tips" class="home-screen-tip hidden" role="note">
   <p data-i18n="a2hs.tip">📲 Add Pool Master Counter to your Home Screen: tap Share, then "Add to Home Screen". It opens full screen, works offline, and Safari won't clear its data after 7 days without a visit.</p>
   <button type="button" id="btn-home-screen-tip-ok" class="btn btn-primary" data-i18n="tips.ok">Got it</button>
 </div>
@@ -1228,7 +1232,7 @@
     <p id="milestone-headline"></p>
     <div id="milestone-details" class="milestone-details"></div>
     <!-- 🎱 the rack that won the race: balls left on the table (number pad: type it, Enter = Nice!) - js/app.js renderMilestoneBalls -->
-    <div class="milestone-balls-row hidden" id="milestone-balls-row">
+    <div class="milestone-balls-row hidden" id="milestone-balls-row" data-feature="ballsLeft">
       <span class="milestone-balls-label" data-i18n="ballsLeft.label">Balls left on the table</span>
       <button type="button" class="balls-left-btn minus" id="btn-milestone-balls-minus" data-i18n-aria-label="ballsLeft.decrease" aria-label="Fewer balls">−</button>
       <span class="milestone-balls-value" id="milestone-balls-value"></span>
@@ -1444,9 +1448,9 @@
     <div class="gs-chips first-run-games" role="radiogroup" data-i18n-aria-label="gameSheet.game" aria-label="Game">
       <label class="gs-chip"><input type="radio" name="first-run-game" value="8ball" checked> <span>8-Ball</span></label>
       <label class="gs-chip"><input type="radio" name="first-run-game" value="9ball"> <span>9-Ball</span></label>
-      <label class="gs-chip"><input type="radio" name="first-run-game" value="10ball"> <span>10-Ball</span></label>
-      <label class="gs-chip"><input type="radio" name="first-run-game" value="straight"> <span>Straight Pool</span></label>
-      <label class="gs-chip"><input type="radio" name="first-run-game" value="onepocket"> <span>One Pocket</span></label>
+      <label class="gs-chip" data-feature="gameSettings"><input type="radio" name="first-run-game" value="10ball"> <span>10-Ball</span></label>
+      <label class="gs-chip" data-feature="gameSettings"><input type="radio" name="first-run-game" value="straight"> <span>Straight Pool</span></label>
+      <label class="gs-chip" data-feature="gameSettings"><input type="radio" name="first-run-game" value="onepocket"> <span>One Pocket</span></label>
     </div>
     <div class="gs-row first-run-race">
       <label class="gs-label" for="first-run-race" data-i18n="gameSheet.raceTo">Race to</label>
@@ -1461,7 +1465,7 @@
 </div>
 
 <!-- Three tips on the board, once (js/app.js showBoardTips) -->
-<div id="board-tips" class="board-tips hidden" role="dialog" aria-modal="true" data-i18n-aria-label="tips.aria" aria-label="Tips">
+<div id="board-tips" data-feature="tips" class="board-tips hidden" role="dialog" aria-modal="true" data-i18n-aria-label="tips.aria" aria-label="Tips">
   <div class="board-tip" id="board-tip-plus" data-i18n="tips.plus">Tap + to score</div>
   <div class="board-tip" id="board-tip-quick" data-i18n="tips.quickSettings">⚙️ Undo, the game's settings and the menu are here</div>
   <button type="button" id="btn-board-tips-ok" class="btn btn-primary board-tips-ok" data-i18n="tips.ok">Got it</button>
@@ -1727,7 +1731,7 @@
         <button type="submit" class="btn btn-ghost" data-i18n="common.add">Add</button>
       </form>
       <div class="players-sheet-actions">
-        <button type="button" class="btn btn-ghost" id="btn-players-sheet-more" data-i18n="playersSheet.more">👥 More player controls…</button>
+        <button type="button" class="btn btn-ghost" id="btn-players-sheet-more" data-feature="fullPage" data-i18n="playersSheet.more">👥 More player controls…</button>
         <button type="button" class="btn btn-primary" id="btn-players-sheet-done" data-i18n="fix.done">Done</button>
       </div>
     </div>
@@ -2208,7 +2212,7 @@
       <div class="wizard-step hidden" id="onboarding-step-4">
         <p class="wizard-step-explain" data-i18n="onboarding.step4Explain">Want a hand picking the game type and getting the rotation right, or are you ready to dive in on your own?</p>
         <div class="wizard-footer onboarding-final-footer">
-          <button type="button" id="btn-onboarding-run-wizard" class="btn btn-primary" data-i18n="onboarding.runWizard">🧙 Run Setup Wizard (Recommended)</button>
+          <button type="button" id="btn-onboarding-run-wizard" data-feature="wizard" class="btn btn-primary" data-i18n="onboarding.runWizard">🧙 Run Setup Wizard (Recommended)</button>
           <button type="button" id="btn-onboarding-manual" class="btn btn-ghost" data-i18n="onboarding.getToItNow">Get to it now — I know what I'm doing</button>
         </div>
       </div>
@@ -2289,7 +2293,7 @@
       <h3 data-i18n="help.nav.main">Main Page</h3>
       <p data-i18n="help.main.intro">The main page is where every game gets played. Every panel here is collapsed by default with a one-line summary of what's inside — tap the chevron to expand it. The "🎨 Theme" dropdown at the very top switches the whole app's colors and font in one tap and remembers your choice — six dark palettes, two bright/light ones, and two high-contrast pairs (one dark, one light) for maximum legibility.</p>
       <ul>
-        <li data-i18n-html="help.main.features"><strong>🧩 Features</strong> — ☰ Menu › 🧩 Features. Basic shows players, the score and Current Session. Full shows everything. A box shows or hides one feature; nothing is deleted.</li>
+        <li data-i18n-html="help.main.features"><strong>🧩 Features</strong> — ☰ Menu › 🧩 Features. Basic shows players, the score and who won tonight. Full shows everything. A box shows or hides one feature; nothing is deleted.</li>
         <li data-feature="backup" data-i18n-html="help.main.backup"><strong>Backup &amp; Restore</strong> — <strong>💾 Back up now</strong> asks for the file's name (today's is filled in; you can also leave out everyone's contact details), then saves one file with everything: players, games, stats, ratings, saved lists and settings. On a phone or tablet you choose where it goes (Save to Files: iCloud Drive, Google Drive…); on a computer it goes to Downloads. <strong>⬇️ Restore a backup</strong> takes a backup file, or a link (to a backup file, or to a Google Drive folder of backups), then asks how: <em>Add to what's here</em> (nothing here is lost) or <em>Replace what's here</em> (what's here is backed up first). Recover Data undoes a reset; Share the last session sends that session to another device. A backup for a shared folder is under ⚙️ More options. (Share Standings is in Publish Daily Report.)</li>
         <li data-feature="rotation" data-i18n-html="help.main.gameOrder"><strong>Games Rotations</strong> — Turn on "Rotate game types automatically" to cycle through a sequence of game rules on their own. Each step in the order is its own rule — game type, target number, and unit (rack/balls/points) — so the same game type can appear twice with different rules (e.g. "8-Ball — 1 rack" then "8-Ball — 3 racks"). The target number and unit are editable right in the list — change either any time without removing and re-adding the step. "Switch every" controls how many games play before advancing. Load Rotation swaps in a saved sequence outright; any new sequence you build is auto-saved as a loadable entry the moment it's set up or played.</li>
         <li data-i18n-html="help.main.currentGame"><strong>Current Session</strong> — Tournament Setup: Load Setup applies a saved configuration in one tap; Tournament Type is either Race to Wins (set how many wins ends it) or Timed Tournament (set a duration instead); Games Rotation is either Rotate game types automatically or Single Game; Use Fargo rating to balance the race shortens the underdog's target based on the rating gap (❓ for the exact math). Current Game: the game type, the target number, and the unit (rack/balls/points — adjustable independently of the game type's usual default, e.g. One Pocket to "1 rack" instead of "8 balls"), plus the Shot Counter. Reset Current Game (clearing the live score without crediting a win) lives in the All Resets section below; Undo Last Win is the − button on a player's card once their game reaches its target.</li>

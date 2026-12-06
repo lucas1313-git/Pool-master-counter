@@ -13567,7 +13567,9 @@ body.network-guest-mode #league-add-member-contact-fields {
    switched off puts html.feature-off-<id> on the page, and everything
    marked data-feature="<id>" goes - with the bits each one builds in code
    (rating badges, the score cards' camera icons, a name's › to its page).
-   data-feature-any boxes go once all they hold has gone (.feature-empty).
+   data-feature-any boxes go once all they hold has gone (.feature-empty);
+   data-feature-when-off="fullPage" shows only while the full page is
+   hidden (⚙️ Quick settings' own ▶️ New game, ✏️ Fix a score, 🌙 Tonight).
    --------------------------------------------------------------------- */
 html.feature-off-teams [data-feature~="teams"],
 html.feature-off-winnerStays [data-feature~="winnerStays"],
@@ -13576,7 +13578,14 @@ html.feature-off-shotClock [data-feature~="shotClock"],
 html.feature-off-timedSession [data-feature~="timedSession"],
 html.feature-off-practice [data-feature~="practice"],
 html.feature-off-events [data-feature~="events"],
+html.feature-off-ballsLeft [data-feature~="ballsLeft"],
+html.feature-off-fixScore [data-feature~="fixScore"],
 html.feature-off-raceTools [data-feature~="raceTools"],
+html.feature-off-gameSettings [data-feature~="gameSettings"],
+html.feature-off-boardExtras [data-feature~="boardExtras"],
+html.feature-off-boardExtras .keypad-number-badge,
+html.feature-off-boardExtras .card-swap-btn,
+html.feature-off-boardExtras #board-status-time,
 html.feature-off-standings [data-feature~="standings"],
 html.feature-off-recentGames [data-feature~="recentGames"],
 html.feature-off-ratings [data-feature~="ratings"],
@@ -13608,7 +13617,11 @@ html.feature-off-audioScore [data-feature~="audioScore"],
 html.feature-off-contacts [data-feature~="contacts"],
 html.feature-off-wizard [data-feature~="wizard"],
 html.feature-off-backup [data-feature~="backup"],
-.feature-empty {
+html.feature-off-fullPage [data-feature~="fullPage"],
+html.feature-off-looks [data-feature~="looks"],
+html.feature-off-tips [data-feature~="tips"],
+.feature-empty,
+html:not(.feature-off-fullPage) [data-feature-when-off~="fullPage"] {
   display: none !important;
 }
 
