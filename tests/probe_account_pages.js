@@ -11,7 +11,7 @@
 // the link - the code out of the address bar, too short, done (signed in), a used link, no code; verify from
 // the link - done, a used one signed in (a new link from there) and signed out; Cloudflare Turnstile when the
 // config has a site key (a stand-in for Cloudflare's script: its token sent, a new one after a failure);
-// analytics on: nothing typed and no code in what it sends, no email or code in any address or Referer;
+// no usage tracking on these pages (a visitor with it on too), no email or code in any address or Referer;
 // French words; links as the page is addressed (login → signup, login.html → signup.html); no page errors.
 // usage: node tests/probe_account_pages.js [screenshot dir]   (PMC_SITE=<dir> to test another build, e.g. the
 // public one from tests/publicbuild/build-public.js; puppeteer-core from tests/node_modules - in a worktree
@@ -254,7 +254,8 @@ const FAKE_TURNSTILE = `
     await pg.waitForFunction(() => location.pathname === "/login", { timeout: 5000 }).catch(() => {});
     check("not signed in: /account goes on to /login", (await here(pg)) === "/login", await here(pg));
 
-    // ---- sign up (analytics on, as a real visitor's: nothing typed may reach it) ----
+    // ---- sign up (usage tracking on for this visitor: still none on the pages where passwords are typed -
+    // the security review, 2026-12-06) ----
     pg = await fresh({ analytics: "G-PROBE1234" });
     await go(pg, "signup");
     const form = await pg.evaluate(() => ({
@@ -272,7 +273,7 @@ const FAKE_TURNSTILE = `
     check("sign up: autocomplete name / email / new-password, every field labelled, the status line aria-live", form.auto.join() === "name,email,new-password" && form.labelled && form.live === "polite", form);
     check("sign up: no Turnstile without a site key; ← Back to the scoreboard; links as the page is addressed (login)", form.turnstile && /Back to the scoreboard/.test(form.back) && form.links.includes("login"), form);
     check("sign up: the title", form.title === "Create your account - Pool Master Counter", form.title);
-    check("analytics on for this visitor (G-PROBE1234)", form.analytics === "G-PROBE1234", form.analytics);
+    check("no usage tracking on the account pages, even for a visitor who has it on (G-PROBE1234)", !form.analytics && !(await pg.evaluate(() => [...document.scripts].some((x) => /analytics\.js|googletagmanager/.test(x.src)))), form.analytics);
     // nothing typed: both fields said, nothing sent
     await submit(pg);
     let e = await field(pg, "email"), p = await field(pg, "password");
@@ -308,12 +309,9 @@ const FAKE_TURNSTILE = `
     await pg.click("#password + .pw-toggle");
     const shown = await pg.evaluate(() => ({ type: document.getElementById("password").type, label: document.querySelector(".pw-toggle").textContent, aria: document.querySelector(".pw-toggle").getAttribute("aria-label") }));
     check("👁 Show: the password in plain text, the button says Hide (aria-label Hide password)", shown.type === "text" && shown.label === "Hide" && shown.aria === "Hide password", shown);
-    // (everything typed on this page so far, the page's analytics still here)
-    const leaked = await pg.evaluate((typed) => {
-      const all = JSON.stringify(window.PMCAnalytics.sent) + JSON.stringify(window.dataLayer || []);
-      return { hits: window.PMCAnalytics.sent.length, found: typed.filter((t) => all.toLowerCase().includes(t.toLowerCase())) };
-    }, typed);
-    check("analytics: nothing typed (email, password, name) in what it sent (" + leaked.hits + " hits on the sign-up page)", leaked.found.length === 0 && leaked.hits > 5, leaked);
+    // (and nothing a tag could pick up: no dataLayer at all)
+    const leaked = await pg.evaluate(() => ({ dataLayer: !!window.dataLayer, tracker: !!window.PMCAnalytics }));
+    check("no tracker and no dataLayer on the sign-up page while things are typed", !leaked.dataLayer && !leaked.tracker, leaked);
     db.once.signup = { delay: 700 };
     const nav = pg.waitForNavigation({ waitUntil: "networkidle0" });
     await pg.click("#form button[type=submit]");
@@ -325,8 +323,8 @@ const FAKE_TURNSTILE = `
     check("signed up: on to the account page - the name, the email, “Not confirmed yet” with Resend, the welcome", acct.path === "/account" && acct.name === NEW_NAME && acct.email === NEW_EMAIL && /Not confirmed yet/.test(acct.badge) && acct.resend && /Welcome!/.test(acct.flash) && acct.user === NEW_EMAIL, acct);
     check("the backend has the new user (unconfirmed), signed in", db.users.get(NEW_EMAIL) && !db.users.get(NEW_EMAIL).emailVerified && db.users.get(NEW_EMAIL).name === NEW_NAME);
     if (OUT) await shot(pg, "account_unconfirmed");
-    const acctSent = await pg.evaluate(() => JSON.stringify(window.PMCAnalytics.sent) + JSON.stringify(window.dataLayer || []));
-    check("analytics on the account page: not the email it shows", !acctSent.includes(NEW_EMAIL.split("@")[0]));
+    const acctSent = await pg.evaluate(() => ({ tracker: !!window.PMCAnalytics, dataLayer: !!window.dataLayer }));
+    check("the account page (it shows the email): no tracker, no dataLayer", !acctSent.tracker && !acctSent.dataLayer, acctSent);
 
     // ---- the account page ----
     await pg.click("#resendBtn");
@@ -494,8 +492,8 @@ const FAKE_TURNSTILE = `
     await pg.waitForFunction(() => /confirmed/.test(document.getElementById("status").textContent), { timeout: 5000 }).catch(() => {});
     let v = await pg.evaluate(() => ({ status: document.getElementById("status").textContent, account: !document.getElementById("toAccount").hidden, addr: location.href }));
     check("verify: confirmed as the page opens - “Your email address is confirmed”, Go to my account", /Your email address is confirmed/.test(v.status) && v.account && db.users.get(NEW_EMAIL).emailVerified && !/verify-good/.test(v.addr), v);
-    const vLeak = await pg.evaluate(() => (JSON.stringify(window.PMCAnalytics.sent) + JSON.stringify(window.dataLayer || [])).includes("verify-good"));
-    check("analytics: not the code", !vLeak);
+    const vLeak = await pg.evaluate(() => !!window.PMCAnalytics || !!window.dataLayer);
+    check("verify page (its code in the link): no tracker, no dataLayer", !vLeak);
     if (OUT) await shot(pg, "verify_done");
     // a used link, signed in and not confirmed: a new link from here
     const other = addUser("second@example.com", "eight ball break", "", false);

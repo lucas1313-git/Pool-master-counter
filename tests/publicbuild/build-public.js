@@ -105,4 +105,12 @@ for (const rel of files) {
 fs.writeFileSync(path.join(out, "404.html"), '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Not found</title><body style="background:#1a0a0a;color:#f6efe9;font:18px system-ui;text-align:center;padding:60px 16px"><p>Not found.</p><p><a href="/" style="color:#e8b923">🎱 Pool Master Counter</a></p>');
 // GitHub Pages: serve files as they are (no Jekyll processing)
 fs.writeFileSync(path.join(out, ".nojekyll"), "");
+// Response headers on poolmastercounter.com (Cloudflare reads _headers; it isn't served): the whole
+// site HTTPS-only and its files taken as the type they're sent as; the 👤 account pages never framed by
+// another site, and their Referer only ever the bare site (a reset or confirm code in the address never
+// leaves it - not "no-referrer": the pages' sign-in requests need their Origin) - the security review,
+// 2026-12-06
+const accountPaths = ACCOUNT_PAGES.map((f) => f.replace(/\.html$/, "")).reduce((list, p) => list.concat(["/" + p, "/" + p + ".html"]), []);
+fs.writeFileSync(path.join(out, "_headers"), ["/*", "  Strict-Transport-Security: max-age=31536000", "  X-Content-Type-Options: nosniff", ""].concat(
+  accountPaths.reduce((lines, p) => lines.concat([p, "  X-Frame-Options: DENY", "  Content-Security-Policy: frame-ancestors 'none'", "  Referrer-Policy: strict-origin", ""]), [])).join("\n"));
 console.log("public build: " + files.length + " files, code " + (before / 1024 / 1024).toFixed(2) + " MB -> " + (after / 1024 / 1024).toFixed(2) + " MB, in " + out);
