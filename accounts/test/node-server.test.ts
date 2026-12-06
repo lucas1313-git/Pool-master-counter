@@ -64,7 +64,7 @@ describe('Node server', () => {
     }
   });
 
-  it('runs a whole sign-up, verify, sign-out, forgot, reset, sign-in round over HTTP', async () => {
+  it('runs a whole sign-up, refused sign-in, resend, confirm, sign-in, sign-out, forgot, reset, sign-in round over HTTP', async () => {
     const origin = server.url;
     let cookie = '';
     const call = async (method: string, path: string, body?: unknown) => {
@@ -86,15 +86,28 @@ describe('Node server', () => {
 
     let r = await call('POST', '/signup', { email: 'node@example.com', password: 'rack them up again', name: 'Node' });
     assert.equal(r.status, 201);
-    assert.equal((await call('GET', '/me')).json.user.email, 'node@example.com');
+    assert.equal(r.json.confirmationSent, true);
+    assert.equal(cookie, '', 'sign-up signs nobody in');
+    assert.equal((await call('GET', '/me')).status, 401);
+    r = await call('POST', '/login', { email: 'node@example.com', password: 'rack them up again' });
+    assert.equal(r.status, 403);
+    assert.equal(r.json.error, 'email_not_verified');
+    assert.equal(cookie, '');
+    assert.equal((await call('POST', '/email/resend', { email: 'node@example.com' })).status, 202);
+    await new Promise((done) => setTimeout(done, 50)); // the email goes out after the answer
 
-    // In development the email links point at this server.
+    // In development the email links point at this server. Two links now; the newest is used.
     const outbox = await (await fetch(`${server.url}/api/account/dev/outbox?to=node@example.com`)).json();
+    assert.equal(outbox.messages.filter((m: { kind: string }) => m.kind === 'verify-email').length, 2);
     const verifyLink = new URL(outbox.messages[0].link);
     assert.equal(verifyLink.origin, server.url);
     assert.equal(verifyLink.pathname, '/verify-email');
     r = await call('POST', '/email/verify', { token: verifyLink.searchParams.get('token') });
     assert.equal(r.json.user.emailVerified, true);
+    assert.equal(cookie, '', 'confirming signs nobody in');
+    r = await call('POST', '/login', { email: 'node@example.com', password: 'rack them up again' });
+    assert.equal(r.status, 200);
+    assert.equal((await call('GET', '/me')).json.user.emailVerified, true);
 
     assert.equal((await call('POST', '/logout')).status, 204);
     assert.equal((await call('GET', '/me')).status, 401);

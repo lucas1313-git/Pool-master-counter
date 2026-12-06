@@ -7,6 +7,7 @@ export type ErrorCode =
   | 'email_taken'
   | 'rate_limited'
   | 'invalid_credentials'
+  | 'email_not_verified'
   | 'not_signed_in'
   | 'invalid_token'
   | 'origin_not_allowed'
@@ -40,6 +41,9 @@ export const invalidInput = (field: string, message: string) => new ApiError(400
 export const invalidCredentials = () =>
   new ApiError(401, 'invalid_credentials', "That email and password don't match an account.");
 export const notSignedIn = () => new ApiError(401, 'not_signed_in', 'You are not signed in.');
+/** The right password (or a session) for an account whose email address is not confirmed yet. */
+export const emailNotVerified = () =>
+  new ApiError(403, 'email_not_verified', 'Confirm your email address first - we sent you a link when you signed up.');
 export const invalidToken = () =>
   new ApiError(400, 'invalid_token', 'This link is invalid, has expired or was already used. Ask for a new one.', {
     field: 'token',

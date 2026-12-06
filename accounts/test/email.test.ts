@@ -94,6 +94,7 @@ describe('message content', () => {
   });
   it('says how long links last', () => {
     assert.match(verificationEmail('x@example.com', null, 'l').text, /7 days/);
+    assert.match(verificationEmail('x@example.com', null, 'l').text, /If you didn't create this account, ignore this email\./);
     assert.match(passwordResetEmail('x@example.com', null, 'l').text, /1 hour/);
   });
 });

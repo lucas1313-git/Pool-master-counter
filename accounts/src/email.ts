@@ -218,8 +218,12 @@ function greeting(name: string | null): string {
 
 export function verificationEmail(to: string, name: string | null, link: string): EmailMessage {
   const title = 'Confirm your email';
-  const lines = ['Thanks for creating a Pool Master Counter account. Please confirm this is your email address.'];
-  const after = "This link works for 7 days. If you didn't create an account, you can ignore this email.";
+  const lines = [
+    'Thanks for creating a Pool Master Counter account. Please confirm this is your email address - then you can sign in.',
+  ];
+  // (the page the link opens asks for a click before it confirms anything: a mail scanner opening the
+  // link confirms nothing; confirming never signs in - whoever signed up may not be the address's owner)
+  const after = "This link works for 7 days. If you didn't create this account, ignore this email.";
   return {
     kind: 'verify-email',
     to,

@@ -59,7 +59,7 @@ describe('password hashing', () => {
 
   it('flags hashes made with other settings for re-hashing, and sign-in upgrades them', async () => {
     const h = new Harness();
-    const { user } = await h.signup('upgrade@example.com');
+    const { user } = await h.signupConfirmed('upgrade@example.com');
     const weaker = createPasswordHasher({ params: { logN: 10, r: 4, p: 1 } });
     const oldHash = await weaker.hash(GOOD_PASSWORD);
     assert.equal(h.hasher.needsRehash(oldHash), true);

@@ -2,7 +2,8 @@
 // database, no Cloudflare login, nothing deployed. Run with `npm run test:workers`.
 //
 // It applies the migrations with `wrangler d1 migrations apply --local`, starts `wrangler dev` on
-// port 4932, walks through sign-up / verify / sign-out / forgot / reset / sign-in over HTTP, and
+// port 4932, walks through sign-up (no session) / sign-in refused until the address is confirmed /
+// resend / confirm / sign-in / sign-out / forgot / reset / sign-in / change over HTTP, and
 // reads the stored password hash back with `wrangler d1 execute --local` to prove scrypt (N=2^15,
 // r=8, p=3) runs inside workerd.
 import assert from 'node:assert/strict';
@@ -112,9 +113,9 @@ try {
 
   r = await call('POST', '/signup', { email: 'worker@example.com', password: 'break and run tonight', name: 'Worker' });
   assert.equal(r.status, 201, JSON.stringify(r.json));
-  const sc = r.setCookies.find((c) => c.startsWith('pmc_session='));
-  assert.ok(sc && /HttpOnly/.test(sc) && /SameSite=Lax/.test(sc) && /Path=\//.test(sc) && /Max-Age=2592000/.test(sc));
-  step(`POST /signup -> 201 with the session cookie (scrypt hash + D1 writes took ${Math.round(r.ms)} ms)`);
+  assert.equal(r.json.confirmationSent, true);
+  assert.equal(r.setCookies.length, 0);
+  step(`POST /signup -> 201 { confirmationSent }, no session cookie (scrypt hash + D1 writes took ${Math.round(r.ms)} ms)`);
 
   const stored = JSON.parse(
     wrangler(['d1', 'execute', 'DB', '--local', '--persist-to', persist, '--json', '--command', 'SELECT password_hash FROM users']),
@@ -124,14 +125,39 @@ try {
   assert.ok(!hash.includes('break and run tonight'));
   step(`stored hash in D1 is scrypt: ${hash.slice(0, 26)}...`);
 
-  assert.equal((await call('GET', '/me')).json.user.email, 'worker@example.com');
-  step('GET /me with the cookie');
+  assert.equal((await call('GET', '/me')).status, 401);
+  r = await call('POST', '/login', { email: 'worker@example.com', password: 'break and run tonight' });
+  assert.equal(r.status, 403);
+  assert.equal(r.json.error, 'email_not_verified');
+  assert.equal(r.setCookies.length, 0);
+  step('not confirmed yet: GET /me -> 401, the right password -> 403 email_not_verified, no cookie');
 
-  const verify = await latestLink('worker@example.com', 'verify-email');
+  const first = await latestLink('worker@example.com', 'verify-email');
+  r = await call('POST', '/email/resend', { email: 'worker@example.com' });
+  assert.equal(r.status, 202);
+  assert.deepEqual(r.json, { ok: true });
+  const unknownResend = await call('POST', '/email/resend', { email: 'nobody@example.com' });
+  assert.deepEqual(unknownResend.json, r.json);
+  let verify = await latestLink('worker@example.com', 'verify-email');
+  for (let i = 0; i < 20 && verify.href === first.href; i++) {
+    await new Promise((done) => setTimeout(done, 100));
+    verify = await latestLink('worker@example.com', 'verify-email');
+  }
+  assert.notEqual(verify.href, first.href);
+  step('POST /email/resend without a session -> 202 (the same for an unknown address), a new link emailed');
+
   assert.equal(verify.origin, BASE);
   r = await call('POST', '/email/verify', { token: verify.searchParams.get('token') });
   assert.equal(r.json.user.emailVerified, true);
-  step('POST /email/verify with the emailed link');
+  assert.equal(r.setCookies.length, 0);
+  step('POST /email/verify with the emailed link -> confirmed, still no cookie');
+
+  r = await call('POST', '/login', { email: 'worker@example.com', password: 'break and run tonight' });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  const sc = r.setCookies.find((c) => c.startsWith('pmc_session='));
+  assert.ok(sc && /HttpOnly/.test(sc) && /SameSite=Lax/.test(sc) && /Path=\//.test(sc) && /Max-Age=2592000/.test(sc));
+  assert.equal((await call('GET', '/me')).json.user.email, 'worker@example.com');
+  step('POST /login once confirmed -> 200 with the session cookie; GET /me with it');
 
   r = await call('POST', '/logout', undefined, 'https://evil.example');
   assert.equal(r.status, 403);
