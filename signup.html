@@ -19,7 +19,7 @@
     <h1 id="title" data-i18n="acct.signupTitle">Create your account</h1>
     <p class="intro" data-i18n="acct.signupIntro">Sign up with your email address. The scoreboard keeps working without an account.</p>
     <p class="status" id="status" role="status" aria-live="polite"></p>
-    <form id="form" novalidate>
+    <form id="form" method="post" novalidate>
       <div class="field">
         <label for="name" data-i18n="acct.nameOptional">Your name (optional)</label>
         <input id="name" name="name" type="text" autocomplete="name" maxlength="100" aria-describedby="name-error">
@@ -49,7 +49,7 @@
 </main>
 <script src="js/analytics.js?v=20261206acct"></script>
 <script src="js/camera-i18n.js?v=20261206acct"></script>
-<script src="js/account-client.js?v=20261206acct"></script>
+<script src="js/account-client.js?v=20261206acct2"></script>
 <script>
 (function () {
   var A = window.PMCAccount;

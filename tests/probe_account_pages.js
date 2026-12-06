@@ -1,6 +1,6 @@
 // 👤 The account pages (signup, login, forgot-password, reset-password, verify-email, account - js/account-client.js),
 // 2026-12-06, the owner: "a separate accounts system for future paying customers: sign up, sign in, password
-// recovery, no payments yet". The backend (accounts/) isn't here: this probe's own server (4957) serves the
+// recovery, no payments yet". The backend (accounts/) isn't here: this probe's own server (4910, or PROBE_PORT) serves the
 // repo's files as Cloudflare does (/login is login.html) plus an in-memory fake of the contract at
 // /api/account/* - it checks every POST's Origin and Content-Type as the real one does.
 // Checks: not signed in, /account goes to sign in; sign up - the checks before sending (nothing sent), a weak
@@ -23,7 +23,7 @@ const path = require("path");
 const crypto = require("crypto");
 const EXE = "/Users/lucmartin/.cache/puppeteer/chrome/mac_arm-154.0.8037.57/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
 const REPO = path.resolve(process.env.PMC_SITE || path.join(__dirname, "..")); // (PMC_SITE=<dir>: another build - the public one)
-const PORT = 4957, ORIGIN = "http://localhost:" + PORT, BASE = ORIGIN + "/";
+const PORT = Number(process.env.PROBE_PORT) || 4910, ORIGIN = "http://localhost:" + PORT, BASE = ORIGIN + "/";
 const OUT = process.argv[2];
 let fails = 0;
 function check(label, ok, extra) { console.log((ok ? "PASS " : "FAIL ") + label + (extra !== undefined && !ok ? "  " + JSON.stringify(extra) : "")); if (!ok) fails++; }
@@ -100,8 +100,10 @@ function api(req, res, route, body) {
       return send(res, 204);
     }
     case "password/forgot": {
+      // (as the real one: the security check first - then 202, account or not)
+      if (db.config.turnstileSiteKey && !(typeof body.turnstileToken === "string" && /^tok-/.test(body.turnstileToken))) return err(res, 400, "turnstile_failed", "Turnstile failed.", { field: "turnstileToken" });
       db.forgot.push(body);
-      return send(res, 202, {});
+      return send(res, 202, { ok: true });
     }
     case "password/reset": {
       const email = db.resetTokens.get(body.token);
@@ -130,8 +132,10 @@ function api(req, res, route, body) {
     }
     case "email/resend": {
       if (!me) return err(res, 401, "not_signed_in", "Not signed in.");
+      // (as the real one: nothing sent when it's confirmed already)
+      if (me.emailVerified) return send(res, 202, { ok: true, alreadyVerified: true });
       db.resent.push(me.email);
-      return send(res, 202, {});
+      return send(res, 202, { ok: true });
     }
   }
   return err(res, 404, "not_found", "No such endpoint.");
@@ -192,8 +196,8 @@ const FAKE_TURNSTILE = `
     const pg = await ctx.newPage();
     pg.on("pageerror", (e) => errors.push(pg.url() + ": " + e.message));
     pg.on("console", (m) => {
-      // (a 4xx the page asked for is the backend answering, not an error in the page)
-      if (m.type() === "error" && !/Failed to load resource: the server responded with a status of 4\d\d/.test(m.text())) errors.push(pg.url() + ": console " + m.text());
+      // (a 4xx or 5xx the page asked for is the backend answering - this probe makes it - not an error in the page)
+      if (m.type() === "error" && !/Failed to load resource: the server responded with a status of [45]\d\d/.test(m.text())) errors.push(pg.url() + ": console " + m.text());
     });
     await pg.setRequestInterception(true);
     pg.on("request", (r) => {
@@ -334,6 +338,16 @@ const FAKE_TURNSTILE = `
     await pg.waitForFunction(() => /Too many tries/.test(document.getElementById("status").textContent), { timeout: 5000 }).catch(() => {});
     s = await status(pg);
     check("…too many tries (429, retryAfter 300): “Please wait 5 minutes”", /Too many tries\. Please wait 5 minutes/.test(s.text) && /error/.test(s.cls), s);
+    // confirmed meanwhile (another device): the backend sends nothing and says alreadyVerified
+    db.users.get(NEW_EMAIL).emailVerified = true;
+    const resentBefore = db.resent.length;
+    await pg.click("#resendBtn");
+    await pg.waitForFunction(() => document.getElementById("verifyBox").hidden, { timeout: 5000 }).catch(() => {});
+    const already = await pg.evaluate(() => ({ status: document.getElementById("status").textContent, badge: document.getElementById("verifiedBadge").textContent, box: document.getElementById("verifyBox").hidden }));
+    check("…confirmed meanwhile (202 alreadyVerified): “Your email address is confirmed”, ✓ Confirmed, no Resend - not “Sent”", /is confirmed/.test(already.status) && !/Sent\./.test(already.status) && /Confirmed/.test(already.badge) && already.box && db.resent.length === resentBefore, already);
+    db.users.get(NEW_EMAIL).emailVerified = false;
+    await pg.reload({ waitUntil: "networkidle0" });
+    await pg.waitForSelector("#who:not([hidden])", { timeout: 5000 }).catch(() => {});
     const pwAuto = await pg.evaluate(() => ["currentPassword", "newPassword", "pwUser"].map((id) => document.getElementById(id).getAttribute("autocomplete")).join());
     check("change password: autocomplete current-password / new-password (+ username for password managers)", pwAuto === "current-password,new-password,username", pwAuto);
     await type(pg, "#currentPassword", "not my password");
@@ -392,6 +406,24 @@ const FAKE_TURNSTILE = `
     await type(pg, "#password", "green felt rails");
     await submitAway(pg);
     check("?next=//evil.example/ (another site): the account page instead", (await here(pg)) === "/account", await here(pg));
+    // the same, dressed up: paths the browser tidies into "//evil.example" (location.replace would leave the site)
+    const sneaky = await pg.evaluate(() => {
+      const out = {};
+      ["/.//evil.example", "/..//evil.example", "/a/..//evil.example", "/%2e//evil.example", "/./\\evil.example", "/about?x=1#y"].forEach((n) => {
+        history.replaceState(null, "", "/login?next=" + encodeURIComponent(n));
+        out[n] = window.PMCAccount.next();
+      });
+      history.replaceState(null, "", "/account");
+      return out;
+    });
+    check("?next= tidied by the browser into another site (/.//evil.example, /..//, /%2e//, /./\\): refused; a plain path kept", Object.keys(sneaky).every((n) => n === "/about?x=1#y" ? sneaky[n] === n : sneaky[n] === null), sneaky);
+    await pg.evaluate(() => fetch("/api/account/logout", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }));
+    await go(pg, "login?next=%2F.%2F%2Fevil.example%2F");
+    await type(pg, "#email", NEW_EMAIL);
+    await type(pg, "#password", "green felt rails");
+    await submitAway(pg);
+    const landed = await pg.evaluate(() => location.origin + location.pathname);
+    check("?next=/.//evil.example/ signed in for real: still on this site, the account page", landed === ORIGIN + "/account", landed);
 
     // ---- forgot ----
     pg = await fresh();
@@ -403,11 +435,21 @@ const FAKE_TURNSTILE = `
     if (OUT) await shot(pg, "forgot_sent");
     await pg.click("#againBtn");
     await type(pg, "#email", "nobody@example.com");
-    db.once["password/forgot"] = { status: 400, body: { error: "invalid_input", message: "Nope." } };
     await submit(pg);
     const unknown = await status(pg);
-    check("forgot, an unknown email (even a 400): the very same sentence", unknown.text === known.text, { unknown, known });
+    check("forgot, an unknown email (202 as for any): the very same sentence", unknown.text === known.text && db.forgot.slice(-1)[0].email === "nobody@example.com", { unknown, known });
+    // an error is never "we've sent a link": none went (and none of them says anything about the account)
     await pg.click("#againBtn");
+    await type(pg, "#email", "odd@example.com");
+    db.once["password/forgot"] = { status: 400, body: { error: "invalid_input", message: "Enter a valid email address.", field: "email" } };
+    await submit(pg);
+    e = await field(pg, "email");
+    s = await status(pg);
+    check("forgot, 400 invalid_input (field email): said under the email, no “we've sent a link”, the form still there", e.invalid && /check what you typed/.test(e.error) && !/sent a link/.test(s.text) && !(await pg.$eval("#form", (f) => f.hidden)), { e, s });
+    db.once["password/forgot"] = { status: 500, body: { error: "server_error", message: "Oops." } };
+    await submit(pg);
+    s = await status(pg);
+    check("forgot, 500: “Something went wrong on our side”, not “sent”", /went wrong on our side/.test(s.text) && !/sent a link/.test(s.text) && !(await pg.$eval("#form", (f) => f.hidden)), s);
     await type(pg, "#email", "taken@example.com");
     db.once["password/forgot"] = { status: 429, body: { error: "rate_limited", message: "Slow down.", retryAfter: 120 } };
     await submit(pg);
@@ -471,6 +513,15 @@ const FAKE_TURNSTILE = `
     await pg.click("#resendBtn");
     await pg.waitForFunction(() => /Sent\./.test(document.getElementById("status").textContent), { timeout: 5000 }).catch(() => {});
     check("…Send a new link: POST email/resend, “Sent.”", db.resent.slice(-1)[0] === other.email && /Sent\./.test(await pg.$eval("#status", (el) => el.textContent)));
+    // the newer link used meanwhile (another tab), then Send a new link here: alreadyVerified - confirmed, nothing sent
+    await go(pg, "verify-email?token=verify-used-0001");
+    await pg.waitForFunction(() => !document.getElementById("resendBtn").hidden, { timeout: 5000 }).catch(() => {});
+    other.emailVerified = true;
+    const resentBefore2 = db.resent.length;
+    await pg.click("#resendBtn");
+    await pg.waitForFunction(() => /is confirmed/.test(document.getElementById("status").textContent), { timeout: 5000 }).catch(() => {});
+    v = await pg.evaluate(() => ({ status: document.getElementById("status").textContent, resend: !document.getElementById("resendBtn").hidden, account: !document.getElementById("toAccount").hidden }));
+    check("verify, Send a new link once it's confirmed elsewhere (202 alreadyVerified): “is confirmed”, no button, nothing sent", /Your email address is confirmed/.test(v.status) && !v.resend && v.account && db.resent.length === resentBefore2, v);
     if (OUT) await shot(pg, "verify_resent");
     // signed out
     pg = await fresh();
@@ -507,6 +558,19 @@ const FAKE_TURNSTILE = `
     await type(pg, "#email", "taken@example.com");
     await submit(pg);
     check("Turnstile on forgot: its token sent with the email", db.forgot.slice(-1)[0].turnstileToken === "tok-1" && /If an account exists/.test((await status(pg)).text), db.forgot.slice(-1)[0]);
+    // the security check failing (400 turnstile_failed): no link went - said so, a new token, the form kept
+    await pg.click("#againBtn");
+    await type(pg, "#email", "taken@example.com");
+    const forgotBefore = db.forgot.length;
+    db.once["password/forgot"] = { status: 400, body: { error: "turnstile_failed", message: "Turnstile failed.", field: "turnstileToken" } };
+    await submit(pg);
+    s = await status(pg);
+    await sleep(100);
+    const tsResets = await pg.evaluate(() => window.__ts.resets);
+    check("Turnstile on forgot failing (400 turnstile_failed): “The security check didn't go through”, not “we've sent a link”, the form kept, a new token asked for", /security check didn't go through/.test(s.text) && !/sent a link/.test(s.text) && !(await pg.$eval("#form", (f) => f.hidden)) && db.forgot.length === forgotBefore && tsResets === 2, { s, tsResets });
+    if (OUT) await shot(pg, "forgot_turnstile_failed");
+    await submit(pg);
+    check("…the next try with the new token: sent", /If an account exists/.test((await status(pg)).text) && /^tok-/.test(db.forgot.slice(-1)[0].turnstileToken) && db.forgot.slice(-1)[0].turnstileToken !== "tok-1", db.forgot.slice(-1)[0]);
     db.config.turnstileSiteKey = null;
 
     // ---- the backend not there (the live site before it's mounted: Cloudflare's 404 page) ----
@@ -545,6 +609,44 @@ const FAKE_TURNSTILE = `
     const htmlLinks = await pg.evaluate(() => [...document.querySelectorAll("a[data-page]")].map((a) => a.getAttribute("href")));
     check("addressed as login.html: links to signup.html and forgot-password.html", htmlLinks.includes("signup.html") && htmlLinks.includes("forgot-password.html"), htmlLinks);
 
+    // ---- every form posts (Enter before the scripts are in must not put a password in the address) ----
+    const methods = [];
+    for (const name of ["signup", "login", "forgot-password", "reset-password?token=x", "account"]) {
+      await go(pg, name);
+      methods.push(...(await pg.evaluate((n) => [...document.forms].map((f) => n + ":" + f.id + ":" + f.method), name)));
+    }
+    check("every account form is method=post (" + methods.length + ")", methods.length === 5 && methods.every((m) => /:post$/.test(m)), methods);
+    // without the page's script (blocked, or not in yet): the browser's own submit doesn't put them in the address
+    const noJs = await fresh();
+    await noJs.setJavaScriptEnabled(false);
+    await go(noJs, "login");
+    await noJs.type("#email", "nojs@example.com");
+    await noJs.type("#password", "typed before the script");
+    await Promise.all([noJs.waitForNavigation({ waitUntil: "networkidle0" }).catch(() => {}), noJs.keyboard.press("Enter")]);
+    const noJsAt = noJs.url();
+    check("no script, Enter: the email and password not in the address (" + noJsAt.replace(ORIGIN, "") + ")", !/nojs|typed|password=/.test(noJsAt), noJsAt);
+
+    // ---- inside another site's frame: hidden (clickjacking); inside the site's own: shown ----
+    // (another site: a page of its own origin - "null" - with this site's sign-in page in a frame)
+    const framer = await fresh();
+    await framer.setContent("<iframe id=f src='" + ORIGIN + "/login' width=600 height=600></iframe>");
+    await framer.waitForFunction((o) => window.frames.length === 1, { timeout: 5000 }, ORIGIN).catch(() => {});
+    let framed = null;
+    for (let i = 0; i < 50 && !framed; i++) {
+      framed = framer.frames().find((fr) => fr.url().startsWith(ORIGIN + "/login")) || null;
+      if (!framed) await sleep(100);
+    }
+    if (framed) await framed.waitForFunction(() => !!window.PMCAccount, { timeout: 5000 }).catch(() => {});
+    const framedDisplay = framed ? await framed.evaluate(() => document.documentElement.style.display) : "no frame: " + framer.frames().map((fr) => fr.url()).join();
+    await go(pg, "about");
+    const ownDisplay = await pg.evaluate(() => new Promise((ok) => {
+      const f = document.createElement("iframe");
+      f.src = "/login";
+      f.onload = () => ok(f.contentDocument.documentElement.style.display);
+      document.body.appendChild(f);
+    }));
+    check("framed by another site: the page hidden; framed by this site: shown", framedDisplay === "none" && ownDisplay === "", { framedDisplay, ownDisplay });
+
     // ---- every page at phone width: nothing wider than the screen ----
     pg = await fresh();
     await pg.setViewport({ width: 390, height: 844 });
@@ -561,7 +663,7 @@ const FAKE_TURNSTILE = `
     // ---- what went out ----
     const leaks = db.log.filter((r) => typed.some((t) => decodeURIComponent(r.url).toLowerCase().includes(t.toLowerCase())));
     check("no typed email or password in any address asked for (" + db.log.length + " requests)", leaks.length === 0, leaks.map((r) => r.url));
-    const posts = db.log.filter((r) => r.method === "POST");
+    const posts = db.log.filter((r) => r.method === "POST" && r.path.startsWith("/api/account/")); // (not the no-script form post above)
     check("every POST (" + posts.length + ") JSON with this site's Origin", posts.length > 15 && posts.every((r) => /^application\/json/.test(r.type) && r.origin === ORIGIN), posts.filter((r) => !/^application\/json/.test(r.type) || r.origin !== ORIGIN));
     check("no page errors", errors.length === 0, errors);
   } catch (e) {
