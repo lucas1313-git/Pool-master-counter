@@ -13,24 +13,44 @@ export type ErrorCode =
   | 'origin_not_allowed'
   | 'payload_too_large'
   | 'not_found'
-  | 'server_error';
+  | 'server_error'
+  // spaces (shared sessions) - see docs/sessions-api.md
+  | 'forbidden'
+  | 'unsupported_media_type'
+  | 'conflict'
+  | 'already_member'
+  | 'not_pending'
+  | 'cannot_decide_own_request'
+  | 'owner_must_transfer'
+  | 'limit_reached'
+  | 'quota_exceeded'
+  | 'storage_full'
+  | 'busy';
 
-export type ErrorStatus = 400 | 401 | 403 | 404 | 409 | 413 | 429 | 500;
+export type ErrorStatus = 400 | 401 | 403 | 404 | 409 | 413 | 415 | 429 | 500 | 503 | 507;
 
 export class ApiError extends Error {
   readonly status: ErrorStatus;
   readonly code: ErrorCode;
   readonly field: string | undefined;
   readonly retryAfter: number | undefined;
-  constructor(status: ErrorStatus, code: ErrorCode, message: string, extra: { field?: string; retryAfter?: number } = {}) {
+  /** More fields for the answer (e.g. a write's conflicts); never overrides error / message / field. */
+  readonly details: Record<string, unknown> | undefined;
+  constructor(
+    status: ErrorStatus,
+    code: ErrorCode,
+    message: string,
+    extra: { field?: string; retryAfter?: number; details?: Record<string, unknown> } = {},
+  ) {
     super(message);
     this.status = status;
     this.code = code;
     this.field = extra.field;
     this.retryAfter = extra.retryAfter;
+    this.details = extra.details;
   }
   toJSON(): Record<string, unknown> {
-    const body: Record<string, unknown> = { error: this.code, message: this.message };
+    const body: Record<string, unknown> = { ...this.details, error: this.code, message: this.message };
     if (this.field !== undefined) body.field = this.field;
     if (this.retryAfter !== undefined) body.retryAfter = this.retryAfter;
     return body;
@@ -50,3 +70,8 @@ export const invalidToken = () =>
   });
 export const rateLimited = (retryAfter: number) =>
   new ApiError(429, 'rate_limited', 'Too many attempts. Please wait a little and try again.', { retryAfter });
+
+/** A space (or request, invite, member) the caller can't see - the same answer whether it exists or not. */
+export const notFound = (what = 'session') => new ApiError(404, 'not_found', `There is no such ${what}, or you don't have access to it.`);
+/** A member of the space whose role doesn't allow this. */
+export const forbidden = (message = "Your role in this session doesn't allow that.") => new ApiError(403, 'forbidden', message);

@@ -1,5 +1,5 @@
-// Outgoing email (verification and password-reset links), behind one small interface so the
-// provider can change without touching the routes.
+// Outgoing email (verification and password-reset links, and the spaces' short notices), behind one
+// small interface so the provider can change without touching the routes.
 //
 //   cloudflare      Cloudflare Email Sending through the Worker binding env.EMAIL (production default
 //                   on Workers once the domain is onboarded). No API key needed.
@@ -11,7 +11,7 @@
 import type { Config, EnvVars } from './config.ts';
 
 export interface EmailMessage {
-  kind: 'verify-email' | 'reset-password';
+  kind: 'verify-email' | 'reset-password' | 'manager-request' | 'space-invite';
   to: string;
   subject: string;
   text: string;
@@ -245,6 +245,46 @@ export function passwordResetEmail(to: string, name: string | null, link: string
     subject: 'Reset your Pool Master Counter password',
     text: `${greeting(name)}\n\n${lines.join('\n\n')}\n\nChoose a new password:\n${link}\n\n${after}\n\nPool Master Counter`,
     html: layout(title, greeting(name), lines, 'Choose a new password', link, after),
+    link,
+  };
+}
+
+// The spaces' (shared sessions') notices. On purpose they carry no token and no text a user typed (no
+// session name, no requester or inviter name): anyone can create a session with any name and make these
+// go out from our address, so a name could be a phishing line. They only say where to look.
+
+export function managerRequestEmail(to: string, link: string, asSiteManager: boolean): EmailMessage {
+  const title = 'A manager request is waiting';
+  const lines = [
+    asSiteManager
+      ? 'Someone asked to become a manager of a Pool Master Counter session. As a site manager, you can approve or deny it.'
+      : 'Someone asked to become a manager of one of your Pool Master Counter sessions. You can approve or deny it.',
+    'Sign in and open the management page to see who it is.',
+  ];
+  const after = "If you don't recognise the request, deny it - nothing changes until someone approves it.";
+  return {
+    kind: 'manager-request',
+    to,
+    subject: 'A manager request is waiting - Pool Master Counter',
+    text: `Hi,\n\n${lines.join('\n\n')}\n\n${link}\n\n${after}\n\nPool Master Counter`,
+    html: layout(title, 'Hi,', lines, 'Open the management page', link, after),
+    link,
+  };
+}
+
+export function spaceInviteEmail(to: string, link: string): EmailMessage {
+  const title = "You're invited to a shared session";
+  const lines = [
+    'Someone invited this email address to a shared session on Pool Master Counter (a pool scoreboard).',
+    'To accept or decline, sign in - or create an account - with this address, confirm it, then open the management page.',
+  ];
+  const after = "If you weren't expecting this, ignore this email: nothing happens unless you accept. This invitation works for 14 days.";
+  return {
+    kind: 'space-invite',
+    to,
+    subject: "You're invited to a shared session - Pool Master Counter",
+    text: `Hi,\n\n${lines.join('\n\n')}\n\n${link}\n\n${after}\n\nPool Master Counter`,
+    html: layout(title, 'Hi,', lines, 'Open the management page', link, after),
     link,
   };
 }

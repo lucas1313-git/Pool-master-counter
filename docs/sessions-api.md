@@ -1,0 +1,444 @@
+# Shared sessions API ("spaces") - the contract
+
+The backend for the **online database** mode of the full version. The owner, 2026-12-06: *"in the
+full version, I would like the option to be using the DB or the local (default)…"*
+
+This document is what the app-side storage switch, the management pages (`/manage`, `/admin`) and
+the security pass build from. The code is in [`accounts/`](../accounts/): `src/spaces.ts` (routes),
+`src/space-store.ts` (SQL), `migrations/0002_spaces.sql` (schema). Tests: `accounts/test/space-*.test.ts`,
+`accounts/test/spaces.test.ts`, and the space round trip in `accounts/test/workers-smoke.ts`.
+
+## Words
+
+| The owner and the pages say | The code, schema and API paths say | What it is |
+|---|---|---|
+| **session** | **space** (`/spaces`, table `spaces`) | A named, shared dataset: one group's players, games and history, e.g. "Tuesday 8-Ball at Joe's". (`sessions` in the database and the `pmc_session` cookie are *sign-in* sessions - a different thing.) |
+| session manager / owner | `owner` | Exactly one per space: its creator, or whoever it was handed to |
+| sub-manager | `manager` | Named by the owner, or a request approved by the owner or a site manager |
+| player | `player` | Was given access: reads the space's data, can't change it |
+| site manager | site manager (`ADMIN_EMAILS`) | lucas1313@gmail.com (the env var `ADMIN_EMAILS`, comma-separated). Sees and does everything on every space |
+
+## Ground rules for every client
+
+- **Same origin, cookie auth.** Everything is under `/api/account`, on the site's own origin
+  (`https://poolmastercounter.com/api/account/...`). Sign in with `POST /api/account/login` (see
+  `accounts/README.md`); the HttpOnly cookie `pmc_session` does the rest. Send
+  `credentials: "same-origin"`. There are no CORS headers: other sites can't call this API.
+- **Confirmed email only.** Every endpoint here needs a signed-in user with a confirmed address (the
+  same rule as `/me`). No session → `401 not_signed_in`; a session of an unconfirmed address →
+  `403 email_not_verified`, and that session is ended.
+- **Every state-changing request** (`POST`) must:
+  - carry an `Origin` from `ALLOWED_ORIGINS` (browsers do this) → else `403 origin_not_allowed`;
+  - carry `Content-Type: application/json` → else `415 unsupported_media_type`;
+  - have a JSON **object** body; send `{}` when there is nothing to say;
+  - contain **only the fields listed** for that endpoint. Any other field (a `role`, an `ownerId`, a
+    `spaceId`, `__proto__`...) is refused with `400 invalid_input` and `field` naming it - never
+    silently ignored.
+- **Body size**: 16 KB, except `docs/get` (64 KB) and `docs/write` (8 MiB) → else `413 payload_too_large`.
+- **Errors** always look like `{ "error": "<code>", "message": "<plain English>", "field"?: "...",
+  "retryAfter"?: <seconds>, ...details }`. `429` also sends a `Retry-After` header. Show `message`, or
+  your own translation keyed on `error`.
+- **404 means "not for you".** A space you aren't a member of answers `404 not_found` exactly as one
+  that doesn't exist (same body). So do unknown requests, invitations, members.
+  **403 `forbidden`** means you are a member but your role doesn't allow that.
+- **Times** are Unix milliseconds. **Ids**: space ids are 24 characters `[A-Za-z0-9_-]`; user, request
+  and invitation ids are lower-case UUIDs.
+- **Names are untrusted text.** Session names, player names, user names, emails, email hints, and
+  every document value were typed or written by *other people*. The server validates their length and
+  characters but stores them as given and never escapes them. **Clients must render them as text**
+  (`textContent`, `createTextNode`, attribute setters) - never `innerHTML`, never into a URL or a
+  `style` without encoding, never as a selector. Document values written by another manager are input
+  to the app like an imported file: check their shape before using them, and don't merge parsed objects
+  into app state with `Object.assign` / spread without guarding `__proto__` / `constructor` keys.
+
+## Who may do what
+
+✅ allowed, ❌ `403 forbidden`, 🚫 `404 not_found` (not a member, or the space is deleted).
+"Site manager" means a site manager who isn't a member; one who is a member has their role's rights *and*
+the site manager's. Signed out: `401` everywhere; unconfirmed address: `403 email_not_verified` everywhere.
+
+| Action | Owner | Manager | Player | Signed-in non-member | Site manager |
+|---|---|---|---|---|---|
+| Create a space (`POST /spaces`) | ✅ | ✅ | ✅ | ✅ | ✅ |
+| See the space (`GET /spaces/:id`) | ✅ full | ✅ full | ✅ limited | 🚫 | ✅ full |
+| Read documents (changes, get) | ✅ | ✅ | ✅ | 🚫 | ✅ |
+| Write / delete documents | ✅ | ✅ | ❌ | 🚫 | ✅ |
+| See members, requests, invitations, invite code | ✅ | ✅ | ❌ (not in the view) | 🚫 | ✅ |
+| Regenerate the invite code | ✅ | ✅ | ❌ | 🚫 | ✅ |
+| Approve / deny a **join** request | ✅ | ✅ | ❌ | 🚫 | ✅ |
+| Approve / deny a **manager** request | ✅ | ❌ | ❌ | 🚫 | ✅ |
+| Invite a **player** by email; revoke a player invitation | ✅ | ✅ | ❌ | 🚫 | ✅ |
+| Invite a **manager** by email; revoke a manager invitation | ✅ | ❌ | ❌ | 🚫 | ✅ |
+| Remove a **player** | ✅ | ✅ | ❌ | 🚫 | ✅ |
+| Remove a **manager** | ✅ | ❌ | ❌ | 🚫 | ✅ |
+| Make a member manager / player (`members/:id/role`) | ✅ | ❌ | ❌ | 🚫 | ✅ |
+| Link a member to a roster player name | ✅ | ✅ | ❌ | 🚫 | ✅ |
+| See the space's audit trail | ✅ | ✅ | ❌ | 🚫 | ✅ |
+| Rename | ✅ | ❌ | ❌ | 🚫 | ✅ |
+| Transfer ownership | ✅ | ❌ | ❌ | 🚫 | ✅ |
+| Delete (soft) | ✅ | ❌ | ❌ | 🚫 | ✅ |
+| Restore a deleted space | 🚫 | 🚫 | 🚫 | 🚫 | ✅ (`/admin`) |
+| Ask to be a manager (`request-manager`) | `409` | `409` | ✅ | (use `join` with `as: "manager"`) | 🚫 (use `join`) |
+| Leave | `409 owner_must_transfer` | ✅ | ✅ | 🚫 | 🚫 |
+| `/admin/*` | ❌ | ❌ | ❌ | ❌ | ✅ |
+
+Always, for everyone (site managers included):
+
+- **Nobody answers their own request** (`403 cannot_decide_own_request`).
+- **Nobody changes their own role**; the owner's role changes only by a transfer; the owner can't be
+  removed (`403 forbidden`).
+- Roles, owners and space ids never come from a request body. Space ids come from the path and are
+  checked against the signed-in user's membership in the database on every request; every write that
+  depends on a role checks it again in its own SQL, so a demotion or removal landing at the same moment
+  can't be stepped around.
+
+## Objects
+
+**Space summary** (in `GET /spaces`):
+`{ id, name, role, playerName, memberCount, seq, sizeBytes, docCount, createdAt, updatedAt }` -
+`playerName` is the roster name linked to *me* (or `null`).
+
+**Space view** (`GET /spaces/:id` and most answers that change a space):
+
+```json
+{
+  "id": "Qm9vX3RoZSBjdWUgYmFsbDE", "name": "Tuesday 8-Ball at Joe's",
+  "role": "owner",            // my role; null for a site manager who isn't a member
+  "siteManager": false,       // am I a site manager
+  "createdAt": 1796558400000, "updatedAt": 1796558400000,
+  "seq": 42,                  // the space's change counter (see "Sync")
+  "sizeBytes": 183020, "docCount": 97, "quotaBytes": 52428800, "memberCount": 7,
+  "me": { "userId": "…", "role": "owner", "playerName": "Luc" },
+
+  // owner, managers and site managers only:
+  "inviteCode": "7K2QD-M9XWT-H4FZB-0PAJC",
+  "members":  [ { "userId", "email", "name", "role", "playerName", "joinedAt" } ],
+  "requests": [ { "id", "kind": "join" | "manager", "status": "pending", "createdAt",
+                  "user": { "id", "email", "name" }, "canDecide": true } ],
+  "invites":  [ { "id", "emailHint": "l***@example.com", "role": "player" | "manager",
+                  "status": "pending", "invitedBy": "<userId>", "createdAt", "expiresAt" } ]
+}
+```
+
+(`deletedAt` / `purgeAt` appear only on a deleted space, seen through `/admin`.) Members are listed
+owner first, then managers, then players. `canDecide` says whether *I* may answer that request.
+
+**My request**: `{ id, kind, status, spaceName, createdAt, decidedAt }` - `status` is `pending`,
+`approved`, `denied`, `cancelled` or `superseded` (made moot: e.g. a join request when an invitation
+was accepted or a manager request approved). A requester never sees the space id before being a member.
+
+**My invitation**: `{ id, role, spaceName, createdAt, expiresAt }` (14 days).
+
+**Audit event**: `{ id, at, spaceId, type, actor: { userId, email, name } | null, viaSiteManager,
+target: { userId, email, name } | null, detail }` - `type` is one of `space_created`, `space_renamed`,
+`space_deleted`, `space_restored`, `space_purged`, `invite_code_regenerated`, `owner_transferred`
+(`detail: "previous:<userId>"`), `member_role_changed` (`detail: "player->manager"`), `member_removed`,
+`member_left`, `request_created`, `request_approved`, `request_denied`, `request_cancelled`
+(`detail`: `join`/`manager`), `invite_created`, `invite_revoked`, `invite_accepted`, `invite_declined`
+(`detail`: the role), `player_linked`, `player_unlinked`. No names, emails or codes are kept in it.
+
+**Document**: `{ key, version, seq, deleted, updatedAt, value }` (see "Sync").
+
+## Endpoints
+
+All paths are under `/api/account`. "Body" lists every field allowed. Statuses in **bold** are the
+success answers. `400 invalid_input` (with `field`), `401`, `403 email_not_verified`, `413`, `415`,
+`429` and `500` can come from any endpoint and aren't repeated.
+
+### My spaces, requests and invitations
+
+| Method and path | Body | Answers |
+|---|---|---|
+| `POST /spaces` | `{ name }` (1-80 characters after trimming; no control, bidi-override or invisible characters; emoji fine) | **`201 { space }`** (view; I'm the owner; empty; a fresh invite code). `409 limit_reached` (I own `SPACES_PER_USER` spaces - deleted ones count until purged - or I'm in 200 spaces) |
+| `GET /spaces` | | **`200 { siteManager, spaces: [summary] }`** - the spaces I'm a member of (not deleted), oldest first |
+| `POST /spaces/join` | `{ inviteCode, as?: "player" \| "manager" }` (code in any case, with or without dashes/spaces; `O`→`0`, `I`/`L`→`1`) | **`202 { request: { id, kind, status, spaceName, createdAt } }`** - also when the same request was pending already (same id). `404 not_found` (`field: "inviteCode"`: no live space has that code - typos, old codes and deleted spaces alike). `409 already_member` (as player: already in it; as manager: already manager/owner). `409 limit_reached` (200 requests waiting in that space, or I'm in 200 spaces). A member asking `as: "manager"` makes a manager request |
+| `GET /spaces/requests` | | **`200 { requests: [my request] }`** - my 50 newest |
+| `POST /spaces/requests/:requestId/cancel` | `{}` | **`200 { request: { id, kind, status: "cancelled" } }`**. `404` (not mine, or not pending) |
+| `GET /spaces/invites` | | **`200 { invites: [my invitation] }`** - pending, unexpired invitations for my confirmed address |
+| `POST /spaces/invites/:inviteId/accept` | `{}` | **`200 { ok: true, spaceId, role }`** - I'm a member now (a player invited as manager is upgraded; never downgraded). `404` (not for my address, expired, revoked, answered, space deleted). `409 limit_reached` (space full: 500 members; or I'm in 200 spaces) |
+| `POST /spaces/invites/:inviteId/decline` | `{}` | **`200 { ok: true }`**. `404` |
+
+### One space
+
+| Method and path | Who | Body | Answers |
+|---|---|---|---|
+| `GET /spaces/:id` | members, site managers | | **`200 { space }`** (view). `404` |
+| `POST /spaces/:id/rename` | owner | `{ name }` | **`200 { space }`**. `403`, `404`, `409 conflict` (changed meanwhile - reload) |
+| `POST /spaces/:id/invite-code` | owner, managers | `{}` | **`200 { inviteCode }`** - the old code stops working at once. `403`, `404` |
+| `POST /spaces/:id/transfer` | owner | `{ userId }` (a manager or player of this space) | **`200 { space }`** - the target is owner, the old owner a manager (the view is the caller's after the change). `404` (not a member), `409 conflict` (already the owner, or changed meanwhile), `409 limit_reached` (the target owns the maximum), `403` |
+| `POST /spaces/:id/leave` | managers, players | `{}` | **`204`**. `409 owner_must_transfer`. `404` |
+| `POST /spaces/:id/delete` | owner | `{}` | **`200 { ok: true, deletedAt, purgeAt }`** - hidden from everyone at once; purged after 30 days (until then a site manager can restore it). `403`, `404` |
+| `GET /spaces/:id/events?before=&limit=` | owner, managers | | **`200 { events: [event], before }`** - newest first, `limit` 1-100 (default 50); pass `before` back for the next page (`null` at the end). `403`, `404` |
+| `POST /spaces/:id/request-manager` | players | `{}` | **`202 { request }`** (as `join`'s). `409 already_member` (manager/owner), `409 limit_reached`, `404` |
+| `POST /spaces/:id/requests/:requestId/approve` | join: owner, managers; manager: owner | `{}` | **`200 { request: { id, kind, status: "approved" } }`** - the person is a player (join) or a manager (manager request; an existing player is upgraded). `404` (no such request in this space), `409 not_pending` (already answered - e.g. by someone else a moment ago), `403 forbidden` (a manager answering a manager request), `403 cannot_decide_own_request`, `409 limit_reached` (space full, or they're in 200 spaces) |
+| `POST /spaces/:id/requests/:requestId/deny` | same | `{}` | **`200 { request: { id, kind, status: "denied" } }`**. Same errors |
+| `POST /spaces/:id/members/:userId/role` | owner | `{ role: "manager" \| "player" }` | **`200 { member: { userId, role } }`**. `403` (not the owner; my own role; the owner's role), `404` (not a member) |
+| `POST /spaces/:id/members/:userId/remove` | players: owner, managers; managers: owner | `{}` | **`204`**. `403` (myself - use leave; the owner; a manager removing a manager), `404`, `409 conflict` (their role changed meanwhile) |
+| `POST /spaces/:id/members/:userId/player` | owner, managers | `{ playerName: "<1-80 characters>" \| null }` | **`200 { member: { userId, playerName } }`** - links the member to a roster name in this space's data (`null` unlinks). One name per member, one member per name (case-insensitive): `409 conflict` (`field: "playerName"`). `404` |
+| `POST /spaces/:id/invites` | player invitations: owner, managers; manager invitations: owner | `{ email, role?: "player" \| "manager" }` | **`202 { invite }`** - **the same answer whether or not the address has an account or is already a member**. An email goes to the address (at most 3 a day to one address; past that silently none). Inviting the same address again renews the pending invitation (a manager can't turn the owner's manager invitation into a player one). `403`, `409 limit_reached` (200 waiting) |
+| `POST /spaces/:id/invites/:inviteId/revoke` | as above, by the invitation's role | `{}` | **`200 { ok: true }`**. `404`, `409 not_pending`, `403` |
+| `GET /spaces/:id/docs/changes?since=&limit=&values=` | members | | see "Sync" |
+| `POST /spaces/:id/docs/get` | members | `{ keys: [ ...1-100 keys ] }` | see "Sync" |
+| `POST /spaces/:id/docs/write` | owner, managers | `{ ops: [ ...1-100 ops ] }` | see "Sync" |
+
+### Site managers (`/admin`)
+
+Signed-in users who aren't site managers get `403 forbidden`. Site managers answer requests, change
+roles, remove members, transfer and delete **through the space endpoints above** (they may do all of it
+on every space; the audit trail marks it `viaSiteManager`). The admin endpoints add the cross-space lists,
+deleted spaces and restoring:
+
+| Method and path | Answers |
+|---|---|
+| `GET /admin/spaces?q=&deleted=any\|only\|none&limit=&cursor=` | **`200 { spaces: [ { id, name, owner: { userId, email, name } \| null, memberCount, managerCount, seq, sizeBytes, docCount, createdAt, updatedAt, deletedAt, purgeAt } ], cursor }`** - newest first. `q` (≤ 64 characters) matches the name or the owner's email. `limit` 1-100 (default 50). Pass `cursor` back for the next page (`null` at the end) |
+| `GET /admin/spaces/:id` | **`200 { space }`** - the full view plus `owner` and `deletedAt`, deleted or not. `404` |
+| `POST /admin/spaces/:id/restore` `{}` | **`200 { space }`**. `409 conflict` (not deleted), `404` (unknown or already purged) |
+| `GET /admin/requests?limit=&cursor=` | **`200 { requests: [ { id, kind: "manager", status: "pending", createdAt, space: { id, name }, user: { id, email, name, currentRole } } ], cursor }`** - every pending manager request, oldest first. Approve/deny with `POST /spaces/:spaceId/requests/:id/approve` / `deny` |
+| `GET /admin/managers?q=&limit=&cursor=` | **`200 { managers: [ { space: { id, name }, user: { id, email, name }, role: "owner" \| "manager", since } ], cursor }`** - every owner and manager of a live space, by email |
+| `GET /admin/accounts?q=&limit=&cursor=` | **`200 { accounts: [ { userId, email, name, emailVerified, disabled, siteManager, createdAt, ownedSpaces, memberships } ], cursor }`** - accounts whose email contains `q`, by email. Never a password hash or a token |
+| `GET /admin/accounts/:userId` | **`200 { account: {...as above}, spaces: [ { id, name, role, deletedAt } ] }`**. `404` |
+| `GET /admin/events?spaceId=&before=&limit=` | **`200 { events, before }`** - the audit trail of one space, or of all |
+
+A bad `cursor`, `limit`, `q` or `deleted` → `400 invalid_input`.
+
+## Requests, invitations and the emails
+
+- **Join with the code.** The owner or a manager shows the invite code (`space.inviteCode`, e.g.
+  `7K2QD-M9XWT-H4FZB-0PAJC`: 20 Crockford base-32 characters, 100 random bits) - read out at the table,
+  or in a link to your own page (e.g. `/manage?join=<code>`; keep it out of analytics). Whoever types
+  it (signed in, confirmed) gets a pending request; the owner or a manager approves it. The code alone
+  never grants access. Regenerate it any time to shut the door.
+- **Become a manager.** A player (`POST /spaces/:id/request-manager`) or anyone with the code
+  (`POST /spaces/join` with `as: "manager"`) asks; the owner or a site manager answers. The owner and
+  every site manager get a short email - **no token, no names, no session name** (anyone can make up
+  a session name, so it never goes into our emails), just "a manager request is waiting" and a link to
+  `https://poolmastercounter.com/manage` (owner) or `/admin` (site managers). At most 5 a day per
+  person asking, 10 per space, 30 per site manager; past that the request is still made, without email.
+- **Invite by email.** The answer never tells whether an account exists (or is a member). The
+  invitation is stored against a hash of the address; it shows in `GET /spaces/invites` once a user
+  with that address has *confirmed* it and signed in, and becomes a membership when they accept. The
+  email (generic, same rules: no names, no token) links to `/manage`. Invitations last 14 days.
+- **Pages to build**: `/manage` (my sessions; per session: members, requests, invitations, invite code,
+  roster links, audit trail; my own pending requests and invitations) and `/admin` (all sessions with
+  search and the deleted ones, pending manager requests, all managers, account lookup, audit trail).
+
+## Sync: the documents of a space
+
+The app keeps everything in localStorage keys plus IndexedDB. In database mode each of those becomes
+one **document** of the space: a key and a JSON value.
+
+### Keys
+
+- **1-200 characters of `A-Z a-z 0-9 . _ : -`.** The app's localStorage keys fit as they are
+  (`poolMasterCounter.state.v2`, `pmc-room-plan`...). A key outside that alphabet: encode it, e.g.
+  `b64:` + base64url of its UTF-8 (base64url's alphabet fits), keeping the result ≤ 200.
+- Suggested mapping: a localStorage key → the same key; an IndexedDB value → `idb:<database>:<name>`
+  (e.g. `idb:pmc-big:gameLogs` - the current generation's value, without the `@<generation>` suffix).
+- **Keys that look like credentials are refused** (`400 invalid_input`, `field: "ops[i].key"`): any key
+  containing `apikey` / `api_key` / `api-key` / `api.key`, `secret`, `token`, `password`, `passwd` or
+  `credential` (any case). Everything in a space is readable by every player in it, so **API keys,
+  OAuth tokens and client secrets stay on the device**: today `poolMasterCounter.anthropicApiKey.v1`,
+  `poolMasterCounter.challongeClientSecret.v1`, `poolMasterCounter.challongeToken.v2`,
+  `poolMasterCounter.driveApiKey.v1`, `poolMasterCounter.driveBrowserToken.v1`. The app should skip
+  these itself (and anything else device-only: `poolMasterCounter.challongeClientId.v1`,
+  `poolMasterCounter.driveBrowserClientId.v1`, the account flash key...). Think twice about
+  `poolMasterCounter.contacts.v1` too: every player of the space can read it.
+
+### Values
+
+- Any JSON value. For a localStorage key, send the stored **string** as a JSON string
+  (`"value": "<exactly what localStorage held>"`) - it comes back byte for byte; don't parse and
+  re-serialise. For IndexedDB, the structured value as JSON.
+- **At most 1,500,000 bytes** as UTF-8 JSON text (`JSON.stringify(value)`) → else `413
+  payload_too_large` with `field: "ops[i].value"`. Bigger values are split into parts (below).
+- The server never looks inside a value and never renders it. It does check it is JSON.
+
+### Versions and the change counter
+
+- Every document has a **`version`**: 1 when created, +1 on every write and on deletion.
+- Every space has a **change counter `seq`**. Each document written gets the next number as its
+  `seq` (unique in the space, always increasing; numbers can be skipped). It is the polling cursor.
+- A deleted document stays as a **tombstone** (`deleted: true`, `value: null`, its version moved on)
+  for 30 days, so other devices hear about the deletion. Writing the key again later continues its
+  version (a tombstone at version 4 → the new document is version 5).
+
+### `POST /spaces/:id/docs/write` - all or nothing
+
+```json
+{ "ops": [
+  { "key": "poolMasterCounter.state.v2", "baseVersion": 7, "value": "{\"players\":[...]}" },
+  { "key": "pmc-room-plan", "baseVersion": 0, "value": { "w": 4.2 } },
+  { "key": "poolMasterCounter.oldThing.v1", "baseVersion": 3, "delete": true }
+] }
+```
+
+- 1-100 ops, each key once; an op is `{ key, baseVersion, value }` or `{ key, baseVersion, delete: true }`.
+- **`baseVersion`** is the version you last read for that key. `0` means "I believe it doesn't exist"
+  - it matches a key never written *and* a deleted one (tombstone). A tombstone's own version matches too.
+- **The batch is all or nothing** (one transaction). If *any* op's `baseVersion` doesn't match, *nothing*
+  is written and the answer lists *every* mismatch:
+  - **`200 { seq, docs: [ { key, version, seq, deleted } ] }`** - in the order sent; `seq` is the
+    space's counter after the batch. Deleting a key that doesn't exist (or is already deleted) with
+    `baseVersion: 0` is accepted and changes nothing (its `version` / `seq` come back as they are).
+  - **`409 { error: "conflict", message, conflicts: [ { key, version, seq, deleted, updatedAt, value } ] }`**
+    - the current state of each mismatched key, with its value (or `valueOmitted: true` instead of
+    `value` past about 4 MB of values - fetch those with `docs/get`). Merge or choose, then write again
+    with the returned `version` as `baseVersion`.
+  - `413 quota_exceeded { quotaBytes, sizeBytes, adding }` - the space would pass its quota (deleting
+    frees room, in the same batch too). `409 limit_reached` - 20,000 live documents. `507 storage_full` -
+    the whole online database is at its cap (tell the site manager). `503 busy` (+ `Retry-After: 1`) -
+    should practically never happen; retry once after a second. `403` - players can't write.
+- Why all or nothing: a value and its parts, or several keys the app saves together
+  (`withStorageRollback`), land together or not at all, and a reader never sees half a save.
+- Writes from several devices to *different* keys never get in each other's way; only a real
+  conflict (the same key changed since you read it) is refused.
+
+### `GET /spaces/:id/docs/changes?since=<seq>&limit=<n>&values=1|0`
+
+The documents written after change number `since`, oldest change first, deletions included.
+
+- `since` default 0 (everything); `limit` 1-500 (default 100; up to 2000 with `values=0`);
+  `values=0` leaves the values out (keys, versions, seq only - cheap for comparing).
+- **`200 { seq, next, more, resync, docs: [ { key, version, seq, deleted, updatedAt, value } ] }`**
+  - `seq`: the space's counter now; `next`: pass it as `since` next time; `more: true`: call again
+    straight away with `since=next`; values stop after about 6 MB per answer (always at least one
+    document), so a page can be shorter than `limit` with `more: true`.
+  - **`resync: true`** (with no documents): deletions this device may have missed were forgotten
+    (your `since` is older than 30-day-old tombstones), or `since` isn't from this space. Read
+    everything again from `since=0`; afterwards, local keys that didn't come back were deleted.
+- A document written again between two pages may come back twice (newer the second time); keep the
+  higher `version`.
+
+### `POST /spaces/:id/docs/get` `{ keys: [...] }`
+
+- **`200 { seq, docs: [ document ], missing: [keys], omitted: [keys] }`** - `docs` in the order asked
+  (deleted ones included, `deleted: true`); `missing`: never written; `omitted`: not sent because
+  the answer reached about 6 MB of values - ask for those again.
+
+### Polling
+
+- Keep, per space, the last `next` you processed (and each key's `version`). Poll
+  `docs/changes?since=<next>` - every 5-10 s while a scoreboard is open and visible, less when hidden;
+  stop polling a space you left (it answers 404). An answer with no documents is cheap.
+- Apply each document: `deleted` → remove the local key; else set it (if its `version` is higher than
+  yours). Your own writes come back too: skip those whose version you already have.
+- On `429`, wait `retryAfter` seconds. Reads: 900 per 5 minutes per user (3,000 per IP); writes: 300
+  batches per 5 minutes per user (1,000 per IP). Debounce writes (e.g. one batch per 2 s at most).
+- `GET /spaces` gives every space's `seq`: one call tells which spaces changed.
+
+### Values bigger than 1.5 MB: parts
+
+The recommended convention (the server sees ordinary documents):
+
+1. `text = JSON.stringify(value)`. Split `text` into chunks of **at most 400,000 UTF-16 code units**,
+   never between the two halves of a surrogate pair (if a chunk would end on a high surrogate
+   `\uD800-\uDBFF`, end it one earlier). Each chunk's JSON is then at most ~1.2 MB.
+2. Pick a new generation id `gen` (8+ random characters of `A-Z a-z 0-9`).
+3. Write each chunk `i` as the document **`<key>:part:<gen>:<i>`** (a JSON string), and the base key
+   as the **manifest** `{ "$pmcParts": { "v": 1, "gen": "<gen>", "count": N, "length": <text.length> } }`.
+   Keep base keys of big values ≤ 160 characters so the part keys fit in 200.
+4. If parts and manifest fit in one batch (≤ 100 ops, ≤ 8 MiB body), write them together - atomic.
+   Otherwise write the parts first (in as many batches as needed; a new `gen` touches nothing readers
+   use), then the manifest last.
+5. Then delete the previous generation's parts (`delete: true` with their versions).
+6. Reading: get the manifest; if it has `$pmcParts`, `docs/get` its parts (ask again for `omitted`
+   ones), join in order, check the length, `JSON.parse`. If a part is missing (a writer replaced the
+   generation meanwhile), read the manifest again.
+
+### The first upload: switching a device to the online database
+
+Someone in local mode (the default) who switches to the database brings **all** their local data -
+everything in localStorage and IndexedDB, imported data included (except the device-only keys above):
+
+1. Sign in (confirmed email). `GET /spaces`: pick a space to join or create one -
+   `POST /spaces { name }` makes an **empty** space and its owner.
+2. To upload into it: `GET /spaces/:id/docs/changes?since=0&values=0&limit=2000` (page with `next`
+   while `more`) gives every key already there with its version - nothing, for a new space.
+3. Build ops from the local data: keys not there → `baseVersion: 0`; keys there → decide (keep the
+   server's, or overwrite with its `version` as `baseVersion`). Split big values into parts.
+4. Send batches of **≤ 100 ops and ≤ ~6 MB** of values each (the body limit is 8 MiB; leave room for
+   JSON escaping). Write parts before their manifests.
+5. **Resuming / retrying**: if an answer is lost (network), send the same batch again. A `409` whose
+   `conflicts` carry exactly the values you sent means that batch had landed: take the versions and go
+   on. Or list keys again (`values=0`) and send only what's missing.
+6. Then remember the space's `next` (from a `changes` call) as the starting cursor and start polling.
+   The quota (50 MB by default) is per space; `GET /spaces/:id` shows `sizeBytes` / `quotaBytes`.
+
+A player can only read: their device downloads (`changes?since=0`), never uploads.
+
+## Limits
+
+| What | Limit |
+|---|---|
+| Session name, player name | 1-80 characters (trimmed, inner spaces collapsed; no control, bidi-override or invisible characters except emoji joiners) |
+| Spaces one user may own | `SPACES_PER_USER` (20); deleted ones count until purged (30 days) |
+| Spaces one user may be in | 200 |
+| Members per space | 500 |
+| Pending requests / invitations per space | 200 / 200 |
+| Data per space | `SPACE_QUOTA_BYTES` (50 MiB) - each document counts its value's UTF-8 bytes + its key + 64 |
+| All spaces together | `SPACES_TOTAL_BYTES` (8 GiB; D1 stops at 10 GB) → `507 storage_full` |
+| Documents per space | 20,000 live |
+| A document's value | 1,500,000 bytes of JSON |
+| A write batch | 1-100 ops, body ≤ 8 MiB |
+| A get | 1-100 keys, answer ≤ ~6 MB of values (rest `omitted`) |
+| A changes page | `limit` ≤ 500 (2000 without values), ≤ ~6 MB of values |
+| Admin / events pages | `limit` ≤ 100 |
+| Invite code | 20 characters, 100 random bits |
+| Invitation | 14 days |
+| Deleted space | purged 30 days after deletion |
+| Tombstone | forgotten 30 days after the deletion (→ `resync`) |
+
+Rate limits (per user unless said; `429` + `Retry-After`):
+
+| What | Limit |
+|---|---|
+| Create a space | 10 a day (50 per IP) |
+| Join / manager requests (every code tried counts) | 30 an hour (100 per IP) |
+| Invitations by email | 50 a day (200 per IP); emails to one address: 3 a day (silently) |
+| Answering, roles, removals, renames, codes, links, leave, accept/decline | 120 per 10 minutes |
+| Document write batches | 300 per 5 minutes (1,000 per IP) |
+| Reads (spaces, changes, get, events, my requests/invitations) | 900 per 5 minutes (3,000 per IP) |
+| `/admin` | 600 per 10 minutes |
+
+## Error codes
+
+| Status | `error` | Meaning |
+|---|---|---|
+| 400 | `invalid_input` | A field is missing, malformed, too long, or not allowed here (`field` names it) |
+| 401 | `not_signed_in` | No (valid) session |
+| 403 | `email_not_verified` | The session's address isn't confirmed (session ended) |
+| 403 | `origin_not_allowed` | Not from one of our pages |
+| 403 | `forbidden` | A member whose role doesn't allow it; or not a site manager (`/admin`) |
+| 403 | `cannot_decide_own_request` | Someone else has to answer your own request |
+| 404 | `not_found` | Not there, or not for you (the same answer either way) |
+| 409 | `conflict` | Documents changed since read (`conflicts`), or the state changed meanwhile - reload |
+| 409 | `already_member` | Already in the space / already a manager |
+| 409 | `not_pending` | The request or invitation was already answered |
+| 409 | `owner_must_transfer` | The owner leaving: transfer (or delete) first |
+| 409 | `limit_reached` | A count limit (spaces owned or joined, members, waiting requests/invitations, documents) |
+| 413 | `payload_too_large` | Body too big, or a value over 1.5 MB (`field`) |
+| 413 | `quota_exceeded` | The space's data would pass its quota (`quotaBytes`, `sizeBytes`, `adding`) |
+| 415 | `unsupported_media_type` | Not `Content-Type: application/json` |
+| 429 | `rate_limited` | Too many; `retryAfter` seconds |
+| 503 | `busy` | Retry in a second |
+| 507 | `storage_full` | The whole online database is full |
+| 500 | `server_error` | Our fault |
+
+## Security notes (for the red-team pass)
+
+- Space ids: 144 random bits; invite codes: 100 random bits; request/invitation ids: random UUIDs.
+  Unknown and forbidden look the same (404, same body).
+- Authorization is server-side, from the database, on every request; every role-dependent write
+  re-checks the role in its own SQL statement (`authority()` in `src/space-store.ts`); transfers end
+  with a check that fails the transaction if the space would be left without exactly one owner (plus a
+  unique index: never two owners). Approvals happen once (`status = 'pending'` in the UPDATE).
+- Document writes: the space counter and each version are compared inside the transaction; a mismatch
+  makes a NOT NULL column NULL, which aborts the whole batch.
+- Invitations: stored as SHA-256 of `space-invite:` + the lower-cased address (unsalted: someone with
+  the database could test guessed addresses - the database holds the accounts' addresses anyway).
+  The invite code is stored as it is (it has to be shown again; on its own it only lets someone ask).
+- The audit trail (`space_events`) keeps who, what, the target, when and the IP - never names,
+  emails, codes or values.
+- Things worth attacking hardest are listed in the backend's hand-over report (races between
+  approvals/removals/transfers, the write guard, enumeration through timing, the email notices,
+  the invite flow, quota/storage exhaustion with many accounts).

@@ -10,6 +10,7 @@ export interface RateLimitRule {
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
 
 /**
  * The limits. Generous per IP because a whole pool hall may share one address; tight per email.
@@ -31,6 +32,25 @@ export const RATE_LIMITS = {
   resendIp: { limit: 20, windowMs: HOUR },
   tokenIp: { limit: 30, windowMs: 15 * MIN }, // reset / verify link submissions
   changeUser: { limit: 10, windowMs: 15 * MIN },
+
+  // Spaces (shared sessions; src/spaces.ts). Per user, plus per IP where one account could be many.
+  spaceCreateUser: { limit: 10, windowMs: DAY },
+  spaceCreateIp: { limit: 50, windowMs: DAY },
+  spaceRequestUser: { limit: 30, windowMs: HOUR }, // join / manager requests: every invite code tried counts
+  spaceRequestIp: { limit: 100, windowMs: HOUR },
+  spaceInviteUser: { limit: 50, windowMs: DAY }, // invitations by email
+  spaceInviteIp: { limit: 200, windowMs: DAY },
+  spaceManageUser: { limit: 120, windowMs: 10 * MIN }, // approvals, roles, removals, renames, codes, links...
+  spaceWriteUser: { limit: 300, windowMs: 5 * MIN }, // document write batches
+  spaceWriteIp: { limit: 1000, windowMs: 5 * MIN },
+  spaceReadUser: { limit: 900, windowMs: 5 * MIN }, // polls and document reads
+  spaceReadIp: { limit: 3000, windowMs: 5 * MIN },
+  adminUser: { limit: 600, windowMs: 10 * MIN },
+  // Emails these send. Over the limit the email is skipped and the answer stays the same.
+  managerNoticeSpace: { limit: 10, windowMs: DAY }, // "someone asked to be a manager", per space
+  managerNoticeUser: { limit: 5, windowMs: DAY }, // ...and per person asking
+  managerNoticeAdmin: { limit: 30, windowMs: DAY }, // ...and per site manager, all spaces together
+  inviteEmailAddress: { limit: 3, windowMs: DAY }, // invitations to one address
 } satisfies Record<string, RateLimitRule>;
 
 export type RateLimitBucket = keyof typeof RATE_LIMITS;

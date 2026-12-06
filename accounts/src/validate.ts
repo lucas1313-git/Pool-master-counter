@@ -71,3 +71,67 @@ export function readOptionalString(body: JsonObject, field: string, maxLength: n
 export function readTokenField(body: JsonObject, field = 'token'): unknown {
   return body[field];
 }
+
+// ---- spaces (shared sessions) ----------------------------------------------------------------
+
+export const MAX_SPACE_NAME_LENGTH = 80;
+export const MAX_PLAYER_NAME_LENGTH = 80;
+/** Document keys: what the app's localStorage keys look like. Anything else is encoded by the client. */
+export const DOC_KEY = /^[A-Za-z0-9._:-]{1,200}$/;
+/**
+ * Keys that look like they hold a credential (API keys, tokens, client secrets, passwords). A space is
+ * read by every player in it, so these are refused: the app keeps them on the device.
+ */
+const SECRET_KEY = /api[-_.]?key|secret|token|password|passwd|credential/i;
+// Characters a typed name never needs: the invisible ones of INVISIBLE, except the zero-width
+// (non-)joiners U+200C / U+200D, which emoji sequences and some scripts use.
+const NAME_INVISIBLE = /[­​‎‏⁠-⁤﻿]/;
+
+/** Refuses any field outside `allowed` (no mass assignment: a role, owner or id field is an error, not ignored). */
+export function allowOnly(body: JsonObject, allowed: readonly string[]): void {
+  for (const key of Object.keys(body)) {
+    if (!allowed.includes(key)) throw invalidInput(key.slice(0, 40), `Unexpected field "${key.slice(0, 40)}".`);
+  }
+}
+
+function readLabel(body: JsonObject, field: string, max: number, what: string): string {
+  const raw = body[field];
+  if (typeof raw !== 'string') throw invalidInput(field, `Enter the ${what}.`);
+  if (raw.length > max * 8) throw invalidInput(field, `Use at most ${max} characters for the ${what}.`);
+  const name = raw.normalize('NFC').trim().replace(/\s+/g, ' ');
+  if (name === '') throw invalidInput(field, `Enter the ${what}.`);
+  if ([...name].length > max) throw invalidInput(field, `Use at most ${max} characters for the ${what}.`);
+  if (CONTROL.test(name) || NAME_INVISIBLE.test(name)) {
+    throw invalidInput(field, `The ${what} contains characters that are not allowed.`);
+  }
+  return name;
+}
+
+/** A space's name: trimmed, 1-80 characters, no control or invisible characters. Stored as given. */
+export function readSpaceName(body: JsonObject, field = 'name'): string {
+  return readLabel(body, field, MAX_SPACE_NAME_LENGTH, 'session name');
+}
+
+/** A roster player's name, same rules. */
+export function readPlayerName(body: JsonObject, field = 'playerName'): string {
+  return readLabel(body, field, MAX_PLAYER_NAME_LENGTH, 'player name');
+}
+
+/** One of `allowed` (e.g. a role); `fallback` when the field is absent (if given). */
+export function readChoice<T extends string>(body: JsonObject, field: string, allowed: readonly T[], fallback?: T): T {
+  const raw = body[field];
+  if (raw === undefined && fallback !== undefined) return fallback;
+  if (typeof raw !== 'string' || !(allowed as readonly string[]).includes(raw)) {
+    throw invalidInput(field, `${field} must be one of: ${allowed.join(', ')}.`);
+  }
+  return raw as T;
+}
+
+/** A document key, or why not (null when fine). */
+export function docKeyProblem(key: unknown): string | null {
+  if (typeof key !== 'string' || !DOC_KEY.test(key)) {
+    return 'A key is 1-200 characters of letters, digits and . _ : - only.';
+  }
+  if (SECRET_KEY.test(key)) return 'This key looks like it holds a password, token or API key; those stay on the device.';
+  return null;
+}

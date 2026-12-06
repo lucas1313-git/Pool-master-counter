@@ -40,10 +40,19 @@
     "EMAIL_FROM": "no-reply@poolmastercounter.com",
     "EMAIL_FROM_NAME": "Pool Master Counter",
     // Cloudflare Turnstile on sign-up, forgot and "send the link again" (its secret: wrangler secret put TURNSTILE_SECRET)
-    "TURNSTILE_SITE_KEY": "0x4AAAAAAGin2KnmS8uVLMZh"
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAGin2KnmS8uVLMZh",
+    // Shared sessions ("spaces", docs/sessions-api.md). Site managers: accounts whose CONFIRMED email is
+    // listed here (comma-separated) can see and do everything on every session.
+    "ADMIN_EMAILS": "lucas1313@gmail.com",
+    // Most bytes one session's data may take (50 MiB), sessions one user may own, and the cap on all
+    // sessions together (8 GiB - a D1 database stops at 10 GB, and sign-in lives in it too).
+    "SPACE_QUOTA_BYTES": "52428800",
+    "SPACES_PER_USER": "20",
+    "SPACES_TOTAL_BYTES": "8589934592"
   },
 
-  // Daily housekeeping: expired sessions, old reset/verification links, stale rate-limit counters.
+  // Daily housekeeping: expired sessions, old reset/verification links, stale rate-limit counters; shared
+  // sessions deleted 30 days ago purged, old deletions forgotten, old requests and invitations.
   "triggers": { "crons": ["17 3 * * *"] },
 
   // Password hashing (scrypt) takes about 0.1-0.5 s of CPU per sign-in / sign-up: more than the

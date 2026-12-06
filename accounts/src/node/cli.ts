@@ -2,6 +2,7 @@
 //
 //   node src/node/cli.ts [--port 4900] [--host 127.0.0.1] [--db .data/accounts.sqlite]
 //                        [--static /path/to/repo] [--production] [--trust-proxy cloudflare|x-forwarded-for]
+//                        [--admin-emails a@example.com,b@example.com]
 //   node src/node/cli.ts migrate [--db .data/accounts.sqlite]
 //
 // Environment variables: see README.md. Use `node --env-file=.env src/node/cli.ts` to load a file.
@@ -20,6 +21,8 @@ const { values, positionals } = parseArgs({
     static: { type: 'string' },
     production: { type: 'boolean', default: false },
     'trust-proxy': { type: 'string' },
+    // Site managers of the spaces (shared sessions): sets ADMIN_EMAILS (confirmed addresses only).
+    'admin-emails': { type: 'string' },
     help: { type: 'boolean', short: 'h', default: false },
   },
 });
@@ -28,8 +31,10 @@ if (values.help) {
   console.log(`Usage:
   node src/node/cli.ts [--port 4900] [--host 127.0.0.1] [--db .data/accounts.sqlite]
                        [--static /path/to/repo] [--production] [--trust-proxy cloudflare|x-forwarded-for]
+                       [--admin-emails a@example.com,b@example.com]
   node src/node/cli.ts migrate [--db .data/accounts.sqlite]
 
+  --admin-emails sets ADMIN_EMAILS: the site managers of shared sessions (their email must be confirmed).
   Development mode (the default; --production turns it off) only listens on localhost.`);
   process.exit(0);
 }
@@ -64,9 +69,12 @@ if (positionals[0] === 'migrate') {
     console.error(err instanceof Error ? err.message : String(err));
     process.exit(2);
   }
+  const env = { ...process.env };
+  if (values['admin-emails'] !== undefined) env.ADMIN_EMAILS = values['admin-emails'];
   let server;
   try {
     server = await startNodeServer({
+      env,
       dbPath: dbPath(values.db),
       port,
       hostname: values.host,
@@ -81,6 +89,7 @@ if (positionals[0] === 'migrate') {
   console.log(`Pool Master Counter accounts API on ${server.url}/api/account (${server.config.dev ? 'development' : 'production'} mode)`);
   if (values.static) console.log(`Serving ${resolve(values.static)} on the same origin: ${server.url}/`);
   console.log(`Email: ${server.email.provider}${server.devOutbox ? ` (dev outbox: ${server.url}/api/account/dev/outbox)` : ''}`);
+  console.log(`Site managers (ADMIN_EMAILS): ${server.config.adminEmails.length ? server.config.adminEmails.join(', ') : 'none'}`);
   const stop = () => {
     server.close().then(() => process.exit(0));
   };

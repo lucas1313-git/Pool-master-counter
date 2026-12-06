@@ -13,6 +13,20 @@ export interface Config {
   passwordPepper: string | null;
   emailFrom: string;
   emailFromName: string;
+  /**
+   * Site managers: accounts whose CONFIRMED email is in ADMIN_EMAILS (comma-separated, any case). They
+   * can see and do everything on every space (shared session). Only ever from the environment.
+   */
+  adminEmails: string[];
+  /** Most bytes one space's documents may take (SPACE_QUOTA_BYTES, default 50 MiB). */
+  spaceQuotaBytes: number;
+  /** Most spaces one user may own, deleted ones awaiting their purge included (SPACES_PER_USER, default 20). */
+  maxSpacesPerUser: number;
+  /**
+   * Most bytes all spaces together may take (SPACES_TOTAL_BYTES, default 8 GiB): a D1 database stops at
+   * 10 GB, and a full database would stop sign-in for everyone too.
+   */
+  spacesTotalBytes: number;
 }
 
 export type EnvVars = Record<string, unknown>;
@@ -24,6 +38,30 @@ function str(env: EnvVars, name: string): string | null {
   if (typeof value !== 'string') return null;
   const trimmed = value.trim();
   return trimmed === '' ? null : trimmed;
+}
+
+function positiveInt(env: EnvVars, name: string, fallback: number): number {
+  const value = str(env, name);
+  if (value === null) return fallback;
+  const n = Number(value);
+  if (!Number.isSafeInteger(n) || n <= 0) {
+    console.error(`[accounts] ${name} must be a positive whole number; using ${fallback}`);
+    return fallback;
+  }
+  return n;
+}
+
+/** ADMIN_EMAILS: trimmed, lower-cased, only things that look like an address. */
+export function parseAdminEmails(value: string | null): string[] {
+  if (!value) return [];
+  return [
+    ...new Set(
+      value
+        .split(',')
+        .map((e) => e.trim().toLowerCase())
+        .filter((e) => /^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(e)),
+    ),
+  ];
 }
 
 function origin(value: string): string {
@@ -47,6 +85,10 @@ export function loadConfig(env: EnvVars, defaults: { dev?: boolean } = {}): Conf
     passwordPepper: str(env, 'PASSWORD_PEPPER'),
     emailFrom: str(env, 'EMAIL_FROM') ?? 'no-reply@poolmastercounter.com',
     emailFromName: str(env, 'EMAIL_FROM_NAME') ?? 'Pool Master Counter',
+    adminEmails: parseAdminEmails(str(env, 'ADMIN_EMAILS')),
+    spaceQuotaBytes: positiveInt(env, 'SPACE_QUOTA_BYTES', 50 * 1024 * 1024),
+    maxSpacesPerUser: positiveInt(env, 'SPACES_PER_USER', 20),
+    spacesTotalBytes: positiveInt(env, 'SPACES_TOTAL_BYTES', 8 * 1024 * 1024 * 1024),
   };
 }
 
