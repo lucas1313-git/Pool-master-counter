@@ -79,7 +79,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
-<link rel="stylesheet" href="css/style.css?v=20261206c">
+<link rel="stylesheet" href="css/style.css?v=20261206g">
 <script>
   // Applied synchronously, before the stylesheet paints, so a saved theme
   // never flashes the default look first.
@@ -147,27 +147,27 @@
       <div class="header-nav-line">
         <div class="header-nav-group" id="header-group-start">
           <button type="button" id="btn-quick-game" class="btn btn-primary all-players-nav-btn quick-game-btn" data-i18n="header.quickGame">▶️ New game</button>
-          <button type="button" id="btn-test-onboarding" class="btn btn-ghost all-players-nav-btn" data-i18n="header.welcomeNewPlayer">👋 Welcome New Player</button>
-          <button type="button" id="btn-open-wizard" class="btn btn-ghost all-players-nav-btn" data-i18n="header.startWizard">🧙 Game Setup Wizard</button>
+          <button type="button" id="btn-test-onboarding" data-feature="contacts" class="btn btn-ghost all-players-nav-btn" data-i18n="header.welcomeNewPlayer">👋 Welcome New Player</button>
+          <button type="button" id="btn-open-wizard" data-feature="wizard" class="btn btn-ghost all-players-nav-btn" data-i18n="header.startWizard">🧙 Game Setup Wizard</button>
         </div>
-        <div class="header-nav-group" id="header-group-events">
-          <button type="button" id="btn-open-tournament" class="btn btn-ghost all-players-nav-btn" data-i18n="header.tournament">🏆 Tournament</button>
-          <button type="button" id="btn-open-league" class="btn btn-ghost all-players-nav-btn" data-i18n="header.league">🏆 League</button>
-          <button type="button" id="btn-open-group-session" class="btn btn-ghost all-players-nav-btn" data-i18n="header.groupSession">🎯 Multi Tables</button>
+        <div class="header-nav-group" id="header-group-events" data-feature-any="tournaments leagues multiTables">
+          <button type="button" id="btn-open-tournament" data-feature="tournaments" class="btn btn-ghost all-players-nav-btn" data-i18n="header.tournament">🏆 Tournament</button>
+          <button type="button" id="btn-open-league" data-feature="leagues" class="btn btn-ghost all-players-nav-btn" data-i18n="header.league">🏆 League</button>
+          <button type="button" id="btn-open-group-session" data-feature="multiTables" class="btn btn-ghost all-players-nav-btn" data-i18n="header.groupSession">🎯 Multi Tables</button>
         </div>
-        <div class="header-nav-group" id="header-group-stats">
-          <button type="button" id="btn-open-leaderboard" class="btn btn-ghost all-players-nav-btn" data-i18n="header.leaderboard">🏆 Leaderboard</button>
-          <button type="button" id="btn-open-global-stats" class="btn btn-ghost all-players-nav-btn" data-i18n="header.globalStats">📊 All players</button>
+        <div class="header-nav-group" id="header-group-stats" data-feature-any="leaderboard stats">
+          <button type="button" id="btn-open-leaderboard" data-feature="leaderboard" class="btn btn-ghost all-players-nav-btn" data-i18n="header.leaderboard">🏆 Leaderboard</button>
+          <button type="button" id="btn-open-global-stats" data-feature="stats" class="btn btn-ghost all-players-nav-btn" data-i18n="header.globalStats">📊 All players</button>
         </div>
       </div>
       <div class="header-nav-line">
         <div class="header-nav-group" id="header-group-people">
-          <button type="button" id="btn-open-contact-sheet" class="btn btn-ghost all-players-nav-btn" data-i18n="header.contactSheet">📇 Contact Sheet</button>
-          <button type="button" id="btn-open-camera-wizard-header" class="btn btn-ghost all-players-nav-btn" data-i18n="cameraWizard.openButton">📷 Set Up Camera</button>
-          <button type="button" id="btn-open-recorder" class="btn btn-ghost all-players-nav-btn" data-i18n="header.record">🎬 Record</button>
+          <button type="button" id="btn-open-contact-sheet" data-feature="contacts" class="btn btn-ghost all-players-nav-btn" data-i18n="header.contactSheet">📇 Contact Sheet</button>
+          <button type="button" id="btn-open-camera-wizard-header" data-feature="camera" class="btn btn-ghost all-players-nav-btn" data-i18n="cameraWizard.openButton">📷 Set Up Camera</button>
+          <button type="button" id="btn-open-recorder" data-feature="recording" class="btn btn-ghost all-players-nav-btn" data-i18n="header.record">🎬 Record</button>
           <button type="button" id="btn-open-help" class="btn btn-ghost all-players-nav-btn" data-i18n="header.help">❓ Help</button>
         </div>
-      <div class="theme-select-row">
+      <div class="theme-select-row" data-feature="looks">
         <label for="theme-select" data-i18n="header.theme">🎨 Theme</label>
         <select id="theme-select">
           <optgroup label="Dark" data-i18n-label="header.themeGroupDark">
@@ -197,7 +197,7 @@
           </optgroup>
         </select>
       </div>
-      <div class="language-select-row">
+      <div class="language-select-row" data-feature="looks">
         <label for="language-select" data-i18n="header.language">🌐 Language</label>
         <select id="language-select"></select>
       </div>
@@ -205,20 +205,20 @@
     </div>
   </header>
 
-  <section class="panel collapsible-panel collapsed" id="players-panel">
+  <section class="panel collapsible-panel collapsed" id="players-panel" data-feature="fullPage">
     <button type="button" class="panel-toggle" id="btn-toggle-players-panel" aria-expanded="false" aria-controls="players-panel-body">
       <h2 data-i18n="players.heading">Players</h2>
       <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
     </button>
     <p class="panel-summary" id="players-panel-summary"></p>
     <div class="panel-body" id="players-panel-body">
-      <div class="row">
+      <div class="row" data-feature="stats">
         <button type="button" id="btn-open-all-players" class="btn btn-ghost" data-i18n="header.allStats">📊 All players</button>
       </div>
       <p id="new-player-name-requirement" class="new-player-name-requirement hidden"></p>
       <form id="add-player-form" class="row">
         <input type="text" id="new-player-name" maxlength="40" data-i18n-placeholder="players.namePlaceholder" placeholder="Player name" autocomplete="off" required>
-        <input type="number" id="new-player-rating" data-i18n-placeholder="players.ratingPlaceholder" placeholder="Starting rating (optional)" min="0" max="900" value="400">
+        <input type="number" id="new-player-rating" data-feature="ratings" data-i18n-placeholder="players.ratingPlaceholder" placeholder="Starting rating (optional)" min="0" max="900" value="400">
         <button type="submit" id="btn-add-player" class="btn btn-primary" disabled data-i18n="common.add">Add</button>
       </form>
       <div class="row">
@@ -231,31 +231,31 @@
         <button type="button" id="btn-import-roster-lists" class="btn btn-ghost" data-i18n="players.importLists">Import Player Lists</button>
         <input type="file" id="import-roster-lists-file-input" accept="application/json" class="hidden">
       </div>
-      <div class="row mode-row">
+      <div class="row mode-row" data-feature="teams">
         <label><input type="radio" name="game-mode" value="individual" checked> <span data-i18n="gameSetup.individual">Individual</span></label>
         <label><input type="radio" name="game-mode" value="teams"> <span data-i18n="gameSetup.teams">Teams</span></label>
       </div>
-      <label class="checkbox-row checkbox-row-prominent queue-mode-prominent" id="queue-mode-row">
+      <label class="checkbox-row checkbox-row-prominent queue-mode-prominent" id="queue-mode-row" data-feature="winnerStays">
         <input type="checkbox" id="queue-mode-checkbox">
         <span data-i18n="players.queueModeEnable">🎱 Winner Stays (queue standby players)</span>
       </label>
-      <label class="checkbox-row" id="queue-swap-sticky-row">
+      <label class="checkbox-row" id="queue-swap-sticky-row" data-feature="winnerStays">
         <input type="checkbox" id="queue-swap-sticky-checkbox">
         <span data-i18n="players.queueSwapStickyLabel">📌 Keep the new-player notice on screen until dismissed (for busy rooms)</span>
       </label>
-      <label class="checkbox-row hidden" id="rotating-teams-row">
+      <label class="checkbox-row hidden" id="rotating-teams-row" data-feature="teams">
         <input type="checkbox" id="rotating-teams-checkbox">
         <span data-i18n="gameSetup.rotatingTeamsEnable">🔁 Rotating Teams (each team rated by its average; each player's rating moves at their own speed)</span>
       </label>
       <ul id="roster-list" class="roster-list"></ul>
-      <div id="queue-section" class="hidden">
+      <div id="queue-section" data-feature="winnerStays" class="hidden">
         <h3 data-i18n="players.queueHeading">Standby Queue</h3>
         <ul id="queue-list" class="rotation-list"></ul>
       </div>
     </div>
   </section>
 
-  <section class="panel collapsible-panel collapsed" id="rotation-panel">
+  <section class="panel collapsible-panel collapsed" id="rotation-panel" data-feature="rotation">
     <button type="button" class="panel-toggle" id="btn-toggle-rotation-panel" aria-expanded="false" aria-controls="rotation-panel-body">
       <h2 data-i18n="rotation.heading">Games Rotations</h2>
       <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
@@ -286,7 +286,7 @@
     </div>
   </section>
 
-  <section class="panel collapsible-panel collapsed hidden" id="local-record-panel">
+  <section class="panel collapsible-panel collapsed hidden" id="local-record-panel" data-feature="recording">
     <button type="button" class="panel-toggle" id="btn-toggle-local-record-panel" aria-expanded="false" aria-controls="local-record-panel-body">
       <h2 data-i18n="lrec.heading">🎬 Record this session</h2>
       <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
@@ -353,7 +353,7 @@
     </div>
   </section>
 
-  <section class="panel collapsible-panel collapsed" id="game-setup-panel">
+  <section class="panel collapsible-panel collapsed" id="game-setup-panel" data-feature="fullPage">
     <button type="button" class="panel-toggle" id="btn-toggle-game-setup-panel" aria-expanded="false" aria-controls="game-setup-panel-body">
       <h2 data-i18n="gameSetup.heading">Current Session</h2>
       <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
@@ -379,16 +379,16 @@
           <label class="race-mode-option" id="race-mode-raceto-option"><input type="radio" name="race-mode" id="race-mode-raceto" value="raceto" checked> <span class="inline-number-template" data-template="gameSetup.raceToWinsInline" data-input="race-to-wins">🏁 Race to {{n}} wins</span><input type="number" id="race-to-wins" class="big-number-input" min="1" max="99" value="5" inputmode="numeric"></label>
           <label class="race-mode-option"><input type="radio" name="race-mode" id="race-mode-single" value="single"> <span data-i18n="gameSetup.raceModeSingle">🎯 No race</span></label>
         </div>
-        <div class="checkbox-row checkbox-row-prominent setting-with-number">
+        <div class="checkbox-row checkbox-row-prominent setting-with-number" data-feature="rotation">
           <label class="setting-with-number-label"><input type="checkbox" id="game-setup-rotation-enabled"> <span data-i18n="rotation.autoRotate">Rotate game types automatically</span></label>
           <span class="setting-number inline-number-template" data-template="rotation.changeEveryInline" data-input="game-setup-rotation-every">— change every {{n}} games</span><input type="number" id="game-setup-rotation-every" class="big-number-input" min="1" max="99" value="1" inputmode="numeric">
         </div>
-        <div class="checkbox-row checkbox-row-prominent setting-with-number">
+        <div class="checkbox-row checkbox-row-prominent setting-with-number" data-feature="timedSession">
           <label class="setting-with-number-label"><input type="checkbox" id="timed-tournament-enabled-checkbox"> <span data-i18n="gameSetup.timedTournamentEnable">⏰ Timed Tournament</span></label>
           <span class="setting-number hidden" id="timed-tournament-minutes-row"><span class="inline-number-template" data-template="gameSetup.timedEndsAfterInline" data-input="timed-tournament-minutes-input">— ends after {{n}} minutes</span><input type="number" id="timed-tournament-minutes-input" class="big-number-input" min="1" max="600" value="60" inputmode="numeric"></span>
         </div>
-        <label class="checkbox-row timed-finish-rack-row hidden" id="timed-tournament-finish-row"><input type="checkbox" id="timed-tournament-finish-rack" checked> <span data-i18n="gameSetup.timedFinishRack">⏰ When time's up, finish the rack in play — the session ends at the next win</span></label>
-        <div class="checkbox-row checkbox-row-prominent setting-with-number fair-race-row">
+        <label class="checkbox-row timed-finish-rack-row hidden" id="timed-tournament-finish-row" data-feature="timedSession"><input type="checkbox" id="timed-tournament-finish-rack" checked> <span data-i18n="gameSetup.timedFinishRack">⏰ When time's up, finish the rack in play — the session ends at the next win</span></label>
+        <div class="checkbox-row checkbox-row-prominent setting-with-number fair-race-row" data-feature="ratings">
           <label class="setting-with-number-label"><input type="checkbox" id="fair-race-enabled-checkbox"> <span data-i18n="gameSetup.fairRaceEnable">⚖️ Use ratings to balance the race</span></label>
           <span class="fair-race-inline-explain" data-i18n="gameSetup.fairRaceShortExplain">Shortens the underdog's target based on the rating gap, so the match is closer to a coin flip.</span>
           <span id="fair-race-fargo-hint" class="fair-race-inline-explain hidden" data-i18n="gameSetup.fairRaceFargoHint">🎱 Fargo Fair-Match: when every player is linked to FargoRate, the race comes from FargoRate's own fair-match chart. Otherwise this app's ratings are used.</span>
@@ -398,15 +398,15 @@
 
       <!-- Individual / Teams, 🎱 Winner Stays and 🔁 Rotating Teams here too - the same switches as the
            Players section's and the 🎱 Game sheet's (js/app.js renderSessionPlayersControls) -->
-      <div class="session-subsection" id="session-players-subsection">
+      <div class="session-subsection" id="session-players-subsection" data-feature-any="teams winnerStays">
         <h3 class="session-subsection-heading" data-i18n="gameSetup.playersSubheading">Players</h3>
-        <div class="row mode-row session-mode-row" role="radiogroup">
+        <div class="row mode-row session-mode-row" role="radiogroup" data-feature="teams">
           <label><input type="radio" name="session-game-mode" value="individual"> <span data-i18n="gameSetup.individual">Individual</span></label>
           <label><input type="radio" name="session-game-mode" value="teams"> <span data-i18n="gameSetup.teams">Teams</span></label>
         </div>
-        <label class="checkbox-row checkbox-row-prominent"><input type="checkbox" id="session-winner-stays-checkbox"> <span data-i18n="board.winnerStaysToggle">🎱 Winner Stays - the loser goes to the back of the line</span></label>
-        <label class="checkbox-row checkbox-row-prominent" id="session-rotating-teams-row"><input type="checkbox" id="session-rotating-teams-checkbox"> <span data-i18n="gameSetup.rotatingTeamsEnable">🔁 Rotating Teams (each team rated by its average; each player's rating moves at their own speed)</span></label>
-        <p class="gs-note hidden" id="session-rotating-teams-note" data-i18n="gameSetup.rotatingTeamsTeamsOnly">For Teams - pick Teams above to use it.</p>
+        <label class="checkbox-row checkbox-row-prominent" data-feature="winnerStays"><input type="checkbox" id="session-winner-stays-checkbox"> <span data-i18n="board.winnerStaysToggle">🎱 Winner Stays - the loser goes to the back of the line</span></label>
+        <label class="checkbox-row checkbox-row-prominent" id="session-rotating-teams-row" data-feature="teams"><input type="checkbox" id="session-rotating-teams-checkbox"> <span data-i18n="gameSetup.rotatingTeamsEnable">🔁 Rotating Teams (each team rated by its average; each player's rating moves at their own speed)</span></label>
+        <p class="gs-note hidden" id="session-rotating-teams-note" data-feature="teams" data-i18n="gameSetup.rotatingTeamsTeamsOnly">For Teams - pick Teams above to use it.</p>
       </div>
 
       <div class="session-subsection">
@@ -423,16 +423,16 @@
             <option value="points" data-i18n="units.points">points</option>
           </select>
         </div>
-        <label class="checkbox-row checkbox-row-prominent">
+        <label class="checkbox-row checkbox-row-prominent" data-feature="shotClock">
           <input type="checkbox" id="shot-counter-enabled-checkbox">
           <span data-i18n="gameSetup.shotCounterEnable">⏱️ Shot counter</span>
         </label>
         <!-- Practice: nothing saved while it's on - asked first, and the board shows it (js/app.js setPracticeMode) -->
-        <label class="checkbox-row checkbox-row-prominent practice-row">
+        <label class="checkbox-row checkbox-row-prominent practice-row" data-feature="practice">
           <input type="checkbox" id="no-stats-checkbox">
           <span data-i18n="gameSheet.practice">Practice (not saved)</span>
         </label>
-        <div class="row hidden" id="shot-counter-beep-row">
+        <div class="row hidden" id="shot-counter-beep-row" data-feature="shotClock">
           <label for="shot-counter-beep-input" data-i18n="gameSetup.shotCounterBeepEvery">Seconds a shot</label>
           <input type="number" id="shot-counter-beep-input" min="30" max="35" step="5" value="30">
           <span data-i18n="common.seconds">seconds</span>
@@ -448,8 +448,8 @@
     <!-- The board's top bar: ⚙️ Quick settings (every button, in one drop-down) and the line saying
          what's being played (js/app.js renderBoardStatus, wireQuickSettings) - nothing on the board
          changes a setting by itself. -->
-    <div class="camera-trouble-banner hidden" id="camera-trouble-banner" role="alert"></div>
-    <div class="voice-heard-banner hidden" id="voice-heard-banner" role="status">
+    <div class="camera-trouble-banner hidden" id="camera-trouble-banner" data-feature="camera" role="alert"></div>
+    <div class="voice-heard-banner hidden" id="voice-heard-banner" data-feature="voiceControl" role="status">
       <div class="voice-heard-text" id="voice-heard-text"></div>
       <div class="voice-heard-result" id="voice-heard-result"></div>
       <button type="button" class="btn voice-heard-undo" id="btn-voice-heard-undo" data-i18n="voice.undoButton">↩ Undo</button>
@@ -461,24 +461,28 @@
         <button type="button" id="btn-quick-settings" class="board-topbar-btn quick-settings-btn" aria-expanded="false" aria-controls="quick-settings-panel"><span aria-hidden="true">⚙️</span><span class="board-topbar-label" data-i18n="board.quickSettings">Quick settings</span><span class="quick-settings-caret" aria-hidden="true">▾</span></button>
         <div class="quick-settings-panel hidden" id="quick-settings-panel">
           <!-- 🎤 Voice Control first, a plain item like the others (2026-12-05, the user: "put the voice control at the top of the drop down menu and it should not be a primary button") -->
-          <span class="voice-control-group voice-command-group hidden" id="voice-command-group">
+          <span class="voice-control-group voice-command-group hidden" id="voice-command-group" data-feature="voiceControl">
             <button type="button" id="btn-voice-hold" class="btn voice-hold-btn" data-i18n="voice.sheetTitle" data-i18n-aria-label="voice.holdHint" aria-label="Hold to talk - tap for the sentences">🎤 Voice Control</button>
           </span>
           <button type="button" id="btn-board-menu" class="board-topbar-btn" data-i18n-aria-label="board.menuAria" aria-label="Menu"><span aria-hidden="true">☰</span><span class="board-topbar-label" data-i18n="board.menu">Menu</span></button>
           <!-- ↩ Undo the last scoring action (js/app.js boardUndo) -->
           <button type="button" id="btn-board-undo" class="board-undo-btn" disabled data-i18n="undo.button" data-i18n-aria-label="undo.aria" aria-label="Undo the last score">↩ Undo</button>
+          <!-- 🧩 without the full page (Basic): the essentials straight from here - js/app.js wireBoardHome -->
+          <button type="button" id="btn-board-fix-score" class="board-topbar-btn" data-feature="fixScore" data-feature-when-off="fullPage"><span aria-hidden="true">✏️</span><span class="board-topbar-label" data-i18n="menu.fixScore">Fix a score</span></button>
+          <button type="button" id="btn-board-new-game" class="board-topbar-btn" data-feature-when-off="fullPage"><span aria-hidden="true">▶️</span><span class="board-topbar-label" data-i18n="menu.newGame">New game</span></button>
+          <button type="button" id="btn-board-end-night" class="board-topbar-btn" data-feature="endNight" data-feature-when-off="fullPage"><span aria-hidden="true">🌙</span><span class="board-topbar-label" data-i18n="menu.endNight">End night</span></button>
           <!-- 👥 Players: who sits, who's on standby, who plays with whom - a sheet over the board (js/app.js openPlayersSheet) -->
           <button type="button" id="btn-board-players" class="board-topbar-btn" data-i18n-aria-label="board.playersAria" aria-label="Players - who plays, who's on standby, the teams"><span aria-hidden="true">👥</span><span class="board-topbar-label" data-i18n="board.players">Players</span></button>
           <!-- 📋 Current Session: the panel itself, on the full page -->
-          <button type="button" id="btn-board-session" class="board-topbar-btn" data-i18n-aria-label="board.sessionAria" aria-label="Current Session - every setting of the session"><span aria-hidden="true">📋</span><span class="board-topbar-label" data-i18n="board.session">Current Session</span></button>
-          <button type="button" id="btn-board-game" class="board-topbar-btn board-game-btn" data-i18n-aria-label="board.gameAria" aria-label="Current game settings"><span aria-hidden="true">🎱</span><span class="board-topbar-label" data-i18n="board.game">Current game settings</span></button>
+          <button type="button" id="btn-board-session" data-feature="fullPage" class="board-topbar-btn" data-i18n-aria-label="board.sessionAria" aria-label="Current Session - every setting of the session"><span aria-hidden="true">📋</span><span class="board-topbar-label" data-i18n="board.session">Current Session</span></button>
+          <button type="button" id="btn-board-game" data-feature="gameSettings" class="board-topbar-btn board-game-btn" data-i18n-aria-label="board.gameAria" aria-label="Current game settings"><span aria-hidden="true">🎱</span><span class="board-topbar-label" data-i18n="board.game">Current game settings</span></button>
           <!-- 🎱 Winner Stays on the board (js/app.js renderBoardWinnerStays) - the same switch as the Players section's -->
-          <label class="board-winner-stays hidden" id="board-winner-stays"><input type="checkbox" id="board-winner-stays-checkbox"> <span data-i18n="board.winnerStaysToggle">🎱 Winner Stays - the loser goes to the back of the line</span></label>
+          <label class="board-winner-stays hidden" id="board-winner-stays" data-feature="winnerStays"><input type="checkbox" id="board-winner-stays-checkbox"> <span data-i18n="board.winnerStaysToggle">🎱 Winner Stays - the loser goes to the back of the line</span></label>
           <!-- actions that belong at the table, only while they can be used: stop the race, the recording's cues -->
           <div class="board-actions" id="board-actions">
             <!-- ⏹ Stop the race: while a race has games in it - the same sheet as ☰ Menu › Stop the race… (js/app.js renderStopRaceButtons) -->
-            <button type="button" id="btn-board-stop-race" class="btn board-stop-race-btn hidden" data-i18n="stop.titleRace">⏹ Stop the race</button>
-            <span class="voice-control-group recorder-cue-group hidden" id="recorder-cue-group">
+            <button type="button" id="btn-board-stop-race" data-feature="raceTools" class="btn board-stop-race-btn hidden" data-i18n="stop.titleRace">⏹ Stop the race</button>
+            <span class="voice-control-group recorder-cue-group hidden" id="recorder-cue-group" data-feature="recording">
               <button type="button" id="btn-recorder-cue" class="btn recorder-cue-btn" title="Mark a cue in the recording (from 20 s before) - again to end it. Key: /">⭐ Cue</button>
               <button type="button" id="btn-recorder-auto" class="btn recorder-cue-btn recorder-auto-btn" title="The camera finds the shot and keeps it, 5 s before to 5 s after. Key: *">🎯 Auto cue</button>
             </span>
@@ -486,13 +490,13 @@
         </div>
       </div>
       <!-- 🔍 Show all: the full page (🎱 Back to the board returns) - beside ⚙️ Quick settings, one tap (2026-12-05, the user: "beside the menu in the scoreboard I want a show all button") -->
-      <button type="button" id="btn-board-show-all" class="board-topbar-btn board-show-all-btn" data-i18n-aria-label="board.showAllAria" aria-label="Show all - the full page"><span aria-hidden="true">🔍</span><span class="board-topbar-label" data-i18n="board.showAll">Show all</span></button>
+      <button type="button" id="btn-board-show-all" data-feature="fullPage" class="board-topbar-btn board-show-all-btn" data-i18n-aria-label="board.showAllAria" aria-label="Show all - the full page"><span aria-hidden="true">🔍</span><span class="board-topbar-label" data-i18n="board.showAll">Show all</span></button>
       <div class="board-status" id="board-status"></div>
       <!-- ✓ Done arranging: only while the cards are being arranged - the way out, so not in the drop-down -->
       <button type="button" id="btn-arrange-done" class="btn btn-primary arrange-done-btn hidden" data-i18n="board.arrangeDone">✓ Done arranging</button>
     </div>
     <!-- 💾 a gentle reminder once the last backup is a week old (js/app.js renderBackupReminder) -->
-    <div class="backup-reminder hidden" id="backup-reminder" role="status">
+    <div class="backup-reminder hidden" id="backup-reminder" data-feature="backup" role="status">
       <span id="backup-reminder-text"></span>
       <button type="button" id="btn-backup-reminder-now" class="btn btn-primary" data-i18n="bk.backupNow">💾 Back up now</button>
       <button type="button" id="btn-backup-reminder-later" class="btn btn-ghost" data-i18n="backupReminder.later">Later</button>
@@ -502,17 +506,17 @@
       <span data-i18n="update.ready">🆕 A new version of the app is ready</span>
       <button type="button" id="btn-update-ready" class="btn btn-primary" data-i18n="update.now">🔄 Update now</button>
     </div>
-    <div class="practice-badge hidden" id="practice-badge" role="status" data-i18n="practice.badge">PRACTICE · NOT SAVED</div>
+    <div class="practice-badge hidden" id="practice-badge" data-feature="practice" role="status" data-i18n="practice.badge">PRACTICE · NOT SAVED</div>
     <!-- Winner Stays: the winner's streak and who's next (js/app.js renderWinnerStaysLine) -->
-    <div class="winner-stays-line hidden" id="winner-stays-line" role="status"></div>
+    <div class="winner-stays-line hidden" id="winner-stays-line" data-feature="winnerStays" role="status"></div>
     <div class="row voice-toggle-row">
       <span class="focus-mode-group">
         <button type="button" id="btn-toggle-focus" class="btn btn-primary focus-toggle-btn" data-i18n="scoreboard.focusMode">Focus Mode</button>
-        <span class="game-mode-toggle" role="radiogroup" data-i18n-aria-label="scoreboard.gameModeAria" aria-label="Rotation or single game">
+        <span class="game-mode-toggle" data-feature="rotation" role="radiogroup" data-i18n-aria-label="scoreboard.gameModeAria" aria-label="Rotation or single game">
           <label class="game-mode-option"><input type="radio" name="scoreboard-game-mode" id="scoreboard-mode-rotation" value="rotation"> <span data-i18n="scoreboard.modeRotation">🔄 Rotation</span></label>
           <label class="game-mode-option"><input type="radio" name="scoreboard-game-mode" id="scoreboard-mode-single" value="single" checked> <span data-i18n="scoreboard.modeSingleGame">🎱 Single game</span></label>
         </span>
-        <label class="scoreboard-queue-toggle hidden" id="scoreboard-queue-row"><input type="checkbox" id="scoreboard-queue-checkbox"> <span data-i18n="players.queueModeEnable">🎱 Winner Stays (queue standby players)</span></label>
+        <label class="scoreboard-queue-toggle hidden" id="scoreboard-queue-row" data-feature="winnerStays"><input type="checkbox" id="scoreboard-queue-checkbox"> <span data-i18n="players.queueModeEnable">🎱 Winner Stays (queue standby players)</span></label>
       </span>
     </div>
     <button type="button" id="btn-finish-snooker" class="btn btn-primary finish-snooker-btn hidden" data-i18n="snooker.finishFrame">🏁 Finish Snooker Frame</button>
@@ -525,8 +529,8 @@
         <ul id="focus-players-list" class="roster-list"></ul>
       </div>
     </div>
-    <div id="now-playing-banner" class="now-playing-banner"></div>
-    <div class="rotation-position-row hidden" id="rotation-position-row">
+    <div id="now-playing-banner" class="now-playing-banner" data-feature="gameSettings"></div>
+    <div class="rotation-position-row hidden" id="rotation-position-row" data-feature="rotation">
       <div class="rotation-position-label" data-i18n="players.rotationPositionLabel">Rotation Position</div>
       <div class="rotation-position-sequence" id="rotation-position-sequence"></div>
       <div class="rotation-position-track-row">
@@ -538,35 +542,35 @@
     </div>
     <!-- the shot counter and the session countdown, side by side when both are on -->
     <div class="session-timers-row">
-    <div id="shot-counter-widget" class="shot-counter-widget hidden">
+    <div id="shot-counter-widget" data-feature="shotClock" class="shot-counter-widget hidden">
       <span id="shot-counter-time">30</span>
       <button type="button" id="shot-counter-extend" class="shot-counter-extend-btn" data-i18n="shotClock.extensionButton" data-i18n-aria-label="shotClock.extensionAria" aria-label="Extension: 25 more seconds">+25</button>
       <button type="button" id="shot-counter-reset" class="shot-counter-reset-btn" data-i18n-aria-label="gameSetup.shotCounterResetAria" aria-label="Reset the shot timer to 0:00">🔄</button>
       <button type="button" id="shot-counter-kill" class="shot-counter-kill-btn" data-i18n-aria-label="gameSetup.shotCounterKillAria" aria-label="Turn off the shot timer completely">⏹</button>
       <button type="button" id="shot-counter-hide" class="shot-counter-hide-btn" data-i18n-aria-label="gameSetup.shotCounterHideAria" aria-label="Hide the shot timer">✕</button>
     </div>
-    <div id="timed-tournament-widget" class="timed-tournament-widget hidden">
+    <div id="timed-tournament-widget" data-feature="timedSession" class="timed-tournament-widget hidden">
       <span id="timed-tournament-time">0:00</span>
       <button type="button" id="timed-tournament-pause-toggle" class="timed-tournament-pause-toggle" data-i18n-aria-label="gameSetup.timedTournamentPauseAria" aria-label="Pause the tournament timer">⏸️</button>
     </div>
     </div>
     <!-- the shot clock under 10 s on the board: most of the screen (js/app.js tickShotCounter) -->
-    <div id="shot-clock-giant" class="shot-clock-giant hidden" role="timer" aria-live="off">
+    <div id="shot-clock-giant" data-feature="shotClock" class="shot-clock-giant hidden" role="timer" aria-live="off">
       <div id="shot-clock-giant-time" class="shot-clock-giant-time">10</div>
       <div class="shot-clock-giant-row">
         <button type="button" id="shot-clock-giant-extend" class="btn shot-clock-giant-extend" data-i18n="shotClock.extensionButton" data-i18n-aria-label="shotClock.extensionAria" aria-label="Extension: 25 more seconds">+25</button>
         <span class="shot-clock-giant-hint" data-i18n="shotClock.tapToReset">Tap to reset</span>
       </div>
     </div>
-    <button type="button" id="shot-counter-visibility-toggle" class="shot-counter-visibility-toggle hidden" data-i18n-aria-label="gameSetup.shotCounterToggleVisibility" aria-label="Show/Hide Timer">👁️</button>
+    <button type="button" id="shot-counter-visibility-toggle" data-feature="shotClock" class="shot-counter-visibility-toggle hidden" data-i18n-aria-label="gameSetup.shotCounterToggleVisibility" aria-label="Show/Hide Timer">👁️</button>
     <div class="scoreboard" id="scoreboard"></div>
     <!-- breaks, fouls & innings (P24, js/app.js renderEventBar) -->
-    <div class="event-bar hidden" id="event-bar" role="group" aria-label="Turn" data-i18n-aria-label="events.barAria"></div>
+    <div class="event-bar hidden" id="event-bar" data-feature="events" role="group" aria-label="Turn" data-i18n-aria-label="events.barAria"></div>
     <div id="board-solo-row" class="board-solo-row hidden">
       <span data-i18n="scoreboard.soloHint">Nobody to play against yet.</span>
       <button type="button" id="btn-solo-new-game" class="btn btn-primary" data-i18n="scoreboard.newGame">▶️ New game</button>
     </div>
-    <div class="unmatched-shooter-banner-anchor">
+    <div class="unmatched-shooter-banner-anchor" data-feature="camera">
       <div id="unmatched-shooter-banner" class="unmatched-shooter-banner hidden">
         <span class="unmatched-shooter-banner-icon" aria-hidden="true">📷</span>
         <span data-i18n="players.unmatchedShooterPrompt">❓ Select player from keypad</span>
@@ -575,7 +579,7 @@
     </div>
   </section>
 
-  <section class="panel collapsible-panel collapsed hidden" id="visual-scoring-panel">
+  <section class="panel collapsible-panel collapsed hidden" id="visual-scoring-panel" data-feature="camera">
     <button type="button" class="panel-toggle" id="btn-toggle-visual-scoring-panel" aria-expanded="false" aria-controls="visual-scoring-panel-body">
       <h2 data-i18n="visualScoring.heading">Visual Scoring</h2>
       <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
@@ -838,7 +842,7 @@
     </div>
   </section>
 
-  <section class="panel collapsible-panel collapsed" id="standings-panel">
+  <section class="panel collapsible-panel collapsed" id="standings-panel" data-feature="standings">
     <button type="button" class="panel-toggle" id="btn-toggle-standings-panel" aria-expanded="false" aria-controls="standings-panel-body">
       <h2 data-i18n="standings.heading">Standings</h2>
       <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
@@ -852,7 +856,7 @@
     </div>
   </section>
 
-  <section class="panel collapsible-panel collapsed" id="day-notes-panel">
+  <section class="panel collapsible-panel collapsed" id="day-notes-panel" data-feature="dayReport">
     <button type="button" class="panel-toggle" id="btn-toggle-day-notes-panel" aria-expanded="false" aria-controls="day-notes-panel-body">
       <h2 data-i18n="dayNotes.heading">Publish Daily Report</h2>
       <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
@@ -905,11 +909,11 @@
         <button type="button" id="btn-day-report-csv" class="btn btn-ghost" data-i18n="dayNotes.exportCsv">📊 Export as Excel (CSV)</button>
         <button type="button" id="btn-day-report-print" class="btn btn-ghost" data-i18n="dayNotes.printReport">🖨️ Print Report</button>
         <button type="button" id="btn-day-report-colorful" class="btn btn-ghost" data-i18n="dayNotes.colorfulReport">🎨 Colorful Report</button>
-        <button type="button" id="btn-day-report-push-challonge" class="btn btn-ghost" data-i18n="challonge.pushButton">☁️ Push to Challonge</button>
+        <button type="button" id="btn-day-report-push-challonge" data-feature="challonge" class="btn btn-ghost" data-i18n="challonge.pushButton">☁️ Push to Challonge</button>
       </div>
       <p class="player-stats-note" id="day-report-recipients-line"></p>
       <!-- 🤖 AI take: Claude writes a short take on the chosen day (needs the owner's own Anthropic API key) -->
-      <div class="ai-take" id="ai-take">
+      <div class="ai-take" id="ai-take" data-feature="aiTake">
         <h3 class="ai-take-heading" data-i18n="aiTake.heading">🤖 AI take</h3>
         <p class="player-stats-note" data-i18n="aiTake.intro">Claude, an AI, reads the chosen day's results and writes a short take on the night: who carried it, the upsets, the streaks, the teams.</p>
         <div class="row ai-take-controls">
@@ -949,7 +953,7 @@
     </div>
   </section>
 
-  <section class="panel collapsible-panel collapsed" id="report-archive-panel">
+  <section class="panel collapsible-panel collapsed" id="report-archive-panel" data-feature="dayReport">
     <button type="button" class="panel-toggle" id="btn-toggle-report-archive-panel" aria-expanded="false" aria-controls="report-archive-panel-body">
       <h2 data-i18n="reportArchive.heading">🗂️ Report Archive</h2>
       <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
@@ -961,7 +965,7 @@
   </section>
 
   <!-- 🧊 The night in 3D: a day's games as a diagram in space to turn and move (js/night-map.js) and as one flat picture (js/night-braid.js), either drawn match by match with ▶ Play (js/night-play.js), rebuilt from the saved games by js/lib/night-timeline.js -->
-  <section class="panel collapsible-panel collapsed" id="night-3d-panel">
+  <section class="panel collapsible-panel collapsed" id="night-3d-panel" data-feature="night3d">
     <button type="button" class="panel-toggle" id="btn-toggle-night-3d-panel" aria-expanded="false" aria-controls="night-3d-panel-body">
       <h2 data-i18n="night3d.heading">🧊 The night in 3D</h2>
       <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
@@ -982,7 +986,7 @@
     </div>
   </section>
 
-  <section class="panel collapsible-panel collapsed" id="history-panel">
+  <section class="panel collapsible-panel collapsed" id="history-panel" data-feature="recentGames">
     <button type="button" class="panel-toggle" id="btn-toggle-history-panel" aria-expanded="false" aria-controls="history-panel-body">
       <h2 data-i18n="history.heading">Recent Games</h2>
       <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
@@ -993,7 +997,27 @@
     </div>
   </section>
 
-  <section class="panel collapsible-panel collapsed" id="backup-panel">
+  <!-- 🧩 Features: what the app shows - Basic / Full / Custom, a box per feature (js/app.js FEATURE_GROUPS,
+       wireFeaturesPanel); ☰ Menu › 🧩 Features opens it. Never hidden itself: it's the way back. -->
+  <section class="panel collapsible-panel collapsed" id="features-panel">
+    <button type="button" class="panel-toggle" id="btn-toggle-features-panel" aria-expanded="false" aria-controls="features-panel-body">
+      <h2 data-i18n="features.heading">🧩 Features</h2>
+      <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
+    </button>
+    <p class="panel-summary" id="features-panel-summary"></p>
+    <div class="panel-body" id="features-panel-body">
+      <p class="player-stats-note" data-i18n="features.intro">Show only what you use. A hidden feature keeps everything it saved and comes back as it was when you switch it on again.</p>
+      <div class="features-presets" role="radiogroup" data-i18n-aria-label="features.presetAria" aria-label="Which features">
+        <label class="features-preset" for="features-preset-basic"><input type="radio" name="features-preset" id="features-preset-basic" value="basic"> <span class="features-preset-text"><b data-i18n="features.basic">🌱 Basic</b><small data-i18n="features.basicNote">Players, the score, ↩ Undo, Fix a score, Winner Stays and who won tonight - nothing to learn.</small></span></label>
+        <label class="features-preset" for="features-preset-full"><input type="radio" name="features-preset" id="features-preset-full" value="full"> <span class="features-preset-text"><b data-i18n="features.full">🧰 Full</b><small data-i18n="features.fullNote">Everything the app can do.</small></span></label>
+        <label class="features-preset hidden" for="features-preset-custom" id="features-preset-custom-option"><input type="radio" name="features-preset" id="features-preset-custom" value="custom" disabled> <span class="features-preset-text"><b data-i18n="features.custom">✏️ Custom</b><small data-i18n="features.customNote">Your own choice of the boxes below.</small></span></label>
+      </div>
+      <p class="player-stats-note" data-i18n="features.always">Always there: the score cards, ↩ Undo, 👥 Players, ▶️ New game, ☰ Menu, Help and 🧩 Features.</p>
+      <div class="features-groups" id="features-groups"></div>
+    </div>
+  </section>
+
+  <section class="panel collapsible-panel collapsed" id="backup-panel" data-feature="backup">
     <button type="button" class="panel-toggle" id="btn-toggle-backup-panel" aria-expanded="false" aria-controls="backup-panel-body">
       <h2 data-i18n="backup.heading">💾 Backup &amp; Restore</h2>
       <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
@@ -1209,7 +1233,7 @@
   </section>
 
 
-  <section class="panel collapsible-panel collapsed" id="challonge-panel">
+  <section class="panel collapsible-panel collapsed" id="challonge-panel" data-feature="challonge">
     <button type="button" class="panel-toggle" id="btn-toggle-challonge-panel" aria-expanded="false" aria-controls="challonge-panel-body">
       <h2 data-i18n="challonge.heading">☁️ Challonge</h2>
       <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
@@ -1252,7 +1276,7 @@
 <div id="win-banner" class="win-banner hidden"></div>
 <div id="score-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
 <!-- 📲 once, in Safari on an iPad or iPhone: Add to Home Screen (js/app.js maybeShowHomeScreenTip) -->
-<div id="home-screen-tip" class="home-screen-tip hidden" role="note">
+<div id="home-screen-tip" data-feature="tips" class="home-screen-tip hidden" role="note">
   <p data-i18n="a2hs.tip">📲 Add Pool Master Counter to your Home Screen: tap Share, then "Add to Home Screen". It opens full screen, works offline, and Safari won't clear its data after 7 days without a visit.</p>
   <button type="button" id="btn-home-screen-tip-ok" class="btn btn-primary" data-i18n="tips.ok">Got it</button>
 </div>
@@ -1275,7 +1299,7 @@
     <p id="milestone-headline"></p>
     <div id="milestone-details" class="milestone-details"></div>
     <!-- 🎱 the rack that won the race: balls left on the table (number pad: type it, Enter = Nice!) - js/app.js renderMilestoneBalls -->
-    <div class="milestone-balls-row hidden" id="milestone-balls-row">
+    <div class="milestone-balls-row hidden" id="milestone-balls-row" data-feature="ballsLeft">
       <span class="milestone-balls-label" data-i18n="ballsLeft.label">Balls left on the table</span>
       <button type="button" class="balls-left-btn minus" id="btn-milestone-balls-minus" data-i18n-aria-label="ballsLeft.decrease" aria-label="Fewer balls">−</button>
       <span class="milestone-balls-value" id="milestone-balls-value"></span>
@@ -1284,7 +1308,7 @@
     </div>
     <div class="gamewin-quick-actions">
       <button type="button" id="btn-milestone-undo" class="btn btn-ghost" data-i18n="gamewin.undoThisWin">↩ Undo this win</button>
-      <button type="button" id="btn-milestone-challonge" class="btn btn-ghost hidden" data-i18n="challonge.racePushButton">☁️ Push this race to Challonge</button>
+      <button type="button" id="btn-milestone-challonge" data-feature="challonge" class="btn btn-ghost hidden" data-i18n="challonge.racePushButton">☁️ Push this race to Challonge</button>
     </div>
     <div class="gamewin-quick-actions">
       <button type="button" id="btn-milestone-rematch" class="btn btn-ghost" data-i18n="milestone.rematch">🔁 Rematch</button>
@@ -1491,9 +1515,9 @@
     <div class="gs-chips first-run-games" role="radiogroup" data-i18n-aria-label="gameSheet.game" aria-label="Game">
       <label class="gs-chip"><input type="radio" name="first-run-game" value="8ball" checked> <span>8-Ball</span></label>
       <label class="gs-chip"><input type="radio" name="first-run-game" value="9ball"> <span>9-Ball</span></label>
-      <label class="gs-chip"><input type="radio" name="first-run-game" value="10ball"> <span>10-Ball</span></label>
-      <label class="gs-chip"><input type="radio" name="first-run-game" value="straight"> <span>Straight Pool</span></label>
-      <label class="gs-chip"><input type="radio" name="first-run-game" value="onepocket"> <span>One Pocket</span></label>
+      <label class="gs-chip" data-feature="gameSettings"><input type="radio" name="first-run-game" value="10ball"> <span>10-Ball</span></label>
+      <label class="gs-chip" data-feature="gameSettings"><input type="radio" name="first-run-game" value="straight"> <span>Straight Pool</span></label>
+      <label class="gs-chip" data-feature="gameSettings"><input type="radio" name="first-run-game" value="onepocket"> <span>One Pocket</span></label>
     </div>
     <div class="gs-row first-run-race">
       <label class="gs-label" for="first-run-race" data-i18n="gameSheet.raceTo">Race to</label>
@@ -1501,14 +1525,14 @@
     </div>
     <button type="button" id="btn-first-run-start" class="btn btn-primary first-run-start" data-i18n="firstRun.start">▶️ Start</button>
     <div class="first-run-more">
-      <button type="button" id="btn-first-run-more" class="btn btn-ghost" data-i18n="firstRun.more">More setups: tournament, league, 3+ players, teams</button>
-      <button type="button" id="btn-first-run-restore" class="btn btn-ghost" data-i18n="firstRun.restore">⬇️ Restore a backup</button>
+      <button type="button" id="btn-first-run-more" data-feature="wizard" class="btn btn-ghost" data-i18n="firstRun.more">More setups: tournament, league, 3+ players, teams</button>
+      <button type="button" id="btn-first-run-restore" data-feature="backup" class="btn btn-ghost" data-i18n="firstRun.restore">⬇️ Restore a backup</button>
     </div>
   </div>
 </div>
 
 <!-- Three tips on the board, once (js/app.js showBoardTips) -->
-<div id="board-tips" class="board-tips hidden" role="dialog" aria-modal="true" data-i18n-aria-label="tips.aria" aria-label="Tips">
+<div id="board-tips" data-feature="tips" class="board-tips hidden" role="dialog" aria-modal="true" data-i18n-aria-label="tips.aria" aria-label="Tips">
   <div class="board-tip" id="board-tip-plus" data-i18n="tips.plus">Tap + to score</div>
   <div class="board-tip" id="board-tip-quick" data-i18n="tips.quickSettings">⚙️ Undo, the game's settings and the menu are here</div>
   <button type="button" id="btn-board-tips-ok" class="btn btn-primary board-tips-ok" data-i18n="tips.ok">Got it</button>
@@ -1535,7 +1559,7 @@
           <option value="points" data-i18n="units.points">points</option>
         </select>
       </div>
-      <p class="gs-note hidden" id="gs-rotation-note" data-i18n="gameSheet.rotationPicks">The rotation picks the game.</p>
+      <p class="gs-note hidden" id="gs-rotation-note" data-feature="rotation" data-i18n="gameSheet.rotationPicks">The rotation picks the game.</p>
       <div class="gs-row">
         <span class="gs-label" data-i18n="gameSheet.match">Match</span>
         <span class="gs-chips" role="radiogroup">
@@ -1544,7 +1568,7 @@
         </span>
         <span class="gs-stepper" id="gs-race-stepper"><button type="button" class="gs-step" data-for="gs-race-to" data-step="-1" aria-label="Less" data-i18n-aria-label="common.stepDown">−</button><input type="number" id="gs-race-to" class="gs-number" min="2" max="99" inputmode="numeric" data-i18n-aria-label="gameSheet.raceTo" aria-label="Race to"><button type="button" class="gs-step" data-for="gs-race-to" data-step="1" aria-label="More" data-i18n-aria-label="common.stepUp">+</button></span>
       </div>
-      <div class="gs-row">
+      <div class="gs-row" data-feature="rotation">
         <span class="gs-label" data-i18n="gameSheet.rotation">Rotation</span>
         <span class="gs-chips" role="radiogroup">
           <label class="gs-chip"><input type="radio" name="gs-rotation" value="off"> <span data-i18n="gameSheet.rotationOff">Off</span></label>
@@ -1553,39 +1577,39 @@
           <label class="gs-chip hidden" id="gs-rotation-custom-chip"><input type="radio" name="gs-rotation" value="custom"> <span id="gs-rotation-custom-label"></span></label>
         </span>
       </div>
-      <div class="gs-row gs-subrow" id="gs-rotation-every-row">
+      <div class="gs-row gs-subrow" id="gs-rotation-every-row" data-feature="rotation">
         <label class="gs-label" for="gs-rotation-every" data-i18n="gameSheet.changeEvery">Change game every</label>
         <span class="gs-stepper"><button type="button" class="gs-step" data-for="gs-rotation-every" data-step="-1" aria-label="Less" data-i18n-aria-label="common.stepDown">−</button><input type="number" id="gs-rotation-every" class="gs-number" min="1" max="99" inputmode="numeric"><button type="button" class="gs-step" data-for="gs-rotation-every" data-step="1" aria-label="More" data-i18n-aria-label="common.stepUp">+</button></span>
         <button type="button" id="btn-gs-edit-lineup" class="btn btn-ghost" data-i18n="gameSheet.editLineup">Edit the lineup…</button>
       </div>
-      <div class="gs-row">
+      <div class="gs-row" data-feature="teams">
         <span class="gs-label" data-i18n="gameSheet.players">Players</span>
         <span class="gs-chips" role="radiogroup">
           <label class="gs-chip"><input type="radio" name="gs-mode" value="individual"> <span data-i18n="gameSetup.individual">Individual</span></label>
           <label class="gs-chip"><input type="radio" name="gs-mode" value="teams"> <span data-i18n="gameSheet.teams">Teams</span></label>
         </span>
       </div>
-      <p class="gs-note hidden" id="gs-teams-note" data-i18n="gameSheet.teamsSplit">Whoever's playing is split between A and B, one each in turn.</p>
-      <label class="gs-toggle"><input type="checkbox" id="gs-winner-stays"> <span data-i18n="gameSheet.winnerStays">🎱 Winner Stays - the loser goes to the back of the line</span></label>
-      <div class="gs-row gs-subrow" id="gs-max-streak-row">
+      <p class="gs-note hidden" id="gs-teams-note" data-feature="teams" data-i18n="gameSheet.teamsSplit">Whoever's playing is split between A and B, one each in turn.</p>
+      <label class="gs-toggle" data-feature="winnerStays"><input type="checkbox" id="gs-winner-stays"> <span data-i18n="gameSheet.winnerStays">🎱 Winner Stays - the loser goes to the back of the line</span></label>
+      <div class="gs-row gs-subrow" id="gs-max-streak-row" data-feature="winnerStays">
         <label class="gs-label" for="gs-max-streak" data-i18n="gameSheet.maxStreak">Most wins in a row</label>
         <span class="gs-stepper"><button type="button" class="gs-step" data-for="gs-max-streak" data-step="-1" aria-label="Less" data-i18n-aria-label="common.stepDown">−</button><input type="number" id="gs-max-streak" class="gs-number" min="0" max="20" inputmode="numeric"><button type="button" class="gs-step" data-for="gs-max-streak" data-step="1" aria-label="More" data-i18n-aria-label="common.stepUp">+</button></span>
         <span class="gs-unit-word" data-i18n="gameSheet.maxStreakHint">(0: no limit)</span>
       </div>
-      <p class="gs-note hidden" id="gs-pairing-note" data-i18n="gameSheet.racePerPairing">With Winner Stays the race is everyone's: the loser of each rack goes to the back of the line, the wins add up, and the first to the race wins it.</p>
-      <div class="gs-row">
+      <p class="gs-note hidden" id="gs-pairing-note" data-feature="winnerStays" data-i18n="gameSheet.racePerPairing">With Winner Stays the race is everyone's: the loser of each rack goes to the back of the line, the wins add up, and the first to the race wins it.</p>
+      <div class="gs-row" data-feature="timedSession">
         <label class="gs-toggle"><input type="checkbox" id="gs-timed"> <span data-i18n="gameSheet.timed">⏰ Timed</span></label>
         <span class="gs-stepper" id="gs-timed-stepper"><button type="button" class="gs-step" data-for="gs-timed-minutes" data-step="-5" aria-label="Less" data-i18n-aria-label="common.stepDown">−</button><input type="number" id="gs-timed-minutes" class="gs-number" min="1" max="600" inputmode="numeric" data-i18n-aria-label="gameSheet.minutes" aria-label="minutes"><button type="button" class="gs-step" data-for="gs-timed-minutes" data-step="5" aria-label="More" data-i18n-aria-label="common.stepUp">+</button></span>
         <span class="gs-unit-word" data-i18n="gameSheet.minutes">minutes</span>
       </div>
-      <div class="gs-row">
+      <div class="gs-row" data-feature="shotClock">
         <label class="gs-toggle"><input type="checkbox" id="gs-shot-clock"> <span data-i18n="gameSheet.shotClock">⏱️ Shot clock</span></label>
         <span class="gs-unit-word" data-i18n="gameSheet.beepEvery">a shot</span>
         <span class="gs-stepper" id="gs-shot-stepper"><button type="button" class="gs-step" data-for="gs-shot-beep" data-step="-5" aria-label="Less" data-i18n-aria-label="common.stepDown">−</button><input type="number" id="gs-shot-beep" class="gs-number" min="30" max="35" step="5" inputmode="numeric" data-i18n-aria-label="common.seconds" aria-label="seconds"><button type="button" class="gs-step" data-for="gs-shot-beep" data-step="5" aria-label="More" data-i18n-aria-label="common.stepUp">+</button></span>
         <span class="gs-unit-word" data-i18n="common.seconds">seconds</span>
       </div>
-      <label class="gs-toggle"><input type="checkbox" id="gs-track-events"> <span data-i18n="events.settingToggle">🎯 Track breaks, fouls &amp; innings</span></label>
-      <div class="gs-row gs-subrow hidden" id="gs-break-rule-row">
+      <label class="gs-toggle" data-feature="events"><input type="checkbox" id="gs-track-events"> <span data-i18n="events.settingToggle">🎯 Track breaks, fouls &amp; innings</span></label>
+      <div class="gs-row gs-subrow hidden" id="gs-break-rule-row" data-feature="events">
         <span class="gs-label" data-i18n="events.whoBreaks">Who breaks</span>
         <span class="gs-chips" role="radiogroup">
           <label class="gs-chip"><input type="radio" name="gs-break-rule" value="winner"> <span data-i18n="events.breakWinner">Winner</span></label>
@@ -1593,7 +1617,7 @@
           <label class="gs-chip"><input type="radio" name="gs-break-rule" value="loser"> <span data-i18n="events.breakLoser">Loser</span></label>
         </span>
       </div>
-      <label class="gs-toggle gs-practice"><input type="checkbox" id="gs-practice"> <span data-i18n="gameSheet.practice">Practice (not saved)</span></label>
+      <label class="gs-toggle gs-practice" data-feature="practice"><input type="checkbox" id="gs-practice"> <span data-i18n="gameSheet.practice">Practice (not saved)</span></label>
     </div>
     <div class="confirm-modal-actions board-sheet-foot">
       <button type="button" id="btn-game-sheet-apply" class="btn btn-primary" data-i18n="gameSheet.apply">Apply</button>
@@ -1747,7 +1771,7 @@
         <button type="submit" class="btn btn-primary" id="btn-bench-add" data-i18n="bench.sitIn">Sit in</button>
       </form>
       <button type="button" class="btn btn-ghost bench-sit-out" id="btn-bench-sit-out"></button>
-      <button type="button" class="btn btn-ghost bench-sit-out" id="btn-bench-fix-score" data-i18n="fix.title">✏️ Fix a score</button>
+      <button type="button" class="btn btn-ghost bench-sit-out" id="btn-bench-fix-score" data-feature="raceTools" data-i18n="fix.title">✏️ Fix a score</button>
     </div>
   </div>
 </div>
@@ -1761,11 +1785,11 @@
     </div>
     <div class="board-sheet-body">
       <div class="players-sheet-modes">
-        <span class="gs-chips" role="radiogroup" data-i18n-aria-label="playersSheet.modeAria" aria-label="Individual or teams">
+        <span class="gs-chips" data-feature="teams" role="radiogroup" data-i18n-aria-label="playersSheet.modeAria" aria-label="Individual or teams">
           <label class="gs-chip"><input type="radio" name="players-sheet-mode" value="individual"> <span data-i18n="gameSetup.individual">Individual</span></label>
           <label class="gs-chip"><input type="radio" name="players-sheet-mode" value="teams"> <span data-i18n="gameSetup.teams">Teams</span></label>
         </span>
-        <label class="gs-toggle"><input type="checkbox" id="players-sheet-winner-stays"> <span data-i18n="board.winnerStaysToggle">🎱 Winner Stays - the loser goes to the back of the line</span></label>
+        <label class="gs-toggle" data-feature="winnerStays"><input type="checkbox" id="players-sheet-winner-stays"> <span data-i18n="board.winnerStaysToggle">🎱 Winner Stays - the loser goes to the back of the line</span></label>
       </div>
       <p class="gs-note" id="players-sheet-note"></p>
       <ul class="players-sheet-list" id="players-sheet-list"></ul>
@@ -1774,7 +1798,7 @@
         <button type="submit" class="btn btn-ghost" data-i18n="common.add">Add</button>
       </form>
       <div class="players-sheet-actions">
-        <button type="button" class="btn btn-ghost" id="btn-players-sheet-more" data-i18n="playersSheet.more">👥 More player controls…</button>
+        <button type="button" class="btn btn-ghost" id="btn-players-sheet-more" data-feature="fullPage" data-i18n="playersSheet.more">👥 More player controls…</button>
         <button type="button" class="btn btn-primary" id="btn-players-sheet-done" data-i18n="fix.done">Done</button>
       </div>
     </div>
@@ -2255,7 +2279,7 @@
       <div class="wizard-step hidden" id="onboarding-step-4">
         <p class="wizard-step-explain" data-i18n="onboarding.step4Explain">Want a hand picking the game type and getting the rotation right, or are you ready to dive in on your own?</p>
         <div class="wizard-footer onboarding-final-footer">
-          <button type="button" id="btn-onboarding-run-wizard" class="btn btn-primary" data-i18n="onboarding.runWizard">🧙 Run Setup Wizard (Recommended)</button>
+          <button type="button" id="btn-onboarding-run-wizard" data-feature="wizard" class="btn btn-primary" data-i18n="onboarding.runWizard">🧙 Run Setup Wizard (Recommended)</button>
           <button type="button" id="btn-onboarding-manual" class="btn btn-ghost" data-i18n="onboarding.getToItNow">Get to it now — I know what I'm doing</button>
         </div>
       </div>
@@ -2322,12 +2346,12 @@
 
       <nav class="help-nav">
         <a href="#help-section-main" class="help-nav-link" data-i18n="help.nav.main">Main Page</a>
-        <a href="#help-section-wizard" class="help-nav-link" data-i18n="help.nav.wizard">Setup Wizard</a>
-        <a href="#help-section-all-players" class="help-nav-link" data-i18n="help.nav.allPlayers">All Players</a>
-        <a href="#help-section-tournament" class="help-nav-link" data-i18n="help.nav.tournament">Tournament</a>
-        <a href="#help-section-league" class="help-nav-link" data-i18n="help.nav.league">League</a>
-        <a href="#help-section-player-page" class="help-nav-link" data-i18n="help.nav.playerPage">Player Stats</a>
-        <a href="#help-section-camera" class="help-nav-link" data-i18n="help.nav.camera">📷 Camera Recognition</a>
+        <a href="#help-section-wizard" data-feature="wizard" class="help-nav-link" data-i18n="help.nav.wizard">Setup Wizard</a>
+        <a href="#help-section-all-players" data-feature="stats" class="help-nav-link" data-i18n="help.nav.allPlayers">All Players</a>
+        <a href="#help-section-tournament" data-feature="tournaments" class="help-nav-link" data-i18n="help.nav.tournament">Tournament</a>
+        <a href="#help-section-league" data-feature="leagues" class="help-nav-link" data-i18n="help.nav.league">League</a>
+        <a href="#help-section-player-page" data-feature="stats" class="help-nav-link" data-i18n="help.nav.playerPage">Player Stats</a>
+        <a href="#help-section-camera" data-feature="camera" class="help-nav-link" data-i18n="help.nav.camera">📷 Camera Recognition</a>
       </nav>
     </div>
 
@@ -2336,23 +2360,24 @@
       <h3 data-i18n="help.nav.main">Main Page</h3>
       <p data-i18n="help.main.intro">The main page is where every game gets played. Every panel here is collapsed by default with a one-line summary of what's inside — tap the chevron to expand it. The "🎨 Theme" dropdown at the very top switches the whole app's colors and font in one tap and remembers your choice — six dark palettes, two bright/light ones, and two high-contrast pairs (one dark, one light) for maximum legibility.</p>
       <ul>
-        <li data-i18n-html="help.main.backup"><strong>Backup &amp; Restore</strong> — <strong>💾 Back up now</strong> asks for the file's name (today's is filled in; you can also leave out everyone's contact details), then saves one file with everything: players, games, stats, ratings, saved lists and settings. On a phone or tablet you choose where it goes (Save to Files: iCloud Drive, Google Drive…); on a computer it goes to Downloads. <strong>⬇️ Restore a backup</strong> takes a backup file, or a link (to a backup file, or to a Google Drive folder of backups), then asks how: <em>Add to what's here</em> (nothing here is lost) or <em>Replace what's here</em> (what's here is backed up first). Recover Data undoes a reset; Share the last session sends that session to another device. A backup for a shared folder is under ⚙️ More options. (Share Standings is in Publish Daily Report.)</li>
-        <li data-i18n-html="help.main.gameOrder"><strong>Games Rotations</strong> — Turn on "Rotate game types automatically" to cycle through a sequence of game rules on their own. Each step in the order is its own rule — game type, target number, and unit (rack/balls/points) — so the same game type can appear twice with different rules (e.g. "8-Ball — 1 rack" then "8-Ball — 3 racks"). The target number and unit are editable right in the list — change either any time without removing and re-adding the step. "Switch every" controls how many games play before advancing. Load Rotation swaps in a saved sequence outright; any new sequence you build is auto-saved as a loadable entry the moment it's set up or played.</li>
+        <li data-i18n-html="help.main.features"><strong>🧩 Features</strong> — ☰ Menu › 🧩 Features. Basic shows players, the score and who won tonight. Full shows everything. A box shows or hides one feature; nothing is deleted.</li>
+        <li data-feature="backup" data-i18n-html="help.main.backup"><strong>Backup &amp; Restore</strong> — <strong>💾 Back up now</strong> asks for the file's name (today's is filled in; you can also leave out everyone's contact details), then saves one file with everything: players, games, stats, ratings, saved lists and settings. On a phone or tablet you choose where it goes (Save to Files: iCloud Drive, Google Drive…); on a computer it goes to Downloads. <strong>⬇️ Restore a backup</strong> takes a backup file, or a link (to a backup file, or to a Google Drive folder of backups), then asks how: <em>Add to what's here</em> (nothing here is lost) or <em>Replace what's here</em> (what's here is backed up first). Recover Data undoes a reset; Share the last session sends that session to another device. A backup for a shared folder is under ⚙️ More options. (Share Standings is in Publish Daily Report.)</li>
+        <li data-feature="rotation" data-i18n-html="help.main.gameOrder"><strong>Games Rotations</strong> — Turn on "Rotate game types automatically" to cycle through a sequence of game rules on their own. Each step in the order is its own rule — game type, target number, and unit (rack/balls/points) — so the same game type can appear twice with different rules (e.g. "8-Ball — 1 rack" then "8-Ball — 3 racks"). The target number and unit are editable right in the list — change either any time without removing and re-adding the step. "Switch every" controls how many games play before advancing. Load Rotation swaps in a saved sequence outright; any new sequence you build is auto-saved as a loadable entry the moment it's set up or played.</li>
         <li data-i18n-html="help.main.currentGame"><strong>Current Session</strong> — Tournament Setup: Load Setup applies a saved configuration in one tap; Tournament Type is either Race to Wins (set how many wins ends it) or Timed Tournament (set a duration instead); Games Rotation is either Rotate game types automatically or Single Game; Use Fargo rating to balance the race shortens the underdog's target based on the rating gap (❓ for the exact math). Current Game: the game type, the target number, and the unit (rack/balls/points — adjustable independently of the game type's usual default, e.g. One Pocket to "1 rack" instead of "8 balls"), plus the Shot Counter. Reset Current Game (clearing the live score without crediting a win) lives in the All Resets section below; Undo Last Win is the − button on a player's card once their game reaches its target.</li>
         <li data-i18n-html="help.main.players"><strong>Players</strong> — Add a player by name (auto-capitalized, checked live for a duplicate nickname — the Add button stays disabled until the name is unique). The optional "Starting rating" field lets you seed a brand-new player's rating from a number they've earned elsewhere (another league, another tournament) — it only takes effect for a name that's never been rated on this device before; it's ignored for anyone already tracked. Tap a player's Standby/Playing badge to move them in or out of the current game. The ✕ removes someone from today's roster only — career stats and rating stay on the device; no confirmation if no games have been played yet this session, since there's nothing to lose. Load Player List swaps in players from a saved list (adds anyone missing, never resets what's already there); Export/Import Player Lists use a separate, hand-editable JSON format just for lists.</li>
-        <li data-i18n-html="help.main.standings"><strong>Standings</strong> — Live race-to-N progress for teams and individuals this session.</li>
+        <li data-feature="standings" data-i18n-html="help.main.standings"><strong>Standings</strong> — Live race-to-N progress for teams and individuals this session.</li>
         <li data-i18n-html="help.main.scoreboard"><strong>Scoreboard</strong> — The board sits above the player cards, with Focus Mode on or off. The app always opens on it (Focus Mode). The top bar has ☰ Menu, a line saying what's being played, ↩ Undo and 🎱 Game. ☰ Menu holds 🌙 End night (tonight's summary and one Share), players, tournament, league, stats, the Day Report, backups and resets, camera, recording, voice, Challonge, help, theme and language. 🎱 Game sets the game, target, race, rotation, Winner Stays, teams, timer, shot clock and practice; Apply sets them all at once. With nobody playing yet, the board offers ▶️ New game. Tap the big + on a card to score; a points game also has a small round − to take a point back. ↩ Undo takes back the last score. Reaching the target banks a win and starts the next game. ⇄ on a card swaps that player for someone on the bench. ☰ Menu › Players › Arrange the seats shows the cards' drag handles. ☰ Menu › More › Everything (the full page) brings the full page back. Numbers grow up to 3x so they read across the room, and shrink back as more players narrow the cards. Two-player games (8-Ball, 9-Ball, 10-Ball, One Pocket, Snooker) turn on Winner Stays by themselves with three or more Playing. Straight Pool and 15 Ball Rotation take everyone Playing: the first to the target wins. A rack then counts only for the two at the table. Winner Stays shows the winner's streak and who's next. With a race it's one race for everyone: the loser of each rack goes to the back of the line, the wins add up, and the first to the race wins it. It can cap wins in a row. In a rack game, tapping the big number on a player's card wins them the rack (their number key still picks them). Teams split into as many teams as there are pairs, A, B, C… in turn (a player's 🏷️ team name doesn't pair anyone): one card and one + per team. Each pair is a team of its own: change partners and the card shows that pair's own score, kept for when they play together again. With three teams or more at a two-player game, Winner Stays works for teams: two teams at the table, the losing team waits its turn and the next team comes in. With Winner Stays ticked, a team on Standby is next in line too: it replaces the team that loses. Credit can pick who potted the winning ball. Someone new sits down mid-race? The app offers 🏁 a second race with them. Race 1 waits with its score. Race 2 is scored while they're at the table, race 1 while they aren't. The first one won ends as usual. Then everyone plays the other one with Winner Stays: the winner stays, the next in line comes in, its score kept. Practice (not saved), in 🎱 Game or Current Session, stops all saving while it's on. It asks first, and "PRACTICE · NOT SAVED" stays on the board. Wins show on screen until a reload, but nothing reaches career stats or ratings. ☰ Menu › Sounds picks All, Wins only (the default) or Off, and the volume. With Rotation on and 2 or more game types, a Rotation Position line with ◀/▶ appears under the Now Playing banner. Each tap moves the rotation one game toward its next change, like a win does. Scores, wins and ball counts don't change: it only fixes a rotation that drifted.</li>
-        <li data-i18n-html="help.main.recentGames"><strong>Recent Games</strong> — Every game played today, most recent first. A day runs from 5 a.m. to 5 a.m., so a night that goes past midnight stays one night, even across a race being won and the next one starting fresh; last night’s games that haven’t been saved yet stay here too. Each winner's rating change from that exact game shows beside their badge; the game that completes a race-to-N gets a gold highlight and its own banner line ("🏆 Alice won the Race to 5 session!").</li>
-        <li data-i18n-html="help.main.todaysNotes"><strong>Publish Daily Report</strong> — A free-text box for anything worth remembering about today's live play; it saves automatically as you type. Copy/Email/Text Report builds a plain-text day report — who played, win/loss and rating movement for each, total games, game types played, a game-by-game breakdown (grouped by matchup — "Luc won 3 games of 8-Ball against Suresh" rather than one line per game) split into earlier-session/current-session, and your notes — ready to paste, email, or send as a text message. Under the 📅 calendar, 🏁 Races on this day lists that day's races. ↺ Reset takes a race that wasn't recorded right out of every record (Recover Data has it back). 🔗 Join with the next puts a race shown in pieces back together.</li>
-        <li data-i18n-html="help.main.night3d"><strong>🧊 The night in 3D</strong> — ☰ Menu › Day Report › The night in 3D. Pick a day with games. 🗺️ Map is a 3D diagram of the night, to turn and move like a map. The white line is the table, with a ball for every match. Around each match ball there is a ball for every player. The solid ones play that match; the faint ones do not. Players join into sides, and sides into the match; gold is the winning side. A player's line fades out where they stop playing, and back in where they return. Drag to turn it, use two fingers to move it, pinch to zoom. Tap a player to follow them, or a match ball for its details. Each player's chip shows their rating at the end of that day, and how the day changed it. Zoom in, or follow a player, to see what each match did to it. 🌀 Spiral and ➖ Straight change its shape. 🧵 The whole night is one flat picture: every player a ribbon, every match a block. 🖼️ Save as picture shares either one. Both are rebuilt from the saved games. ▶ Play draws either one match by match, in time order, with soft sounds. Drag the timeline to jump; 1× 2× 4× set the speed, 🔇 mutes it. 🎞️ Save as video keeps it as a film.</li>
-        <li data-i18n-html="help.main.usage"><strong>📊 Usage tracking</strong> — In Backup &amp; Restore.</li>
-        <li data-i18n-html="help.main.resets"><strong>All Resets</strong> — Every reset button in the app, gathered in one place: Reset Current Game (clears the live score, no win credited), Reset Tournament (offers to save the session first if there are unsaved games, then clears session wins/history and ends any active bracket tournament together), Reset All Players' Official Rating (roster only, back to the default starting rating), and Reset All Player Stats / Reset Player Lists (each backs up first, warns you, then clears — career stats plus the live session, and saved lists, respectively; ratings are never touched). Ending just an in-progress tournament without touching the live session is still on the Tournament page's own Abandon Tournament button.</li>
-        <li data-i18n-html="help.main.streamOverlay"><strong>📺 Stream overlay (OBS, YouTube, Facebook)</strong> — A see-through scoreboard over a live stream: names, ratings, score, Race to N, the game, the rack and who breaks. 1) On the scoring device (the scoreboard opened from the computer's server): ☰ Menu › More › Multi Tables › 🎯 Host This Session. 2) In OBS, add a <em>Browser Source</em>: URL <code>http://localhost:4173/overlay.html?layout=lower</code>, 1920 × 1080. For upright 9:16 video, use <code>?layout=vertical</code> at 1080 × 1920. OBS on another computer: use the server computer's address instead of localhost (e.g. <code>http://192.168.1.20:4173/overlay.html?layout=lower</code>). Then add <code>&amp;device=</code> and the app key from ☰ Menu › More › 📱 Paired devices › Show the address. 3) Go live from OBS as usual. There's nothing to tap on the overlay; options go in the address: <code>&amp;theme=emerald-rail</code> (default: the scoring device's theme), <code>&amp;lang=french</code>, <code>&amp;break=alternate</code> (default: the last rack's winner breaks), <code>&amp;ratings=off</code>, <code>&amp;pos=top</code>. Full guide: docs/stream-overlay.md.</li>
+        <li data-feature="recentGames" data-i18n-html="help.main.recentGames"><strong>Recent Games</strong> — Every game played today, most recent first. A day runs from 5 a.m. to 5 a.m., so a night that goes past midnight stays one night, even across a race being won and the next one starting fresh; last night’s games that haven’t been saved yet stay here too. Each winner's rating change from that exact game shows beside their badge; the game that completes a race-to-N gets a gold highlight and its own banner line ("🏆 Alice won the Race to 5 session!").</li>
+        <li data-feature="dayReport" data-i18n-html="help.main.todaysNotes"><strong>Publish Daily Report</strong> — A free-text box for anything worth remembering about today's live play; it saves automatically as you type. Copy/Email/Text Report builds a plain-text day report — who played, win/loss and rating movement for each, total games, game types played, a game-by-game breakdown (grouped by matchup — "Luc won 3 games of 8-Ball against Suresh" rather than one line per game) split into earlier-session/current-session, and your notes — ready to paste, email, or send as a text message. Under the 📅 calendar, 🏁 Races on this day lists that day's races. ↺ Reset takes a race that wasn't recorded right out of every record (Recover Data has it back). 🔗 Join with the next puts a race shown in pieces back together.</li>
+        <li data-feature="night3d" data-i18n-html="help.main.night3d"><strong>🧊 The night in 3D</strong> — ☰ Menu › Day Report › The night in 3D. Pick a day with games. 🗺️ Map is a 3D diagram of the night, to turn and move like a map. The white line is the table, with a ball for every match. Around each match ball there is a ball for every player. The solid ones play that match; the faint ones do not. Players join into sides, and sides into the match; gold is the winning side. A player's line fades out where they stop playing, and back in where they return. Drag to turn it, use two fingers to move it, pinch to zoom. Tap a player to follow them, or a match ball for its details. Each player's chip shows their rating at the end of that day, and how the day changed it. Zoom in, or follow a player, to see what each match did to it. 🌀 Spiral and ➖ Straight change its shape. 🧵 The whole night is one flat picture: every player a ribbon, every match a block. 🖼️ Save as picture shares either one. Both are rebuilt from the saved games. ▶ Play draws either one match by match, in time order, with soft sounds. Drag the timeline to jump; 1× 2× 4× set the speed, 🔇 mutes it. 🎞️ Save as video keeps it as a film.</li>
+        <li data-feature="backup" data-i18n-html="help.main.usage"><strong>📊 Usage tracking</strong> — In Backup &amp; Restore.</li>
+        <li data-feature="backup" data-i18n-html="help.main.resets"><strong>All Resets</strong> — Every reset button in the app, gathered in one place: Reset Current Game (clears the live score, no win credited), Reset Tournament (offers to save the session first if there are unsaved games, then clears session wins/history and ends any active bracket tournament together), Reset All Players' Official Rating (roster only, back to the default starting rating), and Reset All Player Stats / Reset Player Lists (each backs up first, warns you, then clears — career stats plus the live session, and saved lists, respectively; ratings are never touched). Ending just an in-progress tournament without touching the live session is still on the Tournament page's own Abandon Tournament button.</li>
+        <li data-feature="multiTables" data-i18n-html="help.main.streamOverlay"><strong>📺 Stream overlay (OBS, YouTube, Facebook)</strong> — A see-through scoreboard over a live stream: names, ratings, score, Race to N, the game, the rack and who breaks. 1) On the scoring device (the scoreboard opened from the computer's server): ☰ Menu › More › Multi Tables › 🎯 Host This Session. 2) In OBS, add a <em>Browser Source</em>: URL <code>http://localhost:4173/overlay.html?layout=lower</code>, 1920 × 1080. For upright 9:16 video, use <code>?layout=vertical</code> at 1080 × 1920. OBS on another computer: use the server computer's address instead of localhost (e.g. <code>http://192.168.1.20:4173/overlay.html?layout=lower</code>). Then add <code>&amp;device=</code> and the app key from ☰ Menu › More › 📱 Paired devices › Show the address. 3) Go live from OBS as usual. There's nothing to tap on the overlay; options go in the address: <code>&amp;theme=emerald-rail</code> (default: the scoring device's theme), <code>&amp;lang=french</code>, <code>&amp;break=alternate</code> (default: the last rack's winner breaks), <code>&amp;ratings=off</code>, <code>&amp;pos=top</code>. Full guide: docs/stream-overlay.md.</li>
       </ul>
-      <p data-i18n="help.main.ratingsNote">Ratings show as a small badge next to every player's name throughout the app — an Elo-style number (see the Player Stats section below for details). Every player's name is also a shortcut: tap it (the 📊 icon on the roster row) to open their individual stats page.</p>
+      <p data-feature="ratings" data-i18n="help.main.ratingsNote">Ratings show as a small badge next to every player's name throughout the app — an Elo-style number (see the Player Stats section below for details). Every player's name is also a shortcut: tap it (the 📊 icon on the roster row) to open their individual stats page.</p>
     </section>
 
-    <section class="help-section" id="help-section-wizard">
+    <section class="help-section" id="help-section-wizard" data-feature="wizard">
       <h3 data-i18n="help.nav.wizard">Setup Wizard</h3>
       <p data-i18n="help.wizard.intro">The fastest way to start playing. Five steps, each with its own on-screen explanation:</p>
       <ul>
@@ -2366,7 +2391,7 @@
       <p data-i18n-html="help.wizard.quickCounterNote"><strong>⏱️ Only a temporary counter</strong> — check it on Step 1 and a "▶️ Start Game Now" button appears; tapping it skips the rest of the wizard entirely and drops you into Quick Counter: Focus Mode with a bare point tally — no game type, no target, no rotation, no win/loss detection, and nothing written to storage (state, career stats, ratings, saved lists — all of it, gone the moment you reload). Each card's name is directly editable, every card has its own remove button, scores can go negative, and an "+ Add Player" field sits at the end of the row. If there's a saved player list, a "📋 Load Player List" row also appears — loading one makes the active players match that list exactly, dropping anyone not on it to standby (their data isn't lost — typing their name back in reactivates them) and adding/activating everyone who is. "↺ Reset All to 0" zeroes every card's tally at once, no confirmation needed. Everything needed to add, rename, remove, load, reset, and count is right there in the scoreboard, nothing else to set up.</p>
     </section>
 
-    <section class="help-section" id="help-section-all-players">
+    <section class="help-section" id="help-section-all-players" data-feature="stats">
       <h3 data-i18n="help.nav.allPlayers">All Players</h3>
       <p data-i18n="help.allPlayers.intro">Every player who's ever played on this device — including anyone no longer on the roster, and anyone only found in this session's still-unsaved history.</p>
       <ul>
@@ -2378,7 +2403,7 @@
       <p data-i18n="help.allPlayers.graphNote">Each card shows the player's rating badge and, if they've played this period, how much it moved ("▲ +18" or "▼ −9"). In graph view, players on the live roster show their chart immediately; everyone else collapses to a name and a Show Graph button, so the page stays scannable. The graph itself plots cumulative games played/won/lost over time — smoothed curves, a dot at every real data point, a legend where any line can be shown or hidden (Lost starts hidden), and a separate Rating chart underneath tracking that player's rating over the same period (its own scale, since ratings and game counts aren't comparable numbers).</p>
     </section>
 
-    <section class="help-section" id="help-section-tournament">
+    <section class="help-section" id="help-section-tournament" data-feature="tournaments">
       <h3 data-i18n="help.nav.tournament">Tournament</h3>
       <p data-i18n="help.tournament.intro">A knockout bracket — or a round robin — instead of a regular session.</p>
       <ul>
@@ -2389,7 +2414,7 @@
       <p data-i18n="help.tournament.careerNote">Every rack played in a tournament still counts toward career stats, ratings, and the All Players graphs — it isn't a separate pool of data.</p>
     </section>
 
-    <section class="help-section" id="help-section-league">
+    <section class="help-section" id="help-section-league" data-feature="leagues">
       <h3 data-i18n="help.nav.league">League</h3>
       <p data-i18n="help.league.intro">An ongoing, never-ending APA-style handicap points ladder for a fixed group of players — Skill Levels handicap each match's target so a mismatch still plays close. No server: the organizer exports a league file, everyone else imports it to see standings.</p>
       <ul>
@@ -2401,7 +2426,7 @@
       <p data-i18n="help.league.exportNote">Export League/Import League share a league file between devices — an imported copy is always read-only, even re-imported back onto the organizer's own device.</p>
     </section>
 
-    <section class="help-section" id="help-section-player-page">
+    <section class="help-section" id="help-section-player-page" data-feature="stats">
       <h3 data-i18n="help.nav.playerPage">Player Stats Page</h3>
       <p data-i18n="help.playerPage.intro">Opened by tapping a player's name anywhere in the app.</p>
       <ul>
@@ -2415,7 +2440,7 @@
       <p data-i18n-html="help.playerPage.ratingsAbout"><strong>About ratings:</strong> every player has an automatic, Elo-style rating (roughly 0–900) inspired by the scale FargoRate publishes — the system behind USA Pool League and most competitive USA leagues. A 100-point gap between two ratings works out to about a 2:1 expected win ratio, doubling every 100 points. New players start at 400, unless a starting rating was given when they were added (see Players, above) — that's a one-time seed for a brand-new name only, not an edit of a rating already being tracked. From there it updates itself after every credited game (main scoreboard or tournament rack) — there's no way to edit an established rating by hand. Both players of a game move by the same amount (a new player's faster speed and a regular's slower one are averaged), team games count too (each side by its average rating), a league match counts once, and a longer game counts more than a single rack: a game of several racks or a Straight Pool game, up to three times as much. It's a from-scratch calculation matched to Fargo's published odds, not a copy of Fargo's own (proprietary, globally-recomputed) algorithm. The rating badge follows a player's name everywhere throughout the app.</p>
     </section>
 
-    <section class="help-section" id="help-section-camera">
+    <section class="help-section" id="help-section-camera" data-feature="camera">
       <h3 data-i18n="help.nav.camera">📷 Camera Recognition</h3>
       <p data-i18n="help.camera.intro">An optional feature: a camera watches the table and automatically selects the correct player on the keypad when they bend over to shoot — either a separate phone mounted over the table, or this tablet's own camera (built-in or USB). It identifies people by clothing and rough body shape, not faces, so it needs a quick one-time "enrollment" per player and a little ongoing upkeep to stay accurate — this section covers all of it.</p>
       <ul>
@@ -2788,7 +2813,7 @@
   <div class="leaderboard-action-row">
     <button type="button" id="btn-leaderboard-play" class="btn btn-primary leaderboard-play-btn" data-i18n="leaderboard.playButton">▶️ Back to the Game</button>
     <button type="button" id="btn-leaderboard-share" class="btn btn-ghost leaderboard-share-btn" data-i18n="leaderboard.shareButton">📤 Share</button>
-    <button type="button" id="btn-leaderboard-history" class="btn btn-ghost leaderboard-share-btn" data-i18n="history.button">📈 History</button>
+    <button type="button" id="btn-leaderboard-history" data-feature="historyGraphs" class="btn btn-ghost leaderboard-share-btn" data-i18n="history.button">📈 History</button>
   </div>
 
   <!-- the MVP score's formula, for whoever asks (ⓘ) -->
@@ -3531,37 +3556,37 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
 
 <div id="day-report-print-view" class="hidden"></div>
 
-<script src="js/analytics.js?v=20261206c"></script>
-<script src="js/pairing.js?v=20261206c"></script>
-<script src="js/big-store.js?v=20261206c"></script>
-<script src="js/mp4-clip.js?v=20261206c"></script>
-<script src="js/recording-consent.js?v=20261206c"></script>
-<script src="js/local-recorder.js?v=20261206c"></script>
-<script src="js/lib/pool-day.js?v=20261206c"></script>
-<script src="js/lib/race-math.js?v=20261206c"></script>
-<script src="js/lib/leaderboard-methods.js?v=20261206c"></script>
-<script src="js/lib/pdf-images.js?v=20261206c"></script>
-<script src="js/lib/history-charts.js?v=20261206c"></script>
-<script src="js/lib/handicaps.js?v=20261206c"></script>
-<script src="js/lib/brackets.js?v=20261206c"></script>
-<script src="js/lib/league.js?v=20261206c"></script>
-<script src="js/lib/events.js?v=20261206c"></script>
-<script src="js/lib/chips.js?v=20261206c"></script>
-<script src="js/lib/highlights.js?v=20261206c"></script>
-<script src="js/lib/score-bug.js?v=20261206c"></script>
-<script src="js/lib/payouts.js?v=20261206c"></script>
-<script src="js/lib/night-timeline.js?v=20261206c"></script>
-<script src="js/lib/day-races.js?v=20261206c"></script>
-<script src="js/night-map.js?v=20261206c"></script>
-<script src="js/night-braid.js?v=20261206c"></script>
-<script src="js/night-play.js?v=20261206c"></script>
-<script src="js/app.js?v=20261206c"></script>
-<script src="js/camera-client.js?v=20261206c"></script>
-<script src="js/voice.js?v=20261206c"></script>
+<script src="js/analytics.js?v=20261206g"></script>
+<script src="js/pairing.js?v=20261206g"></script>
+<script src="js/big-store.js?v=20261206g"></script>
+<script src="js/mp4-clip.js?v=20261206g"></script>
+<script src="js/recording-consent.js?v=20261206g"></script>
+<script src="js/local-recorder.js?v=20261206g"></script>
+<script src="js/lib/pool-day.js?v=20261206g"></script>
+<script src="js/lib/race-math.js?v=20261206g"></script>
+<script src="js/lib/leaderboard-methods.js?v=20261206g"></script>
+<script src="js/lib/pdf-images.js?v=20261206g"></script>
+<script src="js/lib/history-charts.js?v=20261206g"></script>
+<script src="js/lib/handicaps.js?v=20261206g"></script>
+<script src="js/lib/brackets.js?v=20261206g"></script>
+<script src="js/lib/league.js?v=20261206g"></script>
+<script src="js/lib/events.js?v=20261206g"></script>
+<script src="js/lib/chips.js?v=20261206g"></script>
+<script src="js/lib/highlights.js?v=20261206g"></script>
+<script src="js/lib/score-bug.js?v=20261206g"></script>
+<script src="js/lib/payouts.js?v=20261206g"></script>
+<script src="js/lib/night-timeline.js?v=20261206g"></script>
+<script src="js/lib/day-races.js?v=20261206g"></script>
+<script src="js/night-map.js?v=20261206g"></script>
+<script src="js/night-braid.js?v=20261206g"></script>
+<script src="js/night-play.js?v=20261206g"></script>
+<script src="js/app.js?v=20261206g"></script>
+<script src="js/camera-client.js?v=20261206g"></script>
+<script src="js/voice.js?v=20261206g"></script>
 <script>
   // The app opens with no network (sw.js, P21) - on http(s) only, not in the iOS app
   if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol) && !(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) {
-    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261206c").catch(function () {}); });
+    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261206g").catch(function () {}); });
   }
 </script>
 </body>

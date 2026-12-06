@@ -22,6 +22,7 @@ A touch-friendly pool scoring app for phone, tablet, or desktop. It runs entirel
 - [Today's Notes & Day Report](#todays-notes--day-report)
 - [Help & Guide](#help--guide)
 - [Focus Mode](#focus-mode)
+- [🧩 Features: Basic or Full](#-features-basic-or-full)
 - [Backup, import/export & data safety](#backup-importexport--data-safety)
 - [Names are case-insensitive](#names-are-case-insensitive)
 - [Data & privacy](#data--privacy)
@@ -273,6 +274,17 @@ The scoreboard is the home screen: the app always opens on the board (Focus Mode
 - **Teams**: whoever's playing (with Winner Stays, the line too) is split into as many teams as there are pairs - A, B, C... in turn (four players: A, B, A, B; a player's 🏷️ team name doesn't pair anyone). With three teams or more at a two-player game, **Winner Stays for teams**: two teams at the table, the losing team goes to the back of the line and the next team comes in (the streak and "Next up" on the board, 15 Ball Rotation can still have every team at the table with Winner Stays off). **Each pair is a team of its own**: its wins are kept under its players - change partners (Rotating Teams, a sub) and the card shows that pair's own score (0 if they haven't won together yet), and theirs comes back when they play together again; the standings list every pair. One card per team, headed by its players in big type ("Bob & Luc", with "Team A" small under it) - "Bob & Luc 3 – 2 Kim & Jo" above them - with one number and one big **+**; **Credit** (or the keypad's numbers) picks who potted the winning ball, if you want to.
 - With nobody playing yet, the board offers **▶️ New game**. Players added in the Setup Wizard are Playing straight away.
 - **First launch** is one screen: two names (or Player 1 / Player 2), the game (8, 9, 10, Straight Pool, One Pocket), the race (5) and **▶️ Start** - straight to the board, with three tips the first time (+, ↩ Undo, 🎱 Game). Under it: more setups (the wizard: tournament, league, 3+ players, teams) and **Restore a backup**. No email, phone or rating is asked - a player's page has **📇 Email & phone** for later.
+
+## 🧩 Features: Basic or Full
+
+**☰ Menu › 🧩 Features** (a panel on the full page) shows only what you use - for someone who just wants to keep score without learning anything.
+
+- **🌱 Basic** (chosen with a usability test - a 62-year-old who hates computers, on a phone and a tablet): the board (names, the score, +), ↩ Undo, 👥 Players with 🎱 Winner Stays, ✏️ Fix a score, ▶️ New game, 🌙 End night (who won tonight) and 💾 Backup & Restore. No full page: ⚙️ Quick settings holds ☰ Menu, ↩ Undo, ✏️ Fix a score, ▶️ New game, 🌙 End night and 👥 Players; ☰ Menu has New game, End night, 🧩 Features, Backup and Help. No balls-left question after a win, no tips, the race in the title not typed, a tap on the big number wins nothing.
+- **🧰 Full**: everything, as the app has always been - the default, for a device already in use and (for now) for a new one too.
+- **A box per feature** (35), in six groups: At the table (👥 Teams, 🎱 Winner Stays, 🔄 Game rotations, ⏱️ Shot clock, ⏰ Timed session, 🧪 Practice, 🎯 Breaks, fouls & innings, ⚪ Balls left, ✏️ Fix a score, 🏁 Race extras - Stop a race early, two races at once, 🎛️ Game settings - 🎱 Current game settings, the race typed in the title, more games on the first screen, ➕ Board extras - number-pad numbers, ⇄, the game clock, the race-won details, a tap on the score winning the rack), Scores & stats (📋 Standings, 🕘 Recent games, 🔢 Ratings, 🏆 Leaderboard, 📈 History graphs, 📊 All players & player pages), Reports (📝 Day report, 🌙 End night, 🧊 The night in 3D, 🤖 AI take), Tournaments & leagues (🏆 Tournaments, 🏅 Leagues, ☁️ Challonge, 🎯 Multi tables), Camera, video & voice (📷 Camera, 🎬 Recording & cues, 🎤 Voice Control, 🔊 Audio Score), People & data (📇 Contact sheet, 🧙 Game setup wizard, 💾 Backup & Restore, 🔍 The full page, 🎨 Theme, language & sounds, 💡 Tips). Changing a box after picking Basic or Full makes it **✏️ Custom**.
+- **Off means hidden, never deleted**: a feature's buttons, panels, ☰ Menu and ⚙️ Quick settings items, help lines, keys ("/" "*" for cues, 7 / 8 / 0 for the camera, "." to talk) and voice sentences go; its data stays exactly as it was, and switching it on again brings it all back. A hidden camera isn't started; a hidden Audio Score doesn't speak.
+- **A session switch that's on stays on the screen** until it's turned off (Teams, Winner Stays, a rotation, the shot clock, a timed session, Practice, breaks & fouls) - so hiding never strands one; its box says "On in this session".
+- This device's own choice, like the theme, and kept in a backup with it. In `js/app.js`, `BASIC_FOR_NEW_VISITORS` (one line, near the top) makes a new visitor start on Basic.
 
 ## Backup, import/export & data safety
 
