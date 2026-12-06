@@ -102,6 +102,19 @@ async function makeUser(name, email, password) {
   if (v.status !== 200) throw new Error("verify " + email + ": " + v.status);
   return signIn({ name, email, password });
 }
+// "Forgot password" once, by its emailed link: the session that comes with the new password replaces the old
+// one (a site manager's address needs this once - security review 2026-12-06)
+async function resetPassword(u, password) {
+  const f = await call(null, "POST", "password/forgot", { email: u.email });
+  if (f.status !== 202 && f.status !== 200) throw new Error("forgot " + u.email + ": " + f.status);
+  const token = new URL(await emailLink(u.email, "reset-password")).searchParams.get("token");
+  const r = await fetch(API + "/password/reset", { method: "POST", headers: { Origin: ORIGIN, "Content-Type": "application/json" }, body: JSON.stringify({ token, password }) });
+  const c = r.headers.getSetCookie().map((x) => /^pmc_session=([^;]+)/.exec(x)).find(Boolean);
+  if (r.status !== 200 || !c) throw new Error("reset " + u.email + ": " + r.status);
+  u.password = password;
+  u.sid = c[1];
+  return u;
+}
 async function signIn(u) {
   const r = await fetch(API + "/login", { method: "POST", headers: { Origin: ORIGIN, "Content-Type": "application/json" }, body: JSON.stringify({ email: u.email, password: u.password }) });
   const c = r.headers.getSetCookie().map((x) => /^pmc_session=([^;]+)/.exec(x)).find(Boolean);
@@ -380,6 +393,13 @@ async function signIn(u) {
     check("Sam (player): Ask to be a manager - “Your request is waiting for the owner or the site manager.”", s === "Your request is waiting for the owner or the site manager.", s);
     const adminMails = await outbox(ADMIN_EMAIL);
     check("…the site manager gets the short email, its link /admin", adminMails.some((x) => x.kind === "manager-request" && /\/admin$/.test(x.link)), adminMails.map((x) => [x.kind, x.link]));
+    // (the site manager's address before its one password reset: /admin says how - and nothing else)
+    const pre = await fresh(admin);
+    await go(pre, "admin");
+    await pre.waitForFunction(() => !document.getElementById("setupNeeded").hidden || !document.getElementById("denied").hidden, { timeout: 8000 }).catch(() => {});
+    const preView = await pre.evaluate(() => ({ setup: !document.getElementById("setupNeeded").hidden, text: document.getElementById("setupNeeded").textContent, link: (document.querySelector("#setupNeeded a") || {}).getAttribute ? document.querySelector("#setupNeeded a").getAttribute("href") : null, denied: !document.getElementById("denied").hidden, ui: !document.getElementById("adminUi").hidden }));
+    check("the site manager's address before its one password reset: /admin says to choose a new password once with “Forgot your password?” (a link to it) - no tabs", preView.setup && /Forgot your password/.test(preView.text) && /^forgot-password/.test(preView.link || "") && !preView.denied && !preView.ui, preView);
+    await resetPassword(admin, "the site manager's new pass");
     const ad = await fresh(admin);
     await go(ad, "admin");
     await ad.waitForFunction(() => !document.getElementById("adminUi").hidden && document.querySelectorAll("#sessionList > li").length > 0, { timeout: 8000 }).catch(() => {});

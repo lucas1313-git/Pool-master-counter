@@ -49,6 +49,7 @@ describe('site managers (ADMIN_EMAILS)', () => {
     const other = await person(h);
     assert.equal((await admin.client.get('/me')).json.user.siteManager, true);
     assert.equal((await other.client.get('/me')).json.user.siteManager, false);
+    assert.equal((await other.client.get('/me')).json.user.siteManagerSetup, undefined, 'never said to anyone else');
     assert.equal((await other.client.get('/spaces')).json.siteManager, false);
   });
 
@@ -77,6 +78,7 @@ describe('site managers (ADMIN_EMAILS)', () => {
     const attacker = h.client();
     expectStatus(await attacker.post('/login', { email: ADMIN_EMAIL, password: 'the attacker chose this' }), 200, 'attacker signs in');
     assert.equal((await attacker.get('/me')).json.user.siteManager, false);
+    assert.equal((await attacker.get('/me')).json.user.siteManagerSetup, true, 'told to reset - only this address');
     assert.equal((await attacker.get('/spaces')).json.siteManager, false);
     const denied = await attacker.get('/admin/spaces');
     expectStatus(denied, 403, 'admin list');
@@ -92,6 +94,7 @@ describe('site managers (ADMIN_EMAILS)', () => {
     expectStatus(await attacker.get('/me'), 401, 'attacker session after the reset');
     expectStatus(await h.client().post('/login', { email: ADMIN_EMAIL, password: 'the attacker chose this' }), 401, "attacker's password");
     assert.equal((await owner.get('/me')).json.user.siteManager, true);
+    assert.equal((await owner.get('/me')).json.user.siteManagerSetup, undefined, 'nothing left to set up');
     expectStatus(await owner.get(`/spaces/${id}/docs/changes?since=0`), 200, 'site manager reads');
     // Only the ADMIN_EMAILS address hears about the reset step; anyone else gets the plain refusal.
     const other = await person(h);

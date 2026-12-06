@@ -2442,6 +2442,7 @@
   "admin.noSessions": "Aucune session trouvée.",
   "admin.noSessionsForAccount": "Dans aucune session.",
   "admin.notForYou": "Cette page est réservée au gestionnaire du site.",
+  "admin.setupNeeded": "Pour activer les droits du gestionnaire du site, choisissez une seule fois un nouveau mot de passe avec « Mot de passe oublié ? ». Cela prouve que cette adresse est la vôtre. Puis reconnectez-vous.",
   "admin.openSession": "Ouvrir la session",
   "admin.ownedBy": "propriétaire : {{name}}",
   "admin.purgeOn": "supprimée définitivement le {{date}}",

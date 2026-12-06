@@ -2442,6 +2442,7 @@
   "admin.noSessions": "搵唔到場次。",
   "admin.noSessionsForAccount": "唔喺任何場次。",
   "admin.notForYou": "呢版係俾網站管理員用嘅。",
+  "admin.setupNeeded": "要開啟網站管理員權限，請用「唔記得密碼？」揀一次新密碼。噉樣證明呢個電郵係你嘅。之後再登入。",
   "admin.openSession": "打開場次",
   "admin.ownedBy": "擁有人：{{name}}",
   "admin.purgeOn": "{{date}} 永久刪除",

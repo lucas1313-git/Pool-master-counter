@@ -2442,6 +2442,7 @@
   "admin.noSessions": "No se encontraron sesiones.",
   "admin.noSessionsForAccount": "No está en ninguna sesión.",
   "admin.notForYou": "Esta página es para el administrador del sitio.",
+  "admin.setupNeeded": "Para activar los permisos del administrador del sitio, elige una vez una nueva contraseña con «¿Olvidaste tu contraseña?». Eso prueba que este correo es tuyo. Luego vuelve a iniciar sesión.",
   "admin.openSession": "Abrir la sesión",
   "admin.ownedBy": "dueño: {{name}}",
   "admin.purgeOn": "se borra para siempre el {{date}}",

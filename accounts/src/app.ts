@@ -13,7 +13,7 @@ import { ApiError, emailNotVerified, invalidCredentials, invalidToken, notSigned
 import type { PasswordHasher } from './password.ts';
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, passwordProblem } from './password-policy.ts';
 import { clearRateLimit, hitRateLimit, RATE_LIMITS, type RateLimitBucket, type RateLimitRule } from './rate-limit.ts';
-import { bodyLimitFor, isSiteManager, registerSpaceRoutes } from './spaces.ts';
+import { bodyLimitFor, isSiteManager, registerSpaceRoutes, siteManagerSetupNeeded } from './spaces.ts';
 import {
   consumeEmailVerification,
   consumePasswordReset,
@@ -396,10 +396,13 @@ export function createAccountsApp(resolve: DepsResolver): Hono<AppEnv> {
     return c.body(null, 204);
   });
 
-  // GET /me - siteManager: whether ADMIN_EMAILS makes this (confirmed) user a site manager.
+  // GET /me - siteManager: whether ADMIN_EMAILS makes this (confirmed) user a site manager; for that address
+  // alone, before its one reset, siteManagerSetup: true (/admin then says "Forgot password" once).
   app.get('/me', async (c) => {
     const session = await requireSession(c);
-    return c.json({ user: { ...publicUser(session.user), siteManager: isSiteManager(deps(c).config, session.user) } });
+    const config = deps(c).config;
+    const setup = siteManagerSetupNeeded(config, session.user);
+    return c.json({ user: { ...publicUser(session.user), siteManager: isSiteManager(config, session.user), ...(setup ? { siteManagerSetup: true } : {}) } });
   });
 
   // POST /password/forgot { email, turnstileToken? } - always 202, whether or not the account exists.

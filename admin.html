@@ -34,6 +34,11 @@
     <p class="status" id="status" role="status" aria-live="polite" tabindex="-1"></p>
     <p class="intro" id="loading" data-i18n="acct.loading">Loading…</p>
     <div class="denied" id="denied" hidden><p data-i18n="admin.notForYou">This page is for the site manager.</p></div>
+    <!-- (the site manager's own address, before its one reset - GET /me's siteManagerSetup, said to that account only) -->
+    <div class="denied" id="setupNeeded" hidden>
+      <p data-i18n="admin.setupNeeded">To switch on the site manager's rights, choose a new password once with “Forgot your password?”. It proves this email address is yours. Then sign in again.</p>
+      <p><a class="cta" data-page="forgot-password" href="forgot-password.html" data-i18n="acct.forgotLink">Forgot your password?</a></p>
+    </div>
 
     <div id="adminUi" hidden>
       <div class="tabs" role="tablist" aria-label="Site admin" data-i18n-aria-label="admin.title">
@@ -145,6 +150,7 @@
     $("refreshBtn").hidden = true;
     $("loading").hidden = true;
     $("denied").hidden = false;
+    $("setupNeeded").hidden = true;
     S.note(statusEl, "", null);
     ["sessionList", "requestList", "managerList", "accountList", "eventList"].forEach(function (id) { S.clear($(id)); });
   }
@@ -423,7 +429,11 @@
     if (user === null) { S.toSignIn(); return; }
     $("loading").hidden = true;
     if (user.error) { S.note(statusEl, "error", S.words(user.error)); return; }
-    if (user.siteManager !== true) { denied(); return; }
+    if (user.siteManager !== true) {
+      denied();
+      if (user.siteManagerSetup === true) { $("denied").hidden = true; $("setupNeeded").hidden = false; }
+      return;
+    }
     ui.hidden = false;
     $("refreshBtn").hidden = false;
     showTab("sessions");

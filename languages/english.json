@@ -2442,6 +2442,7 @@
   "admin.noSessions": "No sessions found.",
   "admin.noSessionsForAccount": "Not in any session.",
   "admin.notForYou": "This page is for the site manager.",
+  "admin.setupNeeded": "To switch on the site manager's rights, choose a new password once with “Forgot your password?”. It proves this email address is yours. Then sign in again.",
   "admin.openSession": "Open the session",
   "admin.ownedBy": "owner: {{name}}",
   "admin.purgeOn": "gone for good {{date}}",

@@ -166,6 +166,11 @@ export function isSiteManager(config: Config, user: SiteManagerFields): boolean 
   return hasAdminAddress(config, user) && user.password_reset_at !== null;
 }
 
+/** The ADMIN_EMAILS address before its reset: told only to that account (GET /me), so /admin can say how. */
+export function siteManagerSetupNeeded(config: Config, user: SiteManagerFields): boolean {
+  return hasAdminAddress(config, user) && user.password_reset_at === null;
+}
+
 interface Who {
   user: UserRow;
   actor: Actor;

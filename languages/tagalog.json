@@ -2442,6 +2442,7 @@
   "admin.noSessions": "Walang nakitang session.",
   "admin.noSessionsForAccount": "Wala sa anumang session.",
   "admin.notForYou": "Para sa site manager ang page na ito.",
+  "admin.setupNeeded": "Para buksan ang karapatan ng site manager, pumili ng bagong password nang isang beses gamit ang “Nakalimutan ang password?”. Patunay ito na sa iyo ang email na ito. Pagkatapos, mag-sign in ulit.",
   "admin.openSession": "Buksan ang session",
   "admin.ownedBy": "may-ari: {{name}}",
   "admin.purgeOn": "tuluyang mabubura sa {{date}}",
