@@ -2624,6 +2624,8 @@
   "rec.cutNotOnWebsite": "Wala pa sa website ang pagputol ng mga clip",
   "rec.winNoCutWebsite": "🏆 {{n}} panalong tira ang naidagdag sa listahan (kulay berde) - wala pa sa website ang pagputol sa mga ito bilang clip.",
   "rec.deletedWebsite": "Ang recording na {{id}} ay nasa “{{where}}”{{cues}} - sa {{folder}}, para ibalik o burahin doon.",
+  "rec.oneNotOnWebsite": "Wala pa sa website ang 🎞 Isang video at ang 🔍 paghahanap sa huling tira",
+  "rec.cutNoWebm": "WebM ang ni-record ng browser na ito - MP4 lang ang mapuputol dito",
   "rec.winFailed": "🏆 Hindi magawa ang mga panalong tira: {{error}}",
   "rec.follow": "🎥 Sundan ang tumitira",
   "rec.followHint": "Habang nakayuko ang player sa tira, lumalawak at gumagalaw nang kaunti ang recording para makita rin siya - laging buo ang mesa - at dahan-dahang bumabalik pagkatapos. Kailangan ang camera page na nakatingin sa mesa gamit ang parehong camera.",

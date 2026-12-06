@@ -19,8 +19,9 @@
 // file when it ends (a new one every 10 minutes, ⏸, ⏹). Pieces a closed tab left are written out the
 // next time the recording or cues page opens (recover). A recording going on holds a lock ("pmc-rec-
 // live <id>") so another tab never takes it for one left open.
-// Not here yet - answered "not on the website yet" (501): clips cut out, 📁 the daily cue folders,
-// 🔍 the last shot looked for, 🎞 One video.
+// A cue cut out as a clip (⬇ Export, 📌, 📤, 🏆, 📁 the daily cue folders): js/mp4-clip.js copies its
+// frames as they are, as ffmpeg -c copy does on the Mac - joined across two parts when it spans both.
+// Not here yet - answered "not on the website yet" (501): 🔍 the last shot looked for, 🎞 One video.
 //
 // window.PMCRecStore: {
 //   ready() -> "server" | "local" (once: does /api/rec/info answer?), isLocal(),
@@ -154,6 +155,7 @@
   // ---- The folder ----
   var root = null, rootName = "", rootKind = "";
   var saved = null; // as kept: { handle, kind, name }, false (none), null (not looked yet)
+  var hourly = null;
   var listeners = [], fresh = false;
   var others = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("pmc-rec-store") : null;
   if (others) others.onmessage = function () { saved = null; root = null; fresh = false; folder().then(changed); };
@@ -171,7 +173,9 @@
     root = f.handle; rootName = f.name; rootKind = f.kind;
     // (the first time it's ready on this page: pieces a closed tab left written out, old recordings
     // let go of if asked - then the pages look again)
-    if (!fresh) { fresh = true; recover().then(applyRetention).catch(function () {}).then(changed); }
+    if (!fresh) { fresh = true; recover().then(applyRetention).catch(function () {}).then(changed).then(makeDueCueFolders).then(function (m) { if (m.length) changed(); }); }
+    // (📁 the daily cue folders: looked at every hour while a page is open)
+    if (!hourly) hourly = setInterval(function () { makeDueCueFolders().then(function (m) { if (m.length) changed(); }); }, 3600000);
   }
   function folder() {
     return loadSaved().then(function (f) {
@@ -298,10 +302,14 @@
   function loadSettings() { return readJson(root, "settings.json", {}).then(function (s) { return { keepDays: KEEP_DAYS.indexOf(s.keepDays) !== -1 ? s.keepDays : 0 }; }); }
 
   // every recording, newest first (one still open: when it last had a piece, or its last file was written)
-  function listSessions() {
+  // (every recording: [{ dir, s }])
+  function allSessions() {
     return each(root, function (name, h) { return h.kind === "directory" && ID_RE.test(name) ? name : undefined; }).then(function (ids) {
-      return Promise.all([Promise.all(ids.map(loadSession)), beats()]);
-    }).then(function (r) {
+      return Promise.all(ids.map(loadSession));
+    }).then(function (list) { return list.filter(Boolean); });
+  }
+  function listSessions() {
+    return Promise.all([allSessions(), beats()]).then(function (r) {
       var list = r[0].filter(Boolean), beat = r[1];
       return Promise.all(list.map(function (x) {
         if (x.s.endedAt) return x.s;
@@ -384,20 +392,23 @@
   // Trash), its cues with it - a 📌 kept one with its clip stays. (Chrome moves files, not folders:
   // its files one by one - session.json last, so a move that fails leaves it listed, to try again -
   // then its empty folder let go.)
+  function moveFolder(name, to, toName, last) {
+    return root.getDirectoryHandle(name).then(function (dir) {
+      return each(dir, function (n, h) { return h; }).then(function (handles) {
+        if (handles.some(function (h) { return h.kind !== "file" || typeof h.move !== "function"; })) throw fail(500, tr("rec.cantMove", "this browser can't move a folder - delete it on the computer instead"));
+        handles.sort(function (a, b) { return (a.name === last) - (b.name === last); });
+        return freeName(to, toName).then(function (free) {
+          return to.getDirectoryHandle(free, { create: true }).then(function (dest) {
+            return handles.reduce(function (chain, h) { return chain.then(function () { return h.move(dest); }); }, Promise.resolve());
+          }).then(function () { return root.removeEntry(name); }).then(function () { return free; });
+        });
+      });
+    });
+  }
   function trash(id) {
     return loadSession(id).then(function (x) {
       if (!x) throw fail(404, "no such recording");
-      return each(x.dir, function (n, h) { return h; }).then(function (handles) {
-        if (handles.some(function (h) { return h.kind !== "file" || typeof h.move !== "function"; })) throw fail(500, tr("rec.cantMove", "this browser can't move a folder - delete it on the computer instead"));
-        handles.sort(function (a, b) { return (a.name === "session.json") - (b.name === "session.json"); });
-        return root.getDirectoryHandle(DELETED, { create: true }).then(function (bin) {
-          return freeName(bin, id).then(function (name) {
-            return bin.getDirectoryHandle(name, { create: true }).then(function (dest) {
-              return handles.reduce(function (chain, h) { return chain.then(function () { return h.move(dest); }); }, Promise.resolve());
-            }).then(function () { return root.removeEntry(id); }).then(function () { return DELETED + "/" + name; });
-          });
-        });
-      }).then(function (where) {
+      return root.getDirectoryHandle(DELETED, { create: true }).then(function (bin) { return moveFolder(id, bin, id, "session.json"); }).then(function (name) { return DELETED + "/" + name; }).then(function (where) {
         return withCues(function (cues) {
           var mine = cuesOf(x.s, cues).filter(function (c) { return !(c.keep && c.clip); }), left = cues.filter(function (c) { return mine.indexOf(c) === -1; });
           cues.length = 0;
@@ -407,8 +418,8 @@
       });
     });
   }
-  // Recordings older than keepDays: to "Deleted recordings" - but not one with cues (they can't be
-  // cut out and kept as clips here yet: it stays) -> [ids]
+  // Recordings older than keepDays: their cues cut out as clips (kept in Clips/), then to "Deleted
+  // recordings" - one whose cue can't be cut stays -> [ids]
   var retaining = false;
   function applyRetention() {
     if (retaining) return Promise.resolve([]);
@@ -419,12 +430,166 @@
         var now = Date.now(), gone = [];
         return r[0].filter(function (s) { return s.endedAt && now - s.endedAt > st.keepDays * 86400000; }).reduce(function (chain, s) {
           return chain.then(function () {
-            if (cuesOf(s, r[1]).some(function (c) { return !c.clip && c.endedAt && c.kind !== "game"; })) return;
-            return trash(s.id).then(function () { gone.push(s.id); }, function (e) { console.warn("[rec-store] couldn't let " + s.id + " go: " + e.message); });
+            var uncut = cuesOf(s, r[1]).filter(function (c) { return !c.clip && c.endedAt && c.kind !== "game"; });
+            return uncut.reduce(function (ch, c) { return ch.then(function () { return clipFor(c); }); }, Promise.resolve()).then(function () {
+              return trash(s.id).then(function () { gone.push(s.id); });
+            }).catch(function (e) { console.warn("[rec-store] kept " + s.id + ": " + e.message); });
           });
         }, Promise.resolve()).then(function () { return gone; });
       });
     }).then(function (g) { retaining = false; return g; }, function (e) { retaining = false; throw e; });
+  }
+
+  // ---- ✂ A cue cut out as a clip (js/mp4-clip.js - the frames as they are, no re-encoding) ----
+  // the parts covering [from, to] (wall-clock ms), and where in each that is (s from its start)
+  function piecesFor(from, to) {
+    return allSessions().then(function (xs) {
+      var pieces = [];
+      xs.forEach(function (x) {
+        var parts = x.s.parts.slice().sort(function (a, b) { return a.n - b.n; });
+        parts.forEach(function (p, i) {
+          // (the part still being recorded: up to now)
+          var end = p.endedAt || (!x.s.endedAt && i === parts.length - 1 ? Date.now() : null);
+          if (!p.startedAt || !end || end <= from || p.startedAt >= to) return;
+          pieces.push({ x: x, p: p, at: p.startedAt, from: Math.max(0, (from - p.startedAt) / 1000), to: (Math.min(to, end) - p.startedAt) / 1000 });
+        });
+      });
+      return pieces.sort(function (a, b) { return a.at - b.at; });
+    });
+  }
+  // (a part: as recorded so far, while its pieces are here - else the folder's file)
+  function partFile(x, p) { return partBlob(x.s.id, p.n, typeOf(x.s.ext)).then(function (got) { return got ? got.blob : fileOf(x.dir, p.file); }); }
+  // -> the clip's file name, in Clips/ (or outDir: a day's cue folder)
+  function cutClip(cue, outDir) {
+    if (!cue.startedAt || !cue.endedAt) return Promise.reject(fail(400, "the cue isn't finished"));
+    if (!window.Mp4Clip) return Promise.reject(fail(500, "the clip cutter (js/mp4-clip.js) isn't loaded"));
+    return piecesFor(cue.startedAt, cue.endedAt).then(function (pieces) {
+      if (!pieces.length) throw fail(404, "no recording covers that moment");
+      if (pieces.some(function (pc) { return pc.x.s.ext === "webm"; })) throw fail(500, tr("rec.cutNoWebm", "this browser recorded WebM - only MP4 can be cut here"));
+      return Promise.all(pieces.map(function (pc) {
+        return partFile(pc.x, pc.p).then(function (blob) {
+          return window.Mp4Clip.indexBlob(blob).then(function (ix) {
+            if (!ix.init || !ix.fragments.length) return null;
+            // (the part's own clock starts at its first frame's time)
+            var t0 = ix.fragments[0].time, from = pc.from + t0, to = pc.to + t0, r = window.Mp4Clip.pick(ix.fragments, from, to);
+            return r && blob.slice(r.from, r.to).arrayBuffer().then(function (b) { return { init: ix.init, bytes: new Uint8Array(b), start: from, end: to }; });
+          });
+        });
+      }));
+    }).then(function (list) {
+      list = list.filter(Boolean);
+      if (!list.length) throw fail(404, "no video at that moment");
+      var made = list.length === 1 ? window.Mp4Clip.cut(list[0].init, list[0].bytes, list[0].start, list[0].end) : window.Mp4Clip.join(list);
+      var name = safeFileName(cue.name) + ".mp4";
+      return (outDir ? Promise.resolve(outDir) : root.getDirectoryHandle("Clips", { create: true })).then(function (d) {
+        return writeFile(d, name, new Blob([made.bytes], { type: "video/mp4" }));
+      }).then(function () { return name; });
+    });
+  }
+  // a cue's clip, cut and noted on it (unless it has one) -> its name
+  function clipFor(c) {
+    if (c.clip) return Promise.resolve(c.clip);
+    return cutClip(c).then(function (name) {
+      return withCues(function (cues) { cues.forEach(function (x) { if (x.id === c.id) x.clip = name; }); return { save: true }; }).then(function () { c.clip = name; return name; });
+    });
+  }
+
+  // ---- 📁 A folder of each day's cues (as server/recorder.js): "Pool Master Cues 2026-10-29 Jo - Kim"
+  // in the recordings folder, the day's cues (not 🎱 game marks) cut out as clips. A finished day of
+  // the last 14 is made on its own (a page open: when it opens, then every hour - not while it
+  // records), or now from the cues list; deleted, not made again on its own ----
+  var CUE_FOLDER_PREFIX = "Pool Master Cues ";
+  function poolDayOf(t) {
+    if (window.PMCLib && window.PMCLib.poolDay) return window.PMCLib.poolDay.localDateStrFromTs(t);
+    var d = new Date(t); if (d.getHours() < 5) d.setDate(d.getDate() - 1);
+    return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
+  }
+  function loadCueFolders() { return readJson(root, "cue-folders.json", {}).then(function (s) { return s && typeof s === "object" ? s : {}; }); }
+  function withCueFolders(work) { return locked(META + "cue-folders", function () { return loadCueFolders().then(function (st) { work(st); return writeJson(root, "cue-folders.json", st); }); }); }
+  function dayCues(cues, date) { return cues.filter(function (c) { return c.kind !== "game" && c.startedAt && c.endedAt && poolDayOf(c.startedAt) === date; }); }
+  function dayPlayers(cues) {
+    var names = {};
+    cues.forEach(function (c) {
+      [c.player, c.opponent, c.matchup, c.cameraShooter].forEach(function (v) {
+        String(v || "").split(/\s*(?:-vs-|\+|&|,| v )\s*/).forEach(function (n) { n = n.trim(); if (n) names[n.toLowerCase()] = names[n.toLowerCase()] || n; });
+      });
+    });
+    return Object.keys(names).map(function (k) { return names[k]; }).sort(function (a, b) { return a.localeCompare(b); });
+  }
+  function cueFolderName(date, cues) {
+    var players = dayPlayers(cues), list = players.join(" - ");
+    var room = 150 - (CUE_FOLDER_PREFIX + date + " ").length;
+    for (var n = players.length; n > 0 && list.length > room; n--) list = players.slice(0, n - 1).join(" - ") + " + " + (players.length - n + 1) + " more";
+    return safeFileName(CUE_FOLDER_PREFIX + date + (list ? " " + list : "")).replace(/\.+$/, "");
+  }
+  // (the day's folder as it is now, whatever its players say -> its name or null)
+  function existingCueFolder(date) {
+    return each(root, function (n, h) { return h.kind === "directory" && n.indexOf(CUE_FOLDER_PREFIX + date) === 0 ? n : undefined; }).then(function (l) { return l[0] || null; });
+  }
+  function listCueFolders() {
+    return Promise.all([loadCues(), loadCueFolders(), each(root, function (n, h) { return h.kind === "directory" && n.indexOf(CUE_FOLDER_PREFIX) === 0 ? h : undefined; })]).then(function (r) {
+      var days = {}, state = r[1];
+      r[0].forEach(function (c) { if (c.kind !== "game" && c.startedAt && c.endedAt) (days[poolDayOf(c.startedAt)] = days[poolDayOf(c.startedAt)] || []).push(c); });
+      return Promise.all(Object.keys(days).sort().reverse().map(function (d) {
+        var dir = r[2].filter(function (h) { return h.name.indexOf(CUE_FOLDER_PREFIX + d) === 0; })[0];
+        return (dir ? each(dir, function (n) { return /\.mp4$/.test(n) ? n : undefined; }) : Promise.resolve([])).then(function (files) {
+          return { date: d, name: dir ? dir.name : cueFolderName(d, days[d]), exists: !!dir, files: files.length, cues: days[d].length, deleted: !!(state[d] && state[d].deleted) && !dir };
+        });
+      }));
+    });
+  }
+  // makes (or brings up to date) a day's folder -> { name, cut, files }
+  function buildCueFolder(date) {
+    return loadCues().then(function (all) {
+      var cues = dayCues(all, date);
+      if (!cues.length) throw fail(404, "no cues that day");
+      var name = cueFolderName(date, cues);
+      return existingCueFolder(date).then(function (was) {
+        // (its players changed: the folder renamed - its files moved into one of the new name)
+        return was && was !== name ? moveFolder(was, root, name) : name;
+      }).then(function (n) {
+        name = n;
+        return root.getDirectoryHandle(name, { create: true });
+      }).then(function (dir) {
+        var cut = 0;
+        return cues.reduce(function (chain, c) {
+          return chain.then(function () {
+            return has(dir, safeFileName(c.name) + ".mp4").then(function (there) {
+              if (!there) return cutClip(c, dir).then(function () { cut++; }, function () {});
+            });
+          });
+        }, Promise.resolve()).then(function () {
+          return withCueFolders(function (st) { st[date] = { name: name, built: Date.now(), deleted: false }; });
+        }).then(function () { return each(dir, function (n) { return /\.mp4$/.test(n) ? n : undefined; }); }).then(function (files) { return { name: name, cut: cut, files: files.length }; });
+      });
+    });
+  }
+  var foldering = false;
+  function makeDueCueFolders() {
+    if (foldering || !root) return Promise.resolve([]);
+    foldering = true;
+    return Promise.all([liveIds(), loadCues(), loadCueFolders()]).then(function (r) {
+      if (r[0].length) return [];
+      var now = Date.now(), today = poolDayOf(now), days = {};
+      r[1].forEach(function (c) {
+        if (c.kind === "game" || !c.startedAt || !c.endedAt || now - c.startedAt > 14 * 86400000) return;
+        var d = poolDayOf(c.startedAt);
+        if (d !== today && !(r[2][d] && (r[2][d].built || r[2][d].deleted))) days[d] = true;
+      });
+      var made = [];
+      return Object.keys(days).sort().reduce(function (chain, d) {
+        return chain.then(function () { return buildCueFolder(d).then(function () { made.push(d); }, function () {}); });
+      }, Promise.resolve()).then(function () { return made; });
+    }).then(function (m) { foldering = false; return m; }, function () { foldering = false; return []; });
+  }
+  // 🗑 a day's folder to "Deleted recordings" - not made again on its own
+  function deleteCueFolder(date) {
+    return withCueFolders(function (st) { st[date] = Object.assign(st[date] || {}, { deleted: true }); }).then(function () {
+      return existingCueFolder(date);
+    }).then(function (name) {
+      if (!name) return null;
+      return root.getDirectoryHandle(DELETED, { create: true }).then(function (bin) { return moveFolder(name, bin, name); }).then(function (n) { return DELETED + "/" + n; });
+    });
   }
 
   function pickCue(b, into) {
@@ -440,7 +605,7 @@
   var LATER = function () { throw fail(501, tr("rec.notOnWebsite", "Not on the website yet - on the Mac's own page (localhost) it works")); };
   function route(method, p, body, headerOf) {
     var m, J = function (status, json) { return { status: status, json: json }; };
-    if (p === "info" && method === "GET") return Promise.resolve(J(200, { folder: root ? rootName : "", ffmpeg: false, local: true, kind: root ? rootKind : "" }));
+    if (p === "info" && method === "GET") return Promise.resolve(J(200, { folder: root ? rootName : "", ffmpeg: false, cut: true, local: true, kind: root ? rootKind : "" }));
     if (!root) return Promise.reject(fail(409, tr("rec.folderChooseFirst", "📁 Choose a folder for the recordings (above)")));
     if (p === "settings") {
       if (method === "GET") return loadSettings().then(function (s) { return J(200, s); });
@@ -470,7 +635,7 @@
       });
     }
     if (p === "cues") {
-      if (method === "GET") return loadCues().then(function (cues) { return J(200, { cues: cues.slice().sort(function (a, b) { return (b.markedAt || 0) - (a.markedAt || 0); }), ffmpeg: false, local: true }); });
+      if (method === "GET") return loadCues().then(function (cues) { return J(200, { cues: cues.slice().sort(function (a, b) { return (b.markedAt || 0) - (a.markedAt || 0); }), ffmpeg: false, cut: true, local: true }); });
       if (method === "POST") {
         if (!body) return Promise.resolve(J(400, { error: "bad request" }));
         var cue = pickCue(body, { id: "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), createdAt: Date.now() });
@@ -513,8 +678,22 @@
         }).then(function (r) { return r.gone ? J(200, { ok: true }) : J(404, { error: "no such cue" }); });
       }
     }
-    if (/^cues\/[^\/]+\/clip$/.test(p) || /^cue-folders\/.+/.test(p) || p === "reel" || p === "reel/scene" || /^[^\/]+\/scan$/.test(p)) return Promise.resolve().then(LATER);
-    if (p === "cue-folders" && method === "GET") return Promise.resolve(J(200, { folder: rootName, today: "", ffmpeg: false, days: [], local: true }));
+    if ((m = /^cues\/([^\/]+)\/clip$/.exec(p)) && method === "POST") {
+      var kid = decodeURIComponent(m[1]);
+      return loadCues().then(function (cues) {
+        var c = cues.filter(function (x) { return x.id === kid; })[0];
+        if (!c) return J(404, { error: "no such cue" });
+        if (c.kind === "game") return J(400, { error: "a game mark is a moment, not a clip" });
+        delete c.clip; // (cut again, as the Mac does)
+        return clipFor(c).then(function (name) { return J(200, { file: name, folder: rootName + " › Clips" }); });
+      });
+    }
+    if (p === "cue-folders" && method === "GET") return listCueFolders().then(function (days) { return J(200, { folder: rootName, today: poolDayOf(Date.now()), ffmpeg: false, cut: true, days: days, local: true }); });
+    if ((m = /^cue-folders\/(\d{4}-\d{2}-\d{2})$/.exec(p))) {
+      if (method === "POST") return buildCueFolder(m[1]).then(function (r) { return J(200, { name: r.name, folder: rootName + " › " + r.name, cut: r.cut, files: r.files }); });
+      if (method === "DELETE") return deleteCueFolder(m[1]).then(function (where) { return J(200, { trash: where, where: where, local: true }); });
+    }
+    if (p === "reel" || p === "reel/scene" || /^[^\/]+\/scan$/.test(p)) return Promise.resolve().then(LATER);
     if ((m = /^(clips|highlights)\/([^\/]+\.mp4)$/.exec(p)) && method === "GET") {
       var name = decodeURIComponent(m[2]);
       return root.getDirectoryHandle(m[1] === "clips" ? "Clips" : "Highlights").then(function (d) { return fileOf(d, name); }).then(function (f) { return { status: 200, blob: f }; }, function () { return J(404, { error: "not found" }); });

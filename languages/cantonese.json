@@ -2624,6 +2624,8 @@
   "rec.cutNotOnWebsite": "網站上未可以剪片段",
   "rec.winNoCutWebsite": "🏆 加咗 {{n}} 個致勝一桿入列表（綠色）- 網站上未可以剪佢哋做片段。",
   "rec.deletedWebsite": "錄影 {{id}} 而家喺「{{where}}」{{cues}} - 喺 {{folder}} 入面，可以喺嗰度放返出嚟或者清走。",
+  "rec.oneNotOnWebsite": "網站上未有 🎞 合成一條片同 🔍 搵最後一桿",
+  "rec.cutNoWebm": "呢個瀏覽器錄咗 WebM - 呢度淨係剪得 MP4",
   "rec.winFailed": "🏆 整唔到致勝一桿：{{error}}",
   "rec.follow": "🎥 跟住出桿嘅人",
   "rec.followHint": "有人伏低打波嗰陣，錄影會擴闊少少、移少少，連佢都影埋 - 成張枱永遠喺畫面入面 - 之後慢慢返轉頭。要鏡頭頁用同一部鏡頭望住張枱。",

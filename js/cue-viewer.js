@@ -59,7 +59,7 @@
   // (the computer's server - or, on the website, js/rec-store.js answering the same in the page)
   function recFetch(u, o) { return window.PMCRecStore ? window.PMCRecStore.fetch(u, o) : fetch(u, o); }
   function onWebsite() { return !!(window.PMCRecStore && window.PMCRecStore.isLocal()); }
-  // (what can't be cut out here: no ffmpeg on the computer - or the website, which can't yet)
+  // (what can't be cut out here: no ffmpeg on the computer - the website cuts its own, js/rec-store.js)
   function noCutWhy() { return onWebsite() ? tr("rec.cutNotOnWebsite", "Cutting clips isn't on the website yet") : "Needs ffmpeg on the computer"; }
   function api(path, body, method) {
     return recFetch(path, { method: method || (body === undefined ? "GET" : "POST"), headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) })
@@ -291,7 +291,8 @@
 
     var q = function (sel) { return root.querySelector(sel); };
     var video = q(".cv-video");
-    var cues = [], sessions = [], ffmpeg = false, folder = "";
+    // (ffmpeg: the Mac's - 🔍, 🎞 One video; cutOk: clips can be cut - the Mac with ffmpeg, or the website)
+    var cues = [], sessions = [], ffmpeg = false, cutOk = false, folder = "";
     var sel = null;   // the cue being viewed: a copy with the edits { id, startedAt, endedAt, name, ... }
     var saved = null; // as stored
     var play = null;  // { session, parts, index, stopAt }
@@ -669,8 +670,8 @@
       q('[data-a="save"]').disabled = !dirty;
       q('[data-a="revert"]').disabled = !dirty;
       // (a 🎱 game mark is a moment - no clip of it)
-      q('[data-a="export"]').disabled = !finished || !ffmpeg || sel.kind === "game";
-      q('[data-a="export"]').title = ffmpeg ? "Save, cut it out and download it" : noCutWhy();
+      q('[data-a="export"]').disabled = !finished || !cutOk || sel.kind === "game";
+      q('[data-a="export"]').title = cutOk ? "Save, cut it out and download it" : noCutWhy();
       ["e-1", "e+1", "e-here"].forEach(function (a) { q('[data-a="' + a + '"]').disabled = !finished; });
     }
     function select(id, autoplay) {
@@ -708,10 +709,7 @@
         return api("/api/rec/cues/" + sel.id + "/clip", {}, "POST");
       }).then(function (r) {
         saved.clip = sel.clip = r.file;
-        var a = document.createElement("a");
-        a.href = "/api/rec/clips/" + encodeURIComponent(r.file);
-        a.download = r.file;
-        document.body.appendChild(a); a.click(); a.remove();
+        downloadFrom("/api/rec/clips/" + encodeURIComponent(r.file), r.file);
         status("Exported: " + r.file + " - downloaded, and kept in " + r.folder);
         renderRows();
         return r;
@@ -1031,7 +1029,7 @@
         }, Promise.resolve()); }).then(function () {
           var todo = mine().filter(function (c) { return !c.clip; }), total = mine().length;
           if (!todo.length) return done(said(made.length ? tr("rec.winDone", "🏆 {{n}} winning shots - green in the list, and in {{folder}}.", { n: total, folder: folder + "/Clips" }) : tr("rec.winAllWhere", "🏆 This recording's {{n}} winning shots are already in the list (in green), and in {{folder}}.", { n: total, folder: folder + "/Clips" })), true);
-          if (!ffmpeg) return done(said(onWebsite() ? tr("rec.winNoCutWebsite", "🏆 {{n}} winning shots added to the list (in green) - cutting them out as clips isn't on the website yet.", { n: total }) : tr("rec.winNoFfmpeg", "🏆 {{n}} winning shots added to the list (in green) - cutting the clips needs ffmpeg on the computer.", { n: total })), true);
+          if (!cutOk) return done(said(onWebsite() ? tr("rec.winNoCutWebsite", "🏆 {{n}} winning shots added to the list (in green) - cutting them out as clips isn't on the website yet.", { n: total }) : tr("rec.winNoFfmpeg", "🏆 {{n}} winning shots added to the list (in green) - cutting the clips needs ffmpeg on the computer.", { n: total })), true);
           var i = 0, where = folder + "/Clips";
           return todo.reduce(function (chain, c) {
             return chain.then(function () {
@@ -1155,7 +1153,7 @@
       q(".cv-picked").textContent = list.length ? list.length + " checked" : "none checked";
       root.querySelectorAll(".cv-group button").forEach(function (b) {
         var g = b.getAttribute("data-g");
-        b.disabled = !list.length || (g !== "delete" && !clips.length) || ((g === "export" || g === "keep" || g === "share" || g === "one") && !ffmpeg) || (g === "one" && oneBusy);
+        b.disabled = !list.length || (g !== "delete" && !clips.length) || ((g === "export" || g === "keep" || g === "share") && !cutOk) || (g === "one" && !ffmpeg) || (g === "one" && oneBusy);
       });
       var all = q(".cv-pick-all"), shown = shownCues();
       all.checked = !!shown.length && shown.every(function (c) { return picked[c.id]; });
@@ -1690,16 +1688,14 @@
     function renderFolders() {
       if (!opts.sessions) return;
       var box = q(".cv-folders");
-      q(".cv-folders-where").textContent = cueFolders.folder && !cueFolders.local ? "in " + cueFolders.folder + " - each day made once it's over" : "";
-      // (on the website: they're clips cut out - not there yet)
-      if (cueFolders.local) { box.textContent = tr("rec.cutNotOnWebsite", "Cutting clips isn't on the website yet"); return; }
+      q(".cv-folders-where").textContent = cueFolders.folder ? "in " + cueFolders.folder + " - each day made once it's over" : "";
       if (!cueFolders.days.length) { box.innerHTML = "No cues yet."; return; }
       box.innerHTML = cueFolders.days.map(function (d) {
         var count = d.cues + " cue" + (d.cues === 1 ? "" : "s");
-        var state = d.exists ? d.files + " clip" + (d.files === 1 ? "" : "s") + " of " + count : d.deleted ? "deleted (in the Trash) - " + count : (d.date === cueFolders.today ? "today - not made yet" : "not made yet") + " - " + count;
+        var state = d.exists ? d.files + " clip" + (d.files === 1 ? "" : "s") + " of " + count : d.deleted ? (onWebsite() ? "deleted (in “Deleted recordings”) - " : "deleted (in the Trash) - ") + count : (d.date === cueFolders.today ? "today - not made yet" : "not made yet") + " - " + count;
         return '<div class="cv-session cv-folder" data-date="' + esc(d.date) + '"><div class="cv-session-head"><b>' + esc(d.name) + '</b> <span class="dim">' + esc(state) + "</span>" +
           '<button class="cv-folder-make" data-date="' + esc(d.date) + '">' + (d.exists ? "↻ Bring up to date" : d.date === cueFolders.today ? "📁 Make today's folder now" : "📁 Make it") + "</button>" +
-          (d.exists ? '<button class="cv-del" data-del="folder" data-id="' + esc(d.date) + '" title="Move this folder to the Trash">🗑 Delete</button>' : "") + "</div></div>";
+          (d.exists ? '<button class="cv-del" data-del="folder" data-id="' + esc(d.date) + '" title="' + (onWebsite() ? "Move this folder to “Deleted recordings”" : "Move this folder to the Trash") + '">🗑 Delete</button>' : "") + "</div></div>";
       }).join("");
       renderSure();
     }
@@ -1722,7 +1718,7 @@
       if (del) {
         var date = del.getAttribute("data-id");
         if (!askSure("folder", date)) return;
-        api("/api/rec/cue-folders/" + date, undefined, "DELETE").then(function () { status("The folder is in the Trash - it won't be made again on its own."); return refreshFolders(); }).catch(function (err) { status("Couldn't delete it: " + err.message); });
+        api("/api/rec/cue-folders/" + date, undefined, "DELETE").then(function () { status(onWebsite() ? "The folder is in “Deleted recordings” - it won't be made again on its own." : "The folder is in the Trash - it won't be made again on its own."); return refreshFolders(); }).catch(function (err) { status("Couldn't delete it: " + err.message); });
       }
     });
     function renderSessionHeads() {
@@ -1749,10 +1745,11 @@
       return Promise.all([api("/api/rec/cues"), api("/api/rec/sessions")]).then(function (r) {
         cues = (r[0].cues || []).sort(function (a, b) { return (b.startedAt || 0) - (a.startedAt || 0); });
         ffmpeg = !!r[0].ffmpeg;
+        cutOk = r[0].cut !== undefined ? !!r[0].cut : ffmpeg;
         sessions = r[1].sessions || [];
         folder = r[1].folder || "";
         var games = cues.filter(function (c) { return c.kind === "game"; }).length, wins = cues.filter(function (c) { return c.kind === "win"; }).length, own = cues.length - games - wins;
-        q(".cv-info").innerHTML = esc(own + " cue" + (own === 1 ? "" : "s") + (games ? " · " + games + " game mark" + (games === 1 ? "" : "s") : "") + (wins ? " · " + tr("rec.winCount", "🏆 {{n}}", { n: wins }) : "") + (ffmpeg ? "" : onWebsite() ? " · " + tr("rec.cutNotOnWebsite", "Cutting clips isn't on the website yet") : " · exporting needs ffmpeg on the computer")) +
+        q(".cv-info").innerHTML = esc(own + " cue" + (own === 1 ? "" : "s") + (games ? " · " + games + " game mark" + (games === 1 ? "" : "s") : "") + (wins ? " · " + tr("rec.winCount", "🏆 {{n}}", { n: wins }) : "") + (ffmpeg ? "" : onWebsite() ? " · " + tr("rec.oneNotOnWebsite", "🎞 One video and 🔍 finding the last shot aren't on the website yet") : " · exporting needs ffmpeg on the computer")) +
           '<span class="cv-legend"><span class="lg" style="background:var(--accent, #e8b923)"></span>⭐ your cues<span class="lg" style="background:#3fa9f5"></span>🎱 a game starts<span class="lg" style="background:#4fd18b"></span>' + esc(tr("rec.winLegend", "🏆 winning shots")) + "</span>";
         // the cue being viewed: kept as edited; picked up again if it was still being marked
         if (sel) {

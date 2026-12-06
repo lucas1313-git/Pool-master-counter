@@ -9,7 +9,9 @@
 // in the folder (session.json with its parts, pauses and end, each part's file its noted size, cues.json
 // with the cue), nothing left in the browser's pieces; the part being recorded plays while it records;
 // the files decode (ffprobe); the scoreboard heard (who's playing, for the cue's name); the cues list
-// lists the recording, plays a cue from the folder's file; a clip asked for: "not on the website yet";
+// lists the recording, plays a cue from the folder's file; ⬇ Export cuts it (Clips/, downloaded, decodes);
+// 🏆 a game won while recording: its clip joined across two files; 📁 the day's cue folder; 🎞 One
+// video still greyed;
 // the tab closed mid-recording: its pieces written out when the page opens again; 🗑 Delete: to
 // "Deleted recordings", its cues gone; the cues page (cues.html) sees the same.
 // usage: node tests/probe_rec_website.js [screenshot dir]
@@ -158,6 +160,9 @@ const piecesLeft = (pg) => pg.evaluate(() => new Promise((ok) => {
     await rec.evaluate(() => window.PMCRecorder.mark("probe"));
     await sleep(2000);
     await rec.evaluate(() => window.PMCRecorder.finish());
+    // (a game won on the scoreboard while it records: 🏆 its winning shot later - its clip runs past
+    // the end of part 1, into part 2)
+    await board.evaluate(() => window.PMCVoice.handleText("Luc wins the game"));
     await sleep(4000); // (part 1 ends at 8 s)
     await rec.evaluate(() => window.PMCRecorder.pause());
     await sleep(2000);
@@ -194,12 +199,51 @@ const piecesLeft = (pg) => pg.evaluate(() => new Promise((ok) => {
       return { src: (v.getAttribute("src") || "").slice(0, 5), ready: v.readyState, at: v.currentTime };
     }, cue && cue.id);
     check("a cue picked: played from the folder's file (blob:), at the cue's start", played.src === "blob:" && played.ready >= 1, played);
-    const exp = await rec.evaluate(async (cueId) => {
-      const r = await window.PMCRecStore.fetch("/api/rec/cues/" + cueId + "/clip", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-      const b = document.querySelector('.cv-edit [data-a="export"]');
-      return { status: r.status, error: (await r.json()).error, disabled: b.disabled, title: b.title };
-    }, cue && cue.id);
-    check("a clip asked for: \"not on the website yet\" (501), ⬇ Export greyed with the reason", exp.status === 501 && /Not on the website yet/.test(exp.error) && exp.disabled && /isn't on the website yet/.test(exp.title), exp);
+    // ⬇ Export: cut out here (js/mp4-clip.js), kept in Clips/, downloaded
+    const exp = await rec.evaluate(async () => {
+      window.__downloads = [];
+      const click = HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click = function () { if (this.download) { window.__downloads.push({ name: this.download, url: this.href.slice(0, 5) }); return; } return click.call(this); };
+      const b = document.querySelector('.cv-edit [data-a="export"]'), was = { disabled: b.disabled, title: b.title };
+      await window.PMCRecorder.viewer.exportClip();
+      for (let i = 0; i < 30 && !window.__downloads.length; i++) await new Promise((r) => setTimeout(r, 100));
+      return { was, downloads: window.__downloads, said: document.querySelector(".cv-status").textContent };
+    });
+    const clipName = cue && cue.name + ".mp4", clipsNow = (await listing(rec)).Clips;
+    check("⬇ Export works on the website: \"" + exp.said + "\" - in Clips/, downloaded (blob:)", !exp.was.disabled && /cut it out/.test(exp.was.title) && clipsNow && clipsNow.files[clipName] && exp.downloads.length === 1 && exp.downloads[0].name === clipName && exp.downloads[0].url === "blob:" && /Test › Pool Master Counter › Clips/.test(exp.said), { exp, clips: clipsNow && Object.keys(clipsNow.files) });
+    const probe = async (parts) => {
+      const f = path.join(TMP, "clip.mp4");
+      fs.writeFileSync(f, await readBytes(rec, parts));
+      let dur = 0, err = "";
+      try { dur = parseFloat(execFileSync(FF + "ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", f]).toString()); execFileSync(FF + "ffmpeg", ["-v", "error", "-i", f, "-f", "null", "-"]); } catch (e) { err = String(e.stderr || e.message).slice(0, 300); }
+      return { dur, err };
+    };
+    if (FF && clipsNow && clipsNow.files[clipName]) {
+      const pr = await probe(["Clips", clipName]), want = (cue.endedAt - cue.startedAt) / 1000;
+      check("the clip: an ordinary MP4 about as long as the cue (" + pr.dur.toFixed(1) + " s, the cue " + want.toFixed(1) + " s - from the key frame before), it decodes", !pr.err && pr.dur >= want - 0.5 && pr.dur < want + 6, { pr, want });
+    }
+    // 🏆 Winning shots: the game won while it recorded, its clip cut across part 1 and part 2
+    await rec.evaluate((id) => [...document.querySelectorAll(".cv-session")].find((x) => x.textContent.indexOf(id) !== -1).querySelector(".cv-wins").click(), id);
+    let win = null;
+    for (let i = 0; i < 60 && !(win && win.clip); i++) { await sleep(250); win = JSON.parse(await readText(rec, ["cues.json"])).filter((c) => c.kind === "win" && c.session === id)[0]; }
+    const winSaid = await rec.evaluate(() => document.querySelector(".cv-status").textContent);
+    check("🏆 Winning shots on the website: \"" + winSaid + "\" - a win cue with its clip (" + (win && win.clip) + ")", win && win.clip && /^winning shot Luc vs Luigi/.test(win.clip) && (await listing(rec)).Clips.files[win.clip], { win, winSaid });
+    if (FF && win && win.clip) {
+      const p1 = sess.parts[0], pr = await probe(["Clips", win.clip]), into2 = (Math.min(win.endedAt, sess.parts[1].endedAt) - p1.endedAt) / 1000;
+      check("...its clip joined across two files: " + pr.dur.toFixed(1) + " s, past part 1's " + ((p1.endedAt - p1.startedAt) / 1000).toFixed(1) + " s (" + into2.toFixed(1) + " s of part 2), it decodes", !pr.err && into2 > 0.5 && pr.dur > (Math.min(win.endedAt, p1.endedAt) - Math.max(win.startedAt, p1.startedAt)) / 1000 + into2 - 1.5, { pr, into2, win, parts: sess.parts });
+    }
+    // 📁 the day's cue folder, made now: every cue of the day (not 🎱 game marks) cut into it
+    const madeFolder = await rec.evaluate(async () => {
+      const b = [...document.querySelectorAll(".cv-folder-make")][0];
+      if (!b) return { none: document.querySelector(".cv-folders").textContent };
+      b.click();
+      for (let i = 0; i < 60 && !/📁 Pool Master Cues/.test(document.querySelector(".cv-status").textContent); i++) await new Promise((r) => setTimeout(r, 250));
+      return { said: document.querySelector(".cv-status").textContent };
+    });
+    const dayDir = Object.keys(await listing(rec)).filter((n) => n.indexOf("Pool Master Cues ") === 0)[0], dayFiles = dayDir ? Object.keys((await listing(rec))[dayDir].files) : [];
+    check("📁 the day's cue folder on the website: \"" + dayDir + "\" with both cues cut (" + dayFiles.length + ")", /^Pool Master Cues \d{4}-\d{2}-\d{2} .*Luc.*Luigi/.test(dayDir || "") && dayFiles.length === 2 && /📁 Pool Master Cues/.test(madeFolder.said || ""), { madeFolder, dayDir, dayFiles });
+    const oneBtn = await rec.evaluate(() => ({ disabled: document.querySelector('.cv-group [data-g="one"]').disabled, info: document.querySelector(".cv-info").textContent }));
+    check("🎞 One video: still greyed on the website, the list says so", oneBtn.disabled && /One video and 🔍 finding the last shot aren't on the website yet/.test(oneBtn.info), oneBtn);
     if (OUT) await rec.screenshot({ path: path.join(OUT, "rec_website_2_recorded.png"), fullPage: true });
 
     // ---- the tab closed mid-recording: its pieces written out next time ----
@@ -235,7 +279,7 @@ const piecesLeft = (pg) => pg.evaluate(() => new Promise((ok) => {
     const cst = await cp.evaluate(() => ({ sessions: window.PMCCues.state().sessions.map((s) => s.id), bar: document.getElementById("folderBar").textContent }));
     check("cues.html: the same folder (📁 line) and the recording left in it", cst.sessions.length === 1 && cst.sessions[0] === id2 && /Test › Pool Master Counter/.test(cst.bar), cst);
     const fold = await cp.evaluate(() => document.querySelector(".cv-folders").textContent);
-    check("📁 Daily cue folders: \"not on the website yet\" (not \"no cues\")", /isn't on the website yet/.test(fold), fold);
+    check("📁 Daily cue folders: listed there too (no \"not on the website yet\")", !/isn't on the website yet/.test(fold), fold);
     if (OUT) await cp.screenshot({ path: path.join(OUT, "rec_website_3_cues.png"), fullPage: true });
   } catch (e) {
     check("probe ran to the end", false, e.stack || e.message);
