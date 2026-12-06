@@ -6,6 +6,9 @@ export type JsonObject = Record<string, unknown>;
 // Control characters (C0, DEL, C1), plus line/paragraph separators and bidi overrides.
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
 const EMAIL = /^[^\s@<>()[\]\\,;:"]+@[^\s@<>()[\]\\,;:"]+\.[^\s@<>()[\]\\,;:".]+$/;
+// Invisible characters an address never has (soft hyphen, zero-width space/joiners, LRM/RLM, word
+// joiner, BOM): they would make a second account that looks exactly like someone else's address.
+const INVISIBLE = /[\u00ad\u200b-\u200f\u2060-\u2064\ufeff]/;
 
 export const MAX_NAME_LENGTH = 100;
 
@@ -30,7 +33,7 @@ export function readEmail(body: JsonObject, field = 'email'): string {
   if (typeof raw !== 'string' || raw.trim() === '') throw invalidInput(field, 'Enter your email address.');
   const email = raw.trim().toLowerCase();
   const local = email.split('@')[0] ?? '';
-  if (email.length > 254 || local.length > 64 || CONTROL.test(email) || !EMAIL.test(email)) {
+  if (email.length > 254 || local.length > 64 || CONTROL.test(email) || INVISIBLE.test(email) || !EMAIL.test(email)) {
     throw invalidInput(field, 'Enter a valid email address.');
   }
   return email;

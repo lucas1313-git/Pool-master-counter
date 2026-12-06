@@ -13,11 +13,17 @@ const HOUR = 60 * MIN;
 
 /**
  * The limits. Generous per IP because a whole pool hall may share one address; tight per email.
- * They count every attempt in the window (successful sign-in clears its email counter).
+ * Per-IP limits count an IPv6 address by its /64 network (src/ip.ts).
+ *
+ * Sign-in has three: per IP, per email from one IP (the tight one; a successful sign-in clears it),
+ * and per email in total (stops many IPs guessing one account's password). An attempt refused by
+ * one limit is not counted by the ones after it, so one IP can't use up an account's total and lock
+ * its owner out: the most one IP can add to it in an hour stays at or under the total.
  */
 export const RATE_LIMITS = {
-  loginEmail: { limit: 10, windowMs: 15 * MIN },
   loginIp: { limit: 50, windowMs: 15 * MIN },
+  loginEmailIp: { limit: 10, windowMs: 15 * MIN },
+  loginEmail: { limit: 60, windowMs: HOUR },
   signupIp: { limit: 20, windowMs: HOUR },
   forgotEmail: { limit: 5, windowMs: HOUR },
   forgotIp: { limit: 20, windowMs: HOUR },

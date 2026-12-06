@@ -1,14 +1,14 @@
 // Command line: run the accounts API on Node.
 //
 //   node src/node/cli.ts [--port 4900] [--host 127.0.0.1] [--db .data/accounts.sqlite]
-//                        [--static /path/to/repo] [--production] [--trust-proxy]
+//                        [--static /path/to/repo] [--production] [--trust-proxy cloudflare|x-forwarded-for]
 //   node src/node/cli.ts migrate [--db .data/accounts.sqlite]
 //
 // Environment variables: see README.md. Use `node --env-file=.env src/node/cli.ts` to load a file.
 import { mkdirSync } from 'node:fs';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { ACCOUNTS_DIR, startNodeServer } from './server.ts';
+import { ACCOUNTS_DIR, parseTrustProxy, startNodeServer, type TrustProxy } from './server.ts';
 import { applyMigrations, MIGRATIONS_DIR, NodeSqliteDatabase } from './sqlite.ts';
 
 const { values, positionals } = parseArgs({
@@ -19,7 +19,7 @@ const { values, positionals } = parseArgs({
     db: { type: 'string', default: process.env.ACCOUNTS_DB ?? '.data/accounts.sqlite' },
     static: { type: 'string' },
     production: { type: 'boolean', default: false },
-    'trust-proxy': { type: 'boolean', default: false },
+    'trust-proxy': { type: 'string' },
     help: { type: 'boolean', short: 'h', default: false },
   },
 });
@@ -27,8 +27,10 @@ const { values, positionals } = parseArgs({
 if (values.help) {
   console.log(`Usage:
   node src/node/cli.ts [--port 4900] [--host 127.0.0.1] [--db .data/accounts.sqlite]
-                       [--static /path/to/repo] [--production] [--trust-proxy]
-  node src/node/cli.ts migrate [--db .data/accounts.sqlite]`);
+                       [--static /path/to/repo] [--production] [--trust-proxy cloudflare|x-forwarded-for]
+  node src/node/cli.ts migrate [--db .data/accounts.sqlite]
+
+  Development mode (the default; --production turns it off) only listens on localhost.`);
   process.exit(0);
 }
 
@@ -55,14 +57,27 @@ if (positionals[0] === 'migrate') {
     console.error(`Bad --port: ${values.port}`);
     process.exit(2);
   }
-  const server = await startNodeServer({
-    dbPath: dbPath(values.db),
-    port,
-    hostname: values.host,
-    staticDir: values.static ? resolve(values.static) : null,
-    dev: !values.production,
-    trustProxy: values['trust-proxy'],
-  });
+  let trustProxy: TrustProxy;
+  try {
+    trustProxy = parseTrustProxy(values['trust-proxy']);
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
+    process.exit(2);
+  }
+  let server;
+  try {
+    server = await startNodeServer({
+      dbPath: dbPath(values.db),
+      port,
+      hostname: values.host,
+      staticDir: values.static ? resolve(values.static) : null,
+      dev: !values.production,
+      trustProxy,
+    });
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
+    process.exit(1);
+  }
   console.log(`Pool Master Counter accounts API on ${server.url}/api/account (${server.config.dev ? 'development' : 'production'} mode)`);
   if (values.static) console.log(`Serving ${resolve(values.static)} on the same origin: ${server.url}/`);
   console.log(`Email: ${server.email.provider}${server.devOutbox ? ` (dev outbox: ${server.url}/api/account/dev/outbox)` : ''}`);

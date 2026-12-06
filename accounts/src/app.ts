@@ -7,6 +7,7 @@ import { getCookie } from 'hono/cookie';
 import { isAllowedOrigin, type Config } from './config.ts';
 import { isWellFormedToken } from './crypto.ts';
 import type { SqlDatabase } from './db.ts';
+import { rateLimitIpSubject } from './ip.ts';
 import { passwordResetEmail, verificationEmail, type EmailSender, type OutboxSender } from './email.ts';
 import { ApiError, invalidCredentials, invalidToken, notSignedIn, rateLimited } from './errors.ts';
 import type { PasswordHasher } from './password.ts';
@@ -89,19 +90,17 @@ function useSecureCookie(c: Ctx): boolean {
   return !(deps(c).config.dev && new URL(c.req.url).protocol === 'http:');
 }
 
+// The API sets no other cookie, so each of these replaces any Set-Cookie already on the answer
+// (e.g. a sliding-expiry refresh of the old token before a sign-in or password change replaces it).
 function setSessionCookie(c: Ctx, token: string): void {
   const maxAge = Math.floor(SESSION_TTL_MS / 1000);
   const secure = useSecureCookie(c) ? '; Secure' : '';
-  c.header('Set-Cookie', `${COOKIE_NAME}=${token}; Max-Age=${maxAge}; Path=/; HttpOnly; SameSite=Lax${secure}`, { append: true });
+  c.header('Set-Cookie', `${COOKIE_NAME}=${token}; Max-Age=${maxAge}; Path=/; HttpOnly; SameSite=Lax${secure}`);
 }
 
 function clearSessionCookie(c: Ctx): void {
   const secure = useSecureCookie(c) ? '; Secure' : '';
-  c.header(
-    'Set-Cookie',
-    `${COOKIE_NAME}=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/; HttpOnly; SameSite=Lax${secure}`,
-    { append: true },
-  );
+  c.header('Set-Cookie', `${COOKIE_NAME}=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/; HttpOnly; SameSite=Lax${secure}`);
 }
 
 function cookieToken(c: Ctx): string | null {
@@ -135,23 +134,31 @@ async function requireSession(c: Ctx): Promise<SessionWithUser> {
   return session;
 }
 
+/**
+ * Counts the attempt against each limit in turn, broadest first. The first limit that refuses it
+ * stops it, and the limits after that one don't count it: a refused attempt from one IP must not use
+ * up an account's per-email allowance (that would let anyone lock the account's owner out).
+ */
 async function limit(c: Ctx, ...checks: Array<[RateLimitBucket, string]>): Promise<void> {
   const d = deps(c);
   const now = d.now();
-  let retryAfter = 0;
-  const justBlocked: string[] = [];
   for (const [bucket, subject] of checks) {
     const outcome = await hitRateLimit(d.db, bucket, subject, now, d.rateLimits ?? RATE_LIMITS);
-    if (!outcome.allowed) retryAfter = Math.max(retryAfter, outcome.retryAfter);
-    if (outcome.firstBlocked) justBlocked.push(bucket);
+    if (outcome.allowed) continue;
+    // Logged once per window, not on every refused request (hammering mustn't fill the audit table).
+    if (outcome.firstBlocked) await audit(c, { type: 'rate_limited', detail: bucket });
+    throw rateLimited(outcome.retryAfter);
   }
-  // Logged once per window, not on every refused request (hammering mustn't fill the audit table).
-  if (justBlocked.length > 0) await audit(c, { type: 'rate_limited', detail: justBlocked.join(',') });
-  if (retryAfter > 0) throw rateLimited(retryAfter);
 }
 
+/** The caller's IP as per-IP limits count it (an IPv6 address by its /64 network). */
 function ipSubject(c: Ctx): string {
-  return deps(c).clientIp ?? 'unknown';
+  return rateLimitIpSubject(deps(c).clientIp);
+}
+
+/** Subject of the per-email-from-one-IP sign-in limit. Emails never contain spaces. */
+function emailIpSubject(c: Ctx, email: string): string {
+  return `${email.toLowerCase()} ${ipSubject(c)}`;
 }
 
 async function audit(c: Ctx, event: AuthEvent): Promise<void> {
@@ -311,7 +318,7 @@ export function createAccountsApp(resolve: DepsResolver): Hono<AppEnv> {
     const input = await body(c);
     const email = readEmail(input);
     const password = readPassword(input, 'password');
-    await limit(c, ['loginIp', ipSubject(c)], ['loginEmail', email]);
+    await limit(c, ['loginIp', ipSubject(c)], ['loginEmailIp', emailIpSubject(c, email)], ['loginEmail', email]);
 
     const user = await findUserByEmail(d.db, email);
     let ok = false;
@@ -330,7 +337,7 @@ export function createAccountsApp(resolve: DepsResolver): Hono<AppEnv> {
       throw invalidCredentials();
     }
 
-    await clearRateLimit(d.db, 'loginEmail', email);
+    await clearRateLimit(d.db, 'loginEmailIp', emailIpSubject(c, email));
     if (d.hasher.needsRehash(user.password_hash)) {
       await setPasswordHash(d.db, user.id, await d.hasher.hash(password), d.now());
     }
@@ -405,13 +412,16 @@ export function createAccountsApp(resolve: DepsResolver): Hono<AppEnv> {
     await retirePasswordResets(d.db, user.id, later);
     await deleteUserSessions(d.db, user.id);
     await startSession(c, user);
+    // The emailed link proves the owner: sign-in counters for the address start again.
     await clearRateLimit(d.db, 'loginEmail', user.email);
+    await clearRateLimit(d.db, 'loginEmailIp', emailIpSubject(c, user.email));
     await audit(c, { type: 'password_reset', userId: user.id, accountId: user.account_id });
     const fresh = (await findUserById(d.db, user.id)) ?? user;
     return c.json({ user: publicUser(fresh) });
   });
 
-  // POST /password/change { currentPassword, newPassword } (signed in) - signs out the other sessions.
+  // POST /password/change { currentPassword, newPassword } (signed in) - signs out every other session
+  // and gives this browser a new session token (whoever might have copied the old one is out too).
   app.post('/password/change', async (c) => {
     const d = deps(c);
     const session = await requireSession(c);
@@ -431,7 +441,8 @@ export function createAccountsApp(resolve: DepsResolver): Hono<AppEnv> {
     const now = d.now();
     await setPasswordHash(d.db, user.id, await d.hasher.hash(newPassword), now);
     await retirePasswordResets(d.db, user.id, now);
-    await deleteUserSessions(d.db, user.id, session.tokenHash);
+    await deleteUserSessions(d.db, user.id);
+    await startSession(c, user);
     await audit(c, { type: 'password_changed', userId: user.id, accountId: user.account_id });
     return c.body(null, 204);
   });

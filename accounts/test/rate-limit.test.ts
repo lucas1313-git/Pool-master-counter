@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
+import { sha256Hex } from '../src/crypto.ts';
 import { RATE_LIMITS } from '../src/rate-limit.ts';
 import { GOOD_PASSWORD, Harness, OTHER_PASSWORD } from './helpers.ts';
 
@@ -21,38 +22,114 @@ function assertLimited(r: { status: number; json: any; headers: Headers }): void
 }
 
 describe('rate limits', () => {
-  it('limits sign-in attempts per email (10 per 15 min), even with the right password', async () => {
+  it('limits sign-in attempts per email from one IP (10 per 15 min), even with the right password', async () => {
     await h.signup('target@example.com');
-    for (let i = 0; i < RATE_LIMITS.loginEmail.limit; i++) {
-      // A different IP each time: the per-email limit is what stops this.
-      const r = await h.client({ ip: `10.0.0.${i + 1}` }).post('/login', { email: 'target@example.com', password: OTHER_PASSWORD });
+    const ip = '203.0.113.50';
+    for (let i = 0; i < RATE_LIMITS.loginEmailIp.limit; i++) {
+      const r = await h.client({ ip }).post('/login', { email: 'target@example.com', password: OTHER_PASSWORD });
       assert.equal(r.status, 401);
     }
-    const blocked = await h.client({ ip: '10.0.1.1' }).post('/login', { email: 'TARGET@example.com', password: GOOD_PASSWORD });
+    const blocked = await h.client({ ip }).post('/login', { email: 'TARGET@example.com', password: GOOD_PASSWORD });
     assertLimited(blocked);
     assert.ok(blocked.json.retryAfter <= 15 * 60);
 
     h.advance(15 * MIN);
-    const later = await h.client({ ip: '10.0.1.2' }).post('/login', { email: 'target@example.com', password: GOOD_PASSWORD });
+    const later = await h.client({ ip }).post('/login', { email: 'target@example.com', password: GOOD_PASSWORD });
     assert.equal(later.status, 200);
   });
 
-  it('a successful sign-in clears the per-email counter', async () => {
-    await h.signup('clears@example.com');
-    for (let i = 0; i < RATE_LIMITS.loginEmail.limit - 1; i++) {
-      await h.client().post('/login', { email: 'clears@example.com', password: OTHER_PASSWORD });
+  it("someone else's wrong passwords from one IP never lock the owner out", async () => {
+    await h.signup('victim@example.com');
+    const attacker = '203.0.113.66';
+    // Four 15-minute windows of guessing from one address inside the hour: 10 counted in each, the rest
+    // refused - 40 against the address's total of 60.
+    for (let window = 0; window < 4; window++) {
+      if (window > 0) h.advance(15 * MIN);
+      for (let i = 0; i < RATE_LIMITS.loginEmailIp.limit + 5; i++) {
+        await h.client({ ip: attacker }).post('/login', { email: 'victim@example.com', password: OTHER_PASSWORD });
+      }
     }
-    assert.equal((await h.client().post('/login', { email: 'clears@example.com', password: GOOD_PASSWORD })).status, 200);
-    for (let i = 0; i < RATE_LIMITS.loginEmail.limit - 1; i++) {
-      assert.equal((await h.client().post('/login', { email: 'clears@example.com', password: OTHER_PASSWORD })).status, 401);
+    assertLimited(await h.client({ ip: attacker }).post('/login', { email: 'victim@example.com', password: OTHER_PASSWORD }));
+    // The owner, from their own address, gets in.
+    const owner = await h.client({ ip: '198.51.100.200' }).post('/login', { email: 'victim@example.com', password: GOOD_PASSWORD });
+    assert.equal(owner.status, 200);
+  });
+
+  it('limits sign-in attempts per email in total, from many IPs (60 per hour)', async () => {
+    await h.signup('spread@example.com');
+    for (let i = 0; i < RATE_LIMITS.loginEmail.limit; i++) {
+      const r = await h.client({ ip: `10.0.${Math.floor(i / 200)}.${(i % 200) + 1}` }).post('/login', {
+        email: 'spread@example.com',
+        password: OTHER_PASSWORD,
+      });
+      assert.equal(r.status, 401);
+    }
+    const blocked = await h.client({ ip: '10.9.9.9' }).post('/login', { email: 'spread@example.com', password: GOOD_PASSWORD });
+    assertLimited(blocked);
+    assert.ok(blocked.json.retryAfter <= 60 * 60);
+    h.advance(60 * MIN);
+    assert.equal((await h.client({ ip: '10.9.9.9' }).post('/login', { email: 'spread@example.com', password: GOOD_PASSWORD })).status, 200);
+  });
+
+  it('a successful sign-in clears the per-email counter of its IP', async () => {
+    await h.signup('clears@example.com');
+    const ip = '203.0.113.70';
+    for (let i = 0; i < RATE_LIMITS.loginEmailIp.limit - 1; i++) {
+      await h.client({ ip }).post('/login', { email: 'clears@example.com', password: OTHER_PASSWORD });
+    }
+    assert.equal((await h.client({ ip }).post('/login', { email: 'clears@example.com', password: GOOD_PASSWORD })).status, 200);
+    for (let i = 0; i < RATE_LIMITS.loginEmailIp.limit - 1; i++) {
+      assert.equal((await h.client({ ip }).post('/login', { email: 'clears@example.com', password: OTHER_PASSWORD })).status, 401);
     }
   });
 
-  it('limits unknown emails the same way (no enumeration through the limiter)', async () => {
+  it('a password reset clears the sign-in counters of the address', async () => {
+    await h.signup('reset-me@example.com');
     for (let i = 0; i < RATE_LIMITS.loginEmail.limit; i++) {
-      await h.client().post('/login', { email: 'ghost@example.com', password: OTHER_PASSWORD });
+      await h.client({ ip: `10.1.${Math.floor(i / 200)}.${(i % 200) + 1}` }).post('/login', { email: 'reset-me@example.com', password: OTHER_PASSWORD });
     }
-    assertLimited(await h.client().post('/login', { email: 'ghost@example.com', password: OTHER_PASSWORD }));
+    assertLimited(await h.client({ ip: '10.2.0.1' }).post('/login', { email: 'reset-me@example.com', password: GOOD_PASSWORD }));
+    await h.client({ ip: '10.2.0.1' }).post('/password/forgot', { email: 'reset-me@example.com' });
+    await h.settle();
+    const token = h.tokenFromEmail('reset-me@example.com', 'reset-password');
+    assert.equal((await h.client({ ip: '10.2.0.1' }).post('/password/reset', { token, password: 'a brand new pass phrase' })).status, 200);
+    assert.equal((await h.client({ ip: '10.2.0.2' }).post('/login', { email: 'reset-me@example.com', password: 'a brand new pass phrase' })).status, 200);
+  });
+
+  it('limits unknown emails the same way (no enumeration through the limiter)', async () => {
+    for (let i = 0; i < RATE_LIMITS.loginEmailIp.limit; i++) {
+      await h.client({ ip: '203.0.113.80' }).post('/login', { email: 'ghost@example.com', password: OTHER_PASSWORD });
+    }
+    assertLimited(await h.client({ ip: '203.0.113.80' }).post('/login', { email: 'ghost@example.com', password: OTHER_PASSWORD }));
+  });
+
+  it('counts an IPv6 address by its /64 network, so changing the last 64 bits does not help', async () => {
+    for (let i = 0; i < RATE_LIMITS.loginIp.limit; i++) {
+      const r = await h.client({ ip: `2001:db8:aa:bb:${(i + 1).toString(16)}::${i + 7}` }).post('/login', {
+        email: `v6-${i}@example.com`,
+        password: OTHER_PASSWORD,
+      });
+      assert.equal(r.status, 401);
+    }
+    assertLimited(await h.client({ ip: '2001:db8:aa:bb:ffff:ffff:ffff:fffe' }).post('/login', { email: 'v6-x@example.com', password: OTHER_PASSWORD }));
+    // The next /64 is someone else.
+    assert.equal((await h.client({ ip: '2001:db8:aa:bc::1' }).post('/login', { email: 'v6-x@example.com', password: OTHER_PASSWORD })).status, 401);
+  });
+
+  it('does not count an attempt the per-IP limit refused against the per-email limits', async () => {
+    await h.signup('bystander@example.com');
+    const ip = '203.0.113.90';
+    for (let i = 0; i < RATE_LIMITS.loginIp.limit; i++) {
+      await h.client({ ip }).post('/login', { email: `other-${i}@example.com`, password: OTHER_PASSWORD });
+    }
+    for (let i = 0; i < 20; i++) {
+      assertLimited(await h.client({ ip }).post('/login', { email: 'bystander@example.com', password: OTHER_PASSWORD }));
+    }
+    const row = await h.db
+      .prepare('SELECT count FROM rate_limits WHERE key = ?1')
+      .bind(sha256Hex('loginEmail:bystander@example.com'))
+      .first<{ count: number }>();
+    assert.equal(row, null);
   });
 
   it('limits sign-in attempts per IP (50 per 15 min)', async () => {
@@ -118,8 +195,8 @@ describe('rate limits', () => {
   });
 
   it('keeps no email or IP in the counters table, and logs a block once per window', async () => {
-    for (let i = 0; i < RATE_LIMITS.loginEmail.limit + 3; i++) {
-      await h.client().post('/login', { email: 'private@example.com', password: OTHER_PASSWORD });
+    for (let i = 0; i < RATE_LIMITS.loginEmailIp.limit + 3; i++) {
+      await h.client({ ip: '203.0.113.99' }).post('/login', { email: 'private@example.com', password: OTHER_PASSWORD });
     }
     const rows = (await h.db.prepare('SELECT key FROM rate_limits').all<{ key: string }>()).results;
     for (const row of rows) assert.match(row.key, /^[0-9a-f]{64}$/);

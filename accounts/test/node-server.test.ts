@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { ACCOUNTS_DIR, startNodeServer, type RunningServer } from '../src/node/server.ts';
+import { ACCOUNTS_DIR, parseTrustProxy, requestClientIp, startNodeServer, type RunningServer } from '../src/node/server.ts';
 import { applyMigrations, MIGRATIONS_DIR, NodeSqliteDatabase } from '../src/node/sqlite.ts';
 
 // Ports 4900-4949 are this project's; 4931 is used only by this test.
@@ -140,5 +140,34 @@ describe('migrations on Node', () => {
       'users',
     ]);
     db.close();
+  });
+});
+
+describe('Node server safety', () => {
+  it('refuses development mode on a network address (its dev outbox gives out reset links)', async () => {
+    await assert.rejects(
+      startNodeServer({ dbPath: ':memory:', port: 4935, hostname: '0.0.0.0', env: {}, dev: true, printOutbox: false }),
+      /only listens on localhost/,
+    );
+    await assert.rejects(
+      startNodeServer({ dbPath: ':memory:', port: 4935, hostname: '0.0.0.0', env: { ENVIRONMENT: 'development' }, dev: false, printOutbox: false }),
+      /only listens on localhost/,
+    );
+  });
+
+  it('believes only the one proxy header it is told to', () => {
+    const headers: Record<string, string> = {
+      'cf-connecting-ip': '203.0.113.1',
+      'x-forwarded-for': '198.51.100.66, 192.0.2.10',
+    };
+    const header = (name: string) => headers[name];
+    assert.equal(requestClientIp(header, '::ffff:10.0.0.2', false), '10.0.0.2');
+    assert.equal(requestClientIp(header, '10.0.0.2', 'cloudflare'), '203.0.113.1');
+    // Behind a proxy that sets X-Forwarded-For, a client's own CF-Connecting-IP is ignored.
+    assert.equal(requestClientIp(header, '10.0.0.2', 'x-forwarded-for'), '192.0.2.10');
+    assert.equal(requestClientIp(() => undefined, '10.0.0.2', 'cloudflare'), '10.0.0.2');
+    assert.equal(parseTrustProxy(undefined), false);
+    assert.equal(parseTrustProxy('cloudflare'), 'cloudflare');
+    assert.throws(() => parseTrustProxy('yes'), /cloudflare/);
   });
 });

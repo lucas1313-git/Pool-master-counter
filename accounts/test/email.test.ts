@@ -10,7 +10,7 @@ import {
   verificationEmail,
   type CloudflareEmailBinding,
 } from '../src/email.ts';
-import { createTurnstileVerifier } from '../src/turnstile.ts';
+import { createTurnstileVerifier, SITEVERIFY_TIMEOUT_MS } from '../src/turnstile.ts';
 
 const binding: CloudflareEmailBinding = { send: async () => ({ messageId: 'x' }) };
 
@@ -130,5 +130,24 @@ describe('Turnstile siteverify', () => {
     const bad = createTurnstileVerifier('s', (async () => new Response('', { status: 500 })) as unknown as typeof fetch);
     assert.equal(await bad('tok', null), false);
     assert.equal(await bad('', null), false);
+  });
+
+  it('gives up (fails closed) when siteverify does not answer in time', async () => {
+    // Like fetch: never answers, but rejects when its signal fires.
+    const hanging = ((_url: string, init: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+      })) as unknown as typeof fetch;
+    assert.equal(SITEVERIFY_TIMEOUT_MS, 10_000);
+    const verify = createTurnstileVerifier('s', hanging, 30);
+    const original = console.error;
+    console.error = () => {};
+    try {
+      const started = Date.now();
+      assert.equal(await verify('tok', null), false);
+      assert.ok(Date.now() - started < 2000);
+    } finally {
+      console.error = original;
+    }
   });
 });
