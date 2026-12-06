@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="strict-origin">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Site admin - Pool Master Counter</title>
+<link rel="icon" href="icons/favicon-32.png">
+<link rel="stylesheet" href="css/account.css?v=20261206acct2">
+<link rel="stylesheet" href="css/manage.css?v=20261206manage1">
+</head>
+<body>
+<!-- 🛡 The site manager's page (ADMIN_EMAILS - GET /api/account/me says siteManager): every session (search,
+     the deleted ones, page by page; one opened: its members and requests, and what the contract lets a site
+     manager do - answer, change roles, remove, hand over, delete, restore), every manager request waiting,
+     every owner and manager, accounts by email, the activity of all sessions. Anyone else signed in: "This
+     page is for the site manager" and nothing else - no data asked for. Not signed in: sign in, then back.
+     No usage tracking; nothing in the address but /admin (the searches go to the API, never into this page's
+     address). -->
+<header class="acct-top">
+  <p class="brand">🎱 Pool Master Counter</p>
+  <div class="top-links">
+    <a class="btn" data-page="manage" href="manage.html" data-i18n="admin.mySessions">👥 My sessions</a>
+    <a class="btn" href="index.html" data-i18n="acct.backToScoreboard">← Back to the scoreboard</a>
+  </div>
+</header>
+<main class="wide">
+  <section class="card" id="gate" aria-labelledby="title">
+    <div class="block-head">
+      <h1 id="title" data-i18n="admin.title">🛡 Site admin</h1>
+      <button type="button" class="secondary" id="refreshBtn" data-i18n="manage.refresh" hidden>🔄 Refresh</button>
+    </div>
+    <p class="status" id="status" role="status" aria-live="polite" tabindex="-1"></p>
+    <p class="intro" id="loading" data-i18n="acct.loading">Loading…</p>
+    <div class="denied" id="denied" hidden><p data-i18n="admin.notForYou">This page is for the site manager.</p></div>
+
+    <div id="adminUi" hidden>
+      <div class="tabs" role="tablist" aria-label="Site admin" data-i18n-aria-label="admin.title">
+        <button type="button" role="tab" id="tabBtn-sessions" aria-controls="tab-sessions" data-tab="sessions" data-i18n="admin.tabSessions">Sessions</button>
+        <button type="button" role="tab" id="tabBtn-requests" aria-controls="tab-requests" data-tab="requests" data-i18n="admin.tabRequests">Manager requests</button>
+        <button type="button" role="tab" id="tabBtn-managers" aria-controls="tab-managers" data-tab="managers" data-i18n="admin.tabManagers">Managers</button>
+        <button type="button" role="tab" id="tabBtn-accounts" aria-controls="tab-accounts" data-tab="accounts" data-i18n="admin.tabAccounts">Accounts</button>
+        <button type="button" role="tab" id="tabBtn-activity" aria-controls="tab-activity" data-tab="activity" data-i18n="admin.tabActivity">Activity</button>
+      </div>
+
+      <section id="tab-sessions" role="tabpanel" aria-labelledby="tabBtn-sessions" hidden>
+        <form id="sessionSearch" class="search" method="post" novalidate>
+          <div class="field">
+            <label for="sessionQ" data-i18n="admin.sessionSearchLabel">Session name or owner's email</label>
+            <input id="sessionQ" type="search" maxlength="64" autocomplete="off" spellcheck="false" autocapitalize="none">
+          </div>
+          <div class="field">
+            <label for="sessionDeleted" data-i18n="admin.showLabel">Show</label>
+            <select id="sessionDeleted">
+              <option value="none" data-i18n="admin.showLive">Live sessions</option>
+              <option value="any" data-i18n="admin.showAll">Live and deleted</option>
+              <option value="only" data-i18n="admin.showDeleted">Deleted only</option>
+            </select>
+          </div>
+          <button type="submit" class="secondary" data-i18n="admin.search">Search</button>
+        </form>
+        <p class="status" id="sessionsStatus" role="status" aria-live="polite"></p>
+        <ul class="rows" id="sessionList"></ul>
+        <div class="row-actions" style="margin-top:12px"><button type="button" class="small-btn" id="sessionsMore" data-i18n="manage.showMore" hidden>Show more</button></div>
+      </section>
+
+      <section id="tab-requests" role="tabpanel" aria-labelledby="tabBtn-requests" hidden>
+        <p class="help" data-i18n="admin.requestsHelp">Everyone asking to be a manager, oldest first. The session's owner can answer too.</p>
+        <p class="status" id="requestsStatus" role="status" aria-live="polite"></p>
+        <ul class="rows" id="requestList"></ul>
+        <div class="row-actions" style="margin-top:12px"><button type="button" class="small-btn" id="requestsMore" data-i18n="manage.showMore" hidden>Show more</button></div>
+      </section>
+
+      <section id="tab-managers" role="tabpanel" aria-labelledby="tabBtn-managers" hidden>
+        <form id="managerSearch" class="search two" method="post" novalidate>
+          <div class="field">
+            <label for="managerQ" data-i18n="admin.managerSearchLabel">Name or email</label>
+            <input id="managerQ" type="search" maxlength="64" autocomplete="off" spellcheck="false" autocapitalize="none">
+          </div>
+          <button type="submit" class="secondary" data-i18n="admin.search">Search</button>
+        </form>
+        <p class="help" data-i18n="admin.managersHelp">Every owner and manager of a live session.</p>
+        <p class="status" id="managersStatus" role="status" aria-live="polite"></p>
+        <ul class="rows" id="managerList"></ul>
+        <div class="row-actions" style="margin-top:12px"><button type="button" class="small-btn" id="managersMore" data-i18n="manage.showMore" hidden>Show more</button></div>
+      </section>
+
+      <section id="tab-accounts" role="tabpanel" aria-labelledby="tabBtn-accounts" hidden>
+        <form id="accountSearch" class="search two" method="post" novalidate>
+          <div class="field">
+            <label for="accountQ" data-i18n="admin.accountSearchLabel">Email (or part of it)</label>
+            <input id="accountQ" type="search" maxlength="64" autocomplete="off" spellcheck="false" autocapitalize="none">
+          </div>
+          <button type="submit" class="secondary" data-i18n="admin.search">Search</button>
+        </form>
+        <p class="status" id="accountsStatus" role="status" aria-live="polite"></p>
+        <ul class="rows" id="accountList"></ul>
+        <div class="row-actions" style="margin-top:12px"><button type="button" class="small-btn" id="accountsMore" data-i18n="manage.showMore" hidden>Show more</button></div>
+      </section>
+
+      <section id="tab-activity" role="tabpanel" aria-labelledby="tabBtn-activity" hidden>
+        <p class="help" data-i18n="admin.activityHelp">What happened in every session, newest first.</p>
+        <p class="status" id="activityStatus" role="status" aria-live="polite"></p>
+        <ul class="events" id="eventList"></ul>
+        <div class="row-actions" style="margin-top:12px"><button type="button" class="small-btn" id="activityMore" data-i18n="manage.showMore" hidden>Show more</button></div>
+      </section>
+    </div>
+  </section>
+
+  <div id="spaceView" hidden>
+    <section class="card" id="spaceCard" aria-labelledby="ad-name"></section>
+  </div>
+</main>
+<script src="js/camera-i18n.js?v=20261206acct"></script>
+<script src="js/account-client.js?v=20261206acct5"></script>
+<script src="js/spaces-client.js?v=20261206manage1"></script>
+<script>
+(function () {
+  var A = window.PMCAccount, S = window.PMCSpaces, el = S.el, add = S.add;
+  var $ = function (id) { return document.getElementById(id); };
+  var gate = $("gate"), ui = $("adminUi"), spaceView = $("spaceView"), statusEl = $("status");
+  var TABS = ["sessions", "requests", "managers", "accounts", "activity"];
+  var current = null;
+  var names = Object.create(null); // session id → its name, as the lists gave it (the activity has ids only)
+
+  var panel = S.panel($("spaceCard"), {
+    prefix: "ad",
+    back: ["admin.backToList", "← Back to the list"],
+    viewPath: function (id) { return S.path("admin", "spaces", id); },
+    eventsPath: function (id, before) { return "admin/events?spaceId=" + encodeURIComponent(id) + "&limit=25" + (before ? "&before=" + encodeURIComponent(before) : ""); },
+    restorePath: function (id) { return S.path("admin", "spaces", id, "restore"); },
+    onBack: back,
+    onGone: function () { toList(["admin.gone", "That session isn't there any more: it may have been removed for good."], "error"); },
+    onLeft: function (name) { toList(["manage.left", "You've left {{name}}.", { name: S.who(name) }], "ok"); },
+    // (deleted, it stays open here - with Restore)
+    onDeleted: function () { return panel.reload().then(function () { panel.note("ok", ["admin.deletedHere", "Deleted. You can restore it here within 30 days."]); }); }
+  });
+
+  // ---- not a site manager: nothing but the sentence ----
+  function denied() {
+    ui.hidden = true;
+    spaceView.hidden = true;
+    gate.hidden = false;
+    $("refreshBtn").hidden = true;
+    $("loading").hidden = true;
+    $("denied").hidden = false;
+    S.note(statusEl, "", null);
+    ["sessionList", "requestList", "managerList", "accountList", "eventList"].forEach(function (id) { S.clear($(id)); });
+  }
+  // an admin answer that didn't go through
+  function failed(r, target) {
+    if (S.signedOut(r)) { S.toSignIn(); return true; }
+    if (r.status === 403 && r.error && r.error.error === "forbidden") { denied(); return true; }
+    S.note(target, "error", S.words(r.error));
+    return false;
+  }
+
+  // ---- tabs ----
+  function showTab(name, reload) {
+    S.closeConfirm();
+    current = name;
+    TABS.forEach(function (t) {
+      $("tab-" + t).hidden = t !== name;
+      $("tabBtn-" + t).setAttribute("aria-selected", t === name ? "true" : "false");
+      $("tabBtn-" + t).tabIndex = t === name ? 0 : -1;
+    });
+    if (reload || !lists[name].loaded) lists[name].load(false);
+  }
+  Array.prototype.forEach.call(document.querySelectorAll("[data-tab]"), function (b) {
+    b.addEventListener("click", function () { showTab(b.getAttribute("data-tab")); });
+    b.addEventListener("keydown", function (ev) {
+      var i = TABS.indexOf(b.getAttribute("data-tab"));
+      if (ev.key === "ArrowRight" || ev.key === "ArrowLeft") {
+        ev.preventDefault();
+        var next = TABS[(i + (ev.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length];
+        showTab(next);
+        $("tabBtn-" + next).focus();
+      }
+    });
+  });
+  $("refreshBtn").addEventListener("click", function () { lists[current].load(false); });
+
+  // ---- one session (Back and Forward too; the address stays as it is) ----
+  try { history.replaceState(null, ""); } catch (e) {}
+  function openSpace(id, push) {
+    id = S.spaceId(id);
+    if (!id) return;
+    if (push) { try { history.pushState({ pmcAdminSpace: id }, ""); } catch (e) {} }
+    gate.hidden = true;
+    spaceView.hidden = false;
+    window.scrollTo(0, 0);
+    panel.open(id);
+  }
+  function showLists(w, kind) {
+    S.closeConfirm();
+    spaceView.hidden = true;
+    gate.hidden = false;
+    S.note(statusEl, kind, w || null);
+    if (current) lists[current].load(false);
+  }
+  function back() {
+    if (history.state && history.state.pmcAdminSpace) history.back();
+    else showLists();
+  }
+  function toList(w, kind) {
+    try { if (history.state && history.state.pmcAdminSpace) history.replaceState(null, ""); } catch (e) {}
+    showLists(w, kind);
+  }
+  window.addEventListener("popstate", function (ev) {
+    var id = ev.state && S.spaceId(ev.state.pmcAdminSpace);
+    if (id) openSpace(id, false);
+    else showLists();
+  });
+  function openButton(id, cls) {
+    var b = S.button(cls || "small-btn", "admin.openSession", "Open the session");
+    b.addEventListener("click", function () { openSpace(id, true); });
+    return b;
+  }
+
+  // ---- a paged list: { loaded, load(more) } - its rows from the API's answer; "Show more" with its cursor ----
+  function pagedList(o) {
+    var cursor = null, state = { loaded: false }, ticket = 0;
+    var ul = $(o.list), more = $(o.more), status = $(o.status);
+    state.load = function (append) {
+      // (only the newest answer is drawn - a search typed while the first page was on its way wins)
+      var mine = ++ticket, btn = append ? more : $("refreshBtn");
+      S.busy(btn, true);
+      if (!append) S.note(status, "", null);
+      return A.api("GET", o.path(append ? cursor : null)).then(function (r) {
+        S.busy(btn, false);
+        if (mine !== ticket) return;
+        if (!r.ok) { failed(r, status); return; }
+        state.loaded = true;
+        var rows = Array.isArray(r.data[o.field]) ? r.data[o.field] : [];
+        if (!append) S.clear(ul);
+        rows.forEach(function (row) { var li = o.row(row); if (li) ul.appendChild(li); });
+        if (!ul.firstChild) ul.appendChild(add(el("li", "plain"), S.say(el("p", "empty"), o.empty[0], o.empty[1])));
+        cursor = o.cursor(r.data);
+        more.hidden = !cursor;
+      });
+    };
+    more.addEventListener("click", function () { state.load(true); });
+    return state;
+  }
+  function q(id) { return S.norm($(id).value).slice(0, 64); }
+  function query(params) {
+    var out = [];
+    Object.keys(params).forEach(function (k) { if (params[k] !== null && params[k] !== undefined && params[k] !== "") out.push(k + "=" + encodeURIComponent(params[k])); });
+    return out.length ? "?" + out.join("&") : "";
+  }
+  function countWords(n, one, many, keyOne, keyMany) { return n === 1 ? [keyOne, one, { n: n }] : [keyMany, many, { n: n }]; }
+
+  var lists = {};
+
+  // sessions: search, the deleted ones, page by page
+  lists.sessions = pagedList({
+    list: "sessionList", more: "sessionsMore", status: "sessionsStatus", field: "spaces",
+    empty: ["admin.noSessions", "No sessions found."],
+    path: function (cursor) { return "admin/spaces" + query({ q: q("sessionQ"), deleted: $("sessionDeleted").value, limit: 25, cursor: cursor }); },
+    cursor: function (d) { return typeof d.cursor === "string" ? d.cursor : null; },
+    row: function (s) {
+      var id = s && S.spaceId(s.id);
+      if (!id) return null;
+      names[id] = s.name;
+      var li = el("li", "plain"), b = el("button", "open-row");
+      b.type = "button";
+      var main = add(el("span", "row-main"), el("bdi", "row-title", s.name),
+        typeof s.deletedAt === "number" ? S.say(el("span", "badge state-deleted"), "manage.deletedBadge", "Deleted") : null);
+      var sub = el("span", "row-sub");
+      var owner = s.owner ? S.personName(s.owner) : "";
+      if (owner) sub.appendChild(S.sentence(el("span"), "admin.ownedBy", "owner: {{name}}", { name: S.who(owner + (s.owner.name && s.owner.email ? " - " + s.owner.email : "")) }));
+      else sub.appendChild(S.say(el("span"), "admin.noOwner", "no owner"));
+      var w = countWords(Number(s.memberCount) || 0, "1 member", "{{n}} members", "manage.memberCountOne", "manage.memberCount");
+      add(sub, document.createTextNode(" · "), S.say(el("span"), w[0], w[1], w[2]));
+      w = countWords(Number(s.managerCount) || 0, "1 manager", "{{n}} managers", "admin.managerCountOne", "admin.managerCount");
+      add(sub, document.createTextNode(" · "), S.say(el("span"), w[0], w[1], w[2]));
+      add(sub, document.createTextNode(" · "), S.say(el("span"), "manage.createdOn", "Started {{date}}", { date: S.day(s.createdAt) }));
+      if (typeof s.purgeAt === "number") add(sub, document.createTextNode(" · "), S.say(el("span"), "admin.purgeOn", "gone for good {{date}}", { date: S.day(s.purgeAt) }));
+      add(b, main, sub);
+      b.addEventListener("click", function () { openSpace(id, true); });
+      return add(li, b);
+    }
+  });
+  $("sessionSearch").addEventListener("submit", function (ev) { ev.preventDefault(); lists.sessions.load(false); });
+  $("sessionDeleted").addEventListener("change", function () { lists.sessions.load(false); });
+
+  // every manager request waiting: approve, deny
+  lists.requests = pagedList({
+    list: "requestList", more: "requestsMore", status: "requestsStatus", field: "requests",
+    empty: ["admin.noRequests", "No manager requests waiting."],
+    path: function (cursor) { return "admin/requests" + query({ limit: 25, cursor: cursor }); },
+    cursor: function (d) { return typeof d.cursor === "string" ? d.cursor : null; },
+    row: function (rq) {
+      var sid = rq && rq.space && S.spaceId(rq.space.id);
+      if (!sid || !S.isId(rq.id)) return null;
+      names[sid] = rq.space.name;
+      var u = rq.user || {}, name = S.personName(u);
+      var li = el("li");
+      add(li, add(el("div", "row-main"), el("bdi", "row-title", name), S.say(el("span", "badge role-manager"), "manage.wantsManager", "Wants to be a manager"), u.currentRole ? S.roleBadge(u.currentRole) : null));
+      var sub = el("div", "row-sub");
+      if (u.name && u.email) add(sub, el("bdi", null, u.email), document.createTextNode(" · "));
+      add(sub, S.sentence(el("span"), "admin.inSession", "in {{session}}", { session: S.who(rq.space.name) }), document.createTextNode(" · "),
+        S.say(el("span"), "manage.askedOn", "asked {{date}}", { date: S.day(rq.createdAt) }));
+      li.appendChild(sub);
+      var row = el("div", "row-actions");
+      var yes = S.button("small-btn go", "manage.approve", "Approve");
+      var no = S.button("small-btn danger", "manage.deny", "Deny…");
+      var answer = function (btn, how, okWords) {
+        S.busy(btn, true);
+        return A.api("POST", S.path("spaces", sid, "requests", rq.id, how), {}).then(function (r) {
+          S.busy(btn, false);
+          if (r.ok) return lists.requests.load(false).then(function () { S.note($("requestsStatus"), "ok", okWords); });
+          if (failed(r, $("requestsStatus"))) return;
+          if (r.status === 404 || r.status === 409) return lists.requests.load(false).then(function () { S.note($("requestsStatus"), "error", S.words(r.error)); });
+        });
+      };
+      yes.addEventListener("click", function () { answer(yes, "approve", ["manage.approvedManager", "{{name}} is a manager now.", { name: S.who(name) }]); });
+      no.addEventListener("click", function () {
+        S.confirm(row, {
+          words: ["manage.denyManagerConfirm", "Turn down {{name}}'s request to be a manager?", { name: S.who(name) }],
+          yes: ["manage.denyYes", "Turn it down"],
+          onYes: function () { return answer(no, "deny", ["manage.denied", "Turned down."]); }
+        });
+      });
+      add(row, yes, no, openButton(sid));
+      return add(li, row);
+    }
+  });
+
+  // every owner and manager of a live session
+  lists.managers = pagedList({
+    list: "managerList", more: "managersMore", status: "managersStatus", field: "managers",
+    empty: ["admin.noManagers", "No managers found."],
+    path: function (cursor) { return "admin/managers" + query({ q: q("managerQ"), limit: 25, cursor: cursor }); },
+    cursor: function (d) { return typeof d.cursor === "string" ? d.cursor : null; },
+    row: function (m) {
+      var sid = m && m.space && S.spaceId(m.space.id);
+      if (!sid) return null;
+      names[sid] = m.space.name;
+      var u = m.user || {};
+      var li = el("li");
+      add(li, add(el("div", "row-main"), el("bdi", "row-title", S.personName(u)), S.roleBadge(m.role)));
+      var sub = el("div", "row-sub");
+      if (u.name && u.email) add(sub, el("bdi", null, u.email), document.createTextNode(" · "));
+      add(sub, S.sentence(el("span"), "admin.inSession", "in {{session}}", { session: S.who(m.space.name) }), document.createTextNode(" · "),
+        S.say(el("span"), "admin.since", "since {{date}}", { date: S.day(m.since) }));
+      add(li, sub, add(el("div", "row-actions"), openButton(sid)));
+      return li;
+    }
+  });
+  $("managerSearch").addEventListener("submit", function (ev) { ev.preventDefault(); lists.managers.load(false); });
+
+  // accounts by email; one opened: the sessions it's in
+  lists.accounts = pagedList({
+    list: "accountList", more: "accountsMore", status: "accountsStatus", field: "accounts",
+    empty: ["admin.noAccounts", "No accounts found."],
+    path: function (cursor) { return "admin/accounts" + query({ q: q("accountQ"), limit: 25, cursor: cursor }); },
+    cursor: function (d) { return typeof d.cursor === "string" ? d.cursor : null; },
+    row: function (a) {
+      if (!a || !S.isId(a.userId)) return null;
+      var li = el("li");
+      var main = add(el("div", "row-main"), el("bdi", "row-title", a.email),
+        a.emailVerified ? S.say(el("span", "badge ok"), "acct.verified", "✓ Confirmed") : S.say(el("span", "badge warn"), "acct.notVerified", "Not confirmed yet"),
+        a.disabled ? S.say(el("span", "badge state-deleted"), "admin.disabled", "Disabled") : null,
+        a.siteManager ? S.say(el("span", "badge role-owner"), "manage.siteManagerBadge", "Site manager") : null);
+      var sub = el("div", "row-sub");
+      if (a.name) add(sub, el("bdi", null, a.name), document.createTextNode(" · "));
+      add(sub, S.say(el("span"), "admin.accountCounts", "owns {{owned}} · in {{in}}", { owned: Number(a.ownedSpaces) || 0, "in": Number(a.memberships) || 0 }), document.createTextNode(" · "),
+        S.say(el("span"), "admin.joinedOn", "signed up {{date}}", { date: S.day(a.createdAt) }));
+      add(li, main, sub);
+      var row = el("div", "row-actions");
+      var show = S.button("small-btn", "admin.showSessions", "Their sessions");
+      var box = el("div");
+      show.addEventListener("click", function () {
+        S.busy(show, true);
+        A.api("GET", S.path("admin", "accounts", a.userId)).then(function (r) {
+          S.busy(show, false);
+          if (!r.ok) { failed(r, $("accountsStatus")); return; }
+          S.clear(box);
+          var spaces = Array.isArray(r.data.spaces) ? r.data.spaces : [];
+          if (!spaces.length) { box.appendChild(S.say(el("p", "empty"), "admin.noSessionsForAccount", "Not in any session.")); return; }
+          var ul = el("ul", "rows");
+          spaces.forEach(function (s) {
+            var sid = s && S.spaceId(s.id);
+            if (!sid) return;
+            names[sid] = s.name;
+            var item = el("li");
+            add(item, add(el("div", "row-main"), el("bdi", "row-title", s.name), S.roleBadge(s.role),
+              typeof s.deletedAt === "number" ? S.say(el("span", "badge state-deleted"), "manage.deletedBadge", "Deleted") : null),
+              add(el("div", "row-actions"), openButton(sid)));
+            ul.appendChild(item);
+          });
+          box.appendChild(ul);
+        });
+      });
+      add(li, add(row, show), box);
+      return li;
+    }
+  });
+  $("accountSearch").addEventListener("submit", function (ev) { ev.preventDefault(); lists.accounts.load(false); });
+
+  // what happened in every session
+  lists.activity = pagedList({
+    list: "eventList", more: "activityMore", status: "activityStatus", field: "events",
+    empty: ["manage.noActivity", "Nothing yet."],
+    path: function (before) { return "admin/events" + query({ limit: 50, before: before }); },
+    cursor: function (d) { return typeof d.before === "number" || typeof d.before === "string" ? d.before : null; },
+    row: function (ev) {
+      if (!ev) return null;
+      var li = S.eventLine(ev), sid = S.spaceId(ev.spaceId);
+      if (sid) {
+        if (names[sid]) li.insertBefore(S.sentence(el("span", "muted small"), "admin.inSession", "in {{session}}", { session: S.who(names[sid]) }), li.lastChild);
+        // (its time and the way to the session on one line)
+        li.appendChild(add(el("div", "event-meta"), li.lastChild, openButton(sid, "link-btn")));
+      }
+      return li;
+    }
+  });
+
+  // ---- a site manager? (not signed in: sign in, then back here) ----
+  A.me().then(function (user) {
+    if (user === null) { S.toSignIn(); return; }
+    $("loading").hidden = true;
+    if (user.error) { S.note(statusEl, "error", S.words(user.error)); return; }
+    if (user.siteManager !== true) { denied(); return; }
+    ui.hidden = false;
+    $("refreshBtn").hidden = false;
+    showTab("sessions");
+  });
+})();
+</script>
+</body>
+</html>

@@ -12,7 +12,7 @@
 // address is confirmed - "Confirm your email address first", Send the link again, the button gone for another
 // address, a wrong password still "don't match"; the link from the email - opening it confirms nothing (no
 // POST), the "Confirm my email" button does, then Sign in (not signed in); the account page - ✓ Confirmed,
-// no resend any more, change the password (wrong current one, weak, done), sign out, a session the backend
+// no resend any more, 👥 Manage my sessions (no 🛡 Site admin), change the password (wrong current one, weak, done), sign out, a session the backend
 // refuses (403) → sign in; sign in - wrong password, by keyboard, ?next= on this site only, the links carrying
 // it; forgot - one sentence whatever the email, too many tries said; reset from the link - the code out of the
 // address bar, too short, done (signed in), a used link, no code; verify - a used link (a new one from there,
@@ -420,6 +420,8 @@ const FAKE_TURNSTILE = `
     await pg.waitForSelector("#who:not([hidden])", { timeout: 5000 }).catch(() => {});
     const acct = await pg.evaluate(() => ({ path: location.pathname, name: document.getElementById("userName").textContent, email: document.getElementById("userEmail").textContent, badge: document.getElementById("verifiedBadge").textContent, resend: !!document.getElementById("resendBtn") || !!document.getElementById("verifyBox"), user: document.getElementById("pwUser").value }));
     check("…the account page - the name, the email, ✓ Confirmed, no resend any more", acct.path === "/account" && acct.name === NEW_NAME && acct.email === NEW_EMAIL && /✓ Confirmed/.test(acct.badge) && !acct.resend && acct.user === NEW_EMAIL, acct);
+    const spaceLinks = await pg.evaluate(() => ({ manage: document.getElementById("manageLink").getAttribute("href"), manageShown: !document.getElementById("manageLink").closest("[hidden]"), admin: !document.getElementById("adminLink").hidden }));
+    check("…“👥 Manage my sessions” → manage; no “🛡 Site admin” (GET /me says no siteManager)", spaceLinks.manage === "manage" && spaceLinks.manageShown && !spaceLinks.admin, spaceLinks);
     if (OUT) await shot(pg, "account");
     const acctSent = await pg.evaluate(() => ({ tracker: !!window.PMCAnalytics, dataLayer: !!window.dataLayer }));
     check("the account page (it shows the email): no tracker, no dataLayer", !acctSent.tracker && !acctSent.dataLayer, acctSent);

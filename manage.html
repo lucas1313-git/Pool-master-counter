@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="strict-origin">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Your sessions - Pool Master Counter</title>
+<link rel="icon" href="icons/favicon-32.png">
+<link rel="stylesheet" href="css/account.css?v=20261206acct2">
+<link rel="stylesheet" href="css/manage.css?v=20261206manage1">
+</head>
+<body>
+<!-- 👥 My shared sessions (js/spaces-client.js; the backend's "spaces", docs/sessions-api.md): the sessions I'm
+     in with my role; start one (I own it); join one with an invite code - as a player, or asking to be a
+     manager; my requests (take one back) and the invitations sent to my address (accept, decline). A
+     session I own or help manage: its requests, members (roles, removing, the player name each is on the
+     scoreboard), invite code, invitations by email, and - the owner - rename, hand over, delete; its
+     activity. A player: their role, ask to be a manager, leave. Not signed in: sign in, then back here.
+     No usage tracking on this page (it shows people's emails), and nothing in its address but /manage. -->
+<header class="acct-top">
+  <p class="brand">🎱 Pool Master Counter</p>
+  <div class="top-links">
+    <a class="btn" data-page="account" href="account.html" data-i18n="manage.myAccount">👤 My account</a>
+    <a class="btn" href="index.html" data-i18n="acct.backToScoreboard">← Back to the scoreboard</a>
+  </div>
+</header>
+<main class="wide">
+  <div id="listView">
+    <section class="card" aria-labelledby="title">
+      <div class="block-head">
+        <h1 id="title" data-i18n="manage.title">Your sessions</h1>
+        <button type="button" class="secondary" id="refreshBtn" data-i18n="manage.refresh">🔄 Refresh</button>
+      </div>
+      <p class="help" data-i18n="manage.intro">A session is one group's shared scoreboard: its players, games and history. Its owner and managers decide who gets in.</p>
+      <p class="status" id="status" role="status" aria-live="polite" tabindex="-1"></p>
+      <p class="intro" id="loading" data-i18n="acct.loading">Loading…</p>
+      <ul class="rows" id="spaceList"></ul>
+    </section>
+
+    <section class="card" id="invitesCard" aria-labelledby="invitesTitle" hidden>
+      <h2 id="invitesTitle" data-i18n="manage.invitesTitle">Invitations for you</h2>
+      <ul class="rows" id="inviteList"></ul>
+    </section>
+
+    <section class="card" id="joinCard" aria-labelledby="joinTitle" hidden>
+      <h2 id="joinTitle" data-i18n="manage.joinTitle">Join a session</h2>
+      <p class="help" data-i18n="manage.joinHelp">Got an invite code from a session's owner or manager? Type it here, and they approve your request.</p>
+      <p class="status" id="joinStatus" role="status" aria-live="polite"></p>
+      <form id="joinForm" method="post" novalidate>
+        <div class="field">
+          <label for="inviteCode" data-i18n="manage.codeLabel">Invite code</label>
+          <input id="inviteCode" name="inviteCode" type="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="64" aria-describedby="inviteCode-error">
+          <p class="field-error" id="inviteCode-error" hidden></p>
+        </div>
+        <fieldset class="choice">
+          <legend data-i18n="manage.joinAs">Join as</legend>
+          <label><input type="radio" name="as" value="player" checked> <span data-i18n="manage.joinAsPlayer">a player</span></label>
+          <label><input type="radio" name="as" value="manager"> <span data-i18n="manage.joinAsManager">asking to be a manager</span></label>
+        </fieldset>
+        <button type="submit" class="primary" data-i18n="manage.joinButton">Send my request</button>
+      </form>
+    </section>
+
+    <section class="card" id="requestsCard" aria-labelledby="requestsTitle" hidden>
+      <h2 id="requestsTitle" data-i18n="manage.myRequestsTitle">Your requests</h2>
+      <p class="status" id="requestsStatus" role="status" aria-live="polite"></p>
+      <ul class="rows" id="requestList"></ul>
+    </section>
+
+    <section class="card" id="createCard" aria-labelledby="createTitle" hidden>
+      <h2 id="createTitle" data-i18n="manage.createTitle">Start a session</h2>
+      <p class="help" data-i18n="manage.createHelp">You'll own it: you let players in, and you can name managers to help you.</p>
+      <p class="status" id="createStatus" role="status" aria-live="polite"></p>
+      <form id="createForm" method="post" novalidate>
+        <div class="field">
+          <label for="newName" data-i18n="manage.createLabel">Session name</label>
+          <input id="newName" name="name" type="text" autocomplete="off" maxlength="320" dir="auto" aria-describedby="newName-error">
+          <p class="field-error" id="newName-error" hidden></p>
+        </div>
+        <button type="submit" class="primary" data-i18n="manage.createButton">Start the session</button>
+      </form>
+    </section>
+  </div>
+
+  <div id="spaceView" hidden>
+    <section class="card" id="spaceCard" aria-labelledby="sp-name"></section>
+  </div>
+</main>
+<script src="js/camera-i18n.js?v=20261206acct"></script>
+<script src="js/account-client.js?v=20261206acct5"></script>
+<script src="js/spaces-client.js?v=20261206manage1"></script>
+<script>
+(function () {
+  var A = window.PMCAccount, S = window.PMCSpaces, el = S.el, add = S.add;
+  var $ = function (id) { return document.getElementById(id); };
+  var listView = $("listView"), spaceView = $("spaceView"), statusEl = $("status");
+
+  var panel = S.panel($("spaceCard"), {
+    prefix: "sp",
+    back: ["manage.backToList", "← All my sessions"],
+    viewPath: function (id) { return S.path("spaces", id); },
+    eventsPath: function (id, before) { return S.path("spaces", id, "events") + "?limit=25" + (before ? "&before=" + encodeURIComponent(before) : ""); },
+    onBack: back,
+    onGone: function () { toList(["manage.gone", "That session isn't there any more: it was deleted, or you're no longer in it."], "error"); },
+    onLeft: function (name) { toList(["manage.left", "You've left {{name}}.", { name: S.who(name) }], "ok"); },
+    onDeleted: function (name) { toList(["manage.deleted", "{{name}} is deleted. The site manager can bring it back within 30 days.", { name: S.who(name) }], "ok"); }
+  });
+
+  // ---- the list ↔ a session (Back and Forward too; the address stays as it is) ----
+  try { history.replaceState(null, ""); } catch (e) {}
+  function open(id, push, firstNote) {
+    id = S.spaceId(id);
+    if (!id) return;
+    if (push) { try { history.pushState({ pmcSpace: id }, ""); } catch (e) {} }
+    listView.hidden = true;
+    spaceView.hidden = false;
+    window.scrollTo(0, 0);
+    panel.open(id, firstNote);
+  }
+  function showList(w, kind) {
+    S.closeConfirm();
+    spaceView.hidden = true;
+    listView.hidden = false;
+    S.note(statusEl, kind, w || null);
+    return refresh();
+  }
+  function back() {
+    if (history.state && history.state.pmcSpace) history.back();
+    else showList();
+  }
+  function toList(w, kind) {
+    try { if (history.state && history.state.pmcSpace) history.replaceState(null, ""); } catch (e) {}
+    showList(w, kind);
+  }
+  window.addEventListener("popstate", function (ev) {
+    var id = ev.state && S.spaceId(ev.state.pmcSpace);
+    if (id) open(id, false);
+    else showList();
+  });
+
+  // ---- my sessions, my requests, my invitations ----
+  // (one read at a time; asked for again meanwhile - after a change - it's read once more when that one's in)
+  var refreshing = null, again = false;
+  function refresh() {
+    if (refreshing) { again = true; return refreshing; }
+    var btn = $("refreshBtn");
+    S.busy(btn, true);
+    refreshing = Promise.all([A.api("GET", "spaces"), A.api("GET", "spaces/requests"), A.api("GET", "spaces/invites")]).then(function (rs) {
+      refreshing = null;
+      S.busy(btn, false);
+      if (again) { again = false; return refresh(); }
+      $("loading").hidden = true;
+      if (rs.some(S.signedOut)) { S.toSignIn(); return; }
+      if (!rs[0].ok) { S.note(statusEl, "error", S.words(rs[0].error)); return; }
+      drawSpaces(Array.isArray(rs[0].data.spaces) ? rs[0].data.spaces : []);
+      drawInvites(rs[2].ok && Array.isArray(rs[2].data.invites) ? rs[2].data.invites : []);
+      drawRequests(rs[1].ok && Array.isArray(rs[1].data.requests) ? rs[1].data.requests : []);
+      $("joinCard").hidden = false;
+      $("createCard").hidden = false;
+      var bad = rs[1].ok ? rs[2] : rs[1];
+      if (!bad.ok) S.note(statusEl, "error", S.words(bad.error));
+    });
+    return refreshing;
+  }
+  $("refreshBtn").addEventListener("click", function () { S.note(statusEl, "", null); refresh(); });
+
+  function drawSpaces(list) {
+    var ul = S.clear($("spaceList"));
+    var shown = 0;
+    list.forEach(function (s) {
+      var id = s && S.spaceId(s.id);
+      if (!id) return;
+      var li = el("li", "plain"), b = el("button", "open-row");
+      b.type = "button";
+      var main = add(el("span", "row-main"), el("bdi", "row-title", s.name), S.roleBadge(s.role));
+      var sub = el("span", "row-sub");
+      var n = Number(s.memberCount) || 0;
+      sub.appendChild(S.say(el("span"), n === 1 ? "manage.memberCountOne" : "manage.memberCount", n === 1 ? "1 member" : "{{n}} members", { n: n }));
+      if (s.playerName) {
+        sub.appendChild(document.createTextNode(" · "));
+        sub.appendChild(S.sentence(el("span"), "manage.linkedAs", "on the scoreboard: {{player}}", { player: S.who(s.playerName) }));
+      }
+      add(b, main, sub);
+      b.addEventListener("click", function () { open(id, true); });
+      ul.appendChild(add(li, b));
+      shown++;
+    });
+    if (!shown) ul.appendChild(add(el("li", "plain"), S.say(el("p", "empty"), "manage.noSessions", "You're not in any session yet. Start one below, or join one with an invite code.")));
+  }
+
+  function drawInvites(list) {
+    var ul = S.clear($("inviteList"));
+    list = list.filter(function (inv) { return inv && S.isId(inv.id); });
+    $("invitesCard").hidden = !list.length;
+    list.forEach(function (inv) {
+      var li = el("li");
+      add(li, add(el("div", "row-main"), el("bdi", "row-title", inv.spaceName), S.roleBadge(inv.role)),
+        S.say(el("div", "row-sub"), inv.role === "manager" ? "manage.invitedAsManager" : "manage.invitedAsPlayer", inv.role === "manager" ? "You're invited to help manage it, until {{date}}." : "You're invited to play in it, until {{date}}.", { date: S.day(inv.expiresAt) }));
+      var row = el("div", "row-actions");
+      var yes = S.button("small-btn go", "manage.accept", "Accept");
+      var no = S.button("small-btn danger", "manage.decline", "Decline…");
+      yes.addEventListener("click", function () {
+        S.busy(yes, true);
+        A.api("POST", S.path("spaces", "invites", inv.id, "accept"), {}).then(function (r) {
+          S.busy(yes, false);
+          if (r.ok) { say(statusEl, "ok", ["manage.accepted", "You're in {{name}} now.", { name: S.who(inv.spaceName) }]); return refresh(); }
+          failed(r);
+        });
+      });
+      no.addEventListener("click", function () {
+        S.confirm(row, {
+          words: ["manage.declineConfirm", "Decline the invitation to {{name}}?", { name: S.who(inv.spaceName) }],
+          yes: ["manage.declineYes", "Decline"],
+          onYes: function () {
+            return A.api("POST", S.path("spaces", "invites", inv.id, "decline"), {}).then(function (r) {
+              if (r.ok) { say(statusEl, "ok", ["manage.declined", "Invitation declined."]); return refresh(); }
+              failed(r);
+            });
+          }
+        });
+      });
+      add(row, yes, no);
+      ul.appendChild(add(li, row));
+    });
+  }
+
+  function drawRequests(list) {
+    var ul = S.clear($("requestList"));
+    list = list.filter(function (rq) { return rq && S.isId(rq.id); });
+    // (waiting ones first, then the answered ones, newest first as they come)
+    list = list.filter(function (rq) { return rq.status === "pending"; }).concat(list.filter(function (rq) { return rq.status !== "pending"; }));
+    $("requestsCard").hidden = !list.length;
+    list.forEach(function (rq) {
+      var li = el("li");
+      add(li, add(el("div", "row-main"), el("bdi", "row-title", rq.spaceName), S.stateBadge(rq.status)),
+        S.say(el("div", "row-sub"), rq.kind === "manager" ? "manage.reqToManage" : "manage.reqToJoin", rq.kind === "manager" ? "To be a manager · asked {{date}}" : "To join · asked {{date}}", { date: S.day(rq.createdAt) }));
+      if (rq.status === "pending") {
+        var row = el("div", "row-actions");
+        var cancel = S.button("small-btn danger", "manage.takeBack", "Take back…");
+        cancel.addEventListener("click", function () {
+          S.confirm(row, {
+            words: ["manage.cancelConfirm", "Take back your request for {{name}}?", { name: S.who(rq.spaceName) }],
+            yes: ["manage.cancelYes", "Take it back"],
+            onYes: function () {
+              return A.api("POST", S.path("spaces", "requests", rq.id, "cancel"), {}).then(function (r) {
+                if (r.ok) { S.note($("requestsStatus"), "ok", ["manage.cancelled", "Request taken back."]); return refresh(); }
+                failed(r, $("requestsStatus"));
+              });
+            }
+          });
+        });
+        li.appendChild(add(row, cancel));
+      }
+      ul.appendChild(li);
+    });
+  }
+
+  // a word at the top of the list, brought into view
+  function say(target, kind, w) {
+    S.note(target, kind, w);
+    if (target === statusEl) { statusEl.focus({ preventScroll: true }); statusEl.scrollIntoView({ block: "nearest" }); }
+  }
+  function failed(r, target) {
+    if (S.signedOut(r)) { S.toSignIn(); return; }
+    say(target || statusEl, "error", S.words(r.error));
+    if (r.status === 404 || r.status === 409) refresh();
+  }
+
+  // ---- start a session: I'm its owner, and it opens ----
+  var cf = A.form($("createForm"), null);
+  cf.onSubmit(function () {
+    S.note($("createStatus"), "", null);
+    if (!cf.check([{ name: "name", required: ["manage.errNameRequired", "Give the session a name."] }])) return;
+    var name = S.norm(cf.field("name").value);
+    if (S.chars(name) > 80) { cf.error("name", ["manage.errName", "Use 1 to 80 characters for the name (letters, numbers, spaces and emoji)."]); return cf.field("name"); }
+    return A.api("POST", "spaces", { name: name }).then(function (r) {
+      if (r.ok && r.data.space && S.spaceId(r.data.space.id)) {
+        cf.field("name").value = "";
+        open(r.data.space.id, true, ["manage.created", "Session started. Give its invite code to your players."]);
+        return;
+      }
+      if (S.signedOut(r)) { S.toSignIn(); return "leave"; }
+      if (!r.ok && r.error.field === "name") { cf.error("name", S.words(r.error)); return cf.field("name"); }
+      S.note($("createStatus"), "error", S.words(r.ok ? { error: "server_error" } : r.error));
+    });
+  });
+
+  // ---- join with an invite code (as a player, or asking to be a manager) ----
+  var jf = A.form($("joinForm"), null);
+  jf.onSubmit(function () {
+    S.note($("joinStatus"), "", null);
+    if (!jf.check([{ name: "inviteCode", required: ["manage.errCodeRequired", "Type the invite code."] }])) return;
+    var picked = $("joinForm").querySelector("input[name=as]:checked");
+    var as = picked && picked.value === "manager" ? "manager" : "player";
+    var body = { inviteCode: jf.field("inviteCode").value.trim() };
+    if (as === "manager") body.as = "manager";
+    return A.api("POST", "spaces/join", body).then(function (r) {
+      if (r.ok) {
+        jf.field("inviteCode").value = "";
+        var name = r.data.request && typeof r.data.request.spaceName === "string" ? r.data.request.spaceName : "";
+        S.note($("joinStatus"), "ok", as === "manager"
+          ? ["manage.joinAskedManager", "Your request to manage {{name}} is waiting for its owner or the site manager.", { name: S.who(name) }]
+          : ["manage.joinAsked", "Your request to join {{name}} is waiting for its owner or a manager.", { name: S.who(name) }]);
+        return refresh();
+      }
+      if (S.signedOut(r)) { S.toSignIn(); return "leave"; }
+      if (r.error.field === "inviteCode") { jf.error("inviteCode", S.words(r.error, "code")); return jf.field("inviteCode"); }
+      S.note($("joinStatus"), "error", S.words(r.error, as));
+    });
+  });
+
+  // ---- signed in? (not: sign in, then back here) ----
+  A.me().then(function (user) {
+    if (user === null) { S.toSignIn(); return; }
+    if (user.error) { $("loading").hidden = true; S.note(statusEl, "error", S.words(user.error)); return; }
+    refresh();
+  });
+})();
+</script>
+</body>
+</html>

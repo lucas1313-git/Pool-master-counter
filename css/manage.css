@@ -1,0 +1,129 @@
+/* 👥 The shared-session pages (manage.html: my sessions; admin.html: the site manager's) - on top of
+   css/account.css: the same dark red and gold, wider for lists, buttons big enough to tap at the table,
+   a phone's width first (16px at the sides, nothing wider than the screen). */
+main.wide { max-width: 780px; }
+@media (max-width: 480px) {
+  main.wide { padding-left: 16px; padding-right: 16px; }
+}
+.acct-top .top-links { display: flex; gap: 8px; flex-wrap: wrap; }
+h3 { margin: 0 0 10px; font-size: 1.08rem; color: var(--text); }
+.card { min-width: 0; overflow-wrap: anywhere; }
+.muted { color: var(--text-dim); }
+.small { font-size: 0.92rem; }
+.help { margin: 0 0 14px; color: var(--text-dim); font-size: 0.97rem; }
+bdi.who, b.who { font-weight: 800; color: var(--text); }
+
+/* a block inside a card (members, requests, the invite code...) */
+.block { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--border); min-width: 0; }
+.block:first-of-type { margin-top: 6px; }
+.block-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 10px; }
+.block-head h2, .block-head h3 { margin: 0; }
+
+/* lists: one row per session, member, request... */
+ul.rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+ul.rows > li {
+  display: grid; gap: 8px; min-width: 0; padding: 12px 14px; border-radius: 12px;
+  background: rgba(0, 0, 0, 0.22); border: 1px solid var(--border);
+}
+.row-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; }
+.row-title { font-size: 1.12rem; font-weight: 800; min-width: 0; overflow-wrap: anywhere; }
+.row-sub { color: var(--text-dim); font-size: 0.95rem; min-width: 0; overflow-wrap: anywhere; }
+.row-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.empty { margin: 0; color: var(--text-dim); font-style: italic; }
+button.open-row {
+  font: inherit; color: inherit; text-align: left; width: 100%; min-height: 48px; cursor: pointer;
+  display: grid; gap: 4px; padding: 12px 14px; border-radius: 12px; background: rgba(0, 0, 0, 0.22); border: 1px solid var(--border);
+}
+button.open-row:hover { border-color: var(--accent); }
+ul.rows > li.plain { padding: 0; background: none; border: 0; }
+
+/* roles and states */
+.badge.role-owner { background: rgba(232, 185, 35, 0.2); color: var(--accent); }
+.badge.role-manager { background: rgba(120, 170, 255, 0.18); color: #a9c8ff; }
+.badge.role-player { background: rgba(255, 255, 255, 0.1); color: var(--text); }
+.badge.state-deleted, .badge.state-denied { background: rgba(255, 90, 80, 0.16); color: var(--error); }
+.badge.state-pending { background: rgba(232, 185, 35, 0.16); color: var(--accent); }
+.badge.state-approved { background: rgba(76, 208, 125, 0.16); color: var(--ok); }
+.badge.state-other { background: rgba(255, 255, 255, 0.08); color: var(--text-dim); }
+.badge { margin-top: 0; vertical-align: middle; }
+
+/* small buttons inside rows (still 44px tall for a finger) */
+button.small-btn {
+  font: inherit; font-size: 0.97rem; font-weight: 700; min-height: 44px; padding: 8px 14px; cursor: pointer;
+  border: 2px solid var(--border-strong); border-radius: 10px; background: transparent; color: var(--text);
+}
+button.small-btn:hover { border-color: var(--accent); }
+button.small-btn.go { border-color: var(--accent); background: var(--accent); color: #1a0a0a; }
+button.small-btn.go:hover { background: #ffd34d; border-color: #ffd34d; }
+button.small-btn.danger, button.secondary.danger { border-color: rgba(255, 143, 135, 0.7); color: #ffd9d5; }
+button.small-btn.danger:hover, button.secondary.danger:hover { border-color: var(--error); background: rgba(255, 90, 80, 0.12); }
+button.danger-solid {
+  font: inherit; font-size: 1.05rem; font-weight: 800; min-height: 48px; padding: 10px 18px; cursor: pointer;
+  border: 2px solid var(--error); border-radius: 10px; background: #b8322a; color: #fff;
+}
+button.danger-solid:hover { background: #d23c33; }
+button:disabled { opacity: 0.55; cursor: not-allowed; }
+button.link-btn { font: inherit; font-weight: 700; color: var(--accent); background: none; border: 0; padding: 8px 0; min-height: 44px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+
+/* small forms inside a card (create, join, invite, rename...): a field and its button side by side when there's room */
+form.inline { display: grid; gap: 12px; }
+.field select, .field textarea {
+  font: inherit; font-size: 1.1rem; width: 100%; min-height: 54px; padding: 10px 12px;
+  background: var(--field); color: var(--text); border: 2px solid var(--border-strong); border-radius: 10px;
+}
+.field select:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px rgba(232, 185, 35, 0.35); }
+.choice { display: flex; gap: 10px 18px; flex-wrap: wrap; margin: 0; padding: 0; border: 0; min-width: 0; }
+.choice legend { font-weight: 700; margin-bottom: 6px; padding: 0; }
+.choice label { display: inline-flex; gap: 8px; align-items: center; min-height: 44px; font-size: 1.02rem; cursor: pointer; }
+.choice input { width: 22px; height: 22px; accent-color: var(--accent); }
+form.inline button.primary { width: auto; min-width: 180px; justify-self: start; }
+@media (max-width: 480px) { form.inline button.primary { width: 100%; } }
+
+/* the invite code: big, spaced, easy to read out at the table */
+.code {
+  display: block; margin: 0 0 12px; padding: 14px 12px; border-radius: 12px; text-align: center;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: clamp(0.95rem, 4.6vw, 1.45rem); font-weight: 800; letter-spacing: 0.05em;
+  background: var(--field); border: 2px dashed var(--border-strong); color: var(--accent); overflow-wrap: anywhere; user-select: all;
+}
+
+/* an in-page "are you sure?" under the button that asked */
+.confirm {
+  display: grid; gap: 12px; padding: 14px; border-radius: 12px; border: 2px solid var(--error);
+  background: rgba(255, 90, 80, 0.08); min-width: 0;
+}
+.confirm.calm { border-color: var(--accent); background: rgba(232, 185, 35, 0.07); }
+.confirm p { margin: 0; font-weight: 650; }
+.confirm .row-actions button { min-width: 120px; }
+
+/* the session's top: its name, my role, the way back to the list */
+.space-head { display: grid; gap: 8px; margin-bottom: 4px; }
+.space-head h2 { margin: 0; font-size: 1.5rem; overflow-wrap: anywhere; }
+.facts { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; color: var(--text-dim); font-size: 0.97rem; }
+
+/* the activity: one line per event */
+ul.events { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+ul.events li { display: grid; gap: 2px; padding: 8px 0; border-bottom: 1px solid var(--border); min-width: 0; }
+ul.events li:last-child { border-bottom: 0; }
+ul.events time { font-size: 0.88rem; color: var(--text-dim); }
+ul.events .event-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; }
+ul.events .event-meta .link-btn { min-height: 36px; padding: 4px 0; font-size: 0.92rem; }
+details.more > summary { cursor: pointer; font-weight: 800; color: var(--accent); min-height: 44px; display: flex; align-items: center; }
+details.more > summary::marker { color: var(--accent); }
+
+/* admin.html: its tabs */
+.tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; }
+.tabs button {
+  font: inherit; font-size: 0.98rem; font-weight: 800; min-height: 44px; padding: 8px 14px; cursor: pointer;
+  border-radius: 999px; border: 2px solid var(--border-strong); background: transparent; color: var(--text);
+}
+.tabs button[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: #1a0a0a; }
+form.search { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto; gap: 12px; align-items: end; margin: 0 0 16px; }
+form.search.two { grid-template-columns: minmax(0, 1fr) auto; }
+form.search button.secondary { min-height: 54px; }
+@media (max-width: 600px) { form.search, form.search.two { grid-template-columns: minmax(0, 1fr); } }
+.toolbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 14px; }
+.denied { text-align: center; padding: 34px 20px; }
+.denied p { margin: 0; font-size: 1.2rem; font-weight: 700; }
+
+/* (a heading or a status line the page moves the focus to - for screen readers - draws no ring) */
+[tabindex="-1"]:focus { outline: none; }
