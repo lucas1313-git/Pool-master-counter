@@ -36,12 +36,16 @@ Development mode (the default on Node):
   links, and can be read at `GET http://localhost:4900/api/account/dev/outbox` (`?to=address` to filter);
 - email links point at the local server (`http://localhost:4900/verify-email?token=...`);
 - any `http://localhost:*` / `http://127.0.0.1:*` origin is allowed, and the cookie has no `Secure`
-  flag on plain `http://` (Safari would drop it).
+  flag on plain `http://` (Safari would drop it);
+- it only listens on localhost: `--host 0.0.0.0` (or any network address) is refused unless
+  `--production`, because the dev outbox hands every password-reset link to whoever asks.
 
 Options: `--port 4900`, `--host 127.0.0.1`, `--db .data/accounts.sqlite` (created and migrated on
-start; `:memory:` for a throwaway one), `--static <folder>`, `--production`, `--trust-proxy`
-(take the client IP from `CF-Connecting-IP` / `X-Forwarded-For`; only behind your own proxy).
-`npm run migrate` only applies migrations. Load variables from a file with
+start; `:memory:` for a throwaway one), `--static <folder>`, `--production`,
+`--trust-proxy cloudflare|x-forwarded-for` (behind a proxy: take the client IP from the one header
+that proxy sets - `CF-Connecting-IP` only when every request comes through Cloudflare, else the last
+`X-Forwarded-For` entry; a client can send either header itself, so never both). Without it the
+socket's address is used. `npm run migrate` only applies migrations. Load variables from a file with
 `node --env-file=.env src/node/cli.ts ...`.
 
 Quick check from a terminal:
@@ -69,15 +73,20 @@ folder and walks through every flow over HTTP.
 ## Tests
 
 ```sh
-npm test               # node:test over the Node + SQLite adapter (133 tests, ~3 s)
+npm test               # node:test over the Node + SQLite adapter (150 tests, ~3 s)
 npm run test:workers   # smoke test under `wrangler dev` with a local D1 (port 4932)
 npm run typecheck      # tsc --noEmit (strict)
 ```
 
 `npm test` covers every endpoint (happy and failure paths), cookie flags, Origin checks, every rate
-limit, enumeration-safe answers, token expiry and single use, sessions revoked after reset and
-change, account isolation, the stored password (not plaintext, verifies, upgrades), the email
-senders, Turnstile, the static file server and the migration runner.
+limit (IPv6 by /64, a refused attempt not counted further, no lock-out from one IP), enumeration-safe
+answers, token expiry and single use, sessions revoked after reset and change (a new token on
+change), the 90-day session cap, account isolation, the stored password (not plaintext, verifies,
+upgrades), the email senders, Turnstile (its timeout too), the client IP behind a proxy, the static
+file server and the migration runner.
+
+The pages against this backend, in a real browser: `node tests/probe_accounts_e2e.js` from the repo
+root (it starts and stops `npm run dev`'s server itself, on port 4911; see tests/README.md).
 
 ## API
 
@@ -96,11 +105,11 @@ User object: `{ id, email, name, emailVerified, accountId, role }` - `name` is `
 | `POST /login` | `{ email, password }` | `200 { user }`, sets the cookie | `400 invalid_input`, `401 invalid_credentials`, `429` |
 | `POST /logout` | | `204`, deletes the session, clears the cookie | |
 | `GET /me` | | `200 { user }` | `401 not_signed_in` |
-| `POST /password/forgot` | `{ email, turnstileToken? }` | always `202 { ok: true }` (emails a link if the account exists) | `400 invalid_input / turnstile_failed`, `429` |
+| `POST /password/forgot` | `{ email, turnstileToken? }` | `202 { ok: true }` whether or not the account exists (emails a link if it does) | `400 invalid_input / turnstile_failed`, `429` - none of them depends on the account, and no link is sent |
 | `POST /password/reset` | `{ token, password }` | `200 { user }`, signs out every session, sets a new cookie | `400 invalid_token / weak_password / invalid_input`, `429` |
-| `POST /password/change` (signed in) | `{ currentPassword, newPassword }` | `204`, signs out the user's other sessions | `401 not_signed_in / invalid_credentials`, `400 weak_password / invalid_input`, `429` |
+| `POST /password/change` (signed in) | `{ currentPassword, newPassword }` | `204`, signs out every other session and sets a new cookie for this one | `401 not_signed_in` (no session) / `401 invalid_credentials` (wrong current password, `field: "currentPassword"`), `400 weak_password / invalid_input`, `429` |
 | `POST /email/verify` | `{ token }` | `200 { user }` (no sign-in needed) | `400 invalid_token`, `429` |
-| `POST /email/resend` (signed in) | | `202 { ok: true }` (or `{ ok: true, alreadyVerified: true }`) | `401 not_signed_in`, `429` |
+| `POST /email/resend` (signed in) | | `202 { ok: true }`, or `202 { ok: true, alreadyVerified: true }` and nothing sent when the address is already confirmed | `401 not_signed_in`, `429` |
 | `GET /dev/outbox` (development only) | | `200 { messages: [{ kind, to, subject, link, text }] }`, newest first | `404` in production |
 
 Other errors any endpoint can give: `413 payload_too_large` (body over 16 KB), `404 not_found`,
@@ -113,6 +122,13 @@ Notes for the pages:
   the pages post the token to `/email/verify` or `/password/reset`.
 - A reset link stays usable after a `weak_password` answer (it is only used up on success).
 - A Turnstile token is checked once: get a fresh one after any failed attempt.
+- `forgot`: only `202` means "a link went out if the account exists"; any other answer (a failed
+  security check, a mistyped address, too many tries) must be shown as the error it is.
+- `password/change`: both failures are `401` - tell them apart by `error` (`not_signed_in` →
+  sign-in page, `invalid_credentials` → under the current-password field).
+- `email/resend` with `alreadyVerified: true`: say the address is confirmed, not "sent".
+- `email/verify` works with or without a session (the link is the proof); the user it returns is the
+  link's, whoever is signed in in that browser.
 - Password rules: 10 to 256 characters (counted as characters, not bytes), not a very common
   password or trivial pattern (`aaaaaaaaaa`, `1234567890`, `qwertyuiop`...), not the email address.
 
@@ -142,13 +158,19 @@ Why scrypt with these settings:
 
 Cost: about 0.2 s of CPU per hash in workerd on this Mac (`npm run test:workers` prints it). That is
 far above the **Workers Free plan's 10 ms CPU limit**, so the accounts Worker needs the **Workers
-Paid plan** (which allows 30 s by default). No proper password hash fits in 10 ms.
+Paid plan** (which allows 30 s by default). No proper password hash fits in 10 ms. (Checked against
+Cloudflare's limits page on 2026-12-06: Free 10 ms of CPU per request; Paid 30 s by default, up to
+5 min with `limits.cpu_ms`; 128 MB per isolate. Paid is $5 a month with 30 million CPU-ms included,
+then $0.02 per million - at ~0.2 s a hash that is ~150,000 sign-ups / sign-ins / resets a month
+before any extra cost.)
 
 **Sessions**: a random 32-byte token in the `pmc_session` cookie (`HttpOnly; Secure; SameSite=Lax;
 Path=/`, 30 days); the database keeps only its SHA-256. The 30 days slide forward when used (at
-most one write per hour). Sign-in replaces the browser's previous session; sign-out deletes it;
-a password reset signs out every session; a password change signs out all the others. Disabled
-users (`users.disabled_at`) are signed out at once.
+most one write per hour), but a session never lasts more than 90 days after sign-in
+(`SESSION_MAX_AGE_MS` in `src/store.ts`), so a copied cookie can't live forever. Sign-in replaces the
+browser's previous session; sign-out deletes it; a password reset signs out every session; a
+password change signs out all the others and gives this browser a new token (in case the old one
+was copied). Disabled users (`users.disabled_at`) are signed out at once.
 
 **CSRF**: every `POST` needs an `Origin` in `ALLOWED_ORIGINS` (plus `http://localhost:*` in
 development). `SameSite=Lax` adds a second layer. There are no CORS headers: the API is same-origin.
@@ -158,12 +180,16 @@ invalid_credentials` after the same scrypt work; `forgot` always answers `202` a
 and sending after the answer. Sign-up does say `email_taken` (it has to), behind the per-IP limit.
 
 **Rate limits** (fixed windows in the database, so they hold across Worker instances; keys are
-SHA-256 hashes, so no email or IP is stored in the table):
+SHA-256 hashes, so no email or IP is stored in the table). "Per IP" counts an IPv6 address by its
+/64 network (`src/ip.ts`): every home line and cloud server has 2^64 addresses to rotate through.
+Limits are checked broadest first and an attempt one of them refuses is not counted by the next, so
+the attempts an IP is refused don't use up an account's allowance.
 
 | What | Limit |
 |---|---|
-| sign-in, per email | 10 per 15 min (a successful sign-in clears it) |
 | sign-in, per IP | 50 per 15 min (a whole pool hall may share one IP) |
+| sign-in, per email from one IP | 10 per 15 min (a successful sign-in clears it) |
+| sign-in, per email in total | 60 per hour (stops many IPs guessing one password; one IP alone can't reach it, so it can't lock the owner out; a password reset clears it) |
 | sign-up, per IP | 20 per hour |
 | forgot password, per email / per IP | 5 / 20 per hour |
 | resend verification, per user | 5 per hour |
@@ -175,7 +201,8 @@ atomically). Reset links last 1 hour, and a new one retires the older ones; veri
 7 days and only confirm the address they were sent to. A successful reset also confirms the email.
 
 **Turnstile** (optional): when `TURNSTILE_SECRET` is set, sign-up and forgot need a `turnstileToken`,
-checked server-side with siteverify (`400 turnstile_failed` otherwise).
+checked server-side with siteverify (`400 turnstile_failed` otherwise; siteverify not answering in
+10 s counts as failed).
 
 **Hygiene**: every input is validated (types, lengths, email shape, no control characters); bodies
 over 16 KB are refused; API answers carry `Cache-Control: no-store`, `X-Content-Type-Options`,
@@ -233,7 +260,8 @@ warning). Secrets for `wrangler dev` go in `.dev.vars` (git-ignored; see `.dev.v
 Nothing below has been done. Each step changes the Cloudflare account.
 
 1. **Plan**: the Worker needs the **Workers Paid** plan (password hashing takes more than the Free
-   plan's 10 ms of CPU). Optionally uncomment `"limits": { "cpu_ms": 5000 }` in `wrangler.jsonc`.
+   plan's 10 ms of CPU; see "Cost" above). Optionally uncomment `"limits": { "cpu_ms": 5000 }` in
+   `wrangler.jsonc` (a cap well under the 30 s default, so a runaway request costs little).
 2. **Sign in**: `cd accounts && npx wrangler login`.
 3. **Database**: `npx wrangler d1 create pool-master-counter-accounts`, and put the printed
    `database_id` into `wrangler.jsonc` (replacing the zeros).
@@ -254,6 +282,15 @@ Nothing below has been done. Each step changes the Cloudflare account.
 9. **Deploy**: `npx wrangler deploy`, then `curl https://poolmastercounter.com/api/account/config`.
 10. **Pages**: the public build (`tests/publicbuild/build-public.js`) must list the new account pages
     (`ROOT_FILES`) for them to reach the site.
+11. **Headers on the pages** (the API sends its own; the pages are the site Worker's static files,
+    which send none): a `_headers` file in the built site (`dist/`) with, for `/login`, `/signup`,
+    `/forgot-password`, `/reset-password`, `/verify-email`, `/account` (and their `.html`):
+    `X-Frame-Options: SAMEORIGIN`, `Content-Security-Policy: frame-ancestors 'self'`,
+    `Referrer-Policy: strict-origin-when-cross-origin`, `X-Content-Type-Options: nosniff`, and
+    `Strict-Transport-Security: max-age=31536000`. (account-client.js hides a page framed by another
+    site, but a header is the real protection against clickjacking.)
+12. **www**: if `www.poolmastercounter.com` ever serves the pages, add it to `ALLOWED_ORIGINS`
+    (otherwise every POST from there is refused) - or, better, redirect www to the apex.
 
 Later migrations: add `migrations/0002_<name>.sql`, run `npx wrangler d1 migrations apply DB --remote`.
 To deploy on every push like the site, a Workers Builds project with root directory `accounts/` and
@@ -269,6 +306,7 @@ src/account-data.ts        account-scoped access to account_data (not routed yet
 src/password.ts            scrypt hashing   src/password-policy.ts  password rules
 src/rate-limit.ts          D1 counters      src/email.ts            senders and messages
 src/turnstile.ts           siteverify       src/config.ts           env variables
+src/ip.ts                  what a per-IP limit counts (IPv6 by /64)
 src/validate.ts, errors.ts, crypto.ts, db.ts
 src/worker.ts              Cloudflare Workers entry (D1 binding DB, cron cleanup)
 src/node/                  Node entry: cli.ts, server.ts, sqlite.ts (adapter + migrations), static.ts

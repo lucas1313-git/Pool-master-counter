@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { sha256Hex } from '../src/crypto.ts';
+import { cleanup } from '../src/store.ts';
 import { cookieAttributes, GOOD_PASSWORD, Harness, OTHER_PASSWORD, PROD_ORIGIN } from './helpers.ts';
 
 const HOUR = 60 * 60 * 1000;
@@ -118,6 +119,8 @@ describe('POST /signup', () => {
   for (const [label, body, field] of [
     ['a missing email', { password: GOOD_PASSWORD }, 'email'],
     ['a malformed email', { email: 'not-an-email', password: GOOD_PASSWORD }, 'email'],
+    ['an email with a zero-width space', { email: 'luc\u200b@example.com', password: GOOD_PASSWORD }, 'email'],
+    ['an email with a soft hyphen', { email: 'l\u00aduc@example.com', password: GOOD_PASSWORD }, 'email'],
     ['an email with spaces inside', { email: 'a b@example.com', password: GOOD_PASSWORD }, 'email'],
     ['a non-string email', { email: 42, password: GOOD_PASSWORD }, 'email'],
     ['a missing password', { email: 'x@example.com' }, 'password'],
@@ -295,6 +298,20 @@ describe('GET /me', () => {
     const { client } = await h.signup('expire@example.com');
     h.advance(30 * DAY + 1000);
     assert.equal((await client.get('/me')).status, 401);
+  });
+
+  it('ends a session 90 days after sign-in, however often it is used', async () => {
+    const { client } = await h.signup('daily@example.com');
+    for (let day = 1; day < 90; day++) {
+      h.advance(DAY);
+      assert.equal((await client.get('/me')).status, 200, `day ${day}`);
+    }
+    h.advance(DAY);
+    assert.equal((await client.get('/me')).status, 401);
+    // ...and the daily clean-up deletes it.
+    await cleanup(h.db, h.now);
+    const rows = await h.db.prepare('SELECT COUNT(*) AS n FROM sessions').first<{ n: number }>();
+    assert.equal(rows?.n, 0);
   });
 
   it('slides the 30 days forward when the session is used', async () => {
@@ -535,6 +552,30 @@ describe('POST /password/change', () => {
     assert.equal((await there.get('/me')).status, 401);
     assert.equal((await h.client().post('/login', { email: 'change@example.com', password: GOOD_PASSWORD })).status, 401);
     assert.equal((await h.client().post('/login', { email: 'change@example.com', password: OTHER_PASSWORD })).status, 200);
+  });
+
+  it('gives this browser a new session token: a copy of the old one stops working', async () => {
+    const { client } = await h.signup('rotate@example.com');
+    const before = client.cookie;
+    const copy = h.client();
+    copy.cookie = before;
+    const r = await client.post('/password/change', { currentPassword: GOOD_PASSWORD, newPassword: OTHER_PASSWORD });
+    assert.equal(r.status, 204);
+    assert.equal(r.setCookies.filter((c) => c.startsWith('pmc_session=')).length, 1);
+    assert.ok(client.cookie && client.cookie !== before, 'a new token');
+    assert.equal((await client.get('/me')).status, 200);
+    assert.equal((await copy.get('/me')).status, 401, 'the old token is dead');
+    const rows = await h.db.prepare('SELECT COUNT(*) AS n FROM sessions').first<{ n: number }>();
+    assert.equal(rows?.n, 1);
+  });
+
+  it('sends one session cookie even when the old session was due for its sliding refresh', async () => {
+    const { client } = await h.signup('refresh-change@example.com');
+    h.advance(2 * HOUR);
+    const r = await client.post('/password/change', { currentPassword: GOOD_PASSWORD, newPassword: OTHER_PASSWORD });
+    assert.equal(r.status, 204);
+    assert.equal(r.setCookies.length, 1);
+    assert.equal((await client.get('/me')).status, 200);
   });
 
   it('answers 401 not_signed_in without a session', async () => {

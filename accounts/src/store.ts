@@ -6,6 +6,8 @@ import type { SqlDatabase } from './db.ts';
 
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days, sliding
 export const SESSION_REFRESH_MS = 60 * 60 * 1000; // extend at most once an hour (fewer writes)
+/** However much it is used, a session ends this long after sign-in (a copied cookie can't live forever). */
+export const SESSION_MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000;
 export const RESET_TTL_MS = 60 * 60 * 1000; // 1 hour
 export const VERIFY_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
@@ -143,15 +145,15 @@ export async function createSession(db: SqlDatabase, userId: string, userAgent: 
   return token;
 }
 
-/** The live session for a cookie token, with its (enabled) user; null if unknown or expired. */
+/** The live session for a cookie token, with its (enabled) user; null if unknown, expired or too old. */
 export async function findSession(db: SqlDatabase, token: string, now: number): Promise<SessionWithUser | null> {
   const row = await db
     .prepare(
       `SELECT s.token_hash AS s_token_hash, s.expires_at AS s_expires_at, s.last_seen_at AS s_last_seen_at, ${USER_COLUMNS}
        FROM sessions s JOIN users u ON u.id = s.user_id
-       WHERE s.token_hash = ?1 AND s.expires_at > ?2 AND u.disabled_at IS NULL`,
+       WHERE s.token_hash = ?1 AND s.expires_at > ?2 AND s.created_at > ?3 AND u.disabled_at IS NULL`,
     )
-    .bind(sha256Hex(token), now)
+    .bind(sha256Hex(token), now, now - SESSION_MAX_AGE_MS)
     .first<UserRow & { s_token_hash: string; s_expires_at: number; s_last_seen_at: number }>();
   if (!row) return null;
   const { s_token_hash, s_expires_at, s_last_seen_at, ...user } = row;
@@ -293,7 +295,7 @@ export const AUDIT_RETENTION_MS = 365 * 24 * 60 * 60 * 1000;
 export async function cleanup(db: SqlDatabase, now: number): Promise<void> {
   const dayAgo = now - 24 * 60 * 60 * 1000;
   await db.batch([
-    db.prepare('DELETE FROM sessions WHERE expires_at <= ?1').bind(now),
+    db.prepare('DELETE FROM sessions WHERE expires_at <= ?1 OR created_at <= ?2').bind(now, now - SESSION_MAX_AGE_MS),
     db.prepare('DELETE FROM password_resets WHERE expires_at <= ?1').bind(dayAgo),
     db.prepare('DELETE FROM email_verifications WHERE expires_at <= ?1').bind(dayAgo),
     db.prepare('DELETE FROM rate_limits WHERE expires_at <= ?1').bind(now),

@@ -43,22 +43,43 @@ Not part of the app - helpers for testing and for running this machine's own cop
   server (`HOME=tests/tmphome PORT=4237 node server/server.js`).
 - `probe_account_pages.js` - 👤 the account pages (signup, login, forgot-password, reset-password,
   verify-email, account - js/account-client.js, css/account.css) against the backend's contract, with
-  no backend: its own server on 4957 serves the files as Cloudflare does (/login is login.html) and an
-  in-memory fake of /api/account/* that checks each POST's Origin and JSON as the real one does.
+  no backend: its own server on 4910 (PROBE_PORT to change it) serves the files as Cloudflare does
+  (/login is login.html) and an in-memory fake of /api/account/* that checks each POST's Origin and
+  JSON as the real one does.
   Not signed in, /account goes to /login; sign up - the checks before sending (nothing sent), a weak
   password and a taken email inline under their fields, 👁 Show, the button off while it's sent, the
   account page after with the welcome; the account page - the user, "Not confirmed yet", 🔁 Resend
-  (and 429), change the password (wrong current one, weak, done), sign out; sign in - wrong password,
-  429, by keyboard, ?next= on this site only (//evil.example → the account page), the links carrying
-  it; forgot - the same sentence whatever the email, 429 said; reset from the link - the code out of
-  the address bar and out of every Referer, too short, done (signed in), a used link, no code; verify
-  - done, a used link signed in (Send a new link) and signed out; Turnstile with a site key in the
-  config (a stand-in for Cloudflare's script: its token sent, a new one after turnstile_failed);
-  analytics on: nothing typed, no link code in what it sends; no backend (a 404 page): "Accounts
-  aren't available right now"; French; links as the page is addressed (login → signup, login.html →
-  signup.html); nothing wider than 390px; no page errors. `node tests/probe_account_pages.js
+  (and 429, and alreadyVerified: "confirmed", nothing sent), change the password (wrong current one,
+  weak, done), sign out; sign in - wrong password, 429, by keyboard, ?next= on this site only
+  (//evil.example and the paths the browser tidies into it - /.//evil.example, /..//, /%2e//, /./\ -
+  → the account page), the links carrying it; forgot - the same sentence whatever the email (202), an
+  error (400 invalid_input, 500, 429) said instead with the form kept; reset from the link - the code
+  out of the address bar and out of every Referer, too short, done (signed in), a used link, no code;
+  verify - done, a used link signed in (Send a new link; alreadyVerified) and signed out; Turnstile
+  with a site key in the config (a stand-in for Cloudflare's script: its token sent, a new one after
+  turnstile_failed - on forgot too, never "we've sent a link" then); analytics on: nothing typed, no
+  link code in what it sends; no backend (a 404 page): "Accounts aren't available right now"; French;
+  links as the page is addressed (login → signup, login.html → signup.html); every form method=post
+  (with scripts off, Enter puts no password in the address); framed by another site: hidden, by this
+  site: shown; nothing wider than 390px; no page errors. `node tests/probe_account_pages.js
   [screenshot dir]` (PMC_SITE=<dir> for another build - the public one; in a worktree without
   tests/node_modules, NODE_PATH=<the main checkout>/tests/node_modules).
+- `probe_accounts_e2e.js` - 👤🔐 the account pages against the REAL accounts backend (2026-12-06
+  security review). It starts the backend's Node server itself (`node accounts/src/node/cli.ts
+  --static <repo> --db :memory:` on 4911, E2E_PORT to change it; development mode, so emails land in
+  the dev outbox), drives the pages in headless Chrome, reads each emailed link from `GET
+  /api/account/dev/outbox`, and stops the server at the end. Sign up → the account page (the cookie
+  HttpOnly, SameSite=Lax, not in document.cookie); verify from the outbox link signed in, signed out
+  (another user), the used link again; 🔁 Resend once confirmed elsewhere (alreadyVerified, nothing
+  sent); sign out → sign in; a wrong password; forgot (the same sentence for an unknown email, nothing
+  sent to it) → the reset link (its code out of the address bar, a weak password refused with the
+  link kept) → signed in, the other browser signed out, the link only once, the old password refused;
+  change the password (wrong current, weak, done) - this browser kept with a new session token, the
+  others signed out; ?next=/.//evil.example stays on the site; the sign-in limit (the 11th wrong
+  password per email from one IP, then the right one too: "Too many tries. Please wait 15 minutes";
+  429 + Retry-After); from Node: a foreign or missing Origin → 403, the API's security headers, no
+  CORS; no page errors; no typed password in the server's log. 44 checks, ~45 s.
+  `node tests/probe_accounts_e2e.js` (once: `cd accounts && npm ci`; NODE_PATH as above in a worktree).
 - `test_voice_parser.js` - the voice commands' sentence parser on its own, in Node: every sentence
   on the "Voice commands" sheet and the usual mishearings ("Luke" for Luc, "at one point", "race 2
   7", "Luigi's", "queue score") into the right command and players; unknown and doubled names

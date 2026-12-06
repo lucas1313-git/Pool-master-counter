@@ -38,7 +38,7 @@
 
   <section class="card" id="passwordCard" aria-labelledby="pwTitle" hidden>
     <h2 id="pwTitle" data-i18n="acct.changePasswordTitle">Change your password</h2>
-    <form id="pwForm" novalidate>
+    <form id="pwForm" method="post" novalidate>
       <!-- (for password managers: whose password this is) -->
       <input type="email" id="pwUser" autocomplete="username" hidden readonly tabindex="-1">
       <p class="status" id="pwStatus" role="status" aria-live="polite"></p>
@@ -65,7 +65,7 @@
 </main>
 <script src="js/analytics.js?v=20261206acct"></script>
 <script src="js/camera-i18n.js?v=20261206acct"></script>
-<script src="js/account-client.js?v=20261206acct"></script>
+<script src="js/account-client.js?v=20261206acct2"></script>
 <script>
 (function () {
   var A = window.PMCAccount;
@@ -107,6 +107,8 @@
     b.disabled = true;
     A.api("POST", "email/resend").then(function (r) {
       b.disabled = false;
+      // (confirmed in the meantime - another tab, another device: nothing sent, the page brought up to date)
+      if (r.ok && r.data.alreadyVerified) { show("ok", ["acct.verifyDone", "Your email address is confirmed. Thank you!"]); load(); return; }
       if (r.ok) { show("ok", ["acct.resent", "Sent. Check your inbox - and the spam folder."]); return; }
       if (r.status === 401) { toLogin(); return; }
       show("error", A.message(r.error));
@@ -131,8 +133,9 @@
           pw.status("ok", ["acct.passwordChanged", "Your password has been changed."]);
           return;
         }
+        // (both answer 401: told apart by the code - signed out meanwhile, or a wrong current password)
         if (r.error.error === "not_signed_in") { toLogin(); return "leave"; }
-        if (r.status === 401) { pw.error("currentPassword", ["acct.errWrongCurrent", "That isn't your current password."]); return pw.field("currentPassword"); }
+        if (r.error.error === "invalid_credentials") { pw.error("currentPassword", ["acct.errWrongCurrent", "That isn't your current password."]); return pw.field("currentPassword"); }
         return pw.showError(r.error, { weak_password: "newPassword" });
       });
     });

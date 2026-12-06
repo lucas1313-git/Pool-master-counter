@@ -5,7 +5,14 @@ export type TurnstileVerifier = (token: string, ip: string | null) => Promise<bo
 
 const SITEVERIFY = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 
-export function createTurnstileVerifier(secret: string, fetchFn: typeof fetch = fetch): TurnstileVerifier {
+/** How long to wait for siteverify before treating the check as failed. */
+export const SITEVERIFY_TIMEOUT_MS = 10_000;
+
+export function createTurnstileVerifier(
+  secret: string,
+  fetchFn: typeof fetch = fetch,
+  timeoutMs: number = SITEVERIFY_TIMEOUT_MS,
+): TurnstileVerifier {
   return async (token, ip) => {
     // Turnstile tokens are at most 2048 characters.
     if (token.length === 0 || token.length > 2048) return false;
@@ -14,7 +21,7 @@ export function createTurnstileVerifier(secret: string, fetchFn: typeof fetch = 
     form.append('response', token);
     if (ip) form.append('remoteip', ip);
     try {
-      const response = await fetchFn(SITEVERIFY, { method: 'POST', body: form });
+      const response = await fetchFn(SITEVERIFY, { method: 'POST', body: form, signal: AbortSignal.timeout(timeoutMs) });
       if (!response.ok) return false;
       const outcome = (await response.json()) as { success?: unknown };
       return outcome.success === true;

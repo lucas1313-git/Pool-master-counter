@@ -12,6 +12,10 @@
 //   log, or analytics (js/analytics.js sends ids and words' keys, never values). The code in a link from
 //   an email is taken out of the address bar by the page's first inline script and kept for this tab
 //   only (sessionStorage) until it's used; the page's Referer policy keeps it out of every Referer.
+//   Every form is method="post": Enter pressed before this script is in (a slow line) or without it
+//   would otherwise have the browser put the email and password in the address (?email=…&password=…).
+// - ?next= (where to go once signed in) is only ever a path on this site - next() refuses anything
+//   that could leave it, "/.//evil.example" included (the browser makes that "//evil.example").
 //
 // window.PMCAccount: {
 //   api(method, path, body) → Promise<{ ok, status, data } | { ok: false, status, error: { error, message?, field?, retryAfter? } }>
@@ -31,6 +35,14 @@
   var cfg = { minPasswordLength: 8, turnstileSiteKey: null };
   var cfgPromise = null;
   var spoken = []; // elements say() wrote, written again in the user's language once it's in
+
+  // (never shown inside another site's frame - a click or a typed password there could be meant for a
+  // page drawn over it: hidden. The site's own pages may frame these.)
+  try {
+    if (window.top !== window.self && window.top.location.origin !== location.origin) throw new Error("framed");
+  } catch (e) {
+    document.documentElement.style.display = "none";
+  }
 
   function T(key, english, vars) {
     if (window.CT) return window.CT(key, english, vars);
@@ -160,7 +172,10 @@
     try {
       var u = new URL(raw, location.origin);
       if (u.origin !== location.origin || /^\/api\//.test(u.pathname) || SELF.test(u.pathname)) return null;
-      return u.pathname + u.search + u.hash;
+      // (the path as the browser tidied it: "/.//evil.example" comes out as "//evil.example", which
+      // location.replace() would take for another site - never a path that starts with two slashes)
+      var path = u.pathname + u.search + u.hash;
+      return /^\/[\/\\]/.test(path) ? null : path;
     } catch (e) { return null; }
   }
   // links to the other pages ([data-page]), carrying ?next= along where they're marked to

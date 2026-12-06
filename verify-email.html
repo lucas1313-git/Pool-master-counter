@@ -49,7 +49,7 @@
 </main>
 <script src="js/analytics.js?v=20261206acct"></script>
 <script src="js/camera-i18n.js?v=20261206acct"></script>
-<script src="js/account-client.js?v=20261206acct"></script>
+<script src="js/account-client.js?v=20261206acct2"></script>
 <script>
 (function () {
   var A = window.PMCAccount;
@@ -90,6 +90,8 @@
     resend.disabled = true;
     A.api("POST", "email/resend").then(function (r) {
       resend.disabled = false;
+      // (confirmed in the meantime - from a newer link: nothing sent)
+      if (r.ok && r.data.alreadyVerified) { resend.hidden = true; confirmed(); return; }
       if (r.ok) { resend.hidden = true; show("ok", ["acct.resent", "Sent. Check your inbox - and the spam folder."]); return; }
       if (r.status === 401) { resend.hidden = true; toAccount.hidden = true; toLogin.hidden = false; return; }
       show("error", A.message(r.error));

@@ -26,11 +26,28 @@ export interface NodeServerOptions {
   env?: Record<string, string | undefined>;
   /** Development mode unless ENVIRONMENT says otherwise. Default true. */
   dev?: boolean;
-  /** Take the client IP from CF-Connecting-IP / X-Forwarded-For (only behind a proxy you control). */
-  trustProxy?: boolean;
+  /**
+   * Where the client IP comes from when this runs behind a proxy (the per-IP rate limits depend on it):
+   *   false (default)    the socket's address;
+   *   'cloudflare'       the CF-Connecting-IP header - only when every request comes through Cloudflare
+   *                      (anyone reaching the server directly could put any address there);
+   *   'x-forwarded-for'  the last X-Forwarded-For entry, which the proxy right in front adds.
+   * Never both: a client can send either header itself, so only the one the proxy sets is believed.
+   */
+  trustProxy?: TrustProxy;
   /** Print dev-outbox emails (with their links) to the console. Default true. */
   printOutbox?: boolean;
 }
+
+export type TrustProxy = false | 'cloudflare' | 'x-forwarded-for';
+
+export function parseTrustProxy(value: string | boolean | undefined | null): TrustProxy {
+  if (value === undefined || value === null || value === false || value === '' || value === 'false') return false;
+  if (value === 'cloudflare' || value === 'x-forwarded-for') return value;
+  throw new Error(`--trust-proxy must be "cloudflare" or "x-forwarded-for" (got ${JSON.stringify(value)})`);
+}
+
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 
 export interface RunningServer {
   url: string;
@@ -46,24 +63,44 @@ function unmapIp(ip: string | undefined | null): string | null {
   return ip.startsWith('::ffff:') ? ip.slice(7) : ip;
 }
 
-function clientIp(c: Context<{ Bindings: HttpBindings }>, trustProxy: boolean): string | null {
-  if (trustProxy) {
-    const cf = c.req.header('cf-connecting-ip');
-    if (cf) return cf.trim();
-    const xff = c.req.header('x-forwarded-for');
+/** The client IP of a request: the socket's address, or the one header `trustProxy` says the proxy sets. */
+export function requestClientIp(
+  header: (name: string) => string | undefined,
+  socketAddress: string | undefined,
+  trustProxy: TrustProxy,
+): string | null {
+  if (trustProxy === 'cloudflare') {
+    const cf = header('cf-connecting-ip')?.trim();
+    if (cf) return unmapIp(cf);
+  } else if (trustProxy === 'x-forwarded-for') {
+    const xff = header('x-forwarded-for');
     if (xff) {
-      // The last entry is the one added by the proxy right in front of us.
+      // The last entry is the one added by the proxy right in front of us; earlier ones are the client's word.
       const parts = xff.split(',').map((p) => p.trim()).filter(Boolean);
       const last = parts[parts.length - 1];
       if (last) return unmapIp(last);
     }
   }
-  return unmapIp(c.env?.incoming?.socket?.remoteAddress);
+  return unmapIp(socketAddress);
+}
+
+function clientIp(c: Context<{ Bindings: HttpBindings }>, trustProxy: TrustProxy): string | null {
+  return requestClientIp((name) => c.req.header(name), c.env?.incoming?.socket?.remoteAddress, trustProxy);
 }
 
 export function startNodeServer(options: NodeServerOptions): Promise<RunningServer> {
   const env = options.env ?? process.env;
   const config = loadConfig(env, { dev: options.dev ?? true });
+  const hostname = options.hostname ?? '127.0.0.1';
+  // Development mode hands every email's link (password resets included) to anyone who asks
+  // GET /api/account/dev/outbox, and accepts any localhost Origin: never on a network address.
+  if (config.dev && !LOOPBACK_HOSTS.has(hostname)) {
+    return Promise.reject(
+      new Error(
+        `Development mode only listens on localhost (got --host ${hostname}): its dev outbox gives out every password-reset link. Use --production (with an email provider) to listen on ${hostname}.`,
+      ),
+    );
+  }
   const db = openDatabase(options.dbPath);
   const devOutbox = config.dev ? new OutboxSender({ print: options.printOutbox ?? true }) : null;
   const email = selectEmailSender(env, config, null, devOutbox ?? undefined);
@@ -107,7 +144,7 @@ export function startNodeServer(options: NodeServerOptions): Promise<RunningServ
       db.close();
       rejectStart(err);
     };
-    server = serve({ fetch, port: options.port, hostname: options.hostname ?? '127.0.0.1' }, (info: AddressInfo) => {
+    server = serve({ fetch, port: options.port, hostname }, (info: AddressInfo) => {
       server.off('error', onError);
       const host = info.family === 'IPv6' ? `[${info.address}]` : info.address;
       const url = `http://${host === '127.0.0.1' ? 'localhost' : host}:${info.port}`;
