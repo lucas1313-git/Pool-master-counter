@@ -27,7 +27,8 @@ export const RATE_LIMITS = {
   signupIp: { limit: 20, windowMs: HOUR },
   forgotEmail: { limit: 5, windowMs: HOUR },
   forgotIp: { limit: 20, windowMs: HOUR },
-  resendUser: { limit: 5, windowMs: HOUR },
+  resendEmail: { limit: 5, windowMs: HOUR }, // the confirmation link sent again (no session needed)
+  resendIp: { limit: 20, windowMs: HOUR },
   tokenIp: { limit: 30, windowMs: 15 * MIN }, // reset / verify link submissions
   changeUser: { limit: 10, windowMs: 15 * MIN },
 } satisfies Record<string, RateLimitRule>;

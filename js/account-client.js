@@ -16,16 +16,23 @@
 //   would otherwise have the browser put the email and password in the address (?email=…&password=…).
 // - ?next= (where to go once signed in) is only ever a path on this site - next() refuses anything
 //   that could leave it, "/.//evil.example" included (the browser makes that "//evil.example").
+// - A confirmed email address is needed to sign in (the owner, 2026-12-06: "require a confirmed email
+//   address"): sign-up signs nobody in - it emails a link and the page says "check your email"; sign-in
+//   with the right password for an address not confirmed yet answers 403 email_not_verified; the link's
+//   page confirms only when its button is pressed (a mail scanner opening the link confirms nothing),
+//   and confirming signs nobody in either. resender() sends the link again (no session needed).
 //
 // window.PMCAccount: {
 //   api(method, path, body) → Promise<{ ok, status, data } | { ok: false, status, error: { error, message?, field?, retryAfter? } }>
 //     (error "network": no answer; "unavailable": no accounts backend here - an HTML page, a 404/502...)
 //   config() → Promise<{ minPasswordLength, turnstileSiteKey }> (once), me() → Promise<user|null|error>
+//     (null: not signed in - or a session for an address not confirmed, which the backend refuses)
 //   message(error) → [key, english, vars], say(el, key|[...], english, vars)
 //   page(name) → "account" or "account.html" (as this page's own address is), linkPages(), next()
 //   goSignedIn(flashKey), flash(key), takeFlash(), linkToken(kind), dropLinkToken(kind)
 //   form(formEl, statusEl) → { field, error, status, clear, busy, values, onSubmit, showError }
 //   passwordToggles(root), turnstile(container, siteKey, onLoadError) → { token(), reset(), failed() }
+//   resender(turnstileBox, onLoadError) → { start(), send(email) → Promise<api answer> } (📧 the link again)
 // }
 (function () {
   "use strict";
@@ -104,10 +111,11 @@
   }
 
   // the signed-in user, null when not signed in - or { error } when the backend couldn't say
+  // (a session for an address not confirmed - there shouldn't be one - is refused, 403: not signed in)
   function me() {
     return api("GET", "me").then(function (r) {
       if (r.ok && r.data.user) return r.data.user;
-      if (r.status === 401) return null;
+      if (r.status === 401 || (!r.ok && r.error.error === "email_not_verified")) return null;
       return { error: r.ok ? { error: "unavailable" } : r.error };
     });
   }
@@ -119,10 +127,14 @@
     turnstile_failed: ["acct.errTurnstile", "The security check didn't go through. Please try again."],
     email_taken: ["acct.errEmailTaken", "There's already an account with this email."],
     invalid_credentials: ["acct.errInvalidCredentials", "That email and password don't match. Check them and try again."],
+    email_not_verified: ["acct.errNotVerified", "Confirm your email address first - we sent you a link when you signed up."],
     invalid_token: ["acct.errInvalidToken", "This link has expired or has already been used."],
     network: ["acct.errNetwork", "Couldn't reach Pool Master Counter. Check your connection and try again."],
     unavailable: ["acct.errUnavailable", "Accounts aren't available right now. Please try again later."],
-    server_error: ["acct.errServer", "Something went wrong on our side. Please try again in a moment."]
+    server_error: ["acct.errServer", "Something went wrong on our side. Please try again in a moment."],
+    // (these pages' own, not the backend's: Turnstile not passed yet, or its script didn't load)
+    turnstile_wait: ["acct.errTurnstileWait", "Please finish the security check first."],
+    turnstile_load: ["acct.errTurnstileLoad", "The security check couldn't load. Check your connection (or a content blocker), then reload the page."]
   };
   function message(err) {
     var code = err && err.error;
@@ -185,7 +197,7 @@
       a.setAttribute("href", page(a.getAttribute("data-page")) + (n && a.hasAttribute("data-keep-next") ? "?next=" + encodeURIComponent(n) : ""));
     });
   }
-  // signed in (sign up, sign in, a reset): on to ?next=, else the account page (a word for it there)
+  // signed in (sign in, a reset): on to ?next=, else the account page (a word for it there)
   function goSignedIn(flashKey) {
     var n = next();
     if (!n && flashKey) flash(flashKey);
@@ -194,7 +206,6 @@
 
   // ---- a word for the next page (this tab only) ----
   var FLASHES = {
-    "acct.welcomeFlash": "Welcome! We've sent you an email to confirm your address.",
     "acct.resetFlash": "Your new password is saved, and you're signed in.",
     "acct.signedOutFlash": "You've signed out."
   };
@@ -357,7 +368,7 @@
     };
   }
 
-  // ---- Cloudflare Turnstile (when the backend gives a site key: sign up, forgot) ----
+  // ---- Cloudflare Turnstile (when the backend gives a site key: sign up, forgot, the link again) ----
   var tsLoading = null;
   function loadTurnstile() {
     if (!tsLoading) {
@@ -403,11 +414,38 @@
     };
   }
 
+  // ---- 📧 the confirmation link again (sign-up's "check your email", sign-in refused for an address not
+  // confirmed, a link that's no good): POST email/resend { email } - no session needed. The backend answers
+  // 202 whatever the address (it never says whether there's an account, or whether it's confirmed); a link
+  // goes only to an account waiting to be confirmed. Turnstile with it when the backend has a site key: its
+  // box drawn in turnstileBox by start() ----
+  function resender(turnstileBox, onLoadError) {
+    var ts = null;
+    function start() {
+      return config().then(function (c) {
+        if (c.turnstileSiteKey && !ts && turnstileBox) ts = turnstile(turnstileBox, c.turnstileSiteKey, onLoadError);
+        return c;
+      });
+    }
+    function send(email) {
+      return start().then(function () {
+        if (ts && !ts.token()) return { ok: false, status: 0, error: { error: ts.failed() ? "turnstile_load" : "turnstile_wait" } };
+        var body = { email: email };
+        if (ts) body.turnstileToken = ts.token();
+        return api("POST", "email/resend", body).then(function (r) {
+          if (ts) ts.reset(); // (a token is good once)
+          return r;
+        });
+      });
+    }
+    return { start: start, send: send };
+  }
+
   window.PMCAccount = {
     api: api, config: config, me: me, message: message, say: say, T: T,
     page: page, linkPages: linkPages, next: next, goSignedIn: goSignedIn, flash: flash, takeFlash: takeFlash,
     linkToken: linkToken, dropLinkToken: dropLinkToken, passwordToggles: passwordToggles,
-    form: form, turnstile: turnstile, onLanguage: null
+    form: form, turnstile: turnstile, resender: resender, onLanguage: null
   };
 
   // every account page: its links, its Show buttons, its title in the user's language

@@ -9,7 +9,7 @@ import { isWellFormedToken } from './crypto.ts';
 import type { SqlDatabase } from './db.ts';
 import { rateLimitIpSubject } from './ip.ts';
 import { passwordResetEmail, verificationEmail, type EmailSender, type OutboxSender } from './email.ts';
-import { ApiError, invalidCredentials, invalidToken, notSignedIn, rateLimited } from './errors.ts';
+import { ApiError, emailNotVerified, invalidCredentials, invalidToken, notSignedIn, rateLimited } from './errors.ts';
 import type { PasswordHasher } from './password.ts';
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, passwordProblem } from './password-policy.ts';
 import { clearRateLimit, hitRateLimit, RATE_LIMITS, type RateLimitBucket, type RateLimitRule } from './rate-limit.ts';
@@ -128,9 +128,20 @@ async function currentSession(c: Ctx): Promise<SessionWithUser | null> {
   return session;
 }
 
+/**
+ * The signed-in session, or a refusal. Only a confirmed address can get a session (sign-in refuses
+ * the others), but a session found for an unconfirmed one is refused all the same - and ended.
+ */
 async function requireSession(c: Ctx): Promise<SessionWithUser> {
   const session = await currentSession(c);
   if (!session) throw notSignedIn();
+  if (session.user.email_verified_at === null) {
+    const token = cookieToken(c);
+    if (token) await deleteSessionByToken(deps(c).db, token);
+    clearSessionCookie(c);
+    c.set('session', null);
+    throw emailNotVerified();
+  }
   return session;
 }
 
@@ -191,12 +202,14 @@ function link(c: Ctx, path: string, token: string): string {
   return `${deps(c).config.appOrigin}${path}?token=${token}`;
 }
 
-/** Sends after the response, so the answer's timing doesn't depend on the email provider. */
-function sendLater(c: Ctx, task: () => Promise<void>): void {
-  const d = deps(c);
-  d.defer(
+/**
+ * Work finished after the response (sending an email; for forgot and resend, the account lookup too),
+ * so the answer's timing says nothing about the email provider or about the account existing.
+ */
+function afterAnswer(c: Ctx, what: string, task: () => Promise<void>): void {
+  deps(c).defer(
     task().catch((err: unknown) => {
-      console.error('[accounts] sending email failed:', err instanceof Error ? err.message : 'unknown error');
+      console.error(`[accounts] ${what} failed:`, err instanceof Error ? err.message : 'unknown error');
     }),
   );
 }
@@ -205,7 +218,7 @@ async function sendVerification(c: Ctx, user: UserRow): Promise<void> {
   const d = deps(c);
   const token = await createEmailVerification(d.db, user.id, user.email, d.now());
   const message = verificationEmail(user.email, user.name, link(c, '/verify-email', token));
-  sendLater(c, () => d.email.send(message));
+  afterAnswer(c, 'sending email', () => d.email.send(message));
   await audit(c, { type: 'email_verification_sent', userId: user.id, accountId: user.account_id });
 }
 
@@ -286,7 +299,8 @@ export function createAccountsApp(resolve: DepsResolver): Hono<AppEnv> {
     });
   });
 
-  // POST /signup { email, password, name?, turnstileToken? }
+  // POST /signup { email, password, name?, turnstileToken? } - makes the account and emails the
+  // confirmation link. Signs nobody in: /login needs the address confirmed first.
   app.post('/signup', async (c) => {
     const d = deps(c);
     const input = await body(c);
@@ -306,13 +320,12 @@ export function createAccountsApp(resolve: DepsResolver): Hono<AppEnv> {
       if (err instanceof EmailTakenError) throw emailTaken();
       throw err;
     }
-    await startSession(c, user);
     await audit(c, { type: 'signup', userId: user.id, accountId: user.account_id });
     await sendVerification(c, user);
-    return c.json({ user: publicUser(user) }, 201);
+    return c.json({ user: publicUser(user), confirmationSent: true }, 201);
   });
 
-  // POST /login { email, password }
+  // POST /login { email, password } - only for a confirmed address (403 email_not_verified otherwise).
   app.post('/login', async (c) => {
     const d = deps(c);
     const input = await body(c);
@@ -337,7 +350,14 @@ export function createAccountsApp(resolve: DepsResolver): Hono<AppEnv> {
       throw invalidCredentials();
     }
 
+    // The right password: this address's counter for this IP starts again.
     await clearRateLimit(d.db, 'loginEmailIp', emailIpSubject(c, email));
+    // Said only now, after the password check: whoever learns the address isn't confirmed knows the
+    // password. No session (the browser's current one, if any, is left as it is).
+    if (user.email_verified_at === null) {
+      await audit(c, { type: 'login_failed', userId: user.id, accountId: user.account_id, detail: 'email_not_verified' });
+      throw emailNotVerified();
+    }
     if (d.hasher.needsRehash(user.password_hash)) {
       await setPasswordHash(d.db, user.id, await d.hasher.hash(password), d.now());
     }
@@ -374,17 +394,14 @@ export function createAccountsApp(resolve: DepsResolver): Hono<AppEnv> {
     await checkTurnstile(c, input);
 
     // Looked up and sent after the response, so its timing says nothing about the account existing.
-    d.defer(
-      (async () => {
-        const user = await findUserByEmail(d.db, email);
-        if (!user || user.disabled_at !== null) return;
-        const token = await createPasswordReset(d.db, user.id, d.now());
-        await audit(c, { type: 'password_reset_requested', userId: user.id, accountId: user.account_id });
-        await d.email.send(passwordResetEmail(user.email, user.name, link(c, '/reset-password', token)));
-      })().catch((err: unknown) => {
-        console.error('[accounts] password reset email failed:', err instanceof Error ? err.message : 'unknown error');
-      }),
-    );
+    // An unconfirmed account gets the link too: a reset proves the address (and confirms it).
+    afterAnswer(c, 'password reset email', async () => {
+      const user = await findUserByEmail(d.db, email);
+      if (!user || user.disabled_at !== null) return;
+      const token = await createPasswordReset(d.db, user.id, d.now());
+      await audit(c, { type: 'password_reset_requested', userId: user.id, accountId: user.account_id });
+      await d.email.send(passwordResetEmail(user.email, user.name, link(c, '/reset-password', token)));
+    });
     return c.json({ ok: true }, 202);
   });
 
@@ -447,7 +464,8 @@ export function createAccountsApp(resolve: DepsResolver): Hono<AppEnv> {
     return c.body(null, 204);
   });
 
-  // POST /email/verify { token }
+  // POST /email/verify { token } - confirms the address the link was sent to. Signs nobody in: someone
+  // else may have signed up with this address (and so knows the password); the owner signs in themselves.
   app.post('/email/verify', async (c) => {
     const d = deps(c);
     const input = await body(c);
@@ -461,19 +479,33 @@ export function createAccountsApp(resolve: DepsResolver): Hono<AppEnv> {
     if (!used || !user || user.disabled_at !== null || user.email.toLowerCase() !== used.email.toLowerCase()) {
       throw invalidToken();
     }
-    await markEmailVerified(d.db, user.id, now);
-    await audit(c, { type: 'email_verified', userId: user.id, accountId: user.account_id });
+    if (user.email_verified_at === null) {
+      await markEmailVerified(d.db, user.id, now);
+      // An unconfirmed address never gets a session; should one exist, it doesn't outlive the confirmation.
+      await deleteUserSessions(d.db, user.id);
+      await audit(c, { type: 'email_verified', userId: user.id, accountId: user.account_id });
+    }
     const fresh = (await findUserById(d.db, user.id)) ?? user;
     return c.json({ user: publicUser(fresh) });
   });
 
-  // POST /email/resend (signed in)
+  // POST /email/resend { email, turnstileToken? } - the confirmation link again, no session needed (an
+  // unconfirmed address can't sign in). Always 202, whether the account exists, is confirmed already or
+  // not; a new link goes only to an existing, enabled, unconfirmed account, looked up after the answer.
   app.post('/email/resend', async (c) => {
-    const session = await requireSession(c);
-    const user = session.user;
-    if (user.email_verified_at !== null) return c.json({ ok: true, alreadyVerified: true }, 202);
-    await limit(c, ['resendUser', user.id]);
-    await sendVerification(c, user);
+    const d = deps(c);
+    const input = await body(c);
+    const email = readEmail(input);
+    await limit(c, ['resendIp', ipSubject(c)], ['resendEmail', email]);
+    await checkTurnstile(c, input);
+
+    afterAnswer(c, 'confirmation email', async () => {
+      const user = await findUserByEmail(d.db, email);
+      if (!user || user.disabled_at !== null || user.email_verified_at !== null) return;
+      const token = await createEmailVerification(d.db, user.id, user.email, d.now());
+      await audit(c, { type: 'email_verification_sent', userId: user.id, accountId: user.account_id });
+      await d.email.send(verificationEmail(user.email, user.name, link(c, '/verify-email', token)));
+    });
     return c.json({ ok: true }, 202);
   });
 

@@ -14,8 +14,8 @@ afterEach(() => {
 
 describe('account isolation', () => {
   it('each sign-up gets its own account, and each session sees only its own user', async () => {
-    const a = await h.signup('alice@example.com', undefined, 'Alice');
-    const b = await h.signup('bob@example.com', undefined, 'Bob');
+    const a = await h.signedIn('alice@example.com', undefined, 'Alice');
+    const b = await h.signedIn('bob@example.com', undefined, 'Bob');
     assert.notEqual(a.user.accountId, b.user.accountId);
     assert.notEqual(a.user.id, b.user.id);
     assert.equal((await a.client.get('/me')).json.user.email, 'alice@example.com');
@@ -49,7 +49,7 @@ describe('account isolation', () => {
   });
 
   it('a stolen database row is not a session: the stored hash does not work as a cookie', async () => {
-    const a = await h.signup('alice@example.com');
+    const a = await h.signedIn('alice@example.com');
     const row = await h.db.prepare('SELECT token_hash FROM sessions').first<{ token_hash: string }>();
     const thief = h.client();
     thief.cookie = row?.token_hash ?? null;
@@ -59,7 +59,7 @@ describe('account isolation', () => {
 
   it("one user's links cannot touch another user", async () => {
     await h.signup('alice@example.com');
-    const b = await h.signup('bob@example.com');
+    const b = await h.signedIn('bob@example.com');
     await h.client().post('/password/forgot', { email: 'alice@example.com' });
     await h.settle();
     const aliceToken = h.tokenFromEmail('alice@example.com', 'reset-password');
@@ -70,8 +70,8 @@ describe('account isolation', () => {
   });
 
   it('deleting an account removes its users, sessions and data (foreign keys)', async () => {
-    const a = await h.signup('alice@example.com');
-    const b = await h.signup('bob@example.com');
+    const a = await h.signedIn('alice@example.com');
+    const b = await h.signedIn('bob@example.com');
     await putDoc(h.db, a.user.accountId, 'games', 'g1', { score: [5, 3] }, a.user.id, h.now);
     await h.db.prepare('DELETE FROM accounts WHERE id = ?1').bind(a.user.accountId).run();
     assert.equal(await h.db.prepare('SELECT id FROM users WHERE account_id = ?1').bind(a.user.accountId).first(), null);

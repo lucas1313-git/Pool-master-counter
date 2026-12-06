@@ -130,13 +130,36 @@ export class Harness {
     return new Client(this, options.ip ?? `198.51.100.${this.clients}`, options.origin === undefined ? PROD_ORIGIN : options.origin);
   }
 
-  /** Signs a new user up and returns the signed-in client and the user object. */
+  /** Signs a new user up and returns its client (not signed in: sign-up never signs in) and the user. */
   async signup(email: string, password = GOOD_PASSWORD, name?: string): Promise<{ client: Client; user: any }> {
     const client = this.client();
     const reply = await client.post('/signup', { email, password, ...(name ? { name } : {}) });
     if (reply.status !== 201) throw new Error(`signup failed: ${reply.status} ${JSON.stringify(reply.json)}`);
+    if (client.cookie) throw new Error('signup set a session cookie');
     await this.settle();
     return { client, user: reply.json.user };
+  }
+
+  /** Confirms an address with the newest confirmation link sent to it (from a browser of its own). */
+  async confirm(email: string): Promise<void> {
+    const reply = await this.client().post('/email/verify', { token: this.tokenFromEmail(email, 'verify-email') });
+    if (reply.status !== 200) throw new Error(`confirming failed: ${reply.status} ${JSON.stringify(reply.json)}`);
+  }
+
+  /** Signs a new user up and confirms the address; nobody is signed in. */
+  async signupConfirmed(email: string, password = GOOD_PASSWORD, name?: string): Promise<{ user: any }> {
+    const { user } = await this.signup(email, password, name);
+    await this.confirm(email);
+    return { user: { ...user, emailVerified: true } };
+  }
+
+  /** Signs a new user up, confirms the address and signs in: the signed-in client and the user. */
+  async signedIn(email: string, password = GOOD_PASSWORD, name?: string): Promise<{ client: Client; user: any }> {
+    const { user } = await this.signupConfirmed(email, password, name);
+    const client = this.client();
+    const reply = await client.post('/login', { email, password });
+    if (reply.status !== 200 || !client.cookie) throw new Error(`sign-in failed: ${reply.status} ${JSON.stringify(reply.json)}`);
+    return { client, user };
   }
 
   /** The token inside the newest email of a kind sent to `to`. */

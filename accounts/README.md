@@ -2,7 +2,7 @@
 
 The sign-up / sign-in backend for Pool Master Counter: accounts, users, sessions, email
 verification and password recovery, over an SQL database that will later hold what the app keeps
-on the local machine today. No payments yet.
+on the local machine today. No payments yet. A confirmed email address is required to sign in.
 
 It is a separate system from the scoreboard: its own folder, package, Worker and database. The
 public site build (`tests/publicbuild/build-public.js`) does not copy this folder, and nothing here
@@ -54,7 +54,11 @@ Quick check from a terminal:
 curl -s localhost:4900/api/account/config
 curl -si -X POST localhost:4900/api/account/signup -H 'Origin: http://localhost:4900' \
      -H 'content-type: application/json' -d '{"email":"me@example.com","password":"a long pass phrase"}'
+curl -s 'localhost:4900/api/account/dev/outbox?to=me@example.com'   # the confirmation link
 ```
+
+Sign-up answers `201` without a session cookie; `/login` answers `403 email_not_verified` until the
+link is used (open it, press "Confirm my email").
 
 ## Run it on the Workers runtime locally (wrangler dev + local D1)
 
@@ -73,12 +77,15 @@ folder and walks through every flow over HTTP.
 ## Tests
 
 ```sh
-npm test               # node:test over the Node + SQLite adapter (150 tests, ~3 s)
+npm test               # node:test over the Node + SQLite adapter (164 tests, ~3 s)
 npm run test:workers   # smoke test under `wrangler dev` with a local D1 (port 4932)
 npm run typecheck      # tsc --noEmit (strict)
 ```
 
-`npm test` covers every endpoint (happy and failure paths), cookie flags, Origin checks, every rate
+`npm test` covers every endpoint (happy and failure paths), the confirmed-email rule (sign-up and
+confirming never start a session, sign-in refused for an unconfirmed address only after the right
+password, a session planted for one refused by every signed-in endpoint, resend without a session
+and the same answer for any address, a reset confirming), cookie flags, Origin checks, every rate
 limit (IPv6 by /64, a refused attempt not counted further, no lock-out from one IP), enumeration-safe
 answers, token expiry and single use, sessions revoked after reset and change (a new token on
 change), the 90-day session cap, account isolation, the stored password (not plaintext, verifies,
@@ -101,15 +108,15 @@ User object: `{ id, email, name, emailVerified, accountId, role }` - `name` is `
 | Method and path | Body | Success | Errors |
 |---|---|---|---|
 | `GET /config` | | `200 { minPasswordLength, maxPasswordLength, turnstileSiteKey }` (`turnstileSiteKey` is `null` unless Turnstile is on) | |
-| `POST /signup` | `{ email, password, name?, turnstileToken? }` | `201 { user }`, sets the cookie, sends the verification email | `400 invalid_input / weak_password / turnstile_failed`, `409 email_taken`, `429` |
-| `POST /login` | `{ email, password }` | `200 { user }`, sets the cookie | `400 invalid_input`, `401 invalid_credentials`, `429` |
+| `POST /signup` | `{ email, password, name?, turnstileToken? }` | `201 { user, confirmationSent: true }`, emails the confirmation link. **No session, no cookie** (the browser's existing session, if any, is left alone) | `400 invalid_input / weak_password / turnstile_failed`, `409 email_taken`, `429` |
+| `POST /login` | `{ email, password }` | `200 { user }`, sets the cookie - only for a confirmed address | `400 invalid_input`, `401 invalid_credentials` (wrong password, unknown email, disabled user), `403 email_not_verified` (the right password, the address not confirmed yet; no session), `429` |
 | `POST /logout` | | `204`, deletes the session, clears the cookie | |
-| `GET /me` | | `200 { user }` | `401 not_signed_in` |
+| `GET /me` | | `200 { user }` (always `emailVerified: true`) | `401 not_signed_in`, `403 email_not_verified` (see "Confirmed email" below) |
 | `POST /password/forgot` | `{ email, turnstileToken? }` | `202 { ok: true }` whether or not the account exists (emails a link if it does) | `400 invalid_input / turnstile_failed`, `429` - none of them depends on the account, and no link is sent |
-| `POST /password/reset` | `{ token, password }` | `200 { user }`, signs out every session, sets a new cookie | `400 invalid_token / weak_password / invalid_input`, `429` |
-| `POST /password/change` (signed in) | `{ currentPassword, newPassword }` | `204`, signs out every other session and sets a new cookie for this one | `401 not_signed_in` (no session) / `401 invalid_credentials` (wrong current password, `field: "currentPassword"`), `400 weak_password / invalid_input`, `429` |
-| `POST /email/verify` | `{ token }` | `200 { user }` (no sign-in needed) | `400 invalid_token`, `429` |
-| `POST /email/resend` (signed in) | | `202 { ok: true }`, or `202 { ok: true, alreadyVerified: true }` and nothing sent when the address is already confirmed | `401 not_signed_in`, `429` |
+| `POST /password/reset` | `{ token, password }` | `200 { user }`, marks the address confirmed (the link proves it), signs out every session, sets a new cookie | `400 invalid_token / weak_password / invalid_input`, `429` |
+| `POST /password/change` (signed in) | `{ currentPassword, newPassword }` | `204`, signs out every other session and sets a new cookie for this one | `401 not_signed_in` (no session) / `401 invalid_credentials` (wrong current password, `field: "currentPassword"`), `403 email_not_verified`, `400 weak_password / invalid_input`, `429` |
+| `POST /email/verify` | `{ token }` | `200 { user }`: the address the link was sent to is confirmed. **Signs nobody in** (no cookie); no sign-in needed | `400 invalid_token`, `429` |
+| `POST /email/resend` | `{ email, turnstileToken? }` (no session needed; a session is not used) | `202 { ok: true }` whatever the address - unknown, unconfirmed, confirmed or disabled; a new link goes out only to an existing, enabled, unconfirmed account (looked up after the answer) | `400 invalid_input / turnstile_failed`, `429` - none depends on the account |
 | `GET /dev/outbox` (development only) | | `200 { messages: [{ kind, to, subject, link, text }] }`, newest first | `404` in production |
 
 Other errors any endpoint can give: `413 payload_too_large` (body over 16 KB), `404 not_found`,
@@ -117,18 +124,23 @@ Other errors any endpoint can give: `413 payload_too_large` (body over 16 KB), `
 
 Notes for the pages:
 
-- Signing in is not blocked by an unconfirmed email; `emailVerified` says whether it is confirmed.
+- A confirmed email address is required (see "Confirmed email" below). After sign-up the page says
+  "check your email" (nobody is signed in); `/login`'s `403 email_not_verified` means "confirm your
+  email first", with a button that posts `{ email }` to `/email/resend`.
 - Email links are `${APP_ORIGIN}/verify-email?token=...` and `${APP_ORIGIN}/reset-password?token=...`;
-  the pages post the token to `/email/verify` or `/password/reset`.
+  the pages post the token to `/email/verify` or `/password/reset`. verify-email.html posts it only
+  when its "Confirm my email" button is pressed - never as the page opens (a mail scanner opening
+  the link must not confirm it for the person).
 - A reset link stays usable after a `weak_password` answer (it is only used up on success).
 - A Turnstile token is checked once: get a fresh one after any failed attempt.
 - `forgot`: only `202` means "a link went out if the account exists"; any other answer (a failed
   security check, a mistyped address, too many tries) must be shown as the error it is.
 - `password/change`: both failures are `401` - tell them apart by `error` (`not_signed_in` →
   sign-in page, `invalid_credentials` → under the current-password field).
-- `email/resend` with `alreadyVerified: true`: say the address is confirmed, not "sent".
-- `email/verify` works with or without a session (the link is the proof); the user it returns is the
-  link's, whoever is signed in in that browser.
+- `email/resend` says `202` for any address: where the address was typed freely (verify-email.html's
+  new-link form), say "if that address has an account waiting to be confirmed, we've sent a link".
+- `email/verify` works with or without a session (the link is the proof) and never signs in; the user
+  it returns is the link's, whoever is signed in in that browser.
 - Password rules: 10 to 256 characters (counted as characters, not bytes), not a very common
   password or trivial pattern (`aaaaaaaaaa`, `1234567890`, `qwertyuiop`...), not the email address.
 
@@ -164,6 +176,18 @@ Cloudflare's limits page on 2026-12-06: Free 10 ms of CPU per request; Paid 30 s
 then $0.02 per million - at ~0.2 s a hash that is ~150,000 sign-ups / sign-ins / resets a month
 before any extra cost.)
 
+**Confirmed email** (the owner, 2026-12-06: "require a confirmed email address"): an account can't be
+used until its address is confirmed. Sign-up makes the account and emails a link, but starts no
+session. `/login` checks the password first (same scrypt work for an unknown email as before) and
+only then, for an unconfirmed address, answers `403 email_not_verified` - so only someone who knows
+the password learns the address isn't confirmed - without a session. The link's page confirms only
+when its button is pressed, and confirming signs nobody in: someone else may have signed up with
+your address (pre-hijacking), and the email says "If you didn't create this account, ignore this
+email". A password reset still proves the address: it confirms it and signs in. As defence in depth,
+every signed-in endpoint (`/me`, `/password/change`) refuses a session whose user isn't confirmed
+(`403 email_not_verified`) and ends it - no such session can be made, but it is checked anyway - and
+confirming an address deletes any session its account had.
+
 **Sessions**: a random 32-byte token in the `pmc_session` cookie (`HttpOnly; Secure; SameSite=Lax;
 Path=/`, 30 days); the database keeps only its SHA-256. The 30 days slide forward when used (at
 most one write per hour), but a session never lasts more than 90 days after sign-in
@@ -176,8 +200,9 @@ was copied). Disabled users (`users.disabled_at`) are signed out at once.
 development). `SameSite=Lax` adds a second layer. There are no CORS headers: the API is same-origin.
 
 **No account enumeration**: a wrong password and an unknown email give the same `401
-invalid_credentials` after the same scrypt work; `forgot` always answers `202` and does the lookup
-and sending after the answer. Sign-up does say `email_taken` (it has to), behind the per-IP limit.
+invalid_credentials` after the same scrypt work (`403 email_not_verified` only after the right
+password); `forgot` and `email/resend` always answer `202` and do the lookup and sending after the
+answer. Sign-up does say `email_taken` (it has to), behind the per-IP limit.
 
 **Rate limits** (fixed windows in the database, so they hold across Worker instances; keys are
 SHA-256 hashes, so no email or IP is stored in the table). "Per IP" counts an IPv6 address by its
@@ -188,19 +213,20 @@ the attempts an IP is refused don't use up an account's allowance.
 | What | Limit |
 |---|---|
 | sign-in, per IP | 50 per 15 min (a whole pool hall may share one IP) |
-| sign-in, per email from one IP | 10 per 15 min (a successful sign-in clears it) |
+| sign-in, per email from one IP | 10 per 15 min (the right password clears it, confirmed or not) |
 | sign-in, per email in total | 60 per hour (stops many IPs guessing one password; one IP alone can't reach it, so it can't lock the owner out; a password reset clears it) |
 | sign-up, per IP | 20 per hour |
 | forgot password, per email / per IP | 5 / 20 per hour |
-| resend verification, per user | 5 per hour |
+| resend the confirmation link, per email / per IP | 5 / 20 per hour (unknown addresses counted alike) |
 | reset / verify link submissions, per IP | 30 per 15 min |
 | password change, per user | 10 per 15 min |
 
 **Links**: reset and verification tokens are 32 random bytes, stored as SHA-256, single use (used up
 atomically). Reset links last 1 hour, and a new one retires the older ones; verification links last
-7 days and only confirm the address they were sent to. A successful reset also confirms the email.
+7 days, only confirm the address they were sent to, and each one sent (sign-up, every resend) works
+until used. A successful reset also confirms the email.
 
-**Turnstile** (optional): when `TURNSTILE_SECRET` is set, sign-up and forgot need a `turnstileToken`,
+**Turnstile** (optional): when `TURNSTILE_SECRET` is set, sign-up, forgot and resend need a `turnstileToken`,
 checked server-side with siteverify (`400 turnstile_failed` otherwise; siteverify not answering in
 10 s counts as failed).
 
@@ -244,7 +270,7 @@ the request. Tests check that one account can't read, list or delete another's r
 | `ALLOWED_ORIGINS` | var | `https://poolmastercounter.com` | comma-separated origins allowed to `POST` |
 | `PASSWORD_PEPPER` | **secret** | none | optional pepper (see above) |
 | `TURNSTILE_SITE_KEY` | var | none | given to the pages by `/config` (only when the secret is set) |
-| `TURNSTILE_SECRET` | **secret** | none | turns Turnstile on for sign-up and forgot |
+| `TURNSTILE_SECRET` | **secret** | none | turns Turnstile on for sign-up, forgot and resend |
 | `EMAIL_PROVIDER` | var | automatic | `cloudflare` (binding), `cloudflare-api`, `resend`, `log` (dev only), `none` |
 | `EMAIL_FROM` / `EMAIL_FROM_NAME` | var | `no-reply@poolmastercounter.com` / `Pool Master Counter` | sender |
 | `CF_ACCOUNT_ID`, `CF_EMAIL_API_TOKEN` | var / **secret** | none | Cloudflare Email Sending REST API (for Node in production) |

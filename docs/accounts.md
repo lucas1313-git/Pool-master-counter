@@ -5,13 +5,31 @@ separate TypeScript service (Hono) with its own database, running on Cloudflare 
 production and on Node.js + SQLite locally. It is not part of the public site build and is not
 deployed yet.
 
-- API: `/api/account/*` (signup, login, logout, me, password forgot/reset/change, email verify/resend)
+- API: `/api/account/*` (signup, login, logout, me, password forgot/reset/change, email verify/resend).
+  A confirmed email address is required to sign in (see below).
 - Run locally with the pages on the same origin: `cd accounts && npm ci && npm run dev` → http://localhost:4900
 - Everything else (security design, schema, environment variables, deploy steps): [`accounts/README.md`](../accounts/README.md)
-- Tests: `cd accounts && npm test && npx tsc --noEmit` (150 tests), `npm run test:workers` (the real
+- Tests: `cd accounts && npm test && npx tsc --noEmit` (164 tests), `npm run test:workers` (the real
   Workers runtime, local D1, no login), and from the repo root `node tests/probe_account_pages.js`
-  (the pages against a fake backend) and `node tests/probe_accounts_e2e.js` (the pages against the real
-  backend in headless Chrome, emailed links read from the dev outbox).
+  (the pages against a fake backend, 97 checks) and `node tests/probe_accounts_e2e.js` (the pages
+  against the real backend in headless Chrome, emailed links read from the dev outbox, 51 checks).
+
+## Confirmed email required (2026-12-06)
+
+The owner: "require a confirmed email address". An account can't be used until its address is
+confirmed:
+
+| | Before | Now |
+|---|---|---|
+| `POST /signup` | `201 { user }`, signed in | `201 { user, confirmationSent: true }`, **no session**; the page shows "📧 Check your email" (the address, Send it again, Sign in) |
+| `POST /login`, unconfirmed address | `200`, signed in | right password: `403 { error: "email_not_verified", message }`, no session; wrong password: `401 invalid_credentials` as before (the password is checked first, with the same work for unknown emails). The page: "Confirm your email address first - we sent you a link when you signed up" + Send the link again |
+| `POST /email/resend` | signed in only; `alreadyVerified` | `{ email, turnstileToken? }`, no session needed; always `202 { ok: true }` (unknown, confirmed or disabled alike - no enumeration); a link only to an existing unconfirmed account; 5 per email / 20 per IP an hour; Turnstile when on |
+| verify-email.html | confirmed as the page opened | confirms only when "Confirm my email" is pressed (a mail scanner opening the link confirms nothing); then "Sign in" (or "Go to my account" if a session exists). Confirming never signs in |
+| `POST /email/verify` | `200 { user }` | the same; also deletes any session the account had (none can exist) |
+| `POST /password/reset` | confirms + signs in | unchanged: the link proves the address |
+| `/me`, `/password/change` | | refuse a session whose user isn't confirmed (`403 email_not_verified`) and end it - defence in depth |
+| account.html | "Not confirmed yet" + Resend | gone: a signed-in user is always confirmed |
+| the email | | "…then you can sign in. … If you didn't create this account, ignore this email." |
 
 ## Security review (2026-12-06)
 
@@ -46,7 +64,8 @@ Contract questions from the pages, settled: forgot with a failed Turnstile → t
 above); password/change answers 401 for both "not signed in" and "wrong current password" - by
 design, told apart by `error` (`not_signed_in` / `invalid_credentials`), the page now checks the
 code only; email/verify works with or without a session (both tested end to end); resend's
-`alreadyVerified` → the pages were wrong (fixed above).
+`alreadyVerified` → the pages were wrong (fixed above; since the confirmed-email change,
+resend takes an address and answers the same for any, so there's no `alreadyVerified` any more).
 
 ## Before going live: for the owner to decide
 
@@ -66,11 +85,13 @@ code only; email/verify works with or without a session (both tested end to end)
    still use up an account's hourly total (60) and keep its owner out for the hour (they can still
    get in with "forgot password", which clears it). Showing Turnstile after a few failures instead of
    refusing would end that.
-5. **Unconfirmed accounts** - anyone can sign up with someone else's address (the real owner gets it
-   back with "forgot password", which signs the squatter out). Require a confirmed email before
-   payments, syncing data or anything shared. The verify page confirms as it opens; a corporate mail
-   scanner that runs scripts could confirm for the recipient - a "Confirm my email" button would stop
-   that.
+5. **Unconfirmed accounts** - done (2026-12-06, above): no account can be used before its address is
+   confirmed, and the verify page has a "Confirm my email" button. Still true: anyone can *create* an
+   account with someone else's address (it can't be used; the owner gets it with "forgot password",
+   or by signing up - `email_taken` - then "forgot password"). If the owner of the address presses
+   "Confirm my email" for an account they didn't make, whoever made it knows its password and can
+   sign in: the email says to ignore it, and the page could ask for the account's password before
+   confirming if that's not enough.
 6. **Before paying customers**: account deletion and data export (GDPR), "sign out everywhere",
    and - if email changes are added - re-confirmation of the new address, a notice to the old one,
    retiring outstanding reset / verify links, and the current password asked for (reset links today
