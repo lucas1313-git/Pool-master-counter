@@ -237,6 +237,14 @@
   // Usage tracking's Turn off, live there too). Without the full page, ⚙️
   // Quick settings holds ▶️ New game, ✏️ Fix a score and 🌙 Tonight itself.
   var FEATURES_BASIC_ON = ["winnerStays", "fixScore", "endNight", "backup"];
+  // 🏆 Only tournament / 🏅 Only league: the board and that one thing, with
+  // ✏️ Fix a score for a wrong tap and 💾 Backup to keep it all safe
+  // (2026-12-06, the owner: "in the setting page I need a "only tournament"
+  // "only league" button to select only what is necessary")
+  var FEATURES_TOURNAMENT_ON = ["tournaments", "fixScore", "backup"];
+  var FEATURES_LEAGUE_ON = ["leagues", "fixScore", "backup"];
+  // the presets that show only their own list (Full shows everything)
+  var FEATURE_PRESETS_ON = { basic: FEATURES_BASIC_ON, tournament: FEATURES_TOURNAMENT_ON, league: FEATURES_LEAGUE_ON };
   var featureSetup = loadFeatureSetup();
   applyFeatureClasses();
 
@@ -246,16 +254,20 @@
   // { id: true } for each feature a preset hides
   function presetFeaturesOff(preset) {
     var off = {};
-    if (preset === "basic") allFeatureIds().forEach(function (id) { if (FEATURES_BASIC_ON.indexOf(id) === -1) off[id] = true; });
+    var on = listPreset(preset) ? FEATURE_PRESETS_ON[preset] : null;
+    if (on) allFeatureIds().forEach(function (id) { if (on.indexOf(id) === -1) off[id] = true; });
     return off;
   }
-  // Basic and Full are worked out from the lists above each time (a feature
-  // added later follows its preset); Custom is the boxes as they were left
-  // (a feature added later starts on).
+  function listPreset(preset) {
+    return Object.prototype.hasOwnProperty.call(FEATURE_PRESETS_ON, preset);
+  }
+  // Basic, Only tournament, Only league and Full are worked out from the
+  // lists above each time (a feature added later follows its preset); Custom
+  // is the boxes as they were left (a feature added later starts on).
   function loadFeatureSetup() {
     var saved = null;
     try { saved = JSON.parse(localStorage.getItem(FEATURES_KEY) || "null"); } catch (e) { saved = null; }
-    if (saved && (saved.preset === "basic" || saved.preset === "full")) return { preset: saved.preset, off: presetFeaturesOff(saved.preset) };
+    if (saved && (saved.preset === "full" || listPreset(saved.preset))) return { preset: saved.preset, off: presetFeaturesOff(saved.preset) };
     if (saved && saved.preset === "custom" && Array.isArray(saved.off)) {
       var off = {};
       saved.off.forEach(function (id) { if (typeof id === "string") off[id] = true; });
@@ -8704,9 +8716,8 @@
     var hidden = allFeatureIds().filter(function (id) { return !featureOn(id); }).length;
     var summary = document.getElementById("features-panel-summary");
     if (summary) {
-      summary.textContent = featureSetup.preset === "basic" ? T("features.summaryBasic")
-        : featureSetup.preset === "full" ? T("features.summaryFull")
-        : TP("features.summaryCustom", hidden, { n: hidden });
+      var summaryKey = { basic: "features.summaryBasic", tournament: "features.summaryTournament", league: "features.summaryLeague", full: "features.summaryFull" }[featureSetup.preset];
+      summary.textContent = summaryKey ? T(summaryKey) : TP("features.summaryCustom", hidden, { n: hidden });
     }
   }
   // a new setup: kept, the page and the board drawn again with it (a menu
@@ -8725,7 +8736,7 @@
   }
   function pickFeaturePreset(preset) {
     setFeatureSetup({ preset: preset, off: presetFeaturesOff(preset) });
-    showToast(T(preset === "basic" ? "features.toastBasic" : "features.toastFull"), "🧩 ");
+    showToast(T({ basic: "features.toastBasic", tournament: "features.toastTournament", league: "features.toastLeague" }[preset] || "features.toastFull"), "🧩 ");
   }
   // one box: Custom from then on - unless the boxes now match a preset
   function toggleFeature(id, on) {
@@ -8734,7 +8745,7 @@
     if (on) delete off[id];
     else off[id] = true;
     var preset = "custom";
-    ["basic", "full"].forEach(function (p) {
+    ["basic", "tournament", "league", "full"].forEach(function (p) {
       var want = presetFeaturesOff(p);
       var same = allFeatureIds().every(function (k) { return !!want[k] === !!off[k]; });
       if (same) preset = p;
@@ -8745,7 +8756,7 @@
     buildFeaturesPanel();
     Array.prototype.forEach.call(document.getElementsByName("features-preset"), function (r) {
       r.addEventListener("change", function () {
-        if (r.checked && (r.value === "basic" || r.value === "full")) pickFeaturePreset(r.value);
+        if (r.checked && (r.value === "full" || listPreset(r.value))) pickFeaturePreset(r.value);
       });
     });
     document.getElementById("features-groups").addEventListener("change", function (e) {

@@ -38,6 +38,8 @@ const ALL = ["teams", "winnerStays", "rotation", "shotClock", "timedSession", "p
   "contacts", "wizard", "backup", "fullPage", "looks", "tips"];
 const BASIC_ON = ["winnerStays", "fixScore", "endNight", "backup"];
 const WANT_OFF = ALL.filter((id) => BASIC_ON.indexOf(id) === -1).sort();
+// 🏆 Only tournament / 🏅 Only league (2026-12-06, the owner: "a "only tournament" "only league" button")
+const ONLY_ON = { tournament: ["tournaments", "fixScore", "backup"], league: ["leagues", "fixScore", "backup"] };
 
 (async () => {
   const site = http.createServer((req, res) => {
@@ -280,6 +282,35 @@ const WANT_OFF = ALL.filter((id) => BASIC_ON.indexOf(id) === -1).sort();
   check("...the race typed in the title and 🔍 Show all again", fullBoard.titleInput && fullBoard.showAll, fullBoard);
   const voiceBack = await page.evaluate(() => window.PMCVoice ? window.PMCVoice.handleText("Kim plus one") : null);
   check("...a voice sentence isn't refused for being hidden any more", voiceBack && !/hidden/.test((voiceBack.result || {}).text || ""), voiceBack && voiceBack.result);
+
+  // ---- 🏆 Only tournament, 🏅 Only league ----
+  for (const [preset, words, mine, other] of [["tournament", /Only tournament/, "menu.tournament", "menu.league"], ["league", /Only league/, "menu.league", "menu.tournament"]]) {
+    await openFeatures();
+    await page.click('label[for="features-preset-' + preset + '"]');
+    await sleep(500);
+    // (what's saved hidden - on the screen, a session switch that's on, Winner Stays here, stays till it's turned off)
+    const off = ((await saved()).off || []).slice().sort(), panel = await panelState();
+    const wantOff = ALL.filter((id) => ONLY_ON[preset].indexOf(id) === -1).sort();
+    check("Only " + preset + ": saved, everything hidden but " + ONLY_ON[preset].join(", ") + "; the panel says so", JSON.stringify(off) === JSON.stringify(wantOff) && (await saved()).preset === preset && panel.preset === preset && JSON.stringify(panel.ticked.sort()) === JSON.stringify(ONLY_ON[preset].slice().sort()) && words.test(panel.summary) && !panel.custom, { off, panel, saved: await saved() });
+    await backToBoard();
+    const menu = await menuKeys();
+    check("...☰ Menu: " + mine + " there, not " + other + " - and New game, Features, Backup", menu.includes(mine) && !menu.includes(other) && ["menu.newGame", "menu.features", "menu.backup"].every((k) => menu.includes(k)) && !menu.includes("menu.challonge"), menu);
+    await page.reload({ waitUntil: "networkidle2" });
+    await boot();
+    const reloaded = await offClasses();
+    check("...kept after a reload (on the screen too, but for Winner Stays, on in this session)", JSON.stringify(reloaded) === JSON.stringify(wantOff.filter((id) => id !== "winnerStays")) && (await saved()).preset === preset, reloaded);
+    await openFeatures();
+    await page.click("#feature-fixScore"); await sleep(300);
+    const unticked = await panelState();
+    await page.click("#feature-fixScore"); await sleep(300);
+    const ticked = await panelState();
+    check("...a box changed: Custom - ticked back: Only " + preset + " again", unticked.preset === "custom" && unticked.custom && ticked.preset === preset, { unticked: unticked.preset, ticked: ticked.preset });
+    await backToBoard();
+  }
+  await openFeatures();
+  await page.click('label[for="features-preset-full"]'); await sleep(400);
+  check("...🧰 Full: every feature back", (await offClasses()).length === 0 && (await saved()).preset === "full");
+  await backToBoard();
 
   // ---- the 1368x738 window and phone width: no sideways scroll ----
   await openFeatures();

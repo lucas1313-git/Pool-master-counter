@@ -80,7 +80,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
-<link rel="stylesheet" href="css/style.css?v=20261206r">
+<link rel="stylesheet" href="css/style.css?v=20261206s">
 <script>
   // Applied synchronously, before the stylesheet paints, so a saved theme
   // never flashes the default look first.
@@ -1011,6 +1011,8 @@
       <div class="features-presets" role="radiogroup" data-i18n-aria-label="features.presetAria" aria-label="Which features">
         <label class="features-preset" for="features-preset-basic"><input type="radio" name="features-preset" id="features-preset-basic" value="basic"> <span class="features-preset-text"><b data-i18n="features.basic">🌱 Basic</b><small data-i18n="features.basicNote">Players, the score, ↩ Undo, Fix a score, Winner Stays and who won tonight - nothing to learn.</small></span></label>
         <label class="features-preset" for="features-preset-full"><input type="radio" name="features-preset" id="features-preset-full" value="full"> <span class="features-preset-text"><b data-i18n="features.full">🧰 Full</b><small data-i18n="features.fullNote">Everything the app can do.</small></span></label>
+        <label class="features-preset" for="features-preset-tournament"><input type="radio" name="features-preset" id="features-preset-tournament" value="tournament"> <span class="features-preset-text"><b data-i18n="features.tournament">🏆 Only tournament</b><small data-i18n="features.tournamentNote">The score cards, 🏆 Tournament and Fix a score - just what a tournament needs.</small></span></label>
+        <label class="features-preset" for="features-preset-league"><input type="radio" name="features-preset" id="features-preset-league" value="league"> <span class="features-preset-text"><b data-i18n="features.league">🏅 Only league</b><small data-i18n="features.leagueNote">The score cards, 🏅 League and Fix a score - just what a league needs.</small></span></label>
         <label class="features-preset hidden" for="features-preset-custom" id="features-preset-custom-option"><input type="radio" name="features-preset" id="features-preset-custom" value="custom" disabled> <span class="features-preset-text"><b data-i18n="features.custom">✏️ Custom</b><small data-i18n="features.customNote">Your own choice of the boxes below.</small></span></label>
       </div>
       <p class="player-stats-note" data-i18n="features.always">Always there: the score cards, ↩ Undo, 👥 Players, ▶️ New game, ☰ Menu, Help and 🧩 Features.</p>
@@ -3557,37 +3559,37 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
 
 <div id="day-report-print-view" class="hidden"></div>
 
-<script src="js/analytics.js?v=20261206r"></script>
-<script src="js/pairing.js?v=20261206r"></script>
-<script src="js/big-store.js?v=20261206r"></script>
-<script src="js/mp4-clip.js?v=20261206r"></script>
-<script src="js/recording-consent.js?v=20261206r"></script>
-<script src="js/local-recorder.js?v=20261206r"></script>
-<script src="js/lib/pool-day.js?v=20261206r"></script>
-<script src="js/lib/race-math.js?v=20261206r"></script>
-<script src="js/lib/leaderboard-methods.js?v=20261206r"></script>
-<script src="js/lib/pdf-images.js?v=20261206r"></script>
-<script src="js/lib/history-charts.js?v=20261206r"></script>
-<script src="js/lib/handicaps.js?v=20261206r"></script>
-<script src="js/lib/brackets.js?v=20261206r"></script>
-<script src="js/lib/league.js?v=20261206r"></script>
-<script src="js/lib/events.js?v=20261206r"></script>
-<script src="js/lib/chips.js?v=20261206r"></script>
-<script src="js/lib/highlights.js?v=20261206r"></script>
-<script src="js/lib/score-bug.js?v=20261206r"></script>
-<script src="js/lib/payouts.js?v=20261206r"></script>
-<script src="js/lib/night-timeline.js?v=20261206r"></script>
-<script src="js/lib/day-races.js?v=20261206r"></script>
-<script src="js/night-map.js?v=20261206r"></script>
-<script src="js/night-braid.js?v=20261206r"></script>
-<script src="js/night-play.js?v=20261206r"></script>
-<script src="js/app.js?v=20261206r"></script>
-<script src="js/camera-client.js?v=20261206r"></script>
-<script src="js/voice.js?v=20261206r"></script>
+<script src="js/analytics.js?v=20261206s"></script>
+<script src="js/pairing.js?v=20261206s"></script>
+<script src="js/big-store.js?v=20261206s"></script>
+<script src="js/mp4-clip.js?v=20261206s"></script>
+<script src="js/recording-consent.js?v=20261206s"></script>
+<script src="js/local-recorder.js?v=20261206s"></script>
+<script src="js/lib/pool-day.js?v=20261206s"></script>
+<script src="js/lib/race-math.js?v=20261206s"></script>
+<script src="js/lib/leaderboard-methods.js?v=20261206s"></script>
+<script src="js/lib/pdf-images.js?v=20261206s"></script>
+<script src="js/lib/history-charts.js?v=20261206s"></script>
+<script src="js/lib/handicaps.js?v=20261206s"></script>
+<script src="js/lib/brackets.js?v=20261206s"></script>
+<script src="js/lib/league.js?v=20261206s"></script>
+<script src="js/lib/events.js?v=20261206s"></script>
+<script src="js/lib/chips.js?v=20261206s"></script>
+<script src="js/lib/highlights.js?v=20261206s"></script>
+<script src="js/lib/score-bug.js?v=20261206s"></script>
+<script src="js/lib/payouts.js?v=20261206s"></script>
+<script src="js/lib/night-timeline.js?v=20261206s"></script>
+<script src="js/lib/day-races.js?v=20261206s"></script>
+<script src="js/night-map.js?v=20261206s"></script>
+<script src="js/night-braid.js?v=20261206s"></script>
+<script src="js/night-play.js?v=20261206s"></script>
+<script src="js/app.js?v=20261206s"></script>
+<script src="js/camera-client.js?v=20261206s"></script>
+<script src="js/voice.js?v=20261206s"></script>
 <script>
   // The app opens with no network (sw.js, P21) - on http(s) only, not in the iOS app
   if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol) && !(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) {
-    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261206r").catch(function () {}); });
+    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261206s").catch(function () {}); });
   }
 </script>
 </body>
