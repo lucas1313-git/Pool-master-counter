@@ -1,0 +1,64 @@
+// Cloudflare Workers entry: the accounts API over the D1 binding `DB`.
+// Planned route: poolmastercounter.com/api/account/* (same origin as the pages). See wrangler.jsonc.
+import { createAccountsApp, type Deps } from './app.ts';
+import { loadConfig } from './config.ts';
+import type { SqlDatabase } from './db.ts';
+import { OutboxSender, selectEmailSender, type CloudflareEmailBinding } from './email.ts';
+import { createPasswordHasher } from './password.ts';
+import { cleanup } from './store.ts';
+import { createTurnstileVerifier } from './turnstile.ts';
+
+export interface WorkerEnv {
+  DB: SqlDatabase;
+  /** Cloudflare Email Sending binding ("send_email" in wrangler.jsonc). */
+  EMAIL?: CloudflareEmailBinding;
+  [name: string]: unknown;
+}
+
+interface ExecutionContextLike {
+  waitUntil(promise: Promise<unknown>): void;
+}
+
+type Shared = Omit<Deps, 'clientIp' | 'defer'>;
+
+// Built once per isolate (the env object stays the same between requests); the dev outbox lives as
+// long as the isolate, which is enough for `wrangler dev`.
+let shared: { env: WorkerEnv; deps: Shared } | null = null;
+
+function sharedDeps(env: WorkerEnv): Shared {
+  if (shared?.env === env) return shared.deps;
+  const config = loadConfig(env, { dev: false });
+  const devOutbox = config.dev ? new OutboxSender() : undefined;
+  const email = selectEmailSender(env, config, env.EMAIL ?? null, devOutbox);
+  const deps: Shared = {
+    db: env.DB,
+    config,
+    email,
+    hasher: createPasswordHasher({ pepper: config.passwordPepper }),
+    turnstile: config.turnstileSecret ? createTurnstileVerifier(config.turnstileSecret) : null,
+    now: Date.now,
+    devOutbox: devOutbox && email === devOutbox ? devOutbox : null,
+  };
+  shared = { env, deps };
+  return deps;
+}
+
+const app = createAccountsApp((c) => {
+  const env = c.env as WorkerEnv;
+  const ctx = c.executionCtx as ExecutionContextLike;
+  return {
+    ...sharedDeps(env),
+    clientIp: c.req.header('cf-connecting-ip') ?? null,
+    defer: (task) => ctx.waitUntil(task),
+  };
+});
+
+export default {
+  fetch(request: Request, env: WorkerEnv, ctx: ExecutionContextLike): Response | Promise<Response> {
+    return app.fetch(request, env, ctx as never);
+  },
+  // Daily housekeeping (cron in wrangler.jsonc): expired sessions, old tokens, stale counters.
+  scheduled(_event: unknown, env: WorkerEnv, ctx: ExecutionContextLike): void {
+    ctx.waitUntil(cleanup(env.DB, Date.now()));
+  },
+};

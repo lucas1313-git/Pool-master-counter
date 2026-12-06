@@ -1,0 +1,246 @@
+// Outgoing email (verification and password-reset links), behind one small interface so the
+// provider can change without touching the routes.
+//
+//   cloudflare      Cloudflare Email Sending through the Worker binding env.EMAIL (production default
+//                   on Workers once the domain is onboarded). No API key needed.
+//   cloudflare-api  Cloudflare Email Sending REST API (for the Node runtime): CF_ACCOUNT_ID + CF_EMAIL_API_TOKEN.
+//   resend          Resend's HTTP API: RESEND_API_KEY. A fallback if Cloudflare Email Sending isn't available.
+//   log             Development outbox: keeps the last messages in memory and prints them, links
+//                   included, to the console. Never in production (it prints the secret links).
+//   (none)          Production without a provider: messages are dropped with a warning (no content logged).
+import type { Config, EnvVars } from './config.ts';
+
+export interface EmailMessage {
+  kind: 'verify-email' | 'reset-password';
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+  /** The link inside the message; kept separately so the dev outbox / tests can read it. */
+  link: string;
+}
+
+export interface EmailSender {
+  readonly provider: string;
+  send(message: EmailMessage): Promise<void>;
+}
+
+type FetchFn = typeof fetch;
+
+/** The part of Cloudflare's send_email binding we use (see Cloudflare Email Service "Workers API"). */
+export interface CloudflareEmailBinding {
+  send(message: {
+    from: string | { email: string; name: string };
+    to: string | string[];
+    subject: string;
+    text?: string;
+    html?: string;
+  }): Promise<{ messageId: string }>;
+}
+
+export class OutboxSender implements EmailSender {
+  readonly provider = 'log';
+  readonly messages: EmailMessage[] = [];
+  private readonly print: boolean;
+  constructor(options: { print?: boolean } = {}) {
+    this.print = options.print ?? true;
+  }
+  async send(message: EmailMessage): Promise<void> {
+    this.messages.push(message);
+    if (this.messages.length > 100) this.messages.shift();
+    if (this.print) {
+      // Development only: prints the link so it can be opened locally.
+      console.log(`[accounts:dev-outbox] to=${message.to} subject="${message.subject}"\n  ${message.link}`);
+    }
+  }
+  /** The newest message sent to `to` (optionally of one kind). */
+  latest(to: string, kind?: EmailMessage['kind']): EmailMessage | undefined {
+    for (let i = this.messages.length - 1; i >= 0; i--) {
+      const m = this.messages[i];
+      if (m && m.to === to.toLowerCase() && (!kind || m.kind === kind)) return m;
+    }
+    return undefined;
+  }
+}
+
+export class DisabledSender implements EmailSender {
+  readonly provider = 'none';
+  async send(message: EmailMessage): Promise<void> {
+    console.warn(`[accounts] no email provider configured; a "${message.kind}" email was not sent`);
+  }
+}
+
+export class CloudflareBindingSender implements EmailSender {
+  readonly provider = 'cloudflare';
+  private readonly binding: CloudflareEmailBinding;
+  private readonly from: { email: string; name: string };
+  constructor(binding: CloudflareEmailBinding, from: { email: string; name: string }) {
+    this.binding = binding;
+    this.from = from;
+  }
+  async send(message: EmailMessage): Promise<void> {
+    await this.binding.send({
+      from: this.from,
+      to: message.to,
+      subject: message.subject,
+      text: message.text,
+      html: message.html,
+    });
+  }
+}
+
+async function failIfNotOk(provider: string, response: Response): Promise<void> {
+  if (response.ok) return;
+  // Provider error bodies don't contain our secrets, but keep the log short anyway.
+  const body = (await response.text().catch(() => '')).slice(0, 300);
+  throw new Error(`${provider} email API answered ${response.status}: ${body}`);
+}
+
+export class CloudflareApiSender implements EmailSender {
+  readonly provider = 'cloudflare-api';
+  private readonly accountId: string;
+  private readonly token: string;
+  private readonly from: { email: string; name: string };
+  private readonly fetchFn: FetchFn;
+  constructor(accountId: string, token: string, from: { email: string; name: string }, fetchFn: FetchFn = fetch) {
+    this.accountId = accountId;
+    this.token = token;
+    this.from = from;
+    this.fetchFn = fetchFn;
+  }
+  async send(message: EmailMessage): Promise<void> {
+    const url = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(this.accountId)}/email/sending/send`;
+    const response = await this.fetchFn(url, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${this.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        from: { address: this.from.email, name: this.from.name },
+        to: message.to,
+        subject: message.subject,
+        text: message.text,
+        html: message.html,
+      }),
+    });
+    await failIfNotOk('Cloudflare', response);
+  }
+}
+
+export class ResendSender implements EmailSender {
+  readonly provider = 'resend';
+  private readonly apiKey: string;
+  private readonly from: { email: string; name: string };
+  private readonly fetchFn: FetchFn;
+  constructor(apiKey: string, from: { email: string; name: string }, fetchFn: FetchFn = fetch) {
+    this.apiKey = apiKey;
+    this.from = from;
+    this.fetchFn = fetchFn;
+  }
+  async send(message: EmailMessage): Promise<void> {
+    const response = await this.fetchFn('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${this.apiKey}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        from: `${this.from.name} <${this.from.email}>`,
+        to: [message.to],
+        subject: message.subject,
+        text: message.text,
+        html: message.html,
+      }),
+    });
+    await failIfNotOk('Resend', response);
+  }
+}
+
+function env(envVars: EnvVars, name: string): string | null {
+  const v = envVars[name];
+  return typeof v === 'string' && v.trim() !== '' ? v.trim() : null;
+}
+
+/** Picks the sender from EMAIL_PROVIDER, or from what is configured when it isn't set. */
+export function selectEmailSender(
+  envVars: EnvVars,
+  config: Config,
+  binding?: CloudflareEmailBinding | null,
+  devOutbox?: OutboxSender,
+): EmailSender {
+  const from = { email: config.emailFrom, name: config.emailFromName };
+  const wanted = env(envVars, 'EMAIL_PROVIDER')?.toLowerCase() ?? null;
+  const accountId = env(envVars, 'CF_ACCOUNT_ID');
+  const cfToken = env(envVars, 'CF_EMAIL_API_TOKEN');
+  const resendKey = env(envVars, 'RESEND_API_KEY');
+
+  const outbox = () => devOutbox ?? new OutboxSender();
+  const choice = wanted ?? (config.dev ? 'log' : binding ? 'cloudflare' : accountId && cfToken ? 'cloudflare-api' : resendKey ? 'resend' : 'none');
+
+  switch (choice) {
+    case 'cloudflare':
+      if (binding) return new CloudflareBindingSender(binding, from);
+      break;
+    case 'cloudflare-api':
+      if (accountId && cfToken) return new CloudflareApiSender(accountId, cfToken, from);
+      break;
+    case 'resend':
+      if (resendKey) return new ResendSender(resendKey, from);
+      break;
+    case 'log':
+      if (config.dev) return outbox();
+      console.error('[accounts] EMAIL_PROVIDER=log is only allowed in development; emails are disabled');
+      return new DisabledSender();
+    case 'none':
+      return new DisabledSender();
+  }
+  console.error(`[accounts] EMAIL_PROVIDER "${choice}" is not configured completely; emails are disabled`);
+  return new DisabledSender();
+}
+
+// ---------------------------------------------------------------------------------------------
+// Messages
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
+}
+
+function layout(title: string, greeting: string, lines: string[], button: string, link: string, after: string): string {
+  const paragraphs = lines.map((l) => `<p style="margin:0 0 16px">${escapeHtml(l)}</p>`).join('');
+  return `<!doctype html><html><body style="margin:0;padding:24px;background:#f4f4f4;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1a1a1a">
+<div style="max-width:520px;margin:0 auto;background:#ffffff;border-radius:12px;padding:28px">
+<h1 style="font-size:20px;margin:0 0 16px">${escapeHtml(title)}</h1>
+<p style="margin:0 0 16px">${escapeHtml(greeting)}</p>${paragraphs}
+<p style="margin:24px 0"><a href="${escapeHtml(link)}" style="background:#0b6e4f;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:8px;display:inline-block;font-weight:600">${escapeHtml(button)}</a></p>
+<p style="margin:0 0 16px;font-size:13px;color:#555">If the button doesn't work, copy this link into your browser:<br><span style="word-break:break-all">${escapeHtml(link)}</span></p>
+<p style="margin:0;font-size:13px;color:#555">${escapeHtml(after)}</p>
+</div></body></html>`;
+}
+
+function greeting(name: string | null): string {
+  return name ? `Hi ${name},` : 'Hi,';
+}
+
+export function verificationEmail(to: string, name: string | null, link: string): EmailMessage {
+  const title = 'Confirm your email';
+  const lines = ['Thanks for creating a Pool Master Counter account. Please confirm this is your email address.'];
+  const after = "This link works for 7 days. If you didn't create an account, you can ignore this email.";
+  return {
+    kind: 'verify-email',
+    to,
+    subject: 'Confirm your email for Pool Master Counter',
+    text: `${greeting(name)}\n\n${lines.join('\n\n')}\n\nConfirm your email:\n${link}\n\n${after}\n\nPool Master Counter`,
+    html: layout(title, greeting(name), lines, 'Confirm my email', link, after),
+    link,
+  };
+}
+
+export function passwordResetEmail(to: string, name: string | null, link: string): EmailMessage {
+  const title = 'Reset your password';
+  const lines = ['Someone (hopefully you) asked to reset the password of your Pool Master Counter account.'];
+  const after =
+    "This link works for 1 hour and only once. If you didn't ask for it, ignore this email - your password stays the same.";
+  return {
+    kind: 'reset-password',
+    to,
+    subject: 'Reset your Pool Master Counter password',
+    text: `${greeting(name)}\n\n${lines.join('\n\n')}\n\nChoose a new password:\n${link}\n\n${after}\n\nPool Master Counter`,
+    html: layout(title, greeting(name), lines, 'Choose a new password', link, after),
+    link,
+  };
+}
