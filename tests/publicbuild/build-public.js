@@ -14,7 +14,9 @@ const out = path.resolve(process.argv[3]);
 const esbuild = require(path.join(repo, "installer/node_modules/esbuild"));
 
 const ROOT_FILES = ["index.html", "camera.html", "record.html", "cues.html", "overlay.html", "follow.html", "manifest.json", "sw.js",
-  "about.html", "about.fr.html", "about.es.html", "about.tl.html", "about.zh-yue.html"];
+  "about.html", "about.fr.html", "about.es.html", "about.tl.html", "about.zh-yue.html",
+  // for search engines on poolmastercounter.com (the Mac app's own file lists don't need them)
+  "robots.txt", "sitemap.xml"];
 const DIRS = ["css", "js", "languages", "icons", "camera", "data", "settings", "rules", "docs/screenshots"];
 // source-only files inside the copied folders
 const SKIP = [/(^|\/)README\.md$/, /^camera\/models\/(osnet|dinov2|depth|segment)\/convert\.py$/, /(^|\/)\.DS_Store$/];
