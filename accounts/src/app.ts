@@ -13,7 +13,8 @@ import { ApiError, emailNotVerified, invalidCredentials, invalidToken, notSigned
 import type { PasswordHasher } from './password.ts';
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, passwordProblem } from './password-policy.ts';
 import { clearRateLimit, hitRateLimit, RATE_LIMITS, type RateLimitBucket, type RateLimitRule } from './rate-limit.ts';
-import { bodyLimitFor, isSiteManager, joinInvitedSpaces, registerSpaceRoutes, siteManagerSetupNeeded } from './spaces.ts';
+import { bodyLimitFor, joinInvitedSpaces, registerSpaceRoutes } from './spaces.ts';
+import { isSuperManager, superManagerSetupNeeded } from './super-managers.ts';
 import {
   consumeEmailVerification,
   consumePasswordReset,
@@ -411,19 +412,23 @@ export function createAccountsApp(resolve: DepsResolver): Hono<AppEnv> {
     return c.body(null, 204);
   });
 
-  // GET /me - siteManager: whether ADMIN_EMAILS makes this (confirmed) user a site manager; for that address
-  // alone, before its one reset, siteManagerSetup: true (/admin then says "Forgot password" once). phone: the
-  // person's own (null for an account made before it was asked for) - this is the one answer that has it.
+  // GET /me - superManager: whether this (confirmed) user is a super manager - the ADMIN_EMAILS address or one named
+  // by another super manager, its password set once with "Forgot password" (src/super-managers.ts); siteManager is
+  // the same, under the name the pages used first. For that account alone, before its one reset,
+  // superManagerSetup / siteManagerSetup: true (/admin then says "Forgot password" once). phone: the person's own
+  // (null for an account made before it was asked for) - this is the one answer that has it.
   app.get('/me', async (c) => {
     const session = await requireSession(c);
-    const config = deps(c).config;
-    const setup = siteManagerSetupNeeded(config, session.user);
+    const d = deps(c);
+    const setup = await superManagerSetupNeeded(d.db, d.config, session.user);
+    const isSuper = await isSuperManager(d.db, d.config, session.user, d.now());
     return c.json({
       user: {
         ...publicUser(session.user),
         phone: session.user.phone ?? null,
-        siteManager: isSiteManager(config, session.user),
-        ...(setup ? { siteManagerSetup: true } : {}),
+        superManager: isSuper,
+        siteManager: isSuper,
+        ...(setup ? { superManagerSetup: true, siteManagerSetup: true } : {}),
       },
     });
   });
@@ -443,8 +448,8 @@ export function createAccountsApp(resolve: DepsResolver): Hono<AppEnv> {
     const now = d.now();
     await setPhone(d.db, session.user.id, phone, now);
     await audit(c, { type: 'phone_changed', userId: session.user.id, accountId: session.user.account_id });
-    const config = d.config;
-    return c.json({ user: { ...publicUser(session.user), phone, siteManager: isSiteManager(config, session.user) } });
+    const isSuper = await isSuperManager(d.db, d.config, session.user, now);
+    return c.json({ user: { ...publicUser(session.user), phone, superManager: isSuper, siteManager: isSuper } });
   });
 
   // POST /password/forgot { email, turnstileToken? } - always 202, whether or not the account exists.

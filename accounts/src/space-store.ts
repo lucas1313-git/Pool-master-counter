@@ -12,6 +12,8 @@
 import { Buffer } from 'node:buffer';
 import { newId, newInviteCode, newSpaceId, sha256Hex } from './crypto.ts';
 import type { SqlDatabase, SqlStatement } from './db.ts';
+import { clubCountedStatements } from './club-store.ts';
+import { importCleanupStatements } from './club-import.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -58,10 +60,25 @@ export interface SpaceRow {
   updated_at: number;
   deleted_at: number | null;
   deleted_by: string | null;
+  /** The Club's serial number (migration 0006): C-000001 when shown. */
+  serial: number | null;
+  game_count: number;
+  games_bytes: number;
 }
 
 const SPACE_COLUMNS =
-  's.id, s.name, s.invite_code, s.seq, s.purged_seq, s.size_bytes, s.doc_count, s.created_by, s.created_at, s.updated_at, s.deleted_at, s.deleted_by';
+  's.id, s.name, s.invite_code, s.seq, s.purged_seq, s.size_bytes, s.doc_count, s.created_by, s.created_at, s.updated_at, s.deleted_at, s.deleted_by, s.serial, s.game_count, s.games_bytes';
+
+/**
+ * SQL for how many Clubs count against a user's allowance (SPACES_PER_USER), the user bound at ?<user>: the live
+ * Clubs they own, plus the deleted ones they CREATED until purged - not deleted ones they were handed (security
+ * review 2026-12-07, finding 6: a Club handed to someone and deleted used up their allowance for 30 days).
+ */
+function allowanceUsed(user: number): string {
+  return `((SELECT COUNT(*) FROM space_members am JOIN spaces asp ON asp.id = am.space_id
+            WHERE am.user_id = ?${user} AND am.role = 'owner' AND asp.deleted_at IS NULL)
+         + (SELECT COUNT(*) FROM spaces dsp WHERE dsp.created_by = ?${user} AND dsp.deleted_at IS NOT NULL))`;
+}
 
 function changes(result: unknown): number {
   const meta = (result as { meta?: { changes?: unknown } } | null | undefined)?.meta;
@@ -114,8 +131,9 @@ export async function findSpaceWithRole(
 }
 
 /**
- * Creates a space with its creator as owner - unless they already own `maxOwned` (deleted ones awaiting
- * their purge count too). Checked in the same statement as the insert, so parallel requests can't pass it.
+ * Creates a space with its creator as owner - unless their allowance is used up (`maxOwned`: the live Clubs they
+ * own, plus the deleted ones they created until purged). Checked in the same statement as the insert, so parallel
+ * requests can't pass it. It takes the next serial number (C-000001...), never one used before.
  */
 export async function createSpace(
   db: SqlDatabase,
@@ -125,11 +143,14 @@ export async function createSpace(
   const [made] = await db.batch([
     db
       .prepare(
-        `INSERT INTO spaces (id, name, invite_code, seq, purged_seq, size_bytes, doc_count, created_by, created_at, updated_at)
-         SELECT ?1, ?2, ?3, 0, 0, 0, 0, ?4, ?5, ?5
-         WHERE (SELECT COUNT(*) FROM space_members m WHERE m.user_id = ?4 AND m.role = 'owner') < ?6`,
+        `INSERT INTO spaces (id, name, invite_code, seq, purged_seq, size_bytes, doc_count, created_by, created_at, updated_at, serial)
+         SELECT ?1, ?2, ?3, 0, 0, 0, 0, ?4, ?5, ?5, (SELECT value + 1 FROM counters WHERE name = 'space_serial')
+         WHERE ${allowanceUsed(4)} < ?6`,
       )
       .bind(id, input.name, newInviteCode(), input.userId, input.now, input.maxOwned),
+    db
+      .prepare("UPDATE counters SET value = value + 1 WHERE name = 'space_serial' AND EXISTS (SELECT 1 FROM spaces WHERE id = ?1)")
+      .bind(id),
     db
       .prepare(
         `INSERT INTO space_members (space_id, user_id, role, added_by, created_at, updated_at)
@@ -140,9 +161,13 @@ export async function createSpace(
   return changes(made) === 1 ? id : null;
 }
 
+/** How many Clubs count against this user's allowance (see allowanceUsed). */
+export const countAllowanceUsed = (db: SqlDatabase, userId: string) => countRow(db, `SELECT ${allowanceUsed(1)} AS n`, userId);
+
 export interface MySpaceRow {
   id: string;
   name: string;
+  serial: number | null;
   role: SpaceRole;
   seq: number;
   size_bytes: number;
@@ -153,7 +178,7 @@ export interface MySpaceRow {
   member_count: number;
 }
 
-const MY_SPACE_SELECT = `SELECT s.id, s.name, m.role, s.seq, s.size_bytes, s.doc_count, s.created_at, s.updated_at, l.player_name,
+const MY_SPACE_SELECT = `SELECT s.id, s.name, s.serial, m.role, s.seq, s.size_bytes, s.doc_count, s.created_at, s.updated_at, l.player_name,
     (SELECT COUNT(*) FROM space_members c WHERE c.space_id = s.id) AS member_count
   FROM space_members m JOIN spaces s ON s.id = m.space_id
   LEFT JOIN space_player_links l ON l.space_id = m.space_id AND l.user_id = m.user_id`;
@@ -219,23 +244,30 @@ export async function regenerateInviteCode(db: SqlDatabase, spaceId: string, act
   return r.meta.changes === 1 ? code : null;
 }
 
+/**
+ * Soft-deletes a Club (the owner or a super manager). Its games stop counting at once - ratings, histories,
+ * Leaderboards (src/club-store.ts clubCountedStatements) - and a hand-over waiting there goes.
+ */
 export async function softDeleteSpace(db: SqlDatabase, spaceId: string, actor: Actor, now: number): Promise<boolean> {
-  const r = await db
-    .prepare(
-      `UPDATE spaces SET deleted_at = ?2, deleted_by = ?3, updated_at = ?2 WHERE id = ?1 AND deleted_at IS NULL AND ${authority(1, 3, 4, ['owner'])}`,
-    )
-    .bind(spaceId, now, actor.userId, sm(actor))
-    .run();
-  return r.meta.changes === 1;
+  const [r] = await db.batch([
+    db
+      .prepare(
+        `UPDATE spaces SET deleted_at = ?2, deleted_by = ?3, updated_at = ?2 WHERE id = ?1 AND deleted_at IS NULL AND ${authority(1, 3, 4, ['owner'])}`,
+      )
+      .bind(spaceId, now, actor.userId, sm(actor)),
+    ...clubCountedStatements(db, spaceId, 0, 'EXISTS (SELECT 1 FROM spaces dl WHERE dl.id = ?1 AND dl.deleted_at = ?2)', [now]),
+    db.prepare('DELETE FROM space_handovers WHERE space_id = ?1 AND EXISTS (SELECT 1 FROM spaces dl WHERE dl.id = ?1 AND dl.deleted_at = ?2)').bind(spaceId, now),
+  ]);
+  return changes(r) === 1;
 }
 
-/** Site managers only (the route checks): brings a soft-deleted space back before its purge. */
+/** Site managers only (the route checks): brings a soft-deleted space back before its purge - its games count again. */
 export async function restoreSpace(db: SqlDatabase, spaceId: string, now: number): Promise<boolean> {
-  const r = await db
-    .prepare('UPDATE spaces SET deleted_at = NULL, deleted_by = NULL, updated_at = ?2 WHERE id = ?1 AND deleted_at IS NOT NULL')
-    .bind(spaceId, now)
-    .run();
-  return r.meta.changes === 1;
+  const [r] = await db.batch([
+    db.prepare('UPDATE spaces SET deleted_at = NULL, deleted_by = NULL, updated_at = ?2 WHERE id = ?1 AND deleted_at IS NOT NULL').bind(spaceId, now),
+    ...clubCountedStatements(db, spaceId, 1, 'EXISTS (SELECT 1 FROM spaces rs WHERE rs.id = ?1 AND rs.deleted_at IS NULL AND rs.updated_at = ?2)', [now]),
+  ]);
+  return changes(r) === 1;
 }
 
 /**
@@ -268,6 +300,125 @@ export async function transferOwnership(
     ownerGuard(db, spaceId),
   ]);
   return changes(results[0]) === 1 && changes(results[1]) === 1;
+}
+
+// ---- hand-overs that wait for the new owner ---------------------------------------------------
+// (security review 2026-12-07, finding 6: a Club could be handed to a stranger - who then couldn't leave it, and
+// whose allowance it used. Now the person offered it says yes first: POST /spaces/:id/transfer makes the offer,
+// they accept or decline it.)
+
+export const HANDOVER_TTL_MS = 14 * DAY;
+
+export interface HandoverRow {
+  space_id: string;
+  from_user_id: string;
+  to_user_id: string;
+  offered_by: string | null;
+  created_at: number;
+  expires_at: number;
+}
+
+/**
+ * Offers the Club to one of its managers or players (the owner, or a super manager on the owner's behalf): one offer
+ * per Club, a new one replacing the last. Null when not allowed or the target isn't a manager or player there.
+ */
+export async function offerHandover(db: SqlDatabase, input: { spaceId: string; toUserId: string; actor: Actor; now: number }): Promise<HandoverRow | null> {
+  const { spaceId, toUserId, actor, now } = input;
+  const row = await db
+    .prepare(
+      `INSERT INTO space_handovers (space_id, from_user_id, to_user_id, offered_by, created_at, expires_at)
+       SELECT ?1, o.user_id, ?2, ?3, ?4, ?5 FROM space_members o
+       WHERE o.space_id = ?1 AND o.role = 'owner' AND o.user_id <> ?2 AND ${live(1)} AND ${authority(1, 3, 6, ['owner'])}
+         AND EXISTS (SELECT 1 FROM space_members t WHERE t.space_id = ?1 AND t.user_id = ?2 AND t.role IN ('manager', 'player'))
+       ON CONFLICT (space_id) DO UPDATE SET from_user_id = excluded.from_user_id, to_user_id = excluded.to_user_id,
+         offered_by = excluded.offered_by, created_at = excluded.created_at, expires_at = excluded.expires_at
+       RETURNING space_id, from_user_id, to_user_id, offered_by, created_at, expires_at`,
+    )
+    .bind(spaceId, toUserId, actor.userId, now, now + HANDOVER_TTL_MS, sm(actor))
+    .first<HandoverRow>();
+  return row ?? null;
+}
+
+/** The offer waiting in a Club (still valid: unexpired, its maker still the owner, its target still a member). */
+export async function handoverOf(db: SqlDatabase, spaceId: string, now: number): Promise<HandoverRow | null> {
+  return db
+    .prepare(
+      `SELECT h.space_id, h.from_user_id, h.to_user_id, h.offered_by, h.created_at, h.expires_at FROM space_handovers h
+       WHERE h.space_id = ?1 AND h.expires_at > ?2
+         AND EXISTS (SELECT 1 FROM space_members o WHERE o.space_id = h.space_id AND o.user_id = h.from_user_id AND o.role = 'owner')
+         AND EXISTS (SELECT 1 FROM space_members t WHERE t.space_id = h.space_id AND t.user_id = h.to_user_id AND t.role IN ('manager', 'player'))`,
+    )
+    .bind(spaceId, now)
+    .first<HandoverRow>();
+}
+
+/** The valid offers waiting for this user, with their Clubs (live ones). */
+export async function handoversFor(db: SqlDatabase, userId: string, now: number): Promise<Array<HandoverRow & { space_name: string; serial: number | null }>> {
+  const { results } = await db
+    .prepare(
+      `SELECT h.space_id, h.from_user_id, h.to_user_id, h.offered_by, h.created_at, h.expires_at, s.name AS space_name, s.serial
+       FROM space_handovers h JOIN spaces s ON s.id = h.space_id AND s.deleted_at IS NULL
+       WHERE h.to_user_id = ?1 AND h.expires_at > ?2
+         AND EXISTS (SELECT 1 FROM space_members o WHERE o.space_id = h.space_id AND o.user_id = h.from_user_id AND o.role = 'owner')
+         AND EXISTS (SELECT 1 FROM space_members t WHERE t.space_id = h.space_id AND t.user_id = h.to_user_id AND t.role IN ('manager', 'player'))
+       ORDER BY h.created_at DESC LIMIT 50`,
+    )
+    .bind(userId, now)
+    .all<HandoverRow & { space_name: string; serial: number | null }>();
+  return results;
+}
+
+/**
+ * The person offered the Club accepts: they're the owner, the old owner a manager - in one transaction, only while
+ * the offer is valid (unexpired, its maker still the owner, they still a manager or player) and their own allowance
+ * has room. The owner guard ends the batch if the Club would be left without exactly one owner. Returns the old
+ * owner's id, or null when nothing happened.
+ */
+export async function acceptHandover(db: SqlDatabase, input: { spaceId: string; userId: string; maxOwned: number; now: number }): Promise<string | null> {
+  const { spaceId, userId, maxOwned, now } = input;
+  const offer = await handoverOf(db, spaceId, now);
+  if (!offer || offer.to_user_id !== userId) return null;
+  let results: unknown[];
+  try {
+    results = await db.batch([
+    db
+      .prepare(
+        `UPDATE space_members SET role = 'manager', updated_at = ?4
+         WHERE space_id = ?1 AND role = 'owner' AND user_id = ?3 AND ${live(1)}
+           AND EXISTS (SELECT 1 FROM space_handovers h WHERE h.space_id = ?1 AND h.to_user_id = ?2 AND h.from_user_id = ?3 AND h.expires_at > ?4)
+           AND EXISTS (SELECT 1 FROM space_members t WHERE t.space_id = ?1 AND t.user_id = ?2 AND t.role IN ('manager', 'player'))`,
+      )
+      .bind(spaceId, userId, offer.from_user_id, now),
+    db
+      .prepare(
+        `UPDATE space_members SET role = 'owner', updated_at = ?3
+         WHERE space_id = ?1 AND user_id = ?2 AND role IN ('manager', 'player')
+           AND NOT EXISTS (SELECT 1 FROM space_members o WHERE o.space_id = ?1 AND o.role = 'owner')
+           AND ${allowanceUsed(2)} < ?4`,
+      )
+      .bind(spaceId, userId, now, maxOwned),
+    ownerGuard(db, spaceId),
+    db
+      .prepare("DELETE FROM space_handovers WHERE space_id = ?1 AND EXISTS (SELECT 1 FROM space_members o WHERE o.space_id = ?1 AND o.user_id = ?2 AND o.role = 'owner')")
+      .bind(spaceId, userId),
+    ]);
+  } catch (err) {
+    // (the owner guard: the old owner stepped down but the new one couldn't step up - their allowance, or a change
+    // a moment ago. Nothing happened.)
+    if (err instanceof Error && /constraint failed/i.test(err.message)) return null;
+    throw err;
+  }
+  return changes(results[0]) === 1 && changes(results[1]) === 1 ? offer.from_user_id : null;
+}
+
+/** The person offered says no, or the owner (or a super manager) takes the offer back. */
+export async function dropHandover(db: SqlDatabase, input: { spaceId: string; by: 'target' | 'owner'; actor: Actor }): Promise<boolean> {
+  const { spaceId, by, actor } = input;
+  const r =
+    by === 'target'
+      ? await db.prepare('DELETE FROM space_handovers WHERE space_id = ?1 AND to_user_id = ?2').bind(spaceId, actor.userId).run()
+      : await db.prepare(`DELETE FROM space_handovers WHERE space_id = ?1 AND ${authority(1, 2, 3, ['owner'])}`).bind(spaceId, actor.userId, sm(actor)).run();
+  return changes(r) >= 1;
 }
 
 /** A statement that fails (NOT NULL on spaces.seq) if the space has no owner - ending its batch. */
@@ -810,14 +961,17 @@ export async function acceptInvite(
 
 /**
  * The invitations that become memberships by themselves for this signed-in user (their confirmed address):
- * pending, unexpired, in live spaces - except a space they left, or whose invitation they declined, before (a
- * person who walked out isn't pulled back in by a new invitation: that one waits in GET /spaces/invites).
+ * PLAYER invitations, pending, unexpired, in live spaces - except a space they left, or whose invitation they
+ * declined, before (a person who walked out isn't pulled back in by a new invitation: that one waits in
+ * GET /spaces/invites). A MANAGER invitation always waits there for its Accept (security review 2026-12-07,
+ * finding 6: anyone whose address a Club owner knew became a manager by themselves - and an address invitation
+ * requests reach; the owner wanted players added "directly", so player invitations stay automatic).
  */
 export async function invitesToJoin(db: SqlDatabase, user: { id: string; email: string }, now: number): Promise<InviteRow[]> {
   const { results } = await db
     .prepare(
       `SELECT ${INVITE_COLUMNS} FROM space_invites i
-       WHERE i.email_hash = ?1 AND i.status = 'pending' AND i.expires_at > ?2
+       WHERE i.email_hash = ?1 AND i.status = 'pending' AND i.expires_at > ?2 AND i.role = 'player'
          AND EXISTS (SELECT 1 FROM spaces s WHERE s.id = i.space_id AND s.deleted_at IS NULL)
          AND NOT EXISTS (SELECT 1 FROM space_events e
                          WHERE e.space_id = i.space_id AND e.actor_user_id = ?3 AND e.type IN ('member_left', 'invite_declined'))
@@ -1240,6 +1394,19 @@ export async function changedDocs(db: SqlDatabase, spaceId: string, since: numbe
   return results.map(toMeta);
 }
 
+/**
+ * What the online database's Clubs take, as counted against SPACES_TOTAL_BYTES: every Club's documents and games
+ * (estimated as they really sit on disk), plus the imports still staged (migration 0006).
+ */
+export async function storageUsed(db: SqlDatabase, now: number): Promise<number> {
+  return countRow(
+    db,
+    `SELECT (SELECT COALESCE(SUM(size_bytes + games_bytes), 0) FROM spaces)
+          + (SELECT COALESCE(SUM(staged_bytes), 0) FROM imports WHERE status = 'uploading' AND expires_at > ?1) AS n`,
+    now,
+  );
+}
+
 /** One write in a batch: `text` is the value's JSON text, or null to delete the document. */
 export interface DocOp {
   key: string;
@@ -1334,7 +1501,7 @@ export async function writeDocs(
     }
     if (countDelta > 0 && space.doc_count + countDelta > (input.maxDocs ?? MAX_DOCS_PER_SPACE)) return { kind: 'docs_limit' };
     if (sizeDelta > 0) {
-      const total = await countRow(db, 'SELECT COALESCE(SUM(size_bytes), 0) AS n FROM spaces');
+      const total = await storageUsed(db, now);
       if (total + sizeDelta > input.totalBytes) return { kind: 'storage_full' };
     }
 
@@ -1418,7 +1585,30 @@ export type SpaceEventType =
   | 'invite_request_created'
   | 'invite_request_accepted'
   | 'invite_request_declined'
-  | 'invite_request_cancelled';
+  | 'invite_request_cancelled'
+  // Clubs part 2 (migration 0006) - a player is named by id (target_player_id), never by name or contact detail:
+  /** a hand-over offered (target: who to), declined by them, taken back by the owner */
+  | 'handover_offered'
+  | 'handover_declined'
+  | 'handover_cancelled'
+  /** a player put on the roster (detail "new" | "existing" | "auto" - the same person by email and phone) */
+  | 'club_player_added'
+  /** renamed in the Club, taken off or put back on its roster, contact details changed (detail: "name", "inactive", "active", "contact") */
+  | 'club_player_updated'
+  /** two players found to be one (target_player_id: who stays; detail "from:<player id>") */
+  | 'players_merged'
+  /** an account linked to its player (from the account's side), or a link taken back by a super manager */
+  | 'player_account_linked'
+  | 'player_account_unlinked'
+  /** a game taken back (detail "game:<id>") */
+  | 'game_voided'
+  /** a backup staged, merged into a Club (detail "import:<id>"), discarded */
+  | 'import_created'
+  | 'import_merged'
+  | 'import_discarded'
+  /** super managers named and removed (no space; target: the account) */
+  | 'super_manager_named'
+  | 'super_manager_removed';
 
 export interface SpaceEvent {
   type: SpaceEventType;
@@ -1426,6 +1616,8 @@ export interface SpaceEvent {
   actorUserId: string | null;
   viaSiteManager?: boolean;
   targetUserId?: string | null;
+  /** The player it is about (Clubs part 2): an id, never a name. */
+  targetPlayerId?: string | null;
   /** A short code (e.g. "player->manager", "join"). Never a secret, never text a user typed. */
   detail?: string | null;
   ip?: string | null;
@@ -1434,8 +1626,8 @@ export interface SpaceEvent {
 export async function recordSpaceEvent(db: SqlDatabase, event: SpaceEvent, now: number): Promise<void> {
   await db
     .prepare(
-      `INSERT INTO space_events (created_at, space_id, type, actor_user_id, via_site_manager, target_user_id, detail, ip)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`,
+      `INSERT INTO space_events (created_at, space_id, type, actor_user_id, via_site_manager, target_user_id, detail, ip, target_player_id)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`,
     )
     .bind(
       now,
@@ -1446,6 +1638,7 @@ export async function recordSpaceEvent(db: SqlDatabase, event: SpaceEvent, now: 
       event.targetUserId ?? null,
       event.detail ?? null,
       event.ip ?? null,
+      event.targetPlayerId ?? null,
     )
     .run();
 }
@@ -1462,11 +1655,12 @@ export interface SpaceEventView {
   target_user_id: string | null;
   target_email: string | null;
   target_name: string | null;
+  target_player_id: string | null;
   detail: string | null;
 }
 
 const EVENT_SELECT = `SELECT e.id, e.created_at, e.space_id, e.type, e.actor_user_id, au.email AS actor_email, au.name AS actor_name,
-    e.via_site_manager, e.target_user_id, tu.email AS target_email, tu.name AS target_name, e.detail
+    e.via_site_manager, e.target_user_id, tu.email AS target_email, tu.name AS target_name, e.target_player_id, e.detail
   FROM space_events e LEFT JOIN users au ON au.id = e.actor_user_id LEFT JOIN users tu ON tu.id = e.target_user_id`;
 
 /** A space's trail (or, with spaceId null, every space's), newest first, before event id `before`. */
@@ -1499,9 +1693,11 @@ export interface AdminSpaceRow {
   owner_name: string | null;
   member_count: number;
   manager_count: number;
+  serial: number | null;
+  game_count: number;
 }
 
-const ADMIN_SPACE_SELECT = `SELECT s.id, s.name, s.seq, s.size_bytes, s.doc_count, s.created_at, s.updated_at, s.deleted_at,
+const ADMIN_SPACE_SELECT = `SELECT s.id, s.name, s.serial, s.game_count, s.seq, s.size_bytes, s.doc_count, s.created_at, s.updated_at, s.deleted_at,
     o.user_id AS owner_user_id, ou.email AS owner_email, ou.name AS owner_name,
     (SELECT COUNT(*) FROM space_members c WHERE c.space_id = s.id) AS member_count,
     (SELECT COUNT(*) FROM space_members c WHERE c.space_id = s.id AND c.role = 'manager') AS manager_count
@@ -1510,23 +1706,24 @@ const ADMIN_SPACE_SELECT = `SELECT s.id, s.name, s.seq, s.size_bytes, s.doc_coun
   LEFT JOIN users ou ON ou.id = o.user_id`;
 
 /**
- * Every space, newest first, keyset-paged by (created_at, id). `q` matches the name or the owner's
- * email (instr, not LIKE: no wildcards to escape, and D1 caps LIKE patterns at 50 bytes).
+ * Every space, newest first, keyset-paged by (created_at, id). `q` matches the name, the owner's email (instr, not
+ * LIKE: no wildcards to escape, and D1 caps LIKE patterns at 50 bytes), or the serial number (`serial`: C-000123,
+ * c123 or 123 as typed).
  */
 export async function adminListSpaces(
   db: SqlDatabase,
-  input: { q: string; deleted: 'any' | 'only' | 'none'; after: [number, string] | null; limit: number },
+  input: { q: string; serial: number | null; deleted: 'any' | 'only' | 'none'; after: [number, string] | null; limit: number },
 ): Promise<AdminSpaceRow[]> {
   const [afterAt, afterId] = input.after ?? [Number.MAX_SAFE_INTEGER, ''];
   const { results } = await db
     .prepare(
       `${ADMIN_SPACE_SELECT}
-       WHERE (?1 = '' OR instr(lower(s.name), lower(?1)) > 0 OR instr(lower(COALESCE(ou.email, '')), lower(?1)) > 0)
+       WHERE (?1 = '' OR instr(lower(s.name), lower(?1)) > 0 OR instr(lower(COALESCE(ou.email, '')), lower(?1)) > 0 OR s.serial = ?6)
          AND (?2 = 'any' OR (?2 = 'only' AND s.deleted_at IS NOT NULL) OR (?2 = 'none' AND s.deleted_at IS NULL))
          AND (s.created_at < ?3 OR (s.created_at = ?3 AND (?4 = '' OR s.id < ?4)))
        ORDER BY s.created_at DESC, s.id DESC LIMIT ?5`,
     )
-    .bind(input.q, input.deleted, afterAt, afterId, input.limit)
+    .bind(input.q, input.deleted, afterAt, afterId, input.limit, input.serial)
     .all<AdminSpaceRow>();
   return results;
 }
@@ -1607,6 +1804,8 @@ export interface AdminAccountRow {
   created_at: number;
   owned: number;
   memberships: number;
+  /** The account's super_managers row (migration 0006), if any. */
+  super_source: 'env' | 'named' | null;
 }
 
 /** Accounts whose email contains `q`, by email, keyset-paged. Never a hash or a token. */
@@ -1618,7 +1817,8 @@ export async function adminFindAccounts(
     .prepare(
       `SELECT u.id, u.email, u.name, u.email_verified_at, u.disabled_at, u.password_reset_at, u.created_at,
          (SELECT COUNT(*) FROM space_members m WHERE m.user_id = u.id AND m.role = 'owner') AS owned,
-         (SELECT COUNT(*) FROM space_members m WHERE m.user_id = u.id) AS memberships
+         (SELECT COUNT(*) FROM space_members m WHERE m.user_id = u.id) AS memberships,
+         (SELECT sm.source FROM super_managers sm WHERE sm.user_id = u.id) AS super_source
        FROM users u
        WHERE (?1 = '' OR instr(lower(u.email), lower(?1)) > 0) AND lower(u.email) > ?2
        ORDER BY lower(u.email) LIMIT ?3`,
@@ -1672,6 +1872,20 @@ export async function cleanupSpaces(db: SqlDatabase, now: number): Promise<void>
   let chunks = 0;
   for (const { id } of due) {
     let done = false;
+    // (its games first, a chunk at a time with their players: they stopped counting when the Club was deleted)
+    while (chunks < PURGE_CHUNKS_PER_RUN) {
+      chunks += 1;
+      const r = await db
+        .prepare('DELETE FROM games WHERE id IN (SELECT id FROM games WHERE space_id = ?1 LIMIT ?2)')
+        .bind(id, PURGE_CHUNK * 5)
+        .run();
+      if (r.meta.changes === 0) {
+        done = true;
+        break;
+      }
+    }
+    if (!done) break;
+    done = false;
     while (chunks < PURGE_CHUNKS_PER_RUN) {
       chunks += 1;
       const r = await db
@@ -1708,8 +1922,13 @@ export async function cleanupSpaces(db: SqlDatabase, now: number): Promise<void>
     db.prepare(
       `UPDATE spaces SET
          size_bytes = (SELECT COALESCE(SUM(d.size), 0) FROM space_docs d WHERE d.space_id = spaces.id),
-         doc_count = (SELECT COUNT(*) FROM space_docs d WHERE d.space_id = spaces.id AND d.deleted = 0)`,
+         doc_count = (SELECT COUNT(*) FROM space_docs d WHERE d.space_id = spaces.id AND d.deleted = 0),
+         game_count = (SELECT COUNT(*) FROM games g WHERE g.space_id = spaces.id AND g.voided_at IS NULL),
+         games_bytes = (SELECT COALESCE(SUM(g.size), 0) FROM games g WHERE g.space_id = spaces.id)`,
     ),
+    // hand-overs past their 14 days; staged imports past theirs (and finished imports' summaries after 30)
+    db.prepare('DELETE FROM space_handovers WHERE expires_at <= ?1').bind(now),
+    ...importCleanupStatements(db, now),
     db
       .prepare("DELETE FROM space_requests WHERE (status <> 'pending' AND decided_at <= ?1) OR created_at <= ?1")
       .bind(now - DECIDED_REQUEST_TTL_MS),

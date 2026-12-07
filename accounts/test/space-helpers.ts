@@ -70,6 +70,17 @@ export async function createSpace(client: Client, name = SPACE_NAME): Promise<{ 
 }
 
 /**
+ * Hands a space over (2026-12-07, Clubs part 2: a hand-over waits for the new owner): `by` (the owner or a site
+ * manager) offers it to `to`, who accepts. Returns the acceptance's answer.
+ */
+export async function handOver(by: Client, to: Person, spaceId: string): Promise<Reply> {
+  expectStatus(await by.post(`/spaces/${spaceId}/transfer`, { userId: to.user.id }), 202, 'offer the hand-over');
+  const r = await to.client.post(`/spaces/${spaceId}/transfer/accept`, {});
+  expectStatus(r, 200, 'accept the hand-over');
+  return r;
+}
+
+/**
  * `who` joins with the code - a player at once (2026-12-07); as a manager, they're a player too and `approver`
  * approves their manager request.
  */

@@ -1,0 +1,1166 @@
+// All SQL for Clubs part 2 (docs/clubs-design.md; contract docs/clubs-api.md): players - one person across every
+// Club -, a Club's roster, its sessions, its finished games, the Leaderboard, a player's history and head-to-head,
+// merging two players, and linking a player to the account that is them. Ratings: src/club-ratings.ts.
+//
+// Rules (as in space-store.ts):
+//   * every function that touches one Club's rows takes the Club (space) id and filters on it; the routes
+//     (src/clubs.ts) call them only after checking the signed-in user's role in that Club in this database;
+//   * a write that depends on a role checks it again in its own SQL (authority()), so a removal or demotion
+//     landing between the route's check and the write can't be stepped around;
+//   * a player's contact details (email_norm, phone_norm) leave this file only for super managers and the managers
+//     of the player's Clubs (the routes decide; never for players, never into an audit row or an email).
+import { createHash } from 'node:crypto';
+import { newId } from './crypto.ts';
+import type { SqlDatabase, SqlStatement } from './db.ts';
+import { bumpRatingsEpoch, refreshPlayerRatings } from './club-ratings.ts';
+import { msToTs, nameKey } from './club-validate.ts';
+import { DEFAULT_RATING, PROVISIONAL_GAMES } from './rating.ts';
+import type { Actor, SpaceRole } from './space-store.ts';
+
+export const MAX_GAMES_PER_CLUB = 100_000;
+export const MAX_ROSTER_PER_CLUB = 2_000;
+export const MAX_SESSIONS_LISTED = 100;
+/**
+ * What a game is estimated to take on disk, against SPACES_TOTAL_BYTES (D1's 10 GB holds everything): the games
+ * row with its six indexes (random UUIDs and a 64-character dedup key: B-trees about two-thirds full), plus per
+ * player the game_players row with its three. Measured in SQLite (the format D1 uses), 1,500 games each: about
+ * 1,070 bytes for a one-on-one game, 1,680 for two against two - ~470 + ~300 per player. Counted: 640 + 320 per
+ * player (1,280 / 1,920), plus the details' and the label's own bytes (test/clubs.test.ts "storage" checks the
+ * count stays above what the pages grow by).
+ */
+export const GAME_ROW_BYTES = 640;
+export const GAME_PLAYER_ROW_BYTES = 320;
+
+export function formatSerial(serial: number | null): string | null {
+  return serial === null ? null : `C-${String(serial).padStart(6, '0')}`;
+}
+
+/** "C-000123", "c123", "000123" -> 123 (a search box); null when it isn't one. */
+export function parseSerial(q: string): number | null {
+  const m = /^(?:C-?)?0*(\d{1,9})$/i.exec(q.trim());
+  return m ? Number(m[1]) : null;
+}
+
+function changes(result: unknown): number {
+  const meta = (result as { meta?: { changes?: unknown } } | null | undefined)?.meta;
+  return typeof meta?.changes === 'number' ? meta.changes : 0;
+}
+
+function sm(actor: Actor): number {
+  return actor.siteManager ? 1 : 0;
+}
+
+/**
+ * As space-store.ts authority(): SQL true when ?<me> holds one of `roles` in the Club ?<space>, or ?<superManager>
+ * is 1. The roles are the code's own constants, never request input.
+ */
+function authority(space: number, me: number, superManager: number, roles: readonly SpaceRole[]): string {
+  for (const r of roles) if (r !== 'owner' && r !== 'manager' && r !== 'player') throw new Error('unknown role');
+  const list = roles.map((r) => `'${r}'`).join(', ');
+  return `(?${superManager} = 1 OR EXISTS (SELECT 1 FROM space_members au WHERE au.space_id = ?${space} AND au.user_id = ?${me} AND au.role IN (${list})))`;
+}
+
+function live(space: number): string {
+  return `EXISTS (SELECT 1 FROM spaces lv WHERE lv.id = ?${space} AND lv.deleted_at IS NULL)`;
+}
+
+export class NameTakenError extends Error {}
+
+function isUnique(err: unknown): boolean {
+  return err instanceof Error && /UNIQUE constraint failed/i.test(err.message);
+}
+
+// ---- players ---------------------------------------------------------------------------------
+
+export interface PlayerRow {
+  id: string;
+  display_name: string;
+  name_key: string;
+  user_id: string | null;
+  email_norm: string | null;
+  phone_norm: string | null;
+  created_by: string | null;
+  created_at: number;
+  updated_at: number;
+  merged_into: string | null;
+}
+
+const PLAYER_COLUMNS = 'p.id, p.display_name, p.name_key, p.user_id, p.email_norm, p.phone_norm, p.created_by, p.created_at, p.updated_at, p.merged_into';
+
+export async function findPlayer(db: SqlDatabase, id: string): Promise<PlayerRow | null> {
+  return db.prepare(`SELECT ${PLAYER_COLUMNS} FROM players p WHERE p.id = ?1`).bind(id).first<PlayerRow>();
+}
+
+/** The player an id means now: a merged player's id leads to whoever they were merged into. */
+export async function currentPlayer(db: SqlDatabase, id: string): Promise<PlayerRow | null> {
+  let row = await findPlayer(db, id);
+  for (let hops = 0; row && row.merged_into && hops < 20; hops++) row = await findPlayer(db, row.merged_into);
+  return row && row.merged_into === null ? row : null;
+}
+
+/**
+ * The one player these contact details are, automatically (decision 1, as the brief has it: the email AND the
+ * phone both match, nothing contradicting): a player - anywhere - whose known addresses (the one a manager entered,
+ * the linked account's confirmed one) are all this email and whose known phones are all this phone, with at least
+ * one of each. The oldest such player when there are several (they're the same person; a merge tidies them up).
+ */
+export async function fullContactMatch(db: SqlDatabase, email: string, phone: string): Promise<string | null> {
+  const { results: byEmail } = await db
+    .prepare(
+      `SELECT p.id AS id, p.email_norm AS email_norm, p.phone_norm AS phone_norm, p.created_at AS created_at, u.email AS account_email, u.phone AS account_phone
+       FROM players p LEFT JOIN users u ON u.id = p.user_id AND u.email_verified_at IS NOT NULL
+       WHERE p.merged_into IS NULL AND p.email_norm = ?1
+       UNION
+       SELECT p.id AS id, p.email_norm AS email_norm, p.phone_norm AS phone_norm, p.created_at AS created_at, u.email AS account_email, u.phone AS account_phone
+       FROM users u JOIN players p ON p.user_id = u.id
+       WHERE u.email = ?1 AND u.email_verified_at IS NOT NULL AND p.merged_into IS NULL
+       ORDER BY created_at, id LIMIT 50`,
+    )
+    .bind(email)
+    .all<{ id: string; email_norm: string | null; phone_norm: string | null; account_email: string | null; account_phone: string | null }>();
+  for (const r of byEmail) {
+    const emails = [r.email_norm, r.account_email].filter((x): x is string => x !== null).map((x) => x.toLowerCase());
+    const phones = [r.phone_norm, r.account_phone].filter((x): x is string => x !== null);
+    if (emails.length && phones.length && emails.every((e) => e === email) && phones.every((p) => p === phone)) return r.id;
+  }
+  return null;
+}
+
+export interface CandidateRow {
+  id: string;
+  display_name: string;
+  email_norm: string | null;
+  phone_norm: string | null;
+  user_id: string | null;
+  by_email: number;
+  by_phone: number;
+  by_name: number;
+}
+
+/**
+ * Who this might be, among the players the manager may see (decision 1): the players on the rosters of the live
+ * Clubs they own or manage - or, for a super manager, every player. A match on the email, the phone (as a manager
+ * entered them) or the name (folded, in those Clubs). Never a player outside that set: asking can't tell anyone
+ * whether an address or a number is known elsewhere.
+ */
+export async function candidates(
+  db: SqlDatabase,
+  input: { actor: Actor; name: string | null; email: string | null; phone: string | null; limit?: number },
+): Promise<CandidateRow[]> {
+  const key = input.name ? nameKey(input.name) : null;
+  const visible = input.actor.siteManager
+    ? `SELECT p.id FROM players p WHERE p.merged_into IS NULL`
+    : `SELECT cp.player_id AS id FROM club_players cp
+         JOIN space_members m ON m.space_id = cp.space_id AND m.user_id = ?1 AND m.role IN ('owner', 'manager')
+         JOIN spaces s ON s.id = cp.space_id AND s.deleted_at IS NULL`;
+  const nameMatch = input.actor.siteManager
+    ? `(?4 IS NOT NULL AND (p.name_key = ?4 OR EXISTS (SELECT 1 FROM club_players n WHERE n.player_id = p.id AND n.name_key = ?4)))`
+    : `(?4 IS NOT NULL AND EXISTS (SELECT 1 FROM club_players n
+          JOIN space_members nm ON nm.space_id = n.space_id AND nm.user_id = ?1 AND nm.role IN ('owner', 'manager')
+          JOIN spaces ns ON ns.id = n.space_id AND ns.deleted_at IS NULL
+          WHERE n.player_id = p.id AND n.name_key = ?4))`;
+  const { results } = await db
+    .prepare(
+      `SELECT p.id, p.display_name, p.email_norm, p.phone_norm, p.user_id,
+         (?2 IS NOT NULL AND p.email_norm = ?2) AS by_email,
+         (?3 IS NOT NULL AND p.phone_norm = ?3) AS by_phone,
+         ${nameMatch} AS by_name
+       FROM players p
+       WHERE p.merged_into IS NULL AND p.id IN (${visible})
+         AND ((?2 IS NOT NULL AND p.email_norm = ?2) OR (?3 IS NOT NULL AND p.phone_norm = ?3) OR ${nameMatch})
+       ORDER BY (?2 IS NOT NULL AND p.email_norm = ?2) + (?3 IS NOT NULL AND p.phone_norm = ?3) DESC, p.created_at, p.id
+       LIMIT ?5`,
+    )
+    .bind(input.actor.userId, input.email, input.phone, key, input.limit ?? 20)
+    .all<CandidateRow>();
+  return results;
+}
+
+/** True when the player is on the roster of a live Club this user owns or manages (or the user is a super manager). */
+export async function canSeePlayer(db: SqlDatabase, actor: Actor, playerId: string): Promise<boolean> {
+  if (actor.siteManager) return true;
+  const row = await db
+    .prepare(
+      `SELECT 1 AS ok FROM club_players cp
+       JOIN space_members m ON m.space_id = cp.space_id AND m.user_id = ?2 AND m.role IN ('owner', 'manager')
+       JOIN spaces s ON s.id = cp.space_id AND s.deleted_at IS NULL
+       WHERE cp.player_id = ?1 LIMIT 1`,
+    )
+    .bind(playerId, actor.userId)
+    .first<{ ok: number }>();
+  return row !== null;
+}
+
+/**
+ * True when this user owns or manages EVERY live Club the player is on the roster of (active or not), and there is
+ * at least one - what changing a shared player (their contact details, a merge) needs short of a super manager.
+ */
+export async function managesAllClubsOf(db: SqlDatabase, userId: string, playerId: string): Promise<boolean> {
+  const row = await db
+    .prepare(
+      `SELECT COUNT(*) AS clubs,
+         SUM(EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = cp.space_id AND m.user_id = ?2 AND m.role IN ('owner', 'manager'))) AS managed
+       FROM club_players cp JOIN spaces s ON s.id = cp.space_id AND s.deleted_at IS NULL
+       WHERE cp.player_id = ?1`,
+    )
+    .bind(playerId, userId)
+    .first<{ clubs: number; managed: number | null }>();
+  return !!row && row.clubs > 0 && row.managed === row.clubs;
+}
+
+export interface PlayerClubRow {
+  space_id: string;
+  space_name: string;
+  serial: number | null;
+  name: string;
+  active: number;
+}
+
+/** The live Clubs a player is on the roster of (active or not), oldest first. */
+export async function clubsOfPlayer(db: SqlDatabase, playerId: string): Promise<PlayerClubRow[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT cp.space_id, s.name AS space_name, s.serial, cp.name, cp.active FROM club_players cp
+       JOIN spaces s ON s.id = cp.space_id AND s.deleted_at IS NULL
+       WHERE cp.player_id = ?1 ORDER BY cp.added_at, cp.space_id LIMIT 300`,
+    )
+    .bind(playerId)
+    .all<PlayerClubRow>();
+  return results;
+}
+
+export async function ratingOf(db: SqlDatabase, playerId: string): Promise<{ rating: number; games: number }> {
+  const row = await db.prepare('SELECT rating, games FROM player_ratings WHERE player_id = ?1').bind(playerId).first<{ rating: number; games: number }>();
+  return row ?? { rating: DEFAULT_RATING, games: 0 };
+}
+
+// ---- the roster ------------------------------------------------------------------------------
+
+export interface RosterRow {
+  player_id: string;
+  name: string;
+  active: number;
+  added_at: number;
+  display_name: string;
+  user_id: string | null;
+  email_norm: string | null;
+  phone_norm: string | null;
+  rating: number | null;
+  rating_games: number | null;
+  account_member: number;
+}
+
+const ROSTER_SELECT = `SELECT cp.player_id, cp.name, cp.active, cp.added_at, p.display_name, p.user_id, p.email_norm, p.phone_norm,
+    r.rating, r.games AS rating_games,
+    (p.user_id IS NOT NULL AND EXISTS (SELECT 1 FROM space_members am WHERE am.space_id = cp.space_id AND am.user_id = p.user_id)) AS account_member
+  FROM club_players cp JOIN players p ON p.id = cp.player_id LEFT JOIN player_ratings r ON r.player_id = cp.player_id`;
+
+export async function roster(db: SqlDatabase, spaceId: string, includeInactive: boolean): Promise<RosterRow[]> {
+  const { results } = await db
+    .prepare(`${ROSTER_SELECT} WHERE cp.space_id = ?1 ${includeInactive ? '' : 'AND cp.active = 1'} ORDER BY cp.name_key, cp.player_id LIMIT ?2`)
+    .bind(spaceId, MAX_ROSTER_PER_CLUB + 50)
+    .all<RosterRow>();
+  return results;
+}
+
+export async function rosterEntry(db: SqlDatabase, spaceId: string, playerId: string): Promise<RosterRow | null> {
+  return db.prepare(`${ROSTER_SELECT} WHERE cp.space_id = ?1 AND cp.player_id = ?2`).bind(spaceId, playerId).first<RosterRow>();
+}
+
+export const countRoster = async (db: SqlDatabase, spaceId: string): Promise<number> =>
+  (await db.prepare('SELECT COUNT(*) AS n FROM club_players WHERE space_id = ?1').bind(spaceId).first<{ n: number }>())?.n ?? 0;
+
+/** The active roster player under this (folded) name in the Club, if any. */
+export async function rosterByName(db: SqlDatabase, spaceId: string, name: string): Promise<string | null> {
+  const row = await db
+    .prepare('SELECT player_id FROM club_players WHERE space_id = ?1 AND name_key = ?2 AND active = 1')
+    .bind(spaceId, nameKey(name))
+    .first<{ player_id: string }>();
+  return row?.player_id ?? null;
+}
+
+/** Which of these ids are on the Club's roster (active or not). */
+export async function onRoster(db: SqlDatabase, spaceId: string, ids: string[]): Promise<Set<string>> {
+  const { results } = await db
+    .prepare('SELECT player_id FROM club_players WHERE space_id = ?1 AND player_id IN (SELECT j.value FROM json_each(?2) AS j)')
+    .bind(spaceId, JSON.stringify(ids))
+    .all<{ player_id: string }>();
+  return new Set(results.map((r) => r.player_id));
+}
+
+/** The statement that makes a player (part of a batch). */
+export function insertPlayer(
+  db: SqlDatabase,
+  p: { id: string; name: string; email: string | null; phone: string | null; createdBy: string; now: number },
+): SqlStatement {
+  return db
+    .prepare(
+      `INSERT INTO players (id, display_name, name_key, user_id, email_norm, phone_norm, created_by, created_at, updated_at)
+       VALUES (?1, ?2, ?3, NULL, ?4, ?5, ?6, ?7, ?7)`,
+    )
+    .bind(p.id, p.name, nameKey(p.name), p.email, p.phone, p.createdBy, p.now);
+}
+
+/**
+ * Puts a player on a Club's roster under `name` (an owner's or manager's act, checked in the statement), or makes
+ * them active again under it. Throws NameTakenError when another active player there has that name.
+ */
+export function rosterUpsert(db: SqlDatabase, input: { spaceId: string; playerId: string; name: string; actor: Actor; now: number }): SqlStatement {
+  return db
+    .prepare(
+      `INSERT INTO club_players (space_id, player_id, name, name_key, active, added_by, added_at, updated_at)
+       SELECT ?1, ?2, ?3, ?4, 1, ?5, ?6, ?6 WHERE ${live(1)} AND ${authority(1, 5, 7, ['owner', 'manager'])}
+         AND EXISTS (SELECT 1 FROM players p WHERE p.id = ?2 AND p.merged_into IS NULL)
+       ON CONFLICT (space_id, player_id) DO UPDATE SET active = 1, updated_at = excluded.updated_at,
+         name = CASE WHEN club_players.active = 1 THEN club_players.name ELSE excluded.name END,
+         name_key = CASE WHEN club_players.active = 1 THEN club_players.name_key ELSE excluded.name_key END`,
+    )
+    .bind(input.spaceId, input.playerId, input.name, nameKey(input.name), input.actor.userId, input.now, sm(input.actor));
+}
+
+/** Adds an existing player to the roster. False when not allowed (or the Club or player went). */
+export async function addToRoster(db: SqlDatabase, input: { spaceId: string; playerId: string; name: string; actor: Actor; now: number }): Promise<boolean> {
+  try {
+    const [r] = await db.batch([rosterUpsert(db, input)]);
+    return changes(r) >= 1;
+  } catch (err) {
+    if (isUnique(err)) throw new NameTakenError('taken');
+    throw err;
+  }
+}
+
+/** Makes a new player and puts them on the roster, in one transaction. Their id, or null when not allowed. */
+export async function createRosterPlayer(
+  db: SqlDatabase,
+  input: { spaceId: string; name: string; email: string | null; phone: string | null; actor: Actor; now: number },
+): Promise<string | null> {
+  const id = newId();
+  try {
+    const [, added] = await db.batch([
+      insertPlayer(db, { id, name: input.name, email: input.email, phone: input.phone, createdBy: input.actor.userId, now: input.now }),
+      rosterUpsert(db, { spaceId: input.spaceId, playerId: id, name: input.name, actor: input.actor, now: input.now }),
+      // (not allowed after all: the player made a moment ago goes again)
+      db.prepare('DELETE FROM players WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM club_players WHERE player_id = ?1)').bind(id),
+    ]);
+    return changes(added) >= 1 ? id : null;
+  } catch (err) {
+    if (isUnique(err)) throw new NameTakenError('taken');
+    throw err;
+  }
+}
+
+/** Renames a player in one Club, or takes them off / puts them back on its roster (games stay either way). */
+export async function updateRoster(
+  db: SqlDatabase,
+  input: { spaceId: string; playerId: string; name: string | null; active: boolean | null; actor: Actor; now: number },
+): Promise<boolean> {
+  try {
+    const r = await db
+      .prepare(
+        `UPDATE club_players SET
+           name = COALESCE(?3, name), name_key = COALESCE(?4, name_key),
+           active = COALESCE(?5, active), updated_at = ?6
+         WHERE space_id = ?1 AND player_id = ?2 AND ${live(1)} AND ${authority(1, 7, 8, ['owner', 'manager'])}`,
+      )
+      .bind(
+        input.spaceId,
+        input.playerId,
+        input.name,
+        input.name === null ? null : nameKey(input.name),
+        input.active === null ? null : input.active ? 1 : 0,
+        input.now,
+        input.actor.userId,
+        sm(input.actor),
+      )
+      .run();
+    return changes(r) >= 1;
+  } catch (err) {
+    if (isUnique(err)) throw new NameTakenError('taken');
+    throw err;
+  }
+}
+
+/** A player's contact details as a manager entered them (the route checks who may). null clears one. */
+export async function setContacts(db: SqlDatabase, playerId: string, email: string | null | undefined, phone: string | null | undefined, now: number): Promise<void> {
+  await db
+    .prepare(
+      `UPDATE players SET
+         email_norm = CASE WHEN ?2 = 1 THEN ?3 ELSE email_norm END,
+         phone_norm = CASE WHEN ?4 = 1 THEN ?5 ELSE phone_norm END,
+         updated_at = ?6
+       WHERE id = ?1 AND merged_into IS NULL`,
+    )
+    .bind(playerId, email === undefined ? 0 : 1, email ?? null, phone === undefined ? 0 : 1, phone ?? null, now)
+    .run();
+}
+
+// ---- linking a player to the account that is them --------------------------------------------
+
+/**
+ * The player linked to this account - linking one first, from the account's side, if there is exactly the one
+ * right player: not merged, not linked to anyone, whose address (as a manager entered it) is this account's
+ * CONFIRMED address, and whose phone - if both have one - is the account's. The oldest when several qualify.
+ * Never by a manager's hand: a manager could otherwise link their own account to anyone's history. Returns the
+ * player and whether it was linked just now.
+ */
+export async function linkMyPlayer(
+  db: SqlDatabase,
+  user: { id: string; email: string; phone: string | null; email_verified_at: number | null },
+  now: number,
+): Promise<{ player: PlayerRow | null; linked: boolean }> {
+  const mine = await db.prepare(`SELECT ${PLAYER_COLUMNS} FROM players p WHERE p.user_id = ?1`).bind(user.id).first<PlayerRow>();
+  if (mine) return { player: mine.merged_into ? await currentPlayer(db, mine.id) : mine, linked: false };
+  if (user.email_verified_at === null) return { player: null, linked: false };
+  const row = await db
+    .prepare(
+      `UPDATE players SET user_id = ?1, updated_at = ?4
+       WHERE id = (SELECT p.id FROM players p
+                   WHERE p.email_norm = ?2 AND p.merged_into IS NULL AND p.user_id IS NULL
+                     AND (p.phone_norm IS NULL OR ?3 IS NULL OR p.phone_norm = ?3)
+                   ORDER BY p.created_at, p.id LIMIT 1)
+         AND NOT EXISTS (SELECT 1 FROM players o WHERE o.user_id = ?1)
+       RETURNING id`,
+    )
+    .bind(user.id, user.email.toLowerCase(), user.phone, now)
+    .first<{ id: string }>();
+  if (!row) return { player: null, linked: false };
+  return { player: await findPlayer(db, row.id), linked: true };
+}
+
+/** A super manager takes a wrong link back (the person signing in again doesn't relink it while the address matches - change it first). */
+export async function unlinkPlayer(db: SqlDatabase, playerId: string, now: number): Promise<boolean> {
+  const r = await db.prepare('UPDATE players SET user_id = NULL, updated_at = ?2 WHERE id = ?1 AND user_id IS NOT NULL').bind(playerId, now).run();
+  return changes(r) >= 1;
+}
+
+// ---- sessions --------------------------------------------------------------------------------
+
+export const SESSION_KINDS = ['day', 'race', 'tournament', 'league', 'practice', 'import'] as const;
+export type SessionKind = (typeof SESSION_KINDS)[number];
+
+export interface SessionRow {
+  id: string;
+  space_id: string;
+  kind: SessionKind;
+  label: string | null;
+  day: string | null;
+  started_at: number;
+  ended_at: number | null;
+  import_id: string | null;
+  created_at: number;
+  game_count?: number;
+}
+
+const SESSION_COLUMNS = 'cs.id, cs.space_id, cs.kind, cs.label, cs.day, cs.started_at, cs.ended_at, cs.import_id, cs.created_at';
+
+/** A new session (a 'day' one is found or made: one per Club and day). Its id, or null when not allowed. */
+export async function createSession(
+  db: SqlDatabase,
+  input: { spaceId: string; kind: SessionKind; label: string | null; day: string | null; startedAt: number; actor: Actor; now: number },
+): Promise<string | null> {
+  const id = newId();
+  await db
+    .prepare(
+      `INSERT INTO club_sessions (id, space_id, kind, label, day, started_at, ended_at, import_id, created_by, created_at)
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, NULL, NULL, ?7, ?8 WHERE ${live(2)} AND ${authority(2, 7, 9, ['owner', 'manager'])}
+       ON CONFLICT (space_id, day) WHERE kind = 'day' DO NOTHING`,
+    )
+    .bind(id, input.spaceId, input.kind, input.label, input.day, input.startedAt, input.actor.userId, input.now, sm(input.actor))
+    .run();
+  if (input.kind === 'day') {
+    const found = await db
+      .prepare("SELECT id FROM club_sessions WHERE space_id = ?1 AND kind = 'day' AND day = ?2")
+      .bind(input.spaceId, input.day)
+      .first<{ id: string }>();
+    return found?.id ?? null;
+  }
+  const made = await db.prepare('SELECT id FROM club_sessions WHERE id = ?1').bind(id).first<{ id: string }>();
+  return made?.id ?? null;
+}
+
+export async function findSession(db: SqlDatabase, spaceId: string, sessionId: string): Promise<SessionRow | null> {
+  return db
+    .prepare(
+      `SELECT ${SESSION_COLUMNS}, (SELECT COUNT(*) FROM games g WHERE g.session_id = cs.id AND g.counted = 1) AS game_count
+       FROM club_sessions cs WHERE cs.id = ?1 AND cs.space_id = ?2`,
+    )
+    .bind(sessionId, spaceId)
+    .first<SessionRow>();
+}
+
+/** A Club's sessions, newest first, keyset-paged by (started_at, id). */
+export async function listSessions(db: SqlDatabase, spaceId: string, after: [number, string] | null, limit: number): Promise<SessionRow[]> {
+  const [at, id] = after ?? [Number.MAX_SAFE_INTEGER, ''];
+  const { results } = await db
+    .prepare(
+      `SELECT ${SESSION_COLUMNS}, (SELECT COUNT(*) FROM games g WHERE g.session_id = cs.id AND g.counted = 1) AS game_count
+       FROM club_sessions cs WHERE cs.space_id = ?1 AND (cs.started_at < ?2 OR (cs.started_at = ?2 AND (?3 = '' OR cs.id < ?3)))
+       ORDER BY cs.started_at DESC, cs.id DESC LIMIT ?4`,
+    )
+    .bind(spaceId, at, id, limit)
+    .all<SessionRow>();
+  return results;
+}
+
+export async function updateSession(
+  db: SqlDatabase,
+  input: { spaceId: string; sessionId: string; label: string | null | undefined; endedAt: number | null | undefined; actor: Actor },
+): Promise<boolean> {
+  const r = await db
+    .prepare(
+      `UPDATE club_sessions SET
+         label = CASE WHEN ?3 = 1 THEN ?4 ELSE label END,
+         ended_at = CASE WHEN ?5 = 1 THEN ?6 ELSE ended_at END
+       WHERE id = ?2 AND space_id = ?1 AND ${live(1)} AND ${authority(1, 7, 8, ['owner', 'manager'])}`,
+    )
+    .bind(
+      input.spaceId,
+      input.sessionId,
+      input.label === undefined ? 0 : 1,
+      input.label ?? null,
+      input.endedAt === undefined ? 0 : 1,
+      input.endedAt ?? null,
+      input.actor.userId,
+      sm(input.actor),
+    )
+    .run();
+  return changes(r) >= 1;
+}
+
+// ---- games -----------------------------------------------------------------------------------
+
+/** A game ready to store: players by id, everything worked out (weight, dedup key, size). */
+export interface PreparedGame {
+  id: string;
+  clientId: string | null;
+  sessionId: string | null;
+  day: string;
+  playedAt: number;
+  gameType: string | null;
+  gameLabel: string | null;
+  unit: string | null;
+  target: number | null;
+  isTeam: boolean;
+  rotating: boolean;
+  raceId: string | null;
+  raceTarget: number | null;
+  wonRace: boolean;
+  raceCount: number | null;
+  mvpId: string | null;
+  durationMs: number | null;
+  ballsLeft: number | null;
+  pointsGap: number | null;
+  skunk: boolean;
+  weight: number;
+  details: string | null;
+  players: Array<{ id: string; won: boolean; name: string; score: number | null }>;
+}
+
+/** The same game, whoever stores it: its time and both sides' players. */
+export function dedupKey(playedAt: number, winners: string[], losers: string[]): string {
+  const side = (ids: string[]) => [...ids].sort().join(',');
+  return createHash('sha256').update(`game:${playedAt}:${side(winners)}|${side(losers)}`, 'utf8').digest('hex');
+}
+
+export function gameSize(g: Pick<PreparedGame, 'players' | 'details' | 'gameLabel'>): number {
+  return GAME_ROW_BYTES + GAME_PLAYER_ROW_BYTES * g.players.length + (g.details?.length ?? 0) + (g.gameLabel?.length ?? 0) * 2;
+}
+
+export type InsertOutcome = { kind: 'ok'; inserted: string[] } | { kind: 'not_allowed' } | { kind: 'full' } | { kind: 'not_on_roster' };
+
+/**
+ * Stores finished games in a Club, in one transaction: their day sessions (found or made), the games themselves -
+ * a game already stored (the same client id in this Club, or the same game anywhere: dedup_key) is skipped - their
+ * players, the Club's counts, and the ratings epoch (their moves are worked out by settleRatings next). Only an
+ * owner, a manager or a super manager, only in a live Club under MAX_GAMES_PER_CLUB, only with players on its
+ * roster: checked in the statements themselves.
+ */
+export async function insertGames(
+  db: SqlDatabase,
+  input: { spaceId: string; actor: Actor; games: PreparedGame[]; source: 'live' | 'import'; importId: string | null; now: number; maxGames?: number },
+): Promise<InsertOutcome> {
+  const { spaceId, actor, games, now } = input;
+  if (games.length === 0) return { kind: 'ok', inserted: [] };
+  const n = games.length;
+  const days = new Map<string, number>();
+  for (const g of games) if (!days.has(g.day) || g.playedAt < days.get(g.day)!) days.set(g.day, g.playedAt);
+  const dayRows = [...days].map(([day, at]) => ({ id: newId(), day, at }));
+  const gameRows = games.map((g, k) => ({
+    k,
+    id: g.id,
+    client: g.clientId,
+    session: g.sessionId,
+    day: g.day,
+    dedup: dedupKey(g.playedAt, g.players.filter((p) => p.won).map((p) => p.id), g.players.filter((p) => !p.won).map((p) => p.id)),
+    at: g.playedAt,
+    type: g.gameType,
+    label: g.gameLabel,
+    unit: g.unit,
+    target: g.target,
+    team: g.isTeam ? 1 : 0,
+    rot: g.rotating ? 1 : 0,
+    race: g.raceId,
+    rt: g.raceTarget,
+    wr: g.wonRace ? 1 : 0,
+    rc: g.raceCount,
+    mvp: g.mvpId,
+    dur: g.durationMs,
+    bl: g.ballsLeft,
+    pg: g.pointsGap,
+    sk: g.skunk ? 1 : 0,
+    w: g.weight,
+    det: g.details,
+    size: gameSize(g),
+  }));
+  const playerRows = games.flatMap((g) => g.players.map((p) => ({ g: g.id, p: p.id, w: p.won ? 1 : 0, n: p.name, s: p.score })));
+  const ids = JSON.stringify(games.map((g) => g.id));
+  const statements: SqlStatement[] = [
+    // (every player must be on this Club's roster - a player merged away a moment ago isn't: the batch fails)
+    db
+      .prepare(
+        `UPDATE counters SET value = CASE WHEN NOT EXISTS (
+             SELECT 1 FROM json_each(?1) AS j
+             WHERE NOT EXISTS (SELECT 1 FROM club_players cp WHERE cp.space_id = ?2 AND cp.player_id = json_extract(j.value, '$.p')))
+           THEN value + ?3 ELSE NULL END
+         WHERE name = 'game_ord'`,
+      )
+      .bind(JSON.stringify(playerRows), spaceId, n),
+    db
+      .prepare(
+        `INSERT INTO club_sessions (id, space_id, kind, label, day, started_at, ended_at, import_id, created_by, created_at)
+         SELECT json_extract(j.value, '$.id'), ?2, 'day', NULL, json_extract(j.value, '$.day'), json_extract(j.value, '$.at'), NULL, ?3, ?4, ?5
+         FROM json_each(?1) AS j WHERE ${live(2)} AND ${authority(2, 4, 6, ['owner', 'manager'])}
+         ON CONFLICT (space_id, day) WHERE kind = 'day' DO UPDATE SET started_at = min(club_sessions.started_at, excluded.started_at)`,
+      )
+      .bind(JSON.stringify(dayRows), spaceId, input.importId, actor.userId, now, sm(actor)),
+    db
+      .prepare(
+        `INSERT INTO games (id, space_id, session_id, client_id, dedup_key, played_at, ord, game_type, game_label, unit, target,
+           is_team, rotating, race_id, race_target, won_race, race_count, mvp_player_id, duration_ms, balls_left, points_gap, skunk,
+           weight, source, import_id, details, size, counted, recorded_by, recorded_at)
+         SELECT json_extract(j.value, '$.id'), ?2,
+           COALESCE((SELECT s.id FROM club_sessions s WHERE s.space_id = ?2 AND s.id = json_extract(j.value, '$.session')),
+                    (SELECT s.id FROM club_sessions s WHERE s.space_id = ?2 AND s.kind = 'day' AND s.day = json_extract(j.value, '$.day'))),
+           json_extract(j.value, '$.client'), json_extract(j.value, '$.dedup'), json_extract(j.value, '$.at'),
+           (SELECT value FROM counters WHERE name = 'game_ord') - (?3 - 1 - json_extract(j.value, '$.k')),
+           json_extract(j.value, '$.type'), json_extract(j.value, '$.label'), json_extract(j.value, '$.unit'), json_extract(j.value, '$.target'),
+           json_extract(j.value, '$.team'), json_extract(j.value, '$.rot'), json_extract(j.value, '$.race'), json_extract(j.value, '$.rt'),
+           json_extract(j.value, '$.wr'), json_extract(j.value, '$.rc'), json_extract(j.value, '$.mvp'), json_extract(j.value, '$.dur'),
+           json_extract(j.value, '$.bl'), json_extract(j.value, '$.pg'), json_extract(j.value, '$.sk'), json_extract(j.value, '$.w'),
+           ?4, ?5, json_extract(j.value, '$.det'), json_extract(j.value, '$.size'), 1, ?6, ?7
+         FROM json_each(?1) AS j
+         WHERE ${live(2)} AND ${authority(2, 6, 8, ['owner', 'manager'])}
+           AND (SELECT game_count FROM spaces WHERE id = ?2) + ?3 <= ?9
+         ON CONFLICT DO NOTHING`,
+      )
+      .bind(JSON.stringify(gameRows), spaceId, n, input.source, input.importId, actor.userId, now, sm(actor), input.maxGames ?? MAX_GAMES_PER_CLUB),
+    db
+      .prepare(
+        `INSERT INTO game_players (game_id, player_id, won, name, score, played_at, ord, counted)
+         SELECT g.id, json_extract(j.value, '$.p'), json_extract(j.value, '$.w'), json_extract(j.value, '$.n'), json_extract(j.value, '$.s'),
+           g.played_at, g.ord, 1
+         FROM json_each(?1) AS j JOIN games g ON g.id = json_extract(j.value, '$.g')
+         WHERE g.space_id = ?2 AND g.recorded_at = ?3`,
+      )
+      .bind(JSON.stringify(playerRows), spaceId, now),
+    db
+      .prepare(
+        `UPDATE spaces SET
+           game_count = game_count + (SELECT COUNT(*) FROM games g WHERE g.id IN (SELECT j.value FROM json_each(?2) AS j)),
+           games_bytes = games_bytes + (SELECT COALESCE(SUM(g.size), 0) FROM games g WHERE g.id IN (SELECT j.value FROM json_each(?2) AS j))
+         WHERE id = ?1`,
+      )
+      .bind(spaceId, ids),
+    bumpRatingsEpoch(db),
+  ];
+  try {
+    await db.batch(statements);
+  } catch (err) {
+    if (err instanceof Error && /NOT NULL constraint failed/i.test(err.message)) return { kind: 'not_on_roster' };
+    throw err;
+  }
+  const { results } = await db
+    .prepare('SELECT id FROM games WHERE id IN (SELECT j.value FROM json_each(?1) AS j)')
+    .bind(ids)
+    .all<{ id: string }>();
+  const inserted = new Set(results.map((r) => r.id));
+  if (inserted.size === 0) {
+    const allowed = await db
+      .prepare(`SELECT ${live(1)} AND ${authority(1, 2, 3, ['owner', 'manager'])} AS ok`)
+      .bind(spaceId, actor.userId, sm(actor))
+      .first<{ ok: number }>();
+    if (!allowed?.ok) return { kind: 'not_allowed' };
+    const count = await db.prepare('SELECT game_count FROM spaces WHERE id = ?1').bind(spaceId).first<{ game_count: number }>();
+    if ((count?.game_count ?? 0) + n > (input.maxGames ?? MAX_GAMES_PER_CLUB)) return { kind: 'full' };
+  }
+  return { kind: 'ok', inserted: games.map((g) => g.id).filter((id) => inserted.has(id)) };
+}
+
+export interface GameRow {
+  id: string;
+  space_id: string;
+  session_id: string | null;
+  client_id: string | null;
+  played_at: number;
+  ord: number;
+  game_type: string | null;
+  game_label: string | null;
+  unit: string | null;
+  target: number | null;
+  is_team: number;
+  rotating: number;
+  race_id: string | null;
+  race_target: number | null;
+  won_race: number;
+  race_count: number | null;
+  mvp_player_id: string | null;
+  duration_ms: number | null;
+  balls_left: number | null;
+  points_gap: number | null;
+  skunk: number;
+  weight: number;
+  source: string;
+  details: string | null;
+  counted: number;
+  recorded_at: number;
+  voided_at: number | null;
+}
+
+const GAME_COLUMNS = `g.id, g.space_id, g.session_id, g.client_id, g.played_at, g.ord, g.game_type, g.game_label, g.unit, g.target,
+  g.is_team, g.rotating, g.race_id, g.race_target, g.won_race, g.race_count, g.mvp_player_id, g.duration_ms, g.balls_left,
+  g.points_gap, g.skunk, g.weight, g.source, g.details, g.counted, g.recorded_at, g.voided_at`;
+
+export async function findGame(db: SqlDatabase, spaceId: string, gameId: string): Promise<GameRow | null> {
+  return db.prepare(`SELECT ${GAME_COLUMNS} FROM games g WHERE g.id = ?1 AND g.space_id = ?2`).bind(gameId, spaceId).first<GameRow>();
+}
+
+export async function findGameByClientId(db: SqlDatabase, spaceId: string, clientId: string): Promise<GameRow | null> {
+  return db.prepare(`SELECT ${GAME_COLUMNS} FROM games g WHERE g.space_id = ?1 AND g.client_id = ?2`).bind(spaceId, clientId).first<GameRow>();
+}
+
+/** The stored copy of the same game, if it is in this Club (the answer never says whether it's in another). */
+export async function findGameByDedup(db: SqlDatabase, spaceId: string, key: string): Promise<GameRow | null> {
+  return db.prepare(`SELECT ${GAME_COLUMNS} FROM games g WHERE g.dedup_key = ?1 AND g.space_id = ?2`).bind(key, spaceId).first<GameRow>();
+}
+
+export interface GamePlayerRow {
+  game_id: string;
+  player_id: string;
+  won: number;
+  name: string;
+  score: number | null;
+  rating_before: number | null;
+  rating_after: number | null;
+  delta: number | null;
+}
+
+export async function playersOfGames(db: SqlDatabase, gameIds: string[]): Promise<Map<string, GamePlayerRow[]>> {
+  const out = new Map<string, GamePlayerRow[]>();
+  for (let i = 0; i < gameIds.length; i += 500) {
+    const { results } = await db
+      .prepare(
+        `SELECT game_id, player_id, won, name, score, rating_before, rating_after, delta FROM game_players
+         WHERE game_id IN (SELECT j.value FROM json_each(?1) AS j) ORDER BY game_id, won DESC, name`,
+      )
+      .bind(JSON.stringify(gameIds.slice(i, i + 500)))
+      .all<GamePlayerRow>();
+    for (const r of results) {
+      const list = out.get(r.game_id);
+      if (list) list.push(r);
+      else out.set(r.game_id, [r]);
+    }
+  }
+  return out;
+}
+
+/** A Club's games, newest first, keyset-paged by (played_at, ord); voided ones only when asked. */
+export async function listGames(
+  db: SqlDatabase,
+  input: { spaceId: string; sessionId: string | null; from: number; to: number; after: [number, number] | null; limit: number; includeVoided: boolean },
+): Promise<GameRow[]> {
+  const [at, ord] = input.after ?? [Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER];
+  const { results } = await db
+    .prepare(
+      `SELECT ${GAME_COLUMNS} FROM games g
+       WHERE g.space_id = ?1 AND (?2 IS NULL OR g.session_id = ?2) AND g.played_at >= ?3 AND g.played_at < ?4
+         AND (g.played_at < ?5 OR (g.played_at = ?5 AND g.ord < ?6))
+         AND (?8 = 1 OR g.voided_at IS NULL)
+       ORDER BY g.played_at DESC, g.ord DESC LIMIT ?7`,
+    )
+    .bind(input.spaceId, input.sessionId, input.from, input.to, at, ord, input.limit, input.includeVoided ? 1 : 0)
+    .all<GameRow>();
+  return results;
+}
+
+/**
+ * Takes a game back (an owner's or manager's act, checked here): it stops counting at once - ratings, the
+ * Leaderboard, histories - and its players' ratings are worked out again from it on (rating_dirty). Kept, marked
+ * voided. False when not allowed, not in this Club, or voided already.
+ */
+export async function voidGame(db: SqlDatabase, input: { spaceId: string; gameId: string; actor: Actor; now: number }): Promise<boolean> {
+  const { spaceId, gameId, actor, now } = input;
+  const [voided] = await db.batch([
+    db
+      .prepare(
+        `UPDATE games SET voided_at = ?3, voided_by = ?4, counted = 0
+         WHERE id = ?2 AND space_id = ?1 AND voided_at IS NULL AND ${live(1)} AND ${authority(1, 4, 5, ['owner', 'manager'])}`,
+      )
+      .bind(spaceId, gameId, now, actor.userId, sm(actor)),
+    ...uncountStatements(db, `SELECT id FROM games WHERE id = ?1 AND voided_at = ?2`, [gameId, now]),
+    db
+      .prepare('UPDATE spaces SET game_count = max(0, game_count - 1) WHERE id = ?1 AND EXISTS (SELECT 1 FROM games WHERE id = ?2 AND voided_at = ?3)')
+      .bind(spaceId, gameId, now),
+  ]);
+  return changes(voided) >= 1;
+}
+
+/**
+ * The games picked by `pick` (a SELECT of game ids, bound with `values`) stop counting: their players are dirty from
+ * each one's first such game, their moves are cleared, and the ratings epoch moves on. (For voiding, and a Club's
+ * deletion; `pick` runs after the statement that changed the games, in the same batch.)
+ */
+export function uncountStatements(db: SqlDatabase, pick: string, values: Array<string | number>): SqlStatement[] {
+  return [
+    db
+      .prepare(
+        `INSERT INTO rating_dirty (player_id, played_at, ord)
+         SELECT player_id, played_at, ord FROM (
+           SELECT gp.player_id, gp.played_at, gp.ord,
+             ROW_NUMBER() OVER (PARTITION BY gp.player_id ORDER BY gp.played_at, gp.ord) AS rn
+           FROM game_players gp WHERE gp.game_id IN (${pick}) AND gp.counted = 1)
+         WHERE rn = 1
+         ON CONFLICT (player_id) DO UPDATE SET played_at = excluded.played_at, ord = excluded.ord
+           WHERE (excluded.played_at, excluded.ord) < (rating_dirty.played_at, rating_dirty.ord)`,
+      )
+      .bind(...values),
+    db
+      .prepare(
+        `UPDATE game_players SET counted = 0, rating_before = NULL, rating_after = NULL, games_before = NULL, delta = NULL
+         WHERE game_id IN (${pick})`,
+      )
+      .bind(...values),
+    bumpRatingsEpoch(db),
+  ];
+}
+
+/**
+ * A Club deleted (counted 0) or restored (1): its games stop counting at once, or count again (their moves worked
+ * out afresh) - a deleted Club doesn't weigh on anyone's rating while it waits for its purge, and a manager's
+ * made-up games stop counting the moment their Club is deleted. To run in the same batch as the deletion or
+ * restoration, after it; `cond` (SQL: ?1 is the Club's id, ?2... `condValues`) must be true only if that happened.
+ */
+export function clubCountedStatements(db: SqlDatabase, spaceId: string, counted: 0 | 1, cond: string, condValues: Array<string | number>): SqlStatement[] {
+  const whenValues = condValues;
+  if (counted === 0) {
+    const pick = `SELECT g.id FROM games g WHERE g.space_id = ?1 AND g.counted = 1 AND ${cond}`;
+    return [
+      ...uncountStatements(db, pick, [spaceId, ...whenValues]),
+      db.prepare(`UPDATE games SET counted = 0 WHERE space_id = ?1 AND counted = 1 AND ${cond}`).bind(spaceId, ...whenValues),
+    ];
+  }
+  return [
+    db.prepare(`UPDATE games SET counted = 1 WHERE space_id = ?1 AND counted = 0 AND voided_at IS NULL AND ${cond}`).bind(spaceId, ...whenValues),
+    db
+      .prepare(
+        `UPDATE game_players SET counted = 1, rating_before = NULL, rating_after = NULL, games_before = NULL, delta = NULL
+         WHERE counted = 0 AND game_id IN (SELECT g.id FROM games g WHERE g.space_id = ?1 AND g.counted = 1) AND ${cond}`,
+      )
+      .bind(spaceId, ...whenValues),
+    bumpRatingsEpoch(db),
+  ];
+}
+
+// ---- the Leaderboard -------------------------------------------------------------------------
+
+/** js/app.js LEADERBOARD_BALLS_LEFT_MAX_BY_GAME_TYPE: a win's balls left as a share of the game's rack. */
+const BALLS_LEFT_MAX: Readonly<Record<string, number>> = {
+  onepocket: 15,
+  '8ball': 7,
+  '8ballrotation': 7,
+  '8ballpunishment': 7,
+  '8ballreversed': 7,
+  straight: 7,
+  '15ballrotation': 7,
+  '9ball38': 7,
+  custom: 7,
+};
+const BALLS_LEFT_MAX_SQL = `CASE g.game_type ${Object.entries(BALLS_LEFT_MAX)
+  .map(([t, n]) => `WHEN '${t.replace(/[^a-z0-9]/g, '')}' THEN ${n}`)
+  .join(' ')} END`;
+
+export interface LeaderboardRow {
+  player_id: string;
+  games: number;
+  wins: number;
+  races_won: number;
+  skunk_wins: number;
+  dominance: number | null;
+  last_played: number;
+}
+
+/** A Club's Leaderboard: its own counted games in [from, to), per player (decision 3). */
+export async function leaderboardRows(db: SqlDatabase, spaceId: string, from: number, to: number): Promise<LeaderboardRow[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT gp.player_id, COUNT(*) AS games, SUM(gp.won) AS wins,
+         SUM(gp.won = 1 AND g.won_race = 1) AS races_won,
+         SUM(gp.won = 1 AND g.skunk = 1) AS skunk_wins,
+         AVG(CASE WHEN gp.won = 1 AND g.balls_left IS NOT NULL AND ${BALLS_LEFT_MAX_SQL} IS NOT NULL
+                  THEN min(1.0, g.balls_left * 1.0 / ${BALLS_LEFT_MAX_SQL}) END) AS dominance,
+         MAX(g.played_at) AS last_played
+       FROM games g JOIN game_players gp ON gp.game_id = g.id
+       WHERE g.space_id = ?1 AND g.counted = 1 AND g.played_at >= ?2 AND g.played_at < ?3
+       GROUP BY gp.player_id`,
+    )
+    .bind(spaceId, from, to)
+    .all<LeaderboardRow>();
+  return results;
+}
+
+/** Every player's games in the Club in [from, to) - newest first, at most `limit` games - as the methods read them. */
+export async function clubGamesWithPlayers(
+  db: SqlDatabase,
+  spaceId: string,
+  from: number,
+  to: number,
+  limit: number,
+): Promise<Array<{ id: string; played_at: number; players: Array<{ player_id: string; won: number; name: string }> }>> {
+  const { results: games } = await db
+    .prepare(
+      `SELECT g.id, g.played_at FROM games g WHERE g.space_id = ?1 AND g.counted = 1 AND g.played_at >= ?2 AND g.played_at < ?3
+       ORDER BY g.played_at DESC, g.ord DESC LIMIT ?4`,
+    )
+    .bind(spaceId, from, to, limit)
+    .all<{ id: string; played_at: number }>();
+  const players = await playersOfGames(db, games.map((g) => g.id));
+  return games.map((g) => ({ id: g.id, played_at: g.played_at, players: (players.get(g.id) ?? []).map((p) => ({ player_id: p.player_id, won: p.won, name: p.name })) }));
+}
+
+export async function ratingsOf(db: SqlDatabase, ids: string[]): Promise<Map<string, { rating: number; games: number }>> {
+  const out = new Map<string, { rating: number; games: number }>();
+  for (let i = 0; i < ids.length; i += 500) {
+    const { results } = await db
+      .prepare('SELECT player_id, rating, games FROM player_ratings WHERE player_id IN (SELECT j.value FROM json_each(?1) AS j)')
+      .bind(JSON.stringify(ids.slice(i, i + 500)))
+      .all<{ player_id: string; rating: number; games: number }>();
+    for (const r of results) out.set(r.player_id, { rating: r.rating, games: r.games });
+  }
+  return out;
+}
+
+export const ONBOARDED_GAMES = PROVISIONAL_GAMES;
+
+// ---- a player's history ----------------------------------------------------------------------
+
+/**
+ * What of a player's history this user sees (decision 4): everything - their own (the account linked to them),
+ * as a manager of a Club the player is on the roster of, or as a super manager - or only the games of the live
+ * Clubs the user is a member of where the player is or was on the roster (a member with the player role sees their
+ * own Club's games). null: nothing at all (the route answers 404, as for an unknown player).
+ */
+export async function historyScope(db: SqlDatabase, actor: Actor, player: PlayerRow): Promise<'all' | string[] | null> {
+  if (actor.siteManager || player.user_id === actor.userId) return 'all';
+  const { results } = await db
+    .prepare(
+      `SELECT cp.space_id, cp.active, m.role FROM club_players cp
+       JOIN space_members m ON m.space_id = cp.space_id AND m.user_id = ?2
+       JOIN spaces s ON s.id = cp.space_id AND s.deleted_at IS NULL
+       WHERE cp.player_id = ?1`,
+    )
+    .bind(player.id, actor.userId)
+    .all<{ space_id: string; active: number; role: SpaceRole }>();
+  if (results.some((r) => r.active === 1 && (r.role === 'owner' || r.role === 'manager'))) return 'all';
+  return results.length ? results.map((r) => r.space_id) : null;
+}
+
+export interface HistoryRow {
+  id: string;
+  space_id: string;
+  club_name: string;
+  serial: number | null;
+  session_id: string | null;
+  session_label: string | null;
+  session_kind: string | null;
+  session_day: string | null;
+  played_at: number;
+  ord: number;
+  game_type: string | null;
+  game_label: string | null;
+  unit: string | null;
+  target: number | null;
+  is_team: number;
+  rotating: number;
+  won_race: number;
+  race_id: string | null;
+  race_target: number | null;
+  skunk: number;
+  balls_left: number | null;
+  duration_ms: number | null;
+  won: number;
+  rating_before: number | null;
+  rating_after: number | null;
+  delta: number | null;
+}
+
+/** A player's counted games across Clubs (or only `scope`'s), newest first, keyset-paged by (played_at, ord). */
+export async function playerHistory(
+  db: SqlDatabase,
+  input: { playerId: string; scope: 'all' | string[]; after: [number, number] | null; limit: number; withPlayer?: string | null },
+): Promise<HistoryRow[]> {
+  const [at, ord] = input.after ?? [Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER];
+  const { results } = await db
+    .prepare(
+      `SELECT g.id, g.space_id, s.name AS club_name, s.serial, g.session_id, cs.label AS session_label, cs.kind AS session_kind,
+         cs.day AS session_day, g.played_at, g.ord, g.game_type, g.game_label, g.unit, g.target, g.is_team, g.rotating,
+         g.won_race, g.race_id, g.race_target, g.skunk, g.balls_left, g.duration_ms,
+         me.won, me.rating_before, me.rating_after, me.delta
+       FROM game_players me JOIN games g ON g.id = me.game_id JOIN spaces s ON s.id = g.space_id
+       LEFT JOIN club_sessions cs ON cs.id = g.session_id
+       WHERE me.player_id = ?1 AND me.counted = 1 AND s.deleted_at IS NULL
+         AND (?2 = 1 OR g.space_id IN (SELECT j.value FROM json_each(?3) AS j))
+         AND (me.played_at < ?4 OR (me.played_at = ?4 AND me.ord < ?5))
+         AND (?7 IS NULL OR EXISTS (SELECT 1 FROM game_players o WHERE o.game_id = me.game_id AND o.player_id = ?7))
+       ORDER BY me.played_at DESC, me.ord DESC LIMIT ?6`,
+    )
+    .bind(
+      input.playerId,
+      input.scope === 'all' ? 1 : 0,
+      JSON.stringify(input.scope === 'all' ? [] : input.scope),
+      at,
+      ord,
+      input.limit,
+      input.withPlayer ?? null,
+    )
+    .all<HistoryRow>();
+  return results;
+}
+
+/** Head-to-head totals of two players over the games `scope` lets the caller see of the first. */
+export async function headToHeadTotals(
+  db: SqlDatabase,
+  a: string,
+  b: string,
+  scope: 'all' | string[],
+): Promise<{ against: number; a_wins: number; b_wins: number; together: number; together_wins: number }> {
+  const row = await db
+    .prepare(
+      `SELECT
+         SUM(x.won <> y.won) AS against, SUM(x.won = 1 AND y.won = 0) AS a_wins, SUM(x.won = 0 AND y.won = 1) AS b_wins,
+         SUM(x.won = y.won) AS together, SUM(x.won = 1 AND y.won = 1) AS together_wins
+       FROM game_players x JOIN game_players y ON y.game_id = x.game_id AND y.player_id = ?2
+       JOIN games g ON g.id = x.game_id JOIN spaces s ON s.id = g.space_id AND s.deleted_at IS NULL
+       WHERE x.player_id = ?1 AND x.counted = 1 AND (?3 = 1 OR g.space_id IN (SELECT j.value FROM json_each(?4) AS j))`,
+    )
+    .bind(a, b, scope === 'all' ? 1 : 0, JSON.stringify(scope === 'all' ? [] : scope))
+    .first<{ against: number | null; a_wins: number | null; b_wins: number | null; together: number | null; together_wins: number | null }>();
+  return {
+    against: row?.against ?? 0,
+    a_wins: row?.a_wins ?? 0,
+    b_wins: row?.b_wins ?? 0,
+    together: row?.together ?? 0,
+    together_wins: row?.together_wins ?? 0,
+  };
+}
+
+// ---- merging two players ---------------------------------------------------------------------
+
+export type MergeOutcome = 'merged' | 'played_together' | 'two_accounts' | 'gone';
+
+/** Whether two players are in the same game (then they can't be one person). */
+export async function playedTogether(db: SqlDatabase, a: string, b: string): Promise<boolean> {
+  const row = await db
+    .prepare('SELECT 1 AS x FROM game_players x JOIN game_players y ON y.game_id = x.game_id AND y.player_id = ?2 WHERE x.player_id = ?1 LIMIT 1')
+    .bind(a, b)
+    .first<{ x: number }>();
+  return row !== null;
+}
+
+/**
+ * `from` is found to be `into` (the route checks who may): every game of theirs follows - their moves cleared, to
+ * be worked out again by settleRatings from the first of either's games -, their places on rosters (one per Club:
+ * into's name kept where both were; active if either was), the account link (if into had none), the contact details
+ * into lacks; `from` stays as a pointer (merged_into) with its contact details cleared. One transaction.
+ */
+export async function mergePlayers(db: SqlDatabase, input: { from: string; into: string; now: number }): Promise<MergeOutcome> {
+  const { from, into, now } = input;
+  const a = await findPlayer(db, from);
+  const b = await findPlayer(db, into);
+  if (!a || !b || a.merged_into || b.merged_into || a.id === b.id) return 'gone';
+  if (a.user_id && b.user_id && a.user_id !== b.user_id) return 'two_accounts';
+  if (await playedTogether(db, from, into)) return 'played_together';
+  const { results: rows } = await db
+    .prepare('SELECT space_id, player_id, name, name_key, active FROM club_players WHERE player_id IN (?1, ?2)')
+    .bind(from, into)
+    .all<{ space_id: string; player_id: string; name: string; name_key: string; active: number }>();
+  const statements: SqlStatement[] = [];
+  const bySpace = new Map<string, { from?: (typeof rows)[number]; into?: (typeof rows)[number] }>();
+  for (const r of rows) {
+    const e = bySpace.get(r.space_id) ?? {};
+    if (r.player_id === from) e.from = r;
+    else e.into = r;
+    bySpace.set(r.space_id, e);
+  }
+  for (const [spaceId, e] of bySpace) {
+    if (!e.from) continue;
+    statements.push(db.prepare('DELETE FROM club_players WHERE space_id = ?1 AND player_id = ?2').bind(spaceId, from));
+    if (!e.into) {
+      statements.push(
+        db
+          .prepare(
+            `INSERT INTO club_players (space_id, player_id, name, name_key, active, added_by, added_at, updated_at)
+             SELECT ?1, ?2, ?3, ?4, ?5, NULL, ?6, ?6`,
+          )
+          .bind(spaceId, into, e.from.name, e.from.name_key, e.from.active, now),
+      );
+    } else if (e.from.active === 1 && e.into.active === 0) {
+      // (from was the active one there: into takes its name, which just came free)
+      statements.push(
+        db
+          .prepare('UPDATE club_players SET active = 1, name = ?3, name_key = ?4, updated_at = ?5 WHERE space_id = ?1 AND player_id = ?2')
+          .bind(spaceId, into, e.from.name, e.from.name_key, now),
+      );
+    }
+  }
+  statements.push(
+    // every move of either player is worked out again (the one rating of one person)
+    db
+      .prepare(
+        `UPDATE game_players SET rating_before = NULL, rating_after = NULL, games_before = NULL, delta = NULL
+         WHERE player_id IN (?1, ?2) AND counted = 1`,
+      )
+      .bind(from, into),
+    db.prepare('UPDATE game_players SET player_id = ?2 WHERE player_id = ?1').bind(from, into),
+    db.prepare('UPDATE games SET mvp_player_id = ?2 WHERE mvp_player_id = ?1').bind(from, into),
+    db.prepare('UPDATE import_players SET mapped_player_id = ?2 WHERE mapped_player_id = ?1').bind(from, into),
+    db.prepare('DELETE FROM rating_dirty WHERE player_id = ?1').bind(from),
+    db.prepare('DELETE FROM player_ratings WHERE player_id = ?1').bind(from),
+    db
+      .prepare(
+        `UPDATE players SET merged_into = ?2, merged_at = ?3, updated_at = ?3, user_id = NULL, email_norm = NULL, phone_norm = NULL
+         WHERE id = ?1 AND merged_into IS NULL`,
+      )
+      .bind(from, into, now),
+    db
+      .prepare(
+        `UPDATE players SET updated_at = ?3,
+           user_id = COALESCE(user_id, ?4), email_norm = COALESCE(email_norm, ?5), phone_norm = COALESCE(phone_norm, ?6)
+         WHERE id = ?2 AND merged_into IS NULL`,
+      )
+      .bind(from, into, now, a.user_id, a.email_norm, a.phone_norm),
+    refreshPlayerRatings(db, [into], now),
+    bumpRatingsEpoch(db),
+  );
+  try {
+    await db.batch(statements);
+  } catch (err) {
+    // (they ended up in one game a moment ago, or into's name was taken meanwhile)
+    if (isUnique(err)) return 'played_together';
+    throw err;
+  }
+  return 'merged';
+}
+
+/** For the answers: a game's time both ways. */
+export function gameTimes(playedAt: number): { playedAt: number; ts: string } {
+  return { playedAt, ts: msToTs(playedAt) };
+}

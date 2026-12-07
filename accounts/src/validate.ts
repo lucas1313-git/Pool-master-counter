@@ -4,7 +4,7 @@ import { invalidInput } from './errors.ts';
 export type JsonObject = Record<string, unknown>;
 
 // Control characters (C0, DEL, C1), plus line/paragraph separators and bidi overrides.
-const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
+export const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
 const EMAIL = /^[^\s@<>()[\]\\,;:"]+@[^\s@<>()[\]\\,;:"]+\.[^\s@<>()[\]\\,;:".]+$/;
 // Invisible characters an address never has (soft hyphen, zero-width space/joiners, LRM/RLM, word
 // joiner, BOM): they would make a second account that looks exactly like someone else's address.
@@ -138,7 +138,7 @@ const SECRET_KEY = /api[-_.]?key|secret|token|password|passwd|credential/i;
 const PROTOTYPE_KEY = /__proto__|^(constructor|prototype)$/i;
 // Characters a typed name never needs: the invisible ones of INVISIBLE, except the zero-width
 // (non-)joiners U+200C / U+200D, which emoji sequences and some scripts use.
-const NAME_INVISIBLE = /[­​‎‏⁠-⁤﻿]/;
+export const NAME_INVISIBLE = /[­​‎‏⁠-⁤﻿]/;
 
 /** Refuses any field outside `allowed` (no mass assignment: a role, owner or id field is an error, not ignored). */
 export function allowOnly(body: JsonObject, allowed: readonly string[]): void {

@@ -53,6 +53,34 @@ const CASES: Case[] = [
   {
     name: 'POST /spaces/:id/transfer',
     req: (w) => ['POST', `${S(w)}/transfer`, { userId: w.player.user.id }],
+    expect: { owner: 202, manager: 403, player: 403, outsider: 404, admin: 202 },
+  },
+  {
+    // (offered to the player: only they can take it - 404 "no hand-over for you" for every other member)
+    name: 'POST /spaces/:id/transfer/accept',
+    prep: async (w) => {
+      await w.owner.client.post(`/spaces/${w.spaceId}/transfer`, { userId: w.player.user.id });
+      return {};
+    },
+    req: (w) => ['POST', `${S(w)}/transfer/accept`, {}],
+    expect: { owner: 404, manager: 404, player: 200, outsider: 404, admin: 404 },
+  },
+  {
+    name: 'POST /spaces/:id/transfer/decline',
+    prep: async (w) => {
+      await w.owner.client.post(`/spaces/${w.spaceId}/transfer`, { userId: w.player.user.id });
+      return {};
+    },
+    req: (w) => ['POST', `${S(w)}/transfer/decline`, {}],
+    expect: { owner: 404, manager: 404, player: 200, outsider: 404, admin: 404 },
+  },
+  {
+    name: 'POST /spaces/:id/transfer/cancel',
+    prep: async (w) => {
+      await w.owner.client.post(`/spaces/${w.spaceId}/transfer`, { userId: w.player.user.id });
+      return {};
+    },
+    req: (w) => ['POST', `${S(w)}/transfer/cancel`, {}],
     expect: { owner: 200, manager: 403, player: 403, outsider: 404, admin: 200 },
   },
   {
@@ -272,9 +300,15 @@ describe('what the matrix changes really happened (and only then)', () => {
 
   it('a transfer makes the old owner a manager, and only the new owner can then rename', async () => {
     const w = await world(h);
-    const r = await w.owner.client.post(`/spaces/${w.spaceId}/transfer`, { userId: w.player.user.id });
+    const offer = await w.owner.client.post(`/spaces/${w.spaceId}/transfer`, { userId: w.player.user.id });
+    assert.equal(offer.status, 202);
+    // (nothing changes until they say yes)
+    assert.equal(await roleIn(h, w.spaceId, w.owner.user.id), 'owner');
+    assert.equal(offer.json.handover.toUserId, w.player.user.id);
+    assert.equal((await w.player.client.get(`/spaces/${w.spaceId}`)).json.space.me.handoverOffered, true);
+    const r = await w.player.client.post(`/spaces/${w.spaceId}/transfer/accept`, {});
     assert.equal(r.status, 200);
-    assert.equal(r.json.space.role, 'manager');
+    assert.equal(r.json.space.role, 'owner');
     assert.equal(await roleIn(h, w.spaceId, w.player.user.id), 'owner');
     assert.equal(await roleIn(h, w.spaceId, w.owner.user.id), 'manager');
     assert.equal((await w.owner.client.post(`/spaces/${w.spaceId}/rename`, { name: 'Mine again' })).status, 403);

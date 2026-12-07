@@ -160,7 +160,7 @@ describe('migrations on Node', () => {
   it('apply once, record themselves in d1_migrations like wrangler, and are idempotent', () => {
     const path = join(dir, 'migrate.sqlite');
     const db = new NodeSqliteDatabase(path);
-    assert.deepEqual(applyMigrations(db, MIGRATIONS_DIR), ['0001_init.sql', '0002_spaces.sql', '0003_password_reset_proof.sql', '0004_join_now_and_invite_requests.sql', '0005_user_phone.sql']);
+    assert.deepEqual(applyMigrations(db, MIGRATIONS_DIR), ['0001_init.sql', '0002_spaces.sql', '0003_password_reset_proof.sql', '0004_join_now_and_invite_requests.sql', '0005_user_phone.sql', '0006_clubs.sql']);
     assert.deepEqual(applyMigrations(db, MIGRATIONS_DIR), []);
     const tables = db.raw
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
@@ -170,13 +170,25 @@ describe('migrations on Node', () => {
       'account_data',
       'accounts',
       'auth_events',
+      'club_players',
+      'club_sessions',
+      'counters',
       'd1_migrations',
       'email_verifications',
+      'game_players',
+      'games',
+      'import_games',
+      'import_players',
+      'imports',
       'password_resets',
+      'player_ratings',
+      'players',
       'rate_limits',
+      'rating_dirty',
       'sessions',
       'space_docs',
       'space_events',
+      'space_handovers',
       'space_invite_request_pairs',
       'space_invite_requests',
       'space_invites',
@@ -184,6 +196,7 @@ describe('migrations on Node', () => {
       'space_player_links',
       'space_requests',
       'spaces',
+      'super_managers',
       'users',
     ]);
     db.close();

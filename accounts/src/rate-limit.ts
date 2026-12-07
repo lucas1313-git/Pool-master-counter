@@ -64,6 +64,17 @@ export const RATE_LIMITS = {
   spaceReadUser: { limit: 900, windowMs: 5 * MIN }, // polls and document reads
   spaceReadIp: { limit: 3000, windowMs: 5 * MIN },
   adminUser: { limit: 600, windowMs: 10 * MIN },
+  // Clubs part 2 (src/clubs.ts). Adding a player with an email and a phone can match a player in any Club (the
+  // owner's rule: both matching is the same person) - every attempt counts, matched or not.
+  clubPlayerAddUser: { limit: 200, windowMs: DAY },
+  clubPlayerAddIp: { limit: 600, windowMs: DAY },
+  clubCandidatesUser: { limit: 600, windowMs: HOUR }, // "who might this be" - only among the players the manager sees
+  clubGameUser: { limit: 300, windowMs: 10 * MIN }, // finished games recorded (a night's games, an offline queue)
+  clubGameIp: { limit: 1000, windowMs: 10 * MIN },
+  importCreateUser: { limit: 10, windowMs: DAY },
+  importBatchUser: { limit: 400, windowMs: HOUR },
+  importMergeUser: { limit: 20, windowMs: DAY },
+  superManagerNameUser: { limit: 20, windowMs: DAY },
   // Emails these send. Over the limit the email is skipped and the answer stays the same.
   managerNoticeSpace: { limit: 10, windowMs: DAY }, // "someone asked to be a manager", per space
   managerNoticeUser: { limit: 5, windowMs: DAY }, // ...and per person asking
