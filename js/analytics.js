@@ -21,12 +21,31 @@
 // - game_recorded: each game as it's saved - its type, its unit and target, a team or not, how it came in
 //   (js/app.js - trackGame) - with player_win for each winner and player_loss for each player beaten, and
 //   player_added when one joins the roster: who, as player_ref - a random code this device keeps for them
-//   (js/app.js - analyticsPlayerRef), never a name or the app's own id.
+//   (js/app.js - analyticsPlayerRef), never a name or the app's own id;
+// - who beat whom (2026-12-07, the owner: "custom events for wins, registrations, losses, the events need
+//   to have a parameter that would le Analytic to know who win against who"): match_result for each game
+//   (winner_ref, loser_ref - the codes), race_won for a game that wins a race (its score "5-3"), and on
+//   player_win the beaten players' codes, on player_loss the winners';
+// - an event for each thing the app does (a game started, a player removed, a backup made, a club
+//   joined...: js/app.js - trackAction, and record.html, js/voice.js, js/local-recorder.js,
+//   js/cue-viewer.js) - every word in them a code, a number or a fixed word. docs/analytics-events.md
+//   lists them all, with their words - what Tag Manager and GA4 are set up from;
+// - sign_up, login and email_confirmed: the account pages load none of this (passwords are typed there) -
+//   js/account-client.js leaves a note in this browser instead, and the next page with this sends it
+//   once (takePending);
+// - app_error: an error of this site's own code, once a page - its kind only, never its words.
 // Every hit's address is the page's own and its screen's name - never the part after # as it stands (a
 // player's page has their name there) - with no referrer, no Google signals, no ad personalisation.
+// One page opened, one page_view (2026-12-07, the owner: two went for each page): Google's own tag sent
+// one of its own as it loaded, whatever the page's configuration said - the property ignores a page's
+// own `config` when its Google tag has configured itself ("Ignore duplicate instances of on-page
+// configuration"), and with it send_page_view: false - so the page says it first, as a `set` (start);
+// and the page's own page_view waits for the page to be in (sendLoadView), so an address that opens a
+// screen (#leaderboard) is one page_view with that screen's name, not "main" and then the screen.
 //
 // window.PMCAnalytics: { id() (the ID on now, or ""), set(id) (true - "" turns it off - or false: not an
-//   ID), builtIn, track(name, params), screen(name), sent (tests: what went, newest last) }
+//   ID), builtIn, track(name, params), screen(name), holdLoadView() (-> release(): the page's own page
+//   view waits for it - 5 s at most), sent (tests: what went, newest last) }
 (function () {
   "use strict";
   // The built-in: the site's own Tag Manager container since 2026-12-07 (the owner: "i need you to access my
@@ -35,8 +54,12 @@
   // nothing is counted twice. A device that kept the old built-in GA4 ID takes the container instead.
   var KEY = "poolMasterCounter.analyticsId.v1", ID_RE = /^(G|GTM)-[A-Z0-9]{4,14}$/, BUILT_IN = "GTM-TCHN9LWS", OLD_BUILT_IN = "G-NJD8BS0WKW";
   var ver = ((document.currentScript && document.currentScript.src || "").match(/[?&]v=([\w-]+)/) || [])[1] || "";
-  var id = "", started = [], screenNow = "main", sent = [];
-  var OWN = ["control", "area", "opening", "choice", "game_type", "unit", "target", "team", "rotating_teams", "via", "mode", "player_ref", "won_race", "players_now"];
+  var id = "", started = [], screenNow = "main", sent = [], loadSent = false;
+  // (every event's own words - Tag Manager clears them between pushes; docs/analytics-events.md lists
+  // what each means and which events carry it)
+  var OWN = ["control", "area", "opening", "choice", "game_type", "unit", "target", "team", "rotating_teams", "via", "mode", "player_ref", "won_race", "players_now",
+    "opponent_refs", "opponents_count", "winner_refs", "winner_ref", "loser_ref", "players_count", "duration_s", "skunk", "race_target", "race_score",
+    "method", "kind", "count"];
 
   // (this device's: an ID, "off" - or nothing chosen: the built-in one, but not for a test's browser)
   function read() {
@@ -61,6 +84,11 @@
     window.dataLayer = window.dataLayer || [];
     var first = !started.length, s;
     started.push(id);
+    // (no page view of Google's own, no Google signals, no ad personalisation - said as a `set` before
+    // Google's script is in: its own configuration comes first and the property drops a page's `config`
+    // as a duplicate - the container's Google tag's settings and the config below with it - but takes
+    // this. Seen with the real tags, 2026-12-07: without it, two page views for each page.)
+    if (first) gtag("set", { send_page_view: false, allow_google_signals: false, allow_ad_personalization_signals: false });
     if (gtm()) {
       window.dataLayer.push({ app_version: ver, ui_language: lang(), "gtm.start": Date.now(), event: "gtm.js" });
       s = "https://www.googletagmanager.com/gtm.js?id=" + encodeURIComponent(id);
@@ -76,19 +104,26 @@
   }
 
   // (done: called once the hit is on its way - a link that leaves the page waits for it, see the clicks)
+  // (never in the app's way: whatever goes wrong here stays here - a link waiting for its hit goes on)
   function track(name, params, done) {
-    if (!id) return;
-    start();
-    var p = { page: page(), screen: screenNow, page_location: here(), page_referrer: "", page_title: screenNow === "main" ? page() : screenNow }, k;
-    for (k in params || {}) if (Object.prototype.hasOwnProperty.call(params, k)) p[k] = params[k];
-    sent.push({ event: name, params: p });
-    if (sent.length > 300) sent.shift();
-    // (Tag Manager keeps what each push says until a later one changes it: every event's own words cleared
-    // first, so a click doesn't carry the last setting's choice)
-    if (gtm()) { layerPush(name, p, done); return; }
-    p.send_to = id;
-    if (done) { p.event_callback = done; p.event_timeout = LEAVE_WAIT_MS; }
-    gtag("event", name, p);
+    try {
+      if (!id) return;
+      // (the page's own page view first - a tap before the page is in waits for nothing)
+      if (!loadSent && name !== "page_view") sendLoadView();
+      start();
+      var p = { page: page(), screen: screenNow, page_location: here(), page_referrer: "", page_title: screenNow === "main" ? page() : screenNow }, k;
+      for (k in params || {}) if (Object.prototype.hasOwnProperty.call(params, k)) p[k] = params[k];
+      sent.push({ event: name, params: p });
+      if (sent.length > 300) sent.shift();
+      // (Tag Manager keeps what each push says until a later one changes it: every event's own words cleared
+      // first, so a click doesn't carry the last setting's choice)
+      if (gtm()) { layerPush(name, p, done); return; }
+      p.send_to = id;
+      if (done) { p.event_callback = done; p.event_timeout = LEAVE_WAIT_MS; }
+      gtag("event", name, p);
+    } catch (e) {
+      if (done) setTimeout(done, 0);
+    }
   }
   // (an event as Tag Manager takes it: its name as `event`, its words beside)
   function layerPush(name, p, done) {
@@ -98,11 +133,61 @@
     if (done) { o.eventCallback = done; o.eventTimeout = LEAVE_WAIT_MS; }
     window.dataLayer.push(o);
   }
+  // (a screen opened before the page's own page view went - an address like #leaderboard, opened as the
+  // page starts: that page view says it, no second one)
   function screen(name) {
     name = String(name || "main").replace(/[^\w-]/g, "").slice(0, 40) || "main";
     if (name === screenNow) return;
     screenNow = name;
-    track("page_view", {});
+    if (loadSent) track("page_view", {});
+  }
+  // The page's own page view: once the page is in - its scripts run, the screen its address opens known -
+  // then what an account page left to say (takePending). The scoreboard starts after its words are in
+  // (js/app.js - boot), and opens the address's screen then: it holds the page view till it has
+  // (holdLoadView - the release it returns), HOLD_MAX_MS at most.
+  var HOLD_MAX_MS = 5000, holds = 0, domIn = false;
+  function sendLoadView() {
+    if (loadSent) return;
+    loadSent = true;
+    if (id) track("page_view", {});
+    takePending();
+  }
+  function loadViewWhenReady() {
+    if (domIn && !holds) sendLoadView();
+  }
+  function holdLoadView() {
+    if (loadSent) return function () {};
+    holds++;
+    var released = false;
+    var release = function () {
+      if (released) return;
+      released = true;
+      holds--;
+      loadViewWhenReady();
+    };
+    setTimeout(release, HOLD_MAX_MS);
+    return release;
+  }
+  // 📊 sign_up, login, email_confirmed - left by js/account-client.js (its pages load no analytics:
+  // passwords are typed there) in this browser's storage, not this tab's: an email's link opens the
+  // address's confirmation in a new tab, and the scoreboard may be opened in another. Taken out before it's
+  // sent - a reload, another tab, finds nothing - and sent once, if this device sends anything; a note
+  // older than a week is dropped. Only which it was and when - never the address or the account.
+  var PENDING_KEY = "poolMasterCounter.analyticsPending.v1", PENDING_MAX_MS = 7 * 24 * 3600 * 1000;
+  var PENDING = [["sign_up", { method: "email" }], ["email_confirmed", {}], ["login", { method: "email" }]];
+  function takePending() {
+    var raw = null, notes = null;
+    try {
+      raw = localStorage.getItem(PENDING_KEY);
+      if (raw === null) return;
+      localStorage.removeItem(PENDING_KEY);
+      notes = JSON.parse(raw);
+    } catch (e) { return; }
+    if (!notes || typeof notes !== "object" || !id) return;
+    PENDING.forEach(function (ev) {
+      var at = notes[ev[0]];
+      if (typeof at === "number" && Date.now() - at >= 0 && Date.now() - at < PENDING_MAX_MS) track(ev[0], ev[1]);
+    });
   }
 
   // ---- what a control is called, and where it is ----
@@ -195,11 +280,26 @@
     try { localStorage.setItem(KEY, v || "off"); } catch (e) { return false; }
     var was = id;
     id = v;
-    if (id && id !== was) track("page_view", {});
+    // (turned on here: a page view for the new ID - before the page is in, its own page view is that)
+    if (id && id !== was && loadSent) track("page_view", {});
     return true;
   }
 
+  // ⚠️ app_error: an error in this site's own code nobody caught - once a page, its kind only (never its
+  // words: they can carry what's on the screen); a browser add-on's errors aren't the app's
+  var scriptErrorSent = false;
+  window.addEventListener("error", function (ev) {
+    try {
+      if (scriptErrorSent || !id || !ev || !ev.filename || ev.filename.indexOf(location.origin + "/") !== 0) return;
+      scriptErrorSent = true;
+      track("app_error", { kind: "script_error" });
+    } catch (e) {}
+  });
+
   id = read();
-  if (id) track("page_view", {});
-  window.PMCAnalytics = { id: function () { return id; }, set: set, builtIn: BUILT_IN, track: track, screen: screen, sent: sent };
+  // (the page's own page view once the page is in - see sendLoadView)
+  var domReady = function () { setTimeout(function () { domIn = true; loadViewWhenReady(); }, 0); };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", domReady);
+  else domReady();
+  window.PMCAnalytics = { id: function () { return id; }, set: set, builtIn: BUILT_IN, track: track, screen: screen, holdLoadView: holdLoadView, sent: sent };
 })();

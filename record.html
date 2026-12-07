@@ -251,6 +251,16 @@
   var settings = { deviceId: "", quality: "1080", sound: false, preRoll: 20, partMin: 10, autoStart: false, zoom: 1, cx: 0.5, cy: 0.5, follow: true, autoBack: 15, autoWait: 25, autoLead: 5, autoTail: 5 };
   try { Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}")); } catch (e) {}
   function saveSettings() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) {} }
+  // 📊 Usage tracking (js/analytics.js): the recording started, paused, stopped (how long), a cue marked,
+  // 🎯 Auto cue asked - never a name, a file or a folder; never in this page's way
+  function ga(name, params) {
+    try { if (window.PMCAnalytics && window.PMCAnalytics.id()) window.PMCAnalytics.track(name, params || {}); } catch (e) {}
+  }
+  // (where a cue came from, as a fixed word: this page's button or key, the scoreboard, a voice or Siri)
+  function gaSource(source) {
+    var s = String(source || "button");
+    return /siri/i.test(s) ? "siri" : /voice/i.test(s) ? "voice" : /scoreboard/i.test(s) ? "scoreboard" : /key/i.test(s) ? "key" : "button";
+  }
 
   function log(text) {
     var d = new Date(), t = d.toLocaleTimeString();
@@ -612,6 +622,7 @@
           log("Recording " + r.id + " (" + mime + ")");
           renderRec();
           tick(1500);
+          ga("recording_started", { via: onWebsite() ? "website" : "computer", kind: /webm/.test(mime) ? "webm" : "mp4" });
         });
     }).catch(function (e) {
       var why = e && e.name === "AbortError" ? CT("rec.folderNeeded", "Choose a folder for the recordings first")
@@ -679,6 +690,7 @@
     log("Recording paused (" + clock(recordedMs()) + " so far)");
     renderRec();
     tick(1100);
+    ga("recording_paused", { duration_s: Math.round(recordedMs() / 1000) });
   }
   function resumeRecording() {
     if (!rec.on || !rec.paused) return;
@@ -706,6 +718,7 @@
     log("Recording stopped (" + clock(endedAt - rec.startedAt - (rec.pausedMs || 0)) + ")");
     renderRec();
     tick(900);
+    ga("recording_stopped", { duration_s: Math.max(0, Math.round((endedAt - rec.startedAt - (rec.pausedMs || 0)) / 1000)), via: onWebsite() ? "website" : "computer" });
   }
   function restartAfterLoss() {
     var wasOn = rec.on;
@@ -800,6 +813,7 @@
     tick(1700);
     toast("⭐ Marked - " + (cue.player || cue.matchup ? window.PMCCueViewer.whoOf(cue) : "the table") + (cue.position ? " · " + cue.position : ""));
     log("Mark (" + (source || "button") + "): " + (cue.player || "-") + " · " + (cue.gameLabel || "-") + " · " + (cue.position || "-"));
+    ga("cue_marked", { kind: "manual", via: gaSource(source) });
     return { ok: true, text: "Marked" };
   }
   // 🎱 A new game on the scoreboard: a game mark - a moment, not a clip
@@ -908,6 +922,7 @@
       source: "auto (" + a.source + ")", session: a.session, shotAt: shotStart(a.pick), shotEndedAt: a.pick.endedAt, cameraShooter: a.pick.shooter || "", note: "the camera's shot" };
     cue.name = cueName(cue);
     api("/api/rec/cues", cue).then(function () { if (viewer) viewer.refresh(); }).catch(function (e) { log("Couldn't keep the auto cue: " + e.message); });
+    ga("cue_marked", { kind: "auto", via: gaSource(a.source) });
     endAuto("kept", cue.name);
   }
   function endAuto(code, name) {
@@ -929,6 +944,7 @@
     if (auto) { endAuto("cancelled"); return { ok: true, code: "cancelled" }; }
     if (!watching()) { endAuto("noCamera"); return { ok: false, code: "noCamera" }; }
     auto = { pressedAt: Date.now(), source: source || "button", session: rec.id, state: "waiting" };
+    ga("auto_cue_on", { via: gaSource(source) });
     duck(quietFor(source));
     tick(1700);
     log("🎯 Auto cue (" + (source || "button") + "): finding the shot");
