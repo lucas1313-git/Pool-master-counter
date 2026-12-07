@@ -111,8 +111,14 @@
       // (the page's own page view first - a tap before the page is in waits for nothing)
       if (!loadSent && name !== "page_view") sendLoadView();
       start();
-      var p = { page: page(), screen: screenNow, page_location: here(), page_referrer: "", page_title: screenNow === "main" ? page() : screenNow }, k;
-      for (k in params || {}) if (Object.prototype.hasOwnProperty.call(params, k)) p[k] = params[k];
+      var p = { page: page(), screen: screenNow, page_location: here(), page_referrer: "", page_title: screenNow === "main" ? page() : screenNow }, k, v;
+      // (a word with nothing in it isn't sent - a score that couldn't be read: "(not set)" in the reports)
+      for (k in params || {}) {
+        if (!Object.prototype.hasOwnProperty.call(params, k)) continue;
+        v = params[k];
+        if (v === undefined || v === null || v === "") continue;
+        p[k] = v;
+      }
       sent.push({ event: name, params: p });
       if (sent.length > 300) sent.shift();
       // (Tag Manager keeps what each push says until a later one changes it: every event's own words cleared

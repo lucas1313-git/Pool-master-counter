@@ -659,7 +659,8 @@ Not part of the app - helpers for testing and for running this machine's own cop
   (.github/workflows/unit-tests.yml): node:test unit tests on the pure functions moved to js/lib/
   (the pool day, race math, APA handicaps, brackets, league standings and merging, breaks and
   fouls - 68 tests; since 2026-12-07 the rating rules too, rating.test.js, with the replay of
-  accounts/test/fixtures/rating-replay.json), then the Node-only checks above one after the other (a check needing ffmpeg
+  accounts/test/fixtures/rating-replay.json), and docs/analytics-events.md against the code,
+  analytics-catalogue.test.js), then the Node-only checks above one after the other (a check needing ffmpeg
   or esbuild is skipped, and says so, where there's none). The checks that pull functions out of
   js/app.js read js/lib/ first. `npm test`.
 - **measure_all_players.js** — speed on a big history (P29): 40 players, 5,000 games over 200
@@ -829,8 +830,11 @@ Not part of the app - helpers for testing and for running this machine's own cop
   session_started / race_started); a player added and removed, Winner Stays on, a voice command (its
   kind only), 🌙 End night, Reset All Player Stats (backup_made, reset_done), 🧩 Features presets, ▶ New
   game; Show player codes (the same codes as the events, shown only); every event name in GA4's form and
-  every value a number or a code; no name, email or typed text in anything sent.
-  `node tests/probe_analytics_events.js` (its own server on 5160).
+  every value a number or a code; every event sent in the catalogue's JSON with only the parameters it
+  lists; no name, email or typed text in anything sent.
+  `node tests/probe_analytics_events.js` (its own server on 5160). The catalogue against the code,
+  without a browser (every event and parameter the code sends, the OWN list, the tables, GA4's
+  limits): tests/unit/analytics-catalogue.test.js, in `npm test`.
 - **probe_night_play.js** — ▶ Play in 🧊 The night in 3D (2026-12-04, "what we need is the actual
   visualisations to be drawn progressively and animated"; "the 3d animation is going too fast"; then
   2026-12-05, game by game: "the 3d animation should show every game ... the game number ... 0 of 5 1 of

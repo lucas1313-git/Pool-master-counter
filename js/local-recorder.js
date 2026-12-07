@@ -43,7 +43,7 @@
   // 📊 Usage tracking (js/analytics.js): the recording started, stopped (how long), a cue marked - never a
   // name or a file; never in the recording's way
   function ga(name, params) {
-    try { if (window.PMCAnalytics && window.PMCAnalytics.id()) window.PMCAnalytics.track(name, params || {}); } catch (e) {}
+    try { if (window.PMCAnalytics && window.PMCAnalytics.id()) window.PMCAnalytics.track(name, (typeof params === "function" ? params() : params) || {}); } catch (e) {}
   }
   // (a count's sentence - "1 clip" / "3 clips": the app's own, when it gives one)
   var TP = function (k, n, v) { return bridge && bridge.tp ? bridge.tp(k, n, v) : T(n === 1 ? k + "One" : k, v); };

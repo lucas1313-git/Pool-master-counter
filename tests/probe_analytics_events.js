@@ -265,6 +265,18 @@ const REF = /^p[a-z0-9]{8}$/;
     }));
     const names = Array.from(new Set(sentAll.map((x) => x.event))).sort();
     check("every event's name in GA4's form, every word a number or a code (" + names.length + " names: " + names.join(", ") + ")", !badNames.length && !badValues.length, { badNames, badValues });
+    // (docs/analytics-events.md's JSON: what Tag Manager and GA4 are set up from - each event sent is there,
+    // with no parameter it doesn't list)
+    const doc = fs.readFileSync(path.join(REPO, "docs", "analytics-events.md"), "utf8");
+    const cat = JSON.parse(/```json\n([\s\S]*?)\n```\s*$/.exec(doc)[1]);
+    const listed = (name) => cat.events.filter((e) => (e.pattern ? new RegExp(e.pattern).test(name) : e.event === name))[0];
+    const offList = [];
+    sentAll.forEach((x) => {
+      const e = listed(x.event);
+      if (!e) { offList.push(x.event + " (not in the catalogue)"); return; }
+      Object.keys(x.params).forEach((k) => { if (cat.commonParams.indexOf(k) === -1 && e.params.indexOf(k) === -1) offList.push(x.event + "." + k); });
+    });
+    check("every event sent is in docs/analytics-events.md, with only the parameters it lists", offList.length === 0, Array.from(new Set(offList)));
 
     check("no page errors", errors.length === 0, errors);
   } catch (e) {

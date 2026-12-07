@@ -124,7 +124,7 @@
   "usage.heading": "📊 Pagsubaybay sa paggamit",
   "usage.offSummary": "Naka-off: walang ipinapadala.",
   "usage.onSummary": "Naka-on: {{id}}, sa device na ito.",
-  "usage.intro": "Ipinapadala sa Google Analytics kung aling mga button, screen at setting ang ginagamit, at ang resulta ng bawat laro na may code para sa bawat manlalaro, para makita ang kailangan ng mas magaan na bersyon. Hindi kailanman ang mga pangalan, email, tala o anumang tinipa.",
+  "usage.intro": "Ipinapadala sa Google Analytics ang mga button, screen at setting na ginagamit, at ang resulta ng bawat laro, bawat manlalaro bilang code, para sa mas magaan na bersyon. Hindi kailanman ang mga pangalan, email, tala o anumang tinipa.",
   "usage.idLabel": "ID ng Google Analytics o Tag Manager",
   "usage.idPlaceholder": "G-XXXXXXXXXX o GTM-XXXXXXX",
   "usage.turnOn": "I-on",

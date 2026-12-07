@@ -59,7 +59,7 @@
   // 📊 Usage tracking (js/analytics.js, on the pages that have it - cues.html, record.html): 🎞 One video
   // made, 🔍 the shots looked for - how many, how long; never a name, a file or a folder
   function ga(name, params) {
-    try { if (window.PMCAnalytics && window.PMCAnalytics.id()) window.PMCAnalytics.track(name, params || {}); } catch (e) {}
+    try { if (window.PMCAnalytics && window.PMCAnalytics.id()) window.PMCAnalytics.track(name, (typeof params === "function" ? params() : params) || {}); } catch (e) {}
   }
   // (the computer's server - or, on the website, js/rec-store.js answering the same in the page)
   function recFetch(u, o) { return window.PMCRecStore ? window.PMCRecStore.fetch(u, o) : fetch(u, o); }
@@ -1589,7 +1589,7 @@
         stopPoll();
         oneBusy = false;
         renderGroup();
-        ga("one_video_made", { count: typeof r.clips === "number" ? r.clips : 0, duration_s: Math.round(r.seconds || 0), kind: r.scenes ? "with_3d" : "clips", via: onWebsite() ? "website" : "computer" });
+        ga("one_video_made", function () { return { count: typeof r.clips === "number" ? r.clips : 0, duration_s: Math.round(r.seconds || 0), kind: r.scenes ? "with_3d" : "clips", via: onWebsite() ? "website" : "computer" }; });
         downloadFrom("/api/rec/highlights/" + encodeURIComponent(r.file), r.file);
         status(tr("rec.oneDone", "🎞 One video: {{n}} clips, {{len}} - downloaded, and kept in {{folder}} ({{file}}).", { n: r.clips, len: len(r.seconds * 1000), folder: r.folder, file: r.file }) +
           (r.skipped && r.skipped.length ? " " + tr("rec.oneSkipped", "{{n}} left out - no recording covers them.", { n: r.skipped.length }) : "") +

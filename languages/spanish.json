@@ -124,7 +124,7 @@
   "usage.heading": "📊 Seguimiento de uso",
   "usage.offSummary": "Desactivado: no se envía nada.",
   "usage.onSummary": "Activado: {{id}}, en este dispositivo.",
-  "usage.intro": "Envía a Google Analytics qué botones, pantallas y ajustes se usan, y el resultado de cada partida con cada jugador como un código, para ver qué necesita una versión más ligera. Nunca nombres, correos, notas ni nada escrito.",
+  "usage.intro": "Envía a Google Analytics los botones, pantallas y ajustes usados, y el resultado de cada partida con los jugadores como códigos, para planear una versión más ligera. Nunca nombres, correos, notas ni nada escrito.",
   "usage.idLabel": "ID de Google Analytics o Tag Manager",
   "usage.idPlaceholder": "G-XXXXXXXXXX o GTM-XXXXXXX",
   "usage.turnOn": "Activar",

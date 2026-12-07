@@ -1315,7 +1315,10 @@
     syncParallelRace(true);
     saveState();
     renderAll();
-    trackAction("race_started", { via: "second_race", race_target: state.raceToWinsTarget || 0, game_type: String(state.currentGame.gameType || ""), players_count: other ? 2 : race1Seats.length });
+    // (📊 race 2 - under way now, or waiting for the newcomer's seat)
+    trackAction("race_started", function () {
+      return { via: "second_race", choice: other ? "now" : "waiting", race_target: state.raceToWinsTarget || 0, game_type: analyticsWord(state.currentGame.gameType), players_count: 2 };
+    });
     showBannerNotice(other ? T("race2.started", { name: p.name, other: other.name, n: state.raceToWinsTarget, score: score1 }) : T("race2.waiting", { name: p.name, score: score1 }));
   }
   // The race on the board follows the newcomer's seat: true when it changed
@@ -6833,7 +6836,7 @@
         var lastGame = state.gameHistory[0];
         if (plus && !plus.disabled) plus.click();
         // (📊 the number won it: a rack saved by this tap)
-        if (state.gameHistory[0] && state.gameHistory[0] !== lastGame) trackAction("rack_won_by_tap", analyticsGameParams());
+        if (state.gameHistory[0] && state.gameHistory[0] !== lastGame) trackAction("rack_won_by_tap", analyticsGameParams);
         return;
       }
       selectKeypadPlayer(player.id, null, true);
@@ -7819,7 +7822,9 @@
   // starts.
   function finishTimedTournament(sides, count) {
     // (📊 the time's up with a winner - its length, and the winners' wins)
-    trackAction("timed_session_ended", { duration_s: Math.round((state.currentGame.timedTournamentMinutes || 0) * 60), count: typeof count === "number" ? count : 0, team: sides.some(function (s) { return s.isTeam; }) ? "yes" : "no" });
+    trackAction("timed_session_ended", function () {
+      return { duration_s: Math.round((state.currentGame.timedTournamentMinutes || 0) * 60), count: typeof count === "number" ? count : 0, team: sides.some(function (s) { return s.isTeam; }) ? "yes" : "no" };
+    });
     sides.forEach(function (side) {
       var entry = state.gameHistory.filter(function (g) {
         return g && typeof g === "object" && (side.isTeam ? g.isTeam && g.teamId === side.key : (g.winnerIds || []).indexOf(side.key) !== -1);
@@ -8094,7 +8099,7 @@
   // Practice (not saved) on or off - the "Do not record" switch, without
   // its own toast (the Game sheet's banner says it).
   function setPracticeMode(on) {
-    if (on && !noStatsMode) trackAction("practice_started", analyticsGameParams());
+    if (on && !noStatsMode) trackAction("practice_started", analyticsGameParams);
     noStatsMode = !!on;
     noStatsCheckbox.checked = noStatsMode;
     if (!noStatsMode && quickCounterMode) {
@@ -8768,7 +8773,7 @@
   }
   function pickFeaturePreset(preset) {
     setFeatureSetup({ preset: preset, off: presetFeaturesOff(preset) });
-    trackAction("features_preset", { kind: analyticsWord(preset) });
+    trackAction("features_preset", function () { return { kind: analyticsWord(preset) }; });
     showToast(T({ basic: "features.toastBasic", tournament: "features.toastTournament", league: "features.toastLeague" }[preset] || "features.toastFull"), "🧩 ");
   }
   // one box: Custom from then on - unless the boxes now match a preset
@@ -8787,7 +8792,7 @@
     setFeatureSetup({ preset: preset, off: preset === "custom" ? off : presetFeaturesOff(preset) });
     // (📊 the preset the boxes now make, when that changed - the box itself is setting_change's
     // feature-<id>, on or off)
-    if (preset !== presetBefore) trackAction("features_preset", { kind: analyticsWord(preset) });
+    if (preset !== presetBefore) trackAction("features_preset", function () { return { kind: analyticsWord(preset) }; });
   }
   function wireFeaturesPanel() {
     buildFeaturesPanel();
@@ -8859,7 +8864,7 @@
     }
     document.getElementById("btn-end-night-share").disabled = !data.players.length;
     endNightOverlay.classList.remove("hidden");
-    trackAction("night_ended", { count: data.games.length, players_count: data.players.length });
+    trackAction("night_ended", function () { return { count: data.games.length, players_count: data.players.length }; });
   }
   function closeEndNight() {
     endNightOverlay.classList.add("hidden");
@@ -8880,7 +8885,7 @@
     }
     if (files.length) shareTextWithFiles(text, files, function () { shareReportTextOnly(text); });
     else shareReportTextOnly(text);
-    trackAction("day_report_shared", { method: files.length ? "image" : "share", via: "end_night" });
+    trackAction("day_report_shared", function () { return { method: files.length ? "image" : "share", via: "end_night" }; });
   }
 
   // ---- ⇄ the bench ----
@@ -9380,7 +9385,7 @@
     if (keypadSelectedPlayerId === out.id) keypadSelectedPlayerId = into.id;
     saveState();
     renderAll();
-    trackAction("player_seat_swapped", { mode: String(state.currentGame.mode || ""), choice: newcomer ? "newcomer" : "regular" });
+    trackAction("player_seat_swapped", function () { return { mode: analyticsWord(state.currentGame.mode), choice: newcomer ? "newcomer" : "regular" }; });
     showBannerNotice(T("bench.swapped", { into: into.name, out: out.name }));
     if (newcomer) askAboutNewcomer(into);
   }
@@ -10309,7 +10314,7 @@
     delete state.teamMvpWins[id];
     saveState();
     if (player) markPlayerRemoved(player.name);
-    if (player) trackAction("player_removed", { player_ref: analyticsPlayerRef(player.name), players_now: state.players.length });
+    if (player) trackAction("player_removed", function () { return { player_ref: analyticsPlayerRef(player.name), players_now: state.players.length }; });
     validateNewPlayerNameInput();
     renderAll();
   }
@@ -11671,7 +11676,9 @@
   }
   // 📊 balls left on the table, put in after a win - one event a game (typed digit by digit, the last)
   function trackBallsLeft(entry, n, via) {
-    trackActionSoon("balls-left-" + entry.ts, "balls_left_recorded", { count: typeof n === "number" ? n : 0, game_type: String(entry.gameType || ""), via: via, skunk: entry.skunk ? "yes" : "no" });
+    trackActionSoon("balls-left-" + entry.ts, "balls_left_recorded", function () {
+      return { count: typeof n === "number" ? n : 0, game_type: analyticsWord(entry.gameType), via: via, skunk: entry.skunk ? "yes" : "no" };
+    });
   }
 
   function restartWinBannerTimer() {
@@ -12962,9 +12969,11 @@
     applyRotationIfDue();
     renderAll();
     // 📊 a fresh session of scores - and, with a race on, a fresh race
-    var started = Object.assign({ via: via || "reset", players_count: activePlayers().length }, analyticsGameParams());
-    trackAction("session_started", started);
-    if (isRacing()) trackAction("race_started", { via: started.via, race_target: state.raceToWinsTarget || 0, game_type: started.game_type, players_count: started.players_count });
+    trackAction("session_started", function () { return Object.assign({ via: via || "reset", players_count: activePlayers().length }, analyticsGameParams()); });
+    trackAction("race_started", function () {
+      if (!isRacing()) return null;
+      return { via: via || "reset", race_target: state.raceToWinsTarget || 0, game_type: analyticsWord(state.currentGame.gameType), players_count: activePlayers().length };
+    });
   }
 
   // ---------------------------------------------------------------------
@@ -14992,7 +15001,7 @@
     var blob = null;
     try { blob = dataUrlToBlob(shown.pictureDataUrl()); } catch (e) {}
     if (!blob) { showToast(T("night3d.pictureFailed"), "⚠️ "); return; }
-    trackAction("night_3d_shared", { kind: "picture", choice: String(night3d.view || "") });
+    trackAction("night_3d_shared", function () { return { kind: "picture", choice: analyticsWord(night3d.view) }; });
     var file = new File([blob], "pool-master-counter-night-" + night3d.night.day + ".png", { type: "image/png" });
     var save = function () {
       downloadFileObject(file);
@@ -15010,7 +15019,7 @@
   // falls back to the download; 📤 under the picture shares it again from a tap.)
   function shareNight3dVideo(blob, fileName) {
     if (!blob || !blob.size) { showToast(T("nightPlay.videoFailed"), "⚠️ "); return; }
-    trackAction("night_3d_shared", { kind: "video", choice: String(night3d.view || "") });
+    trackAction("night_3d_shared", function () { return { kind: "video", choice: analyticsWord(night3d.view) }; });
     var file = new File([blob], fileName, { type: blob.type || "video/webm" });
     var save = function () {
       downloadFileObject(file);
@@ -16591,7 +16600,7 @@
     LEAGUES = LEAGUES.concat([league]);
     saveLeaguesToStorage(LEAGUES);
     activeLeagueId = league.id;
-    trackAction("league_created", { kind: league.handicapSystem, choice: analyticsWord(format) });
+    trackAction("league_created", function () { return { kind: analyticsWord(league.handicapSystem), choice: analyticsWord(format) }; });
     return league;
   }
 
@@ -16704,8 +16713,11 @@
       leaguePointsA: aWon ? pts.winnerPoints : pts.loserPoints,
       leaguePointsB: aWon ? pts.loserPoints : pts.winnerPoints
     }, true);
-    trackAction("league_match_recorded", { kind: league.handicapSystem || "", via: "live", winner_ref: analyticsPlayerRef(aWon ? nameA : nameB), loser_ref: analyticsPlayerRef(aWon ? nameB : nameA),
-      race_score: aWon ? scoreA + "-" + scoreB : scoreB + "-" + scoreA });
+    // (📊 who beat whom, by their codes, and the score - the winner's first)
+    trackAction("league_match_recorded", function () {
+      return { kind: analyticsWord(league.handicapSystem), via: "live", winner_ref: analyticsPlayerRef(aWon ? nameA : nameB), loser_ref: analyticsPlayerRef(aWon ? nameB : nameA),
+        race_score: aWon ? analyticsScorePair(scoreA, scoreB) : analyticsScorePair(scoreB, scoreA) };
+    });
   }
 
   // A result added to the league - live, typed in, from another table's
@@ -16759,8 +16771,10 @@
     m.leaguePointsA = aWon ? pts.winnerPoints : pts.loserPoints;
     m.leaguePointsB = aWon ? pts.loserPoints : pts.winnerPoints;
     addLeagueMatch(league, m, !m.kind);
-    trackAction("league_match_recorded", { kind: league.handicapSystem || "", via: m.kind ? analyticsWord(m.kind) : "typed", winner_ref: analyticsPlayerRef(m.winner), loser_ref: analyticsPlayerRef(aWon ? r.b : r.a),
-      race_score: aWon ? m.scoreA + "-" + m.scoreB : m.scoreB + "-" + m.scoreA });
+    trackAction("league_match_recorded", function () {
+      return { kind: analyticsWord(league.handicapSystem), via: m.kind ? analyticsWord(m.kind) : "typed", winner_ref: analyticsPlayerRef(m.winner), loser_ref: analyticsPlayerRef(aWon ? r.b : r.a),
+        race_score: aWon ? analyticsScorePair(m.scoreA, m.scoreB) : analyticsScorePair(m.scoreB, m.scoreA) };
+    });
     return "";
   }
 
@@ -19689,14 +19703,15 @@
     };
     // (📊 tonight's report filed for the first time - not each time it's filed again, nor the past days
     // the backfill finds)
-    var filedBefore = REPORT_ARCHIVE.some(function (entry) { return entry.dateStr === snapshot.dateStr; });
-    if (!filedBefore && (snapshot.dateStr === todayDateStr() || snapshot.dateStr === reportDayStr())) trackAction("report_archived", { players_count: snapshot.players.length });
+    var filedBefore = true;
+    try { filedBefore = REPORT_ARCHIVE.some(function (entry) { return entry.dateStr === snapshot.dateStr; }) || (snapshot.dateStr !== todayDateStr() && snapshot.dateStr !== reportDayStr()); } catch (e) {}
     REPORT_ARCHIVE = REPORT_ARCHIVE.filter(function (entry) {
       return entry.dateStr !== snapshot.dateStr;
     });
     REPORT_ARCHIVE.unshift(snapshot);
     REPORT_ARCHIVE = REPORT_ARCHIVE.slice(0, REPORT_ARCHIVE_CAP);
     saveReportArchiveToStorage(REPORT_ARCHIVE);
+    if (!filedBefore) trackAction("report_archived", function () { return { players_count: snapshot.players.length }; });
     renderReportArchiveList();
   }
 
@@ -20378,7 +20393,7 @@
 
     saveState();
     // (📊 their code stays theirs: it goes with their permanent local id, which the contact moved above)
-    trackAction("player_renamed", { player_ref: analyticsPlayerRef(newName) });
+    trackAction("player_renamed", function () { return { player_ref: analyticsPlayerRef(newName) }; });
 
     return "";
   }
@@ -21115,7 +21130,7 @@
     saveResetSnapshotsToStorage(RESET_SNAPSHOTS);
     // (📊 every reset keeps its snapshot first, once it's been confirmed: what kind - today's stats,
     // all ratings, the player lists...)
-    trackAction("reset_done", { kind: analyticsWord(type) });
+    trackAction("reset_done", function () { return { kind: analyticsWord(type) }; });
   }
 
   var PLAYER_NAME_TRANSLATIONS = loadPlayerNameTranslationsFromStorage();
@@ -23355,7 +23370,7 @@
     try { localStorage.setItem(LAST_BACKUP_KEY, JSON.stringify({ at: Date.now(), where: where, file: file || "", folder: folder || "" })); } catch (e) {}
     renderLastBackup();
     // (📊 where it went - a file on the device, Google Drive, the share sheet - never its name)
-    trackAction("backup_made", { method: { device: "file", drive: "drive", shared: "share" }[where] || "file" });
+    trackAction("backup_made", function () { return { method: where === "drive" ? "drive" : where === "shared" ? "share" : "file" }; });
   }
   function renderLastBackup() {
     var last = null;
@@ -25793,7 +25808,7 @@
       }
     });
     saveState();
-    trackAction("roster_loaded", { kind: "list", players_count: players.length, count: added });
+    trackAction("roster_loaded", function () { return { kind: "list", players_count: players.length, count: added }; });
     return { added: added, standby: standby };
   }
 
@@ -25828,7 +25843,7 @@
     });
     saveState();
     renderAll();
-    trackAction("roster_loaded", { kind: "quick_counter", players_count: players.length });
+    trackAction("roster_loaded", function () { return { kind: "quick_counter", players_count: players.length }; });
     showToast(T("toast.loadedRoster", { label: roster.label, players: countPhrase("players", players.length) }));
   }
 
@@ -27095,7 +27110,7 @@
     tickShotCounter();
     closeWizard();
     setFocusMode(true);
-    trackAction("game_started", Object.assign({ kind: "wizard", players_count: activePlayers().length, race_target: state.raceToWinsTarget || 1 }, analyticsGameParams()));
+    trackAction("game_started", function () { return Object.assign({ kind: "wizard", players_count: activePlayers().length, race_target: state.raceToWinsTarget || 1 }, analyticsGameParams()); });
     showToast(T("toast.letsPlay"));
   }
 
@@ -27114,7 +27129,7 @@
     closeWizard();
     setFocusMode(true);
     renderAll();
-    trackAction("game_started", { kind: "counter", players_count: state.players.length });
+    trackAction("game_started", function () { return { kind: "counter", players_count: state.players.length }; });
     showToast(toastMessage);
   }
 
@@ -27325,7 +27340,7 @@
     closeQuickGameModal();
     startNewSession(true, "new_game");
     setFocusMode(true);
-    trackAction("game_started", Object.assign({ kind: noStatsMode ? "quick_no_names" : "quick", players_count: activePlayers().length }, analyticsGameParams()));
+    trackAction("game_started", function () { return Object.assign({ kind: noStatsMode ? "quick_no_names" : "quick", players_count: activePlayers().length }, analyticsGameParams()); });
     showToast(T("toast.letsPlay"));
     if (line.length) showBannerNotice(T("winnerStays.autoOn", { game: GAME_TYPES[state.currentGame.gameType].label, a: p1.name, b: p2.name, next: line[0].name }));
   }
@@ -28587,8 +28602,8 @@
   function trackGame(g, via) {
     try {
       if (!window.PMCAnalytics || !g) return;
-      var about = { game_type: String(g.gameType || ""), unit: String(g.unit || ""), target: typeof g.target === "number" ? g.target : 0,
-        team: g.isTeam ? "yes" : "no", rotating_teams: g.rotatingTeams ? "yes" : "no", via: via, mode: String(state.currentGame && state.currentGame.mode || "") };
+      var about = { game_type: analyticsWord(g.gameType), unit: analyticsWord(g.unit), target: typeof g.target === "number" ? g.target : 0,
+        team: g.isTeam ? "yes" : "no", rotating_teams: g.rotatingTeams ? "yes" : "no", via: via, mode: analyticsWord(state.currentGame && state.currentGame.mode) };
       window.PMCAnalytics.track("game_recorded", about);
       if (!window.PMCAnalytics.id()) return;
       var won = g.wonRace ? "yes" : "no";
@@ -28601,15 +28616,13 @@
       losers.forEach(function (ref) {
         window.PMCAnalytics.track("player_loss", Object.assign({ player_ref: ref, won_race: won, winner_refs: winnerRefs }, about));
       });
-      var result = Object.assign({ winner_ref: winnerRefs, loser_ref: loserRefs, won_race: won, players_count: winners.length + losers.length }, about);
-      if (typeof g.durationMs === "number" && g.durationMs > 0) result.duration_s = Math.round(g.durationMs / 1000);
-      if (typeof g.skunk === "boolean") result.skunk = g.skunk ? "yes" : "no";
-      window.PMCAnalytics.track("match_result", result);
+      // (how long and a skunk only when the game knows: undefined isn't sent - js/analytics.js)
+      window.PMCAnalytics.track("match_result", Object.assign({ winner_ref: winnerRefs, loser_ref: loserRefs, won_race: won, players_count: winners.length + losers.length,
+        duration_s: typeof g.durationMs === "number" && g.durationMs > 0 ? Math.round(g.durationMs / 1000) : undefined,
+        skunk: typeof g.skunk === "boolean" ? (g.skunk ? "yes" : "no") : undefined }, about));
       if (g.wonRace) {
-        var race = { winner_ref: winnerRefs, loser_ref: loserRefs, race_target: typeof g.raceTarget === "number" ? g.raceTarget : 0, game_type: about.game_type, team: about.team, via: via };
-        var score = analyticsRaceScore(g);
-        if (score) race.race_score = score;
-        window.PMCAnalytics.track("race_won", race);
+        window.PMCAnalytics.track("race_won", { winner_ref: winnerRefs, loser_ref: loserRefs, race_target: typeof g.raceTarget === "number" ? g.raceTarget : 0,
+          race_score: analyticsRaceScore(g), game_type: about.game_type, team: about.team, via: via });
       }
     } catch (e) {}
   }
@@ -28623,6 +28636,10 @@
       out = next;
     }
     return out;
+  }
+  // (a match's score, the winner's first - "3-1" - numbers only, or nothing)
+  function analyticsScorePair(w, l) {
+    return typeof w === "number" && typeof l === "number" && isFinite(w) && isFinite(l) ? Math.max(0, Math.round(w)) + "-" + Math.max(0, Math.round(l)) : "";
   }
   // (a race's score as the game that won it left it - the winners' wins first, then the other side's:
   // "5-3", numbers only; "5-3-2" with a third player or team)
@@ -28646,16 +28663,21 @@
   try { if (window.PMCAnalytics && window.PMCAnalytics.holdLoadView) releaseAnalyticsLoadView = window.PMCAnalytics.holdLoadView(); } catch (e) {}
   // 📊 Each thing the app does, as it's done (after it worked, not as its button is pressed): its name and a
   // few words - codes, numbers and fixed words only, never a name, an email or anything typed
-  // (docs/analytics-events.md lists them all). Never in the app's way: nothing here throws.
+  // (docs/analytics-events.md lists them all). Never in the app's way: nothing here throws - and words that
+  // take working out come as a function, worked out in here, only when this device sends anything (a
+  // tournament with a missing list, a game half saved: no event, the app goes on).
   function trackAction(name, params) {
     try {
-      if (window.PMCAnalytics && window.PMCAnalytics.id()) window.PMCAnalytics.track(name, params || {});
+      if (!window.PMCAnalytics || !window.PMCAnalytics.id()) return;
+      var p = typeof params === "function" ? params() : params;
+      if (p === null) return; // (the function's "not this time")
+      window.PMCAnalytics.track(name, p || {});
     } catch (e) {}
   }
   // (the game on the board, in those words)
   function analyticsGameParams() {
     var g = state.currentGame || {};
-    return { game_type: String(g.gameType || ""), unit: String(g.unit || ""), target: typeof g.target === "number" ? g.target : 0, mode: String(g.mode || "") };
+    return { game_type: analyticsWord(g.gameType), unit: analyticsWord(g.unit), target: typeof g.target === "number" ? g.target : 0, mode: analyticsWord(g.mode) };
   }
   // (a code word from the app's own code - a voice command's kind, a tournament's format: letters, digits
   // and _ only, camelCase as snake_case, 40 at most)
@@ -28665,8 +28687,10 @@
   // (one event a moment later, the last one wins - balls left typed digit by digit is one event)
   var analyticsSoonTimers = {};
   function trackActionSoon(key, name, params, ms) {
-    clearTimeout(analyticsSoonTimers[key]);
-    analyticsSoonTimers[key] = setTimeout(function () { delete analyticsSoonTimers[key]; trackAction(name, params); }, ms || 2000);
+    try {
+      clearTimeout(analyticsSoonTimers[key]);
+      analyticsSoonTimers[key] = setTimeout(function () { delete analyticsSoonTimers[key]; trackAction(name, params); }, ms || 2000);
+    } catch (e) {}
   }
   // 📊 What the board is set to, watched as it's saved (saveState): Winner Stays, the rotation, teams, the
   // shot clock, the timed session, player recognition - each change told once, however it was made (a
@@ -28700,24 +28724,35 @@
   // 📊 A player as usage tracking sees them: a random code each (p + 8 letters or digits), kept on this
   // device only - in no backup, never synced - so the same player keeps one code here and nobody can get
   // from it to a name (2026-12-07, the owner: "i need GTM events for players and their win too")
+  // Kept by the player's permanent local id (it follows them through a rename) - read, never made here: a
+  // name met only in a league's or a tournament's results has none, and tracking mustn't add a contact
+  // for them (nor send one up to a Club). Theirs is kept by their name instead, and moves to their id
+  // the day they get one, the same code.
   var ANALYTICS_PLAYER_REFS_KEY = "poolMasterCounter.analyticsPlayerRefs.v1";
   function analyticsPlayerRef(name) {
-    var key = getOrCreatePlayerLocalId(name), refs = {};
+    var localId = "", byName = "name:" + normalizeNameKey(name), refs = {};
+    try { localId = getPlayerContact(name).localId || ""; } catch (e) {}
     try { refs = JSON.parse(localStorage.getItem(ANALYTICS_PLAYER_REFS_KEY) || "{}") || {}; } catch (e) { refs = {}; }
-    if (!Object.prototype.hasOwnProperty.call(refs, key)) {
-      var abc = "abcdefghijklmnopqrstuvwxyz0123456789", bytes = new Uint8Array(8), ref = "p", i;
-      if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(bytes);
-      else for (i = 0; i < 8; i++) bytes[i] = Math.floor(Math.random() * 256);
-      for (i = 0; i < 8; i++) ref += abc.charAt(bytes[i] % 36);
-      refs[key] = ref;
+    if (typeof refs !== "object" || Array.isArray(refs)) refs = {};
+    var key = localId || byName, has = function (k) { return Object.prototype.hasOwnProperty.call(refs, k) && /^p[a-z0-9]{8}$/.test(refs[k]); };
+    if (!has(key)) {
+      if (localId && has(byName)) {
+        refs[key] = refs[byName];
+        delete refs[byName];
+      } else {
+        var abc = "abcdefghijklmnopqrstuvwxyz0123456789", bytes = new Uint8Array(8), ref = "p", i;
+        if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(bytes);
+        else for (i = 0; i < 8; i++) bytes[i] = Math.floor(Math.random() * 256);
+        for (i = 0; i < 8; i++) ref += abc.charAt(bytes[i] % 36);
+        refs[key] = ref;
+      }
       try { localStorage.setItem(ANALYTICS_PLAYER_REFS_KEY, JSON.stringify(refs)); } catch (e) {}
     }
     return refs[key];
   }
   // (one joins the roster: player_added - their code, and how many are on it now)
   function trackPlayerAdded(name) {
-    if (!window.PMCAnalytics || !window.PMCAnalytics.id()) return;
-    window.PMCAnalytics.track("player_added", { player_ref: analyticsPlayerRef(name), players_now: state.players.length });
+    trackAction("player_added", function () { return { player_ref: analyticsPlayerRef(name), players_now: state.players.length }; });
   }
   // ...and its panel (Backup & Restore): this device's ID - on, off, or not an ID
   function wireUsagePanel() {
@@ -30179,7 +30214,10 @@
     if (!name) return;
     navSoon(); // (another player's page, the page already up: another address)
     // (📊 whose page, as their code - page_view only says "player"; drawn again for the same player, nothing)
-    if (name !== currentStatsPlayerName || playerPageView.classList.contains("hidden")) trackAction("player_page_opened", { player_ref: analyticsPlayerRef(name) });
+    var pageWasFor = currentStatsPlayerName;
+    trackAction("player_page_opened", function () {
+      return name !== pageWasFor || playerPageView.classList.contains("hidden") ? { player_ref: analyticsPlayerRef(name) } : null;
+    });
     currentStatsPlayerName = name;
     currentStatsSessions = null;
     ratingHistoryVisibleCount = RATING_HISTORY_DISPLAY_STEP;
@@ -32904,7 +32942,7 @@
     } catch (e) {
       noteSaveFailure("leaderboard method", e);
     }
-    trackAction("leaderboard_method_set", { method: analyticsWord(m) });
+    trackAction("leaderboard_method_set", function () { return { method: analyticsWord(m) }; });
   }
 
   // Onboarded: a rating no longer provisional - RATING_PROVISIONAL_GAMES rated games, the player
@@ -36320,7 +36358,7 @@
     window.scrollTo(0, 0);
     localStorage.setItem(LEADERBOARD_LAST_SHOWN_KEY, String(Date.now()));
     // (📊 its page_view says it opened; this says how it ranks - shown again, nothing)
-    if (!wasShown) trackAction("leaderboard_opened", { method: analyticsWord(leaderboardMethod()) });
+    if (!wasShown) trackAction("leaderboard_opened", function () { return { method: analyticsWord(leaderboardMethod()) }; });
   }
 
   function closeLeaderboardPage(skipHistory) {
@@ -39297,7 +39335,7 @@
       hl.busy = false;
       hl.result = { file: r.file, url: URL.createObjectURL(r.file) };
       hl.status = T("highlights.built", { name: r.file.name });
-      trackAction("highlights_made", { count: clips.length, method: hl.where === "server" ? "server" : "device", kind: hl.player ? "player" : "night" });
+      trackAction("highlights_made", function () { return { count: clips.length, method: hl.where === "server" ? "server" : "device", kind: hl.player ? "player" : "night" }; });
       window.PMCHighlightsDebug = { file: r.file, clips: clips.length, where: hl.where };
       renderHighlightsSheet();
     }, function (err) {
@@ -39771,8 +39809,11 @@
 
   function recordTournamentCompletion(t) {
     // (📊 a champion: the tournament is over - its format, its size, the champion's code(s))
-    trackAction("tournament_finished", { kind: analyticsWord(t.format), players_count: (t.players || []).length, game_type: String(t.gameType || ""),
-      winner_ref: analyticsRefList(t.champion ? ((t.entrantMembers || {})[t.champion] || [t.champion]).map(analyticsPlayerRef) : []) });
+    // (a Round Robin can end with more than one - every one's players, each)
+    trackAction("tournament_finished", function () {
+      return { kind: analyticsWord(t.format), players_count: (t.players || []).length, game_type: analyticsWord(t.gameType),
+        winner_ref: analyticsTournamentRefs(t, t.championNames || [t.champion]) };
+    });
     if (noStatsMode) {
       t.placings = tournamentPlacings(t);
       return;
@@ -41633,7 +41674,7 @@
         var text = challongePushResultText(result);
         challongePushReviewStatus.textContent = text;
         showToast(text);
-        if (result && result.ok) trackAction("challonge_pushed", { kind: challongeReviewTournament ? "tournament" : "day", count: typeof result.pushed === "number" ? result.pushed : 0 });
+        if (result && result.ok) trackAction("challonge_pushed", function () { return { kind: challongeReviewTournament ? "tournament" : "day", count: typeof result.pushed === "number" ? result.pushed : 0 }; });
         // (the games ticked stay as they were)
         if (challongeReviewTournament) renderTournamentChallongeReview();
         else if (!challongePushReviewOverlay.classList.contains("hidden")) refreshChallongeDayPlan(challongePushDateInput.value);
@@ -41756,7 +41797,7 @@
           if (result.ok) {
             record.gameTs = agg.individualGames.map(function (g) { return g.ts; });
             saveChallongeRacePushes(pushes);
-            trackAction("challonge_pushed", { kind: "race", count: typeof result.pushed === "number" ? result.pushed : 0 });
+            trackAction("challonge_pushed", function () { return { kind: "race", count: typeof result.pushed === "number" ? result.pushed : 0 }; });
           }
           showToast(challongePushResultText(result));
         });
@@ -42299,7 +42340,7 @@
     TOURNAMENT.entrantTeamNames = entrantTeamNames;
     TOURNAMENT.tableCount = Math.max(1, parseInt(tournamentTableCountInput.value, 10) || 1);
     saveTournamentToStorage(TOURNAMENT);
-    trackAction("tournament_created", { kind: analyticsWord(format), players_count: entrants.length, game_type: String(gameType || ""), race_target: raceTo, count: TOURNAMENT.tableCount });
+    trackAction("tournament_created", function () { return { kind: analyticsWord(format), players_count: entrants.length, game_type: analyticsWord(gameType), race_target: raceTo, count: TOURNAMENT.tableCount }; });
     renderTournamentPage();
     if (tournamentMultiClientCheckbox.checked) openMultiTableHostPrompt("wizardGame");
   }
@@ -42410,17 +42451,23 @@
   // 📊 a tournament match's result: who beat whom by their codes (a team's players, each), its score
   // "3-1" (the winner's first), played or a walkover
   function trackTournamentMatch(t, match, winnerName, scoreA, scoreB) {
-    try {
-      if (!window.PMCAnalytics || !window.PMCAnalytics.id() || !match) return;
-      var loserName = winnerName === match.a ? match.b : match.a;
-      var refsOf = function (label) {
-        return label ? ((t.entrantMembers || {})[label] || [label]).map(analyticsPlayerRef) : [];
-      };
-      var params = { kind: analyticsWord(t.format), winner_ref: analyticsRefList(refsOf(winnerName)), loser_ref: analyticsRefList(refsOf(loserName)),
-        via: typeof scoreA === "number" && typeof scoreB === "number" ? "played" : "walkover", game_type: String(t.gameType || "") };
-      if (params.via === "played") params.race_score = winnerName === match.a ? scoreA + "-" + scoreB : scoreB + "-" + scoreA;
-      trackAction("tournament_match_recorded", params);
-    } catch (e) {}
+    trackAction("tournament_match_recorded", function () {
+      if (!match) return null;
+      var loserName = winnerName === match.a ? match.b : match.a, played = typeof scoreA === "number" && typeof scoreB === "number";
+      return { kind: analyticsWord(t.format), winner_ref: analyticsTournamentRefs(t, [winnerName]), loser_ref: analyticsTournamentRefs(t, [loserName]),
+        via: played ? "played" : "walkover", race_score: !played ? "" : winnerName === match.a ? analyticsScorePair(scoreA, scoreB) : analyticsScorePair(scoreB, scoreA),
+        game_type: analyticsWord(t.gameType) };
+    });
+  }
+  // (a tournament's entrants as their players' codes: a team entrant is its players, each - comma-joined)
+  function analyticsTournamentRefs(t, labels) {
+    var refs = [], members = t.entrantMembers || {};
+    (labels || []).forEach(function (label) {
+      if (!label) return;
+      var names = Array.isArray(members[label]) ? members[label] : [label];
+      names.forEach(function (name) { if (name) refs.push(analyticsPlayerRef(name)); });
+    });
+    return analyticsRefList(refs);
   }
 
   // ↩ Undo last rack on a live board: the rack, its game and its rating change.
@@ -43576,10 +43623,11 @@
     // the view down to just it.
     t.focusedTable = "all";
     saveTournamentToStorage(t);
-    // (📊 its first match under way: the tournament has started)
-    if ((t.activeMatches || []).length === 1 && allBracketMatches(t).every(function (m) { return !m.winner; })) {
-      trackAction("tournament_started", { kind: analyticsWord(t.format), players_count: (t.players || []).length });
-    }
+    // (📊 its first match under way - no other on a table, none decided but a bye: the tournament has started)
+    trackAction("tournament_started", function () {
+      var decided = allBracketMatches(t).some(function (m) { return m && m.winner && m.a && m.b; });
+      return (t.activeMatches || []).length === 1 && !decided ? { kind: analyticsWord(t.format), players_count: (t.players || []).length } : null;
+    });
     renderTournamentActive();
     // (the score renders at the top, wherever Play was tapped)
     tournamentCurrentMatchPanel.scrollIntoView({ behavior: smoothOrInstant(), block: "start" });
@@ -48612,7 +48660,7 @@
 
   // (📊 day_report_shared: how it went out - never to whom)
   function trackDayReportShared(method) {
-    trackAction("day_report_shared", { method: method, via: "day_report", kind: dayReportAttachBackupCheckbox.checked || dayReportAttachColorfulCheckbox.checked ? "attachments" : "text" });
+    trackAction("day_report_shared", function () { return { method: method, via: "day_report", kind: dayReportAttachBackupCheckbox.checked || dayReportAttachColorfulCheckbox.checked ? "attachments" : "text" }; });
   }
   btnDayReportCopy.addEventListener("click", function () {
     copyReportToClipboard(buildDayReportText(reportDayChosen()));

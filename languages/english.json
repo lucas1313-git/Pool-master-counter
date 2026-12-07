@@ -124,7 +124,7 @@
   "usage.heading": "📊 Usage tracking",
   "usage.offSummary": "Off: nothing is sent.",
   "usage.onSummary": "On: {{id}}, on this device.",
-  "usage.intro": "Sends to Google Analytics which buttons, screens and settings get used, and each game's result with every player as a code, to see what a lighter version needs. Never names, emails, notes or anything typed.",
+  "usage.intro": "Sends Google Analytics which buttons, screens and settings get used, and each game's result with players as codes, to plan a lighter version. Never names, emails, notes or anything typed.",
   "usage.idLabel": "Google Analytics or Tag Manager ID",
   "usage.idPlaceholder": "G-XXXXXXXXXX or GTM-XXXXXXX",
   "usage.turnOn": "Turn on",
