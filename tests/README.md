@@ -995,3 +995,16 @@ Not part of the app - helpers for testing and for running this machine's own cop
   copy listed under ☁️ and downloaded as a backup; back to 📱 On this device stops the syncing; the Mac
   app: Online disabled ("needs poolmastercounter.com"); no page errors. ~2 min.
   `node tests/probe_online_data.js` (once: `cd accounts && npm ci`; NODE_PATH as above in a worktree).
+- **probe_cloud_security.js** — 🔐 the online database attacked from the client side (2026-12-06, the
+  security review: docs/security-review-2026-12-06-client.md), against the REAL accounts backend on 5020
+  (CLOUD_SEC_PORT, this probe's ports 5020-5039). A hostile manager fills a session with hostile text in
+  every field (names, history, notes, contacts, ratings, tournaments, leagues, player logs, the report
+  archive and its numbers) plus documents named like device settings and `__proto__` at depth; a player
+  walks 26 screens, a player's page, the 3D views and the 🎨 Colorful Report (today's and 🗂️ Past
+  reports, each in its own tab): nothing runs, the report page has a nonce CSP, secrets and settings
+  untouched; the same report from a restored backup file; a broken part manifest doesn't stop the sync
+  nor a device joining; shapes that once stopped the app's start are left out, and one that still breaks
+  a page (#tournament) gets the 🛟 way out (the fix comes in by itself, Try again, Back to this device);
+  a lost write answer doesn't count a race win twice; CSV cells never start a formula. PHASES=xss,dos,…
+  runs some; PHASES=impact (opt-in) shows what the XSS was worth; PMC_SITE=<dir> serves another copy (the
+  code before the fix: its checks fail). ~6 min. `node tests/probe_cloud_security.js`.

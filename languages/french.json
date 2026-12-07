@@ -3797,5 +3797,12 @@
   "cloud.keptDownload": "⬇️ Télécharger",
   "cloud.keptRemove": "🗑 Supprimer",
   "cloud.askManager": "🙋 Demander à être gérant",
-  "cloud.askedManagerToast": "Demande envoyée pour gérer « {{name}} » : son propriétaire ou le gérant du site répond."
+  "cloud.askedManagerToast": "Demande envoyée pour gérer « {{name}} » : son propriétaire ou le gérant du site répond.",
+  "cloud.rescueTitle": "⚠️ Les données de cette session ont empêché l'app de s'ouvrir sur cet appareil.",
+  "cloud.rescueHelp": "Ses gérants peuvent les corriger, et cet appareil reçoit la correction tout seul. Ou travaillez sur cet appareil sans elles.",
+  "cloud.rescueRetry": "🔄 Réessayer",
+  "cloud.rescueLocal": "📱 Revenir à cet appareil",
+  "cloud.rescueConfirm": "Effacer les données de cette session de cet appareil ? La session reste en ligne, et vous pourrez y revenir plus tard. Les changements pas encore envoyés sont d'abord enregistrés dans un fichier.",
+  "cloud.rescueYes": "Effacer et ouvrir",
+  "cloud.rescueCancel": "Annuler"
 }

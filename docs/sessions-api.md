@@ -458,3 +458,9 @@ Rate limits (per user unless said; `429` + `Retry-After`):
   per-/48 limits; the quota counts rows as they really are on disk; write bodies' shape checked before
   parsing; Turnstile's hostname; dev servers answer only localhost; removal closes pending requests;
   reserved key names) and what held up.
+- **Client-side pass done 2026-12-06**: [docs/security-review-2026-12-06-client.md](security-review-2026-12-06-client.md) -
+  the app and the pages against a hostile manager's documents: the Colorful Report escaped and under a
+  nonce CSP (it ran another manager's script at the site's origin), a broken part manifest left out
+  instead of stopping every member's sync, stricter shape checks plus a 🛟 way out when the data stops
+  the app's start, a lost write answer no longer counting race wins twice, CSV cells never a formula -
+  and what a player of a session can read (every document: contacts and camera samples included).
