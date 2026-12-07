@@ -133,7 +133,21 @@ Leaderboard and ratings can span Clubs.
    the email AND the phone match - and where the red team should look).
 2. **App and pages**: the words (Club), Create new Club, adding players with matches, finished games to
    the server, the Club Leaderboard and the player history from the server, imports → /manage, the
-   serial shown discreetly, /admin's super managers.
+   serial shown discreetly, /admin's super managers. **The app's side done 2026-12-07** (js/app.js "🏛 Clubs
+   part 2", js/cloud-sync.js `PMCCloud.club` / `freshClub`, `tests/probe_clubs_app.js`): a game goes a few
+   seconds after its win (its balls left typed in), queued on the device (`poolMasterCounter.clubOutbox.v1`)
+   until the server has it, `clientId` = the device's id + the game's time; a game taken back (↩ Undo, ✏️ −, 🗑,
+   a session not saved) is never sent or is voided; the Club session is the pool day's `day` session; the board's
+   players go onto the roster (typed in by hand: the candidates offered; another way: only the automatic match or
+   a new player, else a toast offers to say who); "Create new Club" while in one clears this device's copy of the
+   old Club (nothing online) and carries the contact sheet over; the Leaderboard's Players view in a Club ranks
+   the server's numbers with the app's methods (Teams and leagues stay the device's own); the player page lists
+   the server's history and head-to-head, showing only what the server returns (since the security review a
+   manager's answer has `scope: "clubs"` too: the page then says only their own Clubs' games show, and a name the
+   server holds back falls back to this Club's roster name); `413 quota_exceeded` on a game: said in a toast and
+   kept in the ☁️ panel, that game never retried. A ✏️ winner change voids the Club's copy and sends the game again
+   under a clientId of its own - a millisecond later when its new result is one the Club holds voided (the dedup
+   key's unique index counts voided games).
 3. **Security pass** on both (red team, as before). **Backend done 2026-12-07**:
    [docs/security-review-2026-12-07-clubs-part-2.md](security-review-2026-12-07-clubs-part-2.md) (decision 4
    narrowed, the rating replay's cost, storage counting; the pages and the app still to review).

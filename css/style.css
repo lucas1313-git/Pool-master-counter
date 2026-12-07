@@ -13950,6 +13950,101 @@ html.feature-off-onlineData [data-feature~="onlineData"] {
   flex: 1 1 220px;
   min-width: 0;
 }
+/* 🏛 Clubs part 2: a Club's serial number, discreet under its role */
+.cloud-session-serial {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-dim);
+  letter-spacing: 0.02em;
+}
+/* the Club's dialogs: who a new player is, Add from your Clubs - a name per line, read at the table */
+.club-dialog-card {
+  max-height: 85vh;
+  overflow-y: auto;
+}
+.club-dialog-help {
+  margin: 0 0 10px;
+  text-align: left;
+}
+.club-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+  min-height: 48px;
+}
+.club-choice-label {
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+.club-choice-detail {
+  font-size: 0.92rem;
+  font-weight: 500;
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+.club-add-group {
+  margin: 12px 0 4px;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+.club-add-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.club-add-row {
+  padding: 4px 0;
+}
+.club-add-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-size: 1.1rem;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.club-add-box {
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+}
+.club-add-actions {
+  margin-top: 12px;
+  gap: 8px;
+}
+/* a player's games from the online database */
+.club-history-heading {
+  margin: 0 0 8px;
+}
+.club-history-list {
+  list-style: none;
+  padding: 0;
+}
+.club-history-game {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.club-history-where,
+.club-history-rating {
+  font-size: 0.95rem;
+  color: var(--text-dim);
+}
+.club-h2h-row {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.club-h2h-label {
+  font-weight: 700;
+}
 .cloud-status-btn[data-cloud-phase="offline"],
 .cloud-status-btn[data-cloud-phase="conflict"],
 .cloud-status-btn[data-cloud-phase="signedOut"],

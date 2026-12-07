@@ -55,6 +55,9 @@
 //   spaces(), requests(), join(code) (in at once), requestInvite(managerEmail, playerName), inviteRequests(),
 //   cancelInviteRequest(id), askManager(spaceId), cancelRequest(id), leave(spaceId), forget(),
 //   create(name, email, onProgress), use(space, email, onProgress), goLocal(), syncNow(),
+//   freshClub(name, email, carry) (🏛 a new, empty Club from a device in another - Clubs part 2),
+//   club.{roster, candidates, addPlayer, updatePlayer, sessions, startSession, postGame, gameIdByClientId, voidGame,
+//     leaderboard, history, headToHead, startImport, importPart, discardImport} (docs/clubs-api.md, answers checked),
 //   keptList(), keptGet(id), keptDrop(id), seenConflicts(), lastInput(), rescue(error) (🛟 - app.js, when its
 //   start failed; cfg.rescueWords() gives the bar its words)
 //   _stats, _merge3, _clean, _hash (for the tests)
@@ -137,7 +140,8 @@
         id: parsed.space.id,
         name: typeof parsed.space.name === "string" ? parsed.space.name.slice(0, 120) : "",
         role: ["owner", "manager", "player"].indexOf(parsed.space.role) !== -1 ? parsed.space.role : "player",
-        siteManager: parsed.space.siteManager === true
+        siteManager: parsed.space.siteManager === true,
+        serial: serialOf(parsed.space.serial)
       };
     }
     if (!r.space) r.mode = "local";
@@ -165,6 +169,10 @@
   // ---------------------------------------------------------------- small helpers
   function isPlain(o) {
     return !!o && typeof o === "object" && !Array.isArray(o);
+  }
+  // 🏛 A Club's serial number (Clubs part 2): "C-000123" - shown discreetly, never anything else
+  function serialOf(v) {
+    return typeof v === "string" && /^C-\d{1,12}$/.test(v) ? v : null;
   }
   function has(o, k) {
     return Object.prototype.hasOwnProperty.call(o, k);
@@ -830,7 +838,7 @@
   // ---------------------------------------------------------------- status
   function status() {
     var s = { mode: online() ? "online" : "local", phase: state.phase, code: state.code, progress: state.progress, pending: rec.pending.length,
-      readOnly: readOnly(), space: rec.space ? { id: rec.space.id, name: rec.space.name, role: rec.space.role, siteManager: rec.space.siteManager } : null,
+      readOnly: readOnly(), space: rec.space ? { id: rec.space.id, name: rec.space.name, role: rec.space.role, siteManager: rec.space.siteManager, serial: rec.space.serial || null } : null,
       uploading: rec.phase === "uploading", unseen: rec.unseen, lastSyncAt: rec.lastSyncAt, leader: leader };
     return s;
   }
@@ -946,6 +954,7 @@
       rec.space.role = role || "manager";
       rec.space.siteManager = siteManager;
       if (typeof sp.name === "string") rec.space.name = sp.name.slice(0, 120);
+      if (serialOf(sp.serial)) rec.space.serial = sp.serial;
       saveRecord();
       if (!wasReadOnly && readOnly()) return becameReadOnly();
       if (wasReadOnly && !readOnly()) return becameManager();
@@ -1797,7 +1806,7 @@
       var list = (Array.isArray(d.spaces) ? d.spaces : []).filter(function (s) {
         return isPlain(s) && typeof s.id === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(s.id) && typeof s.name === "string";
       }).map(function (s) {
-        return { id: s.id, name: s.name.slice(0, 120), role: ["owner", "manager", "player"].indexOf(s.role) !== -1 ? s.role : "player", memberCount: typeof s.memberCount === "number" ? s.memberCount : null };
+        return { id: s.id, name: s.name.slice(0, 120), role: ["owner", "manager", "player"].indexOf(s.role) !== -1 ? s.role : "player", memberCount: typeof s.memberCount === "number" ? s.memberCount : null, serial: serialOf(s.serial) };
       });
       return { siteManager: d.siteManager === true, spaces: list };
     });
@@ -1817,7 +1826,7 @@
       var s = isPlain(d.space) ? d.space : null;
       if (!s || typeof s.id !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(s.id) || typeof s.name !== "string") throw apiError(-1, { error: "unavailable" });
       var role = ["owner", "manager", "player"].indexOf(s.role) !== -1 ? s.role : "player";
-      return { space: { id: s.id, name: s.name.slice(0, 120), role: role }, role: role };
+      return { space: { id: s.id, name: s.name.slice(0, 120), role: role, serial: serialOf(s.serial) }, role: role };
     });
   }
   // ✉️ "Request an invitation": the answer is the same whoever the address is (202 { ok }); the manager, if it
@@ -1857,7 +1866,7 @@
     stopSync();
     rec = freshRecord();
     rec.mode = "online";
-    rec.space = { id: space.id, name: space.name, role: space.role, siteManager: !!space.siteManager };
+    rec.space = { id: space.id, name: space.name, role: space.role, siteManager: !!space.siteManager, serial: serialOf(space.serial) };
     rec.email = email || "";
     if (keep !== false) saveRecord();
   }
@@ -1866,7 +1875,7 @@
     return call("POST", "spaces", { name: String(name || "").slice(0, 80) }).then(function (d) {
       var sp = d.space;
       if (!isPlain(sp) || typeof sp.id !== "string") throw apiError(-1, { error: "unavailable" });
-      goOnline({ id: sp.id, name: String(sp.name || name).slice(0, 120), role: "owner", siteManager: sp.siteManager === true }, email);
+      goOnline({ id: sp.id, name: String(sp.name || name).slice(0, 120), role: "owner", siteManager: sp.siteManager === true, serial: sp.serial }, email);
       rec.phase = "uploading";
       rec.mig = MIGRATION; // (made by this build: nothing under the old names to move)
       saveRecord();
@@ -1930,6 +1939,211 @@
       schedule(0);
     } else seekLeadership();
   }
+
+  // 🏛 A new Club made from a device that already works from one (Clubs part 2, the owner, 2026-12-07: "when I
+  // start a new Club while I am already in a running Club, the new Club should restart a new current session the
+  // game results and the players should also reset except for their history"). The Club is made empty, its owner
+  // the person signed in; this device's copy of the Club it worked from is cleared - every synced key, as an empty
+  // Club downloaded would leave it - and nothing of that Club is deleted online. `carry` (local key -> stored
+  // text) goes into the new Club as this device's first change: app.js carries the contact sheet over (the people
+  // a manager adds players from). Refused while changes made here haven't reached the old Club yet (`pending`).
+  function freshClub(name, email, carry) {
+    if (online() && rec.pending.length) return Promise.reject(apiError(-1, { error: "pending" }));
+    return call("POST", "spaces", { name: String(name || "").slice(0, 80) }).then(function (d) {
+      var sp = d.space;
+      if (!isPlain(sp) || typeof sp.id !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(sp.id)) throw apiError(-1, { error: "unavailable" });
+      stopSync();
+      goOnline({ id: sp.id, name: String(sp.name || name).slice(0, 120), role: "owner", siteManager: sp.siteManager === true, serial: sp.serial }, email, false);
+      rec.phase = "ready";
+      rec.mig = MIGRATION; // (made by this build: nothing under the old names to move)
+      started = true;
+      installHooks();
+      return baseClear().then(function () { return writeAllLocal({}); }).then(function () {
+        var keys = [];
+        applying++;
+        try {
+          Object.keys(carry || {}).forEach(function (k) {
+            var dk = docOf(k);
+            if (typeof carry[k] !== "string" || !lsKeySet[k] || !isSyncedKey(dk)) return;
+            lsSet(k, carry[k]);
+            keys.push(dk);
+          });
+        } finally { applying--; }
+        rec.pending = keys;
+        saveRecord();
+        setState("syncing", null);
+        return { id: sp.id, name: rec.space.name, serial: rec.space.serial };
+      });
+    });
+  }
+
+  // ---------------------------------------------------------------- 🏛 a Club's structured data (Clubs part 2)
+  // docs/clubs-api.md: the roster, players across Clubs, sessions, finished games, the Club Leaderboard, a player's
+  // history and head-to-head, imports. What the server answers is someone else's input: ids and codes are checked by
+  // their shape, numbers by their type, names kept as text (app.js shows them as text) - nothing else of an answer is
+  // passed on. Every call rejects with an error carrying its status and code (call()).
+  var ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
+  function txt(v, max) { return typeof v === "string" ? v.slice(0, max || 120) : null; }
+  function numOr(v, dflt) { return typeof v === "number" && isFinite(v) ? v : dflt; }
+  function idOf(v) { return typeof v === "string" && ID_RE.test(v) ? v : null; }
+  function clubRef(c) {
+    return isPlain(c) && idOf(c.id) ? { id: c.id, name: txt(c.name), serial: serialOf(c.serial), playerName: txt(c.playerName), active: c.active !== false } : null;
+  }
+  function listOf(v, fn) {
+    return (Array.isArray(v) ? v : []).map(fn).filter(function (x) { return x !== null; });
+  }
+  function rosterEntry(p) {
+    if (!isPlain(p) || !idOf(p.playerId) || typeof p.name !== "string") return null;
+    var out = { playerId: p.playerId, name: p.name.slice(0, 120), active: p.active !== false, rating: numOr(p.rating, null), ratingGames: numOr(p.ratingGames, 0),
+      provisional: p.provisional !== false, member: p.member === true };
+    if (isPlain(p.contact)) out.contact = { email: txt(p.contact.email, 254), phone: txt(p.contact.phone, 40) };
+    return out;
+  }
+  function sessionOf(s) {
+    if (!isPlain(s) || !idOf(s.id)) return null;
+    return { id: s.id, kind: txt(s.kind, 20), label: txt(s.label), day: typeof s.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s.day) ? s.day : null,
+      startedAt: numOr(s.startedAt, null), endedAt: numOr(s.endedAt, null), fromImport: s.fromImport === true, gameCount: numOr(s.gameCount, 0) };
+  }
+  function nameRef(p) {
+    return isPlain(p) && idOf(p.playerId) ? { playerId: p.playerId, name: txt(p.name) || "" } : null;
+  }
+  function historyGame(g) {
+    if (!isPlain(g) || typeof g.ts !== "string") return null;
+    var r = isPlain(g.rating) && typeof g.rating.delta === "number" ? { before: numOr(g.rating.before, null), after: numOr(g.rating.after, null), delta: g.rating.delta } : null;
+    var club = isPlain(g.club) && typeof g.club.name === "string" ? { id: idOf(g.club.id), name: g.club.name.slice(0, 120), serial: serialOf(g.club.serial) } : null;
+    var session = isPlain(g.session) ? { id: idOf(g.session.id), kind: txt(g.session.kind, 20), label: txt(g.session.label), day: txt(g.session.day, 10) } : null;
+    return { gameId: idOf(g.gameId), ts: g.ts.slice(0, 40), club: club, session: session, gameType: txt(g.gameType, 40), gameLabel: txt(g.gameLabel, 80),
+      unit: txt(g.unit, 10), target: numOr(g.target, null), isTeam: g.isTeam === true, result: g.result === "won" ? "won" : "lost",
+      teammates: listOf(g.teammates, nameRef), opponents: listOf(g.opponents, nameRef), rating: r, wonRace: g.wonRace === true, skunk: g.skunk === true };
+  }
+  function summaryOf(p) {
+    if (!isPlain(p) || !idOf(p.playerId)) return null;
+    return { playerId: p.playerId, name: txt(p.name) || "", rating: numOr(p.rating, null), ratingGames: numOr(p.ratingGames, 0), provisional: p.provisional !== false,
+      clubs: listOf(p.clubs, clubRef), me: p.me === true };
+  }
+  function cursorOf(v) {
+    return typeof v === "string" && v.length <= 400 && /^[A-Za-z0-9_.~=-]+$/.test(v) ? v : null;
+  }
+  function clubPath(spaceId, rest) {
+    var id = spaceId || (rec.space && rec.space.id);
+    if (!id || !ID_RE.test(id)) throw apiError(-1, { error: "not_found" });
+    return "spaces/" + encodeURIComponent(id) + rest;
+  }
+  function q(params) {
+    var parts = [];
+    Object.keys(params).forEach(function (k) { if (params[k] !== undefined && params[k] !== null && params[k] !== "") parts.push(k + "=" + encodeURIComponent(String(params[k]))); });
+    return parts.length ? "?" + parts.join("&") : "";
+  }
+  var club = {
+    // the Club's roster (another of my Clubs': spaceId) - inactive ones too with `inactive`
+    roster: function (spaceId, inactive) {
+      return call("GET", clubPath(spaceId, "/players" + (inactive ? "?inactive=1" : ""))).then(function (d) { return listOf(d.players, rosterEntry); });
+    },
+    // who a new name might be (decision 1): among the players this manager may see
+    candidates: function (body) {
+      return call("POST", clubPath(null, "/players/candidates"), body).then(function (d) {
+        return listOf(d.candidates, function (c) {
+          if (!isPlain(c) || !idOf(c.playerId)) return null;
+          return { playerId: c.playerId, name: txt(c.name) || "", match: listOf(c.match, function (m) { return ["email", "phone", "name"].indexOf(m) !== -1 ? m : null; }),
+            automatic: c.automatic === true, onThisRoster: c.onThisRoster === true, clubs: listOf(c.clubs, clubRef), rating: numOr(c.rating, null), ratingGames: numOr(c.ratingGames, 0) };
+        });
+      });
+    },
+    // onto the roster: { name, email?, phone? } or { name, playerId } -> { player, matched: "new" | "auto" | "existing" }
+    addPlayer: function (body, spaceId) {
+      return call("POST", clubPath(spaceId, "/players"), body).then(function (d) {
+        var p = rosterEntry(d.player);
+        if (!p) throw apiError(-1, { error: "unavailable" });
+        return { player: p, matched: ["new", "auto", "existing"].indexOf(d.matched) !== -1 ? d.matched : "new" };
+      });
+    },
+    updatePlayer: function (playerId, body, spaceId) {
+      return call("POST", clubPath(spaceId, "/players/" + encodeURIComponent(playerId) + "/update"), body).then(function (d) { return rosterEntry(d.player); });
+    },
+    sessions: function (limit) {
+      return call("GET", clubPath(null, "/sessions" + q({ limit: limit }))).then(function (d) { return listOf(d.sessions, sessionOf); });
+    },
+    // a session ({ kind: "day", day } is that day's: found or made) -> session
+    startSession: function (body, spaceId) {
+      return call("POST", clubPath(spaceId, "/sessions"), body).then(function (d) {
+        var s = sessionOf(d.session);
+        if (!s) throw apiError(-1, { error: "unavailable" });
+        return s;
+      });
+    },
+    // a finished game (docs/clubs-api.md "Game record") -> { gameId, duplicate, ratingsPending }
+    postGame: function (spaceId, body) {
+      return call("POST", clubPath(spaceId, "/games"), body).then(function (d) {
+        return { gameId: isPlain(d.game) ? idOf(d.game.id) : null, sessionId: isPlain(d.game) ? idOf(d.game.sessionId) : null, duplicate: d.duplicate === true,
+          voided: isPlain(d.game) && d.game.voided === true, ratingsPending: d.ratingsPending === true };
+      });
+    },
+    gameIdByClientId: function (spaceId, clientId) {
+      return call("GET", clubPath(spaceId, "/games" + q({ clientId: clientId, limit: 1 }))).then(function (d) {
+        var g = Array.isArray(d.games) ? d.games[0] : null;
+        return isPlain(g) ? idOf(g.id) : null;
+      });
+    },
+    // the counted game at that time in the Club (a game is known by its time: another device's, taken back here) -
+    // within 4 ms of it: an edited game sent again may sit a millisecond or two later (app.js clubPostOne)
+    gameIdAt: function (spaceId, ms) {
+      return call("GET", clubPath(spaceId, "/games" + q({ from: ms, to: ms + 4, limit: 5 }))).then(function (d) {
+        var g = (Array.isArray(d.games) ? d.games : []).filter(function (x) { return isPlain(x) && x.voided !== true && typeof x.playedAt === "number" && x.playedAt >= ms && x.playedAt < ms + 4; })[0];
+        return g ? idOf(g.id) : null;
+      });
+    },
+    voidGame: function (spaceId, gameId) {
+      return call("POST", clubPath(spaceId, "/games/" + encodeURIComponent(gameId) + "/void"), {});
+    },
+    // the Club Leaderboard over [from, to) - each player's games for the other ranking methods with it
+    leaderboard: function (from, to) {
+      return call("GET", clubPath(null, "/leaderboard" + q({ from: from, to: to, games: 1 }))).then(function (d) {
+        return {
+          truncated: d.methodGamesTruncated === true,
+          players: listOf(d.players, function (p) {
+            if (!isPlain(p) || !idOf(p.playerId) || typeof p.name !== "string") return null;
+            return { playerId: p.playerId, name: p.name.slice(0, 120), active: p.active !== false, games: numOr(p.games, 0), wins: numOr(p.wins, 0), losses: numOr(p.losses, 0),
+              winRate: numOr(p.winRate, 0), rating: numOr(p.rating, 400), ratingGames: numOr(p.ratingGames, 0), provisional: p.provisional !== false, onboarded: p.onboarded === true,
+              racesWon: numOr(p.racesWon, 0), skunkWins: numOr(p.skunkWins, 0), avgDominanceRatio: numOr(p.avgDominanceRatio, 0), lastPlayedAt: numOr(p.lastPlayedAt, null),
+              methodGames: listOf(p.methodGames, function (g) {
+                if (!isPlain(g) || typeof g.ts !== "string") return null;
+                return { ts: g.ts.slice(0, 40), won: g.won === true, opp: numOr(g.opp, null), names: listOf(g.names, function (n) { return typeof n === "string" ? n.slice(0, 120) : null; }) };
+              }) };
+          })
+        };
+      });
+    },
+    // a player's history (newest first, a page at a time) - only what the server lets this account see
+    history: function (playerId, cursor, limit) {
+      return call("GET", "players/" + encodeURIComponent(playerId) + "/history" + q({ cursor: cursor, limit: limit })).then(function (d) {
+        return { player: summaryOf(d.player), scope: d.scope === "all" ? "all" : "clubs", games: listOf(d.games, historyGame), cursor: cursorOf(d.cursor) };
+      });
+    },
+    headToHead: function (playerId, otherId, cursor) {
+      return call("GET", "players/" + encodeURIComponent(playerId) + "/head-to-head/" + encodeURIComponent(otherId) + q({ cursor: cursor, limit: 50 })).then(function (d) {
+        var t = isPlain(d.totals) ? d.totals : {};
+        return { player: nameRef(d.player), other: nameRef(d.other), totals: { games: numOr(t.games, 0), wins: numOr(t.wins, 0), losses: numOr(t.losses, 0), together: numOr(t.together, 0), togetherWins: numOr(t.togetherWins, 0) },
+          games: listOf(d.games, historyGame), cursor: cursorOf(d.cursor) };
+      });
+    },
+    // 💾 a local backup into the database: a staged import (a temporary Club only its uploader sees), its parts
+    startImport: function (label, timeZone) {
+      return call("POST", "imports", { label: label, timeZone: timeZone }).then(function (d) {
+        var i = isPlain(d.import) ? d.import : null;
+        if (!i || !idOf(i.id)) throw apiError(-1, { error: "unavailable" });
+        return { id: i.id };
+      });
+    },
+    importPart: function (importId, part) {
+      return call("POST", "imports/" + encodeURIComponent(importId) + "/batches", part).then(function (d) {
+        var i = isPlain(d.import) ? d.import : {};
+        return { games: numOr(i.games, 0), players: numOr(i.players, 0), skipped: numOr(d.skipped, 0) };
+      });
+    },
+    discardImport: function (importId) {
+      return call("POST", "imports/" + encodeURIComponent(importId) + "/discard", {});
+    }
+  };
 
   // ---------------------------------------------------------------- 🛟 a way out
   // (security review 2026-12-06) A session's data comes from other people's devices. A value whose shape
@@ -2154,6 +2368,8 @@
     cancelRequest: cancelRequest,
     leave: leave,
     create: create,
+    freshClub: freshClub,
+    club: club,
     use: use,
     goLocal: goLocal,
     forget: forget,
