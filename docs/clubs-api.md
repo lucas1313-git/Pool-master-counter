@@ -12,6 +12,31 @@ fields listed - anything else is `400 invalid_input` naming the field -, 404 mea
 `{ error, message, field?, retryAfter? }`, names are untrusted text). A Club is still a **space** in the paths and
 the code.
 
+> **Changed by the security review, 2026-12-07** ([docs/security-review-2026-12-07-clubs-part-2.md](security-review-2026-12-07-clubs-part-2.md)) -
+> for the pages and the app being built from this contract:
+>
+> 1. **Who sees other Clubs' results (decision 4) is narrowed.** Only the player themselves (the account linked to
+>    them) and super managers see a player's games in every Club. **A Club's owner and managers now see the player's
+>    games only in the Clubs they belong to** - exactly like members with the player role. So `GET /players/:id`,
+>    `/players/:id/history` and `/players/:id/head-to-head/:other` answer **`scope: "clubs"`** to owners and managers
+>    too (before: `"all"`), with `clubs`, `games` and the head-to-head totals limited to the caller's own Clubs. The UI
+>    must not assume a manager sees everything: show "their games in your Clubs" unless `scope` is `"all"`.
+> 2. **Names**: a player summary's `name` (and head-to-head's `player.name`) is, for `scope: "clubs"`, the player's
+>    name **in the caller's own Club** (the first of them) - not the name another Club gave them; it can be `null`. The
+>    candidates' `name` (`POST /spaces/:id/players/candidates`) and an import's candidates' `name` are likewise their
+>    name in one of the caller's own Clubs (super managers: the player's first name), and a **name match** in an
+>    import's suggestions only compares names on the uploader's own rosters.
+> 3. **The merge's answer** (`POST /players/merge`) gives the player as the caller may see them (`scope` rules above),
+>    no longer always every Club.
+> 4. **A Club's games have their own room**: as much as `SPACE_QUOTA_BYTES` (50 MiB by default, about 40,000 typical
+>    games), besides its documents. Past it, `POST /spaces/:id/games` and an import's merge answer **`413
+>    quota_exceeded`** with `quotaBytes`, `gamesBytes`, `adding` (nothing stored; an import stops part way and can be
+>    merged again into another Club or after the owner raises the setting). The space view has a new **`gamesBytes`**.
+>    A game's counted size is now honest about long names and big details (the Limits table).
+>
+> The owner can widen point 1 again later (e.g. other-Club history for managers of a Club where the player has
+> actually played, or with the player's consent): it is one function, `historyScope` in `accounts/src/club-store.ts`.
+
 Code: `accounts/src/clubs.ts` (routes), `club-store.ts` (players, rosters, sessions, games, queries, merges),
 `club-ratings.ts` (the rating replay), `club-import.ts` (backups), `club-validate.ts` (input checks),
 `super-managers.ts`; hand-overs and serials in `space-store.ts` / `spaces.ts`. Schema:
@@ -68,7 +93,7 @@ email_not_verified` everywhere.
 | Games: list, one game | ✅ (voided too) | ✅ (voided too) | ✅ (not voided) | 🚫 | ✅ |
 | Games: record, void | ✅ | ✅ | ❌ | 🚫 | ✅ |
 | Club Leaderboard | ✅ | ✅ | ✅ | 🚫 | ✅ |
-| A player's summary / history / head-to-head | every Club ¹ | every Club ¹ | their own Club's games ² | 🚫 ³ | every Club |
+| A player's summary / history / head-to-head | their own Clubs' games ¹ | their own Clubs' games ¹ | their own Clubs' games ¹ | 🚫 ³ | every Club ² |
 | Merge two players | ✅ if they manage every Club of both | same | 🚫 | 🚫 | ✅ |
 | Unlink an account from a player | ❌ | ❌ | ❌ | ❌ | ✅ |
 | `GET /players/me` | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -79,10 +104,12 @@ email_not_verified` everywhere.
 | Hand-over: accept / decline | only the member it was offered to (🚫 for everyone else) |||||
 | `/admin/super-managers`, `/admin/ratings/*` | ❌ | ❌ | ❌ | ❌ | ✅ |
 
-1. Decision 4: the managers (owner, manager) of a Club where the player is on the **active** roster see the player's
-   games in every Club. So does the player themselves (the account linked to them) and every super manager.
-2. A member with the player role - or a manager of a Club where the player is no longer active - sees only the games
-   of the Clubs they are a member of, where the player is or was on the roster (`scope: "clubs"` in the answer).
+1. Decision 4, **narrowed by the security review of 2026-12-07**: any member - owner, manager or player role - sees
+   only the games of the live Clubs they are a member of where the player is or was on the roster (`scope: "clubs"`
+   in the answer): never another Club's games, name, serial or naming of the player. (It was "every Club" for the
+   managers of any Club where the player was active: anyone who made a free Club and knew a person's email and phone
+   could add them by the automatic match and read their whole history everywhere.)
+2. The player themselves (the account linked to them) and every super manager see every Club (`scope: "all"`).
 3. Someone with no Club in common with the player (and not them, not a super manager): `404`, the same body as an
    unknown player id.
 
@@ -137,7 +164,9 @@ depends on a role checks it again in its own SQL statement.
 **Player summary** (`GET /players/me`, `/players/:id`, inside a history):
 `{ playerId, name, rating, ratingGames, provisional, clubs: [{ id, name, serial, playerName, active }], me, contact? }` -
 `clubs` are the live Clubs whose roster the player is on (only the caller's own Clubs when their scope is `clubs`);
-`me`: this is the caller's own player; `contact` only for super managers and managers of the player's Clubs.
+`name`: with scope `all` the name they were first added under, with scope `clubs` **their name in the caller's own
+Club** (the first; `null` if none - changed 2026-12-07); `me`: this is the caller's own player; `contact` only for
+super managers and managers of the player's Clubs.
 
 **Game record** - what a manager's device sends (`POST /spaces/:id/games`), shaped on the app's `state.gameHistory`
 entries (js/app.js `gameHistory.unshift`):
@@ -204,7 +233,9 @@ gamesSkipped, playersNew, playersMatched, newClub }), players?, games?, firstGam
 **Import player** (suggestions): `{ key, name, games, contact: { email, phone }, mappedPlayerId, automatic: {
 playerId, visible } | null, candidates: [ { playerId, name, match: ["email" | "phone" | "name"], clubs: [{ id, name,
 serial, playerName, active }] } ] }` - `key` is the backup's name folded (the mapping uses it); the contact details are
-the uploader's own backup's.
+the uploader's own backup's. A candidate's `name` and `clubs` come from the uploader's own Clubs (owner or manager)
+only, and a `"name"` match compares the backup's name with names on those rosters - never with a name another Club
+gave the player (changed 2026-12-07).
 
 ## Endpoints
 
@@ -216,7 +247,7 @@ email_not_verified`, `403 origin_not_allowed`, `413`, `415`, `429` and `500` can
 | Method and path | Who | Body | Answers |
 |---|---|---|---|
 | `GET /spaces/:id/players?inactive=1` | members | | **`200 { players: [roster entry] }`** - active ones, by name (`inactive=1`: those taken off too) |
-| `POST /spaces/:id/players/candidates` | owner, managers | `{ name?, email?, phone? }` (one at least) | **`200 { candidates: [ { playerId, name, match, automatic, onThisRoster, clubs (the caller's Clubs only), contact, rating, ratingGames, provisional } ] }`** - at most 20, only players the caller may see. `automatic`: email and phone both match (adding with them would be this player) |
+| `POST /spaces/:id/players/candidates` | owner, managers | `{ name?, email?, phone? }` (one at least) | **`200 { candidates: [ { playerId, name, match, automatic, onThisRoster, clubs (the caller's Clubs only), contact, rating, ratingGames, provisional } ] }`** - at most 20, only players the caller may see. `name`: their name in one of the caller's own Clubs (super managers: their first name - changed 2026-12-07). `automatic`: email and phone both match (adding with them would be this player) |
 | `POST /spaces/:id/players` | owner, managers | `{ name, email?, phone? }` or `{ name, playerId }` | **`201 { player, matched: "new" }`** · **`200 { player, matched: "auto" }`** (the same email and phone as a player anywhere) · **`200 { player, matched: "existing" }`** (by id - one the caller may see; one already here keeps their name here). `404` (a `playerId` the caller can't see), `409 conflict` (`field: "name"`: another active player here has the name), `409 limit_reached` (2,000 on a roster) |
 | `POST /spaces/:id/players/:playerId/update` | owner, managers | `{ name?, active?, email?, phone? }` (`null` clears a contact) | **`200 { player }`**. `404` (not on this Club's roster), `403` (contact details of a player in a Club the caller doesn't manage), `409 conflict` (name taken) |
 
@@ -227,8 +258,8 @@ email_not_verified`, `403 origin_not_allowed`, `413`, `415`, `429` and `500` can
 | `GET /players/me` | anyone signed in | **`200 { player: summary \| null }`** - my player (linked first, from my side, when the rules allow - see above) |
 | `GET /players/:playerId` | see the matrix | **`200 { player: summary, scope: "all" \| "clubs" }`**. `404` |
 | `GET /players/:playerId/history?cursor=&limit=` | see the matrix | **`200 { player, scope, games: [history game], cursor }`** - newest first, `limit` 1-100 (50); pass `cursor` back (null at the end). `404` |
-| `GET /players/:playerId/head-to-head/:otherId?cursor=&limit=` | see the matrix (on the first player) | **`200 { player: { playerId, name }, other: { playerId, name }, totals: { games, wins, losses, together, togetherWins }, games, cursor }`** - `games/wins/losses`: against each other (from the first player's side); `together`: on one side. Only within the caller's scope of the first player's history |
-| `POST /players/merge` `{ fromPlayerId, intoPlayerId }` | see the rules | **`200 { player: summary of into, ratingsPending }`**. `404` (a player the caller can't see), `403` (one of them in a Club the caller doesn't manage), `409 conflict` (played together; two accounts) |
+| `GET /players/:playerId/head-to-head/:otherId?cursor=&limit=` | see the matrix (on the first player) | **`200 { player: { playerId, name }, other: { playerId, name }, totals: { games, wins, losses, together, togetherWins }, games, cursor }`** - `games/wins/losses`: against each other (from the first player's side); `together`: on one side. Only within the caller's scope of the first player's history - for anyone but the player and super managers, the caller's own Clubs (2026-12-07); `player.name` as in the summary |
+| `POST /players/merge` `{ fromPlayerId, intoPlayerId }` | see the rules | **`200 { player: summary of into (as the caller may see them: their own Clubs unless the player or a super manager), ratingsPending }`**. `404` (a player the caller can't see), `403` (one of them in a Club the caller doesn't manage), `409 conflict` (played together; two accounts) |
 | `POST /players/:playerId/unlink` `{}` | super managers | **`200 { ok: true }`**. `404` (not linked) |
 
 ### Sessions
@@ -244,7 +275,7 @@ email_not_verified`, `403 origin_not_allowed`, `413`, `415`, `429` and `500` can
 
 | Method and path | Who | Body | Answers |
 |---|---|---|---|
-| `POST /spaces/:id/games` | owner, managers | a game record | **`201 { game, ratingsPending }`** · **`200 { game, duplicate: true }`** (the same `clientId` in this Club, or the same game - time and players - already here) · **`200 { game: null, duplicate: true }`** (the same game is stored in another Club: never twice, and never which). `400` (`field`: a player not on the roster, a bad time, ...), `409 limit_reached` (100,000 games in the Club), `507 storage_full` |
+| `POST /spaces/:id/games` | owner, managers | a game record | **`201 { game, ratingsPending }`** · **`200 { game, duplicate: true }`** (the same `clientId` in this Club, or the same game - time and players - already here) · **`200 { game: null, duplicate: true }`** (the same game is stored in another Club: never twice, and never which). `400` (`field`: a player not on the roster, a bad time, ...), `409 limit_reached` (100,000 games in the Club), `413 quota_exceeded` (the Club's games are as big as they may be: `{ quotaBytes, gamesBytes, adding }` - 2026-12-07), `507 storage_full` |
 | `GET /spaces/:id/games?sessionId=&from=&to=&clientId=&voided=1&cursor=&limit=` | members | | **`200 { games, cursor }`** - newest first, `limit` ≤ 200; `from`/`to` Unix ms (`to` exclusive); `clientId`: that one game (or none); `voided=1`: voided ones too (owner, managers, super managers) |
 | `GET /spaces/:id/games/:gameId` | members | | **`200 { game }`**. `404` (another Club's; a voided one for a player) |
 | `POST /spaces/:id/games/:gameId/void` | owner, managers | `{}` | **`200 { game, ratingsPending }`** - it stops counting at once (the app's "take back a win"); kept, marked `voided`. `409 conflict` (already) |
@@ -266,7 +297,7 @@ local time) - the device sends them as `from` / `to`.
 | `GET /imports` | anyone signed in | | **`200 { imports: [import] }`** - mine, newest first (50) |
 | `POST /imports/:id/batches` | its uploader | `{ contacts?, gameHistory?, playerStats?, leagues?, roster? }` - **1 MiB** at most; nesting ≤ 16, ≤ 200,000 objects and arrays (checked before parsing) | **`200 { import, added: { games, players }, skipped }`**. `409 conflict` (merged, discarded or expired), `409 limit_reached` (2,000 players, 50,000 games, 400 batches), `413 payload_too_large` (25 MiB staged), `507 storage_full` (the import is discarded) |
 | `GET /imports/:id` | its uploader | | **`200 { import, players: [import player], clubs: [ { id, name, serial, matched, of } ] }`** - `clubs`: the uploader's own Clubs (owner or manager) where imported players already play, most first ("5 of these 6 are in Bill's Club": `matched: 5, of: 6`) |
-| `POST /imports/:id/merge` | its uploader | `{ spaceId \| newClubName, players: [ { key, playerId } \| { key, new: true }, ...with optional name ] }` - **256 KB** | **`200 { spaceId, serial, gamesAdded, duplicatesSkipped, gamesSkipped, playersNew, playersMatched, newClub, ratingsPending }`**. `400` (a player not mapped, a `playerId` the uploader can't choose), `403`/`404` (a Club that isn't theirs to manage), `409 conflict` (`field: players[i].name`: a name another player has in that Club; or the import is finished), `409 limit_reached`, `507` |
+| `POST /imports/:id/merge` | its uploader | `{ spaceId \| newClubName, players: [ { key, playerId } \| { key, new: true }, ...with optional name ] }` - **256 KB** | **`200 { spaceId, serial, gamesAdded, duplicatesSkipped, gamesSkipped, playersNew, playersMatched, newClub, ratingsPending }`**. `400` (a player not mapped, a `playerId` the uploader can't choose), `403`/`404` (a Club that isn't theirs to manage), `409 conflict` (`field: players[i].name`: a name another player has in that Club; or the import is finished), `409 limit_reached`, `413 quota_exceeded` (that Club's games are full: it stopped part way), `507` |
 | `POST /imports/:id/discard` | its uploader | `{}` | **`200 { ok: true }`** - the staged rows go |
 
 ### Super managers
@@ -289,7 +320,8 @@ local time) - the device sends them as `from` / `to`.
 | `POST /spaces/:id/transfer/cancel` `{}` | owner, super managers | **`200 { ok: true }`**. `404` (no offer) |
 | `GET /spaces/handovers` | anyone signed in | **`200 { handovers: [ { spaceId, spaceName, serial, fromUserId, createdAt, expiresAt } ] }`** - valid offers waiting for me |
 
-The space view (`GET /spaces/:id`) also has `serial`, `superManager` (= `siteManager`), `gameCount`,
+The space view (`GET /spaces/:id`) also has `serial`, `superManager` (= `siteManager`), `gameCount`, `gamesBytes` (what its
+games take, against `quotaBytes` - 2026-12-07),
 `me.handoverOffered`, and - for the owner, managers and super managers - `handover` (the waiting offer or `null`).
 Summaries (`GET /spaces`) have `serial`; `GET /spaces` also says `superManager`. `/admin/spaces` lists `serial` and
 `gameCount`, and its `q` also finds a serial (`C-000123`, `c123`, `123`). `/admin/accounts` rows have `superManager`
@@ -306,13 +338,17 @@ Summaries (`GET /spaces`) have `serial`; `GET /spaces` also says `superManager`.
   stored, and the check replays them in that order (js/lib/rating.js sorts by `ts` with a stable sort).
 - **How** (`club-ratings.ts` `settleRatings`): a change leaves work in the rows - a new game's moves not worked out yet,
   or `rating_dirty` marks (a void, a Club deleted or restored); a merge clears the merged players' moves. The replay
-  starts at the earliest such point and walks the counted games from there, working out again only the games that
-  need it (unworked, reached by a dirty player, or with a player whose state differs from what the stored rows say) -
-  a game's moves depend only on its players' ratings and games played before it, so the result is the full replay's.
-  Everything it writes goes in one transaction guarded by a "ratings epoch" every such change moves on: a replay that
-  read before a change writes nothing and reads again. A long replay (an old backup imported into a busy database)
-  stops after 20,000 games walked and carries on at the next call (the next game recorded, the merge's own follow-up,
-  `POST /admin/ratings/settle`, the daily cron). Answers say `ratingsPending: true` while anything is left.
+  starts at the earliest such point and works out again only the games that need it (unworked, reached by a dirty
+  player, or with a player whose state differs from what the stored rows say) - a game's moves depend only on its
+  players' ratings and games played before it, so the result is the full replay's. While at most 64 players' moves
+  may be wrong it **follows their games only** (and any game not worked out yet), reading everyone else's state from
+  their own rows; past that - a real cascade, a Club deleted - it reads every counted game in order (security review
+  2026-12-07: before, one game 30 days late, or an old backup of players nobody else played, read every game of every
+  Club since then). Everything it writes goes in one transaction guarded by a "ratings epoch" every such change moves
+  on: a replay that read before a change writes nothing and reads again. A call reads at most its budget of games
+  (20,000; 5,000 for a game being recorded), **the passes that lost to a concurrent change included**, and a long
+  replay carries on at the next call (the next game recorded, the merge's own follow-up, `POST /admin/ratings/settle`,
+  the daily cron). Answers say `ratingsPending: true` while anything is left.
 - A game **recorded** now: worked out before the answer (`ratingsPending: false` normally). A game recorded **late**
   (≤ 30 days old) or **imported** with its old date: every later game of its players - and of theirs - is worked out
   again, in every Club.
@@ -386,10 +422,10 @@ Summaries (`GET /spaces`) have `serial`; `GET /spaces` also says `superManager`.
 | What | Limit |
 |---|---|
 | A Club's roster | 2,000 players |
-| A Club's games | 100,000 (voided ones excluded) |
+| A Club's games | 100,000 (voided ones excluded), and `SPACE_QUOTA_BYTES` of them (50 MiB, ~40,000 typical games) besides its documents (2026-12-07) |
 | A game: players per side; `details` | 16; 4 KB |
 | A game recorded one by one | at most 30 days old, at most a day ahead |
-| Storage | every Club's games count with its documents against `SPACES_TOTAL_BYTES`, at an estimate of what their rows take on disk (640 bytes + 320 per player + the details and label: measured ~1,070 for a one-on-one game, 1,680 for two against two); staged imports count too while staged |
+| Storage | every Club's games count with its documents against `SPACES_TOTAL_BYTES`, at an estimate of what their rows take on disk: 640 bytes + 320 per player, plus the UTF-8 bytes of each player's name × 1.5, of the label, details, client id, race id and game type × 2, and the client id once more (measured in SQLite and on local D1: ~1,070 real for a one-on-one game, counted ~1,300; 16 against 16 with long emoji names and details ~24,000 real, counted ~29,000 - security review 2026-12-07: the names weren't counted and the rest by UTF-16 units, so the worst games counted half their size); staged imports count too while staged, in UTF-8 bytes |
 | Pages | history, sessions, head-to-head: 100; games: 200; Leaderboard method games: 2,000 |
 | Imports | 3 staged per person; a batch 1 MiB, nesting 16, 200,000 objects; 400 batches, 2,000 players, 50,000 games, 25 MiB staged per import; 14 days; the merge's body 256 KB |
 | Hand-over offer | 14 days, one per Club |
@@ -452,12 +488,12 @@ events (each keeps who recorded it, `recorded_by`).
 
 ## Security notes - where the red team should look hardest
 
-1. **The automatic match reveals and grants** (by design, decision 1 + 4): anyone who creates a Club (free) and knows
-   someone's email **and** phone can add them by those, becoming a manager of one of their Clubs - and so see their
-   whole history in every Club. Rate-limited (200 adds a day, every try counted; imports: 2,000 pairs a day) and
-   audited (`club_player_added` `auto`), but it is the biggest privacy exposure here. The owner may want to narrow
-   decision 4 (e.g. other-Club history only for managers of a Club where the player has played, or with the player's
-   consent).
+1. **The automatic match reveals and grants** (by design, decision 1): anyone who creates a Club (free) and knows
+   someone's email **and** phone can add them by those, becoming a manager of one of their Clubs. Rate-limited (200
+   adds a day, every try counted; imports: 2,000 pairs a day) and audited (`club_player_added` `auto`). **Narrowed by
+   the security review of 2026-12-07**: such a manager no longer sees the player's other Clubs (decision 4 now gives
+   every Club only to the player and super managers) - what's left is that the match says the pair belongs to
+   someone, their id, and their one rating (`rating`, `ratingGames`: games everywhere).
 2. **Candidates and every lookup by contact** must stay limited to the players the caller may see - check the SQL
    (`candidates`, `managedRosters`, the import suggestions, `canSeePlayer`) and the answers' shapes for differences
    between "nobody" and "someone you can't see" (bodies, timing, errors, `automatic.visible`).

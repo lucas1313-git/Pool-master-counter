@@ -10,7 +10,10 @@ import { voidGame } from '../src/club-store.ts';
 import { rateGame, type RatingBook } from '../src/rating.ts';
 import type { Harness } from './helpers.ts';
 import { addPlayer, assertRatingsReplay, clubWorld, nextTs, recordGame, recordOk, type ClubWorld } from './club-helpers.ts';
-import { expectStatus, spaceHarness } from './space-helpers.ts';
+import { createSpace, expectStatus, person, spaceHarness } from './space-helpers.ts';
+
+/** The rating walk's reads of games (in order, or following the players whose moves may change). */
+const WALK_READ = /is_team, (g\.)?rotating, (g\.)?weight FROM games/;
 
 let h: Harness;
 beforeEach(() => {
@@ -180,6 +183,82 @@ describe('one rating everywhere = replaying every game with js/lib/rating.js', (
     assert.ok(cut, 'the budget cut the replay short at least once');
     assert.ok(rounds > 1 && rounds <= 20, `${rounds} rounds`);
     await assertRatingsReplay(h, 'after a cut-short replay');
+  });
+
+  it('a game recorded 29 days late among players nobody else played costs their own games, not a month of the whole database (security review 2026-12-07)', async () => {
+    h.close();
+    h = spaceHarness({ rateLimits: { clubGameUser: { limit: 100_000, windowMs: 60_000 }, clubGameIp: { limit: 100_000, windowMs: 60_000 } } });
+    const w = await clubWorld(h);
+    const ids: string[] = [];
+    for (const n of ['A', 'B', 'C', 'D', 'E', 'F']) ids.push(await addPlayer(w.owner.client, w.spaceId, n));
+    const r = rng(11);
+    // a busy month at Joe's: 1,500 games over the last 28 days
+    for (let i = 0; i < 1500; i++) await recordOk(w.manager.client, w.spaceId, randomGame(r, ids, nextTs(h.now - 28 * 86_400_000 + i * 1_600_000)));
+    // someone's free Club: two players of their own, and a game 29 days old - then one more of theirs, a week later
+    const eve = await person(h);
+    const evesClub = await createSpace(eve.client, 'Eve');
+    const e1 = await addPlayer(eve.client, evesClub.id, 'E1');
+    const e2 = await addPlayer(eve.client, evesClub.id, 'E2');
+    await recordOk(eve.client, evesClub.id, { winners: [e1], losers: [e2], ts: nextTs(h.now - 22 * 86_400_000) });
+    const proto = Object.getPrototypeOf(h.db.prepare('SELECT 1')) as { all: (...a: unknown[]) => Promise<{ results: unknown[] }> };
+    const realAll = proto.all;
+    let gamesRead = 0;
+    proto.all = async function (this: { sql: string }, ...a: unknown[]) {
+      const out = await realAll.apply(this, a);
+      if (WALK_READ.test(this.sql)) gamesRead += out.results.length;
+      return out;
+    };
+    let late;
+    try {
+      late = await eve.client.post(`/spaces/${evesClub.id}/games`, { gameType: '8ball', unit: 'rack', target: 1, ts: new Date(h.now - 29 * 86_400_000).toISOString(), winners: [e2], losers: [e1] });
+    } finally {
+      proto.all = realAll;
+    }
+    expectStatus(late, 201);
+    assert.equal(late.json.ratingsPending, false, 'worked out at once');
+    assert.ok(gamesRead <= 10, `the late game made the replay read ${gamesRead} games (theirs are 2; Joe's month is 1,500)`);
+    await assertRatingsReplay(h, 'after the late game');
+  });
+
+  it('a replay that keeps losing to concurrent changes reads at most its budget per call (security review 2026-12-07)', async () => {
+    h.close();
+    h = spaceHarness({ rateLimits: { clubGameUser: { limit: 100_000, windowMs: 60_000 }, clubGameIp: { limit: 100_000, windowMs: 60_000 } } });
+    const w = await clubWorld(h);
+    const ids: string[] = [];
+    for (const n of ['A', 'B', 'C', 'D', 'E', 'F']) ids.push(await addPlayer(w.owner.client, w.spaceId, n));
+    const r = rng(7);
+    let first: string | null = null;
+    for (let i = 0; i < 1300; i++) {
+      const g = await recordOk(w.manager.client, w.spaceId, randomGame(r, ids, nextTs()));
+      first ??= g.id;
+    }
+    assert.equal(await voidGame(h.db, { spaceId: w.spaceId, gameId: first!, actor: { userId: w.owner.user.id, siteManager: false }, now: h.now }), true);
+    // every replay write loses: someone records a game in between (the epoch moves on just before each write)
+    const proto = Object.getPrototypeOf(h.db.prepare('SELECT 1')) as { all: (...a: unknown[]) => Promise<{ results: unknown[] }> };
+    const realAll = proto.all;
+    let gamesRead = 0;
+    proto.all = async function (this: { sql: string }, ...a: unknown[]) {
+      const out = await realAll.apply(this, a);
+      if (WALK_READ.test(this.sql)) gamesRead += out.results.length;
+      return out;
+    };
+    const realBatch = h.db.batch.bind(h.db);
+    (h.db as { batch: typeof h.db.batch }).batch = async (statements) => {
+      await h.db.prepare("UPDATE counters SET value = value + 1 WHERE name = 'ratings_epoch'").run();
+      return realBatch(statements);
+    };
+    try {
+      const out = await settleRatings(h.db, h.now, 600);
+      assert.equal(out.done, false);
+      // (one page of slack: a pass reads whole pages)
+      assert.ok(gamesRead <= 600 + 500, `one call read ${gamesRead} games for a budget of 600`);
+    } finally {
+      proto.all = realAll;
+      (h.db as { batch: typeof h.db.batch }).batch = realBatch;
+    }
+    // and once the writes go through, the replay finishes with the full replay's numbers
+    for (let i = 0; i < 20 && !(await settleRatings(h.db, h.now, 600)).done; i++);
+    await assertRatingsReplay(h, 'after the contention');
   });
 
   it('two replays at once: one writes, the other reads again - never a mix', async () => {

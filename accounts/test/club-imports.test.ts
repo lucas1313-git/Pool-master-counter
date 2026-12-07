@@ -234,6 +234,73 @@ describe('importing a backup', () => {
   });
 });
 
+describe('hostile backups (security review 2026-12-07)', () => {
+  it('players called "__proto__" or "constructor" and labels like "toString" are plain names: no game type or score read off Object.prototype', async () => {
+    const w = await clubWorld(h);
+    const imp = (await w.owner.client.post('/imports', { timeZone: 'UTC' })).json.import.id;
+    const ts = (d: number) => new Date(h.now - d * DAY).toISOString();
+    // (raw text: a JavaScript literal can't hold an own "__proto__" key, a backup's JSON can)
+    const raw = JSON.stringify({
+      gameHistory: [
+        { ts: ts(10), winnerNames: ['__proto__'], opponentNames: ['Bob'], scores: { __proto__x: 5, Bob: 3 }, gameLabel: '__proto__' },
+        { ts: ts(11), winnerNames: ['constructor'], opponentNames: ['Bob'], scores: { constructor: 5, Bob: 3 }, gameLabel: 'constructor' },
+        { ts: ts(12), winnerNames: ['toString'], opponentNames: ['Bob'], scores: { Bob: 3 }, gameLabel: 'hasOwnProperty' },
+      ],
+    }).replace('"__proto__x":5', '"__proto__":5');
+    expectStatus(await w.owner.client.post(`/imports/${imp}/batches`, undefined, { rawBody: raw, headers: { 'content-type': 'application/json' } }), 200);
+    const players = (await w.owner.client.get(`/imports/${imp}`)).json.players.filter((p: any) => p.games > 0).map((p: any) => ({ key: p.key, new: true }));
+    expectStatus(await w.owner.client.post(`/imports/${imp}/merge`, { spaceId: w.spaceId, players }), 200);
+    const games = (await w.owner.client.get(`/spaces/${w.spaceId}/games`)).json.games;
+    assert.equal(games.length, 3);
+    for (const g of games) {
+      assert.equal(g.gameType, null, JSON.stringify(g));
+      for (const p of [...g.winners, ...g.losers]) assert.ok(p.score === null || typeof p.score === 'number', JSON.stringify(p));
+    }
+    const proto = games.find((g: any) => g.winners[0].name === '__proto__');
+    assert.equal(proto.winners[0].score, 5, 'a player called "__proto__" keeps their score');
+    const types = (await h.db.prepare("SELECT COUNT(*) AS n FROM games g JOIN game_players gp ON gp.game_id = g.id WHERE typeof(g.game_type) = 'text' OR typeof(gp.score) = 'text'").first<{ n: number }>())!.n;
+    assert.equal(types, 0);
+  });
+
+  it("a retried merge reuses an earlier attempt's new player only while the uploader may still choose them - never a player a merge in between pointed elsewhere", async () => {
+    const w = await clubWorld(h);
+    // Victor plays only at the bar, which Joe's manager doesn't manage
+    const victor = await addPlayer(w.barOwner.client, w.barId, 'Victor');
+    const imp = (await w.manager.client.post('/imports', {})).json.import.id;
+    const ts = (d: number) => new Date(h.now - d * DAY).toISOString();
+    expectStatus(await w.manager.client.post(`/imports/${imp}/batches`, { gameHistory: [{ ts: ts(5), winnerNames: ['Ann'], opponentNames: ['Bob'] }] }), 200);
+    // an earlier attempt's mapping, then pointed at Victor (as a merge of players moves mappings along)
+    await h.db.prepare("UPDATE import_players SET mapped_player_id = ?2 WHERE import_id = ?1 AND name_key = 'ann'").bind(imp, victor).run();
+    const r = await w.manager.client.post(`/imports/${imp}/merge`, { spaceId: w.spaceId, players: [{ key: 'ann', new: true }, { key: 'bob', new: true }] });
+    expectStatus(r, 200);
+    assert.equal(r.json.playersNew, 2, 'a new Ann, not Victor');
+    const roster = (await w.manager.client.get(`/spaces/${w.spaceId}/players`)).json.players;
+    assert.ok(!roster.some((p: any) => p.playerId === victor), "Victor didn't join Joe's roster");
+    assert.equal(await count(h, 'SELECT COUNT(*) AS n FROM club_players WHERE player_id = ?1', victor), 1);
+  });
+
+  it('staged bytes are UTF-8 bytes: names in emoji count what they take', async () => {
+    const w = await clubWorld(h);
+    const imp = (await w.owner.client.post('/imports', {})).json.import.id;
+    const name = (i: number) => '𝕏'.repeat(76) + String(i).padStart(4, '0');
+    const gameHistory = Array.from({ length: 60 }, (_, i) => ({
+      ts: new Date(h.now - 20 * DAY + i * 1000).toISOString(),
+      winnerNames: Array.from({ length: 8 }, (_, k) => name(k)),
+      opponentNames: Array.from({ length: 8 }, (_, k) => name(8 + k)),
+    }));
+    const r = await w.owner.client.post(`/imports/${imp}/batches`, { gameHistory });
+    expectStatus(r, 200);
+    const stored = (await h.db
+      .prepare(
+        `SELECT (SELECT SUM(length(CAST(data AS BLOB))) FROM import_games WHERE import_id = ?1)
+              + (SELECT SUM(length(CAST(name AS BLOB)) + 2 * length(CAST(name_key AS BLOB))) FROM import_players WHERE import_id = ?1) AS n`,
+      )
+      .bind(imp)
+      .first<{ n: number }>())!.n;
+    assert.ok(r.json.import.stagedBytes >= stored, `counted ${r.json.import.stagedBytes} for ${stored} bytes of text`);
+  });
+});
+
 describe('super managers', () => {
   it('the ADMIN_EMAILS account is one once its password was set with "Forgot password"; /me says superManager (and siteManager)', async () => {
     const admin = await siteManagerPerson(h);

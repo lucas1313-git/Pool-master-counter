@@ -105,6 +105,7 @@ import {
   optionalEmail,
   optionalPhone,
   optionalText,
+  own,
   poolDay,
   readGame,
   type GameInput,
@@ -342,11 +343,13 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
   }
 
   async function playerSummary(c: Ctx, who: Who, player: PlayerRow, scope: 'all' | string[]) {
-    const clubs = (await clubsOfPlayer(db(c), player.id)).filter((x) => scope === 'all' || scope.includes(x.space_id));
+    const clubs = await clubsOfPlayer(db(c), player.id, scope === 'all' ? null : scope);
     const r = await ratingOf(db(c), player.id);
     return {
       playerId: player.id,
-      name: player.display_name,
+      // (the name they go by in the caller's own Club when the caller sees only their Clubs: display_name is the name
+      // they were first added under - perhaps by another Club, whose naming isn't the caller's to read)
+      name: scope === 'all' ? player.display_name : (clubs[0]?.name ?? null),
       ...ratingJson(r.rating, r.games),
       clubs: clubs.map((x) => ({ id: x.space_id, name: x.space_name, serial: formatSerial(x.serial), playerName: x.name, active: x.active === 1 })),
       me: player.user_id === who.user.id,
@@ -393,7 +396,8 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
       const rt = ratings.get(r.id);
       out.push({
         playerId: r.id,
-        name: r.display_name,
+        // (a manager sees them under their name in one of the manager's own Clubs, never another Club's naming)
+        name: a.actor.siteManager ? r.display_name : (mine[0]?.playerName ?? null),
         match: [...(r.by_email ? ['email'] : []), ...(r.by_phone ? ['phone'] : []), ...(r.by_name ? ['name'] : [])],
         // (the same person, automatically, if added with this email and phone)
         automatic: r.by_email === 1 && r.by_phone === 1,
@@ -519,7 +523,8 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     return c.json({ player: await playerSummary(c, who, player, 'all') });
   });
 
-  // GET /players/:playerId - one player as the caller may see them (decision 4).
+  // GET /players/:playerId - one player as the caller may see them (decision 4, narrowed: their own Clubs only,
+  // unless they're the player or a super manager).
   app.get('/players/:playerId', async (c) => {
     const who = await t.signedIn(c);
     await t.readLimits(c, who);
@@ -528,8 +533,9 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
   });
 
   // GET /players/:playerId/history?cursor=&limit= - their games, newest first, each with its Club and session, the
-  // opponents and the rating move: across every Club for the player themselves, the managers of their Clubs and
-  // super managers; a member with the player role sees their own Club's games.
+  // opponents and the rating move: across every Club for the player themselves and super managers; anyone else - a
+  // Club's owner and managers too - sees the games of their own Clubs only (decision 4 as narrowed by the security
+  // review of 2026-12-07).
   app.get('/players/:playerId/history', async (c) => {
     const who = await t.signedIn(c);
     await t.readLimits(c, who);
@@ -553,6 +559,7 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     const who = await t.signedIn(c);
     await t.readLimits(c, who);
     const { player, scope } = await visiblePlayer(c, who, param(c, 'playerId'));
+    const myName = scope === 'all' ? player.display_name : ((await clubsOfPlayer(db(c), player.id, scope))[0]?.name ?? null);
     const otherParam = param(c, 'otherId');
     // (taken as given: a merged player's old id has no games left, so nothing - and never where it went)
     const otherId = isId(otherParam) ? otherParam : null;
@@ -565,7 +572,7 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     const otherName = rows.length ? (others.get(rows[0]!.id) ?? []).find((p) => p.player_id === otherId)?.name ?? null : null;
     const last = rows[rows.length - 1];
     return c.json({
-      player: { playerId: player.id, name: player.display_name },
+      player: { playerId: player.id, name: myName },
       other: { playerId: otherId, name: otherName },
       totals: { games: totals.against, wins: totals.a_wins, losses: totals.b_wins, together: totals.together, togetherWins: totals.together_wins },
       games: rows.map((r) => historyJson(r, others.get(r.id) ?? [], player.id)),
@@ -596,7 +603,9 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     const settled = await settleRatings(d.db, d.now());
     const fresh = await currentPlayer(d.db, into.id);
     if (!fresh) throw t.raced();
-    return c.json({ player: await playerSummary(c, who, fresh, 'all'), ratingsPending: !settled.done });
+    // (as the caller may see them now - their own Clubs only, unless they're the player or a super manager)
+    const scope = (await historyScope(d.db, who.actor, fresh)) ?? [];
+    return c.json({ player: await playerSummary(c, who, fresh, scope), ratingsPending: !settled.done });
   });
 
   // POST /players/:playerId/unlink - a super manager takes back an account's link to a player made by mistake.
@@ -726,13 +735,23 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
       ballsLeft: g.ballsLeftOnTable,
       pointsGap: g.pointsGapAtWin,
       skunk: g.skunk,
-      weight: g.league ? leagueMatchWeight(g.league.format, g.league.scoreA, g.league.scoreB) : gameWeight(g.gameType, g.target, g.unit, GAME_TYPE_UNITS[g.gameType] ?? null),
+      weight: g.league ? leagueMatchWeight(g.league.format, g.league.scoreA, g.league.scoreB) : gameWeight(g.gameType, g.target, g.unit, own(GAME_TYPE_UNITS, g.gameType)),
       details: Object.keys(details).length ? JSON.stringify(details) : null,
       players: [
-        ...g.winners.map((id) => ({ id, won: true, name: names.get(id)!, score: scores[id] ?? null })),
-        ...g.losers.map((id) => ({ id, won: false, name: names.get(id)!, score: scores[id] ?? null })),
+        ...g.winners.map((id) => ({ id, won: true, name: names.get(id)!, score: own(scores, id) })),
+        ...g.losers.map((id) => ({ id, won: false, name: names.get(id)!, score: own(scores, id) })),
       ],
     };
+  }
+
+  /**
+   * A Club's games are as big as they may be (SPACE_QUOTA_BYTES of games, besides its documents - security review
+   * 2026-12-07: without it one account's Clubs could fill the whole database with games at the recording rate).
+   */
+  function gamesQuota(c: Ctx, outcome: { gamesBytes: number; adding: number }, message: string): ApiError {
+    return new ApiError(413, 'quota_exceeded', message, {
+      details: { quotaBytes: h.deps(c).config.spaceQuotaBytes, gamesBytes: outcome.gamesBytes, adding: outcome.adding },
+    });
   }
 
   async function oneGame(c: Ctx, row: GameRow) {
@@ -778,9 +797,10 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     if ((await storageUsed(d.db, d.now())) + gameSize(prepared) > d.config.spacesTotalBytes) {
       throw new ApiError(507, 'storage_full', 'The online database is full. Nothing was written; please tell the site manager.');
     }
-    const outcome = await insertGames(d.db, { spaceId: a.space.id, actor: a.actor, games: [prepared], source: 'live', importId: null, now: d.now() });
+    const outcome = await insertGames(d.db, { spaceId: a.space.id, actor: a.actor, games: [prepared], source: 'live', importId: null, now: d.now(), maxBytes: d.config.spaceQuotaBytes });
     if (outcome.kind === 'not_on_roster') throw invalidInput('winners', "A player isn't on this Club's roster any more.");
     if (outcome.kind === 'full') throw t.limitReached('This Club has as many games as it can hold.');
+    if (outcome.kind === 'quota') throw gamesQuota(c, outcome, 'This Club has no room for more games.');
     if (outcome.kind === 'not_allowed') {
       t.need(await t.access(c, who), 'write');
       throw t.raced();
@@ -1024,7 +1044,8 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
       for (const r of rosters) {
         if (p.email_norm && r.email_norm === p.email_norm) note(r.player_id, 'email');
         if (p.phone_norm && r.phone_norm === p.phone_norm) note(r.player_id, 'phone');
-        if (r.name_key === p.name_key || nameKey(r.display_name) === p.name_key) note(r.player_id, 'name');
+        // (their name in that Club - the uploader's own - never display_name, which another Club may have given)
+        if (r.name_key === p.name_key) note(r.player_id, 'name');
       }
       return found;
     };
@@ -1048,7 +1069,7 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
           const places = byPlayer.get(id) ?? [];
           return {
             playerId: id,
-            name: places[0]?.display_name ?? null,
+            name: places[0]?.name ?? null,
             match: [...how],
             clubs: places.map((r) => ({ id: r.space_id, name: r.space_name, serial: formatSerial(r.serial), playerName: r.name, active: r.active === 1 })),
           };
@@ -1163,8 +1184,15 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     const map = new Map<string, { id: string; name: string }>();
     for (const [key, choice] of plan) {
       const p = byKey.get(key)!;
-      const id = choice.kind === 'existing' ? choice.id : (p.mapped_player_id ?? newId());
-      if (choice.kind === 'new' && p.mapped_player_id && !(await currentPlayer(d.db, p.mapped_player_id))) throw t.raced();
+      // A retry reuses the player an earlier attempt made for a "new" one - only while it's still one this uploader
+      // may choose (security review 2026-12-07: a merge of players in between can point the kept mapping at a player
+      // of Clubs the uploader doesn't manage, who would then join their roster without email or phone); else a new one.
+      let reused: string | null = null;
+      if (choice.kind === 'new' && p.mapped_player_id) {
+        const earlier = await currentPlayer(d.db, p.mapped_player_id);
+        if (earlier && (auto.get(key) === earlier.id || (await canSeePlayer(d.db, who.actor, earlier.id)))) reused = earlier.id;
+      }
+      const id = choice.kind === 'existing' ? choice.id : (reused ?? newId());
       const there = onRosterById.get(id);
       const rosterName = there ? there.name : choice.kind === 'new' ? choice.name : (choice.name ?? p.name);
       if (!there || there.active === 0) {
@@ -1176,7 +1204,7 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
         takenBy.set(nameKey(rosterName), id);
         rosterRows.push({ id, name: rosterName, nameKey: nameKey(rosterName) });
       }
-      if (choice.kind === 'new' && !p.mapped_player_id) created.push({ key, id, name: choice.name, email: p.email_norm, phone: p.phone_norm });
+      if (choice.kind === 'new' && !reused) created.push({ key, id, name: choice.name, email: p.email_norm, phone: p.phone_norm });
       else mapped.push({ key, id });
       map.set(key, { id, name: rosterName });
     }
@@ -1203,8 +1231,9 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
       if ((await storageUsed(d.db, d.now())) + bytes > d.config.spacesTotalBytes) {
         throw new ApiError(507, 'storage_full', 'The online database is full; the import stopped part way (merging again carries on). Please tell the site manager.');
       }
-      const outcome = await insertGames(d.db, { spaceId, actor: a.actor, games, source: 'import', importId: imp.id, now: d.now() });
+      const outcome = await insertGames(d.db, { spaceId, actor: a.actor, games, source: 'import', importId: imp.id, now: d.now(), maxBytes: d.config.spaceQuotaBytes });
       if (outcome.kind === 'full') throw t.limitReached('That Club has as many games as it can hold; the import stopped part way.');
+      if (outcome.kind === 'quota') throw gamesQuota(c, outcome, 'That Club has no room for more games; the import stopped part way.');
       if (outcome.kind === 'not_allowed') {
         t.need(await t.access(c, who, { spaceId }), 'write');
         throw t.raced();
