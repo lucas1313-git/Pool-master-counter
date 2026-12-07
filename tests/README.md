@@ -835,6 +835,18 @@ Not part of the app - helpers for testing and for running this machine's own cop
   `node tests/probe_analytics_events.js` (its own server on 5160). The catalogue against the code,
   without a browser (every event and parameter the code sends, the OWN list, the tables, GA4's
   limits): tests/unit/analytics-catalogue.test.js, in `npm test`.
+  id anywhere in what went; never in a backup; Turn off stops it; 🎞️ Cues loads it too. Google's
+  scripts are answered with an empty one. `node tests/probe_analytics.js` (its own server on 4296).
+- **probe_front_page.js** — 🏠 the website's front page (welcome.html, 2026-12-07: "very simple "Play"
+  "Just a counter" "play 8 ball" "Tournament" "League""), served as poolmastercounter.com serves it (/ the
+  welcome page, /play the app, /api/account/me stubbed), its own server on 5217: the five buttons in order
+  and "What is Pool Master Counter?" (marketing/), Sign in and Create an account top right - 👤 Your account
+  once signed in; 390px and 1280px with no sideways scroll, all 5 languages, each button's own named click;
+  play?start=counter / 8ball start Player 1 v Player 2 with no wizard (a reload, Back and Forward start
+  nothing again; Kim and Jo's games filed into their stats first); ▶ Play, 🏆 Tournament and 🏅 League
+  show their setup on a new device and the board, the bracket or the league on one in use; 🧩 Features
+  hiding them switched back on; play?start=8ball offline with the website's service worker; no page errors.
+  `node tests/probe_front_page.js [screenshot dir]`.
 - **probe_night_play.js** — ▶ Play in 🧊 The night in 3D (2026-12-04, "what we need is the actual
   visualisations to be drawn progressively and animated"; "the 3d animation is going too fast"; then
   2026-12-05, game by game: "the 3d animation should show every game ... the game number ... 0 of 5 1 of

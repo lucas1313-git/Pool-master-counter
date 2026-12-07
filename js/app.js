@@ -6731,6 +6731,8 @@
       return otherFirstName.toLowerCase() === firstName.toLowerCase();
     });
     if (!collides) return firstName;
+    // ("Player 1" v "Player 2" - a number isn't a family name: both whole, not "Player 1.")
+    if (/^\d+$/.test(player.name.slice(spaceIdx + 1).trim())) return player.name;
     var familyInitial = player.name.slice(spaceIdx + 1).trim().charAt(0).toUpperCase();
     return familyInitial ? firstName + " " + familyInitial + "." : firstName;
   }
@@ -9576,6 +9578,76 @@
   function closeBoardTips() {
     document.getElementById("board-tips").classList.add("hidden");
     try { localStorage.setItem(BOARD_TIPS_KEY, "1"); } catch (e) {}
+  }
+
+  // ---- 🏠 the website's front page: its buttons open the app at their place ----
+  // (2026-12-07, the owner: "i need it very simple "Play" "Just a counter" "play 8 ball" "Tournament"
+  // "League" ... if a player has already visited and used the section of the app where the selected
+  // button goes, do not show the wizard, otherwise do show the wizard, or if "Just a counter" is clicked
+  // just start a basic counter with player 1 and player 2 (rack game), same with 8 ball")
+  // welcome.html's buttons are links to play?start=<what>. The ?start= is read once at start-up and taken
+  // out of the address at once, so a reload or Back never starts it again. ▶ Play is plain "play": the
+  // first-launch screen on a new device, the board on one in use (players, games, the first screen seen).
+  // - counter: a rack game with no special rules (Custom, counted in racks, open play), Player 1 v Player 2;
+  // - 8ball: the same at 8-Ball. Neither ever asks anything - no first-launch screen, no wizard. On a device
+  //   in use it's a new game the way ▶️ New game starts one: tonight's games filed into the players' stats
+  //   first, nobody removed, Player 1 and Player 2 at the table (added when they're not on the roster) and
+  //   everyone else sitting out;
+  // - tournament: the tournament page. Its step-by-step setup is the tournament wizard, there whenever no
+  //   bracket is kept - a new device's first sight of it; a device with a bracket (going on, or the last
+  //   one finished, kept till the next) opens straight on that;
+  // - league: the league page. A device with a league (LEAGUES) opens on it; a new device gets its "new
+  //   league" form, and the 🧙 Setup Tonight wizard opens as soon as the league is created (the wizard
+  //   needs a league to set up).
+  // A Tournaments or Leagues hidden in 🧩 Features is switched back on: the button asked to go there.
+  var START_INTENTS = ["counter", "8ball", "tournament", "league"];
+  var leagueWizardAfterCreate = false;
+  function takeStartIntent() {
+    var params;
+    try { params = new URLSearchParams(location.search); } catch (e) { return null; }
+    if (!params.has("start")) return null;
+    var want = params.get("start");
+    params.delete("start");
+    var rest = params.toString();
+    try { history.replaceState(history.state, "", location.pathname + (rest ? "?" + rest : "") + location.hash); } catch (e) {}
+    // (not on a device joining someone's session - it shows theirs)
+    if (START_INTENTS.indexOf(want) === -1 || location.search.indexOf("join=1") !== -1) return null;
+    return want;
+  }
+  // Just before navStart: the game started, or the page's address set for navStart to open over the board
+  // (Back is the board).
+  function runStartIntent(want) {
+    if (want === "counter" || want === "8ball") {
+      if (cloudViewOnly()) return; // (a player's device in a Club: the board as it is)
+      startFrontPageGame(want === "counter" ? "custom" : "8ball");
+      return;
+    }
+    var feature = want === "tournament" ? "tournaments" : "leagues";
+    if (!featureOn(feature)) {
+      toggleFeature(feature, true);
+      showToast(T("start.featureOn", { feature: T("features." + feature) }), "🧩 ");
+    }
+    if (want === "league" && !LEAGUES.length) leagueWizardAfterCreate = true;
+    try { history.replaceState(history.state, "", location.pathname + location.search + "#" + want); } catch (e) {}
+  }
+  function startFrontPageGame(gameType) {
+    exportAllPlayerStats();
+    var a = resolveOrCreateQuickGamePlayer(T("firstRun.player1")), b = resolveOrCreateQuickGamePlayer(T("firstRun.player2"));
+    if (!a || !b || a.id === b.id) return;
+    noStatsMode = false;
+    noStatsCheckbox.checked = false;
+    // (open play - every rack counts, no race to end it; ▶️ New game's own remembered race left as it was)
+    var keptRace = null;
+    try { keptRace = localStorage.getItem(QUICK_GAME_RACE_KEY); } catch (e) {}
+    quickGameOpenPlayRadio.checked = true;
+    quickGameRaceToRadio.checked = false;
+    finishStartingQuickGame(a, b, false, gameType);
+    try {
+      if (keptRace === null) localStorage.removeItem(QUICK_GAME_RACE_KEY);
+      else localStorage.setItem(QUICK_GAME_RACE_KEY, keptRace);
+    } catch (e) {}
+    markOnboardingSeen();
+    setTimeout(showBoardTips, 450);
   }
 
   function wireBoardHome() {
@@ -18605,7 +18677,9 @@
     var form = document.getElementById("league-result-form");
     if (!form) return;
     form.classList.toggle("hidden", !league || league.members.length < 2);
-    if (!league) return;
+    // (hidden: nothing to fill - a league just created has no members yet,
+    // and its first page stopped here on members[0].name)
+    if (!league || league.members.length < 2) return;
     ["league-result-a", "league-result-b"].forEach(function (id, i) {
       var sel = document.getElementById(id);
       var keep = sel.value;
@@ -27315,8 +27389,9 @@
 
   // Shared tail for both Quick Game entry points above - everything
   // past "which two players" is identical regardless of how they were
-  // obtained.
-  function finishStartingQuickGame(p1, p2, sameGroup) {
+  // obtained. gameType: another rack game than Quick Game's 8-Ball (the
+  // front page's Just a counter - see startFrontPageGame).
+  function finishStartingQuickGame(p1, p2, sameGroup, gameType) {
     // Exactly these two, individual, nobody else seated - a fresh 1v1,
     // not an addition to whatever roster happened to be playing before.
     // ...unless it's the same group going on (one of the two already on the
@@ -27331,6 +27406,10 @@
     p2.teamId = null;
 
     applyQuickGameSetup();
+    if (gameType && GAME_TYPES[gameType] && gameType !== state.currentGame.gameType) {
+      state.currentGame.gameType = gameType;
+      syncGameTypeUI();
+    }
     var line = keepWinnerStays ? effectiveQueue() : [];
     if (line.length) {
       state.currentGame.queueEnabled = true;
@@ -48135,6 +48214,11 @@
     leagueNewHandicapSystemSelect.value = "apa";
     updateLeagueNewFormatLabels();
     renderLeaguePage();
+    // (a first league, from the front page's 🏅 League: tonight's setup next - see runStartIntent)
+    if (leagueWizardAfterCreate) {
+      leagueWizardAfterCreate = false;
+      openLeagueWizard();
+    }
   });
   btnLeagueNewHandicapSystemInfo.addEventListener("click", function () {
     alertModal(T("league.handicapSystemInfoText"));
@@ -49455,8 +49539,11 @@
   // First launch: one screen - two names, the game, the race, Start (the
   // old welcome, with its email/phone/rating questions, is ☰ Menu ›
   // Players › Welcome a new player now)
-  // (not on a device joining someone's session - it shows theirs)
-  if (!hasSeenOnboarding() && isFirstTimeUser() && location.search.indexOf("join=1") === -1) {
+  // (not on a device joining someone's session - it shows theirs; not with
+  // games played on it either; nor when the website's front page sent a
+  // button's place - takeStartIntent, run just before navStart below)
+  var startIntent = takeStartIntent();
+  if (!startIntent && !hasSeenOnboarding() && isFirstTimeUser() && !state.gameHistory.length && location.search.indexOf("join=1") === -1) {
     openFirstRun();
   }
 
@@ -49505,9 +49592,11 @@
 
   // This tab's browser history taken up, and the address's place
   // (#leaderboard, #settings/features...) opened over the board - with no
-  // Leaderboard popping up over it then.
+  // Leaderboard popping up over it then (nor over a game the front page
+  // just started).
   analyticsWatchReset(); // (📊 the board as the app opened - what changes from here is told)
-  if (!navStart()) maybeAutoShowLeaderboard();
+  if (startIntent) runStartIntent(startIntent);
+  if (!navStart() && !startIntent) maybeAutoShowLeaderboard();
   releaseAnalyticsLoadView(); // (📊 the page's own page view, with the screen just opened)
   // Also re-check periodically so a session left open continuously for
   // 12+ hours still gets the pop-up, not just a fresh app launch.

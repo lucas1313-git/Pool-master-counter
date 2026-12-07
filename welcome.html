@@ -7,9 +7,15 @@
 <title>Pool Master Counter — Free Pool &amp; Billiards Score Keeper</title>
 <!-- 🏠 poolmastercounter.com's home page (2026-12-06, the owner: "move the play in
      https://poolmastercounter.com/play the signin to https://poolmastercounter.com/signin i will have a welcome
-     page at https://poolmastercounter.com/"): a first, simple welcome till the owner's own - the way to the
-     scoreboard (/play), sign in and sign up. Only the website's build has it, as its index.html
-     (tests/publicbuild/build-public.js --website); everywhere else index.html is the scoreboard itself. -->
+     page at https://poolmastercounter.com/"). Only the website's build has it, as its index.html
+     (tests/publicbuild/build-public.js --website); everywhere else index.html is the scoreboard itself.
+     Very simple since 2026-12-07 (the owner: "i need it very simple "Play" "Just a counter" "play 8 ball"
+     "Tournament" "League" I also need a login sign in top right"): five big buttons, one under the other, each
+     a link to the scoreboard (play) with the place it opens at - play?start=counter, 8ball, tournament,
+     league; ▶ Play plain - read once by js/app.js (takeStartIntent: a wizard only where this device hasn't been
+     yet); Sign in and Create an account at the top right, 👤 Your account there instead once signed in; under
+     them, "What is Pool Master Counter?" - the marketing pages. Every button has its own id: its own named
+     click in usage tracking (click_welcome_counter... js/analytics.js). -->
 <script>
 // (an app added to a home screen before the move opens here - its start was index.html: on to the scoreboard)
 if ((window.matchMedia && matchMedia("(display-mode: standalone)").matches) || navigator.standalone) location.replace("play" + location.hash);
@@ -60,34 +66,73 @@ if ((window.matchMedia && matchMedia("(display-mode: standalone)").matches) || n
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="stylesheet" href="css/account.css?v=20261207acct3">
 <style>
-  .welcome { max-width: 620px; text-align: center; padding-top: 48px; }
-  .welcome .logo { width: 132px; height: 132px; border-radius: 28px; box-shadow: 0 18px 50px -20px rgba(0, 0, 0, 0.8); }
-  .welcome h1 { font-size: 2.2rem; margin: 22px 0 10px; }
-  .welcome .tagline { margin: 0 auto 30px; max-width: 30em; color: var(--text-dim); font-size: 1.1rem; }
-  .welcome a.play {
-    display: inline-flex; align-items: center; justify-content: center; min-width: 240px; min-height: 64px; padding: 14px 34px;
-    border-radius: 14px; background: var(--accent); color: #1a0a0a; font-size: 1.45rem; font-weight: 800; text-decoration: none;
+  /* the top: the name on the left, who's signed in on the right (a phone: the 🎱 alone - the name is just below) */
+  .welcome-top .brand { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .welcome-who { display: flex; align-items: center; justify-content: flex-end; gap: 6px 14px; flex-wrap: wrap; margin-left: auto; }
+  .welcome-who .signed-out { display: flex; align-items: center; gap: 6px 14px; flex-wrap: wrap; justify-content: flex-end; }
+  .welcome-who .small-link { display: inline-flex; align-items: center; min-height: 44px; font-size: 0.92rem; font-weight: 600; }
+  .welcome-who a.btn { font-weight: 700; }
+  @media (max-width: 559px) { .welcome-top .brand-name { display: none; } }
+
+  .welcome { max-width: 480px; text-align: center; padding-top: 26px; }
+  .welcome .logo { width: 96px; height: 96px; border-radius: 22px; box-shadow: 0 18px 50px -20px rgba(0, 0, 0, 0.8); }
+  .welcome h1 { font-size: 2rem; margin: 14px 0 6px; overflow-wrap: anywhere; }
+  .welcome .tagline { margin: 0 auto 22px; max-width: 30em; color: var(--text-dim); font-size: 1.02rem; }
+
+  /* the five ways in: big, one under the other, easy to hit at the table */
+  .starts { display: grid; gap: 12px; }
+  .starts a {
+    display: flex; align-items: center; justify-content: center; min-height: 62px; padding: 12px 18px;
+    border-radius: 14px; border: 2px solid var(--border-strong); background: var(--panel); color: var(--text);
+    font-size: 1.3rem; font-weight: 800; line-height: 1.2; text-decoration: none; overflow-wrap: anywhere;
   }
-  .welcome a.play:hover { background: #ffd34d; color: #1a0a0a; }
-  .welcome .more { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 22px; margin: 30px 0 0; padding: 0; list-style: none; }
+  .starts a:hover { border-color: var(--accent); color: var(--text); }
+  .starts a.play { min-height: 70px; border-color: var(--accent); background: var(--accent); color: #1a0a0a; font-size: 1.5rem; }
+  .starts a.play:hover { background: #ffd34d; border-color: #ffd34d; color: #1a0a0a; }
+
+  /* what it is: the marketing pages */
+  .welcome a.what-is {
+    display: flex; align-items: center; justify-content: center; min-height: 54px; margin: 26px 0 0; padding: 10px 18px;
+    border-radius: 14px; border: 2px solid rgba(232, 185, 35, 0.55); color: var(--accent);
+    font-size: 1.08rem; font-weight: 700; line-height: 1.25; text-decoration: none; overflow-wrap: anywhere;
+  }
+  .welcome a.what-is:hover { border-color: var(--accent); color: #ffd34d; }
+  .welcome .more { margin: 14px 0 0; }
   .welcome .more a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; }
+  @media (min-width: 700px) {
+    .welcome { padding-top: 40px; }
+    .welcome .logo { width: 120px; height: 120px; border-radius: 26px; }
+    .welcome h1 { font-size: 2.3rem; }
+  }
 </style>
 </head>
 <body>
-<header class="acct-top">
-  <p class="brand">🎱 Pool Master Counter</p>
-  <a class="btn" id="welcome-signin-top" href="signin" data-i18n="acct.signIn">Sign in</a>
+<header class="acct-top welcome-top">
+  <p class="brand">🎱 <span class="brand-name">Pool Master Counter</span></p>
+  <div class="welcome-who">
+    <span class="signed-out" id="welcome-signed-out">
+      <a class="small-link" id="welcome-signup" href="signup" data-i18n="acct.createAccountLink">Create an account</a>
+      <a class="btn" id="welcome-signin-top" href="signin" data-i18n="acct.signIn">Sign in</a>
+    </span>
+    <a class="btn" id="welcome-account" href="account" data-i18n="cloud.account" hidden>👤 Your account</a>
+  </div>
 </header>
 <main class="welcome">
-  <img class="logo" src="icons/icon-192.png" alt="" width="132" height="132">
+  <img class="logo" src="icons/icon-192.png" alt="" width="96" height="96">
   <h1>Pool Master Counter</h1>
   <p class="tagline" data-i18n="welcome.tagline">The scoreboard for the table you actually play on. Free, runs in your browser, works offline.</p>
-  <a class="play" id="welcome-play" href="play" data-i18n="welcome.play">▶ Play</a>
-  <ul class="more">
-    <li><a id="welcome-signup" href="signup" data-i18n="acct.createAccountLink">Create an account</a></li>
-    <li><a id="welcome-signin" href="signin" data-i18n="acct.signIn">Sign in</a></li>
-    <li><a id="welcome-about" href="about" data-i18n="welcome.about">What it does</a></li>
-  </ul>
+  <nav class="starts" aria-label="Start playing" data-i18n-aria-label="welcome.startAria">
+    <a class="play" id="welcome-play" href="play" data-i18n="welcome.play">▶ Play</a>
+    <a id="welcome-counter" href="play?start=counter" data-i18n="welcome.counter">🔢 Just a counter</a>
+    <a id="welcome-eight-ball" href="play?start=8ball" data-i18n="welcome.eightBall">🎱 Play 8-Ball</a>
+    <a id="welcome-tournament" href="play?start=tournament" data-i18n="welcome.tournament">🏆 Tournament</a>
+    <a id="welcome-league" href="play?start=league" data-i18n="welcome.league">🏅 League</a>
+  </nav>
+  <!-- the marketing pages (2026-12-07, the owner: "a button on the first page to go to the marketing page
+       "What is the Pool Master Counter""): served by this site at marketing/ - copied into the repo's marketing/
+       folder from the Pool Master Counter marketing repository (till then the link answers 404) -->
+  <a class="what-is" id="welcome-what-is" href="marketing/" data-i18n="welcome.whatIs">❓ What is Pool Master Counter?</a>
+  <p class="more"><a id="welcome-about" href="about" data-i18n="welcome.about">What it does</a></p>
 </main>
 <script src="js/camera-i18n.js?v=20261206acct"></script>
 <!-- 📊 usage tracking here too - the site's first page (the page views and named clicks: js/analytics.js) -->
@@ -99,6 +144,21 @@ if ((window.matchMedia && matchMedia("(display-mode: standalone)").matches) || n
   var ABOUT = { french: "about.fr", spanish: "about.es", tagalog: "about.tl", cantonese: "about.zh-yue" }, code = null;
   try { code = localStorage.getItem("poolMasterCounter.language.v1"); } catch (e) {}
   if (ABOUT[code]) document.getElementById("welcome-about").setAttribute("href", ABOUT[code]);
+})();
+// 👤 Signed in already? One quiet question to the accounts backend (same site - its cookie is HttpOnly, only it
+// can say, as js/account-client.js's me() asks it): signed in, 👤 Your account takes Sign in's place. Not
+// signed in, no answer, no backend here (a copy of the site without one answers a page or a 404), an error:
+// Sign in stays. The page never waits for it.
+(function () {
+  if (!window.fetch) return;
+  fetch("/api/account/me", { credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" } })
+    .then(function (res) { return res.ok ? res.json() : null; })
+    .then(function (data) {
+      if (!data || typeof data !== "object" || !data.user || typeof data.user !== "object") return;
+      document.getElementById("welcome-signed-out").hidden = true;
+      document.getElementById("welcome-account").hidden = false;
+    })
+    .catch(function () {});
 })();
 </script>
 </body>
