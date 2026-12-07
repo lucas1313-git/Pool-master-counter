@@ -1,0 +1,531 @@
+# 📊 Analytics events - the catalogue
+
+Every event Pool Master Counter sends to Google Analytics 4, when it fires, what each parameter means
+and which values it can take. **This is the single source of truth for setting up Tag Manager and
+GA4**: the JSON block at the end lists the same, for generating the Tag Manager import and the GA4
+custom definitions, and `tests/unit/analytics-catalogue.test.js` checks it against the code (every event
+name, every parameter) and against the tables here. The owner, 2026-12-07: *"i need you to generate
+events for everything the app does, also custom events for wins, registrations, losses, the events need
+to have a parameter that would le Analytic to know who win against who, I will need you to setup
+Analytic with goals and custom events reporting"*.
+
+How events travel: [`js/analytics.js`](../js/analytics.js) pushes each one to the page's `dataLayer` as
+`{ event: "<name>", <parameter>: <value>, … }`. The site's Tag Manager container **GTM-TCHN9LWS** picks
+it up and its GA4 event tag sends it to the GA4 property **G-NJD8BS0WKW** under the same name. (A
+device can turn tracking off, or send to another `G-`/`GTM-` ID, in 💾 Backup & Restore › 📊 Usage
+tracking - see [usage-tracking.md](usage-tracking.md).) A browser driven by a test sends nothing.
+
+Where the events come from:
+
+- **js/app.js** - the scoreboard: `trackGame` (a game saved), `trackAction` (everything else), and a
+  watch on what the board is set to (`analyticsWatchSaved`: Winner Stays, the rotation, teams, the shot
+  clock, the timed session, player recognition - however each was changed);
+- **js/voice.js** - voice commands;
+- **js/local-recorder.js** - 🎬 Record this session (the in-app recorder);
+- **record.html** - the recording page; **js/cue-viewer.js** - 🎞️ Cues (cues.html) and the recording page;
+- **js/analytics.js** itself - page views, clicks, setting changes, sign-ups and sign-ins (left by the
+  account pages), script errors.
+
+## The rules every event follows
+
+- **Never a player's name, an email, a phone number, free text or the app's own ids.** A player appears
+  only as a **player code**: `p` and 8 letters or digits (e.g. `pk3x9q2ma`), random, made on the
+  device the first time that player is tracked, kept in that device's storage only (not in backups,
+  not synced). The same player keeps the same code on that device, through a rename too. Two devices
+  give the same player two different codes.
+- The owner can read the codes on their own device: **💾 Backup & Restore › 📊 Usage tracking › Show
+  player codes** lists every player with their code. That list is shown there only and never sent.
+- Every value is a **code** (lower case, digits, `_`, `-`, `,`), a **number** or a **fixed word**.
+  Several players in one parameter are comma-joined codes (`pk3x9q2ma,pz81mfe0c`), whole codes only,
+  100 characters at most (GA4 keeps 100) - that is 10 players.
+- A parameter with nothing in it is left out (GA4 shows `(not set)`): e.g. `duration_s` when the game
+  has no time, `race_score` when a score couldn't be read.
+- Event names are snake_case, a letter first, 40 characters at most. Parameter names too.
+- An event is sent when the action **has happened** (the game saved, the backup written, the Club
+  joined), not when its button is pressed. Button presses are the click events.
+- Tracking never gets in the app's way: every call is guarded, and words that take working out are
+  worked out inside the guard, only when the device sends anything.
+
+## Parameters every event carries
+
+Sent by `js/analytics.js` with every event (built-in GA4 parameters except `page` and `screen`):
+
+| Parameter | Type | Values |
+|---|---|---|
+| `page` | text | the page: `index` / `play` (the scoreboard - its file, or its address on the website), `home` (the welcome page), `cues`, `record` |
+| `screen` | text | `main` (the board), or the screen open: a page (`leaderboard`, `player`, `history`, `tournament`, `league`, `all-players`, `contact-sheet`, `graveyard`, `group-session`), `settings` or `settings-<panel>` (e.g. `settings-night-3d`), `menu` or `menu-<page>`, a sheet (`new-game`, `end-night`, `fix-score`, `game-settings`, `players`, `highlights`, `wizard`, `help`, `rules`, `voice-commands`, `quick-settings`, `tournament-payouts`, `league-wizard`, `welcome`) |
+| `page_location` | text | the page's address with the screen's name after `#` - never the browser's own `#` part (a player's page has their name there) |
+| `page_title` | text | `page`, or the screen's name |
+| `page_referrer` | text | always empty |
+
+User properties on every hit: `app_version` (the build, e.g. `20261207f`), `ui_language` (`english`,
+`french`, `spanish`, `tagalog`, `cantonese`, or empty).
+
+### Values used by several events
+
+| Parameter | Type | Values |
+|---|---|---|
+| `game_type` | text | `8ball`, `8ballrotation`, `8ballpunishment`, `8ballreversed`, `9ball`, `9ball38`, `10ball`, `15ballrotation`, `straight`, `onepocket`, `snooker`, `custom` |
+| `unit` | text | `rack`, `points`, `balls` |
+| `target` | number | racks / points / balls to win one game (`1` for a one-rack game) |
+| `mode` | text | `individual`, `teams` |
+| `team` | text | `yes` (a team game), `no` |
+| `rotating_teams` | text | `yes` (🔁 Rotating Teams on), `no` |
+| `won_race` | text | `yes` (the game won a race), `no` |
+| `skunk` | text | `yes`, `no` |
+| `player_ref` | text | one player's code |
+| `winner_ref`, `loser_ref`, `opponent_refs`, `winner_refs` | text | one code, or several comma-joined (a team, or several players beaten) |
+| `race_target` | number | a race's N (race to N) |
+| `race_score` | text | numbers only, the winner's first: `5-3`; `5-3-2` with a third player or team |
+| `players_count` | number | players in the game, list, field or night |
+| `duration_s` | number | seconds |
+| `count` | number | the event's own number (said in each row) |
+
+## The events
+
+### Games and play
+
+| Event | When it fires | Parameters |
+|---|---|---|
+| `game_recorded` | a game is saved | `game_type`, `unit`, `target`, `mode`, `team`, `rotating_teams`, `via` (`board` - scored at the table, `fix` - put in afterwards with ✏️ Fix a score, `tournament` - a tournament match's rack) |
+| `match_result` | a game is saved: **who beat whom** (one per game) | `winner_ref` (the winner's code, or the winners' - a team), `loser_ref` (the beaten players' codes), `players_count` (winners and losers), `duration_s` (the game's length, when known), `skunk` (when the game knows), `won_race`, `game_type`, `unit`, `target`, `mode`, `team`, `rotating_teams`, `via` (as `game_recorded`) |
+| `player_win` | a game is saved: one per winner | `player_ref` (the winner's code), `opponent_refs` (the codes of the players they beat), `opponents_count` (how many they beat), `won_race`, `game_type`, `unit`, `target`, `mode`, `team`, `rotating_teams`, `via` |
+| `player_loss` | a game is saved: one per player beaten | `player_ref` (the loser's code), `winner_refs` (the codes of the players who beat them), `won_race`, `game_type`, `unit`, `target`, `mode`, `team`, `rotating_teams`, `via` |
+| `race_won` | a saved game wins a race (race to N) | `winner_ref`, `loser_ref`, `race_target`, `race_score` (the race's final score), `game_type`, `team`, `via` |
+| `game_started` | a new game is set going: ▶ New game, the setup wizard, Just a counter | `kind` (`quick`, `quick_no_names` - no names typed, `wizard`, `counter`), `players_count` (seated), `race_target` (`wizard` only), `game_type`, `unit`, `target`, `mode` (all but `counter`) |
+| `session_started` | the scores start afresh - a new session of play | `via` (`new_game`, `race_won` - the next race after one was won, `race_stopped` - 🏁 a race ended early, `timed_end` - a timed session's time was up, `saved` / `skipped` - after the save-the-session question, `reset` - New session), `players_count`, `game_type`, `unit`, `target`, `mode` |
+| `race_started` | a fresh race begins: a session starts with a race on, or 🏁 a second race for a newcomer | `via` (as `session_started`, or `second_race`), `choice` (`second_race` only: `now` - under way at once, `waiting` - once the newcomer sits down), `race_target`, `game_type`, `players_count` |
+| `game_undone` | a saved game, or a won race, is taken back | `kind` (`game`, `race`), `via` (`board` - ↩ Undo or the history's undo, `banner` - the win banner's Undo, `race_screen` - the race-won screen) |
+| `winner_changed` | the win banner gives the rack to the right player instead | `team` - a `game_recorded` for the right player follows |
+| `score_fixed` | ✏️ Fix a score: a win added or taken back | `kind` (`plus`, `minus`), `team` - a `plus` also sends the game's `match_result` (via `fix`) |
+| `rack_won_by_tap` | a rack won by tapping the player's number on the board | `game_type`, `unit`, `target`, `mode` |
+| `balls_left_recorded` | balls left on the table put in after a win (the last value, one event a game) | `count` (balls left), `game_type`, `via` (`banner`, `race_screen`), `skunk` |
+| `shot_clock_used` | the shot clock is switched on | `game_type`, `unit`, `target`, `mode` |
+| `timed_session_started` | a timed session is switched on | `duration_s` (its length) |
+| `timed_session_ended` | a timed session's time is up and it has a winner | `duration_s` (its length), `count` (the winner's wins), `team` |
+| `practice_started` | Practice (not saved) is switched on | `game_type`, `unit`, `target`, `mode` |
+| `winner_stays_on` | Winner Stays is switched on (any way: the checkbox, ⚙️ Game settings, voice, a quick game keeping it) | `players_count` (seated), `game_type`, `unit`, `target`, `mode` |
+| `winner_stays_off` | Winner Stays is switched off | `players_count` (seated), `game_type`, `unit`, `target`, `mode` |
+
+### Players and rosters
+
+| Event | When it fires | Parameters |
+|---|---|---|
+| `player_added` | a player joins the roster | `player_ref`, `players_now` (how many on the roster now) |
+| `player_removed` | a player is taken off the roster | `player_ref`, `players_now` |
+| `player_renamed` | a player's name is changed (their code stays theirs) | `player_ref` |
+| `roster_loaded` | a saved player list is loaded | `kind` (`list`, `quick_counter`), `players_count` (on the list), `count` (players added; `list` only) |
+| `teams_set` | teams are made, or their number changes (Teams on) | `count` (teams), `rotating_teams` |
+| `rotation_set` | the game rotation is switched on or off | `choice` (`on`, `off`), `count` (games in the lineup) |
+| `player_seat_swapped` | someone from the bench takes a seat (⇄) | `mode`, `choice` (`newcomer` - new to a race in progress, `regular`) |
+
+### Sessions and nights
+
+| Event | When it fires | Parameters |
+|---|---|---|
+| `night_ended` | 🌙 End night is opened (tonight's standings shown) | `count` (games tonight), `players_count` |
+| `day_report_shared` | the day report goes out - never to whom | `method` (`copy`, `email`, `sms`, `share`, `csv`, `pdf` - printed, `image` - the colourful report), `via` (`day_report`, `end_night` - its 📤, `image` or `share`), `kind` (`day_report` only: `text`, `attachments` - the backup or the picture attached) |
+| `report_archived` | tonight's report goes into the Report Archive for the first time | `players_count` |
+| `player_report_shared` | 📤 a player's report PDF is made | `method` (`pdf`) |
+| `night_3d_shared` | 🧊 the night in 3D: its picture or video saved or shared | `kind` (`picture`, `video`), `choice` (the view: `map`, `braid`) |
+
+### Competition
+
+| Event | When it fires | Parameters |
+|---|---|---|
+| `tournament_created` | a tournament is set up (its bracket made) | `kind` (the format: `single`, `double`, `roundrobin`, `swiss`, `chips`), `players_count` (entrants), `game_type`, `race_target`, `count` (tables) |
+| `tournament_started` | its first match begins | `kind`, `players_count` |
+| `tournament_match_recorded` | a tournament match's result goes in | `kind`, `winner_ref`, `loser_ref` (a team entrant: its players, each), `via` (`played`, `walkover`), `race_score` (`played` only), `game_type` |
+| `tournament_finished` | the tournament has its champion | `kind`, `players_count`, `game_type`, `winner_ref` (the champion's code(s) - a Round Robin tie: every champion's) |
+| `payouts_calculated` | 💰 Payouts: the money changed, once per visit to the sheet, with a prize pool | `players_count` (the field), `count` (places paid), `kind` (`before` - before the end, `final`) |
+| `league_created` | a league is created | `kind` (the handicap system: `apa`, `bca`, `vnba`, `tap`), `choice` (the format: `apa8ball`, `apa9ball`) |
+| `league_match_recorded` | a league match is recorded on this device | `kind` (the handicap system), `via` (`live`, `typed`, `forfeit`, `noshow`), `winner_ref`, `loser_ref`, `race_score` |
+| `challonge_pushed` | results pushed to Challonge | `kind` (`day`, `tournament`, `race`), `count` (scores pushed) |
+
+### Stats and screens
+
+Screens are `page_view`s by name (`screen`). These add what a page view can't say:
+
+| Event | When it fires | Parameters |
+|---|---|---|
+| `leaderboard_opened` | the Leaderboard opens | `method` (how it ranks: `mvp`, `performance`, `last10`, `best_nights`) |
+| `leaderboard_method_set` | the Leaderboard's ranking method is changed | `method` |
+| `player_page_opened` | a player's 📊 page opens (`page_view` says only `player`) | `player_ref` |
+| `history_replayed` | 📈 History's ▶ replay starts | - |
+
+The 3D night view is a panel: its opening is the `page_view` with `screen` `settings-night-3d` (no
+event of its own).
+
+### Video and camera
+
+| Event | When it fires | Parameters |
+|---|---|---|
+| `camera_connected` | the camera starts: on this device, or the first camera phone through the computer's relay | `kind` (`same_device`, `phone`), `count` (phones; `phone` only) |
+| `camera_disconnected` | the camera stops / the last phone goes | `kind` (`same_device`, `phone`) |
+| `recognition_on` | player recognition is switched on (by hand, the camera wizard, or a new recording) | - |
+| `recognition_off` | player recognition is switched off | - |
+| `recording_started` | a recording starts | `via` (`computer` - record.html with the Mac's server, `website` - record.html on the website, `app` - 🎬 Record this session), `kind` (`mp4`, `webm` on record.html; `full`, `highlights` in the app) |
+| `recording_paused` | ⏸ the recording is paused (record.html) | `duration_s` (recorded so far) |
+| `recording_stopped` | the recording stops | `via` (as `recording_started`), `duration_s` (its length) |
+| `cue_marked` | a ⭐ cue is marked, or 🎯 Auto cue keeps a shot | `kind` (`manual`, `auto`), `via` (`button`, `key`, `scoreboard`, `voice`, `siri`) |
+| `auto_cue_on` | 🎯 Auto cue starts looking for a shot | `via` (as `cue_marked`) |
+| `highlights_made` | 🎬 Highlights: the reel is made | `count` (clips), `method` (`server`, `device`), `kind` (`night`, `player`) |
+| `one_video_made` | 🎞 One video is made (🎞️ Cues) | `count` (clips), `duration_s` (its length), `kind` (`clips`, `with_3d`), `via` (`computer`, `website`) |
+| `shot_scan_run` | 🔍 the recording was looked at for the balls that won the games | `kind` (`winning_shots`, `one_video`), `count` (wins looked at), `duration_s` (how long it took) |
+
+### Voice
+
+| Event | When it fires | Parameters |
+|---|---|---|
+| `voice_command` | a sentence is heard (hold-to-talk) or comes from Siri - **never what was said** | `kind` (what it was: `win`, `undo`, `score`, `points`, `versus`, `game`, `race`, `target`, `race_or_target`, `session`, `add_players`, `set_playing`, `balls_left`, `shot_extension`, `shot_clock_reset`, `confirm_win`, `answer`, `qscore`, `rotation_set`, `rotation_add`, `rotation_remove`, `rotation_clear`, `rotation_mode`, `rotation_every`, `rec_mark`, `rec_finish`, `rec_auto`, `help`; `not_understood`, `error` - e.g. a name nobody knows), `via` (`microphone`, `siri`), `choice` (`done`, `refused`) |
+| `audio_score_on` | 🔊 Audio Score (the voice reading the score) is switched on | - |
+| `audio_score_off` | 🔊 Audio Score is switched off | - |
+
+### Data
+
+| Event | When it fires | Parameters |
+|---|---|---|
+| `backup_made` | a backup is written | `method` (`file` - a download, `drive` - Google Drive, `share` - the share sheet) |
+| `restore_done` | a backup is taken in | `method` (`merge` - added to what's here, `fresh` - a device with nothing yet, `replace`), `kind` (`replace` only: `everything`, `players_only`) |
+| `reset_done` | a reset, once confirmed (its undo snapshot kept) | `kind` (`today_stats` - today's games: a reset, a race reset, or a session not saved; `all_ratings`, `all_player_stats`, `roster_lists`, `tournament`, `player_stats` - one player's; `everything` - the full reset) |
+| `features_preset` | 🧩 Features: a preset picked, or the boxes now make another one | `kind` (`basic`, `tournament`, `league`, `full`, `custom`) |
+
+Language and theme changes are `setting_change` (`control` `language-select` / `theme-select`, `choice`
+the code); a single feature box is `setting_change` with `control` `feature-<id>`.
+
+### Online Clubs (☁️ Where your data lives)
+
+Never a Club's name or code, a manager's address or a typed name.
+
+| Event | When it fires | Parameters |
+|---|---|---|
+| `club_created` | a Club is created (this device then works from it - `online_mode_on` follows) | - |
+| `club_joined` | 🔑 joined with an invite code | - |
+| `club_invite_requested` | ✉️ an invitation requested from a manager | - |
+| `club_switched` | this device moves from one Club to another | `choice` (`backup_first`, `no_backup`) |
+| `club_left` | 🚪 a Club left | - |
+| `online_mode_on` | this device starts working from a Club (from its own data) | `via` (`created`, `used`), `choice` (`used` only: `backup_first`, `no_backup`) |
+| `online_mode_off` | 📱 back to this device's own data | - |
+| `sync_conflict` | two devices changed the same thing (a copy was kept) | - |
+
+### Accounts
+
+The account pages (sign up, sign in, confirm, password pages, 👤 Your account, /manage, /admin) **load
+no analytics** - passwords are typed there. When a sign-up, a confirmation or a sign-in works there,
+[`js/account-client.js`](../js/account-client.js) leaves a note in the browser's storage
+(`poolMasterCounter.analyticsPending.v1`: only which one and when). The next page that has analytics -
+the scoreboard (/play), the welcome page, 🎞️ Cues or the recording page - sends the event once, right
+after its page view, and removes the note: a reload, or another tab, sends nothing again. A note older
+than a week is dropped; a device with tracking off drops it unsent. The note is in the browser's
+storage, not the tab's, because the confirmation link opens in a new tab from the email.
+
+| Event | When it fires | Parameters |
+|---|---|---|
+| `sign_up` | an account was created (GA4 recommended event) | `method` (`email`) |
+| `email_confirmed` | an email address was confirmed | - |
+| `login` | a sign-in worked (GA4 recommended event) | `method` (`email`) |
+
+No email, user id or account id in any of them.
+
+### Errors
+
+| Event | When it fires | Parameters |
+|---|---|---|
+| `app_error` | something went wrong that's worth knowing - never the error's words | `kind` (`storage_full` - the browser's storage is full, `save_failed` - another refusal to save, `sync_failed` - the Club's syncing stopped on an error, `cloud_full` - the Club's space is full, `script_error` - an error in the site's own code nobody caught). Once per page per kind (`sync_failed`: each time it starts failing) |
+
+### Page views, clicks and settings
+
+| Event | When it fires | Parameters |
+|---|---|---|
+| `page_view` | **once per page opened** (with the screen its address opens), then each screen opened | - |
+| `click_<id>` | a button, link, tab or menu item with an id or menu key is used: `click_` and its id without `btn-` (e.g. `click_board_menu`, `click_usage_codes`), or `click_menu_` and its menu key (`click_menu_new_game`) | `control` (its id, or `menu:` and its key), `area` (the panel, page or sheet round it), `opening` (a toggle: `yes` - opening, `no` - closing) |
+| `ui_click` | the same for controls the code makes without an id (chips, rows - numbered ids too) | `control` (`<class>@<area>`, `words:<key>` or `radio:<name>`), `area`, `opening` |
+| `setting_change` | a checkbox, a choice or a slider changes | `control`, `area`, `choice` (only a code: `on`/`off`, a theme, a language, a game, a number) |
+
+## Why there were two page views, and what fixed it
+
+On the live site two `page_view` hits reached GA4 for each page (`/` and `/play`), with gtag.js directly
+and through Tag Manager. One was the app's own; the other was **Google's own**, sent by the Google tag as
+it loaded - with the document's title and its address, no `page` or `screen`.
+
+The cause, in `js/analytics.js`: it turned Google's own page view off only in its `gtag('config', …)`
+(`send_page_view: false`), and through Tag Manager left it to the container's Google tag, whose settings
+say the same. The property's Google tag configures itself as it loads, with its setting **"Ignore
+duplicate instances of on-page configuration"** on, so both are dropped as duplicates: the
+`send_page_view: false` with them, and `allow_ad_personalization_signals: false` too (`npa=0` in the
+hits). Measured with the real tags, collect requests captured and never sent (2026-12-07): a bare page
+with `gtag('config', 'G-NJD8BS0WKW', { send_page_view: false })` sends a page view; the same page with
+`gtag('set', { send_page_view: false })` before it sends none. The app's code before the fix: two page
+views on `/` and on `/play`, three on `/play#leaderboard`.
+
+The fix, in `js/analytics.js` (`start`): `gtag("set", { send_page_view: false, allow_google_signals:
+false, allow_ad_personalization_signals: false })` is pushed before gtm.js / gtag.js load - a `set` is
+never dropped. Measured with the real container afterwards: one `page_view` per page, `npa=1`.
+
+A second cause, in the app itself: an address that opens a screen as the page starts (`/play#leaderboard`)
+sent `page_view` "main" and then "leaderboard". The page's own page view now waits for the scoreboard's
+start to open the screen (`PMCAnalytics.holdLoadView`, 5 s at most): one `page_view`, with `screen`
+`leaderboard`.
+
+`tests/probe_analytics.js` checks both: the `set` before gtm.js, one `page_view` for the scoreboard, for
+`index.html#leaderboard` and for the welcome page.
+
+## Tag Manager (GTM-TCHN9LWS): what to change
+
+The container as published on 2026-12-07 has one GA4 event tag (`{{Event}}` as its name, 19 event
+parameters, 2 user properties) on a trigger that matches
+`^(page_view|ui_click|click_[a-z0-9_]+|setting_change|game_recorded|player_win|player_loss|player_added)$`,
+and a Google tag on Initialization. To take the new events:
+
+1. **The trigger** of the GA4 event tag: Custom Event, **Event name matches RegEx
+   `^[a-z][a-z0-9_]{0,39}$`**. It matches every event here, and never Tag Manager's own (`gtm.js`,
+   `gtm.dom`, `gtm.load`, `gtm.scrollDepth` - they have a dot). A list of names would need updating with
+   every new event.
+2. **A Data Layer Variable** (version 2, no default value) for each new parameter: `opponent_refs`,
+   `opponents_count`, `winner_refs`, `winner_ref`, `loser_ref`, `players_count`, `duration_s`, `skunk`,
+   `race_target`, `race_score`, `method`, `kind`, `count`.
+3. **The GA4 event tag's Event Parameters**: add each of those 13, name = the parameter, value = its
+   variable. That makes 32 (the most one event carries is 18; GA4 takes 25; an undefined one isn't sent).
+4. **The Google tag**: keep `send_page_view` false, `allow_google_signals` false,
+   `allow_ad_personalization_signals` false. The page now sets them too.
+5. Preview with the scoreboard open (and an ID on), play a rack: `match_result`, `player_win`,
+   `player_loss` should fire the GA4 event tag with `winner_ref` / `loser_ref`. Then Submit.
+
+`js/analytics.js` clears every event's own parameters between pushes (its `OWN` list - the 27 names in
+"Every parameter" below, all but the common ones), so one event never carries another's values.
+
+## GA4 (G-NJD8BS0WKW): what to set up
+
+### Data stream settings
+
+- **Enhanced measurement: off** (it is on: scroll, outbound clicks, site search, form interactions, video,
+  file downloads and history page views are all switched on in the served tag). The app sends its own page
+  views and clicks; Google's own `scroll`, `click`... events carry the document's title and none of the
+  app's parameters.
+- **Configure tag settings › Show more › Manage automatic event detection / User-provided data
+  collection: automatic detection off.** The served tag has automatic detection of emails, phone numbers
+  and addresses on. The scoreboard has contact fields (emails, phones), and the owner's rule is no email in
+  analytics.
+- **"Ignore duplicate instances of on-page configuration"** may stay on (the page's `set` covers it), or
+  be turned off.
+
+### Every parameter: custom dimensions and metrics
+
+29 event-scoped custom definitions (24 dimensions, 5 metrics) and 2 user-scoped dimensions - within GA4's
+50 event-scoped dimensions, 25 user-scoped dimensions and 50 metrics. Names are reused across events
+(`kind`, `via`, `choice`, `method`, `count`) instead of one per event. The common parameters `page_location`,
+`page_title` and `page_referrer` are GA4's own (no custom definition).
+
+| Parameter | Register as | Display name | What it is |
+|---|---|---|---|
+| `page` | dimension (event) | Page | which page: index/play, home, cues, record |
+| `screen` | dimension (event) | Screen | the screen open |
+| `control` | dimension (event) | Control | the button or setting used |
+| `area` | dimension (event) | Area | the panel or page round it |
+| `opening` | dimension (event) | Opening | a toggle opened (`yes`) or closed |
+| `choice` | dimension (event) | Choice | a setting's value, or an event's choice |
+| `game_type` | dimension (event) | Game type | the game |
+| `unit` | dimension (event) | Game unit | rack / points / balls |
+| `target` | dimension (event) | Game target | a game's target (a number, as a dimension: 1, 5, 100) |
+| `team` | dimension (event) | Team game | yes / no |
+| `rotating_teams` | dimension (event) | Rotating teams | yes / no |
+| `via` | dimension (event) | Via | how or where it happened |
+| `mode` | dimension (event) | Mode | individual / teams |
+| `player_ref` | dimension (event) | Player | a player's code |
+| `won_race` | dimension (event) | Won a race | yes / no |
+| `opponent_refs` | dimension (event) | Opponents | the codes a winner beat |
+| `winner_refs` | dimension (event) | Winners | the codes a loser lost to |
+| `winner_ref` | dimension (event) | Winner | the winner's code(s) |
+| `loser_ref` | dimension (event) | Loser | the loser's code(s) |
+| `skunk` | dimension (event) | Skunk | yes / no |
+| `race_target` | dimension (event) | Race to | a race's N (a number, as a dimension) |
+| `race_score` | dimension (event) | Race score | "5-3" |
+| `method` | dimension (event) | Method | how: email, file, drive, merge, a ranking method… |
+| `kind` | dimension (event) | Kind | what kind: a format, a reset, a voice command… |
+| `players_count` | metric (standard) | Players | players in the game, list, field or night |
+| `players_now` | metric (standard) | Players on roster | the roster's size after a change |
+| `opponents_count` | metric (standard) | Opponents beaten | players a winner beat in one game |
+| `duration_s` | metric (seconds) | Duration | a game's, recording's, video's or timed session's length |
+| `count` | metric (standard) | Count | the event's own number: balls left, teams, places paid, clips, games tonight, scores pushed… |
+| `app_version` | dimension (user) | App version | the build |
+| `ui_language` | dimension (user) | Language | the app's language |
+
+`player_ref`, `winner_ref` and `loser_ref` have many values. Standard reports group the rare ones as
+"(other)", so read them in **Explore**.
+
+### Key events (goals) - recommended
+
+| Key event | Why |
+|---|---|
+| `sign_up` | an account made - a registration |
+| `email_confirmed` | the account confirmed - the sign-up finished |
+| `game_started` | someone started playing (the main activation) |
+| `match_result` | a game was played to the end and saved - the core use |
+| `race_won` | a whole race played out |
+| `tournament_finished` | a tournament run to its champion |
+| `club_created` | an online Club made (the full version's online data) |
+| `club_joined` | a player joined a Club |
+
+`login`, `backup_made` and `recording_started` can be added if sign-ins, backups or recording matter as
+goals. GA4 allows 30.
+
+### Reports and explorations
+
+- **Who beat whom** (Explore › Free form): rows `winner_ref`, columns `loser_ref`, values Event count,
+  filter Event name = `match_result` (add `game_type` as a filter or row). Read the codes with **Show
+  player codes** on the owner's device.
+- **Players' wins and losses**: rows `player_ref`, values Event count, two tabs filtered on `player_win`
+  and `player_loss` - or one table with Event name as the columns.
+- **Races**: `race_won` by `race_score` and `race_target`; `race_started` by `via`.
+- **Sign-up funnel** (Explore › Funnel): `page_view` (page = home) → `sign_up` → `email_confirmed` →
+  `login` → `game_started` → `match_result`.
+- **What the lighter version needs**: Event name by Event count over 28 days (and `click_*` /
+  `setting_change` by `control`). What's rarely used is what a lighter version can leave out.
+- **Errors**: `app_error` by `kind`.
+- **Library › Reports**: a "Pool games" detail report with dimension Event name, filtered to
+  `match_result`, `race_won`, `game_started`, `session_started`, plus `game_type` and `mode` as
+  secondary dimensions.
+
+## Testing
+
+- `tests/unit/analytics-catalogue.test.js` (in `npm test`) - this file against the code: every event the
+  code sends is here and every event here is sent; each event's parameters exactly as the code gives
+  them; every parameter in `js/analytics.js`'s `OWN` list; the tables and the JSON block agree; names in
+  GA4's form; within GA4's limits.
+- `tests/probe_analytics.js` - the tracking layer: on/off/IDs, clicks, settings, page views (one per page
+  opened, `#leaderboard` included), the `set` before gtm.js, parameters cleared between pushes.
+- `tests/probe_analytics_events.js` - the events in a real page: sign_up / login / email_confirmed sent
+  once after the account pages' note, a 1-on-1 rack's `match_result` / `player_win` / `player_loss`
+  codes, `race_won`, `game_undone`, a sample of the rest, Show player codes, every parameter sent as this
+  file lists it, and no name, email or typed text in anything sent.
+
+## The catalogue as data
+
+For generating the Tag Manager import and the GA4 custom definitions. `events[].params` are each event's
+own parameters (`commonParams` go with every event); `click_<id>` is a family of names (`pattern`).
+`dimensions` and `metrics` use the GA4 Admin API's field names.
+
+```json
+{
+  "container": "GTM-TCHN9LWS",
+  "measurementId": "G-NJD8BS0WKW",
+  "commonParams": ["page", "screen", "page_location", "page_title", "page_referrer"],
+  "userProperties": ["app_version", "ui_language"],
+  "events": [
+    { "event": "game_recorded", "params": ["game_type", "unit", "target", "mode", "team", "rotating_teams", "via"] },
+    { "event": "match_result", "params": ["winner_ref", "loser_ref", "players_count", "duration_s", "skunk", "won_race", "game_type", "unit", "target", "mode", "team", "rotating_teams", "via"] },
+    { "event": "player_win", "params": ["player_ref", "opponent_refs", "opponents_count", "won_race", "game_type", "unit", "target", "mode", "team", "rotating_teams", "via"] },
+    { "event": "player_loss", "params": ["player_ref", "winner_refs", "won_race", "game_type", "unit", "target", "mode", "team", "rotating_teams", "via"] },
+    { "event": "race_won", "params": ["winner_ref", "loser_ref", "race_target", "race_score", "game_type", "team", "via"] },
+    { "event": "game_started", "params": ["kind", "players_count", "race_target", "game_type", "unit", "target", "mode"] },
+    { "event": "session_started", "params": ["via", "players_count", "game_type", "unit", "target", "mode"] },
+    { "event": "race_started", "params": ["via", "choice", "race_target", "game_type", "players_count"] },
+    { "event": "game_undone", "params": ["kind", "via"] },
+    { "event": "winner_changed", "params": ["team"] },
+    { "event": "score_fixed", "params": ["kind", "team"] },
+    { "event": "rack_won_by_tap", "params": ["game_type", "unit", "target", "mode"] },
+    { "event": "balls_left_recorded", "params": ["count", "game_type", "via", "skunk"] },
+    { "event": "shot_clock_used", "params": ["game_type", "unit", "target", "mode"] },
+    { "event": "timed_session_started", "params": ["duration_s"] },
+    { "event": "timed_session_ended", "params": ["duration_s", "count", "team"] },
+    { "event": "practice_started", "params": ["game_type", "unit", "target", "mode"] },
+    { "event": "winner_stays_on", "params": ["players_count", "game_type", "unit", "target", "mode"] },
+    { "event": "winner_stays_off", "params": ["players_count", "game_type", "unit", "target", "mode"] },
+    { "event": "player_added", "params": ["player_ref", "players_now"] },
+    { "event": "player_removed", "params": ["player_ref", "players_now"] },
+    { "event": "player_renamed", "params": ["player_ref"] },
+    { "event": "roster_loaded", "params": ["kind", "players_count", "count"] },
+    { "event": "teams_set", "params": ["count", "rotating_teams"] },
+    { "event": "rotation_set", "params": ["choice", "count"] },
+    { "event": "player_seat_swapped", "params": ["mode", "choice"] },
+    { "event": "night_ended", "params": ["count", "players_count"] },
+    { "event": "day_report_shared", "params": ["method", "via", "kind"] },
+    { "event": "report_archived", "params": ["players_count"] },
+    { "event": "player_report_shared", "params": ["method"] },
+    { "event": "night_3d_shared", "params": ["kind", "choice"] },
+    { "event": "tournament_created", "params": ["kind", "players_count", "game_type", "race_target", "count"] },
+    { "event": "tournament_started", "params": ["kind", "players_count"] },
+    { "event": "tournament_match_recorded", "params": ["kind", "winner_ref", "loser_ref", "via", "race_score", "game_type"] },
+    { "event": "tournament_finished", "params": ["kind", "players_count", "game_type", "winner_ref"] },
+    { "event": "payouts_calculated", "params": ["players_count", "count", "kind"] },
+    { "event": "league_created", "params": ["kind", "choice"] },
+    { "event": "league_match_recorded", "params": ["kind", "via", "winner_ref", "loser_ref", "race_score"] },
+    { "event": "challonge_pushed", "params": ["kind", "count"] },
+    { "event": "leaderboard_opened", "params": ["method"] },
+    { "event": "leaderboard_method_set", "params": ["method"] },
+    { "event": "player_page_opened", "params": ["player_ref"] },
+    { "event": "history_replayed", "params": [] },
+    { "event": "camera_connected", "params": ["kind", "count"] },
+    { "event": "camera_disconnected", "params": ["kind"] },
+    { "event": "recognition_on", "params": [] },
+    { "event": "recognition_off", "params": [] },
+    { "event": "recording_started", "params": ["via", "kind"] },
+    { "event": "recording_paused", "params": ["duration_s"] },
+    { "event": "recording_stopped", "params": ["via", "duration_s"] },
+    { "event": "cue_marked", "params": ["kind", "via"] },
+    { "event": "auto_cue_on", "params": ["via"] },
+    { "event": "highlights_made", "params": ["count", "method", "kind"] },
+    { "event": "one_video_made", "params": ["count", "duration_s", "kind", "via"] },
+    { "event": "shot_scan_run", "params": ["kind", "count", "duration_s"] },
+    { "event": "voice_command", "params": ["kind", "via", "choice"] },
+    { "event": "audio_score_on", "params": [] },
+    { "event": "audio_score_off", "params": [] },
+    { "event": "backup_made", "params": ["method"] },
+    { "event": "restore_done", "params": ["method", "kind"] },
+    { "event": "reset_done", "params": ["kind"] },
+    { "event": "features_preset", "params": ["kind"] },
+    { "event": "club_created", "params": [] },
+    { "event": "club_joined", "params": [] },
+    { "event": "club_invite_requested", "params": [] },
+    { "event": "club_switched", "params": ["choice"] },
+    { "event": "club_left", "params": [] },
+    { "event": "online_mode_on", "params": ["via", "choice"] },
+    { "event": "online_mode_off", "params": [] },
+    { "event": "sync_conflict", "params": [] },
+    { "event": "sign_up", "params": ["method"] },
+    { "event": "email_confirmed", "params": [] },
+    { "event": "login", "params": ["method"] },
+    { "event": "app_error", "params": ["kind"] },
+    { "event": "page_view", "params": [] },
+    { "event": "click_<id>", "pattern": "^click_[a-z0-9_]{1,34}$", "params": ["control", "area", "opening"] },
+    { "event": "ui_click", "params": ["control", "area", "opening"] },
+    { "event": "setting_change", "params": ["control", "area", "choice"] }
+  ],
+  "dimensions": [
+    { "parameterName": "page", "displayName": "Page", "scope": "EVENT" },
+    { "parameterName": "screen", "displayName": "Screen", "scope": "EVENT" },
+    { "parameterName": "control", "displayName": "Control", "scope": "EVENT" },
+    { "parameterName": "area", "displayName": "Area", "scope": "EVENT" },
+    { "parameterName": "opening", "displayName": "Opening", "scope": "EVENT" },
+    { "parameterName": "choice", "displayName": "Choice", "scope": "EVENT" },
+    { "parameterName": "game_type", "displayName": "Game type", "scope": "EVENT" },
+    { "parameterName": "unit", "displayName": "Game unit", "scope": "EVENT" },
+    { "parameterName": "target", "displayName": "Game target", "scope": "EVENT" },
+    { "parameterName": "team", "displayName": "Team game", "scope": "EVENT" },
+    { "parameterName": "rotating_teams", "displayName": "Rotating teams", "scope": "EVENT" },
+    { "parameterName": "via", "displayName": "Via", "scope": "EVENT" },
+    { "parameterName": "mode", "displayName": "Mode", "scope": "EVENT" },
+    { "parameterName": "player_ref", "displayName": "Player", "scope": "EVENT" },
+    { "parameterName": "won_race", "displayName": "Won a race", "scope": "EVENT" },
+    { "parameterName": "opponent_refs", "displayName": "Opponents", "scope": "EVENT" },
+    { "parameterName": "winner_refs", "displayName": "Winners", "scope": "EVENT" },
+    { "parameterName": "winner_ref", "displayName": "Winner", "scope": "EVENT" },
+    { "parameterName": "loser_ref", "displayName": "Loser", "scope": "EVENT" },
+    { "parameterName": "skunk", "displayName": "Skunk", "scope": "EVENT" },
+    { "parameterName": "race_target", "displayName": "Race to", "scope": "EVENT" },
+    { "parameterName": "race_score", "displayName": "Race score", "scope": "EVENT" },
+    { "parameterName": "method", "displayName": "Method", "scope": "EVENT" },
+    { "parameterName": "kind", "displayName": "Kind", "scope": "EVENT" },
+    { "parameterName": "app_version", "displayName": "App version", "scope": "USER" },
+    { "parameterName": "ui_language", "displayName": "Language", "scope": "USER" }
+  ],
+  "metrics": [
+    { "parameterName": "players_count", "displayName": "Players", "measurementUnit": "STANDARD", "scope": "EVENT" },
+    { "parameterName": "players_now", "displayName": "Players on roster", "measurementUnit": "STANDARD", "scope": "EVENT" },
+    { "parameterName": "opponents_count", "displayName": "Opponents beaten", "measurementUnit": "STANDARD", "scope": "EVENT" },
+    { "parameterName": "duration_s", "displayName": "Duration", "measurementUnit": "SECONDS", "scope": "EVENT" },
+    { "parameterName": "count", "displayName": "Count", "measurementUnit": "STANDARD", "scope": "EVENT" }
+  ],
+  "keyEvents": ["sign_up", "email_confirmed", "game_started", "match_result", "race_won", "tournament_finished", "club_created", "club_joined"]
+}
+```

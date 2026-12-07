@@ -659,7 +659,8 @@ Not part of the app - helpers for testing and for running this machine's own cop
   (.github/workflows/unit-tests.yml): node:test unit tests on the pure functions moved to js/lib/
   (the pool day, race math, APA handicaps, brackets, league standings and merging, breaks and
   fouls - 68 tests; since 2026-12-07 the rating rules too, rating.test.js, with the replay of
-  accounts/test/fixtures/rating-replay.json), then the Node-only checks above one after the other (a check needing ffmpeg
+  accounts/test/fixtures/rating-replay.json), and docs/analytics-events.md against the code,
+  analytics-catalogue.test.js), then the Node-only checks above one after the other (a check needing ffmpeg
   or esbuild is skipped, and says so, where there's none). The checks that pull functions out of
   js/app.js read js/lib/ first. `npm test`.
 - **measure_all_players.js** — speed on a big history (P29): 40 players, 5,000 games over 200
@@ -817,8 +818,23 @@ Not part of the app - helpers for testing and for running this machine's own cop
   request to Google, nothing sent); Backup & Restore › 📊 Usage tracking turns it on with a GTM- or G-
   ID ("nope" refused); a panel toggle, a player's page (its screen's name, never the name in the
   browser's address), a theme change and a rack won on the board, each as its event; no player name or
-  id anywhere in what went; never in a backup; Turn off stops it; 🎞️ Cues loads it too. Google's
-  scripts are answered with an empty one. `node tests/probe_analytics.js` (its own server on 4296).
+  id anywhere in what went; never in a backup; Turn off stops it; 🎞️ Cues loads it too; one page
+  opened, one page_view (2026-12-07: the scoreboard - Google's own page view off with a `set` before
+  gtm.js -, `#leaderboard` opened as the page starts, the welcome page). Google's scripts are answered
+  with an empty one. `node tests/probe_analytics.js` (its own server on 5150).
+- **probe_analytics_events.js** — 📊 the app's own events (docs/analytics-events.md, 2026-12-07, the
+  owner: "custom events for wins, registrations, losses ... who win against who"): the account pages
+  load no analytics and leave a note; the scoreboard then sends sign_up / email_confirmed / login once
+  (not again on a reload; a week-old note dropped); a 1-on-1 rack's match_result, player_win and
+  player_loss with the players' codes; ↩ Undo's game_undone; a race won (race_won "2-0", then
+  session_started / race_started); a player added and removed, Winner Stays on, a voice command (its
+  kind only), 🌙 End night, Reset All Player Stats (backup_made, reset_done), 🧩 Features presets, ▶ New
+  game; Show player codes (the same codes as the events, shown only); every event name in GA4's form and
+  every value a number or a code; every event sent in the catalogue's JSON with only the parameters it
+  lists; no name, email or typed text in anything sent.
+  `node tests/probe_analytics_events.js` (its own server on 5160). The catalogue against the code,
+  without a browser (every event and parameter the code sends, the OWN list, the tables, GA4's
+  limits): tests/unit/analytics-catalogue.test.js, in `npm test`.
 - **probe_night_play.js** — ▶ Play in 🧊 The night in 3D (2026-12-04, "what we need is the actual
   visualisations to be drawn progressively and animated"; "the 3d animation is going too fast"; then
   2026-12-05, game by game: "the 3d animation should show every game ... the game number ... 0 of 5 1 of

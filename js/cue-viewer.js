@@ -56,6 +56,11 @@
     if (window.CT) return window.CT(key, english, vars);
     return String(english).replace(/\{\{(\w+)\}\}/g, function (m, k) { return vars && vars[k] !== undefined ? vars[k] : m; });
   }
+  // 📊 Usage tracking (js/analytics.js, on the pages that have it - cues.html, record.html): 🎞 One video
+  // made, 🔍 the shots looked for - how many, how long; never a name, a file or a folder
+  function ga(name, params) {
+    try { if (window.PMCAnalytics && window.PMCAnalytics.id()) window.PMCAnalytics.track(name, (typeof params === "function" ? params() : params) || {}); } catch (e) {}
+  }
   // (the computer's server - or, on the website, js/rec-store.js answering the same in the page)
   function recFetch(u, o) { return window.PMCRecStore ? window.PMCRecStore.fetch(u, o) : fetch(u, o); }
   function onWebsite() { return !!(window.PMCRecStore && window.PMCRecStore.isLocal()); }
@@ -925,7 +930,10 @@
         return chain.then(function () {
           return lookFor(s.id, w.at, k ? wins[k - 1].at : 0, k, wins.length, began, w.gameType).then(function (r) { out[w.at] = r; }).catch(function () {});
         });
-      }, Promise.resolve()).then(function () { return out; });
+      }, Promise.resolve()).then(function () {
+        ga("shot_scan_run", { kind: "winning_shots", count: wins.length, duration_s: Math.round((Date.now() - began) / 1000) });
+        return out;
+      });
     }
     // 🏆 every game won during recording `id`: a cue each (from the start to the stop chosen - see
     // winOpts - or as long a clip ending the seconds chosen after the ball that won it went in, as
@@ -1436,7 +1444,10 @@
               ballHow: span.how || null, autoStart: span.startedAt, autoEnd: span.endedAt, clip: null }, "PATCH").then(function (saved) { Object.assign(c, saved); });
           }).catch(function () {});
         });
-      }, Promise.resolve()).then(function () { return found; });
+      }, Promise.resolve()).then(function () {
+        if (todo.length) ga("shot_scan_run", { kind: "one_video", count: todo.length, duration_s: Math.round((Date.now() - began) / 1000) });
+        return found;
+      });
     }
     // 🧊 3D scenes (2026-12-04, the user: "i would like to have the option to use the animation on the 3d
     // rendering of the games and insert the 3d representation in between the winning shots so the final
@@ -1578,6 +1589,7 @@
         stopPoll();
         oneBusy = false;
         renderGroup();
+        ga("one_video_made", function () { return { count: typeof r.clips === "number" ? r.clips : 0, duration_s: Math.round(r.seconds || 0), kind: r.scenes ? "with_3d" : "clips", via: onWebsite() ? "website" : "computer" }; });
         downloadFrom("/api/rec/highlights/" + encodeURIComponent(r.file), r.file);
         status(tr("rec.oneDone", "🎞 One video: {{n}} clips, {{len}} - downloaded, and kept in {{folder}} ({{file}}).", { n: r.clips, len: len(r.seconds * 1000), folder: r.folder, file: r.file }) +
           (r.skipped && r.skipped.length ? " " + tr("rec.oneSkipped", "{{n}} left out - no recording covers them.", { n: r.skipped.length }) : "") +
