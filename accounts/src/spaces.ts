@@ -502,6 +502,8 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
       quotaBytes: h.deps(c).config.spaceQuotaBytes,
       memberCount: await countMembers(db(c), s.id),
       gameCount: s.game_count,
+      // (what its games take, against quotaBytes - a Club's games have that much room besides its documents)
+      gamesBytes: s.games_bytes,
       me: {
         userId: a.user.id,
         role: a.role,

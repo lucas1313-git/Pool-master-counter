@@ -8,6 +8,15 @@ import { rating } from './rating.ts';
 // (CONTROL, NAME_INVISIBLE: the characters validate.ts refuses in names)
 import { allowOnly, CONTROL, NAME_INVISIBLE, readEmail, readPhone, MAX_PLAYER_NAME_LENGTH, type JsonObject } from './validate.ts';
 
+/**
+ * A table's own entry for a key that came from a request or a backup - never an inherited one: a backup's player
+ * named "__proto__" or "constructor", or a game labelled "toString", read Object.prototype's members through a
+ * plain lookup (security review 2026-12-07: they were stored as a game type "{}" and a score "{}").
+ */
+export function own<T>(table: Readonly<Record<string, T>>, key: string): T | null {
+  return Object.hasOwn(table, key) ? (table[key] as T) : null;
+}
+
 /** A player's name folded the way the app folds names ("Bob" = "bob" = "  bob "): js/lib/rating.js nameKey. */
 export function nameKey(name: string): string {
   return rating.nameKey(name);

@@ -12,12 +12,14 @@
 // "recompute all ratings" does), `leagues` (their matches) and `state.players` (the roster's names). Nothing else
 // leaves the device for this. An entry that doesn't pass the checks is skipped (and counted), never refused whole:
 // old backups have old shapes.
+import { Buffer } from 'node:buffer';
 import { newId } from './crypto.ts';
 import type { SqlDatabase, SqlStatement } from './db.ts';
 import {
   cleanName,
   GAME_TYPE_BY_LABEL,
   isDay,
+  own,
   LEAGUE_FORMATS,
   MAX_SIDE_PLAYERS,
   nameKey,
@@ -139,18 +141,20 @@ export function parseImportBatch(body: Obj, now: number, timeZone: string): Pars
     }
     if (games.has(ts)) return; // (the same game in two logs, or in the history and a log: once)
     const label = cleanName(e.gameLabel, 80);
-    const type = code(e.gameType, 40) ?? (label ? GAME_TYPE_BY_LABEL[label.toLowerCase()] ?? null : null);
+    const type = code(e.gameType, 40) ?? (label ? own(GAME_TYPE_BY_LABEL, label.toLowerCase()) : null);
     const team = e.isTeam === true;
     const everyone = new Set([...w, ...l]);
     let scores: Record<string, number> | null = null;
     if (isObj(e.scores)) {
-      scores = {};
+      const kept: Array<[string, number]> = [];
       for (const [n, v] of Object.entries(e.scores)) {
         const k = cleanName(n) === null ? null : nameKey(cleanName(n)!);
         const s = numIn(v, -1_000_000, 1_000_000);
-        if (k !== null && s !== null && everyone.has(k)) scores[k] = s;
+        if (k !== null && s !== null && everyone.has(k) && !kept.some(([x]) => x === k)) kept.push([k, s]);
       }
-      if (Object.keys(scores).length === 0) scores = null;
+      // (fromEntries defines own keys: a player called "__proto__" keeps their score instead of it vanishing into
+      // the object's prototype)
+      scores = kept.length ? Object.fromEntries(kept) : null;
     }
     const mvpName = cleanName(e.mvpName);
     const mvp = mvpName === null ? null : nameKey(mvpName);
@@ -383,9 +387,12 @@ export async function stageBatch(db: SqlDatabase, input: { importId: string; use
   if (counts.players + batch.players.size - knownPlayers.length > MAX_IMPORT_PLAYERS) return { kind: 'too_many_players' };
   const rows = fresh.map((g) => ({ ts: g.ts, data: JSON.stringify(g) }));
   const players = [...batch.players.values()];
+  // (UTF-8 bytes, as they sit on disk - security review 2026-12-07: counted in UTF-16 units, names in Chinese or
+  // emoji took two to three times what was counted; a player's name is stored, and its key twice: row and index)
+  const utf8 = (text: string | null) => (text === null ? 0 : Buffer.byteLength(text, 'utf8'));
   const bytes =
-    rows.reduce((sum, r) => sum + r.data.length + STAGED_ROW_OVERHEAD, 0) +
-    players.reduce((sum, p) => sum + p.name.length * 2 + (p.email?.length ?? 0) + (p.phone?.length ?? 0) + STAGED_ROW_OVERHEAD, 0);
+    rows.reduce((sum, r) => sum + utf8(r.data) + STAGED_ROW_OVERHEAD, 0) +
+    players.reduce((sum, p) => sum + utf8(p.name) + 2 * utf8(p.key) + utf8(p.email) + utf8(p.phone) + STAGED_ROW_OVERHEAD, 0);
   if (imp.staged_bytes + bytes > MAX_IMPORT_BYTES) return { kind: 'too_big' };
   const mine = `EXISTS (SELECT 1 FROM imports i WHERE i.id = ?1 AND i.uploaded_by = ?2 AND i.status = 'uploading')`;
   const statements: SqlStatement[] = [];
@@ -584,7 +591,7 @@ export function preparedFromStaged(
   if (data.league) details.league = data.league;
   const weight = data.league
     ? leagueMatchWeight(data.league.format, data.league.scoreA, data.league.scoreB)
-    : gameWeight(data.type ?? '', data.target, data.unit, data.type ? GAME_TYPE_UNITS[data.type] ?? null : null);
+    : gameWeight(data.type ?? '', data.target, data.unit, data.type ? own(GAME_TYPE_UNITS, data.type) : null);
   return {
     id: newId(),
     clientId: null,
@@ -609,8 +616,8 @@ export function preparedFromStaged(
     weight,
     details: Object.keys(details).length ? JSON.stringify(details) : null,
     players: [
-      ...data.w.map((k) => ({ id: map.get(k)!.id, won: true, name: map.get(k)!.name, score: scores[k] ?? null })),
-      ...data.l.map((k) => ({ id: map.get(k)!.id, won: false, name: map.get(k)!.name, score: scores[k] ?? null })),
+      ...data.w.map((k) => ({ id: map.get(k)!.id, won: true, name: map.get(k)!.name, score: own(scores, k) })),
+      ...data.l.map((k) => ({ id: map.get(k)!.id, won: false, name: map.get(k)!.name, score: own(scores, k) })),
     ],
   };
 }

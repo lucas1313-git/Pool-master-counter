@@ -9,6 +9,7 @@
 //     landing between the route's check and the write can't be stepped around;
 //   * a player's contact details (email_norm, phone_norm) leave this file only for super managers and the managers
 //     of the player's Clubs (the routes decide; never for players, never into an audit row or an email).
+import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { newId } from './crypto.ts';
 import type { SqlDatabase, SqlStatement } from './db.ts';
@@ -21,12 +22,16 @@ export const MAX_GAMES_PER_CLUB = 100_000;
 export const MAX_ROSTER_PER_CLUB = 2_000;
 export const MAX_SESSIONS_LISTED = 100;
 /**
- * What a game is estimated to take on disk, against SPACES_TOTAL_BYTES (D1's 10 GB holds everything): the games
- * row with its six indexes (random UUIDs and a 64-character dedup key: B-trees about two-thirds full), plus per
- * player the game_players row with its three. Measured in SQLite (the format D1 uses), 1,500 games each: about
- * 1,070 bytes for a one-on-one game, 1,680 for two against two - ~470 + ~300 per player. Counted: 640 + 320 per
- * player (1,280 / 1,920), plus the details' and the label's own bytes (test/clubs.test.ts "storage" checks the
- * count stays above what the pages grow by).
+ * What a game is estimated to take on disk, against SPACES_TOTAL_BYTES (D1's 10 GB holds everything) and the Club's
+ * own allowance for games: the games row with its six indexes (random UUIDs and a 64-character dedup key: B-trees
+ * about two-thirds full), plus per player the game_players row with its three. Measured in SQLite (the format D1
+ * uses), 1,500 games each: about 1,070 bytes for a one-on-one game, 1,680 for two against two - ~470 + ~300 per
+ * player. Counted: 640 + 320 per player (1,280 / 1,920), plus the UTF-8 bytes of the text each game carries - its
+ * label, details, client id, race id and game type twice (a row of a few KB fills its page badly), the client id
+ * once more (its index), each player's name one and a half times. (Security review 2026-12-07: the names weren't
+ * counted and the rest by UTF-16 units - 16 against 16 with long emoji names took 2.1 times what was counted, a game
+ * with 2 KB of details 1.5 times: the 8 GiB cap no longer kept D1 under 10 GB.)
+ * test/clubs.test.ts "storage" checks the count stays above what the pages grow by.
  */
 export const GAME_ROW_BYTES = 640;
 export const GAME_PLAYER_ROW_BYTES = 320;
@@ -192,20 +197,24 @@ export async function canSeePlayer(db: SqlDatabase, actor: Actor, playerId: stri
 }
 
 /**
- * True when this user owns or manages EVERY live Club the player is on the roster of (active or not), and there is
- * at least one - what changing a shared player (their contact details, a merge) needs short of a super manager.
+ * True when this user owns or manages EVERY Club the player is on the roster of (active or not) - a deleted one
+ * waiting for its purge included, since it can be restored -, and at least one of them is live: what changing a
+ * shared player (their contact details, a merge) needs short of a super manager. (Security review 2026-12-07: with
+ * the deleted Clubs left out, a manager of the player's only other Club could repoint their address at their own
+ * while that Club waited for its purge - and, signing in, become "the player", who sees every Club once it's back.)
  */
 export async function managesAllClubsOf(db: SqlDatabase, userId: string, playerId: string): Promise<boolean> {
   const row = await db
     .prepare(
       `SELECT COUNT(*) AS clubs,
-         SUM(EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = cp.space_id AND m.user_id = ?2 AND m.role IN ('owner', 'manager'))) AS managed
-       FROM club_players cp JOIN spaces s ON s.id = cp.space_id AND s.deleted_at IS NULL
+         SUM(EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = cp.space_id AND m.user_id = ?2 AND m.role IN ('owner', 'manager'))) AS managed,
+         SUM(s.deleted_at IS NULL) AS live
+       FROM club_players cp JOIN spaces s ON s.id = cp.space_id
        WHERE cp.player_id = ?1`,
     )
     .bind(playerId, userId)
-    .first<{ clubs: number; managed: number | null }>();
-  return !!row && row.clubs > 0 && row.managed === row.clubs;
+    .first<{ clubs: number; managed: number | null; live: number | null }>();
+  return !!row && (row.live ?? 0) > 0 && row.managed === row.clubs;
 }
 
 export interface PlayerClubRow {
@@ -216,15 +225,16 @@ export interface PlayerClubRow {
   active: number;
 }
 
-/** The live Clubs a player is on the roster of (active or not), oldest first. */
-export async function clubsOfPlayer(db: SqlDatabase, playerId: string): Promise<PlayerClubRow[]> {
+/** The live Clubs a player is on the roster of (active or not), oldest first - only those of `only` when given. */
+export async function clubsOfPlayer(db: SqlDatabase, playerId: string, only: string[] | null = null): Promise<PlayerClubRow[]> {
   const { results } = await db
     .prepare(
       `SELECT cp.space_id, s.name AS space_name, s.serial, cp.name, cp.active FROM club_players cp
        JOIN spaces s ON s.id = cp.space_id AND s.deleted_at IS NULL
-       WHERE cp.player_id = ?1 ORDER BY cp.added_at, cp.space_id LIMIT 300`,
+       WHERE cp.player_id = ?1 AND (?2 IS NULL OR cp.space_id IN (SELECT j.value FROM json_each(?2) AS j))
+       ORDER BY cp.added_at, cp.space_id LIMIT 300`,
     )
-    .bind(playerId)
+    .bind(playerId, only === null ? null : JSON.stringify(only))
     .all<PlayerClubRow>();
   return results;
 }
@@ -562,11 +572,25 @@ export function dedupKey(playedAt: number, winners: string[], losers: string[]):
   return createHash('sha256').update(`game:${playedAt}:${side(winners)}|${side(losers)}`, 'utf8').digest('hex');
 }
 
-export function gameSize(g: Pick<PreparedGame, 'players' | 'details' | 'gameLabel'>): number {
-  return GAME_ROW_BYTES + GAME_PLAYER_ROW_BYTES * g.players.length + (g.details?.length ?? 0) + (g.gameLabel?.length ?? 0) * 2;
+export function gameSize(g: Pick<PreparedGame, 'players' | 'details' | 'gameLabel' | 'clientId' | 'raceId' | 'gameType'>): number {
+  const text = (s: string | null) => (s === null ? 0 : Buffer.byteLength(s, 'utf8'));
+  // (the games row's text twice: a row of a few KB leaves the rest of its 4 KB page unused, measured up to 1.9 times
+  // its text; the client id once more for its index; a name half again, for the same reason in game_players)
+  const rowText = text(g.clientId) + text(g.raceId) + text(g.gameType) + text(g.gameLabel) + text(g.details);
+  return (
+    GAME_ROW_BYTES +
+    2 * rowText +
+    text(g.clientId) +
+    g.players.reduce((sum, p) => sum + GAME_PLAYER_ROW_BYTES + Math.ceil(1.5 * text(p.name)), 0)
+  );
 }
 
-export type InsertOutcome = { kind: 'ok'; inserted: string[] } | { kind: 'not_allowed' } | { kind: 'full' } | { kind: 'not_on_roster' };
+export type InsertOutcome =
+  | { kind: 'ok'; inserted: string[] }
+  | { kind: 'not_allowed' }
+  | { kind: 'full' }
+  | { kind: 'quota'; gamesBytes: number; adding: number }
+  | { kind: 'not_on_roster' };
 
 /**
  * Stores finished games in a Club, in one transaction: their day sessions (found or made), the games themselves -
@@ -577,7 +601,17 @@ export type InsertOutcome = { kind: 'ok'; inserted: string[] } | { kind: 'not_al
  */
 export async function insertGames(
   db: SqlDatabase,
-  input: { spaceId: string; actor: Actor; games: PreparedGame[]; source: 'live' | 'import'; importId: string | null; now: number; maxGames?: number },
+  input: {
+    spaceId: string;
+    actor: Actor;
+    games: PreparedGame[];
+    source: 'live' | 'import';
+    importId: string | null;
+    now: number;
+    maxGames?: number;
+    /** What a Club's games may take in all (counted as gameSize counts them): SPACE_QUOTA_BYTES, besides its documents. */
+    maxBytes: number;
+  },
 ): Promise<InsertOutcome> {
   const { spaceId, actor, games, now } = input;
   if (games.length === 0) return { kind: 'ok', inserted: [] };
@@ -614,6 +648,7 @@ export async function insertGames(
     size: gameSize(g),
   }));
   const playerRows = games.flatMap((g) => g.players.map((p) => ({ g: g.id, p: p.id, w: p.won ? 1 : 0, n: p.name, s: p.score })));
+  const adding = gameRows.reduce((sum, g) => sum + g.size, 0);
   const ids = JSON.stringify(games.map((g) => g.id));
   const statements: SqlStatement[] = [
     // (every player must be on this Club's roster - a player merged away a moment ago isn't: the batch fails)
@@ -652,9 +687,22 @@ export async function insertGames(
          FROM json_each(?1) AS j
          WHERE ${live(2)} AND ${authority(2, 6, 8, ['owner', 'manager'])}
            AND (SELECT game_count FROM spaces WHERE id = ?2) + ?3 <= ?9
+           AND (SELECT games_bytes FROM spaces WHERE id = ?2) + ?10 <= ?11
          ON CONFLICT DO NOTHING`,
       )
-      .bind(JSON.stringify(gameRows), spaceId, n, input.source, input.importId, actor.userId, now, sm(actor), input.maxGames ?? MAX_GAMES_PER_CLUB),
+      .bind(
+        JSON.stringify(gameRows),
+        spaceId,
+        n,
+        input.source,
+        input.importId,
+        actor.userId,
+        now,
+        sm(actor),
+        input.maxGames ?? MAX_GAMES_PER_CLUB,
+        adding,
+        input.maxBytes,
+      ),
     db
       .prepare(
         `INSERT INTO game_players (game_id, player_id, won, name, score, played_at, ord, counted)
@@ -691,8 +739,9 @@ export async function insertGames(
       .bind(spaceId, actor.userId, sm(actor))
       .first<{ ok: number }>();
     if (!allowed?.ok) return { kind: 'not_allowed' };
-    const count = await db.prepare('SELECT game_count FROM spaces WHERE id = ?1').bind(spaceId).first<{ game_count: number }>();
+    const count = await db.prepare('SELECT game_count, games_bytes FROM spaces WHERE id = ?1').bind(spaceId).first<{ game_count: number; games_bytes: number }>();
     if ((count?.game_count ?? 0) + n > (input.maxGames ?? MAX_GAMES_PER_CLUB)) return { kind: 'full' };
+    if ((count?.games_bytes ?? 0) + adding > input.maxBytes) return { kind: 'quota', gamesBytes: count?.games_bytes ?? 0, adding };
   }
   return { kind: 'ok', inserted: games.map((g) => g.id).filter((id) => inserted.has(id)) };
 }
@@ -953,23 +1002,25 @@ export const ONBOARDED_GAMES = PROVISIONAL_GAMES;
 // ---- a player's history ----------------------------------------------------------------------
 
 /**
- * What of a player's history this user sees (decision 4): everything - their own (the account linked to them),
- * as a manager of a Club the player is on the roster of, or as a super manager - or only the games of the live
- * Clubs the user is a member of where the player is or was on the roster (a member with the player role sees their
- * own Club's games). null: nothing at all (the route answers 404, as for an unknown player).
+ * What of a player's history this user sees (decision 4, narrowed by the security review of 2026-12-07 - the owner
+ * can widen it again): everything only for the player themselves (the account linked to them) and super managers.
+ * Anyone else - a Club's owner and managers included - sees only the games of the live Clubs they are a member of
+ * (any role) where the player is or was on the roster: never another Club's games, name or serial. (It was "every
+ * Club" for the managers of any of the player's Clubs: anyone who made a free Club and knew a person's email and
+ * phone could add them - the automatic match - and so read their whole history everywhere.) null: nothing at all
+ * (the route answers 404, as for an unknown player).
  */
 export async function historyScope(db: SqlDatabase, actor: Actor, player: PlayerRow): Promise<'all' | string[] | null> {
   if (actor.siteManager || player.user_id === actor.userId) return 'all';
   const { results } = await db
     .prepare(
-      `SELECT cp.space_id, cp.active, m.role FROM club_players cp
+      `SELECT cp.space_id FROM club_players cp
        JOIN space_members m ON m.space_id = cp.space_id AND m.user_id = ?2
        JOIN spaces s ON s.id = cp.space_id AND s.deleted_at IS NULL
-       WHERE cp.player_id = ?1`,
+       WHERE cp.player_id = ?1 ORDER BY cp.added_at, cp.space_id`,
     )
     .bind(player.id, actor.userId)
-    .all<{ space_id: string; active: number; role: SpaceRole }>();
-  if (results.some((r) => r.active === 1 && (r.role === 'owner' || r.role === 'manager'))) return 'all';
+    .all<{ space_id: string }>();
   return results.length ? results.map((r) => r.space_id) : null;
 }
 
