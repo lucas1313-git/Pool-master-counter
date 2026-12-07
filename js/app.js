@@ -9532,6 +9532,12 @@
 
   // ---- two tips on the board, once: + and ⚙️ Quick settings ----
   var BOARD_TIPS_KEY = "poolMasterCounter.boardTipsSeen.v1";
+  // (the first-visit tips still to come: a game just started says nothing more - its "Let's play!" would
+  // land on the tips' bubbles, 2026-12-07)
+  function boardTipsPending() {
+    if (!featureOn("tips")) return false;
+    try { return localStorage.getItem(BOARD_TIPS_KEY) !== "1"; } catch (e) { return false; }
+  }
   function showBoardTips() {
     if (!featureOn("tips")) return; // (🧩 Tips hidden)
     try { if (localStorage.getItem(BOARD_TIPS_KEY) === "1") return; } catch (e) {}
@@ -27185,7 +27191,7 @@
     closeWizard();
     setFocusMode(true);
     trackAction("game_started", function () { return Object.assign({ kind: "wizard", players_count: activePlayers().length, race_target: state.raceToWinsTarget || 1 }, analyticsGameParams()); });
-    showToast(T("toast.letsPlay"));
+    if (!boardTipsPending()) showToast(T("toast.letsPlay"));
   }
 
   // Shared by startQuickCounter and startJustACounter - flips on the
@@ -27420,7 +27426,7 @@
     startNewSession(true, "new_game");
     setFocusMode(true);
     trackAction("game_started", function () { return Object.assign({ kind: noStatsMode ? "quick_no_names" : "quick", players_count: activePlayers().length }, analyticsGameParams()); });
-    showToast(T("toast.letsPlay"));
+    if (!boardTipsPending()) showToast(T("toast.letsPlay"));
     if (line.length) showBannerNotice(T("winnerStays.autoOn", { game: GAME_TYPES[state.currentGame.gameType].label, a: p1.name, b: p2.name, next: line[0].name }));
   }
 
