@@ -48,7 +48,9 @@ function forWebsite(rel, code) {
   if (path.extname(rel) === ".html" && rel !== "welcome.html") return code.split('href="index.html"').join('href="play"');
   return code;
 }
-const DIRS = ["css", "js", "languages", "icons", "camera", "data", "settings", "rules", "docs/screenshots"];
+const DIRS = ["css", "js", "languages", "icons", "camera", "data", "settings", "rules", "docs/screenshots",
+  // 🎱 the marketing pages, at poolmastercounter.com/marketing/ (2026-12-07, the owner: "publish these pages in the main repository, under a folder")
+  "marketing"];
 // source-only files inside the copied folders
 // (js/lib/rating.d.ts: the rating rules' types, for the accounts server's TypeScript only)
 const SKIP = [/(^|\/)README\.md$/, /^camera\/models\/(osnet|dinov2|depth|segment)\/convert\.py$/, /(^|\/)\.DS_Store$/, /\.d\.ts$/];

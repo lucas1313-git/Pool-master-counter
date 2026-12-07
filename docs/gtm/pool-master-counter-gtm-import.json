@@ -1,6 +1,6 @@
 {
   "exportFormatVersion": 2,
-  "exportTime": "2026-12-07 12:00:00",
+  "exportTime": "2026-12-07 13:00:00",
   "containerVersion": {
     "accountId": "6435789433",
     "containerId": "326492803",
@@ -110,6 +110,36 @@
             "type": "LIST",
             "key": "eventSettingsTable",
             "list": [
+              {
+                "type": "MAP",
+                "map": [
+                  {
+                    "type": "TEMPLATE",
+                    "key": "parameter",
+                    "value": "page"
+                  },
+                  {
+                    "type": "TEMPLATE",
+                    "key": "parameterValue",
+                    "value": "{{DLV - page}}"
+                  }
+                ]
+              },
+              {
+                "type": "MAP",
+                "map": [
+                  {
+                    "type": "TEMPLATE",
+                    "key": "parameter",
+                    "value": "screen"
+                  },
+                  {
+                    "type": "TEMPLATE",
+                    "key": "parameterValue",
+                    "value": "{{DLV - screen}}"
+                  }
+                ]
+              },
               {
                 "type": "MAP",
                 "map": [
@@ -311,6 +341,156 @@
                   {
                     "type": "TEMPLATE",
                     "key": "parameter",
+                    "value": "opponent_refs"
+                  },
+                  {
+                    "type": "TEMPLATE",
+                    "key": "parameterValue",
+                    "value": "{{DLV - opponent_refs}}"
+                  }
+                ]
+              },
+              {
+                "type": "MAP",
+                "map": [
+                  {
+                    "type": "TEMPLATE",
+                    "key": "parameter",
+                    "value": "winner_refs"
+                  },
+                  {
+                    "type": "TEMPLATE",
+                    "key": "parameterValue",
+                    "value": "{{DLV - winner_refs}}"
+                  }
+                ]
+              },
+              {
+                "type": "MAP",
+                "map": [
+                  {
+                    "type": "TEMPLATE",
+                    "key": "parameter",
+                    "value": "winner_ref"
+                  },
+                  {
+                    "type": "TEMPLATE",
+                    "key": "parameterValue",
+                    "value": "{{DLV - winner_ref}}"
+                  }
+                ]
+              },
+              {
+                "type": "MAP",
+                "map": [
+                  {
+                    "type": "TEMPLATE",
+                    "key": "parameter",
+                    "value": "loser_ref"
+                  },
+                  {
+                    "type": "TEMPLATE",
+                    "key": "parameterValue",
+                    "value": "{{DLV - loser_ref}}"
+                  }
+                ]
+              },
+              {
+                "type": "MAP",
+                "map": [
+                  {
+                    "type": "TEMPLATE",
+                    "key": "parameter",
+                    "value": "skunk"
+                  },
+                  {
+                    "type": "TEMPLATE",
+                    "key": "parameterValue",
+                    "value": "{{DLV - skunk}}"
+                  }
+                ]
+              },
+              {
+                "type": "MAP",
+                "map": [
+                  {
+                    "type": "TEMPLATE",
+                    "key": "parameter",
+                    "value": "race_target"
+                  },
+                  {
+                    "type": "TEMPLATE",
+                    "key": "parameterValue",
+                    "value": "{{DLV - race_target}}"
+                  }
+                ]
+              },
+              {
+                "type": "MAP",
+                "map": [
+                  {
+                    "type": "TEMPLATE",
+                    "key": "parameter",
+                    "value": "race_score"
+                  },
+                  {
+                    "type": "TEMPLATE",
+                    "key": "parameterValue",
+                    "value": "{{DLV - race_score}}"
+                  }
+                ]
+              },
+              {
+                "type": "MAP",
+                "map": [
+                  {
+                    "type": "TEMPLATE",
+                    "key": "parameter",
+                    "value": "method"
+                  },
+                  {
+                    "type": "TEMPLATE",
+                    "key": "parameterValue",
+                    "value": "{{DLV - method}}"
+                  }
+                ]
+              },
+              {
+                "type": "MAP",
+                "map": [
+                  {
+                    "type": "TEMPLATE",
+                    "key": "parameter",
+                    "value": "kind"
+                  },
+                  {
+                    "type": "TEMPLATE",
+                    "key": "parameterValue",
+                    "value": "{{DLV - kind}}"
+                  }
+                ]
+              },
+              {
+                "type": "MAP",
+                "map": [
+                  {
+                    "type": "TEMPLATE",
+                    "key": "parameter",
+                    "value": "players_count"
+                  },
+                  {
+                    "type": "TEMPLATE",
+                    "key": "parameterValue",
+                    "value": "{{DLV - players_count}}"
+                  }
+                ]
+              },
+              {
+                "type": "MAP",
+                "map": [
+                  {
+                    "type": "TEMPLATE",
+                    "key": "parameter",
                     "value": "players_now"
                   },
                   {
@@ -326,12 +506,12 @@
                   {
                     "type": "TEMPLATE",
                     "key": "parameter",
-                    "value": "page"
+                    "value": "opponents_count"
                   },
                   {
                     "type": "TEMPLATE",
                     "key": "parameterValue",
-                    "value": "{{DLV - page}}"
+                    "value": "{{DLV - opponents_count}}"
                   }
                 ]
               },
@@ -341,12 +521,27 @@
                   {
                     "type": "TEMPLATE",
                     "key": "parameter",
-                    "value": "screen"
+                    "value": "duration_s"
                   },
                   {
                     "type": "TEMPLATE",
                     "key": "parameterValue",
-                    "value": "{{DLV - screen}}"
+                    "value": "{{DLV - duration_s}}"
+                  }
+                ]
+              },
+              {
+                "type": "MAP",
+                "map": [
+                  {
+                    "type": "TEMPLATE",
+                    "key": "parameter",
+                    "value": "count"
+                  },
+                  {
+                    "type": "TEMPLATE",
+                    "key": "parameterValue",
+                    "value": "{{DLV - count}}"
                   }
                 ]
               },
@@ -459,7 +654,7 @@
               {
                 "type": "TEMPLATE",
                 "key": "arg1",
-                "value": "^(page_view|ui_click|click_[a-z0-9_]+|setting_change|game_recorded|player_win|player_loss|player_added)$"
+                "value": "^[a-z][a-z0-9_]{0,39}$"
               }
             ]
           }
@@ -471,342 +666,6 @@
         "accountId": "6435789433",
         "containerId": "326492803",
         "variableId": "1",
-        "name": "DLV - control",
-        "type": "v",
-        "parameter": [
-          {
-            "type": "INTEGER",
-            "key": "dataLayerVersion",
-            "value": "2"
-          },
-          {
-            "type": "BOOLEAN",
-            "key": "setDefaultValue",
-            "value": "false"
-          },
-          {
-            "type": "TEMPLATE",
-            "key": "name",
-            "value": "control"
-          }
-        ]
-      },
-      {
-        "accountId": "6435789433",
-        "containerId": "326492803",
-        "variableId": "2",
-        "name": "DLV - area",
-        "type": "v",
-        "parameter": [
-          {
-            "type": "INTEGER",
-            "key": "dataLayerVersion",
-            "value": "2"
-          },
-          {
-            "type": "BOOLEAN",
-            "key": "setDefaultValue",
-            "value": "false"
-          },
-          {
-            "type": "TEMPLATE",
-            "key": "name",
-            "value": "area"
-          }
-        ]
-      },
-      {
-        "accountId": "6435789433",
-        "containerId": "326492803",
-        "variableId": "3",
-        "name": "DLV - opening",
-        "type": "v",
-        "parameter": [
-          {
-            "type": "INTEGER",
-            "key": "dataLayerVersion",
-            "value": "2"
-          },
-          {
-            "type": "BOOLEAN",
-            "key": "setDefaultValue",
-            "value": "false"
-          },
-          {
-            "type": "TEMPLATE",
-            "key": "name",
-            "value": "opening"
-          }
-        ]
-      },
-      {
-        "accountId": "6435789433",
-        "containerId": "326492803",
-        "variableId": "4",
-        "name": "DLV - choice",
-        "type": "v",
-        "parameter": [
-          {
-            "type": "INTEGER",
-            "key": "dataLayerVersion",
-            "value": "2"
-          },
-          {
-            "type": "BOOLEAN",
-            "key": "setDefaultValue",
-            "value": "false"
-          },
-          {
-            "type": "TEMPLATE",
-            "key": "name",
-            "value": "choice"
-          }
-        ]
-      },
-      {
-        "accountId": "6435789433",
-        "containerId": "326492803",
-        "variableId": "5",
-        "name": "DLV - game_type",
-        "type": "v",
-        "parameter": [
-          {
-            "type": "INTEGER",
-            "key": "dataLayerVersion",
-            "value": "2"
-          },
-          {
-            "type": "BOOLEAN",
-            "key": "setDefaultValue",
-            "value": "false"
-          },
-          {
-            "type": "TEMPLATE",
-            "key": "name",
-            "value": "game_type"
-          }
-        ]
-      },
-      {
-        "accountId": "6435789433",
-        "containerId": "326492803",
-        "variableId": "6",
-        "name": "DLV - unit",
-        "type": "v",
-        "parameter": [
-          {
-            "type": "INTEGER",
-            "key": "dataLayerVersion",
-            "value": "2"
-          },
-          {
-            "type": "BOOLEAN",
-            "key": "setDefaultValue",
-            "value": "false"
-          },
-          {
-            "type": "TEMPLATE",
-            "key": "name",
-            "value": "unit"
-          }
-        ]
-      },
-      {
-        "accountId": "6435789433",
-        "containerId": "326492803",
-        "variableId": "7",
-        "name": "DLV - target",
-        "type": "v",
-        "parameter": [
-          {
-            "type": "INTEGER",
-            "key": "dataLayerVersion",
-            "value": "2"
-          },
-          {
-            "type": "BOOLEAN",
-            "key": "setDefaultValue",
-            "value": "false"
-          },
-          {
-            "type": "TEMPLATE",
-            "key": "name",
-            "value": "target"
-          }
-        ]
-      },
-      {
-        "accountId": "6435789433",
-        "containerId": "326492803",
-        "variableId": "8",
-        "name": "DLV - team",
-        "type": "v",
-        "parameter": [
-          {
-            "type": "INTEGER",
-            "key": "dataLayerVersion",
-            "value": "2"
-          },
-          {
-            "type": "BOOLEAN",
-            "key": "setDefaultValue",
-            "value": "false"
-          },
-          {
-            "type": "TEMPLATE",
-            "key": "name",
-            "value": "team"
-          }
-        ]
-      },
-      {
-        "accountId": "6435789433",
-        "containerId": "326492803",
-        "variableId": "9",
-        "name": "DLV - rotating_teams",
-        "type": "v",
-        "parameter": [
-          {
-            "type": "INTEGER",
-            "key": "dataLayerVersion",
-            "value": "2"
-          },
-          {
-            "type": "BOOLEAN",
-            "key": "setDefaultValue",
-            "value": "false"
-          },
-          {
-            "type": "TEMPLATE",
-            "key": "name",
-            "value": "rotating_teams"
-          }
-        ]
-      },
-      {
-        "accountId": "6435789433",
-        "containerId": "326492803",
-        "variableId": "10",
-        "name": "DLV - via",
-        "type": "v",
-        "parameter": [
-          {
-            "type": "INTEGER",
-            "key": "dataLayerVersion",
-            "value": "2"
-          },
-          {
-            "type": "BOOLEAN",
-            "key": "setDefaultValue",
-            "value": "false"
-          },
-          {
-            "type": "TEMPLATE",
-            "key": "name",
-            "value": "via"
-          }
-        ]
-      },
-      {
-        "accountId": "6435789433",
-        "containerId": "326492803",
-        "variableId": "11",
-        "name": "DLV - mode",
-        "type": "v",
-        "parameter": [
-          {
-            "type": "INTEGER",
-            "key": "dataLayerVersion",
-            "value": "2"
-          },
-          {
-            "type": "BOOLEAN",
-            "key": "setDefaultValue",
-            "value": "false"
-          },
-          {
-            "type": "TEMPLATE",
-            "key": "name",
-            "value": "mode"
-          }
-        ]
-      },
-      {
-        "accountId": "6435789433",
-        "containerId": "326492803",
-        "variableId": "12",
-        "name": "DLV - player_ref",
-        "type": "v",
-        "parameter": [
-          {
-            "type": "INTEGER",
-            "key": "dataLayerVersion",
-            "value": "2"
-          },
-          {
-            "type": "BOOLEAN",
-            "key": "setDefaultValue",
-            "value": "false"
-          },
-          {
-            "type": "TEMPLATE",
-            "key": "name",
-            "value": "player_ref"
-          }
-        ]
-      },
-      {
-        "accountId": "6435789433",
-        "containerId": "326492803",
-        "variableId": "13",
-        "name": "DLV - won_race",
-        "type": "v",
-        "parameter": [
-          {
-            "type": "INTEGER",
-            "key": "dataLayerVersion",
-            "value": "2"
-          },
-          {
-            "type": "BOOLEAN",
-            "key": "setDefaultValue",
-            "value": "false"
-          },
-          {
-            "type": "TEMPLATE",
-            "key": "name",
-            "value": "won_race"
-          }
-        ]
-      },
-      {
-        "accountId": "6435789433",
-        "containerId": "326492803",
-        "variableId": "14",
-        "name": "DLV - players_now",
-        "type": "v",
-        "parameter": [
-          {
-            "type": "INTEGER",
-            "key": "dataLayerVersion",
-            "value": "2"
-          },
-          {
-            "type": "BOOLEAN",
-            "key": "setDefaultValue",
-            "value": "false"
-          },
-          {
-            "type": "TEMPLATE",
-            "key": "name",
-            "value": "players_now"
-          }
-        ]
-      },
-      {
-        "accountId": "6435789433",
-        "containerId": "326492803",
-        "variableId": "15",
         "name": "DLV - page",
         "type": "v",
         "parameter": [
@@ -830,7 +689,7 @@
       {
         "accountId": "6435789433",
         "containerId": "326492803",
-        "variableId": "16",
+        "variableId": "2",
         "name": "DLV - screen",
         "type": "v",
         "parameter": [
@@ -854,7 +713,655 @@
       {
         "accountId": "6435789433",
         "containerId": "326492803",
+        "variableId": "3",
+        "name": "DLV - control",
+        "type": "v",
+        "parameter": [
+          {
+            "type": "INTEGER",
+            "key": "dataLayerVersion",
+            "value": "2"
+          },
+          {
+            "type": "BOOLEAN",
+            "key": "setDefaultValue",
+            "value": "false"
+          },
+          {
+            "type": "TEMPLATE",
+            "key": "name",
+            "value": "control"
+          }
+        ]
+      },
+      {
+        "accountId": "6435789433",
+        "containerId": "326492803",
+        "variableId": "4",
+        "name": "DLV - area",
+        "type": "v",
+        "parameter": [
+          {
+            "type": "INTEGER",
+            "key": "dataLayerVersion",
+            "value": "2"
+          },
+          {
+            "type": "BOOLEAN",
+            "key": "setDefaultValue",
+            "value": "false"
+          },
+          {
+            "type": "TEMPLATE",
+            "key": "name",
+            "value": "area"
+          }
+        ]
+      },
+      {
+        "accountId": "6435789433",
+        "containerId": "326492803",
+        "variableId": "5",
+        "name": "DLV - opening",
+        "type": "v",
+        "parameter": [
+          {
+            "type": "INTEGER",
+            "key": "dataLayerVersion",
+            "value": "2"
+          },
+          {
+            "type": "BOOLEAN",
+            "key": "setDefaultValue",
+            "value": "false"
+          },
+          {
+            "type": "TEMPLATE",
+            "key": "name",
+            "value": "opening"
+          }
+        ]
+      },
+      {
+        "accountId": "6435789433",
+        "containerId": "326492803",
+        "variableId": "6",
+        "name": "DLV - choice",
+        "type": "v",
+        "parameter": [
+          {
+            "type": "INTEGER",
+            "key": "dataLayerVersion",
+            "value": "2"
+          },
+          {
+            "type": "BOOLEAN",
+            "key": "setDefaultValue",
+            "value": "false"
+          },
+          {
+            "type": "TEMPLATE",
+            "key": "name",
+            "value": "choice"
+          }
+        ]
+      },
+      {
+        "accountId": "6435789433",
+        "containerId": "326492803",
+        "variableId": "7",
+        "name": "DLV - game_type",
+        "type": "v",
+        "parameter": [
+          {
+            "type": "INTEGER",
+            "key": "dataLayerVersion",
+            "value": "2"
+          },
+          {
+            "type": "BOOLEAN",
+            "key": "setDefaultValue",
+            "value": "false"
+          },
+          {
+            "type": "TEMPLATE",
+            "key": "name",
+            "value": "game_type"
+          }
+        ]
+      },
+      {
+        "accountId": "6435789433",
+        "containerId": "326492803",
+        "variableId": "8",
+        "name": "DLV - unit",
+        "type": "v",
+        "parameter": [
+          {
+            "type": "INTEGER",
+            "key": "dataLayerVersion",
+            "value": "2"
+          },
+          {
+            "type": "BOOLEAN",
+            "key": "setDefaultValue",
+            "value": "false"
+          },
+          {
+            "type": "TEMPLATE",
+            "key": "name",
+            "value": "unit"
+          }
+        ]
+      },
+      {
+        "accountId": "6435789433",
+        "containerId": "326492803",
+        "variableId": "9",
+        "name": "DLV - target",
+        "type": "v",
+        "parameter": [
+          {
+            "type": "INTEGER",
+            "key": "dataLayerVersion",
+            "value": "2"
+          },
+          {
+            "type": "BOOLEAN",
+            "key": "setDefaultValue",
+            "value": "false"
+          },
+          {
+            "type": "TEMPLATE",
+            "key": "name",
+            "value": "target"
+          }
+        ]
+      },
+      {
+        "accountId": "6435789433",
+        "containerId": "326492803",
+        "variableId": "10",
+        "name": "DLV - team",
+        "type": "v",
+        "parameter": [
+          {
+            "type": "INTEGER",
+            "key": "dataLayerVersion",
+            "value": "2"
+          },
+          {
+            "type": "BOOLEAN",
+            "key": "setDefaultValue",
+            "value": "false"
+          },
+          {
+            "type": "TEMPLATE",
+            "key": "name",
+            "value": "team"
+          }
+        ]
+      },
+      {
+        "accountId": "6435789433",
+        "containerId": "326492803",
+        "variableId": "11",
+        "name": "DLV - rotating_teams",
+        "type": "v",
+        "parameter": [
+          {
+            "type": "INTEGER",
+            "key": "dataLayerVersion",
+            "value": "2"
+          },
+          {
+            "type": "BOOLEAN",
+            "key": "setDefaultValue",
+            "value": "false"
+          },
+          {
+            "type": "TEMPLATE",
+            "key": "name",
+            "value": "rotating_teams"
+          }
+        ]
+      },
+      {
+        "accountId": "6435789433",
+        "containerId": "326492803",
+        "variableId": "12",
+        "name": "DLV - via",
+        "type": "v",
+        "parameter": [
+          {
+            "type": "INTEGER",
+            "key": "dataLayerVersion",
+            "value": "2"
+          },
+          {
+            "type": "BOOLEAN",
+            "key": "setDefaultValue",
+            "value": "false"
+          },
+          {
+            "type": "TEMPLATE",
+            "key": "name",
+            "value": "via"
+          }
+        ]
+      },
+      {
+        "accountId": "6435789433",
+        "containerId": "326492803",
+        "variableId": "13",
+        "name": "DLV - mode",
+        "type": "v",
+        "parameter": [
+          {
+            "type": "INTEGER",
+            "key": "dataLayerVersion",
+            "value": "2"
+          },
+          {
+            "type": "BOOLEAN",
+            "key": "setDefaultValue",
+            "value": "false"
+          },
+          {
+            "type": "TEMPLATE",
+            "key": "name",
+            "value": "mode"
+          }
+        ]
+      },
+      {
+        "accountId": "6435789433",
+        "containerId": "326492803",
+        "variableId": "14",
+        "name": "DLV - player_ref",
+        "type": "v",
+        "parameter": [
+          {
+            "type": "INTEGER",
+            "key": "dataLayerVersion",
+            "value": "2"
+          },
+          {
+            "type": "BOOLEAN",
+            "key": "setDefaultValue",
+            "value": "false"
+          },
+          {
+            "type": "TEMPLATE",
+            "key": "name",
+            "value": "player_ref"
+          }
+        ]
+      },
+      {
+        "accountId": "6435789433",
+        "containerId": "326492803",
+        "variableId": "15",
+        "name": "DLV - won_race",
+        "type": "v",
+        "parameter": [
+          {
+            "type": "INTEGER",
+            "key": "dataLayerVersion",
+            "value": "2"
+          },
+          {
+            "type": "BOOLEAN",
+            "key": "setDefaultValue",
+            "value": "false"
+          },
+          {
+            "type": "TEMPLATE",
+            "key": "name",
+            "value": "won_race"
+          }
+        ]
+      },
+      {
+        "accountId": "6435789433",
+        "containerId": "326492803",
+        "variableId": "16",
+        "name": "DLV - opponent_refs",
+        "type": "v",
+        "parameter": [
+          {
+            "type": "INTEGER",
+            "key": "dataLayerVersion",
+            "value": "2"
+          },
+          {
+            "type": "BOOLEAN",
+            "key": "setDefaultValue",
+            "value": "false"
+          },
+          {
+            "type": "TEMPLATE",
+            "key": "name",
+            "value": "opponent_refs"
+          }
+        ]
+      },
+      {
+        "accountId": "6435789433",
+        "containerId": "326492803",
         "variableId": "17",
+        "name": "DLV - winner_refs",
+        "type": "v",
+        "parameter": [
+          {
+            "type": "INTEGER",
+            "key": "dataLayerVersion",
+            "value": "2"
+          },
+          {
+            "type": "BOOLEAN",
+            "key": "setDefaultValue",
+            "value": "false"
+          },
+          {
+            "type": "TEMPLATE",
+            "key": "name",
+            "value": "winner_refs"
+          }
+        ]
+      },
+      {
+        "accountId": "6435789433",
+        "containerId": "326492803",
+        "variableId": "18",
+        "name": "DLV - winner_ref",
+        "type": "v",
+        "parameter": [
+          {
+            "type": "INTEGER",
+            "key": "dataLayerVersion",
+            "value": "2"
+          },
+          {
+            "type": "BOOLEAN",
+            "key": "setDefaultValue",
+            "value": "false"
+          },
+          {
+            "type": "TEMPLATE",
+            "key": "name",
+            "value": "winner_ref"
+          }
+        ]
+      },
+      {
+        "accountId": "6435789433",
+        "containerId": "326492803",
+        "variableId": "19",
+        "name": "DLV - loser_ref",
+        "type": "v",
+        "parameter": [
+          {
+            "type": "INTEGER",
+            "key": "dataLayerVersion",
+            "value": "2"
+          },
+          {
+            "type": "BOOLEAN",
+            "key": "setDefaultValue",
+            "value": "false"
+          },
+          {
+            "type": "TEMPLATE",
+            "key": "name",
+            "value": "loser_ref"
+          }
+        ]
+      },
+      {
+        "accountId": "6435789433",
+        "containerId": "326492803",
+        "variableId": "20",
+        "name": "DLV - skunk",
+        "type": "v",
+        "parameter": [
+          {
+            "type": "INTEGER",
+            "key": "dataLayerVersion",
+            "value": "2"
+          },
+          {
+            "type": "BOOLEAN",
+            "key": "setDefaultValue",
+            "value": "false"
+          },
+          {
+            "type": "TEMPLATE",
+            "key": "name",
+            "value": "skunk"
+          }
+        ]
+      },
+      {
+        "accountId": "6435789433",
+        "containerId": "326492803",
+        "variableId": "21",
+        "name": "DLV - race_target",
+        "type": "v",
+        "parameter": [
+          {
+            "type": "INTEGER",
+            "key": "dataLayerVersion",
+            "value": "2"
+          },
+          {
+            "type": "BOOLEAN",
+            "key": "setDefaultValue",
+            "value": "false"
+          },
+          {
+            "type": "TEMPLATE",
+            "key": "name",
+            "value": "race_target"
+          }
+        ]
+      },
+      {
+        "accountId": "6435789433",
+        "containerId": "326492803",
+        "variableId": "22",
+        "name": "DLV - race_score",
+        "type": "v",
+        "parameter": [
+          {
+            "type": "INTEGER",
+            "key": "dataLayerVersion",
+            "value": "2"
+          },
+          {
+            "type": "BOOLEAN",
+            "key": "setDefaultValue",
+            "value": "false"
+          },
+          {
+            "type": "TEMPLATE",
+            "key": "name",
+            "value": "race_score"
+          }
+        ]
+      },
+      {
+        "accountId": "6435789433",
+        "containerId": "326492803",
+        "variableId": "23",
+        "name": "DLV - method",
+        "type": "v",
+        "parameter": [
+          {
+            "type": "INTEGER",
+            "key": "dataLayerVersion",
+            "value": "2"
+          },
+          {
+            "type": "BOOLEAN",
+            "key": "setDefaultValue",
+            "value": "false"
+          },
+          {
+            "type": "TEMPLATE",
+            "key": "name",
+            "value": "method"
+          }
+        ]
+      },
+      {
+        "accountId": "6435789433",
+        "containerId": "326492803",
+        "variableId": "24",
+        "name": "DLV - kind",
+        "type": "v",
+        "parameter": [
+          {
+            "type": "INTEGER",
+            "key": "dataLayerVersion",
+            "value": "2"
+          },
+          {
+            "type": "BOOLEAN",
+            "key": "setDefaultValue",
+            "value": "false"
+          },
+          {
+            "type": "TEMPLATE",
+            "key": "name",
+            "value": "kind"
+          }
+        ]
+      },
+      {
+        "accountId": "6435789433",
+        "containerId": "326492803",
+        "variableId": "25",
+        "name": "DLV - players_count",
+        "type": "v",
+        "parameter": [
+          {
+            "type": "INTEGER",
+            "key": "dataLayerVersion",
+            "value": "2"
+          },
+          {
+            "type": "BOOLEAN",
+            "key": "setDefaultValue",
+            "value": "false"
+          },
+          {
+            "type": "TEMPLATE",
+            "key": "name",
+            "value": "players_count"
+          }
+        ]
+      },
+      {
+        "accountId": "6435789433",
+        "containerId": "326492803",
+        "variableId": "26",
+        "name": "DLV - players_now",
+        "type": "v",
+        "parameter": [
+          {
+            "type": "INTEGER",
+            "key": "dataLayerVersion",
+            "value": "2"
+          },
+          {
+            "type": "BOOLEAN",
+            "key": "setDefaultValue",
+            "value": "false"
+          },
+          {
+            "type": "TEMPLATE",
+            "key": "name",
+            "value": "players_now"
+          }
+        ]
+      },
+      {
+        "accountId": "6435789433",
+        "containerId": "326492803",
+        "variableId": "27",
+        "name": "DLV - opponents_count",
+        "type": "v",
+        "parameter": [
+          {
+            "type": "INTEGER",
+            "key": "dataLayerVersion",
+            "value": "2"
+          },
+          {
+            "type": "BOOLEAN",
+            "key": "setDefaultValue",
+            "value": "false"
+          },
+          {
+            "type": "TEMPLATE",
+            "key": "name",
+            "value": "opponents_count"
+          }
+        ]
+      },
+      {
+        "accountId": "6435789433",
+        "containerId": "326492803",
+        "variableId": "28",
+        "name": "DLV - duration_s",
+        "type": "v",
+        "parameter": [
+          {
+            "type": "INTEGER",
+            "key": "dataLayerVersion",
+            "value": "2"
+          },
+          {
+            "type": "BOOLEAN",
+            "key": "setDefaultValue",
+            "value": "false"
+          },
+          {
+            "type": "TEMPLATE",
+            "key": "name",
+            "value": "duration_s"
+          }
+        ]
+      },
+      {
+        "accountId": "6435789433",
+        "containerId": "326492803",
+        "variableId": "29",
+        "name": "DLV - count",
+        "type": "v",
+        "parameter": [
+          {
+            "type": "INTEGER",
+            "key": "dataLayerVersion",
+            "value": "2"
+          },
+          {
+            "type": "BOOLEAN",
+            "key": "setDefaultValue",
+            "value": "false"
+          },
+          {
+            "type": "TEMPLATE",
+            "key": "name",
+            "value": "count"
+          }
+        ]
+      },
+      {
+        "accountId": "6435789433",
+        "containerId": "326492803",
+        "variableId": "30",
         "name": "DLV - page_location",
         "type": "v",
         "parameter": [
@@ -878,7 +1385,7 @@
       {
         "accountId": "6435789433",
         "containerId": "326492803",
-        "variableId": "18",
+        "variableId": "31",
         "name": "DLV - page_title",
         "type": "v",
         "parameter": [
@@ -902,7 +1409,7 @@
       {
         "accountId": "6435789433",
         "containerId": "326492803",
-        "variableId": "19",
+        "variableId": "32",
         "name": "DLV - page_referrer",
         "type": "v",
         "parameter": [
@@ -926,7 +1433,7 @@
       {
         "accountId": "6435789433",
         "containerId": "326492803",
-        "variableId": "20",
+        "variableId": "33",
         "name": "DLV - app_version",
         "type": "v",
         "parameter": [
@@ -950,7 +1457,7 @@
       {
         "accountId": "6435789433",
         "containerId": "326492803",
-        "variableId": "21",
+        "variableId": "34",
         "name": "DLV - ui_language",
         "type": "v",
         "parameter": [
