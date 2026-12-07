@@ -527,7 +527,8 @@ async function signIn(u) {
     const asked = await rx.evaluate(() => [...document.querySelectorAll("#askedList > li")].map((li) => li.textContent));
     check("…“Invitations you asked for”: both, Waiting, by the address's hint, his name as text, Take back…", asked.length === 2 && asked.every((t) => /Waiting/.test(t) && /\*\*\*@example\.com/.test(t) && t.includes(REX_NAME) && /Take back…/.test(t)) && !(await pwned(rx)).flag && !(await pwned(rx)).img, asked);
     const rexMail = (await outbox(olive.email)).find((x) => x.kind === "invite-request");
-    check("…Olive gets the email: who asks (Rex's confirmed address), a /manage?request= link - no player name, no Club name", !!rexMail && /\/manage\?request=[A-Za-z0-9_-]{43}$/.test(rexMail.link) && rexMail.text.includes(rex.email) && !rexMail.text.includes("Rex <img") && !rexMail.text.includes("Tuesday"), rexMail && rexMail.link);
+    // (security review 2026-12-07, finding 4: not even who asks - an address is text its owner picks; the page says who)
+    check("…Olive gets the email: a /manage?request= link - no address of who asks, no player name, no Club name", !!rexMail && /\/manage\?request=[A-Za-z0-9_-]{43}$/.test(rexMail.link) && !rexMail.text.includes(rex.email) &&!rexMail.text.includes("Rex <img") && !rexMail.text.includes("Tuesday"), rexMail && rexMail.link);
     check("…and the address nobody has gets nothing", !(await outbox("nobody.e2e@example.com")).some((x) => x.kind === "invite-request"));
     const reqToken = new URL(rexMail.link).searchParams.get("request");
     const reqPath = new URL(rexMail.link).pathname + new URL(rexMail.link).search;

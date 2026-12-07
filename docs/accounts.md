@@ -102,6 +102,18 @@ For the owner to decide or know:
    refused by the server; contacts (`poolMasterCounter.contacts.v1`) would be readable by every player.
    Owners and managers see members' and requesters' email addresses.
 
+## Red-team pass on Clubs joining, invitation requests and the phone number (2026-12-07)
+
+The third pass, on the changes that let anyone with the code in at once, invitations join by themselves,
+"request an invitation" and the phone number - local Node + SQLite and workerd + local D1 only:
+[security-review-2026-12-07-clubs-join.md](security-review-2026-12-07-clubs-join.md). Fixed in `accounts/`, each
+with a test that fails without its fix: a removed member walked straight back in with the code they knew; an
+invitation waiting for them, or one a removed manager had sent, brought people back by itself; on D1, removing
+or leaving as a member linked to a roster name answered 409 and skipped the audit row the "left" rule reads (so
+the next invitation pulled them back in); the invitation request's email carried the requester's address (text
+its owner picks). The rest held: token, races, timing, limits, phone. **For the owner**: decisions at the end
+of the report (hand-overs without consent, leaked codes). No new migration.
+
 ## Red-team pass on shared sessions and sign-in (2026-12-06, evening)
 
 A second review, attacking the spaces backend and the live sign-in system on local instances only

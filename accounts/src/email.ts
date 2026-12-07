@@ -293,17 +293,19 @@ export function spaceInviteEmail(to: string, link: string): EmailMessage {
 
 /**
  * "Add me to one of your sessions" (2026-12-07): to a session owner or manager, with a one-time link that opens
- * the request on /manage. Who asks is their CONFIRMED address (they proved they read it - the only text from
- * someone else here); the player name they typed and the session names are shown on the page, never in the email.
+ * the request on /manage. No text from anyone else: who asks (their confirmed address), the player name they typed
+ * and the session names are shown on the page, after signing in, never in the email. (Security review 2026-12-07,
+ * finding 4: the requester's address was in it - an address is text its owner picks, e.g.
+ * "refund-of-499.call-1-800-555-0199@billing-desk.example", and anyone can send this to any Club manager.)
  * Opening the link changes nothing (mail scanners open links): the manager signs in and clicks Add or Decline.
  */
-export function inviteRequestEmail(to: string, link: string, requesterEmail: string): EmailMessage {
+export function inviteRequestEmail(to: string, link: string): EmailMessage {
   const title = 'A player asks to join your Club';
   const lines = [
-    `${requesterEmail} asks you to add them as a player to one of your Pool Master Counter Clubs.`,
-    'Open the link and sign in: you see the name they asked for, choose the Club, and add them in one click - or decline.',
+    'Someone asks you to add them as a player to one of your Pool Master Counter Clubs.',
+    'Open the link and sign in: you see who it is and the name they asked for, choose the Club, and add them in one click - or decline.',
   ];
-  const after = "This link works for 14 days and only once. If you don't know who this is, decline or ignore this email: nothing changes unless you add them.";
+  const after = "This link works for 14 days and only once. If you don't know who it is, decline or ignore this email: nothing changes unless you add them.";
   return {
     kind: 'invite-request',
     to,

@@ -320,8 +320,13 @@ codes 100; invitations by email are stored as a hash of the address and answer t
 address; the emails sent carry no token and no user-typed text. Site managers come only from
 `ADMIN_EMAILS` plus a confirmed address plus a password set once with "Forgot password" (otherwise
 whoever signed up first with the admin's address, if the admin then pressed "Confirm my email", would
-know the password of a site manager). Removing a member (or leaving) closes their pending requests.
-Details: `docs/sessions-api.md`; the red-team pass: `docs/security-review-2026-12-06-spaces.md`.
+know the password of a site manager). Removing a member (or leaving) closes their pending requests; since
+2026-12-07 a removal also stops the invite code they knew (until it's regenerated), the invitations waiting for
+their address there and - a manager - the ones they sent (`docs/security-review-2026-12-07-clubs-join.md`).
+The Node adapter counts a statement's changes as D1 does (foreign-key cascades included), so code that expects
+"exactly 1" behaves the same on both.
+Details: `docs/sessions-api.md`; the red-team passes: `docs/security-review-2026-12-06-spaces.md`,
+`docs/security-review-2026-12-07-clubs-join.md`.
 
 ## Database
 
