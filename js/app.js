@@ -10227,6 +10227,7 @@
     saveState();
     recordPlayerAddedIfNew(name);
     getOrCreatePlayerLocalId(name);
+    trackPlayerAdded(name);
     clearPlayerRemoved(name);
     reactivatePlayerFromGraveyard(name);
     if (typeof startingRating === "number" && !isNaN(startingRating) && !findRatingKey(name)) {
@@ -28673,8 +28674,41 @@
   // board, a fixed score, a tournament), never who played it
   function trackGame(g, via) {
     if (!window.PMCAnalytics || !g) return;
-    window.PMCAnalytics.track("game_recorded", { game_type: String(g.gameType || ""), unit: String(g.unit || ""), target: typeof g.target === "number" ? g.target : 0,
-      team: g.isTeam ? "yes" : "no", rotating_teams: g.rotatingTeams ? "yes" : "no", via: via, mode: String(state.currentGame && state.currentGame.mode || "") });
+    var about = { game_type: String(g.gameType || ""), unit: String(g.unit || ""), target: typeof g.target === "number" ? g.target : 0,
+      team: g.isTeam ? "yes" : "no", rotating_teams: g.rotatingTeams ? "yes" : "no", via: via, mode: String(state.currentGame && state.currentGame.mode || "") };
+    window.PMCAnalytics.track("game_recorded", about);
+    // ...and each player in it: player_win for each winner, player_loss for each player they beat - who, as
+    // a code of this device's own (analyticsPlayerRef), never the name
+    if (!window.PMCAnalytics.id()) return;
+    var won = g.wonRace ? "yes" : "no";
+    (Array.isArray(g.winnerNames) ? g.winnerNames : []).forEach(function (name) {
+      window.PMCAnalytics.track("player_win", Object.assign({ player_ref: analyticsPlayerRef(name), won_race: won }, about));
+    });
+    (Array.isArray(g.opponentNames) ? g.opponentNames : []).forEach(function (name) {
+      window.PMCAnalytics.track("player_loss", Object.assign({ player_ref: analyticsPlayerRef(name), won_race: won }, about));
+    });
+  }
+  // 📊 A player as usage tracking sees them: a random code each (p + 8 letters or digits), kept on this
+  // device only - in no backup, never synced - so the same player keeps one code here and nobody can get
+  // from it to a name (2026-12-07, the owner: "i need GTM events for players and their win too")
+  var ANALYTICS_PLAYER_REFS_KEY = "poolMasterCounter.analyticsPlayerRefs.v1";
+  function analyticsPlayerRef(name) {
+    var key = getOrCreatePlayerLocalId(name), refs = {};
+    try { refs = JSON.parse(localStorage.getItem(ANALYTICS_PLAYER_REFS_KEY) || "{}") || {}; } catch (e) { refs = {}; }
+    if (!Object.prototype.hasOwnProperty.call(refs, key)) {
+      var abc = "abcdefghijklmnopqrstuvwxyz0123456789", bytes = new Uint8Array(8), ref = "p", i;
+      if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(bytes);
+      else for (i = 0; i < 8; i++) bytes[i] = Math.floor(Math.random() * 256);
+      for (i = 0; i < 8; i++) ref += abc.charAt(bytes[i] % 36);
+      refs[key] = ref;
+      try { localStorage.setItem(ANALYTICS_PLAYER_REFS_KEY, JSON.stringify(refs)); } catch (e) {}
+    }
+    return refs[key];
+  }
+  // (one joins the roster: player_added - their code, and how many are on it now)
+  function trackPlayerAdded(name) {
+    if (!window.PMCAnalytics || !window.PMCAnalytics.id()) return;
+    window.PMCAnalytics.track("player_added", { player_ref: analyticsPlayerRef(name), players_now: state.players.length });
   }
   // ...and its panel (Backup & Restore): this device's ID - on, off, or not an ID
   function wireUsagePanel() {

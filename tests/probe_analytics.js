@@ -152,10 +152,28 @@ const NAME = "Zanzibar Quill";
     const game = S.filter((x) => x.event === "game_recorded").pop(), hist = await page.evaluate(() => JSON.parse(localStorage.getItem("poolMasterCounter.state.v2")).gameHistory.length);
     check("a rack won on the board: " + JSON.stringify(game && game.params && { game_type: game.params.game_type, unit: game.params.unit, target: game.params.target, team: game.params.team, via: game.params.via, mode: game.params.mode }) + " (" + hist + " in the history)",
       hist === 1 && game && game.params.game_type === "8ball" && game.params.unit === "rack" && game.params.target === 1 && game.params.team === "no" && game.params.via === "board" && game.params.mode === "individual", game);
+    // (the players in it: a code each, never a name - 2026-12-07, the owner: "GTM events for players and their win")
+    const pw = S.filter((x) => x.event === "player_win"), pl = S.filter((x) => x.event === "player_loss");
+    check("...its players: player_win " + JSON.stringify(pw.map((x) => x.params.player_ref)) + ", player_loss " + JSON.stringify(pl.map((x) => x.params.player_ref)) + " - codes with the game's type, never names",
+      pw.length === 1 && /^p[a-z0-9]{8}$/.test(pw[0].params.player_ref) && pw[0].params.game_type === "8ball" && pw[0].params.won_race === "no" &&
+      pl.length >= 1 && pl.every((x) => /^p[a-z0-9]{8}$/.test(x.params.player_ref) && x.params.player_ref !== pw[0].params.player_ref), { pw, pl });
+    await page.keyboard.press("1"); await sleep(250);
+    await page.keyboard.press("NumpadAdd"); await sleep(600);
+    S = await sent();
+    const pw2 = S.filter((x) => x.event === "player_win");
+    check("...the same player winning again: the same code (" + (pw2[pw2.length - 1] || {}).params.player_ref + ")", pw2.length === 2 && pw2[1].params.player_ref === pw2[0].params.player_ref, pw2);
+    // (one joins the roster: player_added, their code and how many are on it)
+    await page.evaluate(() => { const i = document.getElementById("new-player-name"); i.value = "Orla Nightingale"; i.dispatchEvent(new Event("input", { bubbles: true })); });
+    await sleep(150);
+    await page.evaluate(() => document.getElementById("btn-add-player").click());
+    await sleep(500);
+    S = await sent();
+    const added = S.filter((x) => x.event === "player_added").pop();
+    check("a player added: player_added " + JSON.stringify(added && added.params && { player_ref: added.params.player_ref, players_now: added.params.players_now }), added && /^p[a-z0-9]{8}$/.test(added.params.player_ref) && added.params.players_now >= 3, added);
 
     // ---- never a name ----
     const all = await layer() + JSON.stringify(await sent());
-    const leaks = [NAME, "Zanzibar", "Quill", "17000000"].filter((w) => all.indexOf(w) !== -1);
+    const leaks = [NAME, "Zanzibar", "Quill", "17000000", "Orla", "Nightingale"].filter((w) => all.indexOf(w) !== -1);
     check("nowhere in what went (" + (await sent()).length + " events): the player's name or id", leaks.length === 0, leaks);
 
     // ---- never in a backup ----

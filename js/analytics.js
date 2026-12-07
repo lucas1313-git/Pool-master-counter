@@ -19,7 +19,9 @@
 // - setting_change: a checkbox, a choice, a slider - its value only when it's a code (a theme, a
 //   language, a game), never anything typed, never a player;
 // - game_recorded: each game as it's saved - its type, its unit and target, a team or not, how it came in
-//   (js/app.js - trackGame).
+//   (js/app.js - trackGame) - with player_win for each winner and player_loss for each player beaten, and
+//   player_added when one joins the roster: who, as player_ref - a random code this device keeps for them
+//   (js/app.js - analyticsPlayerRef), never a name or the app's own id.
 // Every hit's address is the page's own and its screen's name - never the part after # as it stands (a
 // player's page has their name there) - with no referrer, no Google signals, no ad personalisation.
 //
@@ -30,7 +32,7 @@
   var KEY = "poolMasterCounter.analyticsId.v1", ID_RE = /^(G|GTM)-[A-Z0-9]{4,14}$/, BUILT_IN = "G-NJD8BS0WKW";
   var ver = ((document.currentScript && document.currentScript.src || "").match(/[?&]v=([\w-]+)/) || [])[1] || "";
   var id = "", started = [], screenNow = "main", sent = [];
-  var OWN = ["control", "area", "opening", "choice", "game_type", "unit", "target", "team", "rotating_teams", "via", "mode"];
+  var OWN = ["control", "area", "opening", "choice", "game_type", "unit", "target", "team", "rotating_teams", "via", "mode", "player_ref", "won_race", "players_now"];
 
   // (this device's: an ID, "off" - or nothing chosen: the built-in one, but not for a test's browser)
   function read() {
