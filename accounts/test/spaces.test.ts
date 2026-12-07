@@ -13,6 +13,7 @@ import {
   count,
   createSpace,
   expectStatus,
+  handOver,
   joinVia,
   legacyJoinRequest,
   person,
@@ -370,12 +371,13 @@ describe('invite codes and requests', () => {
     assert.equal(await count(h, "SELECT COUNT(*) AS n FROM space_events WHERE type = 'request_approved'"), 2);
   });
 
-  it('a transfer racing a removal never leaves the space without exactly one owner', async () => {
+  it('a hand-over accepted while the new owner is being removed never leaves the space without exactly one owner', async () => {
     for (let round = 0; round < 3; round++) {
       h.close();
       h = spaceHarness();
       const w = await world(h);
-      const transfer = w.owner.client.post(`/spaces/${w.spaceId}/transfer`, { userId: w.player.user.id });
+      expectStatus(await w.owner.client.post(`/spaces/${w.spaceId}/transfer`, { userId: w.player.user.id }), 202);
+      const transfer = w.player.client.post(`/spaces/${w.spaceId}/transfer/accept`, {});
       const removal = w.manager.client.post(`/spaces/${w.spaceId}/members/${w.player.user.id}/remove`, {});
       const [t, r] = round % 2 ? await Promise.all([removal, transfer]).then(([x, y]) => [y, x]) : await Promise.all([transfer, removal]);
       const owners = await h.db
@@ -542,7 +544,7 @@ describe('invitations by email', () => {
 
   it('becomes a membership by itself when the confirmed owner of the address signs in (2026-12-07)', async () => {
     const w = await world(h);
-    const inv = await w.owner.client.post(`/spaces/${w.spaceId}/invites`, { email: 'later@example.com', role: 'manager' });
+    const inv = await w.owner.client.post(`/spaces/${w.spaceId}/invites`, { email: 'later@example.com', role: 'player' });
     // the address signs up later; unconfirmed it can't even look, and nothing joins
     const early = await unconfirmedPerson(h, 'later@example.com');
     assert.equal((await early.client.get('/spaces/invites')).status, 403);
@@ -552,17 +554,42 @@ describe('invitations by email', () => {
     await h.confirm('later@example.com');
     const login = h.client();
     expectStatus(await login.post('/login', { email: 'later@example.com', password: 'chalk the cue twice' }), 200);
-    assert.equal(await roleIn(h, w.spaceId, early.user.id), 'manager');
+    assert.equal(await roleIn(h, w.spaceId, early.user.id), 'player');
     assert.equal((await login.get('/spaces/invites')).json.invites.length, 0);
     const mine = (await login.get('/spaces')).json.spaces;
-    assert.deepEqual(mine.map((s: any) => [s.id, s.name, s.role]), [[w.spaceId, SPACE_NAME, 'manager']]);
-    assert.equal((await login.get(`/spaces/${w.spaceId}`)).json.space.role, 'manager');
+    assert.deepEqual(mine.map((s: any) => [s.id, s.name, s.role]), [[w.spaceId, SPACE_NAME, 'player']]);
+    assert.equal((await login.get(`/spaces/${w.spaceId}`)).json.space.role, 'player');
     assert.equal((await login.post(`/spaces/invites/${inv.json.invite.id}/accept`, {})).status, 404);
     const event = await h.db
       .prepare("SELECT actor_user_id, target_user_id, detail FROM space_events WHERE type = 'invite_accepted' AND space_id = ?1")
       .bind(w.spaceId)
       .first<any>();
-    assert.deepEqual({ ...event }, { actor_user_id: early.user.id, target_user_id: early.user.id, detail: 'manager' });
+    assert.deepEqual({ ...event }, { actor_user_id: early.user.id, target_user_id: early.user.id, detail: 'player' });
+  });
+
+  it('a manager invitation waits for its Accept - never a manager by itself (security review 2026-12-07, Clubs part 2)', async () => {
+    const w = await world(h);
+    const inv = await w.owner.client.post(`/spaces/${w.spaceId}/invites`, { email: 'boss-to-be@example.com', role: 'manager' });
+    expectStatus(inv, 202);
+    const later = await person(h, 'boss-to-be@example.com');
+    // signed in, listed their Clubs, listed their invitations: still not a member - it waits
+    assert.equal((await later.client.get('/spaces')).json.spaces.length, 0);
+    assert.equal(await roleIn(h, w.spaceId, later.user.id), null);
+    const waiting = (await later.client.get('/spaces/invites')).json.invites;
+    assert.deepEqual(waiting.map((i: any) => [i.id, i.role]), [[inv.json.invite.id, 'manager']]);
+    expectStatus(await later.client.post(`/spaces/invites/${inv.json.invite.id}/accept`, {}), 200);
+    assert.equal(await roleIn(h, w.spaceId, later.user.id), 'manager');
+    // a player of the space invited as a manager: not upgraded by itself either
+    const up = await w.owner.client.post(`/spaces/${w.spaceId}/invites`, { email: w.player.user.email, role: 'manager' });
+    await w.player.client.get('/spaces');
+    assert.equal(await roleIn(h, w.spaceId, w.player.user.id), 'player');
+    expectStatus(await w.player.client.post(`/spaces/invites/${up.json.invite.id}/accept`, {}), 200);
+    assert.equal(await roleIn(h, w.spaceId, w.player.user.id), 'manager');
+    // a declined one leaves them out
+    const no = await w.owner.client.post(`/spaces/${w.spaceId}/invites`, { email: 'no-thanks@example.com', role: 'manager' });
+    const nope = await person(h, 'no-thanks@example.com');
+    expectStatus(await nope.client.post(`/spaces/invites/${no.json.invite.id}/decline`, {}), 200);
+    assert.equal(await roleIn(h, w.spaceId, nope.user.id), null);
   });
 
   it('waits to be accepted (not joined by itself) for a space the address left, or whose invitation it declined, before', async () => {
@@ -724,7 +751,7 @@ describe('members, leaving and roster links', () => {
     const r = await w.owner.client.post(`/spaces/${w.spaceId}/leave`, {});
     assert.equal(r.status, 409);
     assert.equal(r.json.error, 'owner_must_transfer');
-    expectStatus(await w.owner.client.post(`/spaces/${w.spaceId}/transfer`, { userId: w.manager.user.id }), 200);
+    await handOver(w.owner.client, w.manager, w.spaceId);
     expectStatus(await w.owner.client.post(`/spaces/${w.spaceId}/leave`, {}), 204);
     assert.equal(await roleIn(h, w.spaceId, w.owner.user.id), null);
     assert.equal(await roleIn(h, w.spaceId, w.manager.user.id), 'owner');
@@ -734,7 +761,7 @@ describe('members, leaving and roster links', () => {
     const w = await world(h);
     const r = await w.owner.client.post(`/spaces/${w.spaceId}/transfer`, { userId: w.outsider.user.id });
     assert.equal(r.status, 404);
-    expectStatus(await w.admin.client.post(`/spaces/${w.spaceId}/transfer`, { userId: w.player.user.id }), 200);
+    await handOver(w.admin.client, w.player, w.spaceId);
     assert.equal(await roleIn(h, w.spaceId, w.player.user.id), 'owner');
     assert.equal(await roleIn(h, w.spaceId, w.owner.user.id), 'manager');
   });
@@ -867,7 +894,7 @@ describe('site managers manage every space', () => {
     assert.equal(r.status, 200);
     assert.equal(r.json.accounts.length, 2);
     for (const a of r.json.accounts) {
-      assert.deepEqual(Object.keys(a).sort(), ['createdAt', 'disabled', 'email', 'emailVerified', 'memberships', 'name', 'ownedSpaces', 'siteManager', 'userId']);
+      assert.deepEqual(Object.keys(a).sort(), ['createdAt', 'disabled', 'email', 'emailVerified', 'memberships', 'name', 'ownedSpaces', 'siteManager', 'superManager', 'userId']);
     }
     let seen = r.json.accounts.length;
     let cursor = r.json.cursor;

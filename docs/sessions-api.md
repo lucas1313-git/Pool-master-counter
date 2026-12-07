@@ -8,6 +8,14 @@ the security pass build from. The code is in [`accounts/`](../accounts/): `src/s
 `src/space-store.ts` (SQL), `migrations/0002_spaces.sql` (schema). Tests: `accounts/test/space-*.test.ts`,
 `accounts/test/spaces.test.ts`, and the space round trip in `accounts/test/workers-smoke.ts`.
 
+**Clubs part 2** (2026-12-07; migration `0006_clubs.sql`) - serial numbers, players, rosters, sessions, games, the one
+rating, the Club Leaderboard, histories, imports, super managers - has its own contract:
+[docs/clubs-api.md](clubs-api.md). It changed four things here, marked below: a **hand-over waits for the new
+owner's acceptance** (`POST /spaces/:id/transfer` answers `202`), an **emailed manager invitation waits for a click**
+(only player invitations join by themselves), **a deleted Club counts against whoever created it**, and the **site
+manager** is now a **super manager** - the ADMIN_EMAILS account or one named by another (`/me` says `superManager`, and
+still `siteManager`).
+
 ## Words
 
 | The owner and the pages say | The code, schema and API paths say | What it is |
@@ -16,7 +24,7 @@ the security pass build from. The code is in [`accounts/`](../accounts/): `src/s
 | session manager / owner | `owner` | Exactly one per space: its creator, or whoever it was handed to |
 | sub-manager | `manager` | Named by the owner, or a request approved by the owner or a site manager |
 | player | `player` | Was given access: reads the space's data, can't change it |
-| site manager | site manager (`ADMIN_EMAILS`) | lucas1313@gmail.com (the env var `ADMIN_EMAILS`, comma-separated). Sees and does everything on every space. The account needs a confirmed address **and its password set once with "Forgot password"** (the reset proves whoever chose the password reads the mailbox - see [the security review](security-review-2026-12-06-spaces.md), finding 1); until then `/admin` answers `403 forbidden` with a message saying so, to that account only |
+| site manager = **super manager** (2026-12-07) | site manager (`ADMIN_EMAILS` + table `super_managers`) | lucas1313@gmail.com (the env var `ADMIN_EMAILS`, comma-separated), and since Clubs part 2 the accounts another super manager names (`/admin/super-managers`, [clubs-api.md](clubs-api.md#super-managers)). Sees and does everything on every space. The account needs a confirmed address **and its password set once with "Forgot password"** (the reset proves whoever chose the password reads the mailbox - see [the security review](security-review-2026-12-06-spaces.md), finding 1) - named ones too; until then `/admin` answers `403 forbidden` with a message saying so, to that account only |
 
 ## Ground rules for every client
 
@@ -78,7 +86,8 @@ the site manager's. Signed out: `401` everywhere; unconfirmed address: `403 emai
 | Link a member to a roster player name | ✅ | ✅ | ❌ | 🚫 | ✅ |
 | See the space's audit trail | ✅ | ✅ | ❌ | 🚫 | ✅ |
 | Rename | ✅ | ❌ | ❌ | 🚫 | ✅ |
-| Transfer ownership | ✅ | ❌ | ❌ | 🚫 | ✅ |
+| Transfer ownership: offer / cancel the offer (2026-12-07: the new owner accepts) | ✅ | ❌ | ❌ | 🚫 | ✅ |
+| Accept / decline a hand-over offered to me (only the member offered it) | - | ✅ | ✅ | 🚫 | 🚫 |
 | Delete (soft) | ✅ | ❌ | ❌ | 🚫 | ✅ |
 | Restore a deleted space | 🚫 | 🚫 | 🚫 | 🚫 | ✅ (`/admin`) |
 | Ask to be a manager (`request-manager`) | `409` | `409` | ✅ | (use `join` with `as: "manager"`) | 🚫 (use `join`) |
@@ -98,22 +107,28 @@ Always, for everyone (site managers included):
 ## Objects
 
 **Space summary** (in `GET /spaces`):
-`{ id, name, role, playerName, memberCount, seq, sizeBytes, docCount, createdAt, updatedAt }` -
-`playerName` is the roster name linked to *me* (or `null`).
+`{ id, name, serial, role, playerName, memberCount, seq, sizeBytes, docCount, createdAt, updatedAt }` -
+`playerName` is the roster name linked to *me* (or `null`); `serial`: the Club's permanent number, `C-000123`
+(Clubs part 2).
 
 **Space view** (`GET /spaces/:id` and most answers that change a space):
 
 ```json
 {
   "id": "Qm9vX3RoZSBjdWUgYmFsbDE", "name": "Tuesday 8-Ball at Joe's",
+  "serial": "C-000042",       // the Club's permanent number (Clubs part 2)
   "role": "owner",            // my role; null for a site manager who isn't a member
-  "siteManager": false,       // am I a site manager
+  "siteManager": false,       // am I a site (= super) manager
+  "superManager": false,      // the same, under its new name
   "createdAt": 1796558400000, "updatedAt": 1796558400000,
   "seq": 42,                  // the space's change counter (see "Sync")
   "sizeBytes": 183020, "docCount": 97, "quotaBytes": 52428800, "memberCount": 7,
-  "me": { "userId": "…", "role": "owner", "playerName": "Luc" },
+  "gameCount": 312,           // its recorded games (Clubs part 2)
+  "me": { "userId": "…", "role": "owner", "playerName": "Luc",
+          "handoverOffered": false },   // a hand-over offered to me waits for my answer
 
   // owner, managers and site managers only:
+  "handover": null,           // the offer waiting: { toUserId, offeredBy, createdAt, expiresAt }
   "inviteCode": "7K2QD-M9XWT-H4FZB-0PAJC",
   "members":  [ { "userId", "email", "name", "role", "playerName", "joinedAt" } ],
   "requests": [ { "id", "kind": "join" | "manager", "status": "pending", "createdAt",
@@ -147,7 +162,9 @@ target: { userId, email, name } | null, detail }` - `type` is one of `space_crea
 role), `player_linked`, `player_unlinked`, `invite_request_created` / `invite_request_declined` /
 `invite_request_cancelled` (no space: `spaceId` null - in `/admin/events` only), `invite_request_accepted`
 (the space it went to; `detail`: `linked` / `not_linked`). No names, emails, phone numbers, codes or tokens
-are kept in it.
+are kept in it. Clubs part 2 adds `targetPlayerId` and more types (hand-overs, players, merges, voids, imports, super
+managers - see [clubs-api.md](clubs-api.md#audit-trail)); `owner_transferred` is now recorded when the new owner
+accepts (actor: the new owner).
 
 **Document**: `{ key, version, seq, deleted, updatedAt, value }` (see "Sync").
 
@@ -161,7 +178,7 @@ success answers. `400 invalid_input` (with `field`), `401`, `403 email_not_verif
 
 | Method and path | Body | Answers |
 |---|---|---|
-| `POST /spaces` | `{ name }` (1-80 characters after trimming; no control, bidi-override or invisible characters; emoji fine) | **`201 { space }`** (view; I'm the owner; empty; a fresh invite code). `409 limit_reached` (I own `SPACES_PER_USER` spaces - deleted ones count until purged - or I'm in 200 spaces) |
+| `POST /spaces` | `{ name }` (1-80 characters after trimming; no control, bidi-override or invisible characters; emoji fine) | **`201 { space }`** (view; I'm the owner; empty; a fresh invite code; the next serial number). `409 limit_reached` (I own `SPACES_PER_USER` spaces - the deleted ones **I created** count until purged (2026-12-07: not the ones I was handed) - or I'm in 200 spaces) |
 | `GET /spaces` | | **`200 { siteManager, spaces: [summary] }`** - the spaces I'm a member of (not deleted), oldest first. Email invitations to my confirmed address become memberships first (see "Invite by email") |
 | `POST /spaces/join` | `{ inviteCode, as?: "player" \| "manager" }` (code in any case, with or without dashes/spaces; `O`→`0`, `I`/`L`→`1`) | **`200 { space: summary, role }`** - I'm a player at once (2026-12-07); the same answer when I'm in it already, whatever my role. `as: "manager"`: a player at once too, plus a manager request: **`202 { space, role, request: { id, kind, status, spaceName, createdAt } }`** (the same pending request again if there was one). `404 not_found` (`field: "inviteCode"`: no live space has that code - typos, old or regenerated codes and deleted spaces alike; the same body - and the same for someone **removed** from that space since its code was last made: a new code, an invitation or an emailed request a manager adds lets them in again; security review 2026-12-07). `409 already_member` (as manager: already manager/owner). `409 limit_reached` (the space has 500 members, I'm in 200 spaces, or - as manager - 200 requests wait). My pending join request there, if one was made before, is closed (`superseded`) |
 | `GET /spaces/requests` | | **`200 { requests: [my request] }`** - my 50 newest |
@@ -172,7 +189,8 @@ success answers. `400 invalid_input` (with `field`), `401`, `403 email_not_verif
 | `POST /spaces/invite-requests/view` | `{ token }` (from the emailed link) | **`200 { request: { id, requesterEmail, playerName, createdAt, expiresAt }, spaces: [ { id, name, role, requesterIsMember } ] }`** - the spaces I own or manage. Changes nothing. `404 not_found` for anything else (unknown, used, declined, expired, or sent to someone else - one body) |
 | `POST /spaces/invite-requests/accept` | `{ token, spaceId }` | **`200 { ok: true, spaceId, member: { userId, role, playerName }, linked }`** - the requester is a player of that space (someone in it already keeps their role), linked to the name they asked for unless another member has it (`linked: false`). Once. `404` (the token as above; a space I'm not in), `403 forbidden` (I'm only a player there), `409 limit_reached`, `409 conflict` (answered or my role changed a moment ago) |
 | `POST /spaces/invite-requests/decline` | `{ token }` | **`200 { ok: true }`** - its link stops working. `404` as above |
-| `GET /spaces/invites` | | **`200 { invites: [my invitation] }`** - pending, unexpired invitations for my confirmed address that wait for me: the rest became memberships by themselves (for a space I left, or whose invitation I declined, before) |
+| `GET /spaces/invites` | | **`200 { invites: [my invitation] }`** - pending, unexpired invitations for my confirmed address that wait for me: every **manager** invitation (2026-12-07: they wait for Accept), and player invitations for a space I left, or whose invitation I declined, before - the other player invitations became memberships by themselves |
+| `GET /spaces/handovers` | | **`200 { handovers: [ { spaceId, spaceName, serial, fromUserId, createdAt, expiresAt } ] }`** - hand-overs offered to me that wait for my answer (2026-12-07) |
 | `POST /spaces/invites/:inviteId/accept` | `{}` | **`200 { ok: true, spaceId, role }`** - I'm a member now (a player invited as manager is upgraded; never downgraded). `404` (not for my address, expired, revoked, answered, space deleted). `409 limit_reached` (space full: 500 members; or I'm in 200 spaces) |
 | `POST /spaces/invites/:inviteId/decline` | `{}` | **`200 { ok: true }`**. `404` |
 
@@ -183,7 +201,10 @@ success answers. `400 invalid_input` (with `field`), `401`, `403 email_not_verif
 | `GET /spaces/:id` | members, site managers | | **`200 { space }`** (view). `404` |
 | `POST /spaces/:id/rename` | owner | `{ name }` | **`200 { space }`**. `403`, `404`, `409 conflict` (changed meanwhile - reload) |
 | `POST /spaces/:id/invite-code` | owner, managers | `{}` | **`200 { inviteCode }`** - the old code stops working at once. `403`, `404` |
-| `POST /spaces/:id/transfer` | owner | `{ userId }` (a manager or player of this space) | **`200 { space }`** - the target is owner, the old owner a manager (the view is the caller's after the change). `404` (not a member), `409 conflict` (already the owner, or changed meanwhile), `409 limit_reached` (the target owns the maximum), `403` |
+| `POST /spaces/:id/transfer` | owner | `{ userId }` (a manager or player of this space) | **`202 { handover: { toUserId, offeredBy, createdAt, expiresAt }, space }`** - since 2026-12-07 an **offer** (security review 2026-12-07, finding 6): nothing changes until the target accepts; a new offer replaces the last; 14 days. `404` (not a member), `409 conflict` (already the owner, or changed meanwhile), `409 limit_reached` (the target's allowance is full), `403` |
+| `POST /spaces/:id/transfer/accept` | the member offered it | `{}` | **`200 { space }`** - they're the owner, the old owner a manager (checked in one transaction: the offer still valid, its maker still the owner, the target still a manager or player, their allowance not full). `404` (no valid offer for me), `409 limit_reached` |
+| `POST /spaces/:id/transfer/decline` | the member offered it | `{}` | **`200 { ok: true }`**. `404` |
+| `POST /spaces/:id/transfer/cancel` | owner | `{}` | **`200 { ok: true }`**. `404` (no offer) |
 | `POST /spaces/:id/leave` | managers, players | `{}` | **`204`** - my pending requests in this space are closed (`superseded`); a manager's own invitations still waiting there are revoked. `409 owner_must_transfer`. `404` |
 | `POST /spaces/:id/delete` | owner | `{}` | **`200 { ok: true, deletedAt, purgeAt }`** - hidden from everyone at once; purged after 30 days (until then a site manager can restore it). `403`, `404` |
 | `GET /spaces/:id/events?before=&limit=` | owner, managers | | **`200 { events: [event], before }`** - newest first, `limit` 1-100 (default 50); pass `before` back for the next page (`null` at the end). `403`, `404` |
@@ -210,12 +231,13 @@ deleted spaces and restoring:
 
 | Method and path | Answers |
 |---|---|
-| `GET /admin/spaces?q=&deleted=any\|only\|none&limit=&cursor=` | **`200 { spaces: [ { id, name, owner: { userId, email, name } \| null, memberCount, managerCount, seq, sizeBytes, docCount, createdAt, updatedAt, deletedAt, purgeAt } ], cursor }`** - newest first. `q` (≤ 64 characters) matches the name or the owner's email. `limit` 1-100 (default 50). Pass `cursor` back for the next page (`null` at the end) |
+| `GET /admin/spaces?q=&deleted=any\|only\|none&limit=&cursor=` | **`200 { spaces: [ { id, name, serial, gameCount, owner: { userId, email, name } \| null, memberCount, managerCount, seq, sizeBytes, docCount, createdAt, updatedAt, deletedAt, purgeAt } ], cursor }`** - newest first. `q` (≤ 64 characters) matches the name, the owner's email or the serial (`C-000123`, `c123`, `123`). `limit` 1-100 (default 50). Pass `cursor` back for the next page (`null` at the end) |
 | `GET /admin/spaces/:id` | **`200 { space }`** - the full view plus `owner` and `deletedAt`, deleted or not. `404` |
 | `POST /admin/spaces/:id/restore` `{}` | **`200 { space }`**. `409 conflict` (not deleted), `404` (unknown or already purged) |
 | `GET /admin/requests?limit=&cursor=` | **`200 { requests: [ { id, kind: "manager", status: "pending", createdAt, space: { id, name }, user: { id, email, name, currentRole } } ], cursor }`** - every pending manager request, oldest first. Approve/deny with `POST /spaces/:spaceId/requests/:id/approve` / `deny` |
 | `GET /admin/managers?q=&limit=&cursor=` | **`200 { managers: [ { space: { id, name }, user: { id, email, name }, role: "owner" \| "manager", since } ], cursor }`** - every owner and manager of a live space, by email |
-| `GET /admin/accounts?q=&limit=&cursor=` | **`200 { accounts: [ { userId, email, name, emailVerified, disabled, siteManager, createdAt, ownedSpaces, memberships } ], cursor }`** - accounts whose email contains `q`, by email. Never a password hash or a token |
+| `GET /admin/accounts?q=&limit=&cursor=` | **`200 { accounts: [ { userId, email, name, emailVerified, disabled, siteManager, superManager, createdAt, ownedSpaces, memberships } ], cursor }`** - accounts whose email contains `q`, by email (`superManager` = `siteManager`: the ADMIN_EMAILS rule or named, with the reset proof). Never a password hash or a token |
+| `GET /admin/super-managers`, `POST /admin/super-managers`, `POST /admin/super-managers/:userId/remove`, `/admin/ratings/*` | Clubs part 2: see [clubs-api.md](clubs-api.md#super-managers) |
 | `GET /admin/accounts/:userId` | **`200 { account: {...as above}, spaces: [ { id, name, role, deletedAt } ] }`**. `404` |
 | `GET /admin/events?spaceId=&before=&limit=` | **`200 { events, before }`** - the audit trail of one space, or of all |
 
@@ -270,7 +292,8 @@ A bad `cursor`, `limit`, `q` or `deleted` → `400 invalid_input`.
 - **Invite by email - joins by itself**. `POST /spaces/:id/invites { email, role?, playerName? }`. The answer
   never tells whether an account exists (or is a member). The invitation is stored against a hash of the
   address. Since 2026-12-07 (the owner: a manager *"should be able to add directly players from the contact
-  list"*) it **becomes a membership by itself** when a user whose **confirmed** address matches signs in
+  list"*) a **player** invitation **becomes a membership by itself** (a **manager** invitation waits in
+  `GET /spaces/invites` for its Accept - Clubs part 2, the security review's finding 6) when a user whose **confirmed** address matches signs in
   (`/login`, a password reset) or lists their spaces (`GET /spaces`, `GET /spaces/invites`) - linked to its
   `playerName` when it names one that's free - except for a space they left, or whose invitation they
   declined, before (that one waits in `GET /spaces/invites` to be accepted or declined), or past the member
@@ -462,7 +485,7 @@ A player can only read: their device downloads (`changes?since=0`), never upload
 | What | Limit |
 |---|---|
 | Session name, player name | 1-80 characters (trimmed, inner spaces collapsed; no control, bidi-override or invisible characters except emoji joiners) |
-| Spaces one user may own | `SPACES_PER_USER` (20); deleted ones count until purged (30 days) |
+| Spaces one user may own | `SPACES_PER_USER` (20): the live ones I own + the deleted ones I created, until purged (30 days) |
 | Spaces one user may be in | 200 |
 | Members per space | 500 |
 | Pending requests / invitations per space | 200 / 200 |
@@ -562,6 +585,10 @@ Rate limits (per user unless said; `429` + `Retry-After`):
   invitations), removing or leaving as a member linked to a roster name no longer answers `409` on D1 (which
   counts the link the foreign key deletes - and skipped the audit row the "left" rule reads), the invitation
   request's email carries no text from anyone; and what held up (the token, races, timing, limits, the phone).
+- **Clubs part 2, 2026-12-07** (`migrations/0006_clubs.sql`; [clubs-api.md](clubs-api.md) "Security notes" lists where
+  to look hardest): players matched across Clubs by email and phone (and who then sees what), contact details, the
+  rating replay, imports, super managers in the database; and here: hand-overs that wait (`space_handovers`), manager
+  invitations that wait, allowances that count what one created.
 - **Managers-only documents (`private:`), 2026-12-06**: the owner's answer to that privacy question.
   Filtered in SQL for players (`changedDocs(..., includePrivate)`, `substr` - not `LIKE`, which ignores
   case) and never looked up in `docs/get`; tests in `accounts/test/space-docs.test.ts` ("managers-only

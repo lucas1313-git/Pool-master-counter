@@ -24,7 +24,17 @@ import { formatInviteCode, isId, isSpaceId, isWellFormedToken, newToken, normali
 import { inviteRequestEmail, managerRequestEmail, spaceInviteEmail } from './email.ts';
 import { ApiError, forbidden, invalidInput, notFound, rateLimited } from './errors.ts';
 import { hitRateLimit, RATE_LIMITS, type RateLimitBucket } from './rate-limit.ts';
+import { formatSerial, parseSerial } from './club-store.ts';
+import { registerClubRoutes } from './clubs.ts';
+import { MAX_IMPORT_BATCH_BODY_BYTES, MAX_IMPORT_MERGE_BODY_BYTES } from './club-import.ts';
+import { activeSuperManagerEmails, isSuperManager, superManagerSetupNeeded } from './super-managers.ts';
 import {
+  acceptHandover,
+  countAllowanceUsed,
+  dropHandover,
+  handoverOf,
+  handoversFor,
+  offerHandover,
   acceptInvite,
   acceptInviteRequest,
   addressInviteRequest,
@@ -54,7 +64,6 @@ import {
   changedDocs,
   countMembers,
   countMemberships,
-  countOwned,
   countPendingInvites,
   countPendingRequests,
   createRequest,
@@ -96,7 +105,6 @@ import {
   setPlayerLink,
   softDeleteSpace,
   spaceMembers,
-  transferOwnership,
   upsertInvite,
   utf8Bytes,
   writeDocs,
@@ -158,10 +166,12 @@ export const MAX_VALUE_DEPTH = 1000;
 /** Objects and arrays in one write body, counted before parsing (~30 MB parsed at most; real data has far fewer). */
 export const MAX_WRITE_CONTAINERS = 500_000;
 
-/** The body-size limit app.ts applies to a path (a document write may be big; nothing else is). */
+/** The body-size limit app.ts applies to a path (a document write or an import batch may be big; nothing else is). */
 export function bodyLimitFor(path: string): number {
   if (/\/spaces\/[^/]+\/docs\/write$/.test(path)) return MAX_WRITE_BODY_BYTES;
   if (/\/spaces\/[^/]+\/docs\/get$/.test(path)) return MAX_GET_BODY_BYTES;
+  if (/\/imports\/[^/]+\/batches$/.test(path)) return MAX_IMPORT_BATCH_BODY_BYTES;
+  if (/\/imports\/[^/]+\/merge$/.test(path)) return MAX_IMPORT_MERGE_BODY_BYTES;
   return DEFAULT_BODY_BYTES;
 }
 
@@ -191,13 +201,16 @@ export function isSiteManager(config: Config, user: SiteManagerFields): boolean 
 export function siteManagerSetupNeeded(config: Config, user: SiteManagerFields): boolean {
   return hasAdminAddress(config, user) && user.password_reset_at === null;
 }
+// (Since Clubs part 2 the rule that decides is src/super-managers.ts isSuperManager: the same ADMIN_EMAILS rule,
+// plus the super managers named in the database. isSiteManager stays the environment's half of it.)
 
-interface Who {
+export interface Who {
   user: UserRow;
+  /** actor.siteManager: a super manager (the code's older word for one). */
   actor: Actor;
 }
 
-interface Access extends Who {
+export interface Access extends Who {
   space: SpaceRow;
   /** The user's own role; null for a site manager who isn't a member. */
   role: SpaceRole | null;
@@ -221,6 +234,8 @@ type Perm = keyof typeof PERMS;
 function byRole(role: SpaceRole | null, perm: Perm): boolean {
   return role !== null && (PERMS[perm] as readonly SpaceRole[]).includes(role);
 }
+
+export type { Perm };
 
 function can(a: Access, perm: Perm): boolean {
   return a.actor.siteManager || byRole(a.role, perm);
@@ -302,6 +317,7 @@ function summaryJson(r: MySpaceRow) {
   return {
     id: r.id,
     name: r.name,
+    serial: formatSerial(r.serial),
     role: r.role,
     playerName: r.player_name,
     memberCount: r.member_count,
@@ -356,18 +372,19 @@ function eventJson(e: SpaceEventView) {
     actor: e.actor_user_id ? { userId: e.actor_user_id, email: e.actor_email, name: e.actor_name } : null,
     viaSiteManager: e.via_site_manager === 1,
     target: e.target_user_id ? { userId: e.target_user_id, email: e.target_email, name: e.target_name } : null,
+    targetPlayerId: e.target_player_id,
     detail: e.detail,
   };
 }
 
 // ---- paging and query strings ----------------------------------------------------------------
 
-function encodeCursor(values: Array<string | number>): string {
+export function encodeCursor(values: Array<string | number>): string {
   return Buffer.from(JSON.stringify(values), 'utf8').toString('base64url');
 }
 
 /** A cursor this API gave out, checked against the shape it must have ('n' number, 's' string). */
-function decodeCursor(c: Ctx, shape: string): Array<string | number> | null {
+export function decodeCursor(c: Ctx, shape: string): Array<string | number> | null {
   const raw = c.req.query('cursor');
   if (raw === undefined || raw === '') return null;
   const bad = () => invalidInput('cursor', 'This cursor is not valid. Start from the first page.');
@@ -386,7 +403,7 @@ function decodeCursor(c: Ctx, shape: string): Array<string | number> | null {
   return value as Array<string | number>;
 }
 
-function queryInt(c: Ctx, name: string, fallback: number, min: number, max: number): number {
+export function queryInt(c: Ctx, name: string, fallback: number, min: number, max: number): number {
   const raw = c.req.query(name);
   if (raw === undefined || raw === '') return fallback;
   if (!/^\d{1,16}$/.test(raw)) throw invalidInput(name, `${name} must be a whole number.`);
@@ -395,7 +412,7 @@ function queryInt(c: Ctx, name: string, fallback: number, min: number, max: numb
   return n;
 }
 
-function querySearch(c: Ctx, name = 'q'): string {
+export function querySearch(c: Ctx, name = 'q'): string {
   const raw = c.req.query(name) ?? '';
   const q = raw.trim();
   if (q.length > 64 || /[\u0000-\u001f\u007f]/.test(q)) throw invalidInput(name, 'Search for at most 64 plain characters.');
@@ -411,7 +428,8 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
 
   async function signedIn(c: Ctx): Promise<Who> {
     const session = await h.requireSession(c);
-    return { user: session.user, actor: { userId: session.user.id, siteManager: isSiteManager(h.deps(c).config, session.user) } };
+    const d = h.deps(c);
+    return { user: session.user, actor: { userId: session.user.id, siteManager: await isSuperManager(d.db, d.config, session.user, d.now()) } };
   }
 
   /** The space in the path (or `opts.spaceId`), as this user may see it - or 404. */
@@ -468,11 +486,14 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
 
   async function spaceView(c: Ctx, a: Access) {
     const s = a.space;
+    const handover = await handoverOf(db(c), s.id, now(c));
     const view: Record<string, unknown> = {
       id: s.id,
       name: s.name,
+      serial: formatSerial(s.serial),
       role: a.role,
       siteManager: a.actor.siteManager,
+      superManager: a.actor.siteManager,
       createdAt: s.created_at,
       updatedAt: s.updated_at,
       seq: s.seq,
@@ -480,7 +501,14 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
       docCount: s.doc_count,
       quotaBytes: h.deps(c).config.spaceQuotaBytes,
       memberCount: await countMembers(db(c), s.id),
-      me: { userId: a.user.id, role: a.role, playerName: a.role ? await playerNameOf(db(c), s.id, a.user.id) : null },
+      gameCount: s.game_count,
+      me: {
+        userId: a.user.id,
+        role: a.role,
+        playerName: a.role ? await playerNameOf(db(c), s.id, a.user.id) : null,
+        // (a hand-over offered to me: accept or decline it - POST /spaces/:id/transfer/accept | decline)
+        handoverOffered: handover !== null && handover.to_user_id === a.user.id,
+      },
     };
     if (s.deleted_at !== null) {
       view.deletedAt = s.deleted_at;
@@ -488,6 +516,7 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     }
     // Players see the space; the owner, managers and site managers also see who is in it.
     if (can(a, 'members')) {
+      view.handover = handover ? { toUserId: handover.to_user_id, offeredBy: handover.offered_by, createdAt: handover.created_at, expiresAt: handover.expires_at } : null;
       view.inviteCode = formatInviteCode(s.invite_code);
       view.members = (await spaceMembers(db(c), s.id)).map(memberJson);
       view.requests = (await pendingRequests(db(c), s.id)).map((r) => ({
@@ -512,7 +541,7 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
   // every POST already has): a form or a "simple" cross-site request can't produce it.
   app.use('*', async (c, next) => {
     const path = c.req.path;
-    const ours = /\/api\/account\/(spaces|admin)(\/|$)/.test(path);
+    const ours = /\/api\/account\/(spaces|admin|players|imports)(\/|$)/.test(path);
     const method = c.req.method;
     if (ours && method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS') {
       const type = c.req.header('content-type') ?? '';
@@ -551,7 +580,24 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     await readLimits(c, who);
     await joinInvitedSpaces(h.deps(c), who.user);
     const rows = await listMySpaces(db(c), who.user.id);
-    return c.json({ siteManager: who.actor.siteManager, spaces: rows.map(summaryJson) });
+    return c.json({ siteManager: who.actor.siteManager, superManager: who.actor.siteManager, spaces: rows.map(summaryJson) });
+  });
+
+  // GET /spaces/handovers - the hand-overs offered to me that wait for my answer (Clubs I'm a member of).
+  app.get('/spaces/handovers', async (c) => {
+    const who = await signedIn(c);
+    await readLimits(c, who);
+    const rows = await handoversFor(db(c), who.user.id, now(c));
+    return c.json({
+      handovers: rows.map((r) => ({
+        spaceId: r.space_id,
+        spaceName: r.space_name,
+        serial: formatSerial(r.serial),
+        fromUserId: r.from_user_id,
+        createdAt: r.created_at,
+        expiresAt: r.expires_at,
+      })),
+    });
   });
 
   // POST /spaces/join { inviteCode, as?: 'player' | 'manager' } - joins with the code, as a player, at once
@@ -636,7 +682,7 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
         .bind(spaceId)
         .first<{ id: string; email: string; email_verified_at: number | null }>();
       const recipients = new Map<string, boolean>(); // address -> as a site manager
-      for (const admin of d.config.adminEmails) recipients.set(admin, true);
+      for (const admin of await activeSuperManagerEmails(d.db, d.config)) recipients.set(admin, true);
       if (owner && owner.email_verified_at !== null && owner.id !== requesterId && !recipients.has(owner.email)) {
         recipients.set(owner.email.toLowerCase(), false);
       }
@@ -900,7 +946,8 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     return c.json({ inviteCode: formatInviteCode(code) });
   });
 
-  // POST /spaces/:spaceId/transfer { userId } - hands the space to another member. Owner or site manager.
+  // POST /spaces/:spaceId/transfer { userId } - offers the space to another member (a manager or player). Owner or
+  // site manager. It waits for their Accept (security review 2026-12-07, finding 6): 202 { handover, space }.
   app.post('/spaces/:spaceId/transfer', async (c) => {
     const who = await signedIn(c);
     await manageLimits(c, who);
@@ -912,29 +959,59 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     const role = await memberRole(db(c), a.space.id, target);
     if (role === null) throw notFound('member');
     if (role === 'owner') throw new ApiError(409, 'conflict', 'That member already owns this Club.');
-    if ((await countOwned(db(c), target)) >= h.deps(c).config.maxSpacesPerUser) {
+    if ((await countAllowanceUsed(db(c), target)) >= h.deps(c).config.maxSpacesPerUser) {
       throw limitReached('That member owns as many Clubs as anyone can.');
     }
-    const previous = await ownerOf(c, a.space.id);
-    if (!(await transferOwnership(db(c), a.space.id, target, a.actor, now(c)))) throw raced();
-    await audit(c, {
-      type: 'owner_transferred',
-      spaceId: a.space.id,
-      actorUserId: who.user.id,
-      viaSiteManager: viaSiteManager(a, 'owner'),
-      targetUserId: target,
-      detail: previous ? `previous:${previous}` : null,
-    });
+    const offer = await offerHandover(db(c), { spaceId: a.space.id, toUserId: target, actor: a.actor, now: now(c) });
+    if (!offer) throw raced();
+    await audit(c, { type: 'handover_offered', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: viaSiteManager(a, 'owner'), targetUserId: target });
+    return c.json(
+      { handover: { toUserId: offer.to_user_id, offeredBy: offer.offered_by, createdAt: offer.created_at, expiresAt: offer.expires_at }, space: await freshView(c, who) },
+      202,
+    );
+  });
+
+  // POST /spaces/:spaceId/transfer/accept - the member a hand-over was offered to takes the Club: they're the owner,
+  // the old owner a manager.
+  app.post('/spaces/:spaceId/transfer/accept', async (c) => {
+    const who = await signedIn(c);
+    await manageLimits(c, who);
+    const a = await access(c, who);
+    await input(c, []);
+    if (a.role === null) throw notFound('hand-over');
+    const offer = await handoverOf(db(c), a.space.id, now(c));
+    if (!offer || offer.to_user_id !== who.user.id) throw notFound('hand-over');
+    if ((await countAllowanceUsed(db(c), who.user.id)) >= h.deps(c).config.maxSpacesPerUser) {
+      throw limitReached(`You own as many Clubs as anyone can (${h.deps(c).config.maxSpacesPerUser}). Delete or hand one over first.`);
+    }
+    const previous = await acceptHandover(db(c), { spaceId: a.space.id, userId: who.user.id, maxOwned: h.deps(c).config.maxSpacesPerUser, now: now(c) });
+    if (!previous) throw raced();
+    await audit(c, { type: 'owner_transferred', spaceId: a.space.id, actorUserId: who.user.id, targetUserId: who.user.id, detail: `previous:${previous}` });
     return c.json({ space: await freshView(c, who) });
   });
 
-  async function ownerOf(c: Ctx, spaceId: string): Promise<string | null> {
-    const row = await db(c)
-      .prepare("SELECT user_id FROM space_members WHERE space_id = ?1 AND role = 'owner'")
-      .bind(spaceId)
-      .first<{ user_id: string }>();
-    return row?.user_id ?? null;
-  }
+  // POST /spaces/:spaceId/transfer/decline - the member it was offered to says no.
+  app.post('/spaces/:spaceId/transfer/decline', async (c) => {
+    const who = await signedIn(c);
+    await manageLimits(c, who);
+    const a = await access(c, who);
+    await input(c, []);
+    if (a.role === null || !(await dropHandover(db(c), { spaceId: a.space.id, by: 'target', actor: a.actor }))) throw notFound('hand-over');
+    await audit(c, { type: 'handover_declined', spaceId: a.space.id, actorUserId: who.user.id, targetUserId: who.user.id });
+    return c.json({ ok: true });
+  });
+
+  // POST /spaces/:spaceId/transfer/cancel - the owner (or a site manager) takes the offer back.
+  app.post('/spaces/:spaceId/transfer/cancel', async (c) => {
+    const who = await signedIn(c);
+    await manageLimits(c, who);
+    const a = await access(c, who);
+    need(a, 'owner');
+    await input(c, []);
+    if (!(await dropHandover(db(c), { spaceId: a.space.id, by: 'owner', actor: a.actor }))) throw notFound('hand-over');
+    await audit(c, { type: 'handover_cancelled', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: viaSiteManager(a, 'owner') });
+    return c.json({ ok: true });
+  });
 
   // POST /spaces/:spaceId/leave - any member but the owner (who transfers first).
   app.post('/spaces/:spaceId/leave', async (c) => {
@@ -1312,11 +1389,13 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
   async function siteManager(c: Ctx): Promise<Who> {
     const who = await signedIn(c);
     if (!who.actor.siteManager) {
-      // Only the person whose (confirmed) address is in ADMIN_EMAILS sees how to switch it on.
-      if (hasAdminAddress(h.deps(c).config, who.user)) {
-        throw forbidden('To use site-manager rights, choose a new password once with "Forgot password" (it proves this address is yours), then sign in again.');
+      // Only the person whose (confirmed) address is in ADMIN_EMAILS, or who was named a super manager, sees how to
+      // switch it on.
+      const d = h.deps(c);
+      if (hasAdminAddress(d.config, who.user) || (await superManagerSetupNeeded(d.db, d.config, who.user))) {
+        throw forbidden('To use super-manager rights, choose a new password once with "Forgot password" (it proves this address is yours), then sign in again.');
       }
-      throw forbidden('This is for site managers only.');
+      throw forbidden('This is for super managers only.');
     }
     await h.limit(c, ['adminUser', who.user.id]);
     return who;
@@ -1330,12 +1409,14 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     if (deleted !== 'any' && deleted !== 'only' && deleted !== 'none') throw invalidInput('deleted', 'deleted must be any, only or none.');
     const limit = queryInt(c, 'limit', 50, 1, MAX_PAGE);
     const after = decodeCursor(c, 'ns') as [number, string] | null;
-    const rows = await adminListSpaces(db(c), { q, deleted, after, limit });
+    const rows = await adminListSpaces(db(c), { q, serial: q ? parseSerial(q) : null, deleted, after, limit });
     const last = rows[rows.length - 1];
     return c.json({
       spaces: rows.map((s) => ({
         id: s.id,
         name: s.name,
+        serial: formatSerial(s.serial),
+        gameCount: s.game_count,
         owner: s.owner_user_id ? { userId: s.owner_user_id, email: s.owner_email, name: s.owner_name } : null,
         memberCount: s.member_count,
         managerCount: s.manager_count,
@@ -1425,6 +1506,8 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     const rows = await adminFindAccounts(db(c), { q, after: after ? after[0] : null, limit });
     const config = h.deps(c).config;
     const last = rows[rows.length - 1];
+    // (a super manager now: the ADMIN_EMAILS rule, or named in the database - either with the password-reset proof)
+    const superNow = (u: (typeof rows)[number]) => isSiteManager(config, u) || (u.super_source === 'named' && u.email_verified_at !== null && u.disabled_at === null && u.password_reset_at !== null);
     return c.json({
       accounts: rows.map((u) => ({
         userId: u.id,
@@ -1432,7 +1515,8 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
         name: u.name,
         emailVerified: u.email_verified_at !== null,
         disabled: u.disabled_at !== null,
-        siteManager: isSiteManager(config, u),
+        siteManager: superNow(u),
+        superManager: superNow(u),
         createdAt: u.created_at,
         ownedSpaces: u.owned,
         memberships: u.memberships,
@@ -1462,6 +1546,8 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
       : null;
     if (!user) throw notFound('account');
     const spaces = await adminUserSpaces(db(c), user.id);
+    const d = h.deps(c);
+    const isSuper = await isSuperManager(d.db, d.config, user, d.now());
     return c.json({
       account: {
         userId: user.id,
@@ -1469,7 +1555,8 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
         name: user.name,
         emailVerified: user.email_verified_at !== null,
         disabled: user.disabled_at !== null,
-        siteManager: isSiteManager(h.deps(c).config, user),
+        siteManager: isSuper,
+        superManager: isSuper,
         createdAt: user.created_at,
         // (the one place besides the person's own GET /me: the site manager's lookup of one account)
         phone: user.phone ?? null,
@@ -1484,6 +1571,28 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     const spaceId = c.req.query('spaceId');
     if (spaceId !== undefined && spaceId !== '' && !isSpaceId(spaceId)) throw invalidInput('spaceId', 'Not a Club id.');
     return c.json(await eventsPage(c, spaceId ? spaceId : null));
+  });
+
+  // Clubs part 2 - players, rosters, sessions, games, the Leaderboard, histories, imports, super managers:
+  // src/clubs.ts, docs/clubs-api.md. The same session, Club access, audit and limit helpers.
+  registerClubRoutes(app, {
+    h,
+    signedIn,
+    access,
+    audit,
+    input,
+    can,
+    need,
+    viaSiteManager,
+    superManager: siteManager,
+    readLimits,
+    manageLimits,
+    netCheck,
+    raced,
+    limitReached,
+    encodeCursor,
+    decodeCursor,
+    queryInt,
   });
 
   function readOps(body: JsonObject): DocOp[] {

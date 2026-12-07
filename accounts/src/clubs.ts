@@ -1,0 +1,1304 @@
+// Clubs part 2: the routes (contract: docs/clubs-api.md; design: docs/clubs-design.md). Mounted by spaces.ts
+// (registerSpaceRoutes) under /api/account, with its session, Club access, audit and limit helpers:
+//   /spaces/:spaceId/players...      a Club's roster (adding: candidates, automatic same-person matches)
+//   /spaces/:spaceId/sessions...     its sessions
+//   /spaces/:spaceId/games...        its finished games (recorded by a manager's device; voided)
+//   /spaces/:spaceId/leaderboard     its Leaderboard (its own games, the one rating)
+//   /players/...                     one person across Clubs: their history, head-to-head, merging, my player
+//   /imports/...                     a local backup staged, then merged into a Club or kept as a new one
+//   /admin/super-managers...         naming and removing super managers; /admin/ratings/...
+//
+// The rules of spaces.ts hold here too: nothing about who may do what comes from a body (unexpected fields are
+// refused); a Club someone can't see answers 404 (and so do its players, games, sessions and other people's imports);
+// a member whose role doesn't allow it gets 403; writes that depend on a role check it again in their own SQL
+// (src/club-store.ts). And a player's contact details go only to super managers and the managers of the player's
+// Clubs: never to players, never into an email or an audit row.
+import type { Hono } from 'hono';
+import type { AppEnv, Ctx } from './app.ts';
+import { isId, isSpaceId, newId } from './crypto.ts';
+import type { SqlDatabase } from './db.ts';
+import { ApiError, forbidden, invalidInput, notFound } from './errors.ts';
+import { hitRateLimit, RATE_LIMITS, type RateLimitBucket } from './rate-limit.ts';
+import { countedGamesForReplay, settleRatings, storedRatings } from './club-ratings.ts';
+import {
+  addToRoster,
+  candidates,
+  canSeePlayer,
+  clubGamesWithPlayers,
+  clubsOfPlayer,
+  countRoster,
+  createRosterPlayer,
+  createSession,
+  currentPlayer,
+  dedupKey,
+  findGame,
+  findGameByClientId,
+  findGameByDedup,
+  findSession,
+  formatSerial,
+  fullContactMatch,
+  gameSize,
+  headToHeadTotals,
+  historyScope,
+  insertGames,
+  leaderboardRows,
+  linkMyPlayer,
+  listGames,
+  listSessions,
+  managesAllClubsOf,
+  MAX_ROSTER_PER_CLUB,
+  mergePlayers,
+  NameTakenError,
+  onRoster,
+  ONBOARDED_GAMES,
+  playerHistory,
+  playersOfGames,
+  ratingOf,
+  ratingsOf,
+  roster,
+  rosterEntry,
+  setContacts,
+  unlinkPlayer,
+  updateRoster,
+  updateSession,
+  voidGame,
+  SESSION_KINDS,
+  type GameRow,
+  type HistoryRow,
+  type PlayerRow,
+  type PreparedGame,
+  type RosterRow,
+  type SessionKind,
+  type SessionRow,
+} from './club-store.ts';
+import {
+  applyPlayerMapping,
+  checkAutoMatches,
+  createImport,
+  discardImport,
+  finishImport,
+  importCounts,
+  importPlayers,
+  managedRosters,
+  MAX_IMPORT_BATCH_CONTAINERS,
+  MAX_IMPORT_BATCH_DEPTH,
+  MAX_IMPORT_PLAYERS,
+  myImport,
+  myImports,
+  parseImportBatch,
+  preparedFromStaged,
+  setImportTarget,
+  stageBatch,
+  stagedGames,
+  type ImportPlayerRow,
+  type ImportRow,
+  type VisibleRosterRow,
+} from './club-import.ts';
+import {
+  cleanName,
+  cleanTimeZone,
+  GAME_TYPE_UNITS,
+  msToTs,
+  nameKey,
+  optionalBool,
+  optionalDay,
+  optionalEmail,
+  optionalPhone,
+  optionalText,
+  poolDay,
+  readGame,
+  type GameInput,
+} from './club-validate.ts';
+import { DEFAULT_RATING, gameWeight, leagueMatchWeight, replayRatings } from './rating.ts';
+import { createSpace, countMemberships, MAX_MEMBERSHIPS_PER_USER, storageUsed, type SpaceEvent } from './space-store.ts';
+import type { Access, Perm, RouteHelpers, Who } from './spaces.ts';
+import { listSuperManagers, nameSuperManager, removeSuperManager, superManagerActive } from './super-managers.ts';
+import { allowOnly, jsonShapeProblem, parseJsonObject, readEmail, readPlayerName, readSpaceName, type JsonObject } from './validate.ts';
+
+/** What spaces.ts lends these routes. */
+export interface ClubTools {
+  h: RouteHelpers;
+  signedIn(c: Ctx): Promise<Who>;
+  access(c: Ctx, who: Who, opts?: { allowDeleted?: boolean; spaceId?: string }): Promise<Access>;
+  audit(c: Ctx, event: Omit<SpaceEvent, 'ip'>): Promise<void>;
+  input(c: Ctx, allowed: readonly string[]): Promise<JsonObject>;
+  can(a: Access, perm: Perm): boolean;
+  need(a: Access, perm: Perm): void;
+  viaSiteManager(a: Access, perm: Perm): boolean;
+  /** A super manager, or 403 (the /admin rule). */
+  superManager(c: Ctx): Promise<Who>;
+  readLimits(c: Ctx, who: Who): Promise<void>;
+  manageLimits(c: Ctx, who: Who): Promise<void>;
+  netCheck(c: Ctx, bucket: RateLimitBucket): Array<[RateLimitBucket, string]>;
+  raced(): ApiError;
+  limitReached(message: string): ApiError;
+  encodeCursor(values: Array<string | number>): string;
+  decodeCursor(c: Ctx, shape: string): Array<string | number> | null;
+  queryInt(c: Ctx, name: string, fallback: number, min: number, max: number): number;
+}
+
+const MAX_PAGE = 100;
+const MAX_GAMES_PAGE = 200;
+/** A game's ratings worked out right away (the walk is short when the game is the latest). */
+const SETTLE_ON_RECORD = 5_000;
+/**
+ * How old a game recorded one by one may be (a device's offline queue): older games come with an import (limited to
+ * 20 merges a day). A game far in the past makes every later game of its players - and theirs - worked out again, in
+ * every Club: one by one, at the game-recording rate, that would be a cheap way to keep the replay busy.
+ */
+export const MAX_LIVE_GAME_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+/** The Leaderboard's per-player games for the app's other ranking methods (js/lib/leaderboard-methods.js). */
+const MAX_METHOD_GAMES = 2_000;
+const ALL_TIME_TO = 8_640_000_000_000_000; // (the largest Date)
+
+function param(c: Ctx, name: string): string | undefined {
+  return c.req.param(name) as string | undefined;
+}
+
+// ---- answers ---------------------------------------------------------------------------------
+
+function ratingJson(rating: number | null, games: number | null) {
+  const r = rating ?? DEFAULT_RATING;
+  const g = games ?? 0;
+  return { rating: r, ratingGames: g, provisional: g < ONBOARDED_GAMES };
+}
+
+/** A roster entry. `contact` only for the Club's owner, managers and super managers. */
+function rosterJson(r: RosterRow, withContact: boolean) {
+  return {
+    playerId: r.player_id,
+    name: r.name,
+    active: r.active === 1,
+    addedAt: r.added_at,
+    ...ratingJson(r.rating, r.rating_games),
+    // (an account linked to this player who is a member of this Club - nothing about accounts elsewhere)
+    member: r.account_member === 1,
+    ...(withContact ? { contact: { email: r.email_norm, phone: r.phone_norm } } : {}),
+  };
+}
+
+function sessionJson(s: SessionRow) {
+  return {
+    id: s.id,
+    kind: s.kind,
+    label: s.label,
+    day: s.day,
+    startedAt: s.started_at,
+    endedAt: s.ended_at,
+    fromImport: s.import_id !== null,
+    gameCount: s.game_count ?? 0,
+  };
+}
+
+function parseDetails(text: string | null): Record<string, unknown> | null {
+  if (!text) return null;
+  try {
+    const v = JSON.parse(text) as unknown;
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function gamesJson(db: SqlDatabase, rows: GameRow[]) {
+  const players = await playersOfGames(db, rows.map((g) => g.id));
+  return rows.map((g) => {
+    const list = players.get(g.id) ?? [];
+    const side = (won: number) =>
+      list
+        .filter((p) => p.won === won)
+        .map((p) => ({ playerId: p.player_id, name: p.name, score: p.score, ratingBefore: p.rating_before, ratingAfter: p.rating_after, delta: p.delta }));
+    const details = parseDetails(g.details);
+    const league = details && details.league ? details.league : null;
+    if (details) delete details.league;
+    return {
+      id: g.id,
+      clientId: g.client_id,
+      spaceId: g.space_id,
+      sessionId: g.session_id,
+      ts: msToTs(g.played_at),
+      playedAt: g.played_at,
+      gameType: g.game_type,
+      gameLabel: g.game_label,
+      unit: g.unit,
+      target: g.target,
+      isTeam: g.is_team === 1,
+      rotatingTeams: g.rotating === 1,
+      raceId: g.race_id,
+      raceTarget: g.race_target,
+      wonRace: g.won_race === 1,
+      raceCount: g.race_count,
+      mvpId: g.mvp_player_id,
+      durationMs: g.duration_ms,
+      ballsLeftOnTable: g.balls_left,
+      pointsGapAtWin: g.points_gap,
+      skunk: g.skunk === 1,
+      league,
+      weight: g.weight,
+      source: g.source,
+      counted: g.counted === 1,
+      voided: g.voided_at !== null,
+      recordedAt: g.recorded_at,
+      details: details && Object.keys(details).length ? details : null,
+      winners: side(1),
+      losers: side(0),
+    };
+  });
+}
+
+function historyJson(r: HistoryRow, others: Array<{ player_id: string; won: number; name: string }>, me: string) {
+  const mine = others.filter((p) => p.player_id !== me);
+  return {
+    gameId: r.id,
+    ts: msToTs(r.played_at),
+    playedAt: r.played_at,
+    club: { id: r.space_id, name: r.club_name, serial: formatSerial(r.serial) },
+    session: r.session_id ? { id: r.session_id, kind: r.session_kind, label: r.session_label, day: r.session_day } : null,
+    gameType: r.game_type,
+    gameLabel: r.game_label,
+    unit: r.unit,
+    target: r.target,
+    isTeam: r.is_team === 1,
+    rotatingTeams: r.rotating === 1,
+    result: r.won === 1 ? 'won' : 'lost',
+    // (the app's own way: a winner's opponents are everyone they beat; a loser's, the winning side)
+    teammates: mine.filter((p) => p.won === r.won && r.is_team === 1).map((p) => ({ playerId: p.player_id, name: p.name })),
+    opponents: mine.filter((p) => p.won !== r.won).map((p) => ({ playerId: p.player_id, name: p.name })),
+    rating: r.rating_after === null ? null : { before: r.rating_before, after: r.rating_after, delta: r.delta },
+    wonRace: r.won_race === 1,
+    raceId: r.race_id,
+    raceTarget: r.race_target,
+    skunk: r.skunk === 1,
+    ballsLeftOnTable: r.balls_left,
+    durationMs: r.duration_ms,
+  };
+}
+
+function importJson(i: ImportRow, counts?: { players: number; games: number; first: number | null; last: number | null }) {
+  let result: unknown = null;
+  if (i.result) {
+    try {
+      result = JSON.parse(i.result);
+    } catch {
+      result = null;
+    }
+  }
+  return {
+    id: i.id,
+    label: i.label,
+    timeZone: i.time_zone,
+    status: i.status,
+    batches: i.batches,
+    stagedBytes: i.staged_bytes,
+    skipped: i.skipped,
+    createdAt: i.created_at,
+    expiresAt: i.expires_at,
+    mergedAt: i.merged_at,
+    spaceId: i.status === 'merged' ? i.target_space_id : null,
+    result,
+    ...(counts ? { players: counts.players, games: counts.games, firstGameAt: counts.first, lastGameAt: counts.last } : {}),
+  };
+}
+
+// ---- the routes ------------------------------------------------------------------------------
+
+// (the Hono app's exact type - its base path - doesn't matter here)
+export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): void {
+  const { h } = t;
+  const db = (c: Ctx) => h.deps(c).db;
+  const now = (c: Ctx) => h.deps(c).now();
+
+  async function cursorOf(c: Ctx, shape: 'nn' | 'ns'): Promise<Array<string | number> | null> {
+    return t.decodeCursor(c, shape);
+  }
+
+  /** A time range from the query (?from=&to=, Unix ms; all of time by default). */
+  function range(c: Ctx): { from: number; to: number } {
+    const from = t.queryInt(c, 'from', 0, 0, ALL_TIME_TO);
+    const to = t.queryInt(c, 'to', ALL_TIME_TO, 1, ALL_TIME_TO);
+    if (to <= from) throw invalidInput('to', 'to must be after from.');
+    return { from, to };
+  }
+
+  /** The Club's roster entry for a player in the path - or 404 (a player of another Club looks like no player). */
+  async function rosterTarget(c: Ctx, a: Access): Promise<RosterRow> {
+    const id = param(c, 'playerId');
+    const row = isId(id) ? await rosterEntry(db(c), a.space.id, id) : null;
+    if (!row) throw notFound('player');
+    return row;
+  }
+
+  /** A player in the path as this user may see them at all: their history scope, or 404 for anything else. */
+  async function visiblePlayer(c: Ctx, who: Who, id: string | undefined): Promise<{ player: PlayerRow; scope: 'all' | string[] }> {
+    const player = isId(id) ? await currentPlayer(db(c), id) : null;
+    const scope = player ? await historyScope(db(c), who.actor, player) : null;
+    if (!player || scope === null) throw notFound('player');
+    return { player, scope };
+  }
+
+  /** Whether this user sees a player's contact details: a super manager, or a manager of one of the player's Clubs. */
+  async function seesContact(c: Ctx, who: Who, playerId: string): Promise<boolean> {
+    return who.actor.siteManager || (await canSeePlayer(db(c), who.actor, playerId));
+  }
+
+  async function playerSummary(c: Ctx, who: Who, player: PlayerRow, scope: 'all' | string[]) {
+    const clubs = (await clubsOfPlayer(db(c), player.id)).filter((x) => scope === 'all' || scope.includes(x.space_id));
+    const r = await ratingOf(db(c), player.id);
+    return {
+      playerId: player.id,
+      name: player.display_name,
+      ...ratingJson(r.rating, r.games),
+      clubs: clubs.map((x) => ({ id: x.space_id, name: x.space_name, serial: formatSerial(x.serial), playerName: x.name, active: x.active === 1 })),
+      me: player.user_id === who.user.id,
+      ...((await seesContact(c, who, player.id)) ? { contact: { email: player.email_norm, phone: player.phone_norm } } : {}),
+    };
+  }
+
+  // ---- a Club's roster -----------------------------------------------------------------------
+
+  // GET /spaces/:spaceId/players?inactive=1 - the Club's players (only its own). Members; contact details for the
+  // owner, managers and super managers only.
+  app.get('/spaces/:spaceId/players', async (c) => {
+    const who = await t.signedIn(c);
+    await t.readLimits(c, who);
+    const a = await t.access(c, who);
+    t.need(a, 'read');
+    const rows = await roster(db(c), a.space.id, c.req.query('inactive') === '1');
+    const withContact = t.can(a, 'members');
+    return c.json({ players: rows.map((r) => rosterJson(r, withContact)) });
+  });
+
+  // POST /spaces/:spaceId/players/candidates { name?, email?, phone? } - who this might be (decision 1), among the
+  // players the caller may see: those on the rosters of the Clubs they own or manage (super managers: everyone).
+  app.post('/spaces/:spaceId/players/candidates', async (c) => {
+    const who = await t.signedIn(c);
+    await h.limit(c, ['clubCandidatesUser', who.user.id]);
+    const a = await t.access(c, who);
+    t.need(a, 'members');
+    const body = await t.input(c, ['name', 'email', 'phone']);
+    const name = body.name === undefined || body.name === null || body.name === '' ? null : readPlayerName(body, 'name');
+    const email = optionalEmail(body, 'email');
+    const phone = optionalPhone(body, 'phone');
+    if (!name && !email && !phone) throw invalidInput('name', 'Give a name, an email or a phone number.');
+    const rows = await candidates(db(c), { actor: a.actor, name, email, phone });
+    const here = await onRoster(db(c), a.space.id, rows.map((r) => r.id));
+    const ratings = await ratingsOf(db(c), rows.map((r) => r.id));
+    const out = [];
+    for (const r of rows) {
+      const clubs = await clubsOfPlayer(db(c), r.id);
+      const mine = [];
+      for (const x of clubs) {
+        if (a.actor.siteManager || (await canManage(c, who, x.space_id))) mine.push({ id: x.space_id, name: x.space_name, serial: formatSerial(x.serial), playerName: x.name, active: x.active === 1 });
+      }
+      const rt = ratings.get(r.id);
+      out.push({
+        playerId: r.id,
+        name: r.display_name,
+        match: [...(r.by_email ? ['email'] : []), ...(r.by_phone ? ['phone'] : []), ...(r.by_name ? ['name'] : [])],
+        // (the same person, automatically, if added with this email and phone)
+        automatic: r.by_email === 1 && r.by_phone === 1,
+        onThisRoster: here.has(r.id),
+        clubs: mine,
+        contact: { email: r.email_norm, phone: r.phone_norm },
+        ...ratingJson(rt?.rating ?? null, rt?.games ?? null),
+      });
+    }
+    return c.json({ candidates: out });
+  });
+
+  async function canManage(c: Ctx, who: Who, spaceId: string): Promise<boolean> {
+    const row = await db(c)
+      .prepare("SELECT 1 AS ok FROM space_members WHERE space_id = ?1 AND user_id = ?2 AND role IN ('owner', 'manager')")
+      .bind(spaceId, who.user.id)
+      .first<{ ok: number }>();
+    return row !== null;
+  }
+
+  // POST /spaces/:spaceId/players { name, email?, phone?, playerId? } - puts a player on the Club's roster: an
+  // existing one (playerId: one the caller may see - a candidate), the same person automatically when the email AND
+  // the phone match a player anywhere (nothing contradicting), or a new player. Owner, managers, super managers.
+  app.post('/spaces/:spaceId/players', async (c) => {
+    const who = await t.signedIn(c);
+    // (every attempt counts - matched or not: an address-and-number pair can't be tried at will)
+    await h.limit(c, ['clubPlayerAddIp', h.ipSubject(c)], ['clubPlayerAddUser', who.user.id]);
+    const a = await t.access(c, who);
+    t.need(a, 'members');
+    const body = await t.input(c, ['name', 'email', 'phone', 'playerId']);
+    const name = readPlayerName(body, 'name');
+    const d = h.deps(c);
+    if ((await countRoster(d.db, a.space.id)) >= MAX_ROSTER_PER_CLUB) throw t.limitReached(`A Club's roster holds at most ${MAX_ROSTER_PER_CLUB} players.`);
+    let playerId: string | null = null;
+    let how: 'new' | 'existing' | 'auto';
+    try {
+      if (body.playerId !== undefined) {
+        if (body.email !== undefined || body.phone !== undefined) throw invalidInput('playerId', 'Add an existing player by their id alone (change their contact details with update).');
+        const existing = isId(body.playerId) ? await currentPlayer(d.db, body.playerId) : null;
+        if (!existing || !(await canSeePlayer(d.db, a.actor, existing.id))) throw notFound('player');
+        playerId = existing.id;
+        how = 'existing';
+        if (!(await addToRoster(d.db, { spaceId: a.space.id, playerId, name, actor: a.actor, now: d.now() }))) throw t.raced();
+      } else {
+        const email = optionalEmail(body, 'email');
+        const phone = optionalPhone(body, 'phone');
+        const match = email && phone ? await fullContactMatch(d.db, email, phone) : null;
+        if (match) {
+          playerId = match;
+          how = 'auto';
+          if (!(await addToRoster(d.db, { spaceId: a.space.id, playerId, name, actor: a.actor, now: d.now() }))) throw t.raced();
+        } else {
+          how = 'new';
+          playerId = await createRosterPlayer(d.db, { spaceId: a.space.id, name, email, phone, actor: a.actor, now: d.now() });
+          if (!playerId) throw t.raced();
+        }
+      }
+    } catch (err) {
+      if (err instanceof NameTakenError) throw new ApiError(409, 'conflict', 'Another player in this Club has that name.', { field: 'name' });
+      if (err instanceof ApiError && err.code === 'conflict') {
+        t.need(await t.access(c, who), 'members'); // (404 or 403 as it now stands)
+      }
+      throw err;
+    }
+    await t.audit(c, { type: 'club_player_added', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: t.viaSiteManager(a, 'members'), targetPlayerId: playerId, detail: how });
+    const entry = await rosterEntry(d.db, a.space.id, playerId);
+    if (!entry) throw t.raced();
+    return c.json({ player: rosterJson(entry, true), matched: how }, how === 'new' ? 201 : 200);
+  });
+
+  // POST /spaces/:spaceId/players/:playerId/update { name?, active?, email?, phone? } - renames them in this Club,
+  // takes them off (active: false) or puts them back on its roster - games stay either way. Contact details: only
+  // someone who manages every Club the player is in, or a super manager (the player is one person everywhere).
+  app.post('/spaces/:spaceId/players/:playerId/update', async (c) => {
+    const who = await t.signedIn(c);
+    await t.manageLimits(c, who);
+    const a = await t.access(c, who);
+    t.need(a, 'members');
+    const body = await t.input(c, ['name', 'active', 'email', 'phone']);
+    const target = await rosterTarget(c, a);
+    const name = body.name === undefined ? null : readPlayerName(body, 'name');
+    const active = optionalBool(body, 'active');
+    const contactChange = body.email !== undefined || body.phone !== undefined;
+    const email = body.email === undefined ? undefined : optionalEmail(body, 'email');
+    const phone = body.phone === undefined ? undefined : optionalPhone(body, 'phone');
+    const d = h.deps(c);
+    if (contactChange && !a.actor.siteManager && !(await managesAllClubsOf(d.db, who.user.id, target.player_id))) {
+      throw forbidden("This player also plays in Clubs you don't manage: a super manager can change their contact details.");
+    }
+    const details: string[] = [];
+    if (name !== null || active !== null) {
+      try {
+        if (!(await updateRoster(d.db, { spaceId: a.space.id, playerId: target.player_id, name, active, actor: a.actor, now: d.now() }))) throw t.raced();
+      } catch (err) {
+        if (err instanceof NameTakenError) throw new ApiError(409, 'conflict', 'Another player in this Club has that name.', { field: 'name' });
+        throw err;
+      }
+      if (name !== null) details.push('name');
+      if (active !== null) details.push(active ? 'active' : 'inactive');
+    }
+    if (contactChange) {
+      await setContacts(d.db, target.player_id, email, phone, d.now());
+      details.push('contact');
+    }
+    for (const detail of details) {
+      await t.audit(c, { type: 'club_player_updated', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: t.viaSiteManager(a, 'members'), targetPlayerId: target.player_id, detail });
+    }
+    const entry = await rosterEntry(d.db, a.space.id, target.player_id);
+    if (!entry) throw t.raced();
+    return c.json({ player: rosterJson(entry, true) });
+  });
+
+  // ---- one person across Clubs ---------------------------------------------------------------
+
+  // GET /players/me - the player linked to my account (linking one first, from my side, when a player's address is
+  // my confirmed one and nothing contradicts), with my Clubs and my rating. { player: null } when there is none.
+  app.get('/players/me', async (c) => {
+    const who = await t.signedIn(c);
+    await t.readLimits(c, who);
+    const { player, linked } = await linkMyPlayer(db(c), who.user, now(c));
+    if (linked && player) await t.audit(c, { type: 'player_account_linked', spaceId: null, actorUserId: who.user.id, targetUserId: who.user.id, targetPlayerId: player.id });
+    if (!player) return c.json({ player: null });
+    return c.json({ player: await playerSummary(c, who, player, 'all') });
+  });
+
+  // GET /players/:playerId - one player as the caller may see them (decision 4).
+  app.get('/players/:playerId', async (c) => {
+    const who = await t.signedIn(c);
+    await t.readLimits(c, who);
+    const { player, scope } = await visiblePlayer(c, who, param(c, 'playerId'));
+    return c.json({ player: await playerSummary(c, who, player, scope), scope: scope === 'all' ? 'all' : 'clubs' });
+  });
+
+  // GET /players/:playerId/history?cursor=&limit= - their games, newest first, each with its Club and session, the
+  // opponents and the rating move: across every Club for the player themselves, the managers of their Clubs and
+  // super managers; a member with the player role sees their own Club's games.
+  app.get('/players/:playerId/history', async (c) => {
+    const who = await t.signedIn(c);
+    await t.readLimits(c, who);
+    const { player, scope } = await visiblePlayer(c, who, param(c, 'playerId'));
+    const limit = t.queryInt(c, 'limit', 50, 1, MAX_PAGE);
+    const after = (await cursorOf(c, 'nn')) as [number, number] | null;
+    const rows = await playerHistory(db(c), { playerId: player.id, scope, after, limit });
+    const others = await playersOfGames(db(c), rows.map((r) => r.id));
+    const last = rows[rows.length - 1];
+    return c.json({
+      player: await playerSummary(c, who, player, scope),
+      scope: scope === 'all' ? 'all' : 'clubs',
+      games: rows.map((r) => historyJson(r, others.get(r.id) ?? [], player.id)),
+      cursor: rows.length === limit && last ? t.encodeCursor([last.played_at, last.ord]) : null,
+    });
+  });
+
+  // GET /players/:playerId/head-to-head/:otherId?cursor=&limit= - the two players' games together (against each
+  // other, or on one team), within what the caller sees of the first player's history.
+  app.get('/players/:playerId/head-to-head/:otherId', async (c) => {
+    const who = await t.signedIn(c);
+    await t.readLimits(c, who);
+    const { player, scope } = await visiblePlayer(c, who, param(c, 'playerId'));
+    const otherParam = param(c, 'otherId');
+    // (taken as given: a merged player's old id has no games left, so nothing - and never where it went)
+    const otherId = isId(otherParam) ? otherParam : null;
+    if (!otherId) throw notFound('player');
+    const limit = t.queryInt(c, 'limit', 50, 1, MAX_PAGE);
+    const after = (await cursorOf(c, 'nn')) as [number, number] | null;
+    const totals = await headToHeadTotals(db(c), player.id, otherId, scope);
+    const rows = await playerHistory(db(c), { playerId: player.id, scope, after, limit, withPlayer: otherId });
+    const others = await playersOfGames(db(c), rows.map((r) => r.id));
+    const otherName = rows.length ? (others.get(rows[0]!.id) ?? []).find((p) => p.player_id === otherId)?.name ?? null : null;
+    const last = rows[rows.length - 1];
+    return c.json({
+      player: { playerId: player.id, name: player.display_name },
+      other: { playerId: otherId, name: otherName },
+      totals: { games: totals.against, wins: totals.a_wins, losses: totals.b_wins, together: totals.together, togetherWins: totals.together_wins },
+      games: rows.map((r) => historyJson(r, others.get(r.id) ?? [], player.id)),
+      cursor: rows.length === limit && last ? t.encodeCursor([last.played_at, last.ord]) : null,
+    });
+  });
+
+  // POST /players/merge { fromPlayerId, intoPlayerId } - the two are one person: from's history follows into, and
+  // ratings are worked out again. A super manager, or whoever manages every Club each of them is in.
+  app.post('/players/merge', async (c) => {
+    const who = await t.signedIn(c);
+    await t.manageLimits(c, who);
+    const body = await t.input(c, ['fromPlayerId', 'intoPlayerId']);
+    const d = h.deps(c);
+    const from = isId(body.fromPlayerId) ? await currentPlayer(d.db, body.fromPlayerId) : null;
+    const into = isId(body.intoPlayerId) ? await currentPlayer(d.db, body.intoPlayerId) : null;
+    // (players the caller can't see answer as unknown ones)
+    if (!from || !into || !(await canSeePlayer(d.db, who.actor, from.id)) || !(await canSeePlayer(d.db, who.actor, into.id))) throw notFound('player');
+    if (from.id === into.id) throw invalidInput('intoPlayerId', 'Choose two different players.');
+    if (!who.actor.siteManager && !((await managesAllClubsOf(d.db, who.user.id, from.id)) && (await managesAllClubsOf(d.db, who.user.id, into.id)))) {
+      throw forbidden("One of them also plays in a Club you don't manage: a super manager can merge them.");
+    }
+    const outcome = await mergePlayers(d.db, { from: from.id, into: into.id, now: d.now() });
+    if (outcome === 'played_together') throw new ApiError(409, 'conflict', 'They played in the same game: they can’t be one person.');
+    if (outcome === 'two_accounts') throw new ApiError(409, 'conflict', 'Each of them is linked to a different account: a super manager has to unlink one first.');
+    if (outcome === 'gone') throw t.raced();
+    await t.audit(c, { type: 'players_merged', spaceId: null, actorUserId: who.user.id, viaSiteManager: who.actor.siteManager, targetPlayerId: into.id, detail: `from:${from.id}` });
+    const settled = await settleRatings(d.db, d.now());
+    const fresh = await currentPlayer(d.db, into.id);
+    if (!fresh) throw t.raced();
+    return c.json({ player: await playerSummary(c, who, fresh, 'all'), ratingsPending: !settled.done });
+  });
+
+  // POST /players/:playerId/unlink - a super manager takes back an account's link to a player made by mistake.
+  app.post('/players/:playerId/unlink', async (c) => {
+    const who = await t.superManager(c);
+    await t.input(c, []);
+    const id = param(c, 'playerId');
+    const player = isId(id) ? await currentPlayer(db(c), id) : null;
+    if (!player || !player.user_id) throw notFound('player');
+    if (!(await unlinkPlayer(db(c), player.id, now(c)))) throw t.raced();
+    await t.audit(c, { type: 'player_account_unlinked', spaceId: null, actorUserId: who.user.id, viaSiteManager: true, targetUserId: player.user_id, targetPlayerId: player.id });
+    return c.json({ ok: true });
+  });
+
+  // ---- sessions ------------------------------------------------------------------------------
+
+  // GET /spaces/:spaceId/sessions?cursor=&limit= - the Club's sessions, newest first. Members.
+  app.get('/spaces/:spaceId/sessions', async (c) => {
+    const who = await t.signedIn(c);
+    await t.readLimits(c, who);
+    const a = await t.access(c, who);
+    t.need(a, 'read');
+    const limit = t.queryInt(c, 'limit', 50, 1, MAX_PAGE);
+    const after = (await cursorOf(c, 'ns')) as [number, string] | null;
+    const rows = await listSessions(db(c), a.space.id, after, limit);
+    const last = rows[rows.length - 1];
+    return c.json({ sessions: rows.map(sessionJson), cursor: rows.length === limit && last ? t.encodeCursor([last.started_at, last.id]) : null });
+  });
+
+  // POST /spaces/:spaceId/sessions { kind, label?, day?, startedAt? } - a new session (a 'day' one: that day's, found
+  // or made). Owner, managers, super managers.
+  app.post('/spaces/:spaceId/sessions', async (c) => {
+    const who = await t.signedIn(c);
+    await t.manageLimits(c, who);
+    const a = await t.access(c, who);
+    t.need(a, 'write');
+    const body = await t.input(c, ['kind', 'label', 'day', 'startedAt']);
+    const kinds = SESSION_KINDS.filter((k) => k !== 'import');
+    if (typeof body.kind !== 'string' || !(kinds as readonly string[]).includes(body.kind)) throw invalidInput('kind', `kind is one of: ${kinds.join(', ')}.`);
+    const kind = body.kind as SessionKind;
+    const label = optionalText(body, 'label', 80);
+    const day = optionalDay(body, 'day');
+    if (kind === 'day' && !day) throw invalidInput('day', 'A day session needs its day (YYYY-MM-DD).');
+    const startedAt = body.startedAt === undefined ? now(c) : body.startedAt;
+    if (!Number.isSafeInteger(startedAt) || (startedAt as number) < Date.UTC(2000, 0, 1) || (startedAt as number) > now(c) + 86_400_000) {
+      throw invalidInput('startedAt', 'startedAt is a time (Unix ms) after 2000 and not in the future.');
+    }
+    const id = await createSession(db(c), { spaceId: a.space.id, kind, label, day: kind === 'day' ? day : day, startedAt: startedAt as number, actor: a.actor, now: now(c) });
+    if (!id) {
+      t.need(await t.access(c, who), 'write');
+      throw t.raced();
+    }
+    const s = await findSession(db(c), a.space.id, id);
+    if (!s) throw t.raced();
+    return c.json({ session: sessionJson(s) }, 201);
+  });
+
+  // GET /spaces/:spaceId/sessions/:sessionId?cursor=&limit= - one session and its games (newest first). Members.
+  app.get('/spaces/:spaceId/sessions/:sessionId', async (c) => {
+    const who = await t.signedIn(c);
+    await t.readLimits(c, who);
+    const a = await t.access(c, who);
+    t.need(a, 'read');
+    const id = param(c, 'sessionId');
+    const s = isId(id) ? await findSession(db(c), a.space.id, id) : null;
+    if (!s) throw notFound('session');
+    const limit = t.queryInt(c, 'limit', 100, 1, MAX_GAMES_PAGE);
+    const after = (await cursorOf(c, 'nn')) as [number, number] | null;
+    const rows = await listGames(db(c), { spaceId: a.space.id, sessionId: s.id, from: 0, to: ALL_TIME_TO, after, limit, includeVoided: false });
+    const last = rows[rows.length - 1];
+    return c.json({
+      session: sessionJson(s),
+      games: await gamesJson(db(c), rows),
+      cursor: rows.length === limit && last ? t.encodeCursor([last.played_at, last.ord]) : null,
+    });
+  });
+
+  // POST /spaces/:spaceId/sessions/:sessionId/update { label?, endedAt? } (null clears). Owner, managers, super managers.
+  app.post('/spaces/:spaceId/sessions/:sessionId/update', async (c) => {
+    const who = await t.signedIn(c);
+    await t.manageLimits(c, who);
+    const a = await t.access(c, who);
+    t.need(a, 'write');
+    const body = await t.input(c, ['label', 'endedAt']);
+    const id = param(c, 'sessionId');
+    const s = isId(id) ? await findSession(db(c), a.space.id, id) : null;
+    if (!s) throw notFound('session');
+    const label = body.label === undefined ? undefined : body.label === null ? null : optionalText(body, 'label', 80);
+    let endedAt: number | null | undefined;
+    if (body.endedAt === undefined) endedAt = undefined;
+    else if (body.endedAt === null) endedAt = null;
+    else if (!Number.isSafeInteger(body.endedAt) || (body.endedAt as number) < s.started_at || (body.endedAt as number) > now(c) + 86_400_000) {
+      throw invalidInput('endedAt', 'endedAt is a time (Unix ms) after the session started and not in the future.');
+    } else endedAt = body.endedAt as number;
+    if (!(await updateSession(db(c), { spaceId: a.space.id, sessionId: s.id, label, endedAt, actor: a.actor }))) {
+      t.need(await t.access(c, who), 'write');
+      throw t.raced();
+    }
+    return c.json({ session: sessionJson((await findSession(db(c), a.space.id, s.id))!) });
+  });
+
+  // ---- games ---------------------------------------------------------------------------------
+
+  /** A recorded game as stored: players by id with their names in this Club, the weight worked out here. */
+  function prepare(g: GameInput, names: Map<string, string>, day: string, sessionId: string | null): PreparedGame {
+    const details: Record<string, unknown> = { ...(g.details ?? {}) };
+    if (g.league) details.league = g.league;
+    const scores = (g.details?.scores ?? {}) as Record<string, number>;
+    return {
+      id: newId(),
+      clientId: g.clientId,
+      sessionId,
+      day,
+      playedAt: g.playedAt,
+      gameType: g.gameType,
+      gameLabel: g.gameLabel,
+      unit: g.unit,
+      target: g.target,
+      isTeam: g.isTeam,
+      rotating: g.rotatingTeams,
+      raceId: g.raceId,
+      raceTarget: g.raceTarget,
+      wonRace: g.wonRace,
+      raceCount: g.raceCount,
+      mvpId: g.mvpId,
+      durationMs: g.durationMs,
+      ballsLeft: g.ballsLeftOnTable,
+      pointsGap: g.pointsGapAtWin,
+      skunk: g.skunk,
+      weight: g.league ? leagueMatchWeight(g.league.format, g.league.scoreA, g.league.scoreB) : gameWeight(g.gameType, g.target, g.unit, GAME_TYPE_UNITS[g.gameType] ?? null),
+      details: Object.keys(details).length ? JSON.stringify(details) : null,
+      players: [
+        ...g.winners.map((id) => ({ id, won: true, name: names.get(id)!, score: scores[id] ?? null })),
+        ...g.losers.map((id) => ({ id, won: false, name: names.get(id)!, score: scores[id] ?? null })),
+      ],
+    };
+  }
+
+  async function oneGame(c: Ctx, row: GameRow) {
+    return (await gamesJson(db(c), [row]))[0]!;
+  }
+
+  // POST /spaces/:spaceId/games (a game record - docs/clubs-api.md) - a finished game, recorded by a manager's
+  // device: 201 { game, ratingsPending }. The same game again - its clientId in this Club, or the same time and
+  // players anywhere - is never stored twice: 200 { game, duplicate: true } (game: null when it's another Club's).
+  app.post('/spaces/:spaceId/games', async (c) => {
+    const who = await t.signedIn(c);
+    await h.limit(c, ['clubGameIp', h.ipSubject(c)], ['clubGameUser', who.user.id]);
+    const a = await t.access(c, who);
+    t.need(a, 'write');
+    const d = h.deps(c);
+    const g = readGame(await h.body(c), d.now());
+    if (g.playedAt < d.now() - MAX_LIVE_GAME_AGE_MS) {
+      throw invalidInput('ts', 'A game more than 30 days old goes in with an import of the backup, not one by one.');
+    }
+    if (g.clientId) {
+      const again = await findGameByClientId(d.db, a.space.id, g.clientId);
+      if (again) return c.json({ game: await oneGame(c, again), duplicate: true }, 200);
+    }
+    const ids = [...g.winners, ...g.losers];
+    const entries = new Map<string, string>();
+    for (const id of ids) {
+      const e = await rosterEntry(d.db, a.space.id, id);
+      if (e) entries.set(id, e.name);
+    }
+    g.winners.forEach((id, i) => {
+      if (!entries.has(id)) throw invalidInput(`winners[${i}]`, "That player isn't on this Club's roster.");
+    });
+    g.losers.forEach((id, i) => {
+      if (!entries.has(id)) throw invalidInput(`losers[${i}]`, "That player isn't on this Club's roster.");
+    });
+    let session: SessionRow | null = null;
+    if (g.sessionId) {
+      session = await findSession(d.db, a.space.id, g.sessionId);
+      if (!session) throw invalidInput('sessionId', 'There is no such session in this Club.');
+    }
+    const day = g.day ?? session?.day ?? poolDay(g.playedAt, 'UTC');
+    const prepared = prepare(g, entries, day, session?.id ?? null);
+    if ((await storageUsed(d.db, d.now())) + gameSize(prepared) > d.config.spacesTotalBytes) {
+      throw new ApiError(507, 'storage_full', 'The online database is full. Nothing was written; please tell the site manager.');
+    }
+    const outcome = await insertGames(d.db, { spaceId: a.space.id, actor: a.actor, games: [prepared], source: 'live', importId: null, now: d.now() });
+    if (outcome.kind === 'not_on_roster') throw invalidInput('winners', "A player isn't on this Club's roster any more.");
+    if (outcome.kind === 'full') throw t.limitReached('This Club has as many games as it can hold.');
+    if (outcome.kind === 'not_allowed') {
+      t.need(await t.access(c, who), 'write');
+      throw t.raced();
+    }
+    if (outcome.inserted.length === 0) {
+      const same = (g.clientId ? await findGameByClientId(d.db, a.space.id, g.clientId) : null) ?? (await findGameByDedup(d.db, a.space.id, dedupKey(g.playedAt, g.winners, g.losers)));
+      return c.json({ game: same ? await oneGame(c, same) : null, duplicate: true }, 200);
+    }
+    const settled = await settleRatings(d.db, d.now(), SETTLE_ON_RECORD);
+    const row = await findGame(d.db, a.space.id, prepared.id);
+    if (!row) throw t.raced();
+    return c.json({ game: await oneGame(c, row), ratingsPending: !settled.done }, 201);
+  });
+
+  // GET /spaces/:spaceId/games?sessionId=&from=&to=&clientId=&voided=1&cursor=&limit= - the Club's games, newest
+  // first. Members (voided games: the owner, managers and super managers).
+  app.get('/spaces/:spaceId/games', async (c) => {
+    const who = await t.signedIn(c);
+    await t.readLimits(c, who);
+    const a = await t.access(c, who);
+    t.need(a, 'read');
+    const clientId = c.req.query('clientId');
+    if (clientId !== undefined) {
+      if (!/^[A-Za-z0-9._:-]{1,64}$/.test(clientId)) throw invalidInput('clientId', 'Not a client id.');
+      const row = await findGameByClientId(db(c), a.space.id, clientId);
+      const visible = row && (row.voided_at === null || t.can(a, 'write'));
+      return c.json({ games: visible ? await gamesJson(db(c), [row]) : [], cursor: null });
+    }
+    const sessionId = c.req.query('sessionId');
+    if (sessionId !== undefined && !isId(sessionId)) throw invalidInput('sessionId', 'Not a session id.');
+    const { from, to } = range(c);
+    const limit = t.queryInt(c, 'limit', 100, 1, MAX_GAMES_PAGE);
+    const after = (await cursorOf(c, 'nn')) as [number, number] | null;
+    const includeVoided = c.req.query('voided') === '1' && t.can(a, 'write');
+    const rows = await listGames(db(c), { spaceId: a.space.id, sessionId: sessionId ?? null, from, to, after, limit, includeVoided });
+    const last = rows[rows.length - 1];
+    return c.json({ games: await gamesJson(db(c), rows), cursor: rows.length === limit && last ? t.encodeCursor([last.played_at, last.ord]) : null });
+  });
+
+  // GET /spaces/:spaceId/games/:gameId - one game. Members (a voided one: the owner, managers, super managers).
+  app.get('/spaces/:spaceId/games/:gameId', async (c) => {
+    const who = await t.signedIn(c);
+    await t.readLimits(c, who);
+    const a = await t.access(c, who);
+    t.need(a, 'read');
+    const id = param(c, 'gameId');
+    const row = isId(id) ? await findGame(db(c), a.space.id, id) : null;
+    if (!row || (row.voided_at !== null && !t.can(a, 'write'))) throw notFound('game');
+    return c.json({ game: await oneGame(c, row) });
+  });
+
+  // POST /spaces/:spaceId/games/:gameId/void - takes a game back (the app's "take back a win"): it stops counting at
+  // once and ratings are worked out again. Owner, managers, super managers.
+  app.post('/spaces/:spaceId/games/:gameId/void', async (c) => {
+    const who = await t.signedIn(c);
+    await t.manageLimits(c, who);
+    const a = await t.access(c, who);
+    t.need(a, 'write');
+    await t.input(c, []);
+    const id = param(c, 'gameId');
+    const row = isId(id) ? await findGame(db(c), a.space.id, id) : null;
+    if (!row) throw notFound('game');
+    if (row.voided_at !== null) throw new ApiError(409, 'conflict', 'This game was already taken back.');
+    const d = h.deps(c);
+    if (!(await voidGame(d.db, { spaceId: a.space.id, gameId: row.id, actor: a.actor, now: d.now() }))) {
+      t.need(await t.access(c, who), 'write');
+      throw t.raced();
+    }
+    await t.audit(c, { type: 'game_voided', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: t.viaSiteManager(a, 'write'), detail: `game:${row.id}` });
+    const settled = await settleRatings(d.db, d.now());
+    return c.json({ game: await oneGame(c, (await findGame(d.db, a.space.id, row.id))!), ratingsPending: !settled.done });
+  });
+
+  // ---- the Leaderboard -----------------------------------------------------------------------
+
+  // GET /spaces/:spaceId/leaderboard?from=&to=&games=1 - the Club's players over its own games in [from, to): games,
+  // wins, losses, win rate, the one rating, races won, skunks, how dominant their wins were, and - games=1 - each
+  // one's games as js/lib/leaderboard-methods.js reads them ({ ts, won, opp: the opponents' rating now, names }).
+  // Members. The app ranks them with its chosen method.
+  app.get('/spaces/:spaceId/leaderboard', async (c) => {
+    const who = await t.signedIn(c);
+    await t.readLimits(c, who);
+    const a = await t.access(c, who);
+    t.need(a, 'read');
+    const { from, to } = range(c);
+    const withGames = c.req.query('games') === '1';
+    const rows = await leaderboardRows(db(c), a.space.id, from, to);
+    const members = await roster(db(c), a.space.id, true);
+    const names = new Map(members.map((m) => [m.player_id, { name: m.name, active: m.active === 1 }]));
+    const ids = new Set<string>([...rows.map((r) => r.player_id), ...members.filter((m) => m.active === 1).map((m) => m.player_id)]);
+    const ratings = await ratingsOf(db(c), [...ids]);
+    let methodGames: Map<string, Array<{ ts: string; won: boolean; opp: number | null; names: string[] }>> | null = null;
+    let truncated = false;
+    const gameNames = new Map<string, string>();
+    if (withGames || rows.some((r) => !names.has(r.player_id))) {
+      const games = await clubGamesWithPlayers(db(c), a.space.id, from, to, MAX_METHOD_GAMES);
+      truncated = games.length === MAX_METHOD_GAMES;
+      for (const g of games) for (const p of g.players) if (!gameNames.has(p.player_id)) gameNames.set(p.player_id, p.name);
+      if (withGames) {
+        const oppIds = new Set(games.flatMap((g) => g.players.map((p) => p.player_id)));
+        const oppRatings = await ratingsOf(db(c), [...oppIds]);
+        const ratingNow = (id: string) => oppRatings.get(id)?.rating ?? DEFAULT_RATING;
+        methodGames = new Map();
+        for (const g of [...games].reverse()) {
+          for (const p of g.players) {
+            const opp = g.players.filter((o) => o.won !== p.won);
+            const list = methodGames.get(p.player_id) ?? [];
+            list.push({
+              ts: msToTs(g.played_at),
+              won: p.won === 1,
+              opp: opp.length ? opp.reduce((s, o) => s + ratingNow(o.player_id), 0) / opp.length : null,
+              names: opp.map((o) => o.name),
+            });
+            methodGames.set(p.player_id, list);
+          }
+        }
+      }
+    }
+    const byId = new Map(rows.map((r) => [r.player_id, r]));
+    const players = [...ids].map((id) => {
+      const r = byId.get(id);
+      const rt = ratings.get(id);
+      const games = r?.games ?? 0;
+      const wins = r?.wins ?? 0;
+      return {
+        playerId: id,
+        name: names.get(id)?.name ?? gameNames.get(id) ?? null,
+        active: names.get(id)?.active ?? false,
+        games,
+        wins,
+        losses: games - wins,
+        winRate: games ? wins / games : 0,
+        ...ratingJson(rt?.rating ?? null, rt?.games ?? null),
+        onboarded: (rt?.games ?? 0) >= ONBOARDED_GAMES,
+        racesWon: r?.races_won ?? 0,
+        skunkWins: r?.skunk_wins ?? 0,
+        avgDominanceRatio: r?.dominance ?? 0,
+        lastPlayedAt: r?.last_played ?? null,
+        ...(methodGames ? { methodGames: methodGames.get(id) ?? [] } : {}),
+      };
+    });
+    players.sort((x, y) => y.rating - x.rating || y.games - x.games || (x.name ?? '').localeCompare(y.name ?? ''));
+    return c.json({ from, to, players, ...(withGames ? { methodGamesTruncated: truncated } : {}) });
+  });
+
+  // ---- imports -------------------------------------------------------------------------------
+
+  async function myImportOr404(c: Ctx, who: Who): Promise<ImportRow> {
+    const id = param(c, 'importId');
+    const row = isId(id) ? await myImport(db(c), id, who.user.id) : null;
+    if (!row) throw notFound('import');
+    return row;
+  }
+
+  // POST /imports { label?, timeZone? } - starts staging a local backup (a temporary Club nobody sees as a Club):
+  // 201 { import }. At most 3 staged at once per person.
+  app.post('/imports', async (c) => {
+    const who = await t.signedIn(c);
+    await h.limit(c, ['importCreateUser', who.user.id]);
+    const body = await t.input(c, ['label', 'timeZone']);
+    const label = optionalText(body, 'label', 80);
+    const timeZone = body.timeZone === undefined || body.timeZone === null ? 'UTC' : cleanTimeZone(body.timeZone);
+    if (!timeZone) throw invalidInput('timeZone', 'timeZone is an IANA time zone, e.g. "America/Toronto".');
+    const id = await createImport(db(c), { userId: who.user.id, label, timeZone, now: now(c) });
+    if (!id) throw t.limitReached('You have 3 imports waiting already: merge or discard one first.');
+    await t.audit(c, { type: 'import_created', spaceId: null, actorUserId: who.user.id, detail: `import:${id}` });
+    return c.json({ import: importJson((await myImport(db(c), id, who.user.id))!, { players: 0, games: 0, first: null, last: null }) }, 201);
+  });
+
+  // GET /imports - my imports (staged, merged or discarded; newest first).
+  app.get('/imports', async (c) => {
+    const who = await t.signedIn(c);
+    await t.readLimits(c, who);
+    return c.json({ imports: (await myImports(db(c), who.user.id)).map((i) => importJson(i)) });
+  });
+
+  // POST /imports/:importId/batches { contacts?, gameHistory?, playerStats?, leagues?, roster? } - one part of the
+  // backup (1 MiB at most; its shape checked before it is parsed). 200 { import, added: { games, players }, skipped }.
+  app.post('/imports/:importId/batches', async (c) => {
+    const who = await t.signedIn(c);
+    await h.limit(c, ['importBatchUser', who.user.id]);
+    const imp = await myImportOr404(c, who);
+    if (imp.status !== 'uploading' || imp.expires_at <= now(c)) throw new ApiError(409, 'conflict', 'This import was merged, discarded or has expired.');
+    const text = await c.req.text();
+    const problem = jsonShapeProblem(text, MAX_IMPORT_BATCH_DEPTH, MAX_IMPORT_BATCH_CONTAINERS);
+    if (problem) throw invalidInput('body', problem === 'too_deep' ? 'This part is nested too deeply.' : 'Too many objects in one part: send smaller parts.');
+    const body = parseJsonObject(text);
+    allowOnly(body, ['contacts', 'gameHistory', 'playerStats', 'leagues', 'roster']);
+    const d = h.deps(c);
+    const parsed = parseImportBatch(body, d.now(), imp.time_zone);
+    const outcome = await stageBatch(d.db, { importId: imp.id, userId: who.user.id, batch: parsed, now: d.now() });
+    switch (outcome.kind) {
+      case 'gone':
+        throw new ApiError(409, 'conflict', 'This import was merged, discarded or has expired.');
+      case 'too_many_players':
+        throw t.limitReached(`An import holds at most ${MAX_IMPORT_PLAYERS} players.`);
+      case 'too_many_games':
+        throw t.limitReached('An import holds at most 50,000 games.');
+      case 'too_big':
+        throw new ApiError(413, 'payload_too_large', 'This import is as big as one can be (25 MiB staged).');
+      case 'too_many_batches':
+        throw t.limitReached('An import takes at most 400 parts.');
+      case 'ok':
+        break;
+    }
+    if (outcome.kind !== 'ok') throw t.raced();
+    if ((await storageUsed(d.db, d.now())) > d.config.spacesTotalBytes) {
+      await discardImport(d.db, imp.id, who.user.id, d.now());
+      throw new ApiError(507, 'storage_full', 'The online database is full; the import was discarded. Please tell the site manager.');
+    }
+    const fresh = (await myImport(d.db, imp.id, who.user.id))!;
+    return c.json({ import: importJson(fresh, await importCounts(d.db, imp.id)), added: { games: outcome.newGames, players: outcome.players }, skipped: outcome.skipped });
+  });
+
+  /**
+   * The automatic matches still to look up for an import - within the uploader's daily allowance (per account and per
+   * IP: one per contact pair), all of them or none; the rest wait for the next look.
+   */
+  async function lookUpAutomatic(c: Ctx, who: Who, importId: string): Promise<void> {
+    const d = h.deps(c);
+    const rules = d.rateLimits ?? RATE_LIMITS;
+    await checkAutoMatches(d.db, importId, async (n) => {
+      if (!(await hitRateLimit(d.db, 'importMatchIp', h.ipSubject(c), d.now(), rules, n)).allowed) return false;
+      return (await hitRateLimit(d.db, 'importMatchUser', who.user.id, d.now(), rules, n)).allowed;
+    });
+  }
+
+  /** The suggestions for an import: each imported player's candidates and automatic match, and the uploader's Clubs. */
+  async function suggestions(c: Ctx, who: Who, imp: ImportRow) {
+    const d = h.deps(c);
+    await lookUpAutomatic(c, who, imp.id);
+    const players = await importPlayers(d.db, imp.id);
+    const rosters = await managedRosters(d.db, who.user.id);
+    const auto = new Map(players.filter((p) => p.auto_player_id).map((p) => [p.name_key, p.auto_player_id!]));
+    const visibleIds = new Set(rosters.map((r) => r.player_id));
+    const byPlayer = new Map<string, VisibleRosterRow[]>();
+    for (const r of rosters) byPlayer.set(r.player_id, [...(byPlayer.get(r.player_id) ?? []), r]);
+    const candidatesOf = (p: ImportPlayerRow) => {
+      const found = new Map<string, Set<string>>();
+      const note = (id: string, how: string) => found.set(id, (found.get(id) ?? new Set()).add(how));
+      for (const r of rosters) {
+        if (p.email_norm && r.email_norm === p.email_norm) note(r.player_id, 'email');
+        if (p.phone_norm && r.phone_norm === p.phone_norm) note(r.player_id, 'phone');
+        if (r.name_key === p.name_key || nameKey(r.display_name) === p.name_key) note(r.player_id, 'name');
+      }
+      return found;
+    };
+    const clubs = new Map<string, { id: string; name: string; serial: string | null; matched: Set<string> }>();
+    for (const r of rosters) if (!clubs.has(r.space_id)) clubs.set(r.space_id, { id: r.space_id, name: r.space_name, serial: formatSerial(r.serial), matched: new Set() });
+    const out = players.map((p) => {
+      const found = candidatesOf(p);
+      const autoId = auto.get(p.name_key) ?? null;
+      if (autoId && visibleIds.has(autoId)) found.set(autoId, new Set([...(found.get(autoId) ?? []), 'email', 'phone']));
+      // the Clubs where this imported player already plays (an automatic match or a candidate on their roster)
+      const ids = new Set([...found.keys(), ...(autoId ? [autoId] : [])]);
+      for (const id of ids) for (const r of byPlayer.get(id) ?? []) if (p.games > 0) clubs.get(r.space_id)?.matched.add(p.name_key);
+      return {
+        key: p.name_key,
+        name: p.name,
+        games: p.games,
+        contact: { email: p.email_norm, phone: p.phone_norm },
+        mappedPlayerId: p.mapped_player_id,
+        automatic: autoId ? { playerId: autoId, visible: visibleIds.has(autoId) } : null,
+        candidates: [...found].map(([id, how]) => {
+          const places = byPlayer.get(id) ?? [];
+          return {
+            playerId: id,
+            name: places[0]?.display_name ?? null,
+            match: [...how],
+            clubs: places.map((r) => ({ id: r.space_id, name: r.space_name, serial: formatSerial(r.serial), playerName: r.name, active: r.active === 1 })),
+          };
+        }),
+      };
+    });
+    const playing = players.filter((p) => p.games > 0).length;
+    const clubList = [...clubs.values()]
+      .filter((x) => x.matched.size > 0)
+      .map((x) => ({ id: x.id, name: x.name, serial: x.serial, matched: x.matched.size, of: playing }))
+      .sort((x, y) => y.matched - x.matched || x.name.localeCompare(y.name));
+    return { players: out, clubs: clubList };
+  }
+
+  // GET /imports/:importId - the staged import with its suggestions (only the person who uploaded it).
+  app.get('/imports/:importId', async (c) => {
+    const who = await t.signedIn(c);
+    await t.readLimits(c, who);
+    const imp = await myImportOr404(c, who);
+    const counts = await importCounts(db(c), imp.id);
+    if (imp.status !== 'uploading') return c.json({ import: importJson(imp, counts), players: [], clubs: [] });
+    return c.json({ import: importJson(imp, counts), ...(await suggestions(c, who, imp)) });
+  });
+
+  // POST /imports/:importId/discard - drops a staged import.
+  app.post('/imports/:importId/discard', async (c) => {
+    const who = await t.signedIn(c);
+    await t.manageLimits(c, who);
+    await t.input(c, []);
+    const imp = await myImportOr404(c, who);
+    if (!(await discardImport(db(c), imp.id, who.user.id, now(c)))) throw new ApiError(409, 'conflict', 'This import was merged or discarded already.');
+    await t.audit(c, { type: 'import_discarded', spaceId: null, actorUserId: who.user.id, detail: `import:${imp.id}` });
+    return c.json({ ok: true });
+  });
+
+  // POST /imports/:importId/merge { spaceId | newClubName, players: [{ key, playerId } | { key, new: true }, name?] } -
+  // the games go into one of my Clubs (owner or manager; a super manager: any) or a new Club (named, with a serial),
+  // with their original dates, sessions by day, duplicates skipped; ratings are worked out again. Every imported
+  // player with games is mapped: to a player I may see (or their automatic match), or new. A retry carries on where
+  // a failed attempt stopped (players made once, games never twice).
+  app.post('/imports/:importId/merge', async (c) => {
+    const who = await t.signedIn(c);
+    await h.limit(c, ['importMergeUser', who.user.id]);
+    const imp = await myImportOr404(c, who);
+    if (imp.status !== 'uploading' || imp.expires_at <= now(c)) throw new ApiError(409, 'conflict', 'This import was merged, discarded or has expired.');
+    const body = await t.input(c, ['spaceId', 'newClubName', 'players']);
+    const d = h.deps(c);
+    if ((body.spaceId === undefined) === (body.newClubName === undefined)) throw invalidInput('spaceId', 'Give spaceId (one of your Clubs) or newClubName - one of them.');
+    await lookUpAutomatic(c, who, imp.id);
+    const staged = await importPlayers(d.db, imp.id);
+    const byKey = new Map(staged.map((p) => [p.name_key, p]));
+    if (!Array.isArray(body.players) || body.players.length > MAX_IMPORT_PLAYERS) throw invalidInput('players', 'players maps each imported player to a player or "new".');
+    // The mapping, checked before anything is written (the automatic matches as the suggestions showed them).
+    const auto = new Map(staged.filter((p) => p.auto_player_id).map((p) => [p.name_key, p.auto_player_id!]));
+    const plan = new Map<string, { kind: 'new'; name: string } | { kind: 'existing'; id: string; name: string | null }>();
+    for (const [i, raw] of (body.players as unknown[]).entries()) {
+      const at = `players[${i}]`;
+      if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) throw invalidInput(at, 'Each entry is { key, playerId } or { key, new: true }.');
+      const e = raw as JsonObject;
+      for (const k of Object.keys(e)) if (!['key', 'playerId', 'new', 'name'].includes(k)) throw invalidInput(`${at}.${k.slice(0, 40)}`, `Unexpected field "${k.slice(0, 40)}".`);
+      const key = typeof e.key === 'string' ? e.key : null;
+      const p = key ? byKey.get(key) : undefined;
+      if (!key || !p) throw invalidInput(`${at}.key`, 'Not one of this import’s players.');
+      if (plan.has(key)) throw invalidInput(`${at}.key`, 'The same imported player twice.');
+      const name = e.name === undefined || e.name === null ? null : cleanName(e.name);
+      if (e.name !== undefined && e.name !== null && name === null) throw invalidInput(`${at}.name`, 'A name is 1-80 characters of plain text.');
+      if (e.new === true && e.playerId === undefined) {
+        plan.set(key, { kind: 'new', name: name ?? p.name });
+      } else if (e.new === undefined && isId(e.playerId)) {
+        const player = await currentPlayer(d.db, e.playerId);
+        const allowed = player && (auto.get(key) === player.id || (await canSeePlayer(d.db, who.actor, player.id)));
+        if (!player || !allowed) throw invalidInput(`${at}.playerId`, 'Not a player you can choose: pick one of the candidates, or new.');
+        plan.set(key, { kind: 'existing', id: player.id, name });
+      } else {
+        throw invalidInput(at, 'Each entry is { key, playerId } or { key, new: true }.');
+      }
+    }
+    const missing = staged.filter((p) => p.games > 0 && !plan.has(p.name_key));
+    if (missing.length) throw invalidInput('players', `Every imported player with games needs a choice - ${missing.length} missing (e.g. "${missing[0]!.name}").`);
+    // The target Club: one of mine, or a new one (made once: a retry reuses it).
+    let spaceId: string;
+    let createdClub = false;
+    if (body.spaceId !== undefined) {
+      if (!isSpaceId(body.spaceId)) throw invalidInput('spaceId', 'Choose one of your Clubs.');
+      const a = await t.access(c, who, { spaceId: body.spaceId });
+      t.need(a, 'write');
+      spaceId = a.space.id;
+    } else {
+      const clubName = readSpaceName(body, 'newClubName');
+      const reuse = imp.target_space_id ? await t.access(c, who, { spaceId: imp.target_space_id }).catch(() => null) : null;
+      if (reuse && t.can(reuse, 'write')) spaceId = reuse.space.id;
+      else {
+        if ((await countMemberships(d.db, who.user.id)) >= MAX_MEMBERSHIPS_PER_USER) throw t.limitReached(`You are in ${MAX_MEMBERSHIPS_PER_USER} Clubs already. Leave one first.`);
+        await h.limit(c, ['spaceCreateIp', h.ipSubject(c)], ['spaceCreateUser', who.user.id]);
+        const id = await createSpace(d.db, { name: clubName, userId: who.user.id, now: d.now(), maxOwned: d.config.maxSpacesPerUser });
+        if (!id) throw t.limitReached(`You can own at most ${d.config.maxSpacesPerUser} Clubs (deleted ones you made count until they are purged). Delete or hand one over first.`);
+        await setImportTarget(d.db, imp.id, who.user.id, id);
+        await t.audit(c, { type: 'space_created', spaceId: id, actorUserId: who.user.id, detail: `import:${imp.id}` });
+        spaceId = id;
+        createdClub = true;
+      }
+    }
+    const a = await t.access(c, who, { spaceId });
+    t.need(a, 'write');
+    // Names on the target roster: a player already there keeps theirs; the others take the one chosen (or imported).
+    const current = await roster(d.db, spaceId, true);
+    const onRosterById = new Map(current.map((r) => [r.player_id, r]));
+    const takenBy = new Map(current.filter((r) => r.active === 1).map((r) => [nameKey(r.name), r.player_id]));
+    const created: Array<{ key: string; id: string; name: string; email: string | null; phone: string | null }> = [];
+    const mapped: Array<{ key: string; id: string }> = [];
+    const rosterRows: Array<{ id: string; name: string; nameKey: string }> = [];
+    const map = new Map<string, { id: string; name: string }>();
+    for (const [key, choice] of plan) {
+      const p = byKey.get(key)!;
+      const id = choice.kind === 'existing' ? choice.id : (p.mapped_player_id ?? newId());
+      if (choice.kind === 'new' && p.mapped_player_id && !(await currentPlayer(d.db, p.mapped_player_id))) throw t.raced();
+      const there = onRosterById.get(id);
+      const rosterName = there ? there.name : choice.kind === 'new' ? choice.name : (choice.name ?? p.name);
+      if (!there || there.active === 0) {
+        const holder = takenBy.get(nameKey(rosterName));
+        if (holder && holder !== id) {
+          const i = (body.players as JsonObject[]).findIndex((e) => e.key === key);
+          throw new ApiError(409, 'conflict', `"${rosterName}" is another player's name in that Club: map them to that player, or give a name.`, { field: `players[${i}].name` });
+        }
+        takenBy.set(nameKey(rosterName), id);
+        rosterRows.push({ id, name: rosterName, nameKey: nameKey(rosterName) });
+      }
+      if (choice.kind === 'new' && !p.mapped_player_id) created.push({ key, id, name: choice.name, email: p.email_norm, phone: p.phone_norm });
+      else mapped.push({ key, id });
+      map.set(key, { id, name: rosterName });
+    }
+    if (!(await applyPlayerMapping(d.db, { importId: imp.id, spaceId, actor: a.actor, now: d.now(), created, mapped, roster: rosterRows }))) {
+      t.need(await t.access(c, who, { spaceId }), 'write');
+      throw t.raced();
+    }
+    // The games, a page at a time (oldest first): their day sessions, duplicates skipped.
+    let added = 0;
+    let duplicates = 0;
+    let skipped = 0;
+    let after = -1;
+    for (;;) {
+      const page = await stagedGames(d.db, imp.id, after, 1000);
+      if (page.length === 0) break;
+      after = page[page.length - 1]!.ts;
+      const games: PreparedGame[] = [];
+      for (const s of page) {
+        const g = preparedFromStaged(s, map);
+        if (typeof g === 'string') skipped += 1;
+        else games.push(g);
+      }
+      const bytes = games.reduce((sum, g) => sum + gameSize(g), 0);
+      if ((await storageUsed(d.db, d.now())) + bytes > d.config.spacesTotalBytes) {
+        throw new ApiError(507, 'storage_full', 'The online database is full; the import stopped part way (merging again carries on). Please tell the site manager.');
+      }
+      const outcome = await insertGames(d.db, { spaceId, actor: a.actor, games, source: 'import', importId: imp.id, now: d.now() });
+      if (outcome.kind === 'full') throw t.limitReached('That Club has as many games as it can hold; the import stopped part way.');
+      if (outcome.kind === 'not_allowed') {
+        t.need(await t.access(c, who, { spaceId }), 'write');
+        throw t.raced();
+      }
+      if (outcome.kind === 'not_on_roster') throw t.raced();
+      added += outcome.inserted.length;
+      duplicates += games.length - outcome.inserted.length;
+    }
+    const result = { spaceId, gamesAdded: added, duplicatesSkipped: duplicates, gamesSkipped: skipped, playersNew: created.length, playersMatched: mapped.length, newClub: createdClub };
+    await finishImport(d.db, { importId: imp.id, userId: who.user.id, spaceId, result, now: d.now() });
+    await t.audit(c, { type: 'import_merged', spaceId, actorUserId: who.user.id, viaSiteManager: t.viaSiteManager(a, 'write'), detail: `import:${imp.id}` });
+    const settled = await settleRatings(d.db, d.now());
+    const space = await t.access(c, who, { spaceId });
+    return c.json({ ...result, serial: formatSerial(space.space.serial), ratingsPending: !settled.done });
+  });
+
+  // ---- super managers ------------------------------------------------------------------------
+
+  // GET /admin/super-managers - every super manager (the ADMIN_EMAILS one(s) and those named), with whether their
+  // rights are on (an account named but without its "Forgot password" proof yet isn't).
+  app.get('/admin/super-managers', async (c) => {
+    await t.superManager(c);
+    const config = h.deps(c).config;
+    const rows = await listSuperManagers(db(c));
+    return c.json({
+      superManagers: rows.map((r) => ({
+        userId: r.user_id,
+        email: r.email,
+        name: r.name,
+        source: r.source,
+        namedBy: r.named_by ? { userId: r.named_by, email: r.named_by_email } : null,
+        namedAt: r.named_at,
+        active: superManagerActive(config, r),
+        setupNeeded: r.email_verified_at !== null && r.disabled_at === null && r.password_reset_at === null,
+      })),
+    });
+  });
+
+  const NAMED = 'If that address belongs to a confirmed account, it is a super manager now (its rights switch on once its password has been set with "Forgot password").';
+
+  // POST /admin/super-managers { email } - names another super manager: an existing, confirmed account. The same
+  // answer whether or not the address has one.
+  app.post('/admin/super-managers', async (c) => {
+    const who = await t.superManager(c);
+    await h.limit(c, ['superManagerNameUser', who.user.id]);
+    const body = await t.input(c, ['email']);
+    const email = readEmail(body, 'email');
+    const named = await nameSuperManager(db(c), email, who.user.id, now(c));
+    if (named) await t.audit(c, { type: 'super_manager_named', spaceId: null, actorUserId: who.user.id, viaSiteManager: true, targetUserId: named });
+    return c.json({ ok: true, message: NAMED }, 202);
+  });
+
+  // POST /admin/super-managers/:userId/remove - removes a named super manager; never one from ADMIN_EMAILS, never
+  // the last one whose rights are on.
+  app.post('/admin/super-managers/:userId/remove', async (c) => {
+    const who = await t.superManager(c);
+    await t.input(c, []);
+    const id = param(c, 'userId');
+    if (!isId(id)) throw notFound('super manager');
+    const outcome = await removeSuperManager(db(c), h.deps(c).config, id);
+    if (outcome === 'not_found') throw notFound('super manager');
+    if (outcome === 'env') throw new ApiError(409, 'conflict', "This super manager comes from the site's settings (ADMIN_EMAILS): take the address out there.");
+    if (outcome === 'last') throw new ApiError(409, 'conflict', 'This is the last super manager: name another one first.');
+    await t.audit(c, { type: 'super_manager_removed', spaceId: null, actorUserId: who.user.id, viaSiteManager: true, targetUserId: id });
+    return c.json({ ok: true });
+  });
+
+  // POST /admin/ratings/settle - works out any rating moves still to do (a long replay left for later), now.
+  app.post('/admin/ratings/settle', async (c) => {
+    await t.superManager(c);
+    await t.input(c, []);
+    const out = await settleRatings(db(c), now(c));
+    return c.json(out);
+  });
+
+  // GET /admin/ratings/check - replays every counted game with js/lib/rating.js and compares with what is stored
+  // (reads every game: a check, not for every day).
+  app.get('/admin/ratings/check', async (c) => {
+    await t.superManager(c);
+    const games = await countedGamesForReplay(db(c));
+    const replayed = replayRatings(games);
+    const stored = await storedRatings(db(c));
+    const differences: string[] = [];
+    for (const [id, entry] of Object.entries(replayed.ratings)) {
+      const s = stored.ratings.get(id);
+      if (!s || s.rating !== entry.rating || s.games !== entry.gamesPlayed) differences.push(`player ${id}: stored ${s?.rating}/${s?.games}, replayed ${entry.rating}/${entry.gamesPlayed}`);
+    }
+    replayed.games.forEach((g, i) => {
+      const id = games[i]!.id;
+      for (const ch of g.changes) {
+        const m = stored.moves.get(id)?.get(ch.key);
+        if (!m || m.after !== ch.rating || m.delta !== ch.delta) differences.push(`game ${id} player ${ch.key}: stored ${m?.after}, replayed ${ch.rating}`);
+      }
+    });
+    return c.json({ ok: differences.length === 0, games: games.length, players: Object.keys(replayed.ratings).length, differences: differences.slice(0, 50) });
+  });
+}

@@ -118,7 +118,9 @@ Leaderboard and ratings can span Clubs.
 1. **Backend**: the tables and migration, serials, players and matching, sessions, structured games,
    the shared rating library and the server ratings, the Leaderboard and history queries with the
    visibility rules, imports (staging, suggestions, merge or new Club), super managers. A contract:
-   `docs/clubs-api.md`. Tests.
+   `docs/clubs-api.md`. Tests. **Done 2026-12-07** (`accounts/migrations/0006_clubs.sql`; the contract
+   [docs/clubs-api.md](clubs-api.md), with the decisions taken while the owner slept - e.g. automatic only when
+   the email AND the phone match - and where the red team should look).
 2. **App and pages**: the words (Club), Create new Club, adding players with matches, finished games to
    the server, the Club Leaderboard and the player history from the server, imports → /manage, the
    serial shown discreetly, /admin's super managers.

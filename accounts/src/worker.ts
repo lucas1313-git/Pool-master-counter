@@ -5,6 +5,7 @@ import { loadConfig, turnstileHostnames } from './config.ts';
 import type { SqlDatabase } from './db.ts';
 import { OutboxSender, selectEmailSender, type CloudflareEmailBinding } from './email.ts';
 import { createPasswordHasher } from './password.ts';
+import { settleRatings } from './club-ratings.ts';
 import { cleanupSpaces } from './space-store.ts';
 import { cleanup } from './store.ts';
 import { createTurnstileVerifier, SITEVERIFY_TIMEOUT_MS } from './turnstile.ts';
@@ -59,9 +60,15 @@ export default {
     return app.fetch(request, env, ctx as never);
   },
   // Daily housekeeping (cron in wrangler.jsonc): expired sessions, old tokens, stale counters; then the
-  // spaces' - deleted spaces purged after 30 days, old deletions forgotten, old requests and invitations.
+  // spaces' - deleted spaces purged after 30 days, old deletions forgotten, old requests and invitations,
+  // expired staged imports and hand-overs; then any rating moves still to work out (src/club-ratings.ts: a long
+  // replay an import left for later carries on here).
   scheduled(_event: unknown, env: WorkerEnv, ctx: ExecutionContextLike): void {
     const now = Date.now();
-    ctx.waitUntil(cleanup(env.DB, now).then(() => cleanupSpaces(env.DB, now)));
+    ctx.waitUntil(
+      cleanup(env.DB, now)
+        .then(() => cleanupSpaces(env.DB, now))
+        .then(() => settleRatings(env.DB, now)),
+    );
   },
 };

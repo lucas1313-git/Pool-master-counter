@@ -8,6 +8,7 @@ import { BASE_PATH, createAccountsApp, type Deps } from '../app.ts';
 import { isLoopbackHost, loadConfig, turnstileHostnames, type Config } from '../config.ts';
 import { OutboxSender, selectEmailSender, type EmailSender } from '../email.ts';
 import { createPasswordHasher, type PasswordHasher } from '../password.ts';
+import { settleRatings } from '../club-ratings.ts';
 import { cleanupSpaces } from '../space-store.ts';
 import { cleanup } from '../store.ts';
 import { createTurnstileVerifier, SITEVERIFY_TIMEOUT_MS } from '../turnstile.ts';
@@ -148,6 +149,7 @@ export function startNodeServer(options: NodeServerOptions): Promise<RunningServ
     const now = Date.now();
     cleanup(db, now)
       .then(() => cleanupSpaces(db, now))
+      .then(() => settleRatings(db, now))
       .catch((err: unknown) => console.error('[accounts] cleanup failed:', err));
   }, 60 * 60 * 1000);
   sweep.unref();
