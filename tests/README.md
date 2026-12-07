@@ -230,6 +230,19 @@ Not part of the app - helpers for testing and for running this machine's own cop
   happens), team games are rated (each side by its average), a longer game counts more (Straight
   Pool to 100: +32 against +12 for a rack), an old team game stays unrated until a recompute. Its
   own file server on 4247. `node tests/probe_ratings.js`.
+- `probe_rating_lib.js` - the rating rules moved to js/lib/rating.js (shared with the accounts
+  server, for Clubs) rate exactly as js/app.js did: the app before (the commit before
+  js/lib/rating.js, from a `git archive` copy) and the app now run the same steps side by side, and
+  the saved ratings must be the same byte for byte after each one - a club's history seeded into
+  storage (one on one at every weight, free-for-alls, team games, Rotating Teams, an old team game,
+  APA league matches, a rating set by hand, a reset): the start's backfill, the recompute after a
+  merge, 🔧 Recompute All Ratings, then live on the board (one on one, a free-for-all, a team rack,
+  Rotating Teams, an undo from the keypad, a 🗑 delete) and a recompute again; then the edge cases
+  (case variants, "José" two ways, a name twice in one game, no unit, 520 games past the history
+  cap). In Node, js/lib/rating.js's replay of the club's games gives the app before's ratings
+  exactly. `--write-fixture` writes them to accounts/test/fixtures/rating-replay.json (replayed by
+  tests/unit/rating.test.js and the accounts tests, in Node and on workerd). Its own file servers
+  on 5050 and 5051. `node tests/probe_rating_lib.js [--old <commit>] [--write-fixture]`.
 - `probe_storage.js` - storage you can trust: with the storage full, the next score shows the red
   "NOT SAVED" bar (Back up now, See storage), gone again after the next save that works; Backup &
   Restore's storage meter and "What's using it"; 1.5 MB of game logs comes in with little room left
@@ -645,7 +658,8 @@ Not part of the app - helpers for testing and for running this machine's own cop
 - **unit/*.test.js** and **run_node_checks.js** — `npm test` (P29), what CI runs on every push
   (.github/workflows/unit-tests.yml): node:test unit tests on the pure functions moved to js/lib/
   (the pool day, race math, APA handicaps, brackets, league standings and merging, breaks and
-  fouls - 68 tests), then the Node-only checks above one after the other (a check needing ffmpeg
+  fouls - 68 tests; since 2026-12-07 the rating rules too, rating.test.js, with the replay of
+  accounts/test/fixtures/rating-replay.json), then the Node-only checks above one after the other (a check needing ffmpeg
   or esbuild is skipped, and says so, where there's none). The checks that pull functions out of
   js/app.js read js/lib/ first. `npm test`.
 - **measure_all_players.js** — speed on a big history (P29): 40 players, 5,000 games over 200
