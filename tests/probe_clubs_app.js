@@ -477,9 +477,11 @@ const byName = (list, n) => list.find((p) => p.name === n) || {};
     await until(() => /\/manage/.test(a1.url()), 15000);
     const landed = new URL(a1.url());
     const imports = (await A("GET", "/imports")).body.imports;
-    const imp = imports.find((i) => i.id === landed.searchParams.get("import"));
+    // (/manage takes the id out of the address at once and keeps it for this tab - its import screen's own rule)
+    const landedId = landed.searchParams.get("import") || await a1.evaluate(() => { try { return sessionStorage.getItem("pmcSpaces.import"); } catch (e) { return null; } });
+    const imp = imports.find((i) => i.id === landedId);
     const impFull = imp ? (await A("GET", "/imports/" + imp.id)).body : null;
-    check("...uploaded as an import, then /manage?import=<its id> (" + landed.pathname + landed.search + ")", landed.pathname === "/manage" && !!imp && imp.status === "uploading" && /^Backup of \d{4}-\d{2}-\d{2}$/.test(imp.label || ""), { url: a1.url(), imports });
+    check("...uploaded as an import, then /manage?import=<its id> - the page keeps the id and clears the address (" + landed.pathname + landed.search + ")", landed.pathname === "/manage" && !landed.search && !!imp && imp.status === "uploading" && /^Backup of \d{4}-\d{2}-\d{2}$/.test(imp.label || ""), { url: a1.url(), imports });
     check("...the import holds the backup's game and its players (Ike's contact: email and phone only)", !!impFull && impFull.import.games === 1 && impFull.players.some((p) => p.name === "Ike" && p.contact.email === "ike@example.com") && impFull.players.some((p) => p.name === "Iris"), impFull);
     await openApp(a1, "");
     check("...and nothing on the device changed", (await a1.evaluate((s) => localStorage.getItem(s), STATE)) === statesBefore);
