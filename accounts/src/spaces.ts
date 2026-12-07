@@ -51,6 +51,7 @@ import {
   findRequest,
   findSpaceByInviteCode,
   findSpaceWithRole,
+  isPrivateDocKey,
   leaveSpace,
   listInvitesForEmail,
   listMyRequests,
@@ -185,6 +186,8 @@ interface Access extends Who {
 /** What each role may do; site managers may do everything. */
 const PERMS = {
   read: ['owner', 'manager', 'player'],
+  /** reading managers-only documents (keys starting "private:" - PRIVATE_DOC_PREFIX) */
+  private: ['owner', 'manager'],
   write: ['owner', 'manager'],
   /** players: their requests to join, their invitations, removing them, roster links, the invite code */
   members: ['owner', 'manager'],
@@ -919,7 +922,8 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
   // ---- documents (the synced data) -------------------------------------------------------------
 
   // GET /spaces/:spaceId/docs/changes?since=0&limit=100&values=1 - documents written after change
-  // number `since`, oldest first. Any member.
+  // number `since`, oldest first. Any member - a player never gets a managers-only document ("private:"
+  // keys): not its value, not its key, not its tombstone; their change numbers are gaps to a player.
   app.get('/spaces/:spaceId/docs/changes', async (c) => {
     const who = await signedIn(c);
     await readLimits(c, who);
@@ -933,7 +937,7 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     if (since > space.seq || (since > 0 && since < space.purged_seq)) {
       return c.json({ seq: space.seq, next: 0, more: false, resync: true, docs: [] });
     }
-    const rows = await changedDocs(db(c), space.id, since, limit);
+    const rows = await changedDocs(db(c), space.id, since, limit, can(a, 'private'));
     const chosen = values ? withinBudget(rows, ANSWER_VALUE_BUDGET) : rows;
     const more = chosen.length < rows.length || rows.length === limit;
     const lastSeq = chosen[chosen.length - 1]?.seq ?? since;
@@ -952,7 +956,9 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     return rawJson(c, 200, { seq: Math.max(space.seq, lastSeq), next, more, resync: false }, 'docs', docs);
   });
 
-  // POST /spaces/:spaceId/docs/get { keys: [...] } - some documents with their values. Any member.
+  // POST /spaces/:spaceId/docs/get { keys: [...] } - some documents with their values. Any member - a
+  // managers-only key asked for by a player comes back in `missing`, exactly as a key never written
+  // (whether it exists or not: nothing to tell them apart).
   app.post('/spaces/:spaceId/docs/get', async (c) => {
     const who = await signedIn(c);
     await readLimits(c, who);
@@ -967,7 +973,9 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
       if (typeof k !== 'string' || !DOC_KEY.test(k)) throw invalidInput(`keys[${i}]`, 'A key is 1-200 characters of letters, digits and . _ : - only.');
     });
     const wanted = [...new Set(keys as string[])];
-    const meta = await docMeta(db(c), a.space.id, wanted);
+    const seesPrivate = can(a, 'private');
+    // (never even looked up for a player: their answer can't depend on whether one exists)
+    const meta = await docMeta(db(c), a.space.id, seesPrivate ? wanted : wanted.filter((k) => !isPrivateDocKey(k)));
     const present = wanted.map((k) => meta.get(k)).filter((m): m is DocMeta => m !== undefined);
     const chosen = withinBudget(present, ANSWER_VALUE_BUDGET);
     const chosenKeys = new Set(chosen.map((d) => d.key));

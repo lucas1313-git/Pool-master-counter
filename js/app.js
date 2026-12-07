@@ -28712,7 +28712,9 @@
   //   picks tonight, the ratings-rebuild flag). Never a key or a token: the
   //   Anthropic key, Challonge's secret and token, Drive's key and token are
   //   in no backup and in no list here, and js/cloud-sync.js refuses any key
-  //   that looks like one.
+  //   that looks like one. 🔒 Contacts, camera samples and Recover Data copies
+  //   go up managers-only (cloudPrivateKeys); Challonge's push records stay on
+  //   each device (CLOUD_DEVICE_ONLY).
   // - Joining someone's session never mixes this device's data into theirs:
   //   a backup file first if wanted, then the session's data replaces this
   //   device's (the page reloads with it).
@@ -28753,9 +28755,25 @@
     var deviceOnly = {};
     deviceSettingKeys().concat([BIG_STORE_GEN_KEY, LAST_SYNC_IMPORT_KEY, LAST_SYNC_IMPORT_NAME_KEY, DRIVE_FOLDER_LINK_KEY, CAMERA_CALLS_KEY, RATINGS_RECOMPUTE_KEY,
       // (the big values' old localStorage keys: they go up as "idb:pmc-big:<name>")
-      PLAYER_STATS_KEY, REPORT_ARCHIVE_KEY, RESET_SNAPSHOTS_KEY, CAMERA_ENROLLMENTS_KEY]).forEach(function (k) { deviceOnly[k] = true; });
+      PLAYER_STATS_KEY, REPORT_ARCHIVE_KEY, RESET_SNAPSHOTS_KEY, CAMERA_ENROLLMENTS_KEY]).concat(CLOUD_DEVICE_ONLY).forEach(function (k) { deviceOnly[k] = true; });
     return importStorageKeys().filter(function (k) { return !deviceOnly[k]; });
   }
+  // 🔒 Managers-only (2026-12-06, the owner: contacts and camera samples
+  // "stored online but readable ONLY by the session's owner, managers and site
+  // managers"): these go up as "private:<key>", a document the server never
+  // sends to a player - with the Recover Data copies, which hold deleted
+  // players' game logs (security review 2026-12-06). A player's device has none
+  // of them (its own contacts never go up either: a player sends nothing).
+  var CLOUD_PRIVATE = null;
+  function cloudPrivateKeys() {
+    if (!CLOUD_PRIVATE) CLOUD_PRIVATE = [CONTACTS_KEY, CLOUD_BIG_PREFIX + "cameraEnrollments", CLOUD_BIG_PREFIX + "resetSnapshots"];
+    return CLOUD_PRIVATE;
+  }
+  // Challonge's push records stay on each device: they pair with that device's
+  // own Challonge token (one manager could point another's next push elsewhere -
+  // security review 2026-12-06). A session made before this has them as
+  // documents: a manager's device deletes those (js/cloud-sync.js migrate).
+  var CLOUD_DEVICE_ONLY = ["poolMasterCounter.challongeDayPushes.v1", "poolMasterCounter.challongeRacePushes.v1"];
 
   // Values from the session were written by other people's devices: their
   // shape is checked before anything here reads them (js/cloud-sync.js has
@@ -28900,14 +28918,13 @@
     r[GRAVEYARD_PLAYERS_KEY] = function () { GRAVEYARD_PLAYERS = loadGraveyardPlayersFromStorage(); };
     r[MERGED_INTO_KEY] = function () { PLAYER_MERGED_INTO = loadMergedIntoFromStorage(); };
     r[PLAYER_DAILY_BEST_RUNS_KEY] = function () { PLAYER_DAILY_BEST_RUNS = loadPlayerDailyBestRunsFromStorage(); };
-    r[CHALLONGE_DAY_PUSHES_KEY] = function () { CHALLONGE_DAY_PUSHES = loadChallongeDayPushes(); };
     r[TOURNAMENT_KEY] = function () { TOURNAMENT = loadTournamentFromStorage(); };
     r[TOURNAMENT_RESULTS_KEY] = function () { TOURNAMENT_RESULTS = loadTournamentResultsFromStorage(); };
     r[LEAGUES_KEY] = function () {
       LEAGUES = loadLeaguesFromStorage();
       if (!LEAGUES.some(function (l) { return l.id === activeLeagueId; })) activeLeagueId = LEAGUES.length ? LEAGUES[0].id : null;
     };
-    // (read where they're used: the report archive's deleted days, Challonge's race pushes)
+    // (read where it's used: the report archive's deleted days)
     return r;
   }
   function cloudReloadNow() {
@@ -28973,6 +28990,8 @@
     window.PMCCloud.init({
       lsKeys: cloudSyncedLsKeys(),
       bigNames: CLOUD_BIG_NAMES,
+      privateKeys: cloudPrivateKeys(),
+      droppedKeys: CLOUD_DEVICE_ONLY,
       validate: cloudValidate,
       merge: cloudMergeOptions(),
       reload: cloudReload,

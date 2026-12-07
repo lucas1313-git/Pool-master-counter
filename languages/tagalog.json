@@ -3769,7 +3769,7 @@
   "cloud.cancelRequest": "Kanselahin",
   "cloud.createTitle": "➕ Bagong session mula sa device na ito",
   "cloud.createWhenLocal": "Para magsimula ng bagong session mula sa data ng device na ito, bumalik muna sa 📱 Sa device na ito.",
-  "cloud.createHelp": "Mapupunta rito ang lahat ng nasa device na ito, at ikaw ang mamamahala. Nakikita ng lahat ng papapasukin mo ang data nito, kasama ang mga contact.",
+  "cloud.createHelp": "Mapupunta rito ang lahat ng nasa device na ito, at ikaw ang mamamahala. Nakikita ng mga player ang mga laro, score at stats; sa mga manager lang ang contacts, camera samples at Recover Data copies.",
   "cloud.nameLabel": "Pangalan ng session",
   "cloud.namePlaceholder": "hal. Tuesday 8-Ball sa Joe's",
   "cloud.create": "Gumawa at mag-upload",

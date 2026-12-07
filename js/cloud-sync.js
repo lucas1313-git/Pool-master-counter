@@ -49,8 +49,8 @@
 //   on this device, 🛟 a bar offers a way out - the syncing goes on so a fix comes in by itself.
 //
 // window.PMCCloud: {
-//   init(cfg), start() - see app.js cloudInit (cfg: lsKeys, bigNames, validate, merge, reload, quiet,
-//     onStatus, onNotice, onElsewhere)
+//   init(cfg), start() - see app.js cloudInit (cfg: lsKeys, bigNames, privateKeys, droppedKeys, validate,
+//     merge, reload, quiet, onStatus, onNotice, onElsewhere; validate / merge / reload are by local key)
 //   status(), record(), isOnline(), isReadOnly(), available(), me(), api(method, path, body),
 //   spaces(), requests(), join(code), askManager(spaceId), cancelRequest(id), leave(spaceId), forget(),
 //   create(name, email, onProgress), use(space, email, onProgress), goLocal(), syncNow(),
@@ -66,6 +66,14 @@
   var LEASE_KEY = "poolMasterCounter.cloudLeader.v1";
   var GEN_KEY = "poolMasterCounter.bigStoreGen.v1";
   var BIG_PREFIX = "idb:pmc-big:";
+  // 🔒 Managers-only documents (2026-12-06, the owner: contacts and camera samples "stored online but
+  // readable ONLY by the session's owner, managers and site managers"): what app.js names private
+  // (cfg.privateKeys - contacts, camera samples, Recover Data copies) is the document "private:<its key>".
+  // The server never sends those to a player (docs/sessions-api.md "Keys"); a player's device simply has
+  // none. Sessions made before this held them under their plain names: a manager's device moves them
+  // (migrate()), and a player's device drops the copies it was sent then.
+  var PRIVATE_PREFIX = "private:";
+  var MIGRATION = 1; // (rec.mig: the layout this device has brought its session to)
   var DOC_KEY_RE = /^[A-Za-z0-9._:-]{1,200}$/;
   var PART_RE = /^(.+):part:([A-Za-z0-9]{8,32}):(\d{1,4})$/;
   var GEN_RE = /^[A-Za-z0-9]{8,32}$/;
@@ -96,6 +104,8 @@
 
   var cfg = null;
   var lsKeySet = {}, bigNameSet = {};
+  var privateLocal = {}; // local key (an LS key, or "idb:pmc-big:<name>") -> true: kept as "private:<key>"
+  var droppedKeys = {}; // documents an earlier build synced that stay on each device now (deleted from the session)
   var rec = freshRecord();
   var started = false, hooked = false, applying = 0;
   var leader = false, releaseLock = null, leaseTimer = null;
@@ -114,7 +124,7 @@
   // answer was lost comes back in the next pull as this device's own, not as another device's change - its
   // race wins would otherwise be counted twice, security review 2026-12-06)
   function freshRecord() {
-    return { v: 1, mode: "local", space: null, email: "", phase: "ready", cursor: 0, versions: {}, hashes: {}, sent: {}, pending: [], unseen: 0, lastSyncAt: 0 };
+    return { v: 1, mode: "local", space: null, email: "", phase: "ready", cursor: 0, versions: {}, hashes: {}, sent: {}, pending: [], unseen: 0, lastSyncAt: 0, mig: 0 };
   }
   function loadRecord() {
     var r = freshRecord(), raw = lsGet(RECORD_KEY), parsed = null;
@@ -144,6 +154,7 @@
     if (Array.isArray(parsed.pending)) r.pending = parsed.pending.filter(function (k) { return typeof k === "string" && DOC_KEY_RE.test(k); });
     if (typeof parsed.unseen === "number") r.unseen = parsed.unseen;
     if (typeof parsed.lastSyncAt === "number") r.lastSyncAt = parsed.lastSyncAt;
+    if (typeof parsed.mig === "number") r.mig = parsed.mig;
     return r;
   }
   function saveRecord() {
@@ -239,18 +250,36 @@
   }
 
   // ---------------------------------------------------------------- which keys
+  // A document's key ("k" everywhere below) and the local key it's kept under (an LS key, or
+  // "idb:pmc-big:<name>"): the same, but for a managers-only one - "private:" + the local key.
+  function localOf(k) {
+    return k.indexOf(PRIVATE_PREFIX) === 0 ? k.slice(PRIVATE_PREFIX.length) : k;
+  }
+  function docOf(local) {
+    return privateLocal[local] === true ? PRIVATE_PREFIX + local : local;
+  }
+  function isBigLocal(l) {
+    return l.indexOf(BIG_PREFIX) === 0 && bigNameSet[l.slice(BIG_PREFIX.length)] === true;
+  }
   function isBigKey(k) {
-    return k.indexOf(BIG_PREFIX) === 0 && bigNameSet[k.slice(BIG_PREFIX.length)] === true;
+    return isBigLocal(localOf(k));
   }
   function isSyncedKey(k) {
     if (typeof k !== "string" || !DOC_KEY_RE.test(k) || SECRET_RE.test(k) || PART_RE.test(k)) return false;
-    return lsKeySet[k] === true || isBigKey(k);
+    var l = localOf(k);
+    // (a private one under its plain name - an earlier build's - or the other way round: not this build's)
+    if (docOf(l) !== k) return false;
+    return lsKeySet[l] === true || isBigLocal(l);
   }
   function docKeys() {
-    return Object.keys(lsKeySet).concat(Object.keys(bigNameSet).map(function (n) { return BIG_PREFIX + n; })).filter(isSyncedKey);
+    return Object.keys(lsKeySet).concat(Object.keys(bigNameSet).map(function (n) { return BIG_PREFIX + n; })).map(docOf).filter(isSyncedKey);
   }
   function bigDocKeys() {
-    return Object.keys(bigNameSet).map(function (n) { return BIG_PREFIX + n; });
+    return Object.keys(bigNameSet).map(function (n) { return docOf(BIG_PREFIX + n); });
+  }
+  // app.js hears local keys (what its reloaders, checks and merge options are named after)
+  function reloadApp(keys) {
+    if (cfg && cfg.reload && keys.length) cfg.reload(uniq(keys.map(localOf)));
   }
 
   // ---------------------------------------------------------------- the backend
@@ -397,7 +426,7 @@
 
   // ---------------------------------------------------------------- the local values
   function bigName(k) {
-    return k.slice(BIG_PREFIX.length);
+    return localOf(k).slice(BIG_PREFIX.length);
   }
   // { present, value, text }: an LS key's stored string as it is; a big value as JSON
   function readLocal(k) {
@@ -408,7 +437,7 @@
         return { present: present, value: present ? v : undefined, text: present ? JSON.stringify(v) : "" };
       }, function () { return { present: false, value: undefined, text: "", failed: true }; });
     }
-    var s = lsGet(k);
+    var s = lsGet(localOf(k));
     return Promise.resolve({ present: s !== null, value: s === null ? undefined : s, text: s === null ? "" : s });
   }
   var rawBigSet = null;
@@ -421,8 +450,8 @@
         var setter = rawBigSet || window.PMCBigStore.set;
         return Promise.resolve(setter.call(window.PMCBigStore, bigName(k), value === undefined ? null : value)).then(function () { applying--; }, function (e) { applying--; throw e; });
       }
-      if (value === undefined) lsRemove(k);
-      else lsSet(k, value);
+      if (value === undefined) lsRemove(localOf(k));
+      else lsSet(localOf(k), value);
       applying--;
       return Promise.resolve();
     } catch (e) {
@@ -449,7 +478,7 @@
       }
       var unsafe = hasUnsafeKeys(parsed);
       var cleaned = clean(parsed);
-      if (cfg.validate && !cfg.validate(k, cleaned)) return { ok: false };
+      if (cfg.validate && !cfg.validate(localOf(k), cleaned)) return { ok: false };
       if (isBigKey(k)) return { ok: true, value: cleaned, parsed: cleaned };
       return { ok: true, value: unsafe ? JSON.stringify(cleaned) : value, parsed: cleaned };
     } catch (e) {
@@ -579,18 +608,23 @@
   function watching() {
     return started && online() && rec.phase !== "downloading";
   }
-  var blockedKeys = [], blockTimer = null;
+  var blockedKeys = [], blockTimer = null, blockedAt = Object.create(null);
   function blocked(keys) {
     stats.blocked++;
     blockedKeys = blockedKeys.concat(keys);
     if (blockTimer) return;
     blockTimer = setTimeout(function () {
-      var ks = uniq(blockedKeys);
+      var now = Date.now();
+      // (the screen back to what's stored - the session's. Not again within 1.5 s for the same key: a screen
+      // that saves as it's drawn - the Contact Sheet giving a name its local id, on a player's device that
+      // has no contacts - would otherwise be refused, redrawn and refused again, forever. Its in-memory copy
+      // then stays as drawn; nothing of it is stored or sent.)
+      var ks = uniq(blockedKeys).filter(function (k) { return !(now - (blockedAt[k] || 0) < 1500); });
+      ks.forEach(function (k) { blockedAt[k] = now; });
       blockedKeys = [];
       blockTimer = null;
-      // (the screen back to what's stored - the session's)
-      if (cfg.reload) cfg.reload(ks);
-      if (Date.now() - lastInputAt < 3000 && cfg.onNotice) cfg.onNotice("viewOnly");
+      reloadApp(ks);
+      if (now - lastInputAt < 3000 && cfg.onNotice) cfg.onNotice("viewOnly");
     }, 0);
   }
   function installHooks() {
@@ -605,14 +639,15 @@
         localWrite(bigDocKeys());
         return;
       }
-      if (!isSyncedKey(k)) return rawSetItem.call(this, k, v);
+      var dk = docOf(k);
+      if (!isSyncedKey(dk)) return rawSetItem.call(this, k, v);
       if (readOnly()) {
         // (the same as what's stored - nothing to refuse, nothing to put back)
-        if (lsGet(k) !== String(v)) blocked([k]);
+        if (lsGet(k) !== String(v)) blocked([dk]);
         return;
       }
       rawSetItem.call(this, k, v);
-      localWrite([k]);
+      localWrite([dk]);
     };
     Storage.prototype.removeItem = function (k) {
       if (this !== LS || !watching() || applying) return rawRemoveItem.call(this, k);
@@ -624,10 +659,11 @@
         forget();
         return;
       }
-      if (!isSyncedKey(k)) return rawRemoveItem.call(this, k);
-      if (readOnly()) { blocked([k]); return; }
+      var dk = docOf(k);
+      if (!isSyncedKey(dk)) return rawRemoveItem.call(this, k);
+      if (readOnly()) { blocked([dk]); return; }
       rawRemoveItem.call(this, k);
-      localWrite([k]);
+      localWrite([dk]);
     };
     var rawClear = Storage.prototype.clear;
     Storage.prototype.clear = function () {
@@ -653,7 +689,7 @@
       if (!watching() || applying || !bigNameSet[name]) return p;
       var current = g === undefined || g === null || String(g) === store.gen();
       if (!current) return p; // (an import's new generation: counted once it's switched to - GEN_KEY)
-      var k = BIG_PREFIX + name;
+      var k = docOf(BIG_PREFIX + name);
       return Promise.resolve(p).then(function (r) {
         if (readOnly()) {
           // (a player's device: back to the session's value)
@@ -695,9 +731,9 @@
             var ks = m.keys.filter(isSyncedKey);
             addPending(ks);
             schedule(PUSH_DELAY_MS);
-            if (cfg.reload) cfg.reload(ks);
+            reloadApp(ks);
           } else if (m.t === "applied" && !leader) {
-            if (cfg.reload) cfg.reload(m.keys.filter(isSyncedKey));
+            reloadApp(m.keys.filter(isSyncedKey));
           } else if (m.t === "status" && !leader && isPlain(m.state)) {
             state = { phase: String(m.state.phase || ""), code: m.state.code ? String(m.state.code) : null, progress: typeof m.state.progress === "number" ? m.state.progress : null };
             emit(true);
@@ -718,17 +754,17 @@
         return;
       }
       if (!started || !online() || e.key === null) return;
-      if (isSyncedKey(e.key) || e.key === GEN_KEY) {
-        var keys = e.key === GEN_KEY ? bigDocKeys() : [e.key];
+      if (isSyncedKey(docOf(e.key)) || e.key === GEN_KEY) {
+        var keys = e.key === GEN_KEY ? bigDocKeys() : [docOf(e.key)];
         // (another tab saved, or the syncing tab took in the session's change: this tab's copy follows)
-        if (cfg.reload) cfg.reload(keys);
+        reloadApp(keys);
         if (leader && !readOnly()) {
           addPending(keys);
           schedule(PUSH_DELAY_MS);
         }
       } else if (e.key === "pmc-camera-enrollments-rev" && leader && !readOnly()) {
         // (the camera page saved its player samples in the database)
-        addPending([BIG_PREFIX + "cameraEnrollments"]);
+        addPending([docOf(BIG_PREFIX + "cameraEnrollments")]);
         schedule(PUSH_DELAY_MS);
       }
     });
@@ -828,7 +864,10 @@
       work = refreshRole().then(function () {
         return pull(false);
       }).then(function (pulled) {
-        return push(0).then(function (pushed) { return pulled !== "later" && pushed !== "later"; });
+        return push(0).then(function (pushed) {
+          // (🔒 an earlier session's documents moved, once - after this device's own changes went up)
+          return migrate().then(function () { return pulled !== "later" && pushed !== "later"; });
+        });
       });
     }
     work.then(function (done) {
@@ -907,11 +946,13 @@
       if (typeof sp.name === "string") rec.space.name = sp.name.slice(0, 120);
       saveRecord();
       if (!wasReadOnly && readOnly()) return becameReadOnly();
+      if (wasReadOnly && !readOnly()) return becameManager();
       emit();
     });
   }
   // A manager made a player: unsent changes can't go up any more - each is kept as a copy (☁️), and the
-  // screen goes back to the session's values.
+  // screen goes back to the session's values. 🔒 The managers-only documents leave this device (a player
+  // doesn't read them, and the server won't send their changes any more).
   function becameReadOnly() {
     var keys = rec.pending.slice();
     rec.pending = [];
@@ -921,10 +962,55 @@
         if (local.present) keepCopy(k, local.text, ["(role)"]);
         return baseGet(k).then(function (b) { return writeLocal(k, b); });
       });
-    })).then(function () {
-      if (cfg.reload && keys.length) cfg.reload(keys);
+    })).then(dropPrivateHere).then(function (dropped) {
+      reloadApp(keys.concat(dropped));
       if (cfg.onNotice) cfg.onNotice("viewOnlyNow", { kept: keys.length });
       emit();
+    });
+  }
+  // 🔒 A player made a manager: the managers-only documents, which this device's cursor went past while it
+  // couldn't read them, are fetched now - over what a player's device had under those keys (what the app works
+  // out at start, each name's local id: never sent, so nothing of a player's device goes into them).
+  function becameManager() {
+    return dropPrivateHere().then(function () {
+      var keys = docKeys().filter(function (k) { return k.indexOf(PRIVATE_PREFIX) === 0; });
+      if (!keys.length) return;
+      return call("POST", spacePath("/docs/get"), { keys: keys }).then(function (d) {
+        var got = (Array.isArray(d.docs) ? d.docs : []).filter(function (doc) { return isPlain(doc) && keys.indexOf(doc.key) !== -1 && typeof doc.version === "number"; });
+        var changed = [];
+        return got.reduce(function (p, doc) {
+          return p.then(function () {
+            return wholeOrBad(doc, null).then(function (remote) {
+              return takeRemote(doc.key, doc.version, remote).then(function (did) { if (did) changed.push(doc.key); });
+            });
+          });
+        }, Promise.resolve()).then(function () {
+          saveRecord();
+          reloadApp(changed);
+          post({ t: "applied", keys: changed });
+          emit();
+        });
+      });
+    });
+  }
+  // what's under the managers-only keys here, gone - with what the record knew of them
+  function dropPrivateHere() {
+    var keys = docKeys().filter(function (k) { return k.indexOf(PRIVATE_PREFIX) === 0; }), dropped = [];
+    return keys.reduce(function (p, k) {
+      return p.then(function () {
+        delete rec.versions[k];
+        delete rec.hashes[k];
+        delete rec.sent[k];
+        Object.keys(rec.versions).forEach(function (pk) { var m = PART_RE.exec(pk); if (m && m[1] === k) delete rec.versions[pk]; });
+        rec.pending = rec.pending.filter(function (x) { return x !== k; });
+        return basePut(k, undefined).then(function () { return readLocal(k); }).then(function (local) {
+          if (!local.present) return;
+          return writeLocal(k, undefined).then(function () { dropped.push(k); });
+        });
+      });
+    }, Promise.resolve()).then(function () {
+      saveRecord();
+      return dropped;
     });
   }
 
@@ -1078,7 +1164,7 @@
       stats.applied += changed.length;
       saveRecord();
       if (changed.length) {
-        if (cfg.reload) cfg.reload(changed);
+        reloadApp(changed);
         post({ t: "applied", keys: changed });
         // (🛟 the app didn't come up on the data it had: the session's change may be the fix - open again)
         if (rescueMode) setTimeout(function () { location.reload(); }, 400);
@@ -1145,7 +1231,7 @@
     return baseGet(k).then(function (base) {
       var mine = parseLocal(k, local);
       var theirs = v.parsed;
-      var opts = (cfg.merge && cfg.merge[k]) || {};
+      var opts = (cfg.merge && cfg.merge[localOf(k)]) || {};
       var result;
       if (deepEqual(mine, theirs)) result = { value: theirs, conflicts: [] };
       else result = merge3(base, mine, theirs, opts);
@@ -1177,7 +1263,7 @@
     rec.unseen = (rec.unseen || 0) + 1;
     saveRecord();
     if (cfg.onNotice) cfg.onNotice("conflict", { key: k });
-    return keptAdd({ key: k, at: Date.now(), spaceName: rec.space ? rec.space.name : "", paths: (paths || []).slice(0, 20), text: text });
+    return keptAdd({ key: localOf(k), at: Date.now(), spaceName: rec.space ? rec.space.name : "", paths: (paths || []).slice(0, 20), text: text });
   }
 
   // ---------------------------------------------------------------- push
@@ -1343,10 +1429,143 @@
     }, Promise.resolve()).then(function () {
       saveRecord();
       if (changed.length) {
-        if (cfg.reload) cfg.reload(changed);
+        reloadApp(changed);
         post({ t: "applied", keys: changed });
       }
     });
+  }
+
+  // ---------------------------------------------------------------- 🔒 moving an earlier session's documents
+  // Sessions made before the managers-only documents held contacts, camera samples and Recover Data copies
+  // under their plain names - readable by every player - and Challonge's push records, which stay on each
+  // device now (they pair with each device's own Challonge token: one manager could point another's pushes
+  // elsewhere - security review 2026-12-06). Once per device and session (rec.mig), after a round's push:
+  // - a manager's device: each private one goes under "private:<key>" - this device's copy, or with none
+  //   here the session's old one (read whole, checked like anything that comes in) - and its plain document
+  //   is deleted with its parts, in the same all-or-nothing batch (when another manager's device moved it
+  //   first, only the plain one is deleted); the push records' documents are deleted (each device keeps its
+  //   own). A conflict (someone moved one meanwhile): tried again at the next round.
+  // - a player's device: the copies it was sent under the plain names are dropped from it (wherever the record
+  //   says the earlier build synced them), and the server never sends the new ones.
+  function migrate() {
+    if (rec.mig >= MIGRATION || !online()) return Promise.resolve();
+    if (readOnly()) {
+      return dropOldCopies().then(function () {
+        rec.mig = MIGRATION;
+        saveRecord();
+      });
+    }
+    var changedHere = [];
+    return listServerKeys().then(function (server) {
+      var units = [], loose = [];
+      var partsOf = function (k) {
+        return Object.keys(server.versions).filter(function (pk) {
+          var m = PART_RE.exec(pk);
+          return m && m[1] === k;
+        }).map(function (pk) { return { key: pk, baseVersion: server.versions[pk], delete: true }; });
+      };
+      var chain = Promise.resolve();
+      Object.keys(privateLocal).forEach(function (l) {
+        var newK = PRIVATE_PREFIX + l;
+        if (!server.versions[l]) return; // (nothing under the plain name)
+        var dels = [{ key: l, baseVersion: server.versions[l], delete: true }].concat(partsOf(l));
+        if (server.versions[newK]) {
+          loose = loose.concat(dels);
+          return;
+        }
+        chain = chain.then(function () {
+          return readLocal(newK).then(function (local) {
+            if (local.failed) return null;
+            if (local.present) return local;
+            return wholeOrBad({ key: l, version: server.versions[l], deleted: false, valueOmitted: true }, null).then(function (raw) {
+              var v = raw === BAD ? { ok: false } : vet(newK, raw);
+              if (!v.ok || v.value === undefined) return { gone: true };
+              return { present: true, value: v.value, text: textOf(newK, v.value), fromServer: true };
+            });
+          }).then(function (local) {
+            if (!local) return; // (this device's copy can't be read just now: next round)
+            if (local.gone) { loose = loose.concat(dels); return; } // (the old one is nothing this app can use)
+            rec.versions[newK] = 0;
+            var u = opsFor(newK, local);
+            u.key = newK;
+            u.hash = hash(local.text);
+            u.parsed = parseLocal(newK, local);
+            u.local = local;
+            u.stamp = stamps[newK] || 0;
+            u.deletes = u.deletes.concat(dels);
+            units.push(u);
+          });
+        });
+      });
+      Object.keys(droppedKeys).forEach(function (k) {
+        if (server.versions[k]) loose.push({ key: k, baseVersion: server.versions[k], delete: true });
+        loose = loose.concat(partsOf(k));
+      });
+      return chain.then(function () {
+        if (loose.length) units.push({ key: null, ops: [], parts: [], deletes: loose, bytes: loose.length * 100 });
+        return batchesOf(units).reduce(function (p, b) {
+          return p.then(function () {
+            return writeBatch(b.ops).then(function () {
+              return Promise.all(b.units.map(function (u) {
+                if (!u.key) return null;
+                rec.hashes[u.key] = u.hash;
+                donePending(u.key, u.stamp);
+                basePut(u.key, u.parsed);
+                if (!u.local.fromServer) return null;
+                changedHere.push(u.key);
+                return writeLocal(u.key, u.local.value);
+              })).then(saveRecord);
+            });
+          });
+        }, Promise.resolve());
+      });
+    }).then(function () {
+      forgetOldNames();
+      rec.mig = MIGRATION;
+      saveRecord();
+      if (changedHere.length) {
+        reloadApp(changedHere);
+        post({ t: "applied", keys: changedHere });
+      }
+    }, function (e) {
+      if (e && e.status === 409) return;
+      throw e;
+    });
+  }
+  // (a player: what came under the plain names leaves this device. A player's device holds only the session's
+  // data - its own went when it switched, and it can't change a synced key - so whatever is under such a key
+  // here is the session's copy, or what the app worked out from it at start (each name's local id): all of it
+  // goes, wherever the record says the earlier build synced it.)
+  function dropOldCopies() {
+    var changed = [];
+    return Object.keys(privateLocal).reduce(function (p, l) {
+      return p.then(function () {
+        if (!has(rec.hashes, l)) return;
+        var newK = PRIVATE_PREFIX + l;
+        return readLocal(newK).then(function (local) {
+          if (!local.present) return;
+          return writeLocal(newK, undefined).then(function () { changed.push(newK); });
+        });
+      });
+    }, Promise.resolve()).then(function () {
+      forgetOldNames();
+      if (changed.length) {
+        reloadApp(changed);
+        post({ t: "applied", keys: changed });
+      }
+    });
+  }
+  function forgetOldNames() {
+    Object.keys(privateLocal).concat(Object.keys(droppedKeys)).forEach(function (k) {
+      delete rec.versions[k];
+      delete rec.hashes[k];
+      delete rec.sent[k];
+    });
+    Object.keys(rec.versions).forEach(function (pk) {
+      var m = PART_RE.exec(pk);
+      if (m && (privateLocal[m[1]] || droppedKeys[m[1]])) delete rec.versions[pk];
+    });
+    rec.pending = rec.pending.filter(isSyncedKey);
   }
 
   // ---------------------------------------------------------------- the first upload (create from this device)
@@ -1545,12 +1764,13 @@
     applying++;
     return Promise.all(bigWrites).then(function () {
       // (all of it or none of it: what was here comes back if a write fails - storage full)
-      var lsKeys = Object.keys(lsKeySet).filter(isSyncedKey);
+      // (local keys; a managers-only one's value comes as "private:<key>" - a player gets none: left empty)
+      var lsKeys = Object.keys(lsKeySet).filter(function (k) { return isSyncedKey(docOf(k)); });
       var before = {};
       lsKeys.concat([GEN_KEY]).forEach(function (k) { before[k] = lsGet(k); });
       try {
         lsKeys.forEach(function (k) {
-          var v = values[k];
+          var v = values[docOf(k)];
           if (v && !v.bad) lsSet(k, v.value);
           else lsRemove(k);
         });
@@ -1623,6 +1843,7 @@
       if (!isPlain(sp) || typeof sp.id !== "string") throw apiError(-1, { error: "unavailable" });
       goOnline({ id: sp.id, name: String(sp.name || name).slice(0, 120), role: "owner", siteManager: sp.siteManager === true }, email);
       rec.phase = "uploading";
+      rec.mig = MIGRATION; // (made by this build: nothing under the old names to move)
       saveRecord();
       return baseClear();
     }).then(function () {
@@ -1801,14 +2022,15 @@
   // too), the device on its own again. Changes not sent yet go to a file first.
   function leaveSessionData() {
     var r = loadRecord();
-    var known = Object.keys(lsKeySet).concat(Object.keys(r.hashes)).filter(function (k) {
+    // (the record's keys are documents' - "private:<key>" for a managers-only one: its local key here)
+    var known = Object.keys(lsKeySet).concat(Object.keys(r.hashes).map(localOf)).filter(function (k) {
       return DOC_KEY_RE.test(k) && !PART_RE.test(k) && !SECRET_RE.test(k) && k !== RECORD_KEY && k !== LEASE_KEY && k !== GEN_KEY;
     });
     var lsKeys = uniq(known.filter(function (k) { return k.indexOf(BIG_PREFIX) !== 0; }));
     var bigNames = uniq(Object.keys(bigNameSet).concat(known.filter(function (k) { return k.indexOf(BIG_PREFIX) === 0; }).map(function (k) { return k.slice(BIG_PREFIX.length); })))
       .filter(function (n) { return /^[A-Za-z0-9]{1,60}$/.test(n); });
     var store = window.PMCBigStore;
-    var pending = r.pending.slice();
+    var pending = r.pending.map(localOf);
     var save = !pending.length ? Promise.resolve() : Promise.all(pending.map(function (k) {
       if (k.indexOf(BIG_PREFIX) === 0) return store ? store.load(k.slice(BIG_PREFIX.length), null).then(null, function () { return null; }) : Promise.resolve(null);
       return Promise.resolve(lsGet(k));
@@ -1849,6 +2071,10 @@
     bigNameSet = {};
     (cfg.lsKeys || []).forEach(function (k) { if (typeof k === "string" && DOC_KEY_RE.test(k) && !SECRET_RE.test(k)) lsKeySet[k] = true; });
     (cfg.bigNames || []).forEach(function (n) { if (typeof n === "string" && /^[A-Za-z0-9]{1,60}$/.test(n)) bigNameSet[n] = true; });
+    privateLocal = {};
+    droppedKeys = {};
+    (cfg.privateKeys || []).forEach(function (k) { if (typeof k === "string" && (lsKeySet[k] === true || isBigLocal(k))) privateLocal[k] = true; });
+    (cfg.droppedKeys || []).forEach(function (k) { if (typeof k === "string" && DOC_KEY_RE.test(k) && !lsKeySet[k] && !SECRET_RE.test(k)) droppedKeys[k] = true; });
     rec = loadRecord();
     if (online()) {
       // (hooked before anything else is saved: a player's device refuses its own saves from the start)

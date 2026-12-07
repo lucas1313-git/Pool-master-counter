@@ -258,6 +258,12 @@ DDE). Names come from other managers in a session, or from a restored backup tod
    Not readable by a player: the members, their emails, the requests, the invitations, the invite code (the
    server leaves them out of a player's view). Options: documents only managers read (a server-side rule per
    key, e.g. contacts and camera samples), or not uploading contacts and camera samples at all. Unchanged here.
+
+   **Decided and done (2026-12-06)**: the owner chose managers-only documents. Keys starting `private:`
+   are never sent to a player (left out of changes - values, keys and tombstones - and `missing` from
+   `docs/get`, whether they exist or not; docs/sessions-api.md "Keys"). The app keeps contacts, camera
+   samples and the Recover Data copies there; a session made before is moved by a manager's device, and a
+   player's device drops the copies it had.
 2. **A rogue manager can erase or rewrite everything**, and every device follows (by design: managers write).
    A device keeps only its own unsent additions; there is no history on the server. A server-side history
    (the last versions of each document for 30 days, restorable by the owner) - or a copy kept on each device
@@ -268,6 +274,8 @@ DDE). Names come from other managers in a session, or from a restored backup tod
 4. **Challonge push records are synced** (`…challongeDayPushes.v1`, `…challongeRacePushes.v1`): a manager can
    point another manager's next "push to Challonge" at a different tournament that the victim's own token can
    change (ids are URL-encoded - no path tricks). Low; consider keeping them on the device.
+   **Done (2026-12-06)**: they stay on each device (not synced); a manager's device deletes them from a
+   session made before.
 5. **Deep shapes**: tournaments are checked only to be objects (and leagues' insides partly); a malformed
    one breaks its own page. That is no longer a brick (🛟, Try again opens the board), but a full schema
    check would be a larger job.

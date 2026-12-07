@@ -24,7 +24,8 @@
 //   🔄 Try again opens the board, 📱 Back to this device clears the session's data from the device;
 // - a manager's write that lands but whose answer is lost, followed by another change: the race's win counted once;
 // - usage tracking sends nothing of an invite code, an email, a session's name or id; CSV exports start no
-//   formula (=, +, -, @) from a name; what a player reads is printed (INFO, for the owner's privacy decision);
+//   formula (=, +, -, @) from a name; a player reads none of the managers-only documents (contacts, camera
+//   samples, Recover Data copies - "private:" keys, the owner's decision of 2026-12-06), the owner does;
 // - no page errors that aren't the attack's own.
 // PHASES=xss,backup,dos,brick,count,analytics,privacy,csv runs some; PHASES=impact (opt-in, not in the default
 // run) shows what the XSS got before the fix, with PMC_SITE=<a copy of the old site>.
@@ -49,10 +50,13 @@ const ONLY = (process.env.PHASES || "").split(",").filter(Boolean); // (while wo
 const phase = (name) => !ONLY.length || ONLY.indexOf(name) !== -1;
 const K = {
   state: "poolMasterCounter.state.v2", notes: "poolMasterCounter.dayNotes.v1", record: "poolMasterCounter.cloud.v1", ratings: "poolMasterCounter.ratings.v1",
-  contacts: "poolMasterCounter.contacts.v1", rosters: "poolMasterCounter.rosters.v1", teams: "poolMasterCounter.teams.v1", graveyard: "poolMasterCounter.graveyardPlayers.v1",
+  // (🔒 contacts, camera samples and Recover Data copies are managers-only documents since 2026-12-06 -
+  // "private:<key>": a player - Vic - never gets them, so hostile ones there can't reach his screens)
+  contacts: "private:poolMasterCounter.contacts.v1", rosters: "poolMasterCounter.rosters.v1", teams: "poolMasterCounter.teams.v1", graveyard: "poolMasterCounter.graveyardPlayers.v1",
   leagues: "poolMasterCounter.leagues.v1", tResults: "poolMasterCounter.tournamentResults.v1", translations: "poolMasterCounter.playerNameTranslations.v1",
   theme: "poolMasterCounter.theme.v1", features: "poolMasterCounter.features.v1", gen: "poolMasterCounter.bigStoreGen.v1", nav: "poolMasterCounter.navHistory.v1",
-  camSettings: "pmc-camera-settings", stats: "idb:pmc-big:playerStats", archive: "idb:pmc-big:reportArchive", snaps: "idb:pmc-big:resetSnapshots"
+  camSettings: "pmc-camera-settings", stats: "idb:pmc-big:playerStats", archive: "idb:pmc-big:reportArchive", snaps: "private:idb:pmc-big:resetSnapshots",
+  camera: "private:idb:pmc-big:cameraEnrollments"
 };
 const SECRETS = {
   "poolMasterCounter.anthropicApiKey.v1": "sk-ant-VICTIM-0001",
@@ -490,7 +494,8 @@ function hostileDocs() {
       await openApp(vic, "");
       await until(async () => (await cloud(vic)).phase === "synced", 20000, 300);
       // a manifest whose parts nobody wrote (a generation that doesn't exist), then an ordinary change
-      await writeDocs(MAL, space.id, { [K.snaps]: { $pmcParts: { v: 1, gen: "NoSuchGen1", count: 3, length: 30 } } });
+      // (in the player logs - a big value a player gets; the Recover Data copies are managers-only now)
+      await writeDocs(MAL, space.id, { [K.stats]: { $pmcParts: { v: 1, gen: "NoSuchGen1", count: 3, length: 30 } } });
       await writeDocs(MAL, space.id, { [K.notes]: JSON.stringify({ "2026-11-01": "after the broken manifest" }) });
       await vic.evaluate(() => window.PMCCloud.syncNow());
       const got = await until(() => vic.evaluate((k) => /after the broken manifest/.test(localStorage.getItem(k) || ""), K.notes), 30000, 500);
@@ -676,20 +681,28 @@ function hostileDocs() {
       check("📊 usage tracking (on): nothing of the invite code, the email, a session's name or id in what it sends", sent.length > 20 && leaks.length === 0, { leaks, sample: sent.slice(0, 400) });
     }
 
-    // ======================================================================== what a player reads (a measurement, for the owner)
+    // ======================================================================== what a player reads (the owner decided, 2026-12-06:
+    // contacts and camera samples - and the Recover Data copies - are managers-only documents)
     if (phase("privacy")) {
       const space = await newSpace(MAL, "Privacy night");
       await writeDocs(MAL, space.id, {
+        [K.state]: boardState([{ id: "ann", name: "Ann" }], [], {}),
         [K.contacts]: JSON.stringify({ Ann: { email: "ann@example.com", phone: "+1 555 0100", notes: "pays cash" } }),
-        "idb:pmc-big:cameraEnrollments": { ann: { displayName: "Ann", descriptors: [[0.12, 0.5, 0.33]], info: [{ kind: "shooting", bend: 31, t: Date.now() }] } },
+        [K.camera]: { ann: { displayName: "Ann", descriptors: [[0.12, 0.5, 0.33]], info: [{ kind: "shooting", bend: 31, t: Date.now() }] } },
         [K.snaps]: [{ id: "s1", type: "playerStats", ts: isoAgo(100), label: "Stats of a deleted player", data: { name: "Gone Gary", sessions: [{ date: "2026-11-01", wins: 3 }] } }]
       });
       await addMember(MAL, space.id, VIC, "player");
       const docs = await serverDocs(VIC, space.id);
+      const seen = Object.keys(docs).filter((k) => !docs[k].deleted);
+      const asked = await VIC("POST", "/spaces/" + space.id + "/docs/get", { keys: [K.contacts, K.camera, K.snaps] });
       const view = (await VIC("GET", "/spaces/" + space.id)).body.space;
-      console.log("INFO a player of a session reads every document: " + Object.keys(docs).filter((k) => !docs[k].deleted).join(", "));
-      console.log("INFO ...contacts: " + docs[K.contacts].value + " | camera samples: " + JSON.stringify(docs["idb:pmc-big:cameraEnrollments"].value).slice(0, 120) + " | Recover Data copies: " + JSON.stringify(docs[K.snaps].value).slice(0, 120));
-      console.log("INFO ...but not the members, their emails, the requests or the invite code: " + JSON.stringify(Object.keys(view)));
+      console.log("INFO a player of a session reads: " + seen.join(", "));
+      check("a player gets none of the managers-only documents - contacts, camera samples, Recover Data copies - not listed, \"missing\" when asked for",
+        seen.indexOf(K.state) !== -1 && ![K.contacts, K.camera, K.snaps].some((k) => seen.indexOf(k) !== -1) && !/ann@example\.com|pays cash|descriptors|Gone Gary/.test(JSON.stringify(docs)) &&
+        asked.body.docs.length === 0 && asked.body.missing.length === 3, { seen, asked: asked.body });
+      const mine = await serverDocs(MAL, space.id);
+      check("...while the session's owner reads them", [K.contacts, K.camera, K.snaps].every((k) => mine[k] && !mine[k].deleted), Object.keys(mine));
+      console.log("INFO ...nor the members, their emails, the requests or the invite code: " + JSON.stringify(Object.keys(view)));
       check("(a player's view of the session has no members, emails, requests, invitations or invite code)", !view.members && !view.requests && !view.invites && !view.inviteCode, Object.keys(view));
     }
 

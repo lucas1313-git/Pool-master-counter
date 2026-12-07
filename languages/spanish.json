@@ -3769,7 +3769,7 @@
   "cloud.cancelRequest": "Cancelar",
   "cloud.createTitle": "➕ Nueva sesión desde este dispositivo",
   "cloud.createWhenLocal": "Para empezar una sesión nueva con los datos de este dispositivo, vuelve primero a 📱 En este dispositivo.",
-  "cloud.createHelp": "Todo lo que hay en este dispositivo va a ella, y tú la gestionas. Todos los que dejes entrar ven sus datos, contactos incluidos.",
+  "cloud.createHelp": "Todo lo que hay en este dispositivo va a ella, y tú la gestionas. Los jugadores que dejes entrar ven partidas, marcadores y estadísticas; contactos, muestras de cámara y copias de Recuperar quedan para los encargados.",
   "cloud.nameLabel": "Nombre de la sesión",
   "cloud.namePlaceholder": "p. ej. 8-Ball de los martes en Joe's",
   "cloud.create": "Crear y subir",

@@ -62,6 +62,7 @@ the site manager's. Signed out: `401` everywhere; unconfirmed address: `403 emai
 | Create a space (`POST /spaces`) | ✅ | ✅ | ✅ | ✅ | ✅ |
 | See the space (`GET /spaces/:id`) | ✅ full | ✅ full | ✅ limited | 🚫 | ✅ full |
 | Read documents (changes, get) | ✅ | ✅ | ✅ | 🚫 | ✅ |
+| Read **managers-only** documents (keys starting `private:`) | ✅ | ✅ | never listed; `get` → `missing` | 🚫 | ✅ |
 | Write / delete documents | ✅ | ✅ | ❌ | 🚫 | ✅ |
 | See members, requests, invitations, invite code | ✅ | ✅ | ❌ (not in the view) | 🚫 | ✅ |
 | Regenerate the invite code | ✅ | ✅ | ❌ | 🚫 | ✅ |
@@ -243,8 +244,22 @@ one **document** of the space: a key and a JSON value.
   `poolMasterCounter.challongeClientSecret.v1`, `poolMasterCounter.challongeToken.v2`,
   `poolMasterCounter.driveApiKey.v1`, `poolMasterCounter.driveBrowserToken.v1`. The app should skip
   these itself (and anything else device-only: `poolMasterCounter.challongeClientId.v1`,
-  `poolMasterCounter.driveBrowserClientId.v1`, the account flash key...). Think twice about
-  `poolMasterCounter.contacts.v1` too: every player of the space can read it.
+  `poolMasterCounter.driveBrowserClientId.v1`, the account flash key...). What players mustn't read
+  goes under the managers-only prefix (below).
+- **Managers-only documents: keys starting `private:`** (2026-12-06, the owner: contacts and camera
+  samples *"stored online but readable ONLY by the session's owner, managers and site managers"*). The
+  owner, managers and site managers read and write them like any other document. **A player never
+  gets one**: `docs/changes` leaves them out entirely - no value, no key, no tombstone, with or without
+  `values` - and their change numbers are simply gaps in the `seq` the player sees (the cursor still
+  ends at the space's counter: nothing missed, nothing repeated); `docs/get` answers a `private:` key
+  asked for by a player in **`missing`**, exactly as a key never written, whether it exists, was
+  deleted or never was (it isn't even looked up). A big value's parts (`<key>:part:<gen>:<i>`) start
+  with their key, so they're managers-only too. It follows the role on every request: a player made a
+  manager reads them from the next request; a manager made a player stops. The app keeps
+  `private:poolMasterCounter.contacts.v1`, `private:idb:pmc-big:cameraEnrollments` and
+  `private:idb:pmc-big:resetSnapshots` (Recover Data copies: deleted players' game logs) there.
+  What a player can still tell: the space's `seq`, `sizeBytes` and `docCount` count these documents
+  too - that there's data they can't read, never which keys or what's in them.
 - **JavaScript's reserved names are refused too** (same answer): a key containing `__proto__`, or one
   that is exactly `constructor` or `prototype` (any case). Even so, keep received documents in a `Map`
   (or `Object.create(null)`), never `cache[doc.key] = doc.value` on a plain object.
@@ -320,8 +335,9 @@ The documents written after change number `since`, oldest change first, deletion
 ### `POST /spaces/:id/docs/get` `{ keys: [...] }`
 
 - **`200 { seq, docs: [ document ], missing: [keys], omitted: [keys] }`** - `docs` in the order asked
-  (deleted ones included, `deleted: true`); `missing`: never written; `omitted`: not sent because
-  the answer reached about 6 MB of values - ask for those again.
+  (deleted ones included, `deleted: true`); `missing`: never written (and, for a player, every
+  `private:` key asked for); `omitted`: not sent because the answer reached about 6 MB of values -
+  ask for those again.
 
 ### Polling
 
@@ -464,3 +480,8 @@ Rate limits (per user unless said; `429` + `Retry-After`):
   instead of stopping every member's sync, stricter shape checks plus a 🛟 way out when the data stops
   the app's start, a lost write answer no longer counting race wins twice, CSV cells never a formula -
   and what a player of a session can read (every document: contacts and camera samples included).
+- **Managers-only documents (`private:`), 2026-12-06**: the owner's answer to that privacy question.
+  Filtered in SQL for players (`changedDocs(..., includePrivate)`, `substr` - not `LIKE`, which ignores
+  case) and never looked up in `docs/get`; tests in `accounts/test/space-docs.test.ts` ("managers-only
+  documents") and the Workers smoke test. The app moved contacts, camera samples and Recover Data
+  copies there (and keeps Challonge's push records on each device).

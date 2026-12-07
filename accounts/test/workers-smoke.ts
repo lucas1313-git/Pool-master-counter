@@ -268,6 +268,13 @@ try {
   r = await call('POST', `${S}/docs/write`, { ops: [{ key: 'deep.1000', baseVersion: 1, delete: true }] });
   assert.equal(r.status, 200, JSON.stringify(r.json));
   step('a value nested 1000 deep lands in D1; 1001 deep -> 400 before parsing');
+  const PRIVATE_KEY = 'private:poolMasterCounter.contacts.v1';
+  r = await call('POST', `${S}/docs/write`, { ops: [{ key: PRIVATE_KEY, baseVersion: 0, value: '{"Luc":{"email":"luc@example.com"}}' }] });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(r.json.seq, 24);
+  r = await call('GET', `${S}/docs/changes?since=23`);
+  assert.deepEqual(r.json.docs.map((d: { key: string }) => d.key), [PRIVATE_KEY]);
+  step('a managers-only document ("private:" key, seq 24): the owner reads it');
   // (No DNS-rebinding check here: wrangler dev's proxy rewrites Host, the URL and even Origin to the
   // local upstream before the Worker sees them - see docs/security-review-2026-12-06-spaces.md.)
 
@@ -296,14 +303,17 @@ try {
   assert.equal(live.length, 3);
   assert.deepEqual(live[0]?.value, state);
   assert.equal(live[2]?.value, big);
-  assert.equal(r.json.next, 23);
+  // (the managers-only document isn't there - its change number a gap: the cursor ends past it)
+  assert.ok(!JSON.stringify(r.json).includes('private:') && !JSON.stringify(r.json).includes('luc@example.com'));
+  assert.equal(r.json.next, 24);
   assert.equal(r.json.more, false);
-  r = await call('POST', `${S}/docs/get`, { keys: ['poolMasterCounter.theme.v1', 'nope'] });
+  r = await call('POST', `${S}/docs/get`, { keys: ['poolMasterCounter.theme.v1', 'nope', PRIVATE_KEY] });
   assert.equal(r.json.docs[0].value, 'dark');
-  assert.deepEqual(r.json.missing, ['nope']);
+  assert.equal(r.json.docs.length, 1);
+  assert.deepEqual(r.json.missing, ['nope', PRIVATE_KEY]);
   r = await call('POST', `${S}/docs/write`, { ops: [{ key: 'poolMasterCounter.theme.v1', baseVersion: 1, value: 'light' }] });
   assert.equal(r.status, 403);
-  step('approved: the player reads every document (changes, get) and may not write (403)');
+  step('approved: the player reads every document but the managers-only one (changes, get: "missing") and may not write (403)');
 
   cookie = ownerCookie;
   assert.equal((await call('POST', `${S}/members/${(await call('GET', S)).json.space.members[1].userId}/player`, { playerName: 'Pat' })).status, 200);

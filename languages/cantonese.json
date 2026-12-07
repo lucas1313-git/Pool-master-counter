@@ -3769,7 +3769,7 @@
   "cloud.cancelRequest": "取消",
   "cloud.createTitle": "➕ 用呢部機開新場次",
   "cloud.createWhenLocal": "想用呢部機嘅資料開新場次，要先轉返 📱 喺呢部機。",
-  "cloud.createHelp": "呢部機上面嘅全部資料都會放入去，由你管理。你批准入嚟嘅人都睇到佢嘅資料，包括聯絡資料。",
+  "cloud.createHelp": "呢部機上面嘅全部資料都會放入去，由你管理。你批准入嚟嘅球手睇到比賽、比分同統計；聯絡資料、鏡頭樣本同恢復資料副本只有管理員睇到。",
   "cloud.nameLabel": "場次名",
   "cloud.namePlaceholder": "例如：星期二 Joe's 8 號球",
   "cloud.create": "開場次同上載",

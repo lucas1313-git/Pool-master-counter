@@ -22,6 +22,12 @@
 //   record, pushed once back online; a note changed on both: the session's kept, C's copy listed under ☁️ and
 //   downloadable as a backup with C's note in it;
 // - back to 📱 On this device: the syncing stops (nothing written to the server afterwards);
+// - 🔒 managers-only documents (the owner, 2026-12-06): contacts, camera samples and Recover Data copies go up as
+//   "private:<key>" (Challonge's push records not at all); B, a player, never gets them - not stored, not in any
+//   answer his device got, "missing" when asked for by key - and his own contacts never go up; C, a manager, gets
+//   them all (the 7 MB value from its parts); a session the earlier build made (them under their plain names,
+//   the push records synced): C's device moves them under the new names and deletes the old documents, B's
+//   device drops the earlier build's copy it held, and a player no longer reads them;
 // - the Mac app (no accounts API): Online disabled, "needs poolmastercounter.com";
 // - no page errors.
 // usage: node tests/probe_online_data.js   (needs `cd accounts && npm ci` once; puppeteer-core from tests/node_modules -
@@ -41,6 +47,9 @@ const ORIGIN = "http://localhost:" + PORT, API = ORIGIN + "/api/account";
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "pmc-online-"));
 const PASSWORD = "a long pass phrase 4 tests";
 const STATE = "poolMasterCounter.state.v2", NOTES = "poolMasterCounter.dayNotes.v1", RECORD = "poolMasterCounter.cloud.v1";
+const CONTACTS = "poolMasterCounter.contacts.v1";
+// 🔒 the managers-only documents (2026-12-06): a player's device never receives these
+const PRIV = { contacts: "private:" + CONTACTS, camera: "private:idb:pmc-big:cameraEnrollments", snaps: "private:idb:pmc-big:resetSnapshots" };
 const SECRETS = {
   "poolMasterCounter.anthropicApiKey.v1": "sk-ant-TESTKEY-0001",
   "poolMasterCounter.challongeClientSecret.v1": "chsecret-TEST-0002",
@@ -191,7 +200,7 @@ function game(min, w, l) {
     browser = await puppeteer.launch({ executablePath: EXE, headless: "new", defaultViewport: { width: 1200, height: 900 } });
 
     const A = await signUpConfirmed("ann.owner@example.com");
-    await signUpConfirmed("ben.player@example.com");
+    const B_API = await signUpConfirmed("ben.player@example.com");
     const C = await signUpConfirmed("cy.manager@example.com");
 
     // a device: its own browser (cookies, storage); other sites answered empty; its requests noted
@@ -296,6 +305,8 @@ function game(min, w, l) {
     await seed(a1, ORIGIN, Object.assign({
       [STATE]: boardState(["Luc", "Bob", "Kim", "Ann"], hist, { luc: 1, kim: 1, bob: 1 }),
       "poolMasterCounter.contacts.v1": JSON.stringify({ Luc: { email: "luc@example.com" } }),
+      // (Challonge's push records: this device's own - never synced)
+      "poolMasterCounter.challongeDayPushes.v1": JSON.stringify({ "2026-11-01": { tournament: "ann-night" } }),
       "poolMasterCounter.rosters.v1": JSON.stringify([{ id: "r1", name: "Tuesday list", players: ["Luc", "Bob", "Kim", "Ann"] }]),
       "poolMasterCounter.theme.v1": "light",
       "pmc-room-plan": JSON.stringify({ w: 4.2 })
@@ -306,7 +317,8 @@ function game(min, w, l) {
       const snaps = [];
       // (12 - Recover Data keeps that many - of about 650 KB each)
       for (let i = 0; i < 12; i++) snaps.push({ id: "snap-" + i, type: "stats", ts: new Date(Date.UTC(2026, 9, 1 + i)).toISOString(), label: "Copy " + i, data: { filler: ("snapshot " + i + " ").repeat(56000) } });
-      return window.PMCBigStore.set("resetSnapshots", snaps);
+      // (and the camera's samples of Luc - managers-only like the contacts and these copies)
+      return window.PMCBigStore.set("resetSnapshots", snaps).then(() => window.PMCBigStore.set("cameraEnrollments", { luc: { displayName: "Luc", descriptors: [[0.11, 0.22, 0.33]] } }));
     });
     // an imported backup: Ike and Iris, Ike's game log (Restore › Add to what's here)
     const backupFile = path.join(TMP, "imported-backup.json");
@@ -389,14 +401,21 @@ function game(min, w, l) {
 
     // everything arrived, byte for byte; the big value in parts; no secret; no device setting
     const local = await a1.evaluate(() => { const out = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); out[k] = localStorage.getItem(k); } return out; });
-    const synced_ = ["poolMasterCounter.state.v2", "poolMasterCounter.rosters.v1", "poolMasterCounter.contacts.v1", "poolMasterCounter.ratings.v1", "poolMasterCounter.playerAdded.v1"];
-    const mismatch = synced_.filter((k) => local[k] !== undefined && docs[k] && docs[k].value !== local[k]).concat(synced_.filter((k) => local[k] !== undefined && !docs[k]));
-    check("every synced localStorage key on the server, byte for byte (state, lists, contacts, ratings, dates added)", mismatch.length === 0 && synced_.every((k) => local[k] === undefined || docs[k]), { mismatch, have: Object.keys(docs).filter((k) => !/:part:/.test(k)) });
+    // (contacts go up as the managers-only "private:poolMasterCounter.contacts.v1")
+    const docOf = (k) => (k === CONTACTS ? "private:" + k : k);
+    const synced_ = ["poolMasterCounter.state.v2", "poolMasterCounter.rosters.v1", CONTACTS, "poolMasterCounter.ratings.v1", "poolMasterCounter.playerAdded.v1"];
+    const mismatch = synced_.filter((k) => local[k] !== undefined && docs[docOf(k)] && docs[docOf(k)].value !== local[k]).concat(synced_.filter((k) => local[k] !== undefined && !docs[docOf(k)]));
+    check("every synced localStorage key on the server, byte for byte (state, lists, contacts, ratings, dates added)", mismatch.length === 0 && synced_.every((k) => local[k] === undefined || docs[docOf(k)]), { mismatch, have: Object.keys(docs).filter((k) => !/:part:/.test(k)) });
+    check("🔒 contacts, camera samples and Recover Data copies went up as managers-only documents (\"private:\"), none under its plain name",
+      !!(docs[PRIV.contacts] && docs[PRIV.camera] && docs[PRIV.snaps]) && !docs[CONTACTS] && !docs["idb:pmc-big:cameraEnrollments"] && !docs["idb:pmc-big:resetSnapshots"],
+      Object.keys(docs).filter((k) => !/:part:/.test(k)));
+    check("...and Challonge's push records stayed on the device (not synced any more)", !docs["poolMasterCounter.challongeDayPushes.v1"] && !docs["poolMasterCounter.challongeRacePushes.v1"]);
     const bigLocal = await a1.evaluate(() => window.PMCBigStore.load("resetSnapshots", null));
-    const bigDoc = docs["idb:pmc-big:resetSnapshots"];
-    const parts = Object.keys(docs).filter((k) => /^idb:pmc-big:resetSnapshots:part:/.test(k) && !docs[k].deleted);
-    check("the 7 MB big value: a manifest and its parts, joined it's exactly the device's", !!(bigDoc && bigDoc.value.$pmcParts && parts.length === bigDoc.value.$pmcParts.count && parts.length >= 15 && JSON.stringify(docValue(docs, "idb:pmc-big:resetSnapshots")) === JSON.stringify(bigLocal)), { manifest: bigDoc && bigDoc.value, parts: parts.length, localLen: JSON.stringify(bigLocal).length, localIds: bigLocal && bigLocal.map((s) => s.id).join(), serverIds: (docValue(docs, "idb:pmc-big:resetSnapshots") || []).map((s) => s.id).join() });
-    const orphans = Object.keys(docs).filter((k) => /:part:/.test(k) && !docs[k].deleted && !k.startsWith("idb:pmc-big:resetSnapshots:part:" + bigDoc.value.$pmcParts.gen + ":"));
+    const camLocal = await a1.evaluate(() => window.PMCBigStore.load("cameraEnrollments", null));
+    const bigDoc = docs[PRIV.snaps];
+    const parts = Object.keys(docs).filter((k) => k.startsWith(PRIV.snaps + ":part:") && !docs[k].deleted);
+    check("the 7 MB big value: a manifest and its parts (managers-only too), joined it's exactly the device's", !!(bigDoc && bigDoc.value.$pmcParts && parts.length === bigDoc.value.$pmcParts.count && parts.length >= 15 && JSON.stringify(docValue(docs, PRIV.snaps)) === JSON.stringify(bigLocal)), { manifest: bigDoc && bigDoc.value, parts: parts.length, localLen: JSON.stringify(bigLocal).length });
+    const orphans = Object.keys(docs).filter((k) => /:part:/.test(k) && !docs[k].deleted && !k.startsWith(PRIV.snaps + ":part:" + bigDoc.value.$pmcParts.gen + ":"));
     check("...no parts left over from the interrupted try", orphans.length === 0, orphans);
     const srvState = JSON.parse(docs[STATE].value), srvStats = docValue(docs, "idb:pmc-big:playerStats"), srvRosters = JSON.parse(docs["poolMasterCounter.rosters.v1"].value);
     check("the imported data is in the session: Ike and Iris on the roster, Ike's game log, the imported list", srvState.players.some((p) => p.name === "Ike Imported") && !!(srvStats && srvStats["Ike Imported"] && srvStats["Ike Imported"].sessions.length) && srvRosters.some((r) => r.name === "Imported list"), { players: srvState.players.map((p) => p.name), stats: srvStats && Object.keys(srvStats) });
@@ -411,7 +430,13 @@ function game(min, w, l) {
 
     // ==== B: signs in from the panel, asks to join, is approved, switches - his own data never goes up ====
     const b = await device("B");
-    await seed(b, ORIGIN, { [STATE]: boardState(["Zed", "Yan"], [game(10, "Zed", "Yan")], { zed: 1 }) });
+    // (everything the session's API sends B's device, kept to look through)
+    b.__bodies = "";
+    b.on("response", async (r) => {
+      if (!/\/api\/account\/spaces\/[^/]+\/docs\//.test(r.url())) return;
+      try { b.__bodies += await r.text(); } catch (e) {}
+    });
+    await seed(b, ORIGIN, { [STATE]: boardState(["Zed", "Yan"], [game(10, "Zed", "Yan")], { zed: 1 }), [CONTACTS]: JSON.stringify({ Zed: { email: "zed.own@example.com" } }) });
     await openApp(b, "#settings/online");
     await pickOnline(b);
     await until(() => b.evaluate(() => !!document.getElementById("cloud-signin-link")), 8000);
@@ -442,10 +467,22 @@ function game(min, w, l) {
     await sleep(800);
     const bNow = await b.evaluate((k) => ({ players: JSON.parse(localStorage.getItem(k)).players.map((p) => p.name).sort(), lastBackup: JSON.parse(localStorage.getItem("poolMasterCounter.lastBackup.v1") || "null"), lineShown: !document.getElementById("cloud-view-only-line").classList.contains("hidden"), line: document.getElementById("cloud-view-only-line").textContent, viewOnly: document.body.classList.contains("cloud-view-only") }), STATE);
     check("...a backup of B's own data saved first, then the session's data on B's device (no Zed or Yan)", !!(bNow.lastBackup && bNow.lastBackup.where) && JSON.stringify(bNow.players) === JSON.stringify(["Ann", "Bob", "Ike Imported", "Iris Imported", "Kim", "Luc"]), bNow);
-    const bBig = await b.evaluate(() => window.PMCBigStore.load("resetSnapshots", null));
-    check("...the big value too (from its parts)", JSON.stringify(bBig) === JSON.stringify(bigLocal), { len: bBig && bBig.length });
+    // 🔒 a player's device: no contacts, no camera samples, no Recover Data copies - not stored, never even sent
+    const bPrivate = await b.evaluate((k) => Promise.all([window.PMCBigStore.load("resetSnapshots", null), window.PMCBigStore.load("cameraEnrollments", null)]).then((v) => ({ contacts: localStorage.getItem(k), snaps: v[0], camera: v[1] })), CONTACTS);
+    const bLeaks = ["private:", "luc@example.com", "snapshot 0 ", "descriptors"].filter((s) => b.__bodies.indexOf(s) !== -1);
+    // (the app gives each name a local id as it starts, in the contacts' key - that much a player's device may
+    // hold, worked out from the roster; never an email, a phone or a note, never anyone's contact)
+    let bContacts = null;
+    try { bContacts = JSON.parse(bPrivate.contacts || "{}"); } catch (e) {}
+    const onlyIds = !!bContacts && Object.keys(bContacts).every((n) => !bContacts[n].email && !bContacts[n].phone && !bContacts[n].notes && !bContacts[n].nickname);
+    check("🔒 B, a player: no contact details, no camera samples, no Recover Data copies on his device - his own contacts gone with the rest of his data",
+      onlyIds && !/luc@example\.com|zed\.own@example\.com/.test(bPrivate.contacts || "") && !bPrivate.snaps && !bPrivate.camera, bPrivate);
+    check("...none of them ever came over the network either (the server never sends them to a player)", b.__bodies.length > 1000 && bLeaks.length === 0, { bLeaks, read: b.__bodies.length });
+    const bApi = await serverDocs(B_API, spaceId);
+    const bAsk = await B_API("POST", "/spaces/" + spaceId + "/docs/get", { keys: [PRIV.contacts, PRIV.camera, PRIV.snaps] });
+    check("...and asked for by key through the API: \"missing\", like keys never written", !Object.keys(bApi).some((k) => /^private:/.test(k)) && bAsk.body.docs.length === 0 && bAsk.body.missing.length === 3, { keys: Object.keys(bApi), ask: bAsk.body });
     docs = await serverDocs(A, spaceId);
-    check("...and nothing of B's went into the session (no Zed anywhere)", JSON.stringify(Object.values(docs).map((d) => d.value)).indexOf("Zed") === -1);
+    check("...and nothing of B's went into the session (no Zed anywhere, nor his own contacts)", JSON.stringify(Object.values(docs).map((d) => d.value)).indexOf("Zed") === -1 && JSON.stringify(Object.values(docs).map((d) => d.value)).indexOf("zed.own@example.com") === -1);
     check("B, a player: \"👀 You can view this session; only its managers can change it.\" on the board", bNow.lineShown && bNow.viewOnly && /only its managers can change it/.test(bNow.line), bNow);
 
     // ==== A scores on device 1; B sees it after a poll ====
@@ -503,6 +540,15 @@ function game(min, w, l) {
     const askedMgr = await until(async () => /Waiting to be made a manager: Tuesday 8-Ball/.test(await panelText(b)), 8000);
     const mreq = (await A("GET", "/spaces/" + spaceId)).body.space.requests.find((r) => r.kind === "manager");
     check("B asks to be a manager from the panel: \"⏳ Waiting to be made a manager\", for A (the owner) to answer", !!askedMgr && !!mreq && mreq.user.email === "ben.player@example.com" && mreq.canDecide === true && await b.evaluate(() => !document.getElementById("btn-cloud-ask-manager-0")), { mreq });
+    // 🔒 A approves: B's device - a manager's now - fetches the managers-only documents its cursor went past
+    check("(A approves the manager request through the API)", (await A("POST", "/spaces/" + spaceId + "/requests/" + mreq.id + "/approve", {})).status === 200);
+    await b.evaluate(() => window.PMCCloud.syncNow());
+    const bPromoted = await until(() => b.evaluate((k) => Promise.all([window.PMCBigStore.load("resetSnapshots", null), window.PMCBigStore.load("cameraEnrollments", null)]).then((v) => {
+      const c = localStorage.getItem(k);
+      return c && /luc@example\.com/.test(c) && v[0] && v[1] ? { contacts: c, snaps: v[0].length, camera: Object.keys(v[1]) } : null;
+    }), CONTACTS), 25000, 400);
+    check("🔒 ...A approves: B's device, a manager's now, fetches the managers-only documents it never had (contacts, camera samples, Recover Data copies)", !!bPromoted, bPromoted);
+    await b.goto("about:blank"); // (B's device put away until the earlier build's session, below)
 
     // ==== C, a manager: joins, A makes C a manager, C switches ====
     const c = await device("C");
@@ -529,6 +575,10 @@ function game(min, w, l) {
     await synced(c);
     const cNow = await c.evaluate(() => ({ viewOnly: document.body.classList.contains("cloud-view-only"), role: window.PMCCloud.status().space.role }));
     check("C, a manager, works from the session and can score (no view-only line)", !cNow.viewOnly && cNow.role === "manager", cNow);
+    const cPrivate = await c.evaluate((k) => Promise.all([window.PMCBigStore.load("resetSnapshots", null), window.PMCBigStore.load("cameraEnrollments", null)]).then((v) => ({ contacts: localStorage.getItem(k), snaps: v[0], camera: v[1] })), CONTACTS);
+    check("🔒 ...and a manager's device does get the managers-only documents: the contacts, the camera samples, the 7 MB of Recover Data copies (from their parts)",
+      cPrivate.contacts === local[CONTACTS] && JSON.stringify(cPrivate.camera) === JSON.stringify(camLocal) && JSON.stringify(cPrivate.snaps) === JSON.stringify(bigLocal),
+      { contacts: cPrivate.contacts, camera: cPrivate.camera, snaps: cPrivate.snaps && cPrivate.snaps.length });
 
     // ==== two managers at once: the 409 path (C's pull didn't see A's game) ====
     await toBoard(c);
@@ -633,6 +683,75 @@ function game(min, w, l) {
     await sleep(5000);
     const v1 = (await serverDocs(A, spaceId))[STATE].version;
     check("...a score on C afterwards stays on C: nothing written to the server", v1 === v0 && c.__writes === w0, { v0, v1, writes: [w0, c.__writes] });
+
+    // ==== 🔒 a session the earlier build made: contacts, camera samples and Recover Data copies under their plain
+    // names (every player read them), Challonge's push records synced - a manager's device moves them, a player's
+    // device drops the copies it was sent ====
+    const OLD_CONTACTS = JSON.stringify({ Ann: { email: "ann.old@example.com", phone: "555-0199" } });
+    const OLD_CAMERA = { ann: { displayName: "Ann", descriptors: [[0.4, 0.5, 0.6]] } };
+    const OLD_SNAPS = [{ id: "old-1", type: "stats", ts: new Date().toISOString(), label: "Old copy", data: { name: "Gone Gary" } }];
+    const old = (await A("POST", "/spaces", { name: "Old layout" })).body.space;
+    const oldWrite = await A("POST", "/spaces/" + old.id + "/docs/write", { ops: [
+      { key: STATE, baseVersion: 0, value: boardState(["Ann", "Bob"], [game(20, "Ann", "Bob")], { ann: 1 }) },
+      { key: CONTACTS, baseVersion: 0, value: OLD_CONTACTS },
+      { key: "idb:pmc-big:cameraEnrollments", baseVersion: 0, value: OLD_CAMERA },
+      { key: "idb:pmc-big:resetSnapshots", baseVersion: 0, value: OLD_SNAPS },
+      { key: "poolMasterCounter.challongeDayPushes.v1", baseVersion: 0, value: JSON.stringify({ "2026-11-02": { tournament: "redirected" } }) }
+    ] });
+    const oldReq = await B_API("POST", "/spaces/join", { inviteCode: old.inviteCode });
+    await A("POST", "/spaces/" + old.id + "/requests/" + oldReq.body.request.id + "/approve", {});
+    const oldReqC = await C("POST", "/spaces/join", { inviteCode: old.inviteCode, as: "manager" });
+    await A("POST", "/spaces/" + old.id + "/requests/" + oldReqC.body.request.id + "/approve", {});
+    const oldBefore = await serverDocs(B_API, old.id);
+    check("an earlier build's session: its contacts, camera samples, Recover Data copies and push records under the plain names - read by a player then",
+      oldWrite.status === 200 && !!(oldBefore[CONTACTS] && oldBefore["idb:pmc-big:cameraEnrollments"] && oldBefore["poolMasterCounter.challongeDayPushes.v1"]), Object.keys(oldBefore));
+    // B's device switches to it - then, as a device of the earlier build would have, holds its plain contacts as synced
+    await openApp(b, "#settings/online");
+    await pickOnline(b);
+    await until(() => b.evaluate(() => !!document.getElementById("btn-cloud-use-1")), 8000);
+    await b.click("#btn-cloud-use-1");
+    await sleep(300);
+    await Promise.all([b.waitForNavigation({ waitUntil: "networkidle2", timeout: 30000 }), b.click("#btn-cloud-use-no-backup")]);
+    await booted(b);
+    await synced(b);
+    const bOld0 = await b.evaluate((k) => localStorage.getItem(k), CONTACTS);
+    check("🔒 B (a player) switches to it: the plain contacts aren't taken in by this build (not a document it syncs)", bOld0 === null, bOld0);
+    await b.evaluate((k, v, rk) => {
+      localStorage[k] = v; // (the named setter: as the earlier build left it - setItem would be refused on a player's device)
+      const r = JSON.parse(localStorage.getItem(rk));
+      r.hashes[k] = window.PMCCloud._hash(v);
+      r.mig = 0;
+      localStorage.setItem(rk, JSON.stringify(r));
+    }, CONTACTS, OLD_CONTACTS, RECORD);
+    await openApp(b, "");
+    const bDropped = await until(() => b.evaluate((k, rk) => localStorage.getItem(k) === null && JSON.parse(localStorage.getItem(rk)).mig === 1, CONTACTS, RECORD), 20000, 300);
+    check("...a player's device that still holds the earlier build's copy of the contacts drops it (a player's device holds only the session's copy)", !!bDropped);
+    // C's device (a manager) switches to it: the move
+    await openApp(c, "#settings/online");
+    await pickOnline(c);
+    await until(() => c.evaluate(() => !!document.getElementById("btn-cloud-use-1")), 8000);
+    await c.click("#btn-cloud-use-1");
+    await sleep(300);
+    await Promise.all([c.waitForNavigation({ waitUntil: "networkidle2", timeout: 30000 }), c.click("#btn-cloud-use-no-backup")]);
+    await booted(c);
+    const moved = await until(async () => {
+      const d = await serverDocs(A, old.id);
+      return d[PRIV.contacts] && !d[PRIV.contacts].deleted && d[CONTACTS] && d[CONTACTS].deleted && d;
+    }, 25000, 400);
+    const after = moved || await serverDocs(A, old.id);
+    check("🔒 C's device (a manager) moves them: each under \"private:<its key>\" with the session's old value, the plain document deleted",
+      !!moved && docValue(after, PRIV.contacts) === OLD_CONTACTS && JSON.stringify(docValue(after, PRIV.camera)) === JSON.stringify(OLD_CAMERA) && JSON.stringify(docValue(after, PRIV.snaps)) === JSON.stringify(OLD_SNAPS) &&
+      after[CONTACTS].deleted && after["idb:pmc-big:cameraEnrollments"].deleted && after["idb:pmc-big:resetSnapshots"].deleted,
+      Object.keys(after).map((k) => k + (after[k].deleted ? " (deleted)" : "")));
+    check("...and Challonge's push records deleted from the session (each device keeps its own)", !!(after["poolMasterCounter.challongeDayPushes.v1"] && after["poolMasterCounter.challongeDayPushes.v1"].deleted));
+    await synced(c);
+    const cOld = await c.evaluate((k) => Promise.all([window.PMCBigStore.load("cameraEnrollments", null), window.PMCBigStore.load("resetSnapshots", null)]).then((v) => ({ contacts: localStorage.getItem(k), camera: v[0], snaps: v[1] })), CONTACTS);
+    check("...C's device has them now (taken from the session's old ones)", cOld.contacts === OLD_CONTACTS && JSON.stringify(cOld.camera) === JSON.stringify(OLD_CAMERA) && JSON.stringify(cOld.snaps) === JSON.stringify(OLD_SNAPS), cOld);
+    const bOldDocs = await serverDocs(B_API, old.id);
+    const bOldText = JSON.stringify(Object.values(bOldDocs).map((d) => d.value));
+    check("...and a player doesn't see them any more: not under the new names, only tombstones under the old ones",
+      !Object.keys(bOldDocs).some((k) => /^private:/.test(k)) && [CONTACTS, "idb:pmc-big:cameraEnrollments", "idb:pmc-big:resetSnapshots"].every((k) => !bOldDocs[k] || bOldDocs[k].deleted) && !/ann\.old@example\.com|Gone Gary|0\.4,0\.5/.test(bOldText),
+      Object.keys(bOldDocs).map((k) => k + (bOldDocs[k].deleted ? " (deleted)" : "")));
 
     // ==== the Mac app: no accounts API ====
     const m = await device("Mac");

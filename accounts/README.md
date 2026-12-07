@@ -156,7 +156,9 @@ In short: `POST /spaces` creates one (its creator is the owner); `POST /spaces/j
 the invite code; owners and managers approve, invite by email, remove players and link members to
 roster names; the owner names managers, renames, transfers, deletes; documents are read with
 `GET /spaces/:id/docs/changes?since=` and `POST /spaces/:id/docs/get`, and written all-or-nothing
-with versions by `POST /spaces/:id/docs/write`; site managers have `/admin/...`. Those endpoints
+with versions by `POST /spaces/:id/docs/write` (documents whose key starts `private:` are
+managers-only: a player never gets them - left out of changes, `missing` from get); site managers have
+`/admin/...`. Those endpoints
 also need `Content-Type: application/json` on every POST (`415` otherwise) and refuse fields they
 don't list.
 

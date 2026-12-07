@@ -205,6 +205,106 @@ describe('writing and reading documents', () => {
   });
 });
 
+describe('managers-only documents ("private:" keys)', () => {
+  const CONTACTS = 'private:poolMasterCounter.contacts.v1';
+  const SAMPLES = 'private:idb:pmc-big:cameraEnrollments';
+  const PART = 'private:idb:pmc-big:resetSnapshots:part:Gen12345:0';
+  const GONE = 'private:old.thing';
+  const NEVER = 'private:never.written';
+
+  // public and private documents interleaved, one private one deleted: seq 1-6 written, 7 the deletion
+  async function fill(w: World): Promise<void> {
+    expectStatus(await write(w.manager.client, w.spaceId, [
+      { key: STATE, baseVersion: 0, value: '{"players":[]}' },
+      { key: CONTACTS, baseVersion: 0, value: '{"Luc":{"email":"luc@example.com","phone":"555-0101"}}' },
+      { key: 'poolMasterCounter.rosters.v1', baseVersion: 0, value: '[]' },
+      { key: SAMPLES, baseVersion: 0, value: { Luc: { descriptors: [[0.1, 0.2]] } } },
+      { key: GONE, baseVersion: 0, value: 'secret-ish' },
+      { key: PART, baseVersion: 0, value: '"part text"' },
+    ]), 200);
+    expectStatus(await write(w.owner.client, w.spaceId, [{ key: GONE, baseVersion: 1, delete: true }]), 200);
+  }
+  async function allChanges(client: Client, spaceId: string, query: string): Promise<{ keys: string[]; bodies: string; next: number; pages: number }> {
+    const keys: string[] = [];
+    let since = 0, bodies = '', pages = 0;
+    for (; pages < 50; pages++) {
+      const r = await changes(client, spaceId, `since=${since}&${query}`);
+      expectStatus(r, 200, 'changes');
+      bodies += JSON.stringify(r.json);
+      keys.push(...r.json.docs.map((d: any) => d.key));
+      since = r.json.next;
+      if (!r.json.more) { pages++; break; }
+    }
+    return { keys, bodies, next: since, pages };
+  }
+
+  it('a player never gets them from changes - no value, no key, no tombstone - with or without values, in any page size', async () => {
+    const w = await world(h);
+    await fill(w);
+    for (const query of ['limit=100', 'limit=1', 'limit=2', 'values=0&limit=2000', 'values=0&limit=1']) {
+      const got = await allChanges(w.player.client, w.spaceId, query);
+      assert.deepEqual(got.keys, [STATE, 'poolMasterCounter.rosters.v1'], query);
+      assert.doesNotMatch(got.bodies, /private:|luc@example\.com|555-0101|descriptors|secret-ish|part text/, query);
+      // (the cursor moves on over the gaps: it ends at the space's counter, so nothing is missed or repeated)
+      assert.equal(got.next, 7, query);
+    }
+    // polling from where it is: a private change only - nothing to see, the cursor moves on
+    expectStatus(await write(w.manager.client, w.spaceId, [{ key: CONTACTS, baseVersion: 1, value: '{}' }]), 200);
+    const quiet = await changes(w.player.client, w.spaceId, 'since=7');
+    assert.deepEqual(quiet.json.docs, []);
+    assert.equal(quiet.json.more, false);
+    assert.equal(quiet.json.next, 8);
+    // ...then a public one: seen, once
+    expectStatus(await write(w.manager.client, w.spaceId, [{ key: 'a', baseVersion: 0, value: 1 }]), 200);
+    const after = await changes(w.player.client, w.spaceId, 'since=8');
+    assert.deepEqual(after.json.docs.map((d: any) => [d.key, d.seq]), [['a', 9]]);
+    assert.equal(after.json.next, 9);
+  });
+
+  it('a player asking for them by key gets "missing" - the same for one that exists, one deleted and one never written', async () => {
+    const w = await world(h);
+    await fill(w);
+    const r = await w.player.client.post(`/spaces/${w.spaceId}/docs/get`, { keys: [CONTACTS, STATE, GONE, NEVER, PART, SAMPLES] });
+    expectStatus(r, 200, 'get');
+    assert.deepEqual(r.json.docs.map((d: any) => d.key), [STATE]);
+    assert.deepEqual(r.json.missing, [CONTACTS, GONE, NEVER, PART, SAMPLES]);
+    assert.deepEqual(r.json.omitted, []);
+    assert.doesNotMatch(JSON.stringify(r.json.docs), /luc@example\.com|descriptors/);
+    // one at a time: an existing key's answer is exactly a never-written key's (but for the key itself)
+    const one = await w.player.client.post(`/spaces/${w.spaceId}/docs/get`, { keys: [CONTACTS] });
+    const none = await w.player.client.post(`/spaces/${w.spaceId}/docs/get`, { keys: [NEVER] });
+    assert.equal(JSON.stringify(one.json).replace(CONTACTS, 'K'), JSON.stringify(none.json).replace(NEVER, 'K'));
+    // and writing stays the managers' (403 for any key)
+    expectStatus(await write(w.player.client, w.spaceId, [{ key: NEVER, baseVersion: 0, value: 1 }]), 403);
+  });
+
+  it('the owner, a manager and a site manager (not a member) read them in changes and by key', async () => {
+    const w = await world(h);
+    await fill(w);
+    for (const who of [w.owner, w.manager, w.admin]) {
+      const got = await allChanges(who.client, w.spaceId, 'limit=2');
+      assert.deepEqual(got.keys, [STATE, CONTACTS, 'poolMasterCounter.rosters.v1', SAMPLES, PART, GONE]);
+      assert.equal(got.next, 7);
+      const r = await who.client.post(`/spaces/${w.spaceId}/docs/get`, { keys: [CONTACTS, GONE, NEVER, SAMPLES] });
+      assert.deepEqual(r.json.docs.map((d: any) => [d.key, d.deleted]), [[CONTACTS, false], [GONE, true], [SAMPLES, false]]);
+      assert.equal(r.json.docs[0].value, '{"Luc":{"email":"luc@example.com","phone":"555-0101"}}');
+      assert.deepEqual(r.json.missing, [NEVER]);
+    }
+  });
+
+  it('follows the role: a player made a manager reads them; a manager made a player no longer does', async () => {
+    const w = await world(h);
+    await fill(w);
+    expectStatus(await w.owner.client.post(`/spaces/${w.spaceId}/members/${w.player.user.id}/role`, { role: 'manager' }), 200);
+    expectStatus(await w.owner.client.post(`/spaces/${w.spaceId}/members/${w.manager.user.id}/role`, { role: 'player' }), 200);
+    assert.ok((await allChanges(w.player.client, w.spaceId, 'limit=100')).keys.includes(CONTACTS));
+    const demoted = await allChanges(w.manager.client, w.spaceId, 'limit=100');
+    assert.deepEqual(demoted.keys, [STATE, 'poolMasterCounter.rosters.v1']);
+    const r = await w.manager.client.post(`/spaces/${w.spaceId}/docs/get`, { keys: [CONTACTS] });
+    assert.deepEqual(r.json.missing, [CONTACTS]);
+  });
+});
+
 describe('document limits', () => {
   for (const [label, op, field] of [
     ['a key with a slash', { key: 'a/b', baseVersion: 0, value: 1 }, 'ops[0].key'],

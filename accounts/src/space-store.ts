@@ -817,12 +817,37 @@ export async function docValues(db: SqlDatabase, spaceId: string, keys: string[]
   return new Map(results.map((r) => [r.doc_key, { ...toMeta(r), value: r.value }]));
 }
 
-/** The documents written after change number `since`, oldest change first (metadata only). */
-export async function changedDocs(db: SqlDatabase, spaceId: string, since: number, limit: number): Promise<DocMeta[]> {
-  const { results } = await db
-    .prepare(`SELECT ${META_COLUMNS} FROM space_docs WHERE space_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3`)
-    .bind(spaceId, since, limit)
-    .all<DocMetaRow>();
+/**
+ * Managers-only documents (2026-12-06, the owner: contacts and camera samples "stored online but readable
+ * ONLY by the session's owner, managers and site managers"): a key starting with this prefix is never
+ * listed for, nor sent to, a player - not in changes (values, keys, tombstones), and docs/get answers it
+ * as `missing` whether it exists or not. A big value's parts (`<key>:part:<gen>:<i>`) start with their
+ * key, so they're managers-only too. Writes are managers-only for every document anyway.
+ */
+export const PRIVATE_DOC_PREFIX = 'private:';
+
+export function isPrivateDocKey(key: string): boolean {
+  return key.startsWith(PRIVATE_DOC_PREFIX);
+}
+
+/**
+ * The documents written after change number `since`, oldest change first (metadata only). Without
+ * `includePrivate` (a player), managers-only documents are left out in SQL - so a page is still `limit`
+ * visible documents, and the change numbers simply have gaps where they were (as the contract allows).
+ * (substr, not LIKE: LIKE ignores case, and the prefix is exact.)
+ */
+export async function changedDocs(db: SqlDatabase, spaceId: string, since: number, limit: number, includePrivate = true): Promise<DocMeta[]> {
+  const { results } = includePrivate
+    ? await db
+        .prepare(`SELECT ${META_COLUMNS} FROM space_docs WHERE space_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3`)
+        .bind(spaceId, since, limit)
+        .all<DocMetaRow>()
+    : await db
+        .prepare(
+          `SELECT ${META_COLUMNS} FROM space_docs WHERE space_id = ?1 AND seq > ?2 AND substr(doc_key, 1, ?4) <> ?5 ORDER BY seq LIMIT ?3`,
+        )
+        .bind(spaceId, since, limit, PRIVATE_DOC_PREFIX.length, PRIVATE_DOC_PREFIX)
+        .all<DocMetaRow>();
   return results.map(toMeta);
 }
 

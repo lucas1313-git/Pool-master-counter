@@ -992,8 +992,14 @@ Not part of the app - helpers for testing and for running this machine's own cop
   refused, nothing pushed, no refusal loop; A scores, B sees it after a poll without a reload; two
   managers at once - the 409 path and the pull path (offline: the queue kept in the record, pushed when
   back) - both games kept and the race's wins added up; a note changed on both: the session's kept, C's
-  copy listed under ☁️ and downloaded as a backup; back to 📱 On this device stops the syncing; the Mac
-  app: Online disabled ("needs poolmastercounter.com"); no page errors. ~2 min.
+  copy listed under ☁️ and downloaded as a backup; back to 📱 On this device stops the syncing; 🔒
+  managers-only documents: contacts, camera samples and Recover Data copies up as `private:<key>` (the
+  Challonge push records not at all), B (a player) never gets them - not stored, in no answer his device
+  got, "missing" by key - nor sends his own contacts, and fetches them once A makes him a manager; C (a
+  manager) gets them all; an earlier build's session (them under their plain names): C's device moves
+  them and deletes the old documents (and the push records'), a player's device drops its old copy, a
+  player no longer reads them; the Mac app: Online disabled ("needs poolmastercounter.com"); no page
+  errors. ~3 min.
   `node tests/probe_online_data.js` (once: `cd accounts && npm ci`; NODE_PATH as above in a worktree).
 - **probe_cloud_security.js** — 🔐 the online database attacked from the client side (2026-12-06, the
   security review: docs/security-review-2026-12-06-client.md), against the REAL accounts backend on 5020
@@ -1005,6 +1011,8 @@ Not part of the app - helpers for testing and for running this machine's own cop
   untouched; the same report from a restored backup file; a broken part manifest doesn't stop the sync
   nor a device joining; shapes that once stopped the app's start are left out, and one that still breaks
   a page (#tournament) gets the 🛟 way out (the fix comes in by itself, Try again, Back to this device);
-  a lost write answer doesn't count a race win twice; CSV cells never start a formula. PHASES=xss,dos,…
+  a lost write answer doesn't count a race win twice; CSV cells never start a formula; a player reads
+  none of the managers-only documents (contacts, camera samples, Recover Data copies), the owner does
+  (hostile contacts there no longer reach a player at all). PHASES=xss,dos,…
   runs some; PHASES=impact (opt-in) shows what the XSS was worth; PMC_SITE=<dir> serves another copy (the
   code before the fix: its checks fail). ~6 min. `node tests/probe_cloud_security.js`.
