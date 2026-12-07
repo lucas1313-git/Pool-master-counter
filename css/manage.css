@@ -116,6 +116,12 @@ ul.contact-list .check-line { align-items: flex-start; padding: 6px 0; }
 ul.contact-list input { margin-top: 2px; }
 .contact-words { display: flex; flex-wrap: wrap; gap: 0 10px; min-width: 0; overflow-wrap: anywhere; }
 form.contacts-form { gap: 8px; }
+/* ➕ Add players: a name typed, who's on the list, then the contacts */
+form.add-player-form { margin-bottom: 10px; }
+.roster-line { overflow-wrap: anywhere; }
+.roster-line:empty { display: none; }
+h4.sub { margin: 18px 0 6px; font-size: 1rem; }
+.contact-none, .contact-onlist { font-style: italic; }
 
 /* the invite code: big, spaced, easy to read out at the table */
 .code {

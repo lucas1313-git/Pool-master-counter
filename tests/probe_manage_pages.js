@@ -14,8 +14,9 @@
 // signed out: to sign in with ?next=/manage, the code kept in the tab, never in an address - the landing (who
 // asks, the hostile player name as text, her one Club picked), Add to Club (one click: a player, linked to the
 // name), the link again or opened by another manager: one sentence; a second request declined; Rex's list
-// (Added, Turned down, Waiting); ➕ players from the contacts document (only those with an email not in the Club,
-// a hostile name as text) - Select all, Add selected, each invited as a player under the contact's name - and
+// (Added, Turned down, Waiting); ➕ Add players - a typed name on the Club's list (the scoreboard's players; one already
+// there, an empty one), the contacts document (with an email: on the list and invited under the contact's name;
+// with a phone only or nothing but a name: on the list; a hostile name as text) - Select all, Add selected - and
 // one of them signing up is in at sign-in, linked; the owner makes a
 // manager on /manage; a manager sees no role buttons, no rename/hand over/delete, can't answer a manager request,
 // and a role change forced through the API is 403; a manager demoted meanwhile who presses Remove gets "doesn't
@@ -579,23 +580,64 @@ async function signIn(u) {
     check("…Rex's list: one Added (to the Club), one Turned down, the one to nobody still Waiting", asked2.some((x) => x.badge === "Added" && x.text.includes("Added to " + SNAME)) && asked2.some((x) => x.badge === "Turned down" && x.text.includes("Rex Again")) && asked2.some((x) => x.badge === "Waiting" && /n\*\*\*@example\.com/.test(x.text)), asked2);
     check("…no request code in any page's address after the first (the emailed link itself)", !navigations.some((u) => u.includes(reqToken) && u !== ORIGIN + reqPath && !u.startsWith(ORIGIN + "/manage?request=")));
 
-    // ---- ➕ players from the Club's contacts: invited as players under their contact names; in at sign-in ----
+    // ---- ➕ Add players (2026-12-07, the owner: "As a club manager i need to be able to add players to the club,
+    // either from the contact list, even if they don't have email or phone number, or just type their name in the
+    // add player"): a typed name goes on the Club's list - the players of its scoreboard state, the other entries
+    // left as they were - with the day it was added and out of the removed names; a name already there, an empty
+    // one; the contacts - with an email (on the list and invited), with a phone only, with nothing but a name -
+    // Select all, Add selected ----
+    const readDocs = async (keys) => Object.fromEntries(((await call(olive, "POST", "spaces/" + SPACE + "/docs/get", { keys })).data.docs || []).map((d) => [d.key, d]));
+    const playersOf = async () => JSON.parse((await readDocs(["poolMasterCounter.state.v2"]))["poolMasterCounter.state.v2"].value).players;
+    r = await call(olive, "POST", "spaces/" + SPACE + "/docs/write", { ops: [{ key: "poolMasterCounter.removedPlayers.v1", baseVersion: 0, value: JSON.stringify({ "zed o'neil": { removedAt: "2026-12-01T00:00:00.000Z" }, Other: { removedAt: "2026-12-01T00:00:00.000Z" } }) }] });
+    check("(a removed-rosterNames document written: Zed O'neil taken off earlier, and another)", r.status === 200, r);
+    await o.click("#spaceCard .toolbar button.secondary");
+    await sleep(300);
+    const rosterBefore = await playersOf();
+    await o.waitForSelector("#sp-add-player", { timeout: 8000 }).catch(() => {});
+    await o.type("#sp-add-player", "  zed   o'neil ");
+    await clickButton(o, "#spaceCard [data-block=contacts]", "Add player");
+    s = await blockNote(o, "contacts", /on this Club's list/);
+    let rosterAfter = await playersOf();
+    const zedPlayer = rosterAfter.find((x) => x && x.name === "Zed O'neil");
+    check("➕ Add players: “zed o'neil” typed - “Zed O'neil is on this Club's list.”, in the scoreboard's players as the app adds one (an id, off the table, no team), the others untouched", s === "Zed O'neil is on this Club's list." && !!zedPlayer && typeof zedPlayer.id === "string" && zedPlayer.id.length > 10 && zedPlayer.playing === false && zedPlayer.teamId === null && zedPlayer.balls === 0 &&
+      rosterAfter.length === rosterBefore.length + 1 && JSON.stringify(rosterAfter.slice(0, rosterBefore.length)) === JSON.stringify(rosterBefore), { s, zedPlayer, rosterAfter });
+    const sideDocs = await readDocs(["poolMasterCounter.playerAdded.v1", "poolMasterCounter.removedPlayers.v1"]);
+    const addedMap = JSON.parse(sideDocs["poolMasterCounter.playerAdded.v1"].value), removedMap = JSON.parse(sideDocs["poolMasterCounter.removedPlayers.v1"].value);
+    check("…the day he was added kept, and he's out of the removed names (the other one stays)", /^20\d\d-/.test(addedMap["Zed O'neil"] || "") && !Object.keys(removedMap).some((k) => /zed/i.test(k)) && !!removedMap.Other, { addedMap, removedMap });
+    await o.waitForFunction(() => /Zed O'neil/.test((document.getElementById("sp-roster-line") || {}).textContent || ""), { timeout: 8000 }).catch(() => {});
+    const rosterLine = await o.$eval("#sp-roster-line", (e) => e.textContent);
+    check("…the list under the box names him, and the hostile player's name as text", /^On the list \(\d+\):/.test(rosterLine) && rosterLine.includes("Zed O'neil") && rosterLine.includes("Mona") && rosterLine.includes(HOSTILE_PLAYER) && !(await pwned(o)).flag && !(await pwned(o)).img, rosterLine);
+    await o.type("#sp-add-player", "PETE");
+    await clickButton(o, "#spaceCard [data-block=contacts]", "Add player");
+    s = await blockNote(o, "contacts", /already/);
+    check("…a name already there, in other letters: “Pete is already on this Club's list.”, nothing written", s === "Pete is already on this Club's list." && (await playersOf()).length === rosterAfter.length, s);
+    await clickButton(o, "#spaceCard [data-block=contacts]", "Add player");
+    s = await o.$eval("#sp-add-player-error", (e) => (e.hidden ? "" : e.textContent));
+    check("…nothing typed: “Type the player's name.” under the box", s === "Type the player's name.", s);
+
     const HOSTILE_CONTACT = "<img src=x onerror=\"window.__pwned='contact'\">Cy";
-    const contacts = JSON.stringify({ "Cora Contact": { email: "cora.e2e@example.com", phone: "555" }, Pete: { email: pete.email }, "No Mail": { phone: "123" }, [HOSTILE_CONTACT]: { email: "cy.e2e@example.com" }, Bad: { email: "javascript:alert(1)" } });
+    const contacts = JSON.stringify({ "Cora Contact": { email: "cora.e2e@example.com", phone: "555" }, Pete: { email: pete.email }, "No Mail": { phone: "514 555 0123" }, "just a name": {}, [HOSTILE_CONTACT]: { email: "cy.e2e@example.com" }, Bad: { email: "javascript:alert(1)", phone: "<b>x</b>" } });
     r = await call(olive, "POST", "spaces/" + SPACE + "/docs/write", { ops: [{ key: "private:poolMasterCounter.contacts.v1", baseVersion: 0, value: contacts }] });
-    check("(the Club's managers-only contacts document written: Cora, Pete (a member), one without an email, a hostile name, a bad address)", r.status === 200, r);
+    check("(the Club's managers-only contacts document written: Cora, Pete (a member, on the list), one with a phone only, one with nothing but a name, a hostile name, a bad address and phone)", r.status === 200, r);
     await o.click("#spaceCard .toolbar button.secondary");
     await sleep(300);
     await clickButton(o, "#spaceCard [data-block=contacts]", "Show the contacts");
     await o.waitForFunction(() => document.querySelectorAll("#spaceCard ul.contact-list li").length > 0, { timeout: 8000 }).catch(() => {});
     const listed = await o.$$eval("#spaceCard ul.contact-list li", (lis) => lis.map((li) => li.textContent));
-    check("➕ Add players from your contacts: those with an email not in the Club yet - Cora and the hostile name (as text); not Pete, not one without an email or with a bad one", listed.length === 2 && listed.some((t) => t.includes("Cora Contact") && t.includes("cora.e2e@example.com")) && listed.some((t) => t.includes(HOSTILE_CONTACT)) && !(await pwned(o)).flag && !(await pwned(o)).img, listed);
+    check("From your contacts: everyone not on the list or not invited yet - Cora (her email), No Mail (the phone), Just a name and Bad (“name only”), the hostile name (as text); not Pete",
+      listed.length === 5 && listed.some((t) => t.includes("Cora Contact") && t.includes("cora.e2e@example.com")) && listed.some((t) => t.includes("No Mail") && t.includes("514 555 0123")) &&
+      listed.some((t) => t.includes("just a name") && t.includes("name only")) && listed.some((t) => t.startsWith("Bad") && t.includes("name only") && !t.includes("javascript") && !t.includes("<b>")) &&
+      listed.some((t) => t.includes(HOSTILE_CONTACT)) && !listed.some((t) => /^Pete/.test(t)) && !(await pwned(o)).flag && !(await pwned(o)).img, listed);
     await o.click("#sp-contacts-all");
     await clickButton(o, "#spaceCard [data-block=contacts]", "Add selected");
-    s = await blockNote(o, "contacts", /Invited/);
+    s = await blockNote(o, "contacts", /On the list/);
     st = await panelState(o);
-    check("…Select all, Add selected: “Invited: 2. Each is in as soon as they sign in with that address.” - both waiting, each “as <name> on the scoreboard”", s === "Invited: 2. Each is in as soon as they sign in with that address." && st.invites.filter((x) => /as Cora Contact on the scoreboard/.test(x.text) || x.text.includes("as " + HOSTILE_CONTACT + " on the scoreboard")).length === 2, { s, invites: st.invites.map((x) => x.text) });
-    check("…and none left to add", /No contacts with an email left to add/.test(await o.$eval("#spaceCard [data-block=contacts]", (e) => e.textContent)));
+    rosterAfter = await playersOf();
+    const rosterNames = rosterAfter.filter((x) => x && typeof x.name === "string").map((x) => x.name);
+    check("…Select all, Add selected: “On the list: 4. Invited by email: 2 - …” - Cora, No Mail, Just A Name and Bad are players of the Club with no email asked of them (the hostile name, too long for a player's, is only invited)",
+      s === "On the list: 4. Invited by email: 2 - each is a member as soon as they sign in with that address." && ["Cora Contact", "No Mail", "Just A Name", "Bad"].every((n) => rosterNames.includes(n)) && !rosterNames.some((n) => /contact/i.test(n) && /img/i.test(n)), { s, rosterNames });
+    check("…the two with an email waiting as invitations, each “as <name> on the scoreboard”", st.invites.filter((x) => /as Cora Contact on the scoreboard/.test(x.text) || x.text.includes("as " + HOSTILE_CONTACT + " on the scoreboard")).length === 2, st.invites.map((x) => x.text));
+    check("…and none left to add", /No contacts left to add/.test(await o.$eval("#spaceCard [data-block=contacts]", (e) => e.textContent)));
     const cora = await makeUser("Cora", "cora.e2e@example.com", "cue ball in the side");
     const coraSpaces = (await call(cora, "GET", "spaces")).data.spaces;
     check("Cora signs up and signs in: already a player of the Club, linked to “Cora Contact” (no invitation to accept)", coraSpaces.some((x) => x.id === SPACE && x.role === "player" && x.playerName === "Cora Contact"), coraSpaces);
