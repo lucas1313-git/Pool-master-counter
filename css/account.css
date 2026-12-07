@@ -138,3 +138,28 @@ a.cta:hover { background: #ffd34d; color: #1a0a0a; }
   .acct-top { padding: 8px 12px; }
   .acct-top .brand { font-size: 1.05rem; }
 }
+
+/* 👥 manage.html / 🛡️ admin.html: lists of sessions, members, requests - wider than a form */
+body.wide main { max-width: 860px; }
+h3 { margin: 0 0 8px; font-size: 1.05rem; color: var(--accent); }
+.block { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--border); }
+.rows { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 8px; }
+.rows:empty { margin: 0; }
+.row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: rgba(255, 255, 255, 0.02); }
+.row-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; overflow-wrap: anywhere; }
+.row-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.row-more { flex-basis: 100%; }
+.row-more p { margin: 4px 0; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.rows.small .row { padding: 6px 10px; font-size: 0.93rem; }
+.dim { color: var(--text-dim); }
+.tag { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 0.85rem; font-weight: 800; background: rgba(232, 185, 35, 0.16); color: var(--accent); }
+.tag.ok { background: rgba(76, 208, 125, 0.16); color: var(--ok); }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px; margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--border); align-items: start; }
+form.inline { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 12px; margin: 0 0 14px; }
+form.inline .field { flex: 1 1 220px; }
+.pick { display: flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 600; cursor: pointer; }
+.pick input { width: 22px; height: 22px; accent-color: var(--accent); }
+input.mini { font: inherit; min-height: 44px; width: 13em; max-width: 100%; padding: 6px 10px; background: var(--field); color: var(--text); border: 2px solid var(--border-strong); border-radius: 10px; }
+.code { margin: 6px 0 12px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 1.35rem; font-weight: 800; letter-spacing: 0.06em; overflow-wrap: anywhere; user-select: all; }
+button.secondary.danger { border-color: var(--error); color: #ffd9d5; }
+p.actions { margin: 10px 0 0; }

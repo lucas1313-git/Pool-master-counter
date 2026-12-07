@@ -80,7 +80,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
-<link rel="stylesheet" href="css/style.css?v=20261206t">
+<link rel="stylesheet" href="css/style.css?v=20261207a">
 <script>
   // Applied synchronously, before the stylesheet paints, so a saved theme
   // never flashes the default look first.
@@ -508,6 +508,8 @@
       <button type="button" id="btn-update-ready" class="btn btn-primary" data-i18n="update.now">🔄 Update now</button>
     </div>
     <div class="practice-badge hidden" id="practice-badge" data-feature="practice" role="status" data-i18n="practice.badge">PRACTICE · NOT SAVED</div>
+    <!-- 👀 an online session this device can only read (a player's): what's tapped here isn't saved in it (js/app.js renderOnlineDb) -->
+    <div class="practice-badge online-readonly-badge hidden" id="online-readonly-badge" role="status"></div>
     <!-- Winner Stays: the winner's streak and who's next (js/app.js renderWinnerStaysLine) -->
     <div class="winner-stays-line hidden" id="winner-stays-line" data-feature="winnerStays" role="status"></div>
     <div class="row voice-toggle-row">
@@ -1017,6 +1019,66 @@
       </div>
       <p class="player-stats-note" data-i18n="features.always">Always there: the score cards, ↩ Undo, 👥 Players, ▶️ New game, ☰ Menu, Help and 🧩 Features.</p>
       <div class="features-groups" id="features-groups"></div>
+    </div>
+  </section>
+
+  <!-- 🗄️ Online database: this device's data, or an online session the group shares (js/space-sync.js keeps
+       them in step; js/app.js renderOnlineDb; who's in a session: manage.html). Only where the site has the
+       accounts backend (poolmastercounter.com). -->
+  <section class="panel collapsible-panel collapsed" id="online-db-panel" data-feature="onlineDb">
+    <button type="button" class="panel-toggle" id="btn-toggle-online-db-panel" aria-expanded="false" aria-controls="online-db-panel-body">
+      <h2 data-i18n="db.heading">🗄️ Online database</h2>
+      <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
+    </button>
+    <p class="panel-summary" id="online-db-panel-summary" data-i18n="db.summaryLocal">Everything is kept on this device.</p>
+    <div class="panel-body" id="online-db-panel-body">
+      <p class="player-stats-note" data-i18n="db.intro">Keep everything on this device, as always - or in an online session your group shares: the same players, games and stats on every device signed in to it.</p>
+      <p class="player-stats-note hidden" id="db-unavailable" data-i18n="db.unavailable">The online database is on poolmastercounter.com. This copy of the app keeps its data on this device.</p>
+      <div id="db-controls" class="hidden">
+        <div class="db-modes" role="radiogroup" data-i18n-aria-label="db.modeAria" aria-label="Where the data is kept">
+          <label class="gs-chip"><input type="radio" name="db-mode" value="local" checked> <span data-i18n="db.modeLocal">📱 This device</span></label>
+          <label class="gs-chip"><input type="radio" name="db-mode" value="space"> <span data-i18n="db.modeOnline">☁️ An online session</span></label>
+        </div>
+        <!-- an online session in use -->
+        <div id="db-on" class="db-box hidden">
+          <p class="db-line" id="db-session-line"></p>
+          <p class="db-line" id="db-status" role="status" aria-live="polite"></p>
+          <div class="db-actions">
+            <button type="button" class="btn btn-primary" id="btn-db-sync" data-i18n="db.syncNow">🔄 Sync now</button>
+            <button type="button" class="btn btn-primary hidden" id="btn-db-reload" data-i18n="db.reload">🔄 Reload</button>
+            <a class="btn btn-ghost hidden" id="db-signin-again" href="signin.html" data-i18n="db.signIn">Sign in</a>
+            <button type="button" class="btn btn-danger hidden" id="btn-db-reset-keep" data-i18n="db.resetKeep">Reset the session too</button>
+            <button type="button" class="btn btn-ghost hidden" id="btn-db-reset-drop" data-i18n="db.resetDrop">Take the session's data again</button>
+          </div>
+          <label class="checkbox-row" id="db-contacts-row"><input type="checkbox" id="db-contacts"> <span data-i18n="db.contacts">Keep the contact sheet online too (every member of the session can read it)</span></label>
+        </div>
+        <!-- choosing one -->
+        <div id="db-pick" class="db-box hidden">
+          <p class="db-line hidden" id="db-signed-out"><span data-i18n="db.signInFirst">Sign in to use an online session.</span>
+            <a class="btn btn-primary" id="db-signin" href="signin.html" data-i18n="db.signIn">Sign in</a>
+            <a class="btn btn-ghost" id="db-signup" href="signup.html" data-i18n="db.signUp">Create an account</a></p>
+          <div id="db-signed-in" class="hidden">
+            <p class="db-line" id="db-who"></p>
+            <div class="gs-row">
+              <label class="gs-label" for="db-space" data-i18n="db.session">Session</label>
+              <select id="db-space" class="gs-select"></select>
+            </div>
+            <div class="gs-row hidden" id="db-new-row">
+              <label class="gs-label" for="db-new-name" data-i18n="db.newName">Its name</label>
+              <input type="text" id="db-new-name" class="db-name-input" maxlength="80" autocomplete="off" data-i18n-placeholder="db.newNamePlaceholder" placeholder="Tuesday 8-Ball at Joe's">
+            </div>
+            <div class="db-how" id="db-how">
+              <label class="db-how-row" id="db-how-download-row"><input type="radio" name="db-how" value="download" checked> <span><strong data-i18n="db.howDownload">Use the session's data here</strong><br><span class="db-hint" data-i18n="db.howDownloadHint">This device shows the session's players, games and stats. Its own data is kept aside and comes back with 📱 This device.</span></span></label>
+              <label class="db-how-row" id="db-how-upload-row"><input type="radio" name="db-how" value="upload"> <span><strong data-i18n="db.howUpload">Put this device's data in the session</strong><br><span class="db-hint" data-i18n="db.howUploadHint">The session becomes a copy of what this device holds now. What the session held before is replaced, for everyone in it.</span></span></label>
+            </div>
+            <p class="db-line db-error hidden" id="db-pick-error" role="alert"></p>
+            <div class="db-actions">
+              <button type="button" class="btn btn-primary" id="btn-db-start" data-i18n="db.start">Use this session</button>
+            </div>
+          </div>
+        </div>
+        <p class="db-line"><a id="db-manage" href="manage.html" data-i18n="db.manage">👥 Sessions, members and requests</a></p>
+      </div>
     </div>
   </section>
 
@@ -2373,6 +2435,7 @@
         <li data-feature="recentGames" data-i18n-html="help.main.recentGames"><strong>Recent Games</strong> — Every game played today, most recent first. A day runs from 5 a.m. to 5 a.m., so a night that goes past midnight stays one night, even across a race being won and the next one starting fresh; last night’s games that haven’t been saved yet stay here too. Each winner's rating change from that exact game shows beside their badge; the game that completes a race-to-N gets a gold highlight and its own banner line ("🏆 Alice won the Race to 5 session!").</li>
         <li data-feature="dayReport" data-i18n-html="help.main.todaysNotes"><strong>Publish Daily Report</strong> — A free-text box for anything worth remembering about today's live play; it saves automatically as you type. Copy/Email/Text Report builds a plain-text day report — who played, win/loss and rating movement for each, total games, game types played, a game-by-game breakdown (grouped by matchup — "Luc won 3 games of 8-Ball against Suresh" rather than one line per game) split into earlier-session/current-session, and your notes — ready to paste, email, or send as a text message. Under the 📅 calendar, 🏁 Races on this day lists that day's races. ↺ Reset takes a race that wasn't recorded right out of every record (Recover Data has it back). 🔗 Join with the next puts a race shown in pieces back together.</li>
         <li data-feature="night3d" data-i18n-html="help.main.night3d"><strong>🧊 The night in 3D</strong> — ☰ Menu › Day Report › The night in 3D. Pick a day with games. 🗺️ Map is a 3D diagram of the night, to turn and move like a map. The white line is the table, with a ball for every match. Around each match ball there is a ball for every player. The solid ones play that match; the faint ones do not. Players join into sides, and sides into the match; gold is the winning side. A player's line fades out where they stop playing, and back in where they return. Drag to turn it, use two fingers to move it, pinch to zoom. Tap a player to follow them, or a match ball for its details. Each player's chip shows their Q-Score at the end of that day, and how the day changed it. Zoom in, or follow a player, to see what each match did to it. 🌀 Spiral and ➖ Straight change its shape. 🧵 The whole night is one flat picture: every player a ribbon, every match a block. 🖼️ Save as picture shares either one. Both are rebuilt from the saved games. ▶ Play draws either one match by match, in time order, with soft sounds. Drag the timeline to jump; 1× 2× 4× set the speed, 🔇 mutes it. 🎞️ Save as video keeps it as a film.</li>
+        <li data-feature="onlineDb" data-i18n-html="help.main.onlineDb"><strong>🗄️ Online database</strong> — ☰ Menu › Online database. Everything stays on this device unless you pick ☁️ An online session. Sign in, then choose a session or name a new one. A new session starts from this device's data. For an existing one, either use its data here or put this device's data in it. After that, what changes here is saved online, and what others change shows here after a moment. A player of a session can read it but not change it. 📱 This device brings this device's own data back. Keys, tokens and this device's settings never go online; the contact sheet only if you tick its box. 👥 Sessions, members and requests opens the page for invitations and roles.</li>
         <li data-feature="backup" data-i18n-html="help.main.usage"><strong>📊 Usage tracking</strong> — In Backup &amp; Restore.</li>
         <li data-feature="backup" data-i18n-html="help.main.resets"><strong>All Resets</strong> — Every reset button in the app, gathered in one place: Reset Current Game (clears the live score, no win credited), Reset Tournament (offers to save the session first if there are unsaved games, then clears session wins/history and ends any active bracket tournament together), Reset All Players' Official Rating (roster only, back to the default starting rating), and Reset All Player Stats / Reset Player Lists (each backs up first, warns you, then clears — career stats plus the live session, and saved lists, respectively; ratings are never touched). Ending just an in-progress tournament without touching the live session is still on the Tournament page's own Abandon Tournament button.</li>
         <li data-feature="multiTables" data-i18n-html="help.main.streamOverlay"><strong>📺 Stream overlay (OBS, YouTube, Facebook)</strong> — A see-through scoreboard over a live stream: names, ratings, score, Race to N, the game, the rack and who breaks. 1) On the scoring device (the scoreboard opened from the computer's server): ☰ Menu › More › Multi Tables › 🎯 Host This Session. 2) In OBS, add a <em>Browser Source</em>: URL <code>http://localhost:4173/overlay.html?layout=lower</code>, 1920 × 1080. For upright 9:16 video, use <code>?layout=vertical</code> at 1080 × 1920. OBS on another computer: use the server computer's address instead of localhost (e.g. <code>http://192.168.1.20:4173/overlay.html?layout=lower</code>). Then add <code>&amp;device=</code> and the app key from ☰ Menu › More › 📱 Paired devices › Show the address. 3) Go live from OBS as usual. There's nothing to tap on the overlay; options go in the address: <code>&amp;theme=emerald-rail</code> (default: the scoring device's theme), <code>&amp;lang=french</code>, <code>&amp;break=alternate</code> (default: the last rack's winner breaks), <code>&amp;ratings=off</code>, <code>&amp;pos=top</code>. Full guide: docs/stream-overlay.md.</li>
@@ -3559,37 +3622,38 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
 
 <div id="day-report-print-view" class="hidden"></div>
 
-<script src="js/analytics.js?v=20261206t"></script>
-<script src="js/pairing.js?v=20261206t"></script>
-<script src="js/big-store.js?v=20261206t"></script>
-<script src="js/mp4-clip.js?v=20261206t"></script>
-<script src="js/recording-consent.js?v=20261206t"></script>
-<script src="js/local-recorder.js?v=20261206t"></script>
-<script src="js/lib/pool-day.js?v=20261206t"></script>
-<script src="js/lib/race-math.js?v=20261206t"></script>
-<script src="js/lib/leaderboard-methods.js?v=20261206t"></script>
-<script src="js/lib/pdf-images.js?v=20261206t"></script>
-<script src="js/lib/history-charts.js?v=20261206t"></script>
-<script src="js/lib/handicaps.js?v=20261206t"></script>
-<script src="js/lib/brackets.js?v=20261206t"></script>
-<script src="js/lib/league.js?v=20261206t"></script>
-<script src="js/lib/events.js?v=20261206t"></script>
-<script src="js/lib/chips.js?v=20261206t"></script>
-<script src="js/lib/highlights.js?v=20261206t"></script>
-<script src="js/lib/score-bug.js?v=20261206t"></script>
-<script src="js/lib/payouts.js?v=20261206t"></script>
-<script src="js/lib/night-timeline.js?v=20261206t"></script>
-<script src="js/lib/day-races.js?v=20261206t"></script>
-<script src="js/night-map.js?v=20261206t"></script>
-<script src="js/night-braid.js?v=20261206t"></script>
-<script src="js/night-play.js?v=20261206t"></script>
-<script src="js/app.js?v=20261206t"></script>
-<script src="js/camera-client.js?v=20261206t"></script>
-<script src="js/voice.js?v=20261206t"></script>
+<script src="js/analytics.js?v=20261207a"></script>
+<script src="js/pairing.js?v=20261207a"></script>
+<script src="js/big-store.js?v=20261207a"></script>
+<script src="js/space-sync.js?v=20261207a"></script>
+<script src="js/mp4-clip.js?v=20261207a"></script>
+<script src="js/recording-consent.js?v=20261207a"></script>
+<script src="js/local-recorder.js?v=20261207a"></script>
+<script src="js/lib/pool-day.js?v=20261207a"></script>
+<script src="js/lib/race-math.js?v=20261207a"></script>
+<script src="js/lib/leaderboard-methods.js?v=20261207a"></script>
+<script src="js/lib/pdf-images.js?v=20261207a"></script>
+<script src="js/lib/history-charts.js?v=20261207a"></script>
+<script src="js/lib/handicaps.js?v=20261207a"></script>
+<script src="js/lib/brackets.js?v=20261207a"></script>
+<script src="js/lib/league.js?v=20261207a"></script>
+<script src="js/lib/events.js?v=20261207a"></script>
+<script src="js/lib/chips.js?v=20261207a"></script>
+<script src="js/lib/highlights.js?v=20261207a"></script>
+<script src="js/lib/score-bug.js?v=20261207a"></script>
+<script src="js/lib/payouts.js?v=20261207a"></script>
+<script src="js/lib/night-timeline.js?v=20261207a"></script>
+<script src="js/lib/day-races.js?v=20261207a"></script>
+<script src="js/night-map.js?v=20261207a"></script>
+<script src="js/night-braid.js?v=20261207a"></script>
+<script src="js/night-play.js?v=20261207a"></script>
+<script src="js/app.js?v=20261207a"></script>
+<script src="js/camera-client.js?v=20261207a"></script>
+<script src="js/voice.js?v=20261207a"></script>
 <script>
   // The app opens with no network (sw.js, P21) - on http(s) only, not in the iOS app
   if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol) && !(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) {
-    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261206t").catch(function () {}); });
+    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261207a").catch(function () {}); });
   }
 </script>
 </body>
