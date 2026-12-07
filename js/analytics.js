@@ -68,7 +68,8 @@
     (document.head || document.documentElement).appendChild(el);
   }
 
-  function track(name, params) {
+  // (done: called once the hit is on its way - a link that leaves the page waits for it, see the clicks)
+  function track(name, params, done) {
     if (!id) return;
     start();
     var p = { page: page(), screen: screenNow, page_location: here(), page_referrer: "", page_title: screenNow === "main" ? page() : screenNow }, k;
@@ -77,8 +78,8 @@
     if (sent.length > 300) sent.shift();
     // (Tag Manager keeps what each push says until a later one changes it: every event's own words cleared
     // first, so a click doesn't carry the last setting's choice)
-    if (gtm()) { var o = { event: name }; OWN.forEach(function (x) { o[x] = undefined; }); for (k in p) o[k] = p[k]; window.dataLayer.push(o); }
-    else { p.send_to = id; gtag("event", name, p); }
+    if (gtm()) { var o = { event: name }; OWN.forEach(function (x) { o[x] = undefined; }); for (k in p) o[k] = p[k]; if (done) { o.eventCallback = done; o.eventTimeout = LEAVE_WAIT_MS; } window.dataLayer.push(o); }
+    else { p.send_to = id; if (done) { p.event_callback = done; p.event_timeout = LEAVE_WAIT_MS; } gtag("event", name, p); }
   }
   function screen(name) {
     name = String(name || "main").replace(/[^\w-]/g, "").slice(0, 40) || "main";
@@ -127,12 +128,32 @@
   }
 
   var CLICKS = "button, a[href], [role=button], [role=tab], [role=menuitem], [role=switch], summary, .panel-summary, [data-menu-key], canvas";
+  // A link that leaves the page in this tab (the welcome page's ▶ Play, 👤 Your account): the page would be
+  // gone before Google's batch goes, so the click waits for its hit - LEAVE_WAIT_MS at most (a blocker
+  // that keeps gtag.js out never answers) - then goes. A new tab, a download, a modifier key, a # link: as ever.
+  var LEAVE_WAIT_MS = 600;
+  function leavesPage(a, ev) {
+    if (ev.defaultPrevented || ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return false;
+    if ((a.getAttribute("target") || "_self") !== "_self" || a.hasAttribute("download")) return false;
+    var u;
+    try { u = new URL(a.href, location.href); } catch (e) { return false; }
+    if (!/^https?:$/.test(u.protocol)) return false;
+    return !(u.origin === location.origin && u.pathname === location.pathname && u.search === location.search);
+  }
   document.addEventListener("click", function (ev) {
     if (!id) return;
     var el = ev.target && ev.target.closest ? ev.target.closest(CLICKS) : null;
     if (!el) return;
     var p = { control: controlOf(el), area: areaOf(el) }, ex = el.getAttribute("aria-expanded");
     if (ex === "true" || ex === "false") p.opening = ex === "false" ? "yes" : "no"; // (a toggle, before it acts)
+    if (el.tagName === "A" && leavesPage(el, ev)) {
+      ev.preventDefault();
+      var href = el.href, gone = false;
+      var go = function () { if (!gone) { gone = true; location.href = href; } };
+      track(clickName(p.control), p, go);
+      setTimeout(go, LEAVE_WAIT_MS);
+      return;
+    }
     track(clickName(p.control), p);
   }, true);
   // (a value only when it's a code: lower case, no date or long number in it - a player's id has both, a

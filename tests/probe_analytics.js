@@ -190,12 +190,15 @@ const NAME = "Zanzibar Quill";
     // ---- the welcome page (poolmastercounter.com/): its page view as "home", ▶ Play its own named click ----
     await page.goto(BASE + "welcome.html", { waitUntil: "networkidle2" });
     await sleep(400);
-    await page.evaluate(() => document.getElementById("welcome-play").addEventListener("click", (e) => e.preventDefault())); // (stays here to look)
-    await click("#welcome-play");
-    S = await sent();
+    // (▶ Play leaves the page once its hit is on its way, LEAVE_WAIT_MS at most: what went, read in the same moment)
+    S = await page.evaluate(() => { document.getElementById("welcome-play").click(); return JSON.parse(JSON.stringify(window.PMCAnalytics.sent)); });
+    await page.waitForFunction(() => /\/play$/.test(location.pathname), { timeout: 3000 }).catch(() => {});
+    const leftTo = await page.evaluate(() => location.pathname);
     const home = S.find((x) => x.event === "page_view"), play = S.filter((x) => x.event === "click_welcome_play").pop();
     check("the welcome page: page_view as \"" + (home && home.params.page) + "\", ▶ Play sent as " + (play && play.event) + " (control " + (play && play.params.control) + ")",
       home && home.params.page === "home" && play && play.params.control === "welcome-play" && play.params.page === "home", S);
+    check("...and then ▶ Play goes on to play (" + leftTo + ")", /\/play$/.test(leftTo), leftTo);
+    await page.goto(BASE + "index.html", { waitUntil: "networkidle2" });
     // (the event names: an id's or a menu key's, GA4's form - what has digits or comes from the code stays ui_click)
     const names = await page.evaluate(() => ["btn-board-menu", "menu:menu.newGame", "menu:menu.manageSessions", "roster-stats-btn@players-panel", "highlights-ok-#", "words:board.menu"].map((c) => {
       const m = /^menu:menu\.([A-Za-z]+)$/.exec(c); let b; if (m) b = "menu_" + m[1]; else if (/^[A-Za-z][\w-]*$/.test(c)) b = c.replace(/^btn-/, ""); else return "ui_click";
