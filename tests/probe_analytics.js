@@ -3,7 +3,7 @@
 // wisles this app offers"). Google's scripts are never fetched: the browser's requests to
 // googletagmanager.com are answered with an empty script and noted; what would go is read from the
 // dataLayer and PMCAnalytics.sent.
-// - nothing chosen on the device: on with the app's own G-NJD8BS0WKW (gtag.js for it) - but not in a
+// - nothing chosen on the device: on with the app's own Tag Manager container GTM-TCHN9LWS (gtm.js; its GA4 tags send to G-NJD8BS0WKW) - but not in a
 //   browser a test drives (navigator.webdriver: no request at all - the probes never count);
 // - turned off on the device: no request to Google, no dataLayer, nothing sent - clicks or not;
 // - Backup & Restore › 📊 Usage tracking: "nope" isn't an ID (the message says so); "gtm-test123" turns it on
@@ -86,8 +86,23 @@ const NAME = "Zanzibar Quill";
     await human.goto(BASE, { waitUntil: "networkidle2" });
     await sleep(700);
     const own = await human.evaluate(() => ({ id: window.PMCAnalytics.id(), builtIn: window.PMCAnalytics.builtIn, sent: window.PMCAnalytics.sent.map((x) => x.event), summary: document.getElementById("usage-panel-summary").textContent }));
-    check("nothing chosen, anyone's browser: on with the app's own " + own.id + " - gtag.js fetched (" + google.join(", ") + "), " + own.sent.join(", ") + "; \"" + own.summary + "\"",
-      own.id === "G-NJD8BS0WKW" && own.builtIn === "G-NJD8BS0WKW" && google.some((u) => /gtag\/js\?id=G-NJD8BS0WKW$/.test(u)) && own.sent.join() === "page_view" && own.summary === "On: G-NJD8BS0WKW, on this device.", { own, google });
+    check("nothing chosen, anyone's browser: on with the app's own " + own.id + " - gtm.js fetched (" + google.join(", ") + "), " + own.sent.join(", ") + "; \"" + own.summary + "\"",
+      own.id === "GTM-TCHN9LWS" && own.builtIn === "GTM-TCHN9LWS" && google.some((u) => /gtm\.js\?id=GTM-TCHN9LWS$/.test(u)) && !google.some((u) => /gtag\/js/.test(u)) && own.sent.join() === "page_view" && own.summary === "On: GTM-TCHN9LWS, on this device.", { own, google });
+    // (the container takes each event by its name - the only way in: no gtag.js event beside it)
+    await human.evaluate(() => document.getElementById("btn-toggle-players-panel").click());
+    await sleep(300);
+    const tm = await human.evaluate(() => ({
+      objects: window.dataLayer.filter((x) => Object.prototype.toString.call(x) === "[object Object]" && typeof x.event === "string").map((x) => x.event),
+      gtagEvents: window.dataLayer.filter((x) => Object.prototype.toString.call(x) === "[object Arguments]" && x[0] === "event").length
+    }));
+    check("…the container takes the events by name (" + tm.objects.join(", ") + "), and nothing goes beside it (" + tm.gtagEvents + " gtag events)",
+      tm.objects.indexOf("gtm.js") !== -1 && tm.objects.indexOf("page_view") !== -1 && tm.objects.indexOf("click_toggle_players_panel") !== -1 && tm.gtagEvents === 0, tm);
+    // (a device that kept the old built-in GA4 ID takes the container)
+    await human.evaluate(() => localStorage.setItem("poolMasterCounter.analyticsId.v1", "G-NJD8BS0WKW"));
+    await human.reload({ waitUntil: "networkidle2" });
+    await sleep(500);
+    const legacy = await human.evaluate(() => window.PMCAnalytics.id());
+    check("a device that kept the old built-in G-NJD8BS0WKW: the container instead (" + legacy + ")", legacy === "GTM-TCHN9LWS", legacy);
     await human.close();
     google.length = 0;
 
@@ -189,7 +204,7 @@ const NAME = "Zanzibar Quill";
     await page.evaluate(() => { document.getElementById("usage-id-input").value = ""; });
     await click("#btn-usage-on");
     const back = await page.evaluate(() => ({ id: window.PMCAnalytics.id(), kept: localStorage.getItem("poolMasterCounter.analyticsId.v1") }));
-    check("Turn on with nothing typed: the app's own " + back.id, back.id === "G-NJD8BS0WKW" && back.kept === "G-NJD8BS0WKW", back);
+    check("Turn on with nothing typed: the app's own " + back.id, back.id === "GTM-TCHN9LWS" && back.kept === "GTM-TCHN9LWS", back);
 
     // ---- a Google Analytics ID ----
     google.length = 0;

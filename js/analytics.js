@@ -29,7 +29,11 @@
 //   ID), builtIn, track(name, params), screen(name), sent (tests: what went, newest last) }
 (function () {
   "use strict";
-  var KEY = "poolMasterCounter.analyticsId.v1", ID_RE = /^(G|GTM)-[A-Z0-9]{4,14}$/, BUILT_IN = "G-NJD8BS0WKW";
+  // The built-in: the site's own Tag Manager container since 2026-12-07 (the owner: "i need you to access my
+  // GTM and set it up for me" - its tag "GTM-TCHN9LWS"). Its Google tag sends to the GA4 property
+  // G-NJD8BS0WKW, and one GA4 event tag sends every event below with its words - the only way in, so
+  // nothing is counted twice. A device that kept the old built-in GA4 ID takes the container instead.
+  var KEY = "poolMasterCounter.analyticsId.v1", ID_RE = /^(G|GTM)-[A-Z0-9]{4,14}$/, BUILT_IN = "GTM-TCHN9LWS", OLD_BUILT_IN = "G-NJD8BS0WKW";
   var ver = ((document.currentScript && document.currentScript.src || "").match(/[?&]v=([\w-]+)/) || [])[1] || "";
   var id = "", started = [], screenNow = "main", sent = [];
   var OWN = ["control", "area", "opening", "choice", "game_type", "unit", "target", "team", "rotating_teams", "via", "mode", "player_ref", "won_race", "players_now"];
@@ -39,6 +43,7 @@
     var v = null;
     try { v = localStorage.getItem(KEY); } catch (e) {}
     if (v === "off") return "";
+    if (v === OLD_BUILT_IN) return BUILT_IN;
     if (v && ID_RE.test(v)) return v;
     return navigator.webdriver ? "" : BUILT_IN;
   }
@@ -80,8 +85,18 @@
     if (sent.length > 300) sent.shift();
     // (Tag Manager keeps what each push says until a later one changes it: every event's own words cleared
     // first, so a click doesn't carry the last setting's choice)
-    if (gtm()) { var o = { event: name }; OWN.forEach(function (x) { o[x] = undefined; }); for (k in p) o[k] = p[k]; if (done) { o.eventCallback = done; o.eventTimeout = LEAVE_WAIT_MS; } window.dataLayer.push(o); }
-    else { p.send_to = id; if (done) { p.event_callback = done; p.event_timeout = LEAVE_WAIT_MS; } gtag("event", name, p); }
+    if (gtm()) { layerPush(name, p, done); return; }
+    p.send_to = id;
+    if (done) { p.event_callback = done; p.event_timeout = LEAVE_WAIT_MS; }
+    gtag("event", name, p);
+  }
+  // (an event as Tag Manager takes it: its name as `event`, its words beside)
+  function layerPush(name, p, done) {
+    var o = { event: name }, k;
+    OWN.forEach(function (x) { o[x] = undefined; });
+    for (k in p) if (Object.prototype.hasOwnProperty.call(p, k)) o[k] = p[k];
+    if (done) { o.eventCallback = done; o.eventTimeout = LEAVE_WAIT_MS; }
+    window.dataLayer.push(o);
   }
   function screen(name) {
     name = String(name || "main").replace(/[^\w-]/g, "").slice(0, 40) || "main";
