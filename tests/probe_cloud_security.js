@@ -757,8 +757,10 @@ function hostileDocs() {
       await ml.waitForFunction(() => document.querySelectorAll("ul.contact-list li").length > 0, { timeout: 8000 }).catch(() => {});
       const listed = await ml.$$eval("ul.contact-list li", (lis) => lis.map((li) => li.textContent));
       const cp = await pwned(ml);
-      check("➕ the Club's contacts drawn as text: the hostile name listed as it is, an address that isn't one and __proto__ left out - nothing ran",
-        listed.length === 1 && listed[0].includes("<img src=x onerror=window.__pwned=4>Cy") && !cp.flag && !cp.marker && !cp.handlers && (await ml.$$eval("ul.contact-list img", (x) => x.length)) === 0, { listed, cp });
+      // (2026-12-07: a contact with no usable address is still a player to add - by name, "name only")
+      check("➕ the Club's contacts drawn as text: the hostile name listed as it is; an address that isn't one never shown (that contact: name only); __proto__ left out - nothing ran",
+        listed.length === 3 && listed.some((t) => t.includes("<img src=x onerror=window.__pwned=4>Cy") && t.includes("cy@example.com")) && listed.some((t) => t.startsWith("Ok Name") && t.includes("name only")) && listed.some((t) => t.startsWith("Quote\"Name") && t.includes("name only")) &&
+        !listed.some((t) => /javascript|<b>|proto/.test(t)) && !cp.flag && !cp.marker && !cp.handlers && (await ml.$$eval("ul.contact-list img", (x) => x.length)) === 0, { listed, cp });
     }
 
     check("no page errors", errors.length === 0, errors);

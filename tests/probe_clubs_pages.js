@@ -217,7 +217,8 @@ const poolDay = (ms) => new Date(ms - 5 * 3600 * 1000).toISOString().slice(0, 10
     const pwned = (pg) => pg.evaluate(() => ({ flag: window.__pwned || null, img: document.querySelectorAll("img[src='x'], img[src='y']").length }));
 
     // ---- the people and their Clubs ----
-    const HOSTILE_PLAYER = "<img src=x onerror=\"window.__pwned='roster'\">Hal";
+    // (each word capitalised, 40 characters at most: as a scoreboard writes a player's name, which ➕ Add players does too)
+    const HOSTILE_PLAYER = "<img Src=x Onerror=\"__pwned='pl'\">Hal";
     const HOSTILE_IMPORT = "<img src=y onerror=\"window.__pwned='import'\">Zoe";
     const bill = await makeUser("Bill Owner", "bill.clubs@example.com", "corner pocket at Bill's");
     const bob = await makeUser("Bob Bar", "bob.clubs@example.com", "the bar table is short");
@@ -251,11 +252,14 @@ const poolDay = (ms) => new Date(ms - 5 * 3600 * 1000).toISOString().slice(0, 10
     check("…its Players, Sessions and games, and Leaderboard blocks", blocks.every(Boolean), blocks);
 
     // ---- ➕ a player: the same email AND phone as Bob's Luc - the same player, automatically ----
+    const addBlock = await b.evaluate(() => { const sec = document.querySelector("#spaceCard [data-block=contacts]"); return { order: [...document.querySelectorAll("#spaceCard section.block")].map((x) => x.getAttribute("data-block")).slice(2, 4).join(), title: sec.querySelector("h3").textContent, help: sec.querySelector("p.help").textContent, form: !!sec.querySelector("form.add-player"), labels: [...sec.querySelectorAll("form.add-player label")].map((l) => l.textContent).join(" | ") }; });
+    check("➕ Add players, right under Players: “A name is enough - no email or phone number needed.”, the form - Player's name | Email (optional) | Phone (optional)",
+      addBlock.order === "roster,contacts" && addBlock.title === "➕ Add players" && addBlock.help.startsWith("A name is enough - no email or phone number needed.") && addBlock.form && addBlock.labels === "Player's name | Email (optional) | Phone (optional)", addBlock);
     await type(b, "#sp-add-name", "Lucas");
     await type(b, "#sp-add-email", "luc@example.com");
     await type(b, "#sp-add-phone", "+1 (555) 010-1234");
     await b.click("#spaceCard form.add-player button[type=submit]");
-    s = await blockNote(b, "roster", /on the roster now/);
+    s = await blockNote(b, "contacts", /on the roster now/);
     let rows = await rosterRows(b);
     const lucas = rows.find((x) => x.name === "Lucas");
     check("➕ add “Lucas” with Luc's email and phone (he plays at Bob's): no candidates to pick from (Bob's Club isn't Bill's) - the same player automatically: “…the same email and phone as a player already known, so their history comes along.”",
@@ -269,19 +273,19 @@ const poolDay = (ms) => new Date(ms - 5 * 3600 * 1000).toISOString().slice(0, 10
     check("➕ add “Dana” (no email or phone): “Is Dana one of these players?” - Dana of Bill's Thursday (same name, “Plays in Bill's Thursday (C-000003)”, her email), This is them / No - a new player / Cancel",
       picker && picker.ask === "Is Dana one of these players?" && picker.rows.length === 1 && /same name/.test(picker.rows[0]) && picker.rows[0].includes("Plays in Bill's Thursday (C-000003)") && picker.rows[0].includes("dana@example.com") && picker.buttons.join() === "This is them,No - a new player,Cancel", picker);
     await clickButton(b, "#spaceCard .picker", "This is them");
-    s = await blockNote(b, "roster", /on the roster now/);
+    s = await blockNote(b, "contacts", /on the roster now/);
     rows = await rosterRows(b);
     check("…This is them: “Dana is on the roster now, with their history.” - the same player as at Bill's Thursday", s === "Dana is on the roster now, with their history." && rows.some((x) => x.name === "Dana" && x.id === danaA2) && !(await b.$("#spaceCard .picker")), { s, rows });
     await type(b, "#sp-add-name", "Eve");
     await b.click("#spaceCard form.add-player button[type=submit]");
     await b.waitForSelector("#spaceCard .picker", { timeout: 8000 }).catch(() => {});
     await clickButton(b, "#spaceCard .picker", "No - a new player");
-    s = await blockNote(b, "roster", /on the roster now/);
+    s = await blockNote(b, "contacts", /on the roster now/);
     rows = await rosterRows(b);
     check("➕ “Eve” (an Eve at Bill's Thursday): No - a new player - “Eve is on the roster now, as a new player.” (a new player, not Thursday's Eve)", s === "Eve is on the roster now, as a new player." && rows.some((x) => x.name === "Eve"), { s, rows });
     await type(b, "#sp-add-name", HOSTILE_PLAYER);
     await b.click("#spaceCard form.add-player button[type=submit]");
-    s = await blockNote(b, "roster", /on the roster now/);
+    s = await blockNote(b, "contacts", /on the roster now/);
     await waitRoster(b, HOSTILE_PLAYER);
     check("➕ a hostile name: added and drawn as text (its own bold <bdi>), nothing run", s === HOSTILE_PLAYER + " is on the roster now, as a new player." && (await rosterRows(b)).some((x) => x.name === HOSTILE_PLAYER) && !(await pwned(b)).flag && !(await pwned(b)).img, { s, p: await pwned(b) });
     await type(b, "#sp-add-name", "eve");
@@ -292,6 +296,10 @@ const poolDay = (ms) => new Date(ms - 5 * 3600 * 1000).toISOString().slice(0, 10
     s = await waitText(b, "#sp-add-name-error", /name/);
     check("…“eve” again: the candidates say who is “Already on this roster”; a new one with a name taken here: under the field - “Another player in this Club has that name.”", here2.some((t) => /Already on this roster/.test(t)) && s === "Another player in this Club has that name.", { here2, s });
     await type(b, "#sp-add-name", "");
+    // (each one on the Club's scoreboard list too - its state document's players - as the app adds one: off the table)
+    const stateDoc = (await call(bill, "POST", "spaces/" + A.id + "/docs/get", { keys: ["poolMasterCounter.state.v2"] })).data.docs.find((d) => d.key === "poolMasterCounter.state.v2");
+    const boardPlayers = stateDoc && !stateDoc.deleted ? JSON.parse(stateDoc.value).players : [];
+    check("…each one added is on the Club's scoreboard too (its players: Lucas, Dana, Eve, the hostile name - off the table, no team)", ["Lucas", "Dana", "Eve", HOSTILE_PLAYER].every((n) => boardPlayers.some((p) => p.name === n && p.playing === false && p.teamId === null)) && boardPlayers.filter((p) => p.name === "Eve").length === 1, boardPlayers.map((p) => p.name));
 
     // ---- ✏️ contact details: allowed (Bill manages every Club Dana is in) and refused (Lucas also plays at Bob's) ----
     await rosterButton(b, "Dana", "Edit…");

@@ -297,10 +297,24 @@ A bad `cursor`, `limit`, `q` or `deleted` → `400 invalid_input`.
   (`/login`, a password reset) or lists their spaces (`GET /spaces`, `GET /spaces/invites`) - linked to its
   `playerName` when it names one that's free - except for a space they left, or whose invitation they
   declined, before (that one waits in `GET /spaces/invites` to be accepted or declined), or past the member
-  limits. `/manage`'s **➕ Add players from your contacts** reads the space's managers-only contacts document
-  (`private:poolMasterCounter.contacts.v1`, name → `{ email, … }`), lists those with an email who aren't
-  members or invited yet (text only), and sends one invitation per ticked contact with their name as
-  `playerName`. The email (generic, same rules: no names, no token) links to `/manage`. Invitations last 14 days.
+  limits. `/manage`'s **➕ Add players** (2026-12-07, the owner: "As a club manager i need to be able to add
+  players to the club, either from the contact list, even if they don't have email or phone number, or just
+  type their name in the add player") puts players on the Club's list - the `players` of its scoreboard state
+  document (`poolMasterCounter.state.v2`) - from a typed name or from the space's managers-only contacts document
+  (`private:poolMasterCounter.contacts.v1`, name → `{ email, phone, … }`; every contact is listed, text only,
+  with or without an email or a phone). One `docs/write` on the versions just read (`docs/get`): the state with
+  the new `{ id, name, voice, playing: false, teamId: null, balls: 0 }` entries appended (nothing else touched),
+  the day added in `poolMasterCounter.playerAdded.v1`, the name out of `poolMasterCounter.removedPlayers.v1` and
+  `poolMasterCounter.graveyardPlayers.v1`; a `409` is read again and retried (3 times). A scoreboard open in the
+  Club merges it like another device's change. A ticked contact with an email who isn't a member or invited yet
+  also gets one invitation with their name as `playerName`. The email (generic, same rules: no names, no token)
+  links to `/manage`. Invitations last 14 days. **With Clubs part 2** (merged 2026-12-07, the owner: "i need to be
+  able to add players to a club without having their email or phone numbers"): ➕ Add players sits under Players
+  and each player goes on the Club's **roster** first (`POST /spaces/:id/players`, a name alone is enough - email
+  and phone optional; the candidates asked first, docs/clubs-api.md), then on the scoreboard's list as above. Ticked
+  contacts go the same way one by one: the same email and phone - that player; someone who may already play in the
+  manager's Clubs - asked about one at a time afterwards; an email or phone the server won't take - left out, the
+  rest kept.
 - **Become a manager.** A player (`POST /spaces/:id/request-manager`) or anyone with the code
   (`POST /spaces/join` with `as: "manager"`) asks; the owner or a site manager answers. The owner and
   every site manager get a short email - **no token, no names, no session name** (anyone can make up

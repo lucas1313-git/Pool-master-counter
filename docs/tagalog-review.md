@@ -6,7 +6,7 @@ Some are English on purpose - the app's Taglish keeps a few pool and app words a
 practice, Winner stays, bracket). Keep those where they read naturally; translate the rest.
 Written by `node tests/tagalog_review.js` - run it again after changes.
 
-## Identical to English (272)
+## Identical to English (286)
 
 | Key | English (= Tagalog now) |
 |---|---|
@@ -212,6 +212,13 @@ Written by `node tests/tagalog_review.js` - run it again after changes.
 | `endNight.standings` | Standings |
 | `race2.statusOne` | 🏁 Race 1 · race 2: |
 | `race2.statusTwo` | 🏁 Race 2 · race 1: |
+| `admin.linkFromAccount` | 🛡 Site admin |
+| `admin.managerCountOne` | 1 manager |
+| `admin.title` | 🛡 Site admin |
+| `manage.codeLabel` | Invite code |
+| `manage.codeTitle` | Invite code |
+| `manage.roleManager` | Manager |
+| `manage.siteManagerBadge` | Site manager |
 | `acct.email` | Email |
 | `acct.password` | Password |
 | `report.colRating` | Rating |
@@ -282,6 +289,13 @@ Written by `node tests/tagalog_review.js` - run it again after changes.
 | `history.type.headToHead` | ⚔️ Head-to-head |
 | `leaderboard.whyTermRating` | Rating: ÷ 20 = |
 | `board.quickSettings` | Quick settings |
+| `welcome.tournament` | 🏆 Tournament |
+| `welcome.league` | 🏅 League |
+| `cloud.summaryOnline` | Online: (). |
+| `cloud.online` | ☁️ Online |
+| `cloud.roleManager` | Manager |
+| `cloud.rolePlayer` | Player |
+| `cloud.codeLabel` | Invite code |
 
 ## Mostly English words (18)
 

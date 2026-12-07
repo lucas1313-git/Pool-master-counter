@@ -22,6 +22,8 @@
 //   buttons, no ✏️ Fix a score, a forced tap and a direct save refused, nothing ever pushed, no refusal loop;
 //   then 🙋 Ask to be a manager from the panel (a manager request waiting for A);
 // - A scores on device 1: B sees it after a poll, without a reload;
+// - ➕ a player typed on /manage › Add players (no email, no phone): on the Club's roster and in its state, on A's and B's scoreboards
+//   after a poll, A's next game saved with her still on the list;
 // - two managers at once (A and C): the 409 path (C's pull missed A's game) and the pull path (C offline,
 //   A scores meanwhile) - both games kept every time, the race's wins added up; offline: the queue kept in the
 //   record, pushed once back online; a note changed on both: the session's kept, C's copy listed under ☁️ and
@@ -556,6 +558,37 @@ function game(min, w, l) {
     const bLoads1 = await b.evaluate(() => performance.getEntriesByType("navigation").length + ":" + performance.timeOrigin);
     check("B sees it after a poll, without a reload: stored, and Luc's card drawn again with his new win", !!bSaw && !!bCard1 && bLoads1 === bLoads0, { bCard0, bCard1 });
 
+    // ==== ➕ a player added on /manage (2026-12-07, the owner: "As a club manager i need to be able to add players to the
+    // club ... even if they don't have email or phone number, or just type their name in the add player"): A, on
+    // the Club's page in another tab, types a name - it's in the Club's state on the server, and both scoreboards
+    // (A's, a manager's; B's, a player's) show the new player after a poll, without a reload, the games as they were;
+    // A then scores again and nothing of it is lost ====
+    const mg = await a1.browserContext().newPage();
+    mg.on("pageerror", (e) => errors.push("A's /manage: " + e.message));
+    await mg.goto(ORIGIN + "/manage.html", { waitUntil: "networkidle2" });
+    await mg.waitForFunction(() => [...document.querySelectorAll("#spaceList button.open-row")].length > 0, { timeout: 10000 }).catch(() => {});
+    await mg.evaluate(() => { const row = [...document.querySelectorAll("#spaceList button.open-row")].find((x) => x.querySelector(".row-title").textContent === "Tuesday 8-Ball"); if (row) row.click(); });
+    await mg.waitForSelector("#sp-add-name", { visible: true, timeout: 10000 }).catch(() => {});
+    const sBeforeAdd = await serverState(A, spaceId);
+    await mg.type("#sp-add-name", "typed tess");
+    await mg.evaluate(() => { const b = [...document.querySelectorAll("#spaceCard [data-block=contacts] button")].find((x) => x.textContent.trim() === "Add player"); if (b) b.click(); });
+    const addNote = await until(() => mg.evaluate(() => { const t = document.querySelector("#spaceCard [data-block=contacts] > p.status").textContent; return /on the roster now/.test(t) && t; }), 10000, 200);
+    const sAdded = await serverState(A, spaceId);
+    check("➕ /manage › Add players: A types “typed tess” (no email, no phone) - “Typed Tess is on the roster now, as a new player.”, in the Club's state on the server, its games and wins as they were",
+      addNote === "Typed Tess is on the roster now, as a new player." && sAdded.players.some((p) => p.name === "Typed Tess" && p.playing === false) && sAdded.players.length === sBeforeAdd.players.length + 1 &&
+      sAdded.gameHistory.length === sBeforeAdd.gameHistory.length && JSON.stringify(sAdded.playerWins) === JSON.stringify(sBeforeAdd.playerWins), { addNote, players: sAdded.players.map((p) => p.name) });
+    await mg.close();
+    await a1.bringToFront();
+    const onBoard = (pg) => until(() => pg.evaluate((k) => JSON.parse(localStorage.getItem(k)).players.some((p) => p.name === "Typed Tess"), STATE), 25000, 300);
+    const aGotTess = await onBoard(a1), bGotTess = await onBoard(b);
+    const aDrawn = await until(() => a1.evaluate(() => /Typed Tess/.test(document.getElementById("roster-list").textContent)), 6000, 200);
+    check("...A's scoreboard (a manager's) takes her in after a poll, without a reload, and so does B's (a player's)", !!aGotTess && !!bGotTess && !!aDrawn && (await b.evaluate(() => performance.getEntriesByType("navigation").length + ":" + performance.timeOrigin)) === bLoads0, { aGotTess, bGotTess, aDrawn });
+    await fixScore(a1, "Kim", "Bob");
+    await synced(a1);
+    const sAfterAdd = await serverState(A, spaceId);
+    check("...A scores again (✏️ Kim beats Bob): saved, Tess still on the list - the two changes came together", sAfterAdd.gameHistory.length === sAdded.gameHistory.length + 1 && sAfterAdd.players.some((p) => p.name === "Typed Tess") && wins(sAfterAdd, "Kim") === wins(sAdded, "Kim") + 1,
+      { players: sAfterAdd.players.map((p) => p.name), wins: sAfterAdd.playerWins });
+
     // ==== B can't score ====
     const bButtons = await b.evaluate(() => { const all = [...document.querySelectorAll("#scoreboard button.btn-ball")]; return { n: all.length, enabled: all.filter((x) => !x.disabled).length }; });
     const bMenu = await b.evaluate(() => {
@@ -630,7 +663,8 @@ function game(min, w, l) {
     check("C, a manager, works from the session and can score (no view-only line)", !cNow.viewOnly && cNow.role === "manager", cNow);
     const cPrivate = await c.evaluate((k) => Promise.all([window.PMCBigStore.load("resetSnapshots", null), window.PMCBigStore.load("cameraEnrollments", null)]).then((v) => ({ contacts: localStorage.getItem(k), snaps: v[0], camera: v[1] })), CONTACTS);
     check("🔒 ...and a manager's device does get the managers-only documents: the contacts, the camera samples, the 7 MB of Recover Data copies (from their parts)",
-      cPrivate.contacts === local[CONTACTS] && JSON.stringify(cPrivate.camera) === JSON.stringify(camLocal) && JSON.stringify(cPrivate.snaps) === JSON.stringify(bigLocal),
+      // (A's contacts as they are now: the player typed on /manage got her own entry - a device id - on A's scoreboard)
+      cPrivate.contacts === (await a1.evaluate((k) => localStorage.getItem(k), CONTACTS)) && /Typed Tess/.test(cPrivate.contacts) && JSON.stringify(cPrivate.camera) === JSON.stringify(camLocal) && JSON.stringify(cPrivate.snaps) === JSON.stringify(bigLocal),
       { contacts: cPrivate.contacts, camera: cPrivate.camera, snaps: cPrivate.snaps && cPrivate.snaps.length });
 
     // ==== two managers at once: the 409 path (C's pull didn't see A's game) ====

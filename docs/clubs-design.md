@@ -148,6 +148,10 @@ Leaderboard and ratings can span Clubs.
    kept in the ☁️ panel, that game never retried. A ✏️ winner change voids the Club's copy and sends the game again
    under a clientId of its own - a millisecond later when its new result is one the Club holds voided (the dedup
    key's unique index counts voided games).
+   **/manage's ➕ Add players** (2026-12-07, merged with the other session's name-only form - the owner: "i need to
+   be able to add players to a club without having their email or phone numbers"): one form under Players - a name
+   is enough, email and phone optional - and the Club's contacts (any contact, with or without an email or a phone);
+   each goes on the Club's roster (matched as above) and on its scoreboard's list (docs/sessions-api.md).
 3. **Security pass** on both (red team, as before). **Backend done 2026-12-07**:
    [docs/security-review-2026-12-07-clubs-part-2.md](security-review-2026-12-07-clubs-part-2.md) (decision 4
    narrowed, the rating replay's cost, storage counting; the pages and the app still to review).

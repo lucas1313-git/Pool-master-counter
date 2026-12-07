@@ -116,6 +116,9 @@ ul.contact-list .check-line { align-items: flex-start; padding: 6px 0; }
 ul.contact-list input { margin-top: 2px; }
 .contact-words { display: flex; flex-wrap: wrap; gap: 0 10px; min-width: 0; overflow-wrap: anywhere; }
 form.contacts-form { gap: 8px; }
+/* ➕ Add players: the add form (form.add-player, below), then the contacts */
+h4.sub { margin: 18px 0 6px; font-size: 1rem; }
+.contact-none, .contact-onlist { font-style: italic; }
 
 /* the invite code: big, spaced, easy to read out at the table */
 .code {

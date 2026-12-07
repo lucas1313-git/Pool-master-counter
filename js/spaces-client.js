@@ -428,11 +428,14 @@
       if (/^(__proto__|constructor|prototype)$/.test(raw)) return;
       var entry = map[raw], name = norm(raw);
       var email = entry && typeof entry === "object" && typeof entry.email === "string" ? entry.email.trim() : "";
+      var phone = entry && typeof entry === "object" && typeof entry.phone === "string" ? norm(entry.phone) : "";
       if (!name || chars(name) > 80 || /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/.test(name)) return;
-      if (!email || email.length > 254 || !EMAIL_RE.test(email)) return;
+      // (2026-12-07: a contact with no email, or one that isn't an address, is still a player to add - by name)
+      if (!email || email.length > 254 || !EMAIL_RE.test(email)) email = "";
+      if (!/^[0-9+().\- ]{3,30}$/.test(phone)) phone = "";
       if (seen[name.toLowerCase()]) return;
       seen[name.toLowerCase()] = true;
-      out.push({ name: name, email: email });
+      out.push({ name: name, email: email, phone: phone });
     });
     return out.sort(function (a, b) { return a.name.localeCompare(b.name); });
   }
@@ -466,6 +469,140 @@
         try { return JSON.parse(text); } catch (e) { return null; }
       });
     });
+  }
+
+  // ---- ➕ players put straight on a Club's list (2026-12-07, the owner: "As a club manager i need to be able to add
+  // players to the club, either from the contact list, even if they don't have email or phone number, or just type
+  // their name in the add player"): the Club's list is the "players" of its scoreboard state document, so a name
+  // goes there as the app's own Add would put it (js/app.js addPlayer: off the table, no team) - with the day it
+  // was added, and out of the removed and hidden names - in one all-or-nothing write on the versions just read.
+  // A scoreboard open in the Club takes it in like any other device's change (js/cloud-sync.js merges players
+  // one by one). Nobody needs an account, an email or a phone number to be on the list. ----
+  var ADDED_KEY = "poolMasterCounter.playerAdded.v1", REMOVED_KEY = "poolMasterCounter.removedPlayers.v1", HIDDEN_KEY = "poolMasterCounter.graveyardPlayers.v1";
+  var MAX_DOC_BYTES = 1400000, PART_CHARS = 400000, PLAYER_NAME_MAX = 40, ROSTER_MAX = 2000;
+  // a name as the scoreboard writes it: one space between words, each word's first letter a capital
+  function playerNameOf(text) {
+    return norm(text).replace(/\S+/g, function (w) { return w.charAt(0).toUpperCase() + w.slice(1); });
+  }
+  function nameKey(n) { return norm(n).toLowerCase(); }
+  function utf8Length(text) {
+    try { return new TextEncoder().encode(text).length; } catch (e) { return text.length * 3; }
+  }
+  // → Promise<{ key: { there, version, value (parsed), asText, parts: [{ key, version }] } } | { error: r }>
+  function readDocsForWrite(id, keys) {
+    return A.api("POST", path("spaces", id, "docs", "get"), { keys: keys }).then(function (r) {
+      if (!r.ok || !Array.isArray(r.data.docs)) return { error: r };
+      var out = Object.create(null), jobs = [];
+      keys.forEach(function (k) { out[k] = { there: false, version: 0, value: null, asText: true, parts: [] }; });
+      r.data.docs.forEach(function (d) {
+        if (!d || typeof d.key !== "string" || !out[d.key]) return;
+        var o = out[d.key];
+        o.version = typeof d.version === "number" ? d.version : 0;
+        if (d.deleted) return;
+        var v = d.value, m = v && typeof v === "object" && !Array.isArray(v) ? v.$pmcParts : null;
+        var take = function (value) {
+          o.asText = typeof value === "string";
+          if (o.asText) { try { value = JSON.parse(value); } catch (e) { value = null; } }
+          if (value && typeof value === "object") { o.there = true; o.value = value; }
+          else o.bad = true;
+        };
+        if (!m) { take(v); return; }
+        if (m.v !== 1 || typeof m.gen !== "string" || !/^[A-Za-z0-9]{8,64}$/.test(m.gen) || !(m.count >= 1 && m.count <= 40 && Math.floor(m.count) === m.count) || typeof m.length !== "number") { o.bad = true; return; }
+        var partKeys = [];
+        for (var i = 0; i < m.count; i++) partKeys.push(d.key + ":part:" + m.gen + ":" + i);
+        jobs.push(A.api("POST", path("spaces", id, "docs", "get"), { keys: partKeys }).then(function (pr) {
+          var got = Object.create(null);
+          if (pr.ok && Array.isArray(pr.data.docs)) pr.data.docs.forEach(function (doc) {
+            if (doc && typeof doc.key === "string" && typeof doc.value === "string" && !doc.deleted) { got[doc.key] = doc.value; o.parts.push({ key: doc.key, version: doc.version }); }
+          });
+          var text = partKeys.map(function (k) { return got[k] === undefined ? "" : got[k]; }).join("");
+          if (!partKeys.every(function (k) { return got[k] !== undefined; }) || text.length !== m.length) { o.bad = true; return; }
+          var whole = null;
+          try { whole = JSON.parse(text); } catch (e) { o.bad = true; return; }
+          take(whole);
+        }));
+      });
+      return Promise.all(jobs).then(function () { return out; });
+    });
+  }
+  // the ops that write a document's new value the way it was kept (a JSON text or an object; in parts when big)
+  function opsForDoc(key, doc, value) {
+    var send = doc.asText ? JSON.stringify(value) : value;
+    var text = JSON.stringify(send);
+    var old = doc.parts.map(function (p) { return { key: p.key, baseVersion: p.version, delete: true }; });
+    if (utf8Length(text) <= MAX_DOC_BYTES) return [{ key: key, baseVersion: doc.version, value: send }].concat(old);
+    var gen = "", ops = [], at = 0, i = 0;
+    while (gen.length < 16) gen += Math.random().toString(36).slice(2);
+    gen = gen.slice(0, 16);
+    while (at < text.length) {
+      var end = Math.min(text.length, at + PART_CHARS), c = text.charCodeAt(end - 1);
+      if (end < text.length && c >= 0xd800 && c <= 0xdbff) end--; // (never between a surrogate pair's halves)
+      ops.push({ key: key + ":part:" + gen + ":" + i, baseVersion: 0, value: text.slice(at, end) });
+      at = end;
+      i++;
+    }
+    return ops.concat([{ key: key, baseVersion: doc.version, value: { $pmcParts: { v: 1, gen: gen, count: i, length: text.length } } }], old);
+  }
+  function hasOwn(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+  function playerId() {
+    var now = new Date(), two = function (n) { return (n < 10 ? "0" : "") + n; };
+    return now.getFullYear() + "-" + two(now.getMonth() + 1) + "-" + two(now.getDate()) + "-" + Math.floor(now.getTime() / 1000) + "-" + (Math.random().toString(36) + "0000").slice(2, 6);
+  }
+  // names → Promise<{ ok: true, added: [name], already: [name] } | { ok: false, why: "full"|"shape"|"busy", r? }>
+  function addToRoster(id, names) {
+    var keys = [STATE_KEY, ADDED_KEY, REMOVED_KEY, HIDDEN_KEY];
+    var attempt = function (left) {
+      return readDocsForWrite(id, keys).then(function (docs) {
+        if (docs.error) return { ok: false, why: "error", r: docs.error };
+        var st = docs[STATE_KEY];
+        // (a state this page can't read as the app's - not written over)
+        if (st.bad || (st.there && (Array.isArray(st.value) || !hasOwn(st.value, "players") || !Array.isArray(st.value.players)))) return { ok: false, why: "shape" };
+        var state = st.there ? st.value : { players: [] };
+        var have = Object.create(null), added = [], already = [];
+        state.players.forEach(function (p) { if (p && typeof p === "object" && typeof p.name === "string" && !have[nameKey(p.name)]) have[nameKey(p.name)] = norm(p.name); });
+        names.forEach(function (n) {
+          var k = nameKey(n);
+          if (have[k]) { already.push(have[k]); return; } // (as the list has them: "Pete" for a typed "PETE")
+          have[k] = n;
+          added.push(n);
+        });
+        if (!added.length) return { ok: true, added: [], already: already };
+        if (state.players.length + added.length > ROSTER_MAX) return { ok: false, why: "full" };
+        added.forEach(function (n) {
+          state.players.push({ id: playerId(), name: n, voice: state.players.length % 6, playing: false, teamId: null, balls: 0 });
+        });
+        var ops = opsForDoc(STATE_KEY, st, state);
+        // the day each was added, when the Club keeps none for the name yet
+        var ad = docs[ADDED_KEY];
+        if (!ad.bad && !(ad.there && Array.isArray(ad.value))) {
+          var map = ad.there ? ad.value : {}, known = Object.create(null), changed = false;
+          Object.keys(map).forEach(function (k) { known[nameKey(k)] = true; });
+          added.forEach(function (n) {
+            if (known[nameKey(n)] || /^(__proto__|constructor|prototype)$/.test(n)) return;
+            map[n] = new Date().toISOString();
+            changed = true;
+          });
+          if (changed) ops = ops.concat(opsForDoc(ADDED_KEY, ad, map));
+        }
+        // a name taken off or hidden before is a player again
+        [REMOVED_KEY, HIDDEN_KEY].forEach(function (key) {
+          var d = docs[key];
+          if (!d.there || d.bad || Array.isArray(d.value)) return;
+          var gone = Object.keys(d.value).filter(function (k) { return added.some(function (n) { return nameKey(n) === nameKey(k); }); });
+          if (!gone.length) return;
+          gone.forEach(function (k) { delete d.value[k]; });
+          ops = ops.concat(opsForDoc(key, d, d.value));
+        });
+        if (ops.length > 100) return { ok: false, why: "shape" };
+        return A.api("POST", path("spaces", id, "docs", "write"), { ops: ops }).then(function (w) {
+          if (w.ok) return { ok: true, added: added, already: already };
+          // (a scoreboard saved meanwhile: read again, add again)
+          if (w.status === 409 && left > 0) return attempt(left - 1);
+          return { ok: false, why: w.status === 409 ? "busy" : "error", r: w };
+        });
+      });
+    };
+    return attempt(3);
   }
 
   // ---- one session: its people, requests, invitations, code, settings and activity ----
@@ -538,12 +675,12 @@
     block("you", "manage.youTitle", "Your role");
     block("requests", "manage.requestsTitle", "Waiting for an answer");
     block("roster", "manage.rosterTitle", "Players");
+    block("contacts", "manage.addPlayersTitle", "➕ Add players");
     block("sessions", "manage.sessionsTitle", "Sessions and games");
     block("leaderboard", "manage.leaderboardTitle", "Leaderboard");
     block("members", "manage.membersTitle", "Members");
     block("code", "manage.codeTitle", "Invite code");
     block("invite", "manage.inviteTitle", "Invite by email");
-    block("contacts", "manage.contactsTitle", "➕ Add players from your contacts");
     block("settings", "manage.settingsTitle", "The Club itself");
     block("activity", "manage.activityTitle", "Activity");
 
@@ -762,6 +899,7 @@
         players = (Array.isArray(r.data.players) ? r.data.players : []).filter(function (p) { return p && isId(p.playerId) && typeof p.name === "string"; });
         players.sort(function (a, b) { return a.name.localeCompare(b.name); });
         renderRoster(view, caps(view));
+        if (contactsOpen) renderContacts(view, caps(view));
       });
     }
     function loadSessions(more, mine) {
@@ -867,7 +1005,6 @@
       b.sec.hidden = c.dead;
       if (b.sec.hidden) return;
       body.appendChild(say(el("p", "help"), "manage.rosterHelp", "Everyone who plays in this Club, with or without an account. A player is the same person in every Club they play in."));
-      if (c.members) body.appendChild(addPlayerForm());
       if (players === null) { body.appendChild(say(el("p", "empty"), "acct.loading", "Loading…")); return; }
       var on = players.filter(function (p) { return p.active; }), off = players.filter(function (p) { return !p.active; });
       if (!on.length) body.appendChild(say(el("p", "empty"), "manage.rosterEmpty", "No players on this roster yet."));
@@ -905,32 +1042,38 @@
       });
       return ul;
     }
-    // ➕ add a player: the candidates first (decision 1 - among the players this manager may see); the same email AND
-    // phone as a known player: that player, automatically; otherwise the manager picks one, or a new player
+    // ➕ add a player (2026-12-07, the owner: "i need to be able to add players to a club without having their email or
+    // phone numbers"): a name is enough. The candidates first (decision 1 - among the players this manager may see);
+    // the same email AND phone as a known player: that player, automatically; otherwise the manager picks one, or a
+    // new player. Once on the Club's roster, the player goes on its scoreboard's list too (addToRoster) - drawn in
+    // the ➕ Add players block, its words there
     function addPlayerForm() {
       if (addForm) return addForm.box;
       var f = el("form", "add-player");
       f.method = "post";
       f.noValidate = true;
       var title = say(el("h4"), "manage.addPlayerTitle", "Add a player");
-      var name = field("add", "name", "manage.addPlayerName", "Name in this Club", { max: 320, dir: true });
+      var name = field("add", "name", "manage.addPlayerName", "Player's name", { max: PLAYER_NAME_MAX, dir: true });
       var email = field("add", "email", "manage.addPlayerEmail", "Email (optional)", { type: "email", max: 254 });
       var phone = field("add", "phone", "manage.addPlayerPhone", "Phone (optional)", { type: "tel", max: 40 });
       var hint = say(el("p", "hint"), "manage.addPlayerHint", "With an email and a phone, a player already known by both is recognised at once.");
-      var go = say(el("button", "small-btn go"), "manage.addPlayerButton", "Add the player");
+      var go = say(el("button", "small-btn go"), "manage.addPlayerButton", "Add player");
       go.type = "submit";
       var fields = add(el("div", "fields"), name.box, email.box, phone.box);
       add(f, title, fields, hint, add(el("div", "row-actions"), go));
       var picker = el("div", "add-picker");
       var box = add(el("div", "add-block"), f, picker);
-      addForm = { box: box, form: f, name: name, email: email, phone: phone, go: go, picker: picker };
+      addForm = { box: box, form: f, name: name, email: email, phone: phone, go: go, picker: picker, queue: [] };
       f.addEventListener("submit", function (ev) {
         ev.preventDefault();
         if (go.disabled) return;
-        notes("roster", "", null);
+        notes("contacts", "", null);
         clear(picker);
-        var n = norm(name.input.value), em = email.input.value.trim(), ph = phone.input.value.trim();
-        if (!n || chars(n) > 80) return name.error(["manage.errPlayerName", "Use 1 to 80 characters for the player name."]);
+        addForm.queue = [];
+        addForm.typed = true;
+        var n = playerNameOf(name.input.value), em = email.input.value.trim(), ph = phone.input.value.trim();
+        if (!n) return name.error(["manage.errPlayerNameEmpty", "Type the player's name."]);
+        if (chars(n) > PLAYER_NAME_MAX || /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/.test(n)) return name.error(["manage.errPlayerNameBad", "That name can't be used. Keep it to {{n}} characters.", { n: PLAYER_NAME_MAX }]);
         if (em && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) return email.error(["acct.errEmailInvalid", "Enter an email address like name@example.com."]);
         var q = { name: n };
         if (em) q.email = em;
@@ -941,7 +1084,7 @@
           if (!r.ok) return addFailed(r);
           var list = (Array.isArray(r.data.candidates) ? r.data.candidates : []).filter(function (x) { return x && isId(x.playerId); });
           var auto = list.filter(function (x) { return x.automatic === true; })[0];
-          if (auto && auto.onThisRoster) return notes("roster", "info", ["manage.addAlreadyHere", "{{name}} is already on this roster (the same email and phone).", { name: who(auto.name) }]);
+          if (auto && auto.onThisRoster) return notes("contacts", "info", ["manage.addAlreadyHere", "{{name}} is already on this roster (the same email and phone).", { name: who(auto.name) }]);
           if (auto) return addNow(q, go);
           if (!list.some(function (x) { return !x.onThisRoster; })) return addNow(q, go);
           showPicker(n, q, list);
@@ -955,25 +1098,45 @@
       if (fld === "name") return addForm.name.error(words(r.error, "player"));
       if (fld === "email") return addForm.email.error(words(r.error));
       if (fld === "phone") return addForm.phone.error(words(r.error));
-      return failed("roster", r);
+      return failed("contacts", r);
     }
     function addNow(body, btn) {
       busy(btn, true);
       return A.api("POST", path("spaces", id, "players"), body).then(function (r) {
         busy(btn, false);
         if (!r.ok) {
-          if (r.status === 404 && body.playerId) { clear(addForm.picker); closeConfirm(); return notes("roster", "error", ["manage.errNotFound", "That isn't there any more - it may have been answered, removed or deleted."]); }
+          if (r.status === 404 && body.playerId) { clear(addForm.picker); closeConfirm(); return notes("contacts", "error", ["manage.errNotFound", "That isn't there any more - it may have been answered, removed or deleted."]); }
           clear(addForm.picker);
+          // (a contact asked about: said above, and on to the next one)
+          if (!addForm.typed && !signedOut(r)) { failed("contacts", r); decideNext(); return; }
           return addFailed(r);
         }
         var p = r.data.player || {}, pname = typeof p.name === "string" ? p.name : body.name;
-        [addForm.name, addForm.email, addForm.phone].forEach(function (x) { x.input.value = ""; x.clear(); });
+        if (addForm.typed) [addForm.name, addForm.email, addForm.phone].forEach(function (x) { x.input.value = ""; x.clear(); });
         clear(addForm.picker);
         var w = r.data.matched === "auto" ? ["manage.addedAuto", "{{name}} is on the roster now: the same email and phone as a player already known, so their history comes along.", { name: who(pname) }]
           : r.data.matched === "existing" ? ["manage.addedExisting", "{{name}} is on the roster now, with their history.", { name: who(pname) }]
           : ["manage.addedNew", "{{name}} is on the roster now, as a new player.", { name: who(pname) }];
-        return loadPlayers().then(function () { notes("roster", "ok", w); });
+        // (and on the scoreboard's list, under the name this Club has for them)
+        return onBoard([pname]).then(function (b) {
+          return loadPlayers().then(function () {
+            if (b.ok) notes("contacts", "ok", w);
+            else rosterFailed(b);
+            decideNext();
+          });
+        });
       });
+    }
+    // names → onto the Club's scoreboard list (the players already on it left as they are)
+    function onBoard(names) {
+      names = names.filter(function (n) { return n && chars(n) <= PLAYER_NAME_MAX; });
+      if (!names.length) return Promise.resolve({ ok: true, added: [], already: [] });
+      return addToRoster(id, names);
+    }
+    // the contacts ticked that may already play in the manager's Clubs: asked about one at a time
+    function decideNext() {
+      var x = addForm && addForm.queue.shift();
+      if (x) showPicker(x.name, x.q, x.list);
     }
     // the candidates: pick one ("This one") or a new player
     function showPicker(name, q, list) {
@@ -1012,7 +1175,8 @@
       var fresh = button("small-btn", "manage.candidateNew", "No - a new player");
       var cancel = button("small-btn", "manage.cancel", "Cancel");
       fresh.addEventListener("click", function () { addNow(q, fresh); });
-      cancel.addEventListener("click", function () { clear(pk); addForm.name.input.focus(); });
+      // (Cancel: this one isn't added - the next contact waiting, if any, is asked about)
+      cancel.addEventListener("click", function () { clear(pk); if (addForm.queue.length) decideNext(); else addForm.name.input.focus(); });
       add(actions, fresh, cancel);
       box.appendChild(actions);
       pk.appendChild(box);
@@ -1522,7 +1686,8 @@
       // (the session's players, read once per session: names other members have are left out)
       var taken = Object.create(null);
       members.forEach(function (x) { if (x && x.playerName && x.userId !== m.userId) taken[norm(x.playerName).toLowerCase()] = true; });
-      (rosterId === id && roster ? Promise.resolve(roster) : readDoc(id, STATE_KEY).then(function (value) { roster = rosterNames(value); rosterId = id; return roster; })).then(function (names) {
+      // (read again each time: a scoreboard, or ➕ Add players, may have changed the list since)
+      readDoc(id, STATE_KEY).then(function (value) { roster = rosterNames(value); rosterId = id; return roster; }).then(function (names) {
         var dl = document.getElementById(opts.prefix + "-roster");
         if (!dl) return;
         clear(dl);
@@ -1681,23 +1846,33 @@
       body.appendChild(ul);
     }
 
-    // -- ➕ players from the session's contacts (2026-12-07, the owner: "the manager should be able to add directly
-    // players from the contact list to the session"): its managers-only contacts document (name → { email, … },
-    // written by its managers' apps - checked one by one, drawn as text), those with an email who aren't members
-    // or invited yet; the ones ticked get an email invitation as players under their contact name - and are in as
-    // soon as they sign in with that address --
+    // -- ➕ Add players (2026-12-07, the owner: "the manager should be able to add directly players from the contact
+    // list to the session"; then: "As a club manager i need to be able to add players to the club, either from the
+    // contact list, even if they don't have email or phone number, or just type their name in the add player"; and
+    // "i need to be able to add players to a club without having their email or phone numbers"): a name typed
+    // (addPlayerForm), or the Club's contacts ticked - its managers-only contacts document (name → { email, phone, … },
+    // written by its managers' apps - checked one by one, drawn as text). Each goes on the Club's roster - one player
+    // across Clubs: the same email and phone, that player; someone who may already play in the manager's Clubs, asked
+    // about one at a time; else a new player - and on its scoreboard's list. A contact with an email who isn't a
+    // member or invited yet also gets the email invitation, as a player under their contact name - in as soon as
+    // they sign in --
     function renderContacts(v, c) {
       var b = B.contacts, body = clear(b.body);
       b.sec.hidden = !c.members || c.dead;
       if (b.sec.hidden) return;
-      body.appendChild(say(el("p", "help"), "manage.contactsHelp", "This Club's contacts with an email who aren't in it yet. They're in as soon as they sign in with that address."));
+      body.appendChild(say(el("p", "help"), "manage.addPlayersHelp", "A name is enough - no email or phone number needed. Each player goes on this Club's roster and on its scoreboard."));
+      body.appendChild(addPlayerForm());
+
+      // the Club's contacts
+      body.appendChild(say(el("h4", "sub"), "manage.contactsSub", "From your contacts"));
+      body.appendChild(say(el("p", "help"), "manage.contactsHelp2", "This Club's contacts who aren't on its roster yet - with or without an email or a phone number. A contact with an email is also invited: they're a member as soon as they sign in with that address."));
       if (!contactsOpen) {
         var show = button("small-btn", "manage.contactsShow", "Show the contacts");
         show.addEventListener("click", function () {
           busy(show, true);
-          loadContacts().then(function (ok) {
+          Promise.all([loadContacts(), players === null ? loadPlayers() : null]).then(function (got) {
             busy(show, false);
-            if (!ok) { notes("contacts", "error", ["manage.contactsCantRead", "Couldn't read this Club's contacts. Please try again."]); return; }
+            if (!got[0]) { notes("contacts", "error", ["manage.contactsCantRead", "Couldn't read this Club's contacts. Please try again."]); return; }
             contactsOpen = true;
             renderContacts(view, caps(view));
           });
@@ -1705,8 +1880,10 @@
         body.appendChild(add(el("div", "row-actions"), show));
         return;
       }
-      // (who's in already, or invited: by their address, or the roster name they're linked to or invited as)
-      var inEmails = Object.create(null), inNames = Object.create(null);
+      if (players === null) { body.appendChild(say(el("p", "empty"), "acct.loading", "Loading…")); return; }
+      // (who's a member already, or invited: by their address, or the name they're linked to or invited as; who's on
+      // the roster - or was, and can be put back: by name)
+      var inEmails = Object.create(null), inNames = Object.create(null), onRoster = Object.create(null);
       (Array.isArray(v.members) ? v.members : []).forEach(function (m) {
         if (m && typeof m.email === "string") inEmails[m.email.toLowerCase()] = true;
         if (m && typeof m.playerName === "string") inNames[norm(m.playerName).toLowerCase()] = true;
@@ -1714,8 +1891,15 @@
       (Array.isArray(v.invites) ? v.invites : []).forEach(function (i) {
         if (i && typeof i.playerName === "string") inNames[norm(i.playerName).toLowerCase()] = true;
       });
-      var list = (contacts || []).filter(function (x) { return !inEmails[x.email.toLowerCase()] && !inNames[x.name.toLowerCase()]; });
-      if (!list.length) { body.appendChild(say(el("p", "empty"), "manage.contactsNone", "No contacts with an email left to add.")); return; }
+      players.forEach(function (p) { onRoster[nameKey(p.name)] = true; });
+      // what's left to do for each: put on the roster, invite by email, or both
+      var list = (contacts || []).map(function (x) {
+        var name = playerNameOf(x.name);
+        return { name: name, email: x.email, phone: x.phone, contactName: x.name,
+          listed: !!onRoster[nameKey(name)], toList: !onRoster[nameKey(name)] && chars(name) <= PLAYER_NAME_MAX,
+          toInvite: !!x.email && !inEmails[x.email.toLowerCase()] && !inNames[x.name.toLowerCase()] };
+      }).filter(function (x) { return x.toList || x.toInvite; });
+      if (!list.length) { body.appendChild(say(el("p", "empty"), "manage.contactsNone2", "No contacts left to add.")); return; }
       var f = el("form", "contacts-form");
       f.method = "post";
       f.noValidate = true;
@@ -1731,7 +1915,12 @@
         box.type = "checkbox";
         box.id = opts.prefix + "-contact-" + i;
         boxes.push({ box: box, contact: x });
-        add(lab, box, add(el("span", "contact-words"), el("bdi", "who", x.name), el("bdi", "muted contact-email", x.email)));
+        var wordsOf = add(el("span", "contact-words"), el("bdi", "who", x.contactName));
+        if (x.email) wordsOf.appendChild(el("bdi", "muted contact-email", x.email));
+        else if (x.phone) wordsOf.appendChild(el("bdi", "muted contact-phone", x.phone));
+        else wordsOf.appendChild(say(el("span", "muted contact-none"), "manage.contactNameOnly", "name only"));
+        if (x.listed) wordsOf.appendChild(say(el("span", "muted contact-onlist"), "manage.contactOnList", "on the roster - to invite"));
+        add(lab, box, wordsOf);
         ul.appendChild(add(li, lab));
       });
       f.appendChild(ul);
@@ -1746,30 +1935,101 @@
         var chosen = boxes.filter(function (o) { return o.box.checked; }).map(function (o) { return o.contact; });
         if (!chosen.length) { notes("contacts", "error", ["manage.contactsNoneChosen", "Tick at least one contact first."]); return; }
         notes("contacts", "", null);
+        clear(addForm.picker);
+        addForm.queue = [];
+        addForm.typed = false;
         busy(go, true);
-        // (one at a time: each an invitation like "Invite by email", rate limits and all; the first refusal stops it)
-        var done = 0, stopped = null;
-        chosen.reduce(function (p, x) {
+        // (onto the roster one at a time - the first refusal stops it; those added onto the scoreboard's list in one
+        // write; then the invitations one at a time, each like "Invite by email", rate limits and all)
+        var added = [], undecided = [], stopped = null, toList = chosen.filter(function (x) { return x.toList; });
+        toList.reduce(function (p, x) {
           return p.then(function () {
             if (stopped) return;
-            return A.api("POST", path("spaces", id, "invites"), { email: x.email, playerName: x.name }).then(function (r) {
-              if (r.ok) done++;
-              else stopped = r;
+            return rosterContact(x).then(function (res) {
+              if (res.added) added.push(res.added);
+              else if (res.decide) undecided.push(res.decide);
+              else if (res.stop) stopped = res.stop;
             });
           });
         }, Promise.resolve()).then(function () {
-          busy(go, false);
-          if (stopped && signedOut(stopped)) return toSignIn();
-          return load().then(function () {
-            if (!stopped) notes("contacts", "ok", ["manage.contactsAdded", "Invited: {{n}}. Each is in as soon as they sign in with that address.", { n: done }]);
-            else {
-              var why = words(stopped.error);
-              notes("contacts", "error", ["manage.contactsPartly", "Invited: {{n}}. Not invited: {{failed}}. {{reason}}", { n: done, failed: chosen.length - done, reason: T(why[0], why[1], why[2]) }]);
-            }
+          return onBoard(added);
+        }).then(function (onList) {
+          var toInvite = stopped ? [] : chosen.filter(function (x) { return x.toInvite; });
+          var done = 0, refused = null;
+          return toInvite.reduce(function (p, x) {
+            return p.then(function () {
+              if (refused) return;
+              return A.api("POST", path("spaces", id, "invites"), { email: x.email, playerName: x.contactName }).then(function (ir) {
+                if (ir.ok) done++;
+                else refused = ir;
+              });
+            });
+          }, Promise.resolve()).then(function () {
+            busy(go, false);
+            var no = stopped || refused;
+            if (no && signedOut(no)) return toSignIn();
+            return Promise.all([load(), loadPlayers()]).then(function () {
+              renderContacts(view, caps(view));
+              var n = added.length, why = no ? words(no.error) : null;
+              if (stopped) notes("contacts", "error", ["manage.contactsPartly3", "On the roster: {{n}}. Not added: {{failed}}. {{reason}}", { n: n, failed: toList.length - n - undecided.length, reason: T(why[0], why[1], why[2]) }]);
+              else if (refused) notes("contacts", "error", ["manage.contactsPartly2", "On the roster: {{n}}. Invited: {{m}}. Not invited: {{failed}}. {{reason}}", { n: n, m: done, failed: toInvite.length - done, reason: T(why[0], why[1], why[2]) }]);
+              else if (!onList.ok) rosterFailed(onList);
+              else if (undecided.length) notes("contacts", "info", ["manage.contactsToDecide", "On the roster: {{n}}. Invited by email: {{m}}. {{k}} may already play in your Clubs: say who each one is below.", { n: n, m: done, k: undecided.length }]);
+              else notes("contacts", "ok", done
+                ? ["manage.contactsAddedBoth", "On the roster: {{n}}. Invited by email: {{m}} - each is a member as soon as they sign in with that address.", { n: n, m: done }]
+                : ["manage.contactsListed", "On the roster: {{n}}.", { n: n }]);
+              addForm.queue = undecided;
+              decideNext();
+            });
           });
         });
       });
       body.appendChild(f);
+    }
+    // one contact onto the roster: the same email and phone as a known player, them; nobody like them, a new player;
+    // someone who may already play in the manager's Clubs, kept to ask about → { added: name } | { decide } | { stop: r } | {}
+    function rosterContact(x) {
+      var q = { name: x.name };
+      if (x.email) q.email = x.email;
+      if (x.phone) q.phone = x.phone;
+      // (an email or a phone the server's checks don't take - the contacts document is the apps' own: left out, the
+      // rest kept)
+      var without = function (r, body) {
+        var fld = r.status === 400 && r.error ? r.error.field : null;
+        if ((fld !== "email" && fld !== "phone") || body[fld] === undefined) return null;
+        var next = {};
+        Object.keys(body).forEach(function (k) { if (k !== fld) next[k] = body[k]; });
+        return next;
+      };
+      var ask = function (body) {
+        return A.api("POST", path("spaces", id, "players", "candidates"), body).then(function (r) {
+          if (!r.ok) { var next = without(r, body); return next ? ask(next) : { stop: r }; }
+          var list = (Array.isArray(r.data.candidates) ? r.data.candidates : []).filter(function (c) { return c && isId(c.playerId); });
+          var auto = list.filter(function (c) { return c.automatic === true; })[0];
+          if (auto && auto.onThisRoster) return {};
+          if (!auto && list.some(function (c) { return !c.onThisRoster; })) return { decide: { name: x.name, q: body, list: list } };
+          return send(body);
+        });
+      };
+      var send = function (body) {
+        return A.api("POST", path("spaces", id, "players"), body).then(function (a) {
+          if (a.ok) return { added: a.data.player && typeof a.data.player.name === "string" ? a.data.player.name : body.name };
+          var next = without(a, body);
+          if (next) return send(next);
+          // (another player here has that name: nothing to add)
+          if (a.status === 409 && a.error && a.error.field === "name") return {};
+          return { stop: a };
+        });
+      };
+      return ask(q);
+    }
+    // the scoreboard's list not changed (the player is on the roster all the same)
+    function rosterFailed(r) {
+      if (r.r && signedOut(r.r)) return toSignIn();
+      if (r.why === "full") return notes("contacts", "error", ["manage.errRosterFull", "On the roster - but this Club's scoreboard has no room for more players."]);
+      if (r.why === "shape") return notes("contacts", "error", ["manage.errRosterShape", "On the roster - but the scoreboard can't be changed from this page. On the scoreboard, use 🏛 Add from your Clubs."]);
+      if (r.why === "busy") return notes("contacts", "error", ["manage.errRosterBusy", "On the roster - but the scoreboard was saving at the same moment. On the scoreboard, use 🏛 Add from your Clubs."]);
+      notes("contacts", "error", r.r && r.r.error ? words(r.r.error) : ["manage.errRosterBusy", "On the roster - but the scoreboard was saving at the same moment. On the scoreboard, use 🏛 Add from your Clubs."]);
     }
     // the contacts document (a big one put back together from its parts), checked entry by entry
     function loadContacts() {
