@@ -196,7 +196,7 @@ describe("other Clubs' ids through my own Club (IDOR / BOLA)", () => {
     assert.equal((await w.owner.client.get(`/spaces/${w.spaceId}/games/${b.gameId}`)).json.game.voided, false);
   });
 
-  it('a manager of one Club sees the history of the players on its roster across Clubs - and no one else\'s', async () => {
+  it('a manager of one Club sees the games of its roster\'s players in the Clubs they manage or belong to - no other Club\'s, and no one else\'s (narrowed 2026-12-07)', async () => {
     const w = await world(h);
     const b = await base(w);
     const other = await person(h);
@@ -210,11 +210,16 @@ describe("other Clubs' ids through my own Club (IDOR / BOLA)", () => {
     // the other owner adds Luc too (by email+phone they'd need; here a super manager puts Luc on that roster)
     expectStatus(await w.admin.client.post(`/spaces/${mine.id}/players`, { name: 'Luc', playerId: b.p1 }), 200);
     await recordOk(other.client, mine.id, { winners: [b.p1], losers: [mo] });
-    // now each manager sees Luc's games in both Clubs; Joe's player-role member sees only Joe's
+    // now each manager sees Luc's games in their own Club only (not the other's); Joe's player-role member Joe's
     const asManager = (await w.manager.client.get(`/players/${b.p1}/history`)).json;
-    assert.deepEqual(asManager.games.map((g: any) => g.club.name).sort(), ["Mine", "Tuesday 8-Ball at Joe's"]);
+    assert.deepEqual(asManager.games.map((g: any) => g.club.name), ["Tuesday 8-Ball at Joe's"]);
+    assert.equal(asManager.scope, 'clubs');
     const asOther = (await other.client.get(`/players/${b.p1}/history`)).json;
-    assert.equal(asOther.games.length, 2);
+    assert.deepEqual(asOther.games.map((g: any) => g.club.name), ['Mine']);
+    assert.equal(asOther.scope, 'clubs');
+    assert.deepEqual(asOther.player.clubs.map((c: any) => c.name), ['Mine']);
+    // head-to-head through Joe's manager: Mo played Luc only in Mine - nothing
+    assert.deepEqual((await w.manager.client.get(`/players/${b.p1}/head-to-head/${mo}`)).json.totals, { games: 0, wins: 0, losses: 0, together: 0, togetherWins: 0 });
     const asPlayer = (await w.player.client.get(`/players/${b.p1}/history`)).json;
     assert.deepEqual(asPlayer.games.map((g: any) => g.club.name), ["Tuesday 8-Ball at Joe's"]);
     assert.equal(asPlayer.scope, 'clubs');

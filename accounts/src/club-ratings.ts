@@ -12,8 +12,11 @@
 //   * the replay starts at the earliest such point P and walks the counted games from there in order. A game is
 //     worked out again when it has unworked players, a dirty player reaches it (at or after their point), or one of
 //     its players is "affected" - their rating or games played, as the walk has them, differ from what the stored
-//     rows say. Every other game is read, not changed: its stored moves are right, and they give its players'
-//     states for the games after it. A player's state before P is their last counted game's (or the start);
+//     rows say. Every other game's stored moves are right. The walk follows only the players whose moves may be wrong
+//     (the frontier) and games not worked out yet - everyone else's state at a game is their own stored row there -
+//     unless the frontier passes FRONTIER_MAX players, when it reads every game in order (security review
+//     2026-12-07: a game 30 days late among made-up players read a month of every Club's games). A player's state
+//     before P is their last counted game's (or the start);
 //   * a game's moves depend only on its players' ratings and games played before it, so this gives exactly the
 //     full replay's numbers - test/club-ratings.test.ts checks it against replayRatings() over every game;
 //   * everything written goes in one batch, guarded by counters.ratings_epoch: every change that leaves work to do
@@ -31,6 +34,16 @@ export const SETTLE_BUDGET = 20_000;
 const PAGE = 500;
 const WRITE_CHUNK = 400;
 const MAX_ROUNDS = 6;
+/**
+ * While at most this many players' stored moves may be wrong (the walk's "frontier"), the walk follows their games
+ * only (FRONTIER_PAGE at a time) instead of reading every game of every Club: a game recorded 30 days late, or an old
+ * backup of players nobody else played, costs their own games - not a month of the whole database's (security
+ * review 2026-12-07). A bigger frontier - a real cascade, a Club deleted - reads everything in order, as before.
+ */
+const FRONTIER_MAX = 64;
+const FRONTIER_PAGE = 200;
+/** Fetches again (a player joined the frontier mid-page) before the walk just reads everything in order. */
+const MAX_REFETCHES = 32;
 
 interface Point {
   playedAt: number;
@@ -132,6 +145,63 @@ async function gamesFrom(db: SqlDatabase, from: Point, inclusive: boolean, limit
   return results;
 }
 
+/**
+ * Each player's state just before their own point (a per-player statesBefore): their last counted, worked-out game
+ * before it, or the start.
+ */
+async function statesAt(db: SqlDatabase, wanted: Array<{ p: string; a: number; o: number }>): Promise<Map<string, State>> {
+  const out = new Map<string, State>();
+  for (let i = 0; i < wanted.length; i += 200) {
+    const { results } = await db
+      .prepare(
+        `WITH w AS (SELECT json_extract(j.value, '$.p') AS p, json_extract(j.value, '$.a') AS a, json_extract(j.value, '$.o') AS o
+                    FROM json_each(?1) AS j)
+         SELECT w.p AS player_id,
+           (SELECT gp.rating_after FROM game_players gp
+              WHERE gp.player_id = w.p AND gp.counted = 1 AND gp.rating_after IS NOT NULL
+                AND (gp.played_at < w.a OR (gp.played_at = w.a AND gp.ord < w.o))
+              ORDER BY gp.played_at DESC, gp.ord DESC LIMIT 1) AS rating,
+           (SELECT gp.games_before FROM game_players gp
+              WHERE gp.player_id = w.p AND gp.counted = 1 AND gp.rating_after IS NOT NULL
+                AND (gp.played_at < w.a OR (gp.played_at = w.a AND gp.ord < w.o))
+              ORDER BY gp.played_at DESC, gp.ord DESC LIMIT 1) AS games_before
+         FROM w`,
+      )
+      .bind(JSON.stringify(wanted.slice(i, i + 200)))
+      .all<{ player_id: string; rating: number | null; games_before: number | null }>();
+    for (const r of results) {
+      out.set(r.player_id, r.rating === null || r.games_before === null ? { rating: DEFAULT_RATING, games: 0 } : { rating: r.rating, games: r.games_before + 1 });
+    }
+  }
+  return out;
+}
+
+/**
+ * The counted games after `from` that one of `players` played, or that have a move not worked out yet - the only
+ * games whose moves can change while the players whose stored moves may be wrong are these few (indexes:
+ * game_players_player and game_players_unrated).
+ */
+async function frontierGames(db: SqlDatabase, players: string[], from: Point, inclusive: boolean, limit: number): Promise<GameRow[]> {
+  const cmp = inclusive ? '>=' : '>';
+  const { results } = await db
+    .prepare(
+      `SELECT g.id, g.played_at, g.ord, g.is_team, g.rotating, g.weight FROM games g
+       WHERE g.counted = 1 AND (g.played_at > ?1 OR (g.played_at = ?1 AND g.ord ${cmp} ?2))
+         AND g.id IN (
+           SELECT gp.game_id FROM game_players gp
+           WHERE gp.player_id IN (SELECT j.value FROM json_each(?3) AS j) AND gp.counted = 1
+             AND (gp.played_at > ?1 OR (gp.played_at = ?1 AND gp.ord ${cmp} ?2))
+           UNION
+           SELECT gp.game_id FROM game_players gp
+           WHERE gp.counted = 1 AND gp.rating_after IS NULL
+             AND (gp.played_at > ?1 OR (gp.played_at = ?1 AND gp.ord ${cmp} ?2)))
+       ORDER BY g.played_at, g.ord LIMIT ?4`,
+    )
+    .bind(from.playedAt, from.ord, JSON.stringify(players), limit)
+    .all<GameRow>();
+  return results;
+}
+
 async function playersOf(db: SqlDatabase, gameIds: string[]): Promise<Map<string, PlayerRow[]>> {
   const { results } = await db
     .prepare(
@@ -170,12 +240,19 @@ async function workToDo(db: SqlDatabase): Promise<{ start: Point; dirty: Map<str
 export async function settleRatings(db: SqlDatabase, now: number, budget = SETTLE_BUDGET): Promise<SettleOutcome> {
   let walked = 0;
   let recomputed = 0;
+  // Games read by every pass of this call, the ones whose write lost to a concurrent change included: the budget
+  // bounds what one call costs (security review 2026-12-07 - before, each lost round walked a whole budget again, up
+  // to MAX_ROUNDS times: someone recording games without pause could make one request read 6 x 20,000 games, past a
+  // Worker's D1 query allowance, and never let a replay write).
+  let read = 0;
   for (let round = 0; round < MAX_ROUNDS; round++) {
+    if (round > 0 && read >= budget) break;
     const epoch = await epochNow(db);
     const work = await workToDo(db);
     if (!work) return { done: true, walked, recomputed };
-    const left = Math.max(PAGE, budget - walked);
+    const left = Math.max(PAGE, budget - read);
     const pass = await walk(db, work.start, work.dirty, left);
+    read += pass.walked;
     const statements: SqlStatement[] = [
       // (refused - rolling the whole batch back - when anything that leaves ratings to recompute happened since the epoch was read)
       db.prepare("UPDATE counters SET value = CASE WHEN value = ?1 THEN value + 1 ELSE NULL END WHERE name = 'ratings_epoch'").bind(epoch),
@@ -222,7 +299,7 @@ export async function settleRatings(db: SqlDatabase, now: number, budget = SETTL
     recomputed += pass.recomputed;
     // (reached the end: anything left now came after this pass read - one more round looks; cut short: carry on
     // while the budget lasts)
-    if (pass.stoppedAt && walked >= budget) return { done: false, walked, recomputed };
+    if (pass.stoppedAt && read >= budget) return { done: false, walked, recomputed };
   }
   return { done: (await workToDo(db)) === null, walked, recomputed };
 }
@@ -259,9 +336,17 @@ interface Pass {
 }
 
 async function walk(db: SqlDatabase, start: Point, dirty: Map<string, Point>, budget: number): Promise<Pass> {
+  // The players whose stored moves may be wrong from here on are the affected (their rating or games played, as the
+  // walk has them, differ from what the stored rows say) and the dirty ones not reached yet. The walk FOLLOWS every
+  // player who has been one of those in this pass (the frontier: it only grows, so a player falling back in step and
+  // out again doesn't make it fetch again) and keeps its own state (book) for them, reading every game of theirs.
+  // Everyone else's stored moves are right up to the game at hand, so their state at a game is read from their own
+  // row there (its rating_before / games_before), or - a move not worked out yet - from their last worked-out game
+  // before it.
   const book = new Map<string, State>();
   const affected = new Set<string>();
   const forced = new Map(dirty);
+  const followed = new Set<string>(dirty.keys());
   const updates: Update[] = [];
   const touched = new Set<string>(dirty.keys());
   let walked = 0;
@@ -269,33 +354,61 @@ async function walk(db: SqlDatabase, start: Point, dirty: Map<string, Point>, bu
   let cursor: Point = start;
   let inclusive = true;
   let last: Point | null = null;
-  for (;;) {
+  let refetches = 0;
+  pages: for (;;) {
     if (walked >= budget) break;
-    const want = Math.min(PAGE, budget - walked);
-    const page = await gamesFrom(db, cursor, inclusive, want);
+    const frontier = [...followed];
+    const scan = frontier.length > FRONTIER_MAX || refetches >= MAX_REFETCHES;
+    const want = Math.min(scan ? PAGE : FRONTIER_PAGE, budget - walked);
+    const page = scan ? await gamesFrom(db, cursor, inclusive, want) : await frontierGames(db, frontier, cursor, inclusive, want);
     if (page.length === 0) {
       last = null;
       break;
     }
     const rows = await playersOf(db, page.map((g) => g.id));
-    const unknown = new Set<string>();
-    for (const g of page) for (const r of rows.get(g.id) ?? []) if (!book.has(r.player_id)) unknown.add(r.player_id);
-    const earlier = await statesBefore(db, [...unknown], start);
+    // states to read first: a dirty player met before the walk knows them (their state before the start), and anyone
+    // else's first move not worked out yet in this page (their state before that game)
+    const fromStart = new Set<string>();
+    const unworkedAt = new Map<string, Point>();
     for (const g of page) {
+      for (const r of rows.get(g.id) ?? []) {
+        if (followed.has(r.player_id)) {
+          if (!book.has(r.player_id)) fromStart.add(r.player_id);
+        } else if (r.rating_after === null && !unworkedAt.has(r.player_id)) {
+          unworkedAt.set(r.player_id, { playedAt: g.played_at, ord: g.ord });
+        }
+      }
+    }
+    const earlier = await statesBefore(db, [...fromStart], start);
+    const unworkedStates = await statesAt(db, [...unworkedAt].map(([p, pt]) => ({ p, a: pt.playedAt, o: pt.ord })));
+    for (let index = 0; index < page.length; index++) {
+      const g = page[index]!;
       const at: Point = { playedAt: g.played_at, ord: g.ord };
       const players = rows.get(g.id) ?? [];
       const needs = players.some(
         (r) => r.rating_after === null || affected.has(r.player_id) || (forced.has(r.player_id) && !before(at, forced.get(r.player_id)!)),
       );
       if (!needs) {
-        for (const r of players) book.set(r.player_id, { rating: r.rating_after!, games: r.games_before! + 1 });
+        // (its stored moves are right: the followed players move on with them)
+        for (const r of players) if (followed.has(r.player_id)) book.set(r.player_id, { rating: r.rating_after!, games: r.games_before! + 1 });
         continue;
       }
       recomputed += 1;
-      const mini: RatingBook = {};
-      const state = (id: string): State => book.get(id) ?? earlier.get(id) ?? { rating: DEFAULT_RATING, games: 0 };
+      const states = new Map<string, State>();
       for (const r of players) {
-        const s = state(r.player_id);
+        const id = r.player_id;
+        let s = book.get(id);
+        if (!s && followed.has(id)) s = earlier.get(id) ?? (await statesBefore(db, [id], start)).get(id);
+        if (!s && r.rating_after !== null && r.rating_before !== null && r.games_before !== null) s = { rating: r.rating_before, games: r.games_before };
+        if (!s) {
+          const pt = unworkedAt.get(id);
+          s = pt && pt.playedAt === at.playedAt && pt.ord === at.ord ? unworkedStates.get(id) : (await statesAt(db, [{ p: id, a: at.playedAt, o: at.ord }])).get(id);
+        }
+        states.set(id, s ?? { rating: DEFAULT_RATING, games: 0 });
+      }
+      const mini: RatingBook = {};
+      for (const r of players) {
+        const s = states.get(r.player_id)!;
         mini[r.player_id] = { name: r.player_id, rating: s.rating, gamesPlayed: s.games, history: [] };
       }
       const applied = rateGame(mini, {
@@ -308,17 +421,34 @@ async function walk(db: SqlDatabase, start: Point, dirty: Map<string, Point>, bu
       });
       if (applied.length !== players.length) throw new Error(`game ${g.id} could not be rated`);
       const moved = new Map(applied.map((c) => [c.key, c]));
+      let grew = false;
       for (const r of players) {
-        const s = state(r.player_id);
+        const s = states.get(r.player_id)!;
         const c = moved.get(r.player_id)!;
         const next: Update = { i: g.id, p: r.player_id, b: c.rating - c.delta, a: c.rating, g: s.games, d: c.delta };
         if (r.rating_before !== next.b || r.rating_after !== next.a || r.games_before !== next.g || r.delta !== next.d) updates.push(next);
-        book.set(r.player_id, { rating: next.a, games: next.g + 1 });
-        // affected: the walk's state differs from what the stored row said after this game
-        if (r.rating_after !== next.a || r.games_before !== next.g) affected.add(r.player_id);
-        else affected.delete(r.player_id);
         touched.add(r.player_id);
         if (forced.has(r.player_id) && !before(at, forced.get(r.player_id)!)) forced.delete(r.player_id);
+        // affected: the walk's state differs from what the stored row said after this game
+        if (r.rating_after !== next.a || r.games_before !== next.g) {
+          affected.add(r.player_id);
+          if (!followed.has(r.player_id)) {
+            followed.add(r.player_id);
+            grew = true;
+          }
+        } else affected.delete(r.player_id);
+        if (followed.has(r.player_id)) book.set(r.player_id, { rating: next.a, games: next.g + 1 });
+      }
+      // Following the frontier only, a player who just joined it may have games later in this page's span - or after
+      // it, if this was its last game - that the page didn't fetch: fetch again from just after this game (a short
+      // page no longer means the end).
+      if (!scan && grew) {
+        if (index < page.length - 1) refetches += 1;
+        walked += page.length; // (every game fetched counts against the budget, the ones fetched again too)
+        cursor = at;
+        inclusive = false;
+        last = cursor;
+        continue pages;
       }
     }
     walked += page.length;

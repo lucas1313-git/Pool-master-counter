@@ -45,6 +45,16 @@ Careful: the app already has "club teams" (persistent teams credited from the wi
 4. **Who sees other Clubs' results:** the player, and the managers of the Clubs that player belongs
    to. Members with the player role see their own Club's games.
 
+   **Narrowed for privacy by the security review (2026-12-07, while the owner slept - the owner can widen it
+   later):** only **the player themselves** (the account linked to them) and **super managers** see their games in
+   every Club. **A Club's owner and managers see the player's games only in the Clubs they own, manage or belong to**
+   - head-to-head and the player's page included - never another Club's games, name or serial; members with the
+   player role see their own Clubs' games, as before. Why: with the automatic match (decision 1), anyone who made a
+   free Club and knew a person's email and phone could add them and so read their whole history everywhere. Ways to
+   widen it again: other-Club history for managers of a Club where the player has actually played, or with the
+   player's consent (`historyScope` in `accounts/src/club-store.ts`;
+   [docs/security-review-2026-12-07-clubs-part-2.md](security-review-2026-12-07-clubs-part-2.md)).
+
 ## Data (the database)
 
 - `spaces` + `serial` (unique, sequential, never reused, assigned on creation and to the existing
@@ -124,7 +134,9 @@ Leaderboard and ratings can span Clubs.
 2. **App and pages**: the words (Club), Create new Club, adding players with matches, finished games to
    the server, the Club Leaderboard and the player history from the server, imports → /manage, the
    serial shown discreetly, /admin's super managers.
-3. **Security pass** on both (red team, as before).
+3. **Security pass** on both (red team, as before). **Backend done 2026-12-07**:
+   [docs/security-review-2026-12-07-clubs-part-2.md](security-review-2026-12-07-clubs-part-2.md) (decision 4
+   narrowed, the rating replay's cost, storage counting; the pages and the app still to review).
 4. **Deploy**: the owner runs the migration and the deploy; then the site.
 
 Local mode: untouched. Nothing of this runs without the online database.

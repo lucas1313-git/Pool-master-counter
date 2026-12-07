@@ -21,8 +21,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ACCOUNTS_DIR = fileURLToPath(new URL('../', import.meta.url));
-const PORT = 4932; // this project's range is 4900-4949
-const INSPECTOR_PORT = 4933;
+const PORT = Number(process.env.WORKERS_SMOKE_PORT) || 4932; // this project's range is 4900-4949 (WORKERS_SMOKE_PORT=<port> for another, the inspector on the next one)
+const INSPECTOR_PORT = PORT + 1;
 const BASE = `http://localhost:${PORT}`;
 const WRANGLER = join(ACCOUNTS_DIR, 'node_modules', '.bin', 'wrangler');
 const persist = mkdtempSync(join(tmpdir(), 'pmc-accounts-d1-'));

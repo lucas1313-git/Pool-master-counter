@@ -346,7 +346,7 @@ describe("a player's history across Clubs (decision 4)", () => {
     return { w, luc, bob };
   }
 
-  it('the player (their account linked from its side), the managers of their Clubs and super managers see every Club', async () => {
+  it('the player (their account linked from its side) and super managers see every Club; a Club\'s managers only their own Clubs (narrowed 2026-12-07)', async () => {
     const { w, luc } = await owners();
     // the player's account: its confirmed address is the one Joe's owner entered - linked when they look
     const me = await w.player.client.get('/players/me');
@@ -357,7 +357,7 @@ describe("a player's history across Clubs (decision 4)", () => {
     assert.deepEqual(me.json.player.clubs.map((c: any) => c.serial).sort(), ['C-000001', 'C-000002']);
     const ev = await h.db.prepare("SELECT target_player_id FROM space_events WHERE type = 'player_account_linked'").first<{ target_player_id: string }>();
     assert.equal(ev?.target_player_id, luc);
-    for (const [who, label] of [[w.player.client, 'the player'], [w.manager.client, "a manager of one of their Clubs"], [w.barOwner.client, 'the other Club\'s owner'], [w.admin.client, 'a super manager']] as const) {
+    for (const [who, label] of [[w.player.client, 'the player'], [w.admin.client, 'a super manager']] as const) {
       const r = await who.get(`/players/${luc}/history`);
       expectStatus(r, 200, label);
       assert.equal(r.json.scope, 'all', label);
@@ -366,6 +366,67 @@ describe("a player's history across Clubs (decision 4)", () => {
       assert.equal(typeof r.json.games[0].rating.delta, 'number', label);
       assert.equal(r.json.games[0].session.kind, 'day', label);
     }
+    // a Club's owner and managers: the games of the Clubs they belong to - Joe's manager Joe's, the bar's owner the
+    // bar's, Joe's owner (a manager at the bar too) both - and never another Club's name or serial
+    for (const [who, label, serials] of [
+      [w.manager.client, "Joe's manager", ['C-000001']],
+      [w.barOwner.client, "the bar's owner", ['C-000002']],
+      [w.owner.client, "Joe's owner, a manager at the bar", ['C-000002', 'C-000001']],
+    ] as const) {
+      const r = await who.get(`/players/${luc}/history`);
+      expectStatus(r, 200, label);
+      assert.equal(r.json.scope, 'clubs', label);
+      assert.deepEqual(r.json.games.map((g: any) => g.club.serial), serials, label);
+      assert.deepEqual(r.json.player.clubs.map((c: any) => c.serial).sort(), [...serials].sort(), label);
+      const summary = await who.get(`/players/${luc}`);
+      assert.equal(summary.json.scope, 'clubs', label);
+      assert.deepEqual(summary.json.player.clubs.map((c: any) => c.serial).sort(), [...serials].sort(), label);
+    }
+  });
+
+  it("an automatic match is no door to other Clubs: a stranger with the email and the phone sees their own Club's games only - not another Club's name, serial, games, opponents or naming", async () => {
+    const { w, luc, bob } = await owners();
+    // Joe's owner gave Luc a nickname there; the stranger knows Luc's email and phone and makes a free Club
+    expectStatus(await w.owner.client.post(`/spaces/${w.spaceId}/players/${luc}/update`, { name: 'Luc "Two Racks" M.' }), 200);
+    await h.db.prepare("UPDATE players SET display_name = 'Luc \"Two Racks\" M.' WHERE id = ?1").bind(luc).run();
+    const eve = await person(h);
+    const evesClub = await createSpace(eve.client, 'Eve Club');
+    const add = await eve.client.post(`/spaces/${evesClub.id}/players`, { name: 'L', email: w.player.user.email.toUpperCase(), phone: '+1 555 010 0000' });
+    expectStatus(add, 200);
+    assert.equal(add.json.matched, 'auto');
+    assert.equal(add.json.player.playerId, luc);
+    const mo = await addPlayer(eve.client, evesClub.id, 'Mo');
+    await recordOk(eve.client, evesClub.id, { winners: [luc], losers: [mo] });
+    const leaks = (json: unknown) => {
+      const text = JSON.stringify(json);
+      for (const secret of ["Joe's", 'Bar Club', 'C-000001', 'C-000002', w.spaceId, w.barId, 'Two Racks', 'Bob']) {
+        assert.ok(!text.includes(secret), `leaked ${secret}: ${text}`);
+      }
+    };
+    const summary = await eve.client.get(`/players/${luc}`);
+    expectStatus(summary, 200);
+    assert.equal(summary.json.scope, 'clubs');
+    assert.equal(summary.json.player.name, 'L', 'their name in her own Club');
+    assert.deepEqual(summary.json.player.clubs.map((c: any) => c.name), ['Eve Club']);
+    leaks(summary.json);
+    const hist = await eve.client.get(`/players/${luc}/history`);
+    expectStatus(hist, 200);
+    assert.equal(hist.json.scope, 'clubs');
+    assert.deepEqual(hist.json.games.map((g: any) => g.club.name), ['Eve Club']);
+    leaks(hist.json);
+    const h2h = await eve.client.get(`/players/${luc}/head-to-head/${bob}`);
+    expectStatus(h2h, 200);
+    assert.deepEqual(h2h.json.totals, { games: 0, wins: 0, losses: 0, together: 0, togetherWins: 0 });
+    assert.equal(h2h.json.player.name, 'L');
+    leaks(h2h.json);
+    const cands = await eve.client.post(`/spaces/${evesClub.id}/players/candidates`, { email: w.player.user.email, name: 'Luc "Two Racks" M.' });
+    expectStatus(cands, 200);
+    assert.deepEqual(cands.json.candidates.map((x: any) => [x.playerId, x.name, x.match]), [[luc, 'L', ['email']]], 'by her name for them, and no name match on another Club\'s naming');
+    leaks(cands.json);
+    // the player, though, sees every Club - and so does a super manager
+    expectStatus(await w.player.client.get('/players/me'), 200);
+    assert.equal((await w.player.client.get(`/players/${luc}/history`)).json.games.length, 3);
+    assert.equal((await w.admin.client.get(`/players/${luc}/history`)).json.games.length, 3);
   });
 
   it('a member with the player role sees their own Club\'s games only; an outsider, nothing (404 as for no player)', async () => {
@@ -502,5 +563,72 @@ describe('storage', () => {
     const counted = (await h.db.prepare('SELECT games_bytes FROM spaces WHERE id = ?1').bind(w.spaceId).first<{ games_bytes: number }>())!.games_bytes;
     assert.ok(counted >= grown, `counted ${counted} for ${grown} bytes of pages (per game: ${GAME_ROW_BYTES} + ${GAME_PLAYER_ROW_BYTES}/player)`);
     assert.equal((await w.player.client.get(`/spaces/${w.spaceId}`)).json.space.gameCount, 400);
+  });
+});
+
+describe('storage at its worst (security review 2026-12-07)', () => {
+  const BIG = { limit: 1_000_000, windowMs: 60_000 };
+  const pagesOf = (hh: Harness) =>
+    (hh.db.raw.prepare('PRAGMA page_count').get() as { page_count: number }).page_count * (hh.db.raw.prepare('PRAGMA page_size').get() as { page_size: number }).page_size;
+
+  it('16 against 16 with 80-character emoji names, an emoji label and big details: counted at least what the pages grow by', async () => {
+    h.close();
+    h = spaceHarness({ rateLimits: { clubGameUser: BIG, clubGameIp: BIG, clubPlayerAddUser: BIG, clubPlayerAddIp: BIG } });
+    const w = await clubWorld(h);
+    const ids: string[] = [];
+    for (let i = 0; i < 34; i++) ids.push(await addPlayer(w.owner.client, w.spaceId, '𝕏'.repeat(76) + String(i).padStart(4, '0')));
+    const before = pagesOf(h);
+    const details = { tags: Array.from({ length: 6 }, () => '𝕏'.repeat(40)), teamCredit: '𝕏'.repeat(80) };
+    for (let i = 0; i < 60; i++) {
+      const all = [...ids.slice(i % 34), ...ids.slice(0, i % 34)];
+      await recordOk(w.manager.client, w.spaceId, { winners: all.slice(0, 16), losers: all.slice(16, 32), gameLabel: '𝕏'.repeat(80), details });
+    }
+    // and one-on-one games with ~1.4 KB of details: a row that fills its page badly
+    for (let i = 0; i < 200; i++) await recordOk(w.manager.client, w.spaceId, { winners: [ids[i % 34]!], losers: [ids[(i + 1) % 34]!], details });
+    const grown = pagesOf(h) - before;
+    const counted = (await h.db.prepare('SELECT games_bytes FROM spaces WHERE id = ?1').bind(w.spaceId).first<{ games_bytes: number }>())!.games_bytes;
+    assert.ok(counted >= grown, `counted ${counted} for ${grown} bytes of pages`);
+  });
+
+  it("a Club's games have SPACE_QUOTA_BYTES of room besides its documents: then 413 quota_exceeded, nothing stored", async () => {
+    h.close();
+    h = spaceHarness({ env: { SPACE_QUOTA_BYTES: '20000' }, rateLimits: { clubGameUser: BIG, clubGameIp: BIG } });
+    const w = await clubWorld(h);
+    const a = await addPlayer(w.owner.client, w.spaceId, 'A');
+    const b = await addPlayer(w.owner.client, w.spaceId, 'B');
+    let refused: Awaited<ReturnType<typeof recordGame>> | null = null;
+    for (let i = 0; i < 40 && !refused; i++) {
+      const r = await recordGame(w.manager.client, w.spaceId, { winners: [a], losers: [b] });
+      if (r.status !== 201) refused = r;
+    }
+    assert.ok(refused, 'refused at some point');
+    expectStatus(refused, 413);
+    assert.equal(refused.json.error, 'quota_exceeded');
+    assert.equal(refused.json.quotaBytes, 20000);
+    const space = (await w.owner.client.get(`/spaces/${w.spaceId}`)).json.space;
+    assert.ok(space.gamesBytes <= 20000 && space.gamesBytes + refused.json.adding > 20000, JSON.stringify(space));
+    assert.equal(space.gameCount, (await w.owner.client.get(`/spaces/${w.spaceId}/games?limit=200`)).json.games.length);
+  });
+});
+
+describe('a shared player whose other Club waits for its purge (security review 2026-12-07)', () => {
+  it("a manager of their only live Club can't change their contact details, nor merge them, while the deleted one can still come back", async () => {
+    const w = await clubWorld(h);
+    // Victor plays at Joe's (the world's Club) and at Eve's: Eve knew his email and phone
+    const victor = await addPlayer(w.owner.client, w.spaceId, 'Victor', { email: 'victor@example.com', phone: '+15550001111' });
+    const eve = await person(h, 'eve@example.com');
+    const evesClub = await createSpace(eve.client, 'Eve');
+    const add = await eve.client.post(`/spaces/${evesClub.id}/players`, { name: 'V', email: 'victor@example.com', phone: '+15550001111' });
+    assert.equal(add.json.player.playerId, victor);
+    expectStatus(await w.owner.client.post(`/spaces/${w.spaceId}/delete`, {}), 200);
+    // Joe's waits for its purge: Eve now manages Victor's only live Club - still not enough
+    const edit = await eve.client.post(`/spaces/${evesClub.id}/players/${victor}/update`, { email: 'eve@example.com', phone: null });
+    assert.equal(edit.status, 403, JSON.stringify(edit.json));
+    const mine = await addPlayer(eve.client, evesClub.id, 'Mine');
+    assert.equal((await eve.client.post('/players/merge', { fromPlayerId: mine, intoPlayerId: victor })).status, 403);
+    // so signing in with her own address links nothing of his
+    assert.equal((await eve.client.get('/players/me')).json.player, null);
+    // a super manager still can
+    expectStatus(await w.admin.client.post(`/spaces/${evesClub.id}/players/${victor}/update`, { phone: '+15550002222' }), 200);
   });
 });
