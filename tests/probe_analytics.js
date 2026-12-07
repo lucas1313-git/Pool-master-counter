@@ -18,8 +18,13 @@
 // - Turn off: "off" kept on the device, nothing more sent; Turn on with nothing typed: the app's own ID;
 // - a G- ID: gtag.js?id=G-TEST1234, config without its own page view, no Google signals, every event sent
 //   to it; 🎞️ Cues (cues.html) fetches it too;
+// - one page opened, one page_view (2026-12-07): the scoreboard - with Google's own page view turned off
+//   by a `set` before gtm.js -, an address that opens a screen as the page starts (#leaderboard: its
+//   page_view says "leaderboard", no "main" before it), the welcome page; the app's own events' words
+//   cleared between pushes (match_result's winner_ref not on the app_error after it);
 // - no page errors.
-// Its own file server on 4296.
+// (the app's own events - match_result, sign_up, game_started... - are tests/probe_analytics_events.js's)
+// Its own file server on 5150.
 // usage: node tests/probe_analytics.js
 const puppeteer = require("puppeteer-core");
 const http = require("http");
@@ -27,10 +32,11 @@ const fs = require("fs");
 const path = require("path");
 const EXE = "/Users/lucmartin/.cache/puppeteer/chrome/mac_arm-154.0.8037.57/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
 const REPO = path.join(__dirname, "..");
-const PORT = 4296, BASE = "http://localhost:" + PORT + "/";
+const PORT = 5150, BASE = "http://localhost:" + PORT + "/";
 let fails = 0;
 function check(label, ok, extra) { console.log((ok ? "PASS " : "FAIL ") + label + (extra !== undefined && !ok ? "  " + JSON.stringify(extra).slice(0, 1500) : "")); if (!ok) fails++; }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const events1 = (S, name) => S.filter((x) => x.event === name).length;
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml" };
 const NAME = "Zanzibar Quill";
 
@@ -238,6 +244,31 @@ const NAME = "Zanzibar Quill";
       b = b.replace(/([a-z])([A-Z])/g, "$1_$2").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, ""); return ("click_" + b).slice(0, 40).replace(/_+$/, "");
     }));
     check("click event names: " + names.join(", "), names.join() === "click_board_menu,click_menu_new_game,click_menu_manage_sessions,ui_click,ui_click,ui_click", names);
+
+    // ---- one page opened, one page_view (2026-12-07, the owner: two went for each page) ----
+    // (Google's own page view: the property drops a page's `config` - its send_page_view: false with it -
+    // when its Google tag configured itself, so the page says it first, as a `set`, before Google's script)
+    await load("GTM-TEST123");
+    L = JSON.parse(await layer());
+    S = await sent();
+    const setAt = L.findIndex((x) => Array.isArray(x) && x[0] === "set" && x[1] && x[1].send_page_view === false), gtmAt = L.findIndex((x) => x && x.event === "gtm.js");
+    check("the scoreboard opened: one page_view (" + S.map((x) => x.event).join(", ") + "); Google's own page view, signals and ad personalisation off - a `set` before gtm.js (" + setAt + " < " + gtmAt + ")",
+      events1(S, "page_view") === 1 && L.filter((x) => x && x.event === "page_view").length === 1 && setAt !== -1 && setAt < gtmAt && L[setAt][1].allow_google_signals === false && L[setAt][1].allow_ad_personalization_signals === false, { S, L });
+    // (an address that opens a screen as the page starts: one page_view, with that screen's name)
+    await page.goto(BASE + "index.html#leaderboard", { waitUntil: "networkidle2" });
+    await sleep(900);
+    S = await sent();
+    const deep = S.filter((x) => x.event === "page_view");
+    check("index.html#leaderboard opened: one page_view, \"" + deep.map((x) => x.params.screen).join("\", \"") + "\" (the app's start opens the screen first)", deep.length === 1 && deep[0].params.screen === "leaderboard" && deep[0].params.page_location === BASE + "index.html#leaderboard", S);
+    await page.goto(BASE + "welcome.html", { waitUntil: "networkidle2" });
+    await sleep(500);
+    S = await sent();
+    L = JSON.parse(await layer());
+    check("the welcome page opened: one page_view (" + S.map((x) => x.event).join(", ") + ", " + L.filter((x) => x && x.event === "page_view").length + " in the dataLayer)", events1(S, "page_view") === 1 && L.filter((x) => x && x.event === "page_view").length === 1, { S, L });
+    // (the app's own events' words, cleared between pushes like the clicks' - analytics.js OWN)
+    const ownWords = await page.evaluate(() => { window.PMCAnalytics.track("match_result", { winner_ref: "pabcdefgh", loser_ref: "pijklmnop", race_score: "5-3" }); window.PMCAnalytics.track("app_error", { kind: "storage_full" }); const l = window.dataLayer, o = l[l.length - 1]; return { cleared: "winner_ref" in o && o.winner_ref === undefined && "race_score" in o && o.race_score === undefined, kind: o.kind }; });
+    check("the app's own words cleared between pushes: app_error after match_result carries no winner_ref or race_score", ownWords.cleared && ownWords.kind === "storage_full", ownWords);
+    await page.goto(BASE + "index.html", { waitUntil: "networkidle2" });
 
     check("no page errors", errors.length === 0, errors);
   } catch (e) {

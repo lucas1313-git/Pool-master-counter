@@ -40,6 +40,11 @@
   };
   var bridge = null, els = {}, rec = null, openCue = null, boardHistory = [], dbp = null, lastStop = null, persisted = null;
   var T = function (k, v) { return bridge ? bridge.t(k, v) : k; };
+  // 📊 Usage tracking (js/analytics.js): the recording started, stopped (how long), a cue marked - never a
+  // name or a file; never in the recording's way
+  function ga(name, params) {
+    try { if (window.PMCAnalytics && window.PMCAnalytics.id()) window.PMCAnalytics.track(name, params || {}); } catch (e) {}
+  }
   // (a count's sentence - "1 clip" / "3 clips": the app's own, when it gives one)
   var TP = function (k, n, v) { return bridge && bridge.tp ? bridge.tp(k, n, v) : T(n === 1 ? k + "One" : k, v); };
 
@@ -254,6 +259,7 @@
       };
       watchCamera(rec);
       mr.start(CHUNK_MS);
+      if (!carried) ga("recording_started", { via: "app", kind: mode === "highlights" ? "highlights" : "full" });
       put("sessions", session);
       // (not kept for good: Safari may clear this site's storage when space runs short - said under the lists)
       try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().then(function (kept) { rec && (rec.persisted = !!kept); persisted = !!kept; refreshLists(); }, function () {}); } catch (e) {}
@@ -282,6 +288,7 @@
     var r = rec;
     if (openCue) finish("recording stopped");
     clearInterval(r.timer);
+    ga("recording_stopped", { via: "app", duration_s: Math.max(0, Math.round((Date.now() - r.startedAt) / 1000)) });
     r.stopping = new Promise(function (ok) {
       r.mr.onstop = function () { ok(); };
       try { r.mr.stop(); } catch (e) { ok(); }
@@ -389,6 +396,7 @@
     openCue = { id: uid("c"), session: rec.id, markedAt: now, startedAt: startedAt, endedAt: null, player: b.player || "", opponent: b.opponent || "", matchup: b.matchup || "", gameType: b.gameType || "", gameLabel: b.gameLabel || "", position: b.position || "", source: source || "button" };
     openCue.name = nameFor(openCue);
     put("cues", openCue).then(refreshLists); // (in the list at once: "still marking")
+    ga("cue_marked", { kind: "manual", via: /siri/i.test(source || "") ? "siri" : /voice/i.test(source || "") ? "voice" : /key/i.test(source || "") ? "key" : "button" });
     duck(/voice/.test(source || "") ? 3000 : 900);
     render();
     bridge.changed();

@@ -15,6 +15,10 @@ What a device has chosen, off or another ID, stays on that device and is never i
 
 ## What is sent
 
+**The full list - every event (who beat whom, sign-ups, the app's actions...), its parameters and their
+values, the custom dimensions and metrics, the key events and the Tag Manager changes - is
+[analytics-events.md](analytics-events.md).** The first ones were:
+
 | Event | When | Its own parameters |
 |---|---|---|
 | `page_view` | the page opens; each screen (Leaderboard, a player's page...) | `screen` (its name, never whose page) |
@@ -24,7 +28,9 @@ What a device has chosen, off or another ID, stays on that device and is never i
 
 Every event also has `page` (index, cues, record), `screen`, and `page_location`. That is the page's address with the screen's name, never the part after `#` as it stands, since a player's page has their name there. Two user properties go with them: `app_version` and `ui_language`.
 
-Never sent: names, player ids, scores, notes, anything typed, what a button says. There's no referrer, no Google signals and no ad personalisation. `tests/probe_analytics.js` checks this.
+Never sent: names, player ids, emails, notes, anything typed, what a button says. A player is a code
+(`player_ref`, `winner_ref`...), kept on the device; 📊 Usage tracking › **Show player codes** lists who
+is who, on that device only. There's no referrer, no Google signals and no ad personalisation. `tests/probe_analytics.js` checks this.
 
 ## Tag Manager, once
 

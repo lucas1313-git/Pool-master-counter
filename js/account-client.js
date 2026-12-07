@@ -59,6 +59,26 @@
     return String(english).replace(/\{\{(\w+)\}\}/g, function (m, k) { return vars && vars[k] !== undefined ? vars[k] : m; });
   }
 
+  // 📊 A sign-up, a sign-in, an address confirmed (2026-12-07, the owner: "custom events for ...
+  // registrations"): these pages load no analytics - passwords are typed here - so each, once it worked,
+  // leaves a note for the next page that has it (js/analytics.js - takePending: the scoreboard, the welcome
+  // page), which sends sign_up / login / email_confirmed once and takes the note away. Kept in this
+  // browser's storage, not this tab's: the confirmation opens from an email's link in a new tab, and the
+  // scoreboard may be in another. The note is only which it was and when - never the address, a name or
+  // the account.
+  var ANALYTICS_PENDING_KEY = "poolMasterCounter.analyticsPending.v1";
+  var ANALYTICS_EVENTS = { signup: "sign_up", login: "login", "email/verify": "email_confirmed" };
+  function noteForAnalytics(path) {
+    var name = ANALYTICS_EVENTS[path];
+    if (!name) return;
+    try {
+      var notes = JSON.parse(localStorage.getItem(ANALYTICS_PENDING_KEY) || "{}");
+      if (!notes || typeof notes !== "object" || Array.isArray(notes)) notes = {};
+      notes[name] = Date.now();
+      localStorage.setItem(ANALYTICS_PENDING_KEY, JSON.stringify(notes));
+    } catch (e) {}
+  }
+
   // ---- the backend ----
   function api(method, path, body) {
     var opts = { method: method, credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" } };
@@ -74,6 +94,7 @@
         if (res.ok) {
           // (200/201 carry a body; an HTML page instead is a site without the accounts backend)
           if (!data && (res.status === 200 || res.status === 201)) return { ok: false, status: res.status, error: { error: "unavailable" } };
+          if (method === "POST") noteForAnalytics(path);
           return { ok: true, status: res.status, data: data || {} };
         }
         var err;

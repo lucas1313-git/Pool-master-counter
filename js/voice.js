@@ -953,6 +953,19 @@
     return t("voice.err.unknownName", { name: e.span });
   }
 
+  // 📊 Usage tracking (js/analytics.js): each sentence as its kind only - "win", "undo", "rotation_set";
+  // "not_understood" or "error" when it wasn't one - said at the table or through Siri, done or not. Never
+  // what was heard: it has names in it.
+  function trackVoiceCommand(u, result, remote) {
+    try {
+      var A = window.PMCAnalytics;
+      if (!A || !A.id()) return;
+      var kind = u.cmd && u.cmd.type ? String(u.cmd.type) : u.error ? "error" : "not_understood";
+      kind = kind.replace(/([a-z])([A-Z])/g, "$1_$2").toLowerCase().replace(/[^a-z0-9_]+/g, "_").slice(0, 40);
+      A.track("voice_command", { kind: kind, via: remote ? "siri" : "microphone", choice: result && result.ok ? "done" : "refused" });
+    } catch (e) {}
+  }
+
   // The whole path from what was heard to what happened - also what the
   // tests call (PMCVoice.handleText), skipping the microphone.
   function handleAlternatives(alternatives, opts) {
@@ -974,6 +987,7 @@
     else if (u.cmd.type === "help") { openSheet(); result = { ok: true, text: null }; }
     else result = b.execute(u.cmd) || { ok: false, text: null };
     report(result, remote);
+    trackVoiceCommand(u, result, remote);
     // (the big "Heard: ..." with its Undo - see js/app.js's showVoiceHeard)
     if (b.heard && u.cmd && u.cmd.type !== "help") { b.heard(u.heard || alternatives[0], result); hideLive(0); } // (the banner says it, bigger)
     return { heard: u.heard, cmd: u.cmd || null, result: result };
