@@ -10882,25 +10882,10 @@
   // opponents stamps the winner with N separate pairwise entries at the
   // same ts (one per applyPairwiseRatingResult call in recordWin), so this
   // pops all of them for that player, not just one.
+  // (js/lib/rating.js revertGame)
   function retrogradeRatingsForGame(entry) {
     var names = (entry.winnerNames || []).concat(entry.opponentNames || []);
-    var seen = {};
-    var changed = false;
-    names.forEach(function (name) {
-      if (seen[name]) return;
-      seen[name] = true;
-      var key = findRatingKey(name);
-      if (!key) return;
-      var ratingEntry = PLAYER_RATINGS[key];
-      var history = ratingEntry.history || [];
-      while (history.length && history[history.length - 1].ts === entry.ts) {
-        var popped = history.pop();
-        ratingEntry.rating -= popped.delta;
-        if (popped.fromGame) ratingEntry.gamesPlayed = Math.max(0, ratingEntry.gamesPlayed - 1);
-        changed = true;
-      }
-    });
-    if (changed) saveRatingsToStorage(PLAYER_RATINGS);
+    if (RatingLib.revertGame(PLAYER_RATINGS, names, entry.ts)) saveRatingsToStorage(PLAYER_RATINGS);
   }
 
   // Undoes every rating change (from a game or a hand-entered override)
@@ -10910,25 +10895,10 @@
   // Returns name -> popped history entries (newest first), so callers
   // that need a recovery snapshot (see resetTodayStats) know exactly what
   // was reverted, instead of having to diff PLAYER_RATINGS before/after.
+  // (js/lib/rating.js revertSince)
   function revertRatingsChangedSince(startMs) {
-    var changed = false;
-    var popped = {};
-    Object.keys(PLAYER_RATINGS).forEach(function (key) {
-      var entry = PLAYER_RATINGS[key];
-      var history = entry.history || [];
-      while (history.length) {
-        var last = history[history.length - 1];
-        var t = last.ts ? new Date(last.ts).getTime() : NaN;
-        if (isNaN(t) || t < startMs) break;
-        history.pop();
-        entry.rating -= last.delta;
-        if (last.fromGame) entry.gamesPlayed = Math.max(0, entry.gamesPlayed - 1);
-        changed = true;
-        if (!popped[key]) popped[key] = [];
-        popped[key].push(last);
-      }
-    });
-    if (changed) saveRatingsToStorage(PLAYER_RATINGS);
+    var popped = RatingLib.revertSince(PLAYER_RATINGS, startMs);
+    if (Object.keys(popped).length) saveRatingsToStorage(PLAYER_RATINGS);
     return popped;
   }
 
@@ -19985,75 +19955,29 @@
   // FargoRate describes as where most league/tournament players fall.
   // Ratings live in their own name-keyed store (like PLAYER_STATS), so
   // they persist for a player even after they're removed from the roster.
+  // The rules themselves - a game's moves, the speeds, the weights, every
+  // rating rebuilt from the games - are js/lib/rating.js (PMCLib.rating),
+  // shared with the accounts server so a Club's ratings come out the same;
+  // this file keeps the store, its saving and the screens.
   // ---------------------------------------------------------------------
 
-  var DEFAULT_RATING = 400;
-  var RATING_PROVISIONAL_GAMES = 20;
-  var RATING_K_PROVISIONAL = 24;
-  var RATING_K_ESTABLISHED = 8;
-  var RATING_HISTORY_CAP = 500;
+  var RatingLib = PMCLib.rating; // (js/lib/rating.js)
+  var DEFAULT_RATING = RatingLib.DEFAULT_RATING;
+  var RATING_PROVISIONAL_GAMES = RatingLib.PROVISIONAL_GAMES;
+  var RATING_K_PROVISIONAL = RatingLib.K_PROVISIONAL;
+  var RATING_K_ESTABLISHED = RatingLib.K_ESTABLISHED;
+  var RATING_HISTORY_CAP = RatingLib.HISTORY_CAP;
 
   // Same case-variant cleanup as consolidateCaseVariantPlayerStats, applied
   // to the ratings store — merges any "bob"/"Bob" split, dedupes their
   // history by timestamp, and recomputes the current rating from the
   // merged, time-sorted history so an old lowercase import never leaves a
   // player with two separate rating tracks or an un-capitalized name.
+  // gamesPlayed is each variant's own count summed (see bumpPlayerRating) -
+  // deriving it from the merged history's length used to undercount and drop
+  // an established player back to the provisional K-factor.
   function consolidateCaseVariantRatings(ratings) {
-    var groups = {};
-    Object.keys(ratings).forEach(function (name) {
-      var key = normalizeNameKey(name);
-      if (!groups[key]) groups[key] = [];
-      groups[key].push(name);
-    });
-    var changed = false;
-    var result = {};
-    Object.keys(groups).forEach(function (key) {
-      var names = groups[key];
-      if (names.length === 1) {
-        var soloName = capitalizeName(names[0]);
-        if (soloName !== names[0]) {
-          changed = true;
-          var solo = ratings[names[0]];
-          result[soloName] = { name: soloName, rating: solo.rating, gamesPlayed: solo.gamesPlayed, history: solo.history };
-        } else {
-          result[soloName] = ratings[names[0]];
-        }
-        return;
-      }
-      changed = true;
-      var seen = {};
-      var mergedHistory = [];
-      // gamesPlayed is its own authoritative counter (see bumpPlayerRating) -
-      // it can legitimately run ahead of history.length (history caps at
-      // RATING_HISTORY_CAP, and a manual rating override adds a history
-      // entry without counting as a game). Summing each variant's own
-      // gamesPlayed here, the same way mergePlayersEverywhere does for an
-      // explicit two-player merge, keeps a real established player's
-      // K-factor intact when this runs - deriving it from mergedHistory.length
-      // instead used to silently undercount and drop them back to the
-      // provisional K-factor.
-      var gamesPlayed = names.reduce(function (sum, n) {
-        return sum + (ratings[n].gamesPlayed || 0);
-      }, 0);
-      names.forEach(function (n) {
-        (ratings[n].history || []).forEach(function (h) {
-          if (seen[h.ts]) return;
-          seen[h.ts] = true;
-          mergedHistory.push(h);
-        });
-      });
-      mergedHistory.sort(function (a, b) {
-        return a.ts.localeCompare(b.ts);
-      });
-      var canonical = capitalizeName(names[0]);
-      result[canonical] = {
-        name: canonical,
-        rating: mergedHistory.length ? mergedHistory[mergedHistory.length - 1].rating : DEFAULT_RATING,
-        gamesPlayed: gamesPlayed,
-        history: mergedHistory
-      };
-    });
-    return { ratings: result, changed: changed };
+    return RatingLib.consolidateCaseVariants(ratings);
   }
 
   var PLAYER_RATINGS = loadRatingsFromStorage();
@@ -20095,13 +20019,10 @@
   })();
 
   // Finds an existing PLAYER_RATINGS key matching this name regardless of
-  // case, mirroring findPlayerStatsKey.
+  // case, mirroring findPlayerStatsKey (the rating rules' own lookup, so a
+  // game's moves and the entry they land on always agree).
   function findRatingKey(name) {
-    var key = normalizeNameKey(name);
-    var match = Object.keys(PLAYER_RATINGS).filter(function (k) {
-      return normalizeNameKey(k) === key;
-    });
-    return match.length ? match[0] : null;
+    return RatingLib.findKey(PLAYER_RATINGS, name);
   }
 
   // The rating to use for someone who hasn't played a rated game yet —
@@ -21221,23 +21142,14 @@
   }
 
   function ensureRatingEntry(name) {
-    var key = findRatingKey(name) || name;
-    if (!PLAYER_RATINGS[key]) {
-      PLAYER_RATINGS[key] = { name: key, rating: DEFAULT_RATING, gamesPlayed: 0, history: [] };
-    }
-    return PLAYER_RATINGS[key];
+    return RatingLib.entryFor(PLAYER_RATINGS, name);
   }
 
   // A hand-entered override, not a game result - recorded as its own
   // history point (so the rating graph reflects it) but doesn't count
   // toward gamesPlayed, since no game was actually played.
   function setPlayerRatingManually(name, newRating) {
-    var entry = ensureRatingEntry(name);
-    var ts = new Date().toISOString();
-    var delta = newRating - entry.rating;
-    entry.rating = newRating;
-    entry.history.push({ ts: ts, rating: newRating, delta: delta });
-    if (entry.history.length > RATING_HISTORY_CAP) entry.history.shift();
+    RatingLib.setRating(PLAYER_RATINGS, name, newRating, new Date().toISOString());
     saveRatingsToStorage(PLAYER_RATINGS);
   }
 
@@ -21289,6 +21201,8 @@
   // explicit "recompute" button) only the games count.
   // Under today's rules: every game (team games too), each weighted by its
   // length, and league matches (kept in the leagues, not the game logs).
+  // (the replay itself: js/lib/rating.js replay - the games in time order, a
+  // rating set by hand after a game at the same instant)
   function recomputeAllRatingsFromGameHistory(keepManual) {
     var manual = [];
     Object.keys(PLAYER_RATINGS).forEach(function (key) {
@@ -21300,7 +21214,7 @@
     getAllKnownPlayerNames().forEach(function (name) {
       allGamesForPlayerName(name).forEach(function (g) {
         if (g.result !== "won" || !g.ts || byTs[g.ts]) return;
-        byTs[g.ts] = { ts: g.ts, isTeam: !!g.isTeam, rotatingTeams: !!g.rotatingTeams, weight: ratingWeightFor(g.gameType, g.target, g.unit), winnerNames: g.winnerNames || [], loserNames: g.opponentNames || [] };
+        byTs[g.ts] = ratingGameOf(g);
       });
     });
     (LEAGUES || []).forEach(function (league) {
@@ -21308,36 +21222,35 @@
         if (!m.ts || !m.winner || byTs[m.ts]) return;
         var loser = m.winner === m.playerA ? m.playerB : m.playerA;
         if (!loser) return;
-        byTs[m.ts] = { ts: m.ts, isTeam: false, weight: leagueMatchRatingWeight(league, m), winnerNames: [m.winner], loserNames: [loser] };
+        byTs[m.ts] = { ts: m.ts, winners: [m.winner], losers: [loser], team: false, rotating: false, weight: leagueMatchRatingWeight(league, m) };
       });
     });
-    var toApply = Object.keys(byTs)
-      .map(function (ts) {
-        return byTs[ts];
-      })
-      .concat(manual)
-      .sort(function (a, b) {
-        return a.ts.localeCompare(b.ts) || (a.manual ? 1 : 0) - (b.manual ? 1 : 0);
-      });
-
-    PLAYER_RATINGS = {};
-    RATED_GAMES = {};
-    toApply.forEach(function (g) {
-      if (g.manual) {
-        var entry = ensureRatingEntry(g.name);
-        entry.history.push({ ts: g.ts, rating: g.rating, delta: g.rating - entry.rating, reset: g.reset || undefined });
-        if (entry.history.length > RATING_HISTORY_CAP) entry.history.shift();
-        entry.rating = g.rating;
-        if (g.reset) entry.gamesPlayed = 0;
-        return;
-      }
-      if (!g.winnerNames.length || !g.loserNames.length) return;
-      if (g.isTeam) applyTeamGameRatingResult(g.rotatingTeams, g.winnerNames, g.loserNames, g.ts, g.weight);
-      else if (g.winnerNames.length > 1 || g.loserNames.length > 1) applyMultiWayRatingResult(g.winnerNames, g.loserNames, g.ts, g.weight);
-      else applyPairwiseRatingResult(g.winnerNames[0], g.loserNames[0], g.ts, g.weight);
-    });
+    var replayed = RatingLib.replay(
+      Object.keys(byTs)
+        .map(function (ts) {
+          return byTs[ts];
+        })
+        .concat(manual)
+    );
+    PLAYER_RATINGS = replayed.ratings;
+    RATED_GAMES = replayed.rated;
     saveRatingsToStorage(PLAYER_RATINGS);
     return Object.keys(PLAYER_RATINGS).length;
+  }
+
+  // A saved game (a player's game log entry, the winner's copy) as the rating
+  // rules take it (js/lib/rating.js "game"). teamRated: a team game from since
+  // team games are rated (see backfillMissingRatingsFromHistory).
+  function ratingGameOf(g) {
+    return {
+      ts: g.ts,
+      winners: g.winnerNames || [],
+      losers: g.opponentNames || [],
+      team: !!g.isTeam,
+      rotating: !!g.rotatingTeams,
+      teamRated: !!(g.teamRated || g.rotatingTeams),
+      weight: ratingWeightFor(g.gameType, g.target, g.unit)
+    };
   }
 
   function recomputeAllRatingsFromGameHistoryFlow() {
@@ -21480,9 +21393,9 @@
   // established, ratings move more slowly and stay stable session to
   // session — the same shape FargoRate describes (a starter estimate
   // that's blended out as real games accumulate), simplified to a
-  // two-step K-factor instead of a continuous blend.
+  // two-step K-factor instead of a continuous blend (js/lib/rating.js kFactor).
   function ratingKFor(gamesPlayed) {
-    return gamesPlayed < RATING_PROVISIONAL_GAMES ? RATING_K_PROVISIONAL : RATING_K_ESTABLISHED;
+    return RatingLib.kFactor(gamesPlayed);
   }
 
   // A live "+X if you win / -Y if you lose" preview of the rating swing
@@ -21495,13 +21408,10 @@
   // How much one result moves ratings: a rack is 1; a longer game - a
   // game of several racks, a Straight Pool game (about 14 balls a rack) -
   // counts more, by the square root of its racks (only who won the whole
-  // game is known, not every rack), at most 3 times a rack.
+  // game is known, not every rack), at most 3 times a rack (js/lib/rating.js
+  // gameWeight - a game saved without its unit takes its game type's).
   function ratingWeightFor(gameType, target, unit) {
-    var u = unit || (target === 1 ? "rack" : (GAME_TYPES[gameType] && GAME_TYPES[gameType].unit) || "rack");
-    var racks = 1;
-    if (u === "rack") racks = target || 1;
-    else if (gameType === "straight") racks = (target || 0) / 14;
-    return Math.sqrt(Math.max(1, Math.min(9, racks)));
+    return RatingLib.gameWeight(gameType, target, unit, GAME_TYPES[gameType] && GAME_TYPES[gameType].unit);
   }
   function currentGameRatingWeight() {
     return ratingWeightFor(state.currentGame.gameType, state.currentGame.target, state.currentGame.unit);
@@ -21509,15 +21419,12 @@
   // A league match is rated once: its racks played (APA 9-Ball scores
   // points - about 10 a rack).
   function leagueMatchRatingWeight(league, match) {
-    var played = (match.scoreA || 0) + (match.scoreB || 0);
-    var racks = league && league.format === "apa9ball" ? played / 10 : played;
-    return Math.sqrt(Math.max(1, Math.min(9, racks)));
+    return RatingLib.leagueMatchWeight(league, match);
   }
   // Both players of a game move by the same amount (each side's speed
   // averaged), so a game never adds or removes rating points overall.
   function pairRatingK(nameA, nameB) {
-    var a = getPlayerRatingEntry(nameA), b = getPlayerRatingEntry(nameB);
-    return (ratingKFor(a ? a.gamesPlayed : 0) + ratingKFor(b ? b.gamesPlayed : 0)) / 2;
+    return RatingLib.pairK(PLAYER_RATINGS, nameA, nameB);
   }
 
   function ratingPronosticVsOpponent(name, opponentRating, opponentName) {
@@ -21550,19 +21457,24 @@
     return el;
   }
 
+  // One player's move from one game, into the store (js/lib/rating.js bump).
+  // fromGame distinguishes it from a hand-entered override (see
+  // setPlayerRatingManually) so a revert (retrogradeRatingsForGame /
+  // revertRatingsChangedSince) knows whether to also undo the gamesPlayed
+  // bump - a manual edit never touched it, so undoing one must not
+  // decrement it either. The game is marked rated (RATED_GAMES).
   function bumpPlayerRating(name, delta, ts) {
-    var entry = ensureRatingEntry(name);
-    entry.rating += delta;
-    entry.gamesPlayed += 1;
-    // fromGame distinguishes this from a hand-entered override (see
-    // setPlayerRatingManually) so a revert (retrogradeRatingsForGame /
-    // revertRatingsChangedSince) knows whether to also undo the
-    // gamesPlayed bump - a manual edit never touched it, so undoing one
-    // must not decrement it either.
-    entry.history.push({ ts: ts, rating: entry.rating, delta: delta, fromGame: true });
-    if (entry.history.length > RATING_HISTORY_CAP) entry.history.shift();
+    var entry = RatingLib.bump(PLAYER_RATINGS, name, delta, ts);
     markGameRated(ts);
     return entry;
+  }
+
+  // A game's moves as the rating rules worked them out ([{name, delta}] in
+  // order - js/lib/rating.js), each into the store.
+  function applyRatingChanges(changes, ts) {
+    changes.forEach(function (c) {
+      bumpPlayerRating(c.name, c.delta, ts);
+    });
   }
 
   // One pairwise result: winnerName beat loserName. Both ratings update
@@ -21570,14 +21482,11 @@
   // before either is touched).
   // weight: see ratingWeightFor (1 = one rack).
   function applyPairwiseRatingResult(winnerName, loserName, ts, weight) {
-    var winnerEntry = ensureRatingEntry(winnerName);
-    var loserEntry = ensureRatingEntry(loserName);
-    var expectedWinner = eloExpectedScore(winnerEntry.rating, loserEntry.rating);
-    var delta = Math.round(pairRatingK(winnerName, loserName) * (weight || 1) * (1 - expectedWinner));
-    bumpPlayerRating(winnerName, delta, ts);
-    bumpPlayerRating(loserName, -delta, ts);
+    applyRatingChanges(RatingLib.pairwise(PLAYER_RATINGS, winnerName, loserName, weight), ts);
   }
 
+  // A side's average rating, for the screens (a team card, a doubles
+  // entrant) - as of the Leaderboard's night when one is being shown.
   function averageRating(names) {
     if (!names.length) return DEFAULT_RATING;
     var sum = names.reduce(function (total, n) {
@@ -21586,84 +21495,25 @@
     return sum / names.length;
   }
 
-  // A 3+-way result (more than one name on either side, but NOT an
-  // official Team Mode game - team play isn't rated at all, see
-  // creditWin/recordTournamentRackWin's isTeam checks). Averaging
-  // everyone together (the old team-style math) hides who actually beat
-  // whom, and crediting one flat bump per opponent (the old individual-
-  // mode fan-out) let a single result move someone's rating several
-  // times over. Instead, each person on each side gets exactly ONE
-  // pairwise-style update, computed against the strongest (highest-
-  // rated) player on the other side - a real, specific opponent to be
-  // measured against, and a real one-result-one-rating-change per
-  // player. Both reference ratings are read before any bump is applied,
-  // so bumping one player never shifts another's "who's the strongest
-  // opponent" calculation mid-game.
+  // A 3+-way result (more than one name on either side, but NOT a Team
+  // Mode game - see applyTeamGameRatingResult): each person on each side
+  // gets exactly ONE pairwise-style update, computed against the strongest
+  // (highest-rated) player on the other side - a real, specific opponent
+  // to be measured against, and a real one-result-one-rating-change per
+  // player (js/lib/rating.js multiWay says why).
   function applyMultiWayRatingResult(winnerNames, loserNames, ts, weight) {
-    function strongest(names) {
-      return names.reduce(function (best, n) {
-        return best === null || getPlayerRating(n) > getPlayerRating(best) ? n : best;
-      }, null);
-    }
-    var strongestLoser = strongest(loserNames);
-    var strongestWinner = strongest(winnerNames);
-    var strongestLoserRating = getPlayerRating(strongestLoser);
-    var strongestWinnerRating = getPlayerRating(strongestWinner);
-    // (every K read before any bump, like the ratings)
-    var winnerK = winnerNames.map(function (n) {
-      return pairRatingK(n, strongestLoser) * (weight || 1);
-    });
-    var loserK = loserNames.map(function (n) {
-      return pairRatingK(n, strongestWinner) * (weight || 1);
-    });
-    winnerNames.forEach(function (n, i) {
-      var entry = ensureRatingEntry(n);
-      var expected = eloExpectedScore(entry.rating, strongestLoserRating);
-      bumpPlayerRating(n, Math.round(winnerK[i] * (1 - expected)), ts);
-    });
-    loserNames.forEach(function (n, i) {
-      var entry = ensureRatingEntry(n);
-      var expected = eloExpectedScore(entry.rating, strongestWinnerRating);
-      bumpPlayerRating(n, -Math.round(loserK[i] * expected), ts);
-    });
+    applyRatingChanges(RatingLib.multiWay(PLAYER_RATINGS, winnerNames, loserNames, weight), ts);
   }
 
-  // Only ever called for a Team Mode win with Rotating Teams enabled
-  // (see creditWin's isTeam branch, gated on state.rotatingTeamsEnabled)
-  // - an explicit exception to Team Mode normally skipping rating
-  // entirely (see applyMultiWayRatingResult's own comment on why
-  // "averaging teammates together" was rejected there). Here that's
-  // exactly the point, per explicit request: each side's effective
-  // rating is the average of its own two members, and the expected-
-  // score term (what counts as a fair result) comes from the gap
-  // between those two averages - so both teammates on a side get the
-  // same "how surprising was this result" input. What's NOT shared is
-  // how fast it moves either of them: each player's own games-played
-  // still picks their own K-factor, same as every other rating path,
-  // so a provisional teammate still moves faster than an established
-  // one even off the identical expected-score term.
-  // Rotating Teams only (a game recorded with rotatingTeams) - every other
-  // team game is shared alike, see applyTeamRatingResult. The losers lose
-  // what the winners' side was expected to miss (1 - expectedWinner), the
-  // same stake the winners win - they used to lose expectedWinner, so a
-  // favourite's win took more from the losers than it gave.
+  // Rotating Teams only (a game recorded with rotatingTeams - see
+  // creditWin's isTeam branch, gated on state.rotatingTeamsEnabled); every
+  // other team game is shared alike, see applyTeamRatingResult. Each side
+  // by its average, but each player at their own speed - a provisional
+  // teammate still moves faster than an established one; the losers lose
+  // what the winners' side was expected to miss, the same stake the
+  // winners win (js/lib/rating.js rotatingTeams).
   function applyRotatingTeamsRatingResult(winnerNames, loserNames, ts, weight) {
-    var winnerAvg = averageRating(winnerNames);
-    var loserAvg = averageRating(loserNames);
-    var expectedWinner = eloExpectedScore(winnerAvg, loserAvg);
-    var w = weight || 1;
-    var winnerK = winnerNames.map(function (n) {
-      return ratingKFor(ensureRatingEntry(n).gamesPlayed) * w;
-    });
-    var loserK = loserNames.map(function (n) {
-      return ratingKFor(ensureRatingEntry(n).gamesPlayed) * w;
-    });
-    winnerNames.forEach(function (n, i) {
-      bumpPlayerRating(n, Math.round(winnerK[i] * (1 - expectedWinner)), ts);
-    });
-    loserNames.forEach(function (n, i) {
-      bumpPlayerRating(n, -Math.round(loserK[i] * (1 - expectedWinner)), ts);
-    });
+    applyRatingChanges(RatingLib.rotatingTeams(PLAYER_RATINGS, winnerNames, loserNames, weight), ts);
   }
 
   // A team game (Teams mode, a doubles entrant in a tournament): the team
@@ -21671,21 +21521,9 @@
   // whole game moves at one speed (every player's own speed averaged, like
   // pairRatingK), so each winner gains exactly what each loser gives up -
   // whoever potted the winning ball. Rotating Teams keeps each player's own
-  // speed (applyRotatingTeamsRatingResult).
+  // speed (applyRotatingTeamsRatingResult). (js/lib/rating.js team)
   function applyTeamRatingResult(winnerNames, loserNames, ts, weight) {
-    var everyone = winnerNames.concat(loserNames);
-    var k = everyone.reduce(function (sum, n) {
-      var entry = getPlayerRatingEntry(n);
-      return sum + ratingKFor(entry ? entry.gamesPlayed : 0);
-    }, 0) / everyone.length;
-    var expectedWinner = eloExpectedScore(averageRating(winnerNames), averageRating(loserNames));
-    var delta = Math.round(k * (weight || 1) * (1 - expectedWinner));
-    winnerNames.forEach(function (n) {
-      bumpPlayerRating(n, delta, ts);
-    });
-    loserNames.forEach(function (n) {
-      bumpPlayerRating(n, -delta, ts);
-    });
+    applyRatingChanges(RatingLib.team(PLAYER_RATINGS, winnerNames, loserNames, weight), ts);
   }
   // The team way a game is rated: Rotating Teams' own speeds, or shared
   function applyTeamGameRatingResult(rotating, winnerNames, loserNames, ts, weight) {
@@ -21807,7 +21645,7 @@
     getAllKnownPlayerNames().forEach(function (name) {
       allGamesForPlayerName(name).forEach(function (g) {
         if (g.result !== "won" || !g.ts || alreadyRated[g.ts] || byTs[g.ts]) return;
-        byTs[g.ts] = { ts: g.ts, isTeam: !!g.isTeam, teamRated: !!(g.teamRated || g.rotatingTeams), rotatingTeams: !!g.rotatingTeams, weight: ratingWeightFor(g.gameType, g.target, g.unit), winnerNames: g.winnerNames || [], loserNames: g.opponentNames || [] };
+        byTs[g.ts] = ratingGameOf(g);
       });
     });
 
@@ -21821,18 +21659,10 @@
     if (!toApply.length) return;
 
     toApply.forEach(function (g) {
-      if (!g.winnerNames.length || !g.loserNames.length) return;
       // (an old team game from before team games were rated stays unrated
       // here - a full recompute rates it under today's rules)
-      if (g.isTeam) {
-        if (g.teamRated) applyTeamGameRatingResult(g.rotatingTeams, g.winnerNames, g.loserNames, g.ts, g.weight);
-        return;
-      }
-      if (g.winnerNames.length > 1 || g.loserNames.length > 1) {
-        applyMultiWayRatingResult(g.winnerNames, g.loserNames, g.ts, g.weight);
-      } else {
-        applyPairwiseRatingResult(g.winnerNames[0], g.loserNames[0], g.ts, g.weight);
-      }
+      if (g.team && !g.teamRated) return;
+      applyRatingChanges(RatingLib.gameChanges(PLAYER_RATINGS, g), g.ts);
     });
     // (older games rated now land after newer points - keep every history
     // in time order, which "change this week" and the graphs read)
@@ -42121,21 +41951,9 @@
   // point; if other games came after, that point is removed and the later
   // points move by the same amount (the close way, short of rebuilding every
   // rating). Returns name -> removed points (for Recover Data).
+  // (js/lib/rating.js retract)
   function retractRatingsAt(ts) {
-    var removed = {};
-    Object.keys(PLAYER_RATINGS).forEach(function (key) {
-      var entry = PLAYER_RATINGS[key];
-      var history = entry.history || [];
-      for (var i = history.length - 1; i >= 0; i--) {
-        if (history[i].ts !== ts) continue;
-        var h = history.splice(i, 1)[0];
-        entry.rating -= h.delta;
-        if (h.fromGame) entry.gamesPlayed = Math.max(0, entry.gamesPlayed - 1);
-        for (var j = i; j < history.length; j++) history[j].rating -= h.delta;
-        (removed[key] = removed[key] || []).push(h);
-      }
-    });
-    return removed;
+    return RatingLib.retract(PLAYER_RATINGS, ts);
   }
   // Takes games (by time) out of the live session and every player's saved
   // log - with their rating changes. Returns the removed live entries and

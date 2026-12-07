@@ -50,7 +50,8 @@ function forWebsite(rel, code) {
 }
 const DIRS = ["css", "js", "languages", "icons", "camera", "data", "settings", "rules", "docs/screenshots"];
 // source-only files inside the copied folders
-const SKIP = [/(^|\/)README\.md$/, /^camera\/models\/(osnet|dinov2|depth|segment)\/convert\.py$/, /(^|\/)\.DS_Store$/];
+// (js/lib/rating.d.ts: the rating rules' types, for the accounts server's TypeScript only)
+const SKIP = [/(^|\/)README\.md$/, /^camera\/models\/(osnet|dinov2|depth|segment)\/convert\.py$/, /(^|\/)\.DS_Store$/, /\.d\.ts$/];
 // a paid build (PMC_PAID_BUILD=1) leaves OSNet out: its weights' training data (Market-1501) is
 // research / non-commercial only - see camera/models/osnet/README.md
 if (process.env.PMC_PAID_BUILD === "1") SKIP.push(/^camera\/models\/osnet\//, /^camera\/osnet\.js$/);

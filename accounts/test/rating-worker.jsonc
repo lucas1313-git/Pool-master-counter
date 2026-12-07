@@ -1,0 +1,9 @@
+// test/workers-rating.ts's Worker: the shared rating rules (js/lib/rating.js) on the Workers runtime.
+// `wrangler dev` only - never deployed (no route, no workers.dev).
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "pool-master-counter-rating-test",
+  "main": "rating-worker.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false
+}

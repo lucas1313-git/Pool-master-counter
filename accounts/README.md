@@ -86,9 +86,17 @@ folder and walks through every flow over HTTP.
 
 ```sh
 npm test               # node:test over the Node + SQLite adapter (307 tests, ~6 s)
-npm run test:workers   # smoke test under `wrangler dev` with a local D1 (port 4932)
+npm run test:workers   # smoke test under `wrangler dev` with a local D1 (port 4932), then the rating rules on workerd (4934)
 npm run typecheck      # tsc --noEmit (strict)
 ```
+
+The rating rules (`src/rating.ts`) are the app's own file, `../js/lib/rating.js` (plain-JS UMD - the
+app loads it with a `<script>` tag; typed by `js/lib/rating.d.ts`): Node imports it as CommonJS (the
+repo root's package.json), wrangler's esbuild bundles it with its CommonJS interop. Use the default
+import (src/rating.ts does): Node can't see named exports through the UMD wrapper. `test/rating.test.ts`
+(Node) and `test/workers-rating.ts` (a test-only Worker, `test/rating-worker.jsonc`, under `wrangler dev`)
+replay `test/fixtures/rating-replay.json` - a club's games and the ratings js/app.js made from them,
+written by `node tests/probe_rating_lib.js --write-fixture` - by player id, and must match it exactly.
 
 (The smoke test starts `wrangler dev` with `--local-upstream localhost:4932 --upstream-protocol http`:
 since `wrangler.jsonc` has a route, wrangler dev otherwise rewrites an `Origin` naming the local
@@ -427,8 +435,10 @@ src/password.ts            scrypt hashing   src/password-policy.ts  password rul
 src/rate-limit.ts          D1 counters      src/email.ts            senders and messages
 src/turnstile.ts           siteverify       src/config.ts           env variables
 src/ip.ts                  what a per-IP limit counts (IPv6 by /64)
+src/rating.ts              the app's rating rules (../js/lib/rating.js), by player id
 src/validate.ts, errors.ts, crypto.ts, db.ts
 src/worker.ts              Cloudflare Workers entry (D1 binding DB, cron cleanup)
 src/node/                  Node entry: cli.ts, server.ts, sqlite.ts (adapter + migrations), static.ts
-test/                      node:test suites, helpers.ts, space-helpers.ts, workers-smoke.ts
+test/                      node:test suites, helpers.ts, space-helpers.ts, workers-smoke.ts,
+                           workers-rating.ts + rating-worker.ts (the rating rules on workerd), fixtures/
 ```
