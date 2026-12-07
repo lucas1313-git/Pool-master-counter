@@ -1,4 +1,4 @@
-/* 👥 The shared-session pages (manage.html: my sessions; admin.html: the site manager's) - on top of
+/* 👥 The Club pages (manage.html: my Clubs; admin.html: the super managers') - on top of
    css/account.css: the same dark red and gold, wider for lists, buttons big enough to tap at the table,
    a phone's width first (16px at the sides, nothing wider than the screen). */
 main.wide { max-width: 780px; }
@@ -165,3 +165,69 @@ form.search button.secondary { min-height: 54px; }
 
 /* (a heading or a status line the page moves the focus to - for screen readers - draws no ring) */
 [tabindex="-1"]:focus { outline: none; }
+
+/* 🏛 Clubs part 2 (docs/clubs-api.md) */
+h4 { margin: 0 0 8px; font-size: 1rem; color: var(--text); }
+/* the Club's serial number: discreet - small, dim, under its name; the list rows carry it the same way */
+.serial-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; margin: -4px 0 0; font-size: 0.88rem; color: var(--text-dim); }
+.serial { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.86rem; color: var(--text-dim); letter-spacing: 0.02em; white-space: nowrap; }
+button.link-btn.serial-copy { min-height: 36px; padding: 4px 0; font-size: 0.86rem; }
+/* 🤝 a hand-over offered to me, or waiting for the member it was offered to */
+.offer { display: grid; gap: 10px; margin: 0 0 12px; padding: 14px; border-radius: 12px; border: 2px solid var(--accent); background: rgba(232, 185, 35, 0.08); }
+.offer p { margin: 0; font-weight: 650; }
+.offer-wait { margin: 0 0 10px; padding: 10px 12px; border-radius: 10px; border-left: 4px solid var(--accent); background: rgba(232, 185, 35, 0.08); }
+/* the small forms of a Club's blocks: add a player, a new session - their fields side by side when there's room */
+.add-block { display: grid; gap: 12px; margin: 0 0 16px; }
+form.add-player, form.add-session { display: grid; gap: 10px; padding: 14px; border-radius: 12px; border: 1px dashed var(--border-strong); background: rgba(0, 0, 0, 0.14); margin: 0 0 16px; }
+.add-block form.add-player { margin: 0; }
+.fields { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-start; min-width: 0; }
+.fields > .field { flex: 1 1 12rem; min-width: 0; max-width: 100%; }
+.fields .field input, .fields .field select { min-height: 48px; font-size: 1.05rem; }
+.picker ul.rows { margin: 0; }
+.picker .row-title { font-size: 1.05rem; }
+ul.rows .contact { font-size: 0.9rem; }
+details.more.off-roster { margin-top: 12px; }
+details.more > ul.rows { margin-top: 8px; }
+form.player-edit .fields > .field, form.player-merge .field { max-width: 22rem; }
+/* a session's games */
+.badge.kind { background: rgba(120, 170, 255, 0.14); color: #a9c8ff; }
+div.games { display: grid; gap: 8px; padding-top: 4px; }
+ul.games { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
+ul.games > li { display: grid; gap: 4px; padding: 10px 0; border-top: 1px solid var(--border); min-width: 0; }
+ul.games > li:first-child { border-top: 0; }
+.game-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; overflow-wrap: anywhere; }
+.game-line .score { font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; }
+ul.games > li.voided .game-line > span:first-child, ul.games > li.voided .score { text-decoration: line-through; opacity: 0.7; }
+ul.games .row-actions button { min-height: 40px; }
+/* the Club's Leaderboard: a small table, scrolled inside its box on a narrow screen (never the page) */
+.table-wrap { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; border-radius: 10px; border: 1px solid var(--border); }
+table.board { width: 100%; border-collapse: collapse; font-size: 0.98rem; }
+table.board th, table.board td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
+table.board td:nth-child(2) { white-space: normal; overflow-wrap: anywhere; min-width: 7rem; }
+table.board th { font-size: 0.86rem; color: var(--text-dim); font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+table.board .num { text-align: right; font-variant-numeric: tabular-nums; }
+table.board tbody tr:last-child td { border-bottom: 0; }
+table.board tr.provisional td:nth-child(3) { color: var(--text-dim); }
+/* 💾 an import: where its players already play - the notice that says where it belongs, big */
+.suggest { margin: 4px 0 18px; padding: 14px 16px; border-radius: 12px; border: 2px solid var(--accent); background: rgba(232, 185, 35, 0.12); display: grid; gap: 6px; }
+.suggest p { margin: 0; }
+.suggest .first-club { font-size: 1.2rem; font-weight: 800; }
+.suggest .more-club { font-weight: 650; }
+.import-facts { margin-bottom: 10px; font-size: 1.02rem; }
+.import-target { margin-bottom: 8px; }
+.import-where { display: grid; gap: 12px; margin: 0 0 18px; max-width: 26rem; }
+ul.import-players { margin-bottom: 14px; }
+ul.import-players .field { max-width: 30rem; }
+ul.import-players .field select, .import-where select, .import-where input { min-height: 48px; font-size: 1.05rem; }
+.auto-match { margin: 0; color: var(--ok); font-weight: 650; font-size: 0.95rem; }
+.import-actions { margin-top: 6px; }
+.merge-summary { display: grid; gap: 8px; }
+.merge-summary .summary-line { font-weight: 700; }
+ul.mapping { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 18rem; overflow-y: auto; overflow-wrap: anywhere; font-weight: 500; }
+.merge-result { display: grid; gap: 6px; margin: 0 0 14px; }
+.merge-result p { margin: 0; }
+/* admin.html: the ratings check's differences, as they come */
+ul.differences { list-style: none; margin: 12px 0 0; padding: 10px 12px; display: grid; gap: 4px; border-radius: 10px; background: var(--field); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.82rem; overflow-wrap: anywhere; }
+/* (the room a Club's games take, by its serial: as discreet) */
+.serial-use { font-size: 0.82rem; color: var(--text-dim); }
+.serial-use:empty { display: none; }

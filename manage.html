@@ -7,13 +7,22 @@
 // (✉️ a manager's link from "a player asks to join" - /manage?request=<code>: the code out of the address bar at
 // once - the history, a copied address, analytics and every Referer never see it - and kept for this tab only
 // until it's answered: through signing in too, never in ?next=)
+// (💾 a backup the app just staged - /manage?import=<id> (its 💾 Restore, online, sends the manager here): the same -
+// out of the address at once, kept for this tab until it's merged or discarded)
 (function () {
   try {
-    var u = new URL(location.href), t = u.searchParams.get("request");
-    if (!t) return;
-    window.PMCInviteRequestToken = t;
-    try { sessionStorage.setItem("pmcSpaces.inviteRequest", t); } catch (e) {}
+    var u = new URL(location.href), t = u.searchParams.get("request"), i = u.searchParams.get("import");
+    if (!t && i === null) return;
+    if (t) {
+      window.PMCInviteRequestToken = t;
+      try { sessionStorage.setItem("pmcSpaces.inviteRequest", t); } catch (e) {}
+    }
+    if (i !== null && /^[0-9a-f-]{36}$/.test(i)) {
+      window.PMCImportId = i;
+      try { sessionStorage.setItem("pmcSpaces.import", i); } catch (e) {}
+    }
     u.searchParams.delete("request");
+    u.searchParams.delete("import");
     history.replaceState(null, "", u.pathname + u.search + u.hash);
   } catch (e) {}
 })();
@@ -23,7 +32,7 @@
 <title>Your Clubs - Pool Master Counter</title>
 <link rel="icon" href="icons/favicon-32.png">
 <link rel="stylesheet" href="css/account.css?v=20261207acct3">
-<link rel="stylesheet" href="css/manage.css?v=20261207manage2">
+<link rel="stylesheet" href="css/manage.css?v=20261207clubs3">
 </head>
 <body>
 <!-- 👥 My shared sessions (js/spaces-client.js; the backend's "spaces", docs/sessions-api.md): the sessions I'm
@@ -35,7 +44,13 @@
      (roles, removing, the player name each is on the scoreboard), invite code, invitations by email, ➕ players
      from its contacts, and - the owner - rename, hand over, delete; its activity. A player: their role, ask to
      be a manager, leave. Not signed in: sign in, then back here. No usage tracking on this page (it shows
-     people's emails), and nothing in its address but /manage. -->
+     people's emails), and nothing in its address but /manage.
+     🏛 Clubs part 2 (docs/clubs-api.md): each Club's serial number (discreet, copyable); a Club's players (add by
+     matching, edit, merge), its sessions and games (take one back), its Leaderboard; 🤝 hand-overs offered to me
+     (Accept / Decline) - and manager invitations, which now wait in "Invitations for you"; 💾 my backup imports
+     waiting to be merged, and one opened (/manage?import=<id>, the id out of the address at once): its summary, the
+     Clubs where its players already play ("5 of these 6 players are in Bill's Club"), each player matched, then
+     merge into one of my Clubs (the suggested one picked) or a new Club, or discard it. -->
 <header class="acct-top">
   <p class="brand">🎱 Pool Master Counter</p>
   <div class="top-links">
@@ -66,6 +81,21 @@
     <section class="card" id="invitesCard" aria-labelledby="invitesTitle" hidden>
       <h2 id="invitesTitle" data-i18n="manage.invitesTitle">Invitations for you</h2>
       <ul class="rows" id="inviteList"></ul>
+    </section>
+
+    <!-- 🤝 Clubs offered to me: a hand-over waits for my Accept -->
+    <section class="card" id="handoversCard" aria-labelledby="handoversTitle" hidden>
+      <h2 id="handoversTitle" data-i18n="manage.handoversTitle">Clubs offered to you</h2>
+      <p class="status" id="handoversStatus" role="status" aria-live="polite"></p>
+      <ul class="rows" id="handoverList"></ul>
+    </section>
+
+    <!-- 💾 my backups staged as imports: open one to merge it, or discard it -->
+    <section class="card" id="importsCard" aria-labelledby="importsTitle" hidden>
+      <h2 id="importsTitle" data-i18n="manage.importsTitle">Your backup imports</h2>
+      <p class="help" data-i18n="manage.importsHelp">Backups you sent from the app wait here until you merge them into a Club. Each one is kept for 14 days.</p>
+      <p class="status" id="importsStatus" role="status" aria-live="polite"></p>
+      <ul class="rows" id="importList"></ul>
     </section>
 
     <!-- 🔑 in at once with the code (2026-12-07): the box just wide enough for XXXXX-XXXXX-XXXXX-XXXXX, Join beside it -->
@@ -137,15 +167,29 @@
   <div id="spaceView" hidden>
     <section class="card" id="spaceCard" aria-labelledby="sp-name"></section>
   </div>
+
+  <!-- 💾 one import: drawn by the script below, as text only -->
+  <div id="importView" hidden>
+    <section class="card" id="importCard" aria-labelledby="importTitle">
+      <div class="toolbar">
+        <button type="button" class="link-btn" id="importBack" data-i18n="manage.backToList">← All my Clubs</button>
+        <button type="button" class="secondary" id="importRefresh" data-i18n="manage.refresh">🔄 Refresh</button>
+      </div>
+      <h2 id="importTitle" tabindex="-1" data-i18n="manage.importTitle">Merge a backup into a Club</h2>
+      <p class="status" id="importStatus" role="status" aria-live="polite" tabindex="-1"></p>
+      <div id="importBody"></div>
+    </section>
+  </div>
 </main>
 <script src="js/camera-i18n.js?v=20261206acct"></script>
 <script src="js/account-client.js?v=20261207acct7"></script>
-<script src="js/spaces-client.js?v=20261207manage2"></script>
+<script src="js/spaces-client.js?v=20261207clubs3"></script>
 <script>
 (function () {
   var A = window.PMCAccount, S = window.PMCSpaces, el = S.el, add = S.add;
   var $ = function (id) { return document.getElementById(id); };
-  var listView = $("listView"), spaceView = $("spaceView"), statusEl = $("status");
+  var listView = $("listView"), spaceView = $("spaceView"), importView = $("importView"), statusEl = $("status");
+  var myClubs = []; // my Clubs as the list last read them (GET /spaces): an import's target picker, merged imports' names
 
   var panel = S.panel($("spaceCard"), {
     prefix: "sp",
@@ -155,16 +199,18 @@
     onBack: back,
     onGone: function () { toList(["manage.gone", "That Club isn't there any more: it was deleted, or you're no longer in it."], "error"); },
     onLeft: function (name) { toList(["manage.left", "You've left {{name}}.", { name: S.who(name) }], "ok"); },
-    onDeleted: function (name) { toList(["manage.deleted", "{{name}} is deleted. The site manager can bring it back within 30 days.", { name: S.who(name) }], "ok"); }
+    onDeleted: function (name) { toList(["manage.deleted", "{{name}} is deleted. A super manager can bring it back within 30 days.", { name: S.who(name) }], "ok"); }
   });
 
-  // ---- the list ↔ a session (Back and Forward too; the address stays as it is) ----
+  // ---- the list ↔ a Club ↔ an import (Back and Forward too; the address stays as it is) ----
   try { history.replaceState(null, ""); } catch (e) {}
   function open(id, push, firstNote) {
     id = S.spaceId(id);
     if (!id) return;
     if (push) { try { history.pushState({ pmcSpace: id }, ""); } catch (e) {} }
+    S.closeConfirm();
     listView.hidden = true;
+    importView.hidden = true;
     spaceView.hidden = false;
     window.scrollTo(0, 0);
     panel.open(id, firstNote);
@@ -172,22 +218,24 @@
   function showList(w, kind) {
     S.closeConfirm();
     spaceView.hidden = true;
+    importView.hidden = true;
     listView.hidden = false;
     S.note(statusEl, kind, w || null);
     return refresh();
   }
   function back() {
-    if (history.state && history.state.pmcSpace) history.back();
+    if (history.state && (history.state.pmcSpace || history.state.pmcImport)) history.back();
     else showList();
   }
   function toList(w, kind) {
-    try { if (history.state && history.state.pmcSpace) history.replaceState(null, ""); } catch (e) {}
+    try { if (history.state && (history.state.pmcSpace || history.state.pmcImport)) history.replaceState(null, ""); } catch (e) {}
     showList(w, kind);
   }
   window.addEventListener("popstate", function (ev) {
-    var id = ev.state && S.spaceId(ev.state.pmcSpace);
+    var id = ev.state && S.spaceId(ev.state.pmcSpace), iid = ev.state && S.isId(ev.state.pmcImport) ? ev.state.pmcImport : null;
     if (id) open(id, false);
-    else showList();
+    else if (iid) openImport(iid, false);
+    else { dropImportId(); showList(); }
   });
 
   // ---- my sessions, my requests, my invitations ----
@@ -197,9 +245,10 @@
     if (refreshing) { again = true; return refreshing; }
     var btn = $("refreshBtn");
     S.busy(btn, true);
-    // (the sessions first: listing them makes email invitations to my address memberships - then the rest)
+    // (the Clubs first: listing them makes email invitations to my address memberships - then the rest)
     refreshing = A.api("GET", "spaces").then(function (first) {
-      return Promise.all([first, A.api("GET", "spaces/requests"), A.api("GET", "spaces/invites"), A.api("GET", "spaces/invite-requests")]);
+      return Promise.all([first, A.api("GET", "spaces/requests"), A.api("GET", "spaces/invites"), A.api("GET", "spaces/invite-requests"),
+        A.api("GET", "spaces/handovers"), A.api("GET", "imports")]);
     }).then(function (rs) {
       refreshing = null;
       S.busy(btn, false);
@@ -209,12 +258,14 @@
       if (!rs[0].ok) { S.note(statusEl, "error", S.words(rs[0].error)); return; }
       drawSpaces(Array.isArray(rs[0].data.spaces) ? rs[0].data.spaces : []);
       drawInvites(rs[2].ok && Array.isArray(rs[2].data.invites) ? rs[2].data.invites : []);
+      drawHandovers(rs[4].ok && Array.isArray(rs[4].data.handovers) ? rs[4].data.handovers : []);
+      drawImports(rs[5].ok && Array.isArray(rs[5].data.imports) ? rs[5].data.imports : []);
       drawRequests(rs[1].ok && Array.isArray(rs[1].data.requests) ? rs[1].data.requests : []);
       drawAsked(rs[3].ok && Array.isArray(rs[3].data.inviteRequests) ? rs[3].data.inviteRequests : []);
       $("joinCard").hidden = false;
       $("askCard").hidden = false;
       $("createCard").hidden = false;
-      var bad = [rs[1], rs[2], rs[3]].filter(function (r) { return !r.ok; })[0];
+      var bad = [rs[1], rs[2], rs[3], rs[4], rs[5]].filter(function (r) { return !r.ok; })[0];
       if (bad) S.note(statusEl, "error", S.words(bad.error));
     });
     return refreshing;
@@ -224,6 +275,7 @@
   function drawSpaces(list) {
     var ul = S.clear($("spaceList"));
     var shown = 0;
+    myClubs = list.filter(function (s) { return s && S.spaceId(s.id) && typeof s.name === "string"; });
     list.forEach(function (s) {
       var id = s && S.spaceId(s.id);
       if (!id) return;
@@ -237,6 +289,8 @@
         sub.appendChild(document.createTextNode(" · "));
         sub.appendChild(S.sentence(el("span"), "manage.linkedAs", "on the scoreboard: {{player}}", { player: S.who(s.playerName) }));
       }
+      // (its serial number, discreet)
+      if (S.serial(s.serial)) add(sub, document.createTextNode(" · "), S.say(el("span", "serial"), "manage.serialShort", "№ {{serial}}", { serial: s.serial }));
       add(b, main, sub);
       b.addEventListener("click", function () { open(id, true); });
       ul.appendChild(add(li, b));
@@ -279,6 +333,108 @@
       add(row, yes, no);
       ul.appendChild(add(li, row));
     });
+  }
+
+  // 🤝 the Clubs offered to me: Accept (I own it, the owner becomes a manager), Decline, or open it first
+  function drawHandovers(list) {
+    var ul = S.clear($("handoverList"));
+    list = list.filter(function (h) { return h && S.spaceId(h.spaceId) && typeof h.spaceName === "string"; });
+    $("handoversCard").hidden = !list.length;
+    list.forEach(function (h) {
+      var li = el("li");
+      add(li, add(el("div", "row-main"), el("bdi", "row-title", h.spaceName), S.serial(h.serial) ? S.say(el("span", "serial"), "manage.serialShort", "№ {{serial}}", { serial: h.serial }) : null),
+        S.say(el("div", "row-sub"), "manage.handoverListLine", "Its owner wants to hand it to you, until {{date}}. Accept it to become its owner.", { date: S.day(h.expiresAt) }));
+      var row = el("div", "row-actions");
+      var yes = S.button("small-btn go", "manage.handoverAccept", "Accept the Club");
+      var no = S.button("small-btn danger", "manage.decline", "Decline…");
+      var look = S.button("small-btn", "admin.openSession", "Open the Club");
+      yes.addEventListener("click", function () {
+        S.busy(yes, true);
+        A.api("POST", S.path("spaces", h.spaceId, "transfer", "accept"), {}).then(function (r) {
+          S.busy(yes, false);
+          if (r.ok) { say(statusEl, "ok", ["manage.handoverAccepted", "You own {{name}} now.", { name: S.who(h.spaceName) }]); return refresh(); }
+          failed(r, $("handoversStatus"));
+        });
+      });
+      no.addEventListener("click", function () {
+        S.confirm(row, {
+          words: ["manage.handoverDeclineConfirm", "Decline {{name}}? It stays with its owner.", { name: S.who(h.spaceName) }],
+          yes: ["manage.declineYes", "Decline"],
+          onYes: function () {
+            return A.api("POST", S.path("spaces", h.spaceId, "transfer", "decline"), {}).then(function (r) {
+              if (r.ok) { S.note($("handoversStatus"), "ok", ["manage.handoverDeclined", "Hand-over declined: the Club stays with its owner."]); return refresh(); }
+              failed(r, $("handoversStatus"));
+            });
+          }
+        });
+      });
+      look.addEventListener("click", function () { open(h.spaceId, true); });
+      add(row, yes, no, look);
+      ul.appendChild(add(li, row));
+    });
+  }
+
+  // 💾 my imports: the ones waiting (open, discard), then - folded - the merged, discarded and expired ones
+  function importState(im) {
+    if (im.status === "merged" || im.status === "discarded") return im.status;
+    return typeof im.expiresAt === "number" && im.expiresAt <= Date.now() ? "expired" : "waiting";
+  }
+  function importTitle(im) {
+    return typeof im.label === "string" && im.label ? el("bdi", "row-title", im.label) : S.say(el("span", "row-title"), "manage.importUntitled", "Backup sent {{date}}", { date: S.day(im.createdAt) });
+  }
+  function clubName(id) {
+    var c = myClubs.filter(function (x) { return x.id === id; })[0];
+    return c ? c.name : "";
+  }
+  var IMPORT_STATES = {
+    waiting: ["manage.importWaiting", "Waiting to be merged", "pending"], merged: ["manage.importMergedBadge", "Merged", "approved"],
+    discarded: ["manage.importDiscardedBadge", "Discarded", "other"], expired: ["manage.stateExpired", "Expired", "other"]
+  };
+  function drawImports(list) {
+    var ul = S.clear($("importList"));
+    list = list.filter(function (im) { return im && S.isId(im.id); });
+    $("importsCard").hidden = !list.length;
+    var waiting = list.filter(function (im) { return importState(im) === "waiting"; }), done = list.filter(function (im) { return importState(im) !== "waiting"; });
+    var row = function (im) {
+      var st = importState(im), w = IMPORT_STATES[st];
+      var li = el("li");
+      add(li, add(el("div", "row-main"), importTitle(im), S.say(el("span", "badge state-" + w[2]), w[0], w[1])));
+      if (st === "waiting") li.appendChild(S.say(el("div", "row-sub"), "manage.importKeptUntil", "Kept until {{date}}: merge it or discard it before then.", { date: S.day(im.expiresAt) }));
+      else if (st === "merged") {
+        var res = im.result && typeof im.result === "object" ? im.result : {}, name = clubName(im.spaceId);
+        li.appendChild(name ? S.sentence(el("div", "row-sub"), "manage.importMergedInto", "Merged into {{club}} on {{date}} · games added: {{n}}", { club: S.who(name), date: S.day(im.mergedAt), n: Number(res.gamesAdded) || 0 })
+          : S.say(el("div", "row-sub"), "manage.importMergedOn", "Merged on {{date}} · games added: {{n}}", { date: S.day(im.mergedAt), n: Number(res.gamesAdded) || 0 }));
+      } else li.appendChild(S.say(el("div", "row-sub"), "manage.importStarted", "Sent {{date}}", { date: S.day(im.createdAt) }));
+      if (st === "waiting") {
+        var actions = el("div", "row-actions");
+        var go = S.button("small-btn go", "manage.importOpen", "Open and merge");
+        var drop = S.button("small-btn danger", "manage.importDiscard", "Discard…");
+        go.addEventListener("click", function () { openImport(im.id, true); });
+        drop.addEventListener("click", function () {
+          S.confirm(actions, {
+            words: ["manage.importDiscardConfirm", "Discard this import? Nothing from it goes into any Club."],
+            yes: ["manage.importDiscardYes", "Discard it"],
+            onYes: function () {
+              return A.api("POST", S.path("imports", im.id, "discard"), {}).then(function (r) {
+                if (r.ok) { if (importId() === im.id) dropImportId(); S.note($("importsStatus"), "ok", ["manage.importDiscarded", "Import discarded."]); return refresh(); }
+                failed(r, $("importsStatus"));
+              });
+            }
+          });
+        });
+        li.appendChild(add(actions, go, drop));
+      }
+      return li;
+    };
+    waiting.forEach(function (im) { ul.appendChild(row(im)); });
+    if (done.length) {
+      var more = el("details", "more");
+      more.appendChild(S.say(el("summary"), "manage.importsEarlier", "Earlier imports ({{n}})", { n: done.length }));
+      var inner = el("ul", "rows");
+      done.forEach(function (im) { inner.appendChild(row(im)); });
+      more.appendChild(inner);
+      ul.appendChild(add(el("li", "plain"), more));
+    }
   }
 
   function drawRequests(list) {
@@ -388,7 +544,7 @@
         $("alsoManager").checked = false;
         var name = r.data.space && typeof r.data.space.name === "string" ? r.data.space.name : "";
         S.note($("joinStatus"), "ok", as === "manager"
-          ? ["manage.joinedAskedManager", "You're in {{name}} as a player. Your request to manage it waits for its owner or the site manager.", { name: S.who(name) }]
+          ? ["manage.joinedAskedManager", "You're in {{name}} as a player. Your request to manage it waits for its owner or a super manager.", { name: S.who(name) }]
           : ["manage.joined", "You're in {{name}} now, as a player.", { name: S.who(name) }]);
         return refresh();
       }
@@ -524,12 +680,416 @@
     });
   }
 
-  // ---- signed in? (not: sign in, then back here - a manager's link waits in this tab, not in the address) ----
+  // ---- 💾 one import (docs/clubs-api.md "Importing a backup"): what it holds, where its players already play, each
+  // player matched (the server's automatic match, a candidate, or a new player), then merged into one of my Clubs or a
+  // new one - or discarded. Only its uploader sees it (the server answers 404 to anyone else). ----
+  // (the id came in the address and was taken out of it at once - kept for this tab until it's merged, discarded,
+  // gone, or left for the list: "Your backup imports" opens it again)
+  var IMPORT_KEY = "pmcSpaces.import";
+  function importId() {
+    var t = window.PMCImportId || null;
+    if (!t) { try { t = sessionStorage.getItem(IMPORT_KEY); } catch (e) {} }
+    return S.isId(t) ? t : null;
+  }
+  function dropImportId() {
+    window.PMCImportId = null;
+    try { sessionStorage.removeItem(IMPORT_KEY); } catch (e) {}
+  }
+  var imp = null; // the import open: { id, data, rows: [{ p, select, nameBox, nameInput, err, touched }], ... }
+  var importStatus = $("importStatus"), importBody = $("importBody");
+  $("importBack").addEventListener("click", function () { S.closeConfirm(); dropImportId(); back(); });
+  $("importRefresh").addEventListener("click", function () { if (imp) loadImport(imp.id, $("importRefresh")); });
+  function openImport(iid, push) {
+    if (!S.isId(iid)) return;
+    if (push) { try { history.pushState({ pmcImport: iid }, ""); } catch (e) {} }
+    window.PMCImportId = iid;
+    try { sessionStorage.setItem(IMPORT_KEY, iid); } catch (e) {}
+    S.closeConfirm();
+    listView.hidden = true;
+    spaceView.hidden = true;
+    importView.hidden = false;
+    window.scrollTo(0, 0);
+    imp = { id: iid };
+    loadImport(iid, null);
+  }
+  function importSay(kind, w) {
+    S.note(importStatus, kind, w);
+    if (w) { importStatus.focus({ preventScroll: true }); importStatus.scrollIntoView({ block: "nearest" }); }
+  }
+  var importTicket = 0;
+  function loadImport(iid, btn) {
+    var mine = ++importTicket;
+    S.busy(btn, true);
+    S.clear(importBody);
+    S.note(importStatus, "info", ["acct.loading", "Loading…"]);
+    // (my Clubs with it: the target picker lists those I own or manage)
+    return Promise.all([A.api("GET", S.path("imports", iid)), A.api("GET", "spaces")]).then(function (rs) {
+      S.busy(btn, false);
+      if (mine !== importTicket) return;
+      S.note(importStatus, "", null);
+      if (rs.some(S.signedOut)) { S.toSignIn(); return; }
+      var r = rs[0];
+      if (rs[1].ok && Array.isArray(rs[1].data.spaces)) myClubs = rs[1].data.spaces.filter(function (s) { return s && S.spaceId(s.id) && typeof s.name === "string"; });
+      if (!r.ok) {
+        if (r.status === 404) { dropImportId(); importSay("error", ["manage.importGone", "This import isn't there: it was discarded, has expired, or was sent from another account."]); return; }
+        importSay("error", S.words(r.error));
+        return;
+      }
+      var im = r.data.import && typeof r.data.import === "object" ? r.data.import : {};
+      var st = importState(im);
+      if (st !== "waiting") return importFinished(im, st);
+      drawImport(iid, r.data, im);
+    });
+  }
+  // merged, discarded or expired: one sentence (and the way to the Club it went into)
+  function importFinished(im, st) {
+    dropImportId();
+    S.clear(importBody);
+    if (st === "merged") {
+      var name = clubName(im.spaceId);
+      importSay("info", name ? ["manage.importWasMerged", "This import was merged into {{club}} on {{date}}.", { club: S.who(name), date: S.day(im.mergedAt) }]
+        : ["manage.importWasMergedNoName", "This import was merged on {{date}}.", { date: S.day(im.mergedAt) }]);
+      if (S.spaceId(im.spaceId) && name) {
+        var go = S.button("small-btn go", "admin.openSession", "Open the Club");
+        go.addEventListener("click", function () { open(im.spaceId, true); });
+        importBody.appendChild(add(el("div", "row-actions"), go));
+      }
+      return;
+    }
+    if (st === "discarded") return importSay("info", ["manage.importWasDiscarded", "This import was discarded."]);
+    importSay("error", ["manage.importExpired", "This import expired on {{date}}. Send the backup again from the app.", { date: S.day(im.expiresAt) }]);
+  }
+  function count(key, english, n) { return S.say(el("span"), n === 1 ? key + "One" : key, n === 1 ? english[0] : english[1], { n: n }); }
+  function drawImport(iid, data, im) {
+    var body = S.clear(importBody);
+    var all = (Array.isArray(data.players) ? data.players : []).filter(function (p) { return p && typeof p.key === "string" && typeof p.name === "string"; });
+    var playing = all.filter(function (p) { return Number(p.games) > 0; }).sort(function (a, b) { return a.name.localeCompare(b.name); });
+    var clubs = (Array.isArray(data.clubs) ? data.clubs : []).filter(function (x) { return x && S.spaceId(x.id) && typeof x.name === "string"; });
+    var managed = myClubs.filter(function (s) { return s.role === "owner" || s.role === "manager"; });
+    imp = { id: iid, data: data, im: im, rows: [], playing: playing };
+
+    // what it holds
+    var facts = el("p", "facts import-facts");
+    add(facts, count("manage.importPlayers", ["1 player", "{{n}} players"], Number(im.players) || playing.length),
+      count("manage.importGames", ["1 game", "{{n}} games"], Number(im.games) || 0));
+    if (typeof im.firstGameAt === "number" && typeof im.lastGameAt === "number") facts.appendChild(S.say(el("span"), "manage.importRange", "{{from}} to {{to}}", { from: S.day(im.firstGameAt), to: S.day(im.lastGameAt) }));
+    body.appendChild(facts);
+    if (typeof im.label === "string" && im.label) body.appendChild(S.sentence(el("p", "help"), "manage.importLabel", "From {{label}}", { label: S.who(im.label) }));
+    body.appendChild(S.say(el("p", "help"), "manage.importKeptUntil", "Kept until {{date}}: merge it or discard it before then.", { date: S.day(im.expiresAt) }));
+    if (Number(im.skipped) > 0) body.appendChild(S.say(el("p", "help"), "manage.importSkipped", "Entries of the backup that couldn't be read, left out: {{n}}.", { n: Number(im.skipped) }));
+
+    // where its players already play - the server names only my own Clubs (owner or manager)
+    var notice = el("div", "suggest");
+    notice.id = "importSuggest";
+    notice.setAttribute("role", "note");
+    if (clubs.length) {
+      clubs.forEach(function (x, i) {
+        var m = Number(x.matched) || 0;
+        var line = S.sentence(el("p", i ? "more-club" : "first-club"), m === 1 ? "manage.importSuggestOne" : "manage.importSuggest", m === 1 ? "1 of these {{of}} players is in {{club}}." : "{{matched}} of these {{of}} players are in {{club}}.", { matched: m, of: Number(x.of) || 0, club: S.who(x.name) });
+        if (S.serial(x.serial)) add(line, document.createTextNode(" "), S.say(el("span", "serial"), "manage.serialShort", "№ {{serial}}", { serial: x.serial }));
+        notice.appendChild(line);
+      });
+      notice.appendChild(S.say(el("p", "hint"), "manage.importSuggestHint", "That's probably where it belongs: it's picked below."));
+    } else {
+      notice.appendChild(S.say(el("p", "first-club"), "manage.importNoSuggest", "None of these players are on the roster of a Club you manage."));
+    }
+    body.appendChild(notice);
+
+    // where it goes: one of my Clubs (the suggested one picked) or a new Club
+    var where = el("fieldset", "choice import-target");
+    where.appendChild(S.say(el("legend"), "manage.importWhere", "Where should it go?"));
+    var radio = function (value, key, english) {
+      var l = el("label"), r = el("input");
+      r.type = "radio";
+      r.name = "importTarget";
+      r.value = value;
+      r.id = "importTarget-" + value;
+      add(l, r, S.say(el("span"), key, english));
+      where.appendChild(l);
+      return r;
+    };
+    var intoClub = radio("club", "manage.importIntoClub", "Merge into one of my Clubs");
+    var intoNew = radio("new", "manage.importIntoNew", "Create a new Club");
+    body.appendChild(where);
+    var clubField = el("div", "field");
+    var pick = el("select");
+    pick.id = "importClub";
+    var pickLabel = S.say(el("label"), "manage.importClubLabel", "Club");
+    pickLabel.htmlFor = pick.id;
+    managed.forEach(function (s) {
+      var o = document.createElement("option");
+      o.value = s.id;
+      o.textContent = s.name + (S.serial(s.serial) ? " (" + s.serial + ")" : "");
+      pick.appendChild(o);
+    });
+    var suggested = clubs.filter(function (x) { return managed.some(function (s) { return s.id === x.id; }); })[0];
+    if (suggested) pick.value = suggested.id;
+    add(clubField, pickLabel, pick);
+    var newField = el("div", "field");
+    var newName = el("input");
+    newName.type = "text";
+    newName.id = "importNewName";
+    newName.maxLength = 320;
+    newName.autocomplete = "off";
+    newName.dir = "auto";
+    newName.value = typeof im.label === "string" ? im.label : "";
+    var newLabel = S.say(el("label"), "manage.importNewName", "The new Club's name");
+    newLabel.htmlFor = newName.id;
+    var newErr = el("p", "field-error");
+    newErr.id = "importNewName-error";
+    newErr.hidden = true;
+    newName.setAttribute("aria-describedby", newErr.id);
+    newName.addEventListener("input", function () { newName.removeAttribute("aria-invalid"); newErr.hidden = true; });
+    add(newField, newLabel, newName, S.say(el("p", "hint"), "manage.importNewHint", "You'll own it, and it gets its own Club number."), newErr);
+    body.appendChild(add(el("div", "import-where"), clubField, newField));
+    if (managed.length) intoClub.checked = true;
+    else {
+      intoClub.disabled = true;
+      intoNew.checked = true;
+      clubField.appendChild(S.say(el("p", "hint"), "manage.importNoClubs", "You don't own or manage a Club yet."));
+    }
+    var targetId = function () { return intoClub.checked ? S.spaceId(pick.value) : null; };
+    var showWhere = function () {
+      clubField.hidden = !intoClub.checked && managed.length > 0;
+      newField.hidden = !intoNew.checked;
+      imp.rows.forEach(function (row) { if (!row.touched) row.setDefault(targetId()); });
+    };
+    [intoClub, intoNew].forEach(function (r) { r.addEventListener("change", showWhere); });
+    pick.addEventListener("change", showWhere);
+
+    // its players: each matched - automatically, to a candidate, or a new player
+    body.appendChild(S.say(el("h3"), "manage.importPlayersTitle", "Its players"));
+    body.appendChild(S.say(el("p", "help"), "manage.importPlayersHelp", "Match each player of the backup to a player you know, or keep them as a new player."));
+    var ul = el("ul", "rows import-players");
+    playing.forEach(function (p, i) { var row = importRow(p, i); imp.rows.push(row); ul.appendChild(row.li); });
+    if (!playing.length) ul.appendChild(add(el("li", "plain"), S.say(el("p", "empty"), "manage.importNoPlayers", "No games in this backup.")));
+    body.appendChild(ul);
+    var idle = all.length - playing.length;
+    if (idle > 0) body.appendChild(S.say(el("p", "hint"), "manage.importIdle", "Names without games in the backup, left out: {{n}}.", { n: idle }));
+
+    // merge (after a look at what it will do) or discard
+    var actions = el("div", "row-actions import-actions");
+    var review = S.button("small-btn go", "manage.importReview", "Review the merge…");
+    review.id = "importReview";
+    var drop = S.button("small-btn danger", "manage.importDiscard", "Discard…");
+    drop.id = "importDiscard";
+    add(actions, review, drop);
+    body.appendChild(actions);
+    showWhere();
+    review.addEventListener("click", function () { reviewMerge(actions, intoClub, pick, newName, newErr, managed); });
+    drop.addEventListener("click", function () {
+      S.confirm(actions, {
+        words: ["manage.importDiscardConfirm", "Discard this import? Nothing from it goes into any Club."],
+        yes: ["manage.importDiscardYes", "Discard it"],
+        onYes: function () {
+          return A.api("POST", S.path("imports", iid, "discard"), {}).then(function (r) {
+            if (r.ok) { dropImportId(); toList(["manage.importDiscarded", "Import discarded."], "ok"); return; }
+            if (S.signedOut(r)) { S.toSignIn(); return; }
+            if (r.status === 404 || r.status === 409) return loadImport(iid, null);
+            importSay("error", S.words(r.error));
+          });
+        }
+      });
+    });
+    $("importTitle").focus({ preventScroll: true });
+  }
+  // one imported player: the choices - its automatic match first, then the candidates, then "a new player"
+  function importRow(p, i) {
+    var li = el("li");
+    li.setAttribute("data-import-key", p.key);
+    var n = Number(p.games) || 0;
+    add(li, add(el("div", "row-main"), el("bdi", "row-title", p.name), count("manage.importGames", ["1 game", "{{n}} games"], n)));
+    var contact = p.contact && typeof p.contact === "object" ? p.contact : {};
+    if (contact.email || contact.phone) {
+      var c = el("div", "row-sub contact");
+      if (typeof contact.email === "string" && contact.email) c.appendChild(el("bdi", null, contact.email));
+      if (contact.email && contact.phone) c.appendChild(document.createTextNode(" · "));
+      if (typeof contact.phone === "string" && contact.phone) c.appendChild(el("bdi", null, contact.phone));
+      li.appendChild(c);
+    }
+    var cands = (Array.isArray(p.candidates) ? p.candidates : []).filter(function (x) { return x && S.isId(x.playerId); });
+    var auto = p.automatic && S.isId(p.automatic.playerId) ? p.automatic : null;
+    var autoCand = auto ? cands.filter(function (x) { return x.playerId === auto.playerId; })[0] : null;
+    if (auto) li.appendChild(autoCand && autoCand.name
+      ? S.sentence(el("p", "auto-match"), "manage.importAuto", "Matched automatically to {{name}}: the same email and phone.", { name: S.who(autoCand.name) })
+      : S.say(el("p", "auto-match"), "manage.importAutoHidden", "Matched automatically to a player already known in another Club: the same email and phone."));
+    var f = el("div", "field");
+    var select = el("select");
+    select.id = "importMap-" + i;
+    var lab = S.sentence(el("label"), "manage.importMapLabel", "{{name}} is", { name: S.who(p.name) });
+    lab.htmlFor = select.id;
+    var opt = function (value, key, english, vars) {
+      var o = document.createElement("option");
+      o.value = value;
+      S.say(o, key, english, vars);
+      select.appendChild(o);
+    };
+    var how = function (x) {
+      return (Array.isArray(x.match) ? x.match : []).map(function (m) {
+        return m === "email" ? A.T("manage.matchEmail", "same email") : m === "phone" ? A.T("manage.matchPhone", "same phone") : m === "name" ? A.T("manage.matchName", "same name") : "";
+      }).filter(Boolean).join(", ");
+    };
+    var clubsOf = function (x) {
+      return (Array.isArray(x.clubs) ? x.clubs : []).filter(function (k) { return k && typeof k.name === "string"; }).map(function (k) { return k.name; }).join(", ");
+    };
+    if (auto) {
+      if (autoCand && autoCand.name) opt("p:" + auto.playerId, "manage.importOptAuto", "{{name}} (same email and phone)", { name: autoCand.name });
+      else opt("p:" + auto.playerId, "manage.importOptAutoHidden", "The player known by this email and phone");
+    }
+    cands.forEach(function (x) {
+      if (auto && x.playerId === auto.playerId) return;
+      var clubs = clubsOf(x);
+      if (clubs) opt("p:" + x.playerId, "manage.importOptCandidate", "{{name}} ({{how}}) - {{clubs}}", { name: x.name || "", how: how(x), clubs: clubs });
+      else opt("p:" + x.playerId, "manage.importOptCandidateNoClub", "{{name}} ({{how}})", { name: x.name || "", how: how(x) });
+    });
+    opt("new", "manage.importOptNew", "A new player");
+    add(f, lab, select);
+    li.appendChild(f);
+    // the name on the target roster - for a new player (or when the server says the name is taken there)
+    var nameBox = el("div", "field import-name");
+    var nameInput = el("input");
+    nameInput.type = "text";
+    nameInput.id = "importName-" + i;
+    nameInput.maxLength = 320;
+    nameInput.autocomplete = "off";
+    nameInput.dir = "auto";
+    nameInput.value = p.name;
+    var nameLab = S.say(el("label"), "manage.addPlayerName", "Name in this Club");
+    nameLab.htmlFor = nameInput.id;
+    add(nameBox, nameLab, nameInput);
+    li.appendChild(nameBox);
+    var err = el("p", "field-error");
+    err.id = "importMap-" + i + "-error";
+    err.hidden = true;
+    select.setAttribute("aria-describedby", err.id);
+    li.appendChild(err);
+    var row = { p: p, li: li, select: select, nameBox: nameBox, nameInput: nameInput, err: err, touched: false, nameShown: false, auto: auto, cands: cands };
+    var showName = function () { nameBox.hidden = !(select.value === "new" || row.nameShown); };
+    row.setDefault = function (target) {
+      var v = "new";
+      if (auto) v = "p:" + auto.playerId;
+      else {
+        var here = target ? cands.filter(function (x) { return (x.clubs || []).some(function (k) { return k && k.id === target; }); }) : [];
+        here.sort(function (a, b) { return (b.match || []).length - (a.match || []).length; });
+        var byContact = cands.filter(function (x) { return (x.match || []).some(function (m) { return m === "email" || m === "phone"; }); });
+        if (here.length) v = "p:" + here[0].playerId;
+        else if (byContact.length === 1) v = "p:" + byContact[0].playerId;
+      }
+      select.value = v;
+      showName();
+    };
+    row.error = function (w) { S.sentence(err, w); err.hidden = false; select.setAttribute("aria-invalid", "true"); };
+    select.addEventListener("change", function () { row.touched = true; err.hidden = true; select.removeAttribute("aria-invalid"); showName(); });
+    nameInput.addEventListener("input", function () { err.hidden = true; });
+    return row;
+  }
+  // the choices as the merge sends them, and what each player becomes - shown before anything is written
+  function reviewMerge(actions, intoClub, pick, newName, newErr, managed) {
+    importSay("", null);
+    imp.rows.forEach(function (row) { row.err.hidden = true; });
+    var target = intoClub.checked ? S.spaceId(pick.value) : null, clubLabel;
+    var payload = { players: [] };
+    if (intoClub.checked) {
+      var club = managed.filter(function (s) { return s.id === target; })[0];
+      if (!club) { importSay("error", ["manage.errPickSession", "Choose the Club to add them to."]); pick.focus(); return; }
+      payload.spaceId = club.id;
+      clubLabel = club.name;
+    } else {
+      var nm = S.norm(newName.value);
+      if (!nm || S.chars(nm) > 80) { newName.setAttribute("aria-invalid", "true"); S.sentence(newErr, ["manage.errName", "Use 1 to 80 characters for the name (letters, numbers, spaces and emoji)."]); newErr.hidden = false; newName.focus(); return; }
+      payload.newClubName = nm;
+      clubLabel = nm;
+    }
+    var list = el("ul", "mapping"), matched = 0, fresh = 0, bad = null;
+    imp.rows.forEach(function (row) {
+      var v = row.select.value, entry = { key: row.p.key };
+      var name = S.norm(row.nameInput.value);
+      if (!row.nameBox.hidden) {
+        if (!name || S.chars(name) > 80) { bad = bad || row; row.error(["manage.errPlayerName", "Use 1 to 80 characters for the player name."]); return; }
+        if (name !== row.p.name) entry.name = name;
+      }
+      var li = el("li");
+      if (v === "new") {
+        entry["new"] = true;
+        fresh++;
+        S.sentence(li, "manage.mapNew", "{{imported}} → a new player, {{name}}", { imported: S.who(row.p.name), name: S.who(name || row.p.name) });
+      } else {
+        entry.playerId = v.slice(2);
+        matched++;
+        var cand = row.cands.filter(function (x) { return x.playerId === entry.playerId; })[0];
+        if (cand && cand.name) S.sentence(li, "manage.mapExisting", "{{imported}} → {{name}}", { imported: S.who(row.p.name), name: S.who(cand.name) });
+        else S.sentence(li, "manage.mapKnown", "{{imported}} → the player known by that email and phone", { imported: S.who(row.p.name) });
+      }
+      payload.players.push(entry);
+      list.appendChild(li);
+    });
+    if (bad) { bad.nameInput.focus(); return; }
+    var summary = el("div", "merge-summary");
+    add(summary, S.say(el("p", "summary-line"), "manage.importSummary", "Games: {{games}} · players matched: {{matched}} · new players: {{fresh}}", { games: Number(imp.im.games) || 0, matched: matched, fresh: fresh }), list);
+    S.confirm(actions, {
+      words: payload.spaceId ? ["manage.importConfirmMerge", "Merge this backup into {{club}}?", { club: S.who(clubLabel) }] : ["manage.importConfirmNew", "Create the Club {{club}} with this backup?", { club: S.who(clubLabel) }],
+      yes: ["manage.importMergeYes", "Merge now"],
+      danger: false,
+      body: summary,
+      onYes: function () { return doMerge(payload, clubLabel); }
+    });
+  }
+  function doMerge(payload, clubLabel) {
+    var iid = imp.id, sent = payload.players;
+    return A.api("POST", S.path("imports", iid, "merge"), payload).then(function (r) {
+      if (r.ok) {
+        dropImportId();
+        return mergedView(r.data, clubLabel);
+      }
+      if (S.signedOut(r)) { S.toSignIn(); return; }
+      var fld = r.error && r.error.field ? r.error.field : "", m = /^players\[(\d+)\]\.(name|playerId|key)$/.exec(fld);
+      if (m) {
+        var entry = sent[Number(m[1])], row = entry && imp.rows.filter(function (x) { return x.p.key === entry.key; })[0];
+        if (row) {
+          if (m[2] === "name") { row.nameShown = true; row.nameBox.hidden = false; }
+          row.error(S.words(r.error, "import"));
+          (m[2] === "name" ? row.nameInput : row.select).focus();
+          return;
+        }
+      }
+      if (fld === "newClubName") { importSay("error", S.words(r.error)); return; }
+      // (404: the import gone - or a Club that isn't mine to merge into; 409 without a field: it was finished meanwhile)
+      if (r.status === 404 || (r.status === 409 && r.error.error === "conflict" && !fld)) {
+        return A.api("GET", S.path("imports", iid)).then(function (again) {
+          if (!again.ok && again.status === 404) { dropImportId(); S.clear(importBody); importSay("error", ["manage.importGone", "This import isn't there: it was discarded, has expired, or was sent from another account."]); return; }
+          if (again.ok && again.data.import && importState(again.data.import) !== "waiting") return importFinished(again.data.import, importState(again.data.import));
+          importSay("error", S.words(r.error, r.status === 404 ? "importClub" : "import"));
+        });
+      }
+      importSay("error", S.words(r.error, "import"));
+    });
+  }
+  function mergedView(d, clubLabel) {
+    var body = S.clear(importBody);
+    var sn = S.serial(d.serial);
+    importSay("ok", sn ? ["manage.importMerged", "Merged into {{club}} (№ {{serial}}).", { club: S.who(clubLabel), serial: sn }] : ["manage.importMergedNoSerial", "Merged into {{club}}.", { club: S.who(clubLabel) }]);
+    var res = el("div", "merge-result");
+    res.id = "importResult";
+    add(res, S.say(el("p"), "manage.importResultGames", "Games added: {{added}} · already recorded: {{dupes}} · left out: {{skipped}}", { added: Number(d.gamesAdded) || 0, dupes: Number(d.duplicatesSkipped) || 0, skipped: Number(d.gamesSkipped) || 0 }),
+      S.say(el("p"), "manage.importResultPlayers", "New players: {{fresh}} · players matched: {{matched}}", { fresh: Number(d.playersNew) || 0, matched: Number(d.playersMatched) || 0 }));
+    if (d.ratingsPending === true) res.appendChild(S.say(el("p", "hint"), "manage.importRatingsPending", "The ratings are still being worked out: they'll be ready shortly."));
+    body.appendChild(res);
+    if (S.spaceId(d.spaceId)) {
+      var go = S.button("small-btn go", "admin.openSession", "Open the Club");
+      go.addEventListener("click", function () { open(d.spaceId, true); });
+      body.appendChild(add(el("div", "row-actions"), go));
+    }
+  }
+
+  // ---- signed in? (not: sign in, then back here - a manager's link and an import wait in this tab, not in the address) ----
   A.me().then(function (user) {
     if (user === null) { S.toSignIn(); return; }
     if (user.error) { $("loading").hidden = true; S.note(statusEl, "error", S.words(user.error)); return; }
     landing();
     refresh();
+    var iid = importId();
+    if (iid) openImport(iid, true);
+    else dropImportId();
   });
 })();
 </script>
