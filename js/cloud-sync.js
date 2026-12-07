@@ -41,6 +41,12 @@
 //   follow its writes through the "storage" event and a BroadcastChannel.
 // - A player of a session (read-only): the device downloads and follows the session but never pushes;
 //   a save of a synced key is refused before it reaches storage and app.js puts the screen back.
+// - 🔐 Another manager's device wrote what comes in (security review 2026-12-06,
+//   docs/security-review-2026-12-06-client.md): a part manifest whose parts can't be had is left out like
+//   any value of the wrong shape (it no longer stops every later change, nor a device switching to the
+//   session); a write that landed but whose answer was lost comes back as this device's own (rec.sent), not
+//   merged as someone else's (a race win counted twice); and when the session's data stops the app's start
+//   on this device, 🛟 a bar offers a way out - the syncing goes on so a fix comes in by itself.
 //
 // window.PMCCloud: {
 //   init(cfg), start() - see app.js cloudInit (cfg: lsKeys, bigNames, validate, merge, reload, quiet,
@@ -48,7 +54,8 @@
 //   status(), record(), isOnline(), isReadOnly(), available(), me(), api(method, path, body),
 //   spaces(), requests(), join(code), askManager(spaceId), cancelRequest(id), leave(spaceId), forget(),
 //   create(name, email, onProgress), use(space, email, onProgress), goLocal(), syncNow(),
-//   keptList(), keptGet(id), keptDrop(id), seenConflicts(), lastInput()
+//   keptList(), keptGet(id), keptDrop(id), seenConflicts(), lastInput(), rescue(error) (🛟 - app.js, when its
+//   start failed; cfg.rescueWords() gives the bar its words)
 //   _stats, _merge3, _clean, _hash (for the tests)
 // }
 (function () {
@@ -103,8 +110,11 @@
   var availablePromise = null;
 
   // ---------------------------------------------------------------- the device's record
+  // (sent: each key's value on its way up - its hash - until the answer comes: a write that landed but whose
+  // answer was lost comes back in the next pull as this device's own, not as another device's change - its
+  // race wins would otherwise be counted twice, security review 2026-12-06)
   function freshRecord() {
-    return { v: 1, mode: "local", space: null, email: "", phase: "ready", cursor: 0, versions: {}, hashes: {}, pending: [], unseen: 0, lastSyncAt: 0 };
+    return { v: 1, mode: "local", space: null, email: "", phase: "ready", cursor: 0, versions: {}, hashes: {}, sent: {}, pending: [], unseen: 0, lastSyncAt: 0 };
   }
   function loadRecord() {
     var r = freshRecord(), raw = lsGet(RECORD_KEY), parsed = null;
@@ -123,11 +133,11 @@
     if (typeof parsed.email === "string") r.email = parsed.email.slice(0, 254);
     if (parsed.phase === "uploading" || parsed.phase === "ready") r.phase = parsed.phase;
     if (typeof parsed.cursor === "number" && parsed.cursor >= 0) r.cursor = Math.floor(parsed.cursor);
-    ["versions", "hashes"].forEach(function (f) {
+    ["versions", "hashes", "sent"].forEach(function (f) {
       if (!isPlain(parsed[f])) return;
       Object.keys(parsed[f]).forEach(function (k) {
         var v = parsed[f][k];
-        if (!DOC_KEY_RE.test(k)) return;
+        if (!DOC_KEY_RE.test(k) || UNSAFE_KEYS[k]) return;
         if (f === "versions" ? typeof v === "number" && v >= 0 : typeof v === "string") r[f][k] = v;
       });
     });
@@ -195,7 +205,7 @@
     return out;
   }
   function uniq(list) {
-    var seen = {}, out = [];
+    var seen = Object.create(null), out = [];
     list.forEach(function (k) { if (!seen[k]) { seen[k] = true; out.push(k); } });
     return out;
   }
@@ -490,7 +500,7 @@
     return typeof v === "string" || typeof v === "number" ? "#" + v : null;
   }
   function byId(list, f) {
-    var map = {};
+    var map = Object.create(null);
     (Array.isArray(list) ? list : []).forEach(function (x) { map[itemId(x, f)] = x; });
     return map;
   }
@@ -934,7 +944,7 @@
     return page(since);
   }
   function pull(fromZero) {
-    var quiet = readOnly() || !cfg.quiet || cfg.quiet();
+    var quiet = rescueMode || readOnly() || !cfg.quiet || cfg.quiet();
     if (!quiet) return Promise.resolve("later");
     return fetchChanges(fromZero ? 0 : rec.cursor).then(function (r) {
       if (r.resync) return pull(true);
@@ -943,7 +953,7 @@
   }
   // the newest of each key (a key written again between two pages comes back twice)
   function newest(docs) {
-    var best = {};
+    var best = Object.create(null);
     docs.forEach(function (d) {
       if (typeof d.version !== "number") return;
       if (!best[d.key] || best[d.key].version < d.version) best[d.key] = d;
@@ -958,7 +968,7 @@
     }
     var keys = [], i;
     for (i = 0; i < m.count; i++) keys.push(key + ":part:" + m.gen + ":" + i);
-    var got = {};
+    var got = Object.create(null);
     keys.forEach(function (k) { if (stash && typeof stash[k] === "string") got[k] = stash[k]; });
     var missing = keys.filter(function (k) { return !has(got, k); });
     var fetchSome = function (list) {
@@ -1004,8 +1014,31 @@
       return v;
     });
   }
+  // A document's value whole - or BAD when it can't be had (a part manifest that can't be right, or parts
+  // that aren't there). Parts missing are read once more: a writer replacing the value meanwhile has a
+  // newer manifest by now; the same manifest with its parts still missing is broken for good (another
+  // manager's device wrote a generation nobody wrote the parts of) - left out like any value this app can't
+  // use, instead of stopping every later change from coming in (security review 2026-12-06).
+  function wholeOrBad(doc, stash) {
+    var sorted = function (e) {
+      if (e && e.status === -1) return BAD;
+      throw e;
+    };
+    return wholeValue(doc, stash).then(null, function (e) {
+      if (!(e && e.status === -1 && e.code === "parts_missing")) return sorted(e);
+      return call("POST", spacePath("/docs/get"), { keys: [doc.key] }).then(function (d) {
+        var again = (Array.isArray(d.docs) ? d.docs : []).filter(function (x) { return isPlain(x) && x.key === doc.key && typeof x.version === "number"; })[0];
+        if (!again || again.version <= (doc.version || 0)) return BAD;
+        doc.version = again.version;
+        doc.deleted = again.deleted === true;
+        doc.value = again.value;
+        doc.valueOmitted = again.valueOmitted === true;
+        return wholeValue(doc, null).then(null, sorted);
+      });
+    });
+  }
   function applyDocs(docs, next, everything) {
-    var best = newest(docs), stash = {}, changed = [];
+    var best = newest(docs), stash = Object.create(null), changed = [];
     Object.keys(best).forEach(function (k) {
       var d = best[k];
       if (!PART_RE.test(k)) return;
@@ -1022,12 +1055,8 @@
     var chain = Promise.resolve();
     keys.forEach(function (k) {
       chain = chain.then(function () {
-        return wholeValue(best[k], stash).then(null, function (e) {
-          // (parts that don't add up: left out, like any value this app can't use - unless a writer is
-          // replacing them right now, then read again at the next pull)
-          if (e && e.status === -1 && e.code !== "parts_missing") return BAD;
-          throw e;
-        }).then(function (remote) {
+        // (parts that don't add up: left out, like any value this app can't use - see wholeOrBad)
+        return wholeOrBad(best[k], stash).then(function (remote) {
           return takeRemote(k, best[k].version, remote).then(function (did) { if (did) changed.push(k); });
         });
       });
@@ -1051,6 +1080,8 @@
       if (changed.length) {
         if (cfg.reload) cfg.reload(changed);
         post({ t: "applied", keys: changed });
+        // (🛟 the app didn't come up on the data it had: the session's change may be the fix - open again)
+        if (rescueMode) setTimeout(function () { location.reload(); }, 400);
       }
       emit();
     });
@@ -1066,10 +1097,28 @@
       var badText = rawRemote === BAD ? "bad:" + version : rawRemote === undefined ? "" : isBigKey(k) ? JSON.stringify(rawRemote) : String(rawRemote);
       rec.versions[k] = version;
       rec.hashes[k] = hash(badText);
+      delete rec.sent[k];
       return Promise.resolve(false);
     }
     var remoteText = textOf(k, v.value);
+    var remoteHash = v.value === undefined ? "" : hash(remoteText);
     return readLocal(k).then(function (local) {
+      if (has(rec.sent, k)) {
+        // (any of the values sent and not answered yet: the one that landed may be older than the last sent -
+        // a write refused as a conflict with this device's own lost-answer write)
+        var own = String(rec.sent[k]).split(" ").indexOf(remoteHash) !== -1;
+        delete rec.sent[k];
+        if (own) {
+          // (this device's own write, landed - its answer was lost on the way back: the session holds exactly
+          // what was sent, so nothing to merge; what changed here since goes up on top of it)
+          rec.versions[k] = version;
+          rec.hashes[k] = remoteHash;
+          var sameHere = (local.present ? hash(local.text) : "") === remoteHash;
+          if (sameHere) rec.pending = rec.pending.filter(function (x) { return x !== k; });
+          else if (!readOnly()) addPending([k]);
+          return basePut(k, v.parsed).then(function () { return false; });
+        }
+      }
       // (changed here since it was last synced? a key never synced counts as changed when it's here)
       var localHash = local.present ? hash(local.text) : "";
       var synced = has(rec.hashes, k) ? rec.hashes[k] : null;
@@ -1221,6 +1270,8 @@
       if (rec.pending.length) { rec.pending = []; saveRecord(); }
       return Promise.resolve();
     }
+    // (the app didn't come up on the session's data - 🛟 below: nothing of this device's goes up meanwhile)
+    if (rescueMode) return Promise.resolve();
     var keys = rec.pending.filter(isSyncedKey);
     if (!keys.length) return Promise.resolve();
     var sentStamps = {};
@@ -1240,6 +1291,11 @@
         u.parsed = parseLocal(k, local);
         units.push(u);
       });
+      // (what's on its way up, kept with the record before it goes - see freshRecord's "sent")
+      units.forEach(function (u) {
+        var was = has(rec.sent, u.key) ? String(rec.sent[u.key]).split(" ").filter(function (h) { return h !== u.hash; }) : [];
+        rec.sent[u.key] = was.slice(-4).concat([u.hash]).join(" ");
+      });
       saveRecord();
       if (!units.length) return;
       setState("syncing", null);
@@ -1250,6 +1306,7 @@
           return writeBatch(b.ops).then(function () {
             b.units.forEach(function (u) {
               rec.hashes[u.key] = u.hash;
+              delete rec.sent[u.key];
               donePending(u.key, sentStamps[u.key]);
               basePut(u.key, u.parsed);
             });
@@ -1279,7 +1336,7 @@
         if (!isPlain(c) || typeof c.key !== "string" || typeof c.version !== "number") return;
         if (PART_RE.test(c.key)) { rec.versions[c.key] = c.version; return; }
         if (!isSyncedKey(c.key)) { rec.versions[c.key] = c.version; return; }
-        return wholeValue(c, null).then(function (remote) {
+        return wholeOrBad(c, null).then(function (remote) {
           return takeRemote(c.key, c.version, remote).then(function (did) { if (did) changed.push(c.key); });
         });
       });
@@ -1296,7 +1353,7 @@
   // Everything synced goes into the session, in batches; resumable - an interrupted upload goes on from
   // what the server already has (its keys and versions, listed without values).
   function listServerKeys() {
-    var versions = {}, next = 0;
+    var versions = Object.create(null), next = 0;
     var page = function (from) {
       return call("GET", spacePath("/docs/changes?since=" + from + "&limit=2000&values=0")).then(function (d) {
         (Array.isArray(d.docs) ? d.docs : []).forEach(function (doc) {
@@ -1398,7 +1455,7 @@
       if (e && e.status === 0) return wait(1500 * (tries + 1)).then(function () { return writeUpload(ops, tries + 1); });
       if (e && e.status === 503) return wait(1000).then(function () { return writeUpload(ops, tries + 1); });
       if (e && e.status === 409 && e.code === "conflict" && Array.isArray(e.conflicts)) {
-        var byKey = {};
+        var byKey = Object.create(null);
         e.conflicts.forEach(function (c) { if (isPlain(c) && typeof c.key === "string") byKey[c.key] = c; });
         var again = [];
         ops.forEach(function (op) {
@@ -1436,7 +1493,7 @@
       });
     };
     return page(0).then(function (next) {
-      var best = newest(docs), stash = {}, versions = {}, values = {};
+      var best = newest(docs), stash = Object.create(null), versions = Object.create(null), values = Object.create(null);
       Object.keys(best).forEach(function (k) {
         var d = best[k];
         if (d.deleted) return;
@@ -1446,9 +1503,11 @@
       var keys = docKeys().filter(function (k) { return best[k] && !best[k].deleted; });
       return keys.reduce(function (p, k) {
         return p.then(function () {
-          return wholeValue(best[k], stash).then(function (raw) {
-            var v = vet(k, raw);
-            values[k] = v.ok ? { value: v.value, parsed: v.parsed } : { bad: true, text: textOf(k, isBigKey(k) ? raw : String(raw)) };
+          // (a value that can't be had whole - a broken part manifest - is left out like a value of the wrong
+          // shape: the switch goes on with everything else, security review 2026-12-06)
+          return wholeOrBad(best[k], stash).then(function (raw) {
+            var v = raw === BAD ? { ok: false } : vet(k, raw);
+            values[k] = v.ok ? { value: v.value, parsed: v.parsed } : { bad: true, text: raw === BAD ? "bad" : textOf(k, isBigKey(k) ? raw : String(raw)) };
             if (best[k].version) versions[k] = best[k].version;
           });
         });
@@ -1626,6 +1685,163 @@
     } else seekLeadership();
   }
 
+  // ---------------------------------------------------------------- 🛟 a way out
+  // (security review 2026-12-06) A session's data comes from other people's devices. A value whose shape
+  // the checks let through but a screen can't take would stop the app's start on this device - at every
+  // start, as the data stays - and with it the syncing that could bring the fix. So on a device working
+  // from a session, when the app hasn't come up (start()) a moment after an error, or long after the page
+  // loaded: the syncing starts anyway (pulls only - the session's managers' fix comes in, and the page
+  // opens again with it), and a bar says so, with 🔄 Try again (the board - not the address's page, which
+  // may be the one that broke) and 📱 Back to this device (this device's copy of the session's data
+  // cleared - the session stays online; changes not sent yet saved to a file first).
+  var appUp = false, rescueMode = false, rescueEl = null;
+  var RESCUE_WORDS = {
+    title: "⚠️ This session's data stopped the app from opening on this device.",
+    help: "Its managers can put it right: this device takes the fix in by itself. Or work from this device without it.",
+    retry: "🔄 Try again",
+    local: "📱 Back to this device",
+    confirm: "Clear this session's data from this device? The session stays online, and you can switch to it again later. Changes not sent yet are saved to a file first.",
+    yes: "Clear it and open",
+    cancel: "Cancel"
+  };
+  function rescueWords() {
+    var w = {};
+    Object.keys(RESCUE_WORDS).forEach(function (k) { w[k] = RESCUE_WORDS[k]; });
+    try {
+      var t = cfg && cfg.rescueWords ? cfg.rescueWords() : null;
+      if (t) Object.keys(w).forEach(function (k) { if (typeof t[k] === "string" && t[k] && !/^cloud\./.test(t[k])) w[k] = t[k]; });
+    } catch (e) {}
+    return w;
+  }
+  function watchStart() {
+    var r = loadRecord();
+    if (r.mode !== "online" || !r.space) return;
+    var soon = function () { setTimeout(function () { if (!appUp) rescue(); }, 1500); };
+    window.addEventListener("error", function (e) { if (!appUp && e && e.message) soon(); });
+    window.addEventListener("unhandledrejection", function () { if (!appUp) soon(); });
+    var late = function () { setTimeout(function () { if (!appUp) rescue(); }, 20000); };
+    if (document.readyState === "complete") late();
+    else window.addEventListener("load", late);
+  }
+  // (err: app.js's start threw - see its boot() guard)
+  function rescue(err) {
+    if (rescueEl || (appUp && !err)) return;
+    var r = loadRecord();
+    if (r.mode !== "online" || !r.space) return;
+    rescueMode = true;
+    if (cfg && !started) {
+      rec = r;
+      started = true;
+      installHooks();
+      seekLeadership();
+    } else if (cfg) syncNow();
+    showRescue();
+  }
+  function showRescue() {
+    if (rescueEl || !document.body) return;
+    var w = rescueWords();
+    var el = function (tag, text, id) {
+      var n = document.createElement(tag);
+      if (text !== undefined) n.textContent = text;
+      if (id) n.id = id;
+      return n;
+    };
+    var btn = function (text, id, primary) {
+      var b = el("button", text, id);
+      b.type = "button";
+      b.className = "btn " + (primary ? "btn-primary" : "btn-ghost");
+      b.style.cssText = "min-height:48px;padding:0 18px;margin:6px 10px 0 0;font:inherit;font-weight:700;border-radius:10px;cursor:pointer;" +
+        (primary ? "background:var(--accent,#e8b923);color:var(--on-accent,#241a00);border:1px solid var(--accent,#e8b923)" : "background:transparent;color:inherit;border:1px solid var(--border,#7a4a4a)");
+      return b;
+    };
+    var bar = el("div", undefined, "cloud-rescue");
+    bar.setAttribute("role", "alertdialog");
+    bar.setAttribute("aria-labelledby", "cloud-rescue-title");
+    bar.style.cssText = "position:fixed;left:0;right:0;bottom:0;z-index:2147483000;box-sizing:border-box;max-height:80vh;overflow:auto;padding:16px;" +
+      "background:var(--bg-card,#2e1414);color:var(--text,#f6efe9);border-top:3px solid var(--accent,#e8b923);box-shadow:0 -10px 30px rgba(0,0,0,.55);font:18px/1.35 system-ui,-apple-system,sans-serif";
+    var title = el("p", w.title, "cloud-rescue-title");
+    title.style.cssText = "margin:0 0 6px;font-weight:800;font-size:20px";
+    var help = el("p", w.help);
+    help.style.cssText = "margin:0 0 4px";
+    var row = el("div");
+    var retry = btn(w.retry, "btn-cloud-rescue-retry", true);
+    var local = btn(w.local, "btn-cloud-rescue-local", false);
+    row.appendChild(retry);
+    row.appendChild(local);
+    var ask = el("div", undefined, "cloud-rescue-confirm");
+    ask.hidden = true;
+    var askText = el("p", w.confirm);
+    askText.style.cssText = "margin:12px 0 4px";
+    var yes = btn(w.yes, "btn-cloud-rescue-yes", true);
+    var cancel = btn(w.cancel, "btn-cloud-rescue-cancel", false);
+    ask.appendChild(askText);
+    ask.appendChild(yes);
+    ask.appendChild(cancel);
+    [title, help, row, ask].forEach(function (n) { bar.appendChild(n); });
+    // (the board, not the address's own page: that page may be the one the data broke)
+    retry.addEventListener("click", function () { location.replace(location.pathname + location.search); });
+    local.addEventListener("click", function () { ask.hidden = false; yes.focus(); });
+    cancel.addEventListener("click", function () { ask.hidden = true; local.focus(); });
+    yes.addEventListener("click", function () {
+      yes.disabled = true;
+      leaveSessionData().then(null, function () {}).then(function () { location.replace(location.pathname + location.search); });
+    });
+    document.body.appendChild(bar);
+    rescueEl = bar;
+    try { retry.focus({ preventScroll: true }); } catch (e) {}
+  }
+  function hideRescue() {
+    if (rescueEl && rescueEl.parentNode) rescueEl.parentNode.removeChild(rescueEl);
+    rescueEl = null;
+    rescueMode = false;
+  }
+  // 📱 Back to this device, from the 🛟 bar: this device's copy of the session's data cleared (every key it
+  // synced - the app's list when it got that far, else the keys the record has a synced value of; never the
+  // record's versions alone: those list whatever the session holds, a document named like a device setting
+  // too), the device on its own again. Changes not sent yet go to a file first.
+  function leaveSessionData() {
+    var r = loadRecord();
+    var known = Object.keys(lsKeySet).concat(Object.keys(r.hashes)).filter(function (k) {
+      return DOC_KEY_RE.test(k) && !PART_RE.test(k) && !SECRET_RE.test(k) && k !== RECORD_KEY && k !== LEASE_KEY && k !== GEN_KEY;
+    });
+    var lsKeys = uniq(known.filter(function (k) { return k.indexOf(BIG_PREFIX) !== 0; }));
+    var bigNames = uniq(Object.keys(bigNameSet).concat(known.filter(function (k) { return k.indexOf(BIG_PREFIX) === 0; }).map(function (k) { return k.slice(BIG_PREFIX.length); })))
+      .filter(function (n) { return /^[A-Za-z0-9]{1,60}$/.test(n); });
+    var store = window.PMCBigStore;
+    var pending = r.pending.slice();
+    var save = !pending.length ? Promise.resolve() : Promise.all(pending.map(function (k) {
+      if (k.indexOf(BIG_PREFIX) === 0) return store ? store.load(k.slice(BIG_PREFIX.length), null).then(null, function () { return null; }) : Promise.resolve(null);
+      return Promise.resolve(lsGet(k));
+    })).then(function (vals) {
+      var out = { savedAt: new Date().toISOString(), session: r.space ? r.space.name : "", notSentYet: {} };
+      pending.forEach(function (k, i) { if (vals[i] !== null && vals[i] !== undefined) out.notSentYet[k] = vals[i]; });
+      try {
+        var url = URL.createObjectURL(new Blob([JSON.stringify(out, null, 1)], { type: "application/json" }));
+        var a = document.createElement("a");
+        a.href = url;
+        a.download = "pool-master-counter-not-sent-" + out.savedAt.replace(/[:.]/g, "-") + ".json";
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(function () { URL.revokeObjectURL(url); if (a.parentNode) a.parentNode.removeChild(a); }, 1000);
+      } catch (e) {}
+      return wait(600);
+    });
+    return save.then(function () {
+      stopSync();
+      applying++;
+      lsKeys.forEach(lsRemove);
+      var bigs = store ? bigNames.map(function (n) { return Promise.resolve((rawBigSet || store.set).call(store, n, null)).then(null, function () {}); }) : [];
+      return Promise.all(bigs).then(function () {
+        applying--;
+        rec = freshRecord();
+        saveRecord();
+        started = false;
+        hideRescue();
+        return baseClear();
+      }, function () { applying--; });
+    });
+  }
+
   // ---------------------------------------------------------------- start-up
   function init(c) {
     cfg = c || {};
@@ -1653,6 +1869,9 @@
     window.addEventListener("offline", function () { if (online()) setState("offline", "network"); });
   }
   function start() {
+    appUp = true;
+    // (🛟 shown while the app was slow to come up, or after an error that didn't stop it: it's up - gone again)
+    if (rescueEl) hideRescue();
     if (!cfg || !online()) { setState("off", null); return; }
     started = true;
     installHooks();
@@ -1690,9 +1909,11 @@
     keptDrop: keptDrop,
     lastInput: lastInput,
     seenConflicts: function () { if (rec.unseen) { rec.unseen = 0; saveRecord(); emit(); } },
+    rescue: rescue,
     _stats: function () { return JSON.parse(JSON.stringify(stats)); },
     _merge3: merge3,
     _clean: clean,
     _hash: hash
   };
+  watchStart();
 })();

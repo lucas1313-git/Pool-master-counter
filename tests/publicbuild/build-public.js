@@ -139,8 +139,13 @@ fs.writeFileSync(path.join(out, ".nojekyll"), "");
 // leaves it - not "no-referrer": the pages' sign-in requests need their Origin) - the security review,
 // 2026-12-06
 const accountPaths = ACCOUNT_PAGES.map((f) => f.replace(/\.html$/, "")).reduce((list, p) => list.concat(["/" + p, "/" + p + ".html"]), []);
+// ...and the scoreboard and its camera page framed by nothing but the site itself (the scoreboard frames
+// camera.html; a ☁️ Use on this device or ⚠️ Reset everything clicked through another site's page drawn over
+// it - the client-side security review, 2026-12-06)
+const appPaths = (WEBSITE ? ["/play", "/play.html"] : []).concat(["/index.html", "/camera", "/camera.html"]);
 fs.writeFileSync(path.join(out, "_headers"), ["/*", "  Strict-Transport-Security: max-age=31536000", "  X-Content-Type-Options: nosniff", ""].concat(
-  accountPaths.reduce((lines, p) => lines.concat([p, "  X-Frame-Options: DENY", "  Content-Security-Policy: frame-ancestors 'none'", "  Referrer-Policy: strict-origin", ""]), [])).join("\n"));
+  accountPaths.reduce((lines, p) => lines.concat([p, "  X-Frame-Options: DENY", "  Content-Security-Policy: frame-ancestors 'none'", "  Referrer-Policy: strict-origin", ""]), []),
+  appPaths.reduce((lines, p) => lines.concat([p, "  X-Frame-Options: SAMEORIGIN", "  Content-Security-Policy: frame-ancestors 'self'", ""]), [])).join("\n"));
 // (the sign-in page's address before 2026-12-06)
 if (WEBSITE) fs.writeFileSync(path.join(out, "_redirects"), ["/login /signin 301", "/login.html /signin 301", ""].join("\n"));
 console.log("public build: " + (WEBSITE ? "website, " : "") + files.length + " files, code " + (before / 1024 / 1024).toFixed(2) + " MB -> " + (after / 1024 / 1024).toFixed(2) + " MB, in " + out);

@@ -3797,5 +3797,12 @@
   "cloud.keptDownload": "⬇️ 下載",
   "cloud.keptRemove": "🗑 移除",
   "cloud.askManager": "🙋 申請做管理員",
-  "cloud.askedManagerToast": "已申請管理「{{name}}」：由擁有人或者網站管理員回覆。"
+  "cloud.askedManagerToast": "已申請管理「{{name}}」：由擁有人或者網站管理員回覆。",
+  "cloud.rescueTitle": "⚠️ 呢個場次嘅資料令個 app 喺呢部機開唔到。",
+  "cloud.rescueHelp": "佢嘅管理員可以改返好，呢部機會自己收到。或者喺呢部機唔用佢嚟用。",
+  "cloud.rescueRetry": "🔄 再試",
+  "cloud.rescueLocal": "📱 返去呢部機",
+  "cloud.rescueConfirm": "喺呢部機清除呢個場次嘅資料？個場次仍然喺網上，你之後可以再轉返去。未送出嘅改動會先存做檔案。",
+  "cloud.rescueYes": "清除並打開",
+  "cloud.rescueCancel": "取消"
 }

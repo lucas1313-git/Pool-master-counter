@@ -3797,5 +3797,12 @@
   "cloud.keptDownload": "⬇️ I-download",
   "cloud.keptRemove": "🗑 Alisin",
   "cloud.askManager": "🙋 Humiling na maging manager",
-  "cloud.askedManagerToast": "Humiling na pamahalaan ang \"{{name}}\": ang may-ari nito o ang site manager ang sasagot."
+  "cloud.askedManagerToast": "Humiling na pamahalaan ang \"{{name}}\": ang may-ari nito o ang site manager ang sasagot.",
+  "cloud.rescueTitle": "⚠️ Napigilan ng data ng session na ito ang pagbukas ng app sa device na ito.",
+  "cloud.rescueHelp": "Maaayos ito ng mga manager nito, at kusang tatanggapin ng device na ito ang ayos. O gamitin ang device na ito nang wala ito.",
+  "cloud.rescueRetry": "🔄 Subukan ulit",
+  "cloud.rescueLocal": "📱 Bumalik sa device na ito",
+  "cloud.rescueConfirm": "Burahin ang data ng session na ito sa device na ito? Online pa rin ang session, at puwede kang bumalik dito mamaya. Ang mga pagbabagong hindi pa naipapadala ay unang ise-save sa isang file.",
+  "cloud.rescueYes": "Burahin at buksan",
+  "cloud.rescueCancel": "Kanselahin"
 }

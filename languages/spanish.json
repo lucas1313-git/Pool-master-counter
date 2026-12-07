@@ -3797,5 +3797,12 @@
   "cloud.keptDownload": "⬇️ Descargar",
   "cloud.keptRemove": "🗑 Quitar",
   "cloud.askManager": "🙋 Pedir ser encargado",
-  "cloud.askedManagerToast": "Pediste gestionar «{{name}}»: responde su propietario o el encargado del sitio."
+  "cloud.askedManagerToast": "Pediste gestionar «{{name}}»: responde su propietario o el encargado del sitio.",
+  "cloud.rescueTitle": "⚠️ Los datos de esta sesión impidieron que la app se abriera en este dispositivo.",
+  "cloud.rescueHelp": "Sus encargados pueden corregirlos, y este dispositivo recibe la corrección solo. O trabaja en este dispositivo sin ellos.",
+  "cloud.rescueRetry": "🔄 Intentar de nuevo",
+  "cloud.rescueLocal": "📱 Volver a este dispositivo",
+  "cloud.rescueConfirm": "¿Borrar los datos de esta sesión de este dispositivo? La sesión sigue en línea, y puedes volver a ella más tarde. Los cambios aún no enviados se guardan primero en un archivo.",
+  "cloud.rescueYes": "Borrar y abrir",
+  "cloud.rescueCancel": "Cancelar"
 }

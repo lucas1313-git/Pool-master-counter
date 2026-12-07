@@ -3797,5 +3797,12 @@
   "cloud.keptDownload": "⬇️ Download",
   "cloud.keptRemove": "🗑 Remove",
   "cloud.askManager": "🙋 Ask to be a manager",
-  "cloud.askedManagerToast": "Asked to manage \"{{name}}\": its owner or the site manager answers."
+  "cloud.askedManagerToast": "Asked to manage \"{{name}}\": its owner or the site manager answers.",
+  "cloud.rescueTitle": "⚠️ This session's data stopped the app from opening on this device.",
+  "cloud.rescueHelp": "Its managers can put it right, and this device takes the fix in by itself. Or work from this device without it.",
+  "cloud.rescueRetry": "🔄 Try again",
+  "cloud.rescueLocal": "📱 Back to this device",
+  "cloud.rescueConfirm": "Clear this session's data from this device? The session stays online, and you can switch to it again later. Changes not sent yet are saved to a file first.",
+  "cloud.rescueYes": "Clear it and open",
+  "cloud.rescueCancel": "Cancel"
 }

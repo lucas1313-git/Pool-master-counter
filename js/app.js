@@ -13960,26 +13960,49 @@
     return buildDayReportColorfulHtmlFromData(computeReportImageData(dateStr));
   }
 
+  // 🔐 (security review 2026-12-06, client side) The report is a page of this
+  // site's own origin (a blob: address), and in an online session its data -
+  // the report archive above all, the ratings too - was written by another
+  // manager's device: every value goes in escaped, the numbers as numbers,
+  // the delta's class from its three, and the page runs only its own script
+  // (a Content-Security-Policy with a nonce), so nothing written into the data
+  // can run there.
+  function reportNumber(v, min, max) {
+    var n = typeof v === "number" ? v : Number(v);
+    if (!isFinite(n)) return min;
+    return Math.min(max, Math.max(min, n));
+  }
+  function reportNonce() {
+    var bytes = new Uint8Array(16), out = "";
+    try { window.crypto.getRandomValues(bytes); } catch (e) { for (var j = 0; j < bytes.length; j++) bytes[j] = Math.floor(Math.random() * 256); }
+    for (var i = 0; i < bytes.length; i++) out += ("0" + bytes[i].toString(16)).slice(-2);
+    return out;
+  }
+
   function buildDayReportColorfulHtmlFromData(reportImageData) {
     var tokens = reportImageData.tokens;
+    var nonce = reportNonce();
+    // (this device's own theme, read off its own page - and still kept to what a CSS value can be)
     var rootVars = Object.keys(tokens)
+      .filter(function (k) { return /^--[a-z0-9-]+$/.test(k); })
       .map(function (k) {
-        return k + ": " + (tokens[k] || "") + ";";
+        return k + ": " + String(tokens[k] || "").replace(/[<>{};\\]/g, "") + ";";
       })
       .join(" ");
 
     var leaderboardHtml = reportImageData.players
       .map(function (p) {
+        var deltaClass = p.deltaClass === "up" || p.deltaClass === "down" ? p.deltaClass : "flat";
         return (
           '<div class="player-card">' +
-          '<div class="rank">' + p.medal + "</div>" +
+          '<div class="rank">' + escapeHtmlForReport(p.medal) + "</div>" +
           '<div class="card-main">' +
           '<div class="card-top">' +
           '<span class="name">' + escapeHtmlForReport(p.name) + "</span>" +
-          '<span class="rating">' + p.rating + ' <span class="delta ' + p.deltaClass + '">' + escapeHtmlForReport(p.deltaText) + "</span></span>" +
+          '<span class="rating">' + escapeHtmlForReport(p.rating) + ' <span class="delta ' + deltaClass + '">' + escapeHtmlForReport(p.deltaText) + "</span></span>" +
           "</div>" +
-          '<div class="record"><span class="win">' + p.wins + escapeHtmlForReport(reportImageData.winLetter || "W") + '</span> · <span class="loss">' + p.losses + escapeHtmlForReport(reportImageData.lossLetter || "L") + "</span></div>" +
-          '<div class="bar-track"><div class="bar-fill" style="width:' + p.barPct + '%"></div></div>' +
+          '<div class="record"><span class="win">' + escapeHtmlForReport(p.wins) + escapeHtmlForReport(reportImageData.winLetter || "W") + '</span> · <span class="loss">' + escapeHtmlForReport(p.losses) + escapeHtmlForReport(reportImageData.lossLetter || "L") + "</span></div>" +
+          '<div class="bar-track"><div class="bar-fill" style="width:' + Math.round(reportNumber(p.barPct, 0, 100)) + '%"></div></div>' +
           "</div>" +
           "</div>"
         );
@@ -13997,7 +14020,8 @@
         var resultHtml = g.losers
           ? "<strong>" + escapeHtmlForReport(g.winners) + "</strong> " + escapeHtmlForReport(reportImageData.defeatedWord || "def.") + " " + escapeHtmlForReport(g.losers)
           : "<strong>" + escapeHtmlForReport(g.winners) + "</strong> " + escapeHtmlForReport(reportImageData.wonWord || "won");
-        var skunkHtml = g.skunkCount > 0 ? ' <span class="skunk-badge">🦨×' + g.skunkCount + "</span>" : "";
+        var skunks = Math.round(reportNumber(g.skunkCount, 0, 999));
+        var skunkHtml = skunks > 0 ? ' <span class="skunk-badge">🦨×' + skunks + "</span>" : "";
         return (
           '<div class="game-row">' +
           '<span class="time">' + escapeHtmlForReport(g.time) + "</span>" +
@@ -14013,7 +14037,10 @@
 
     return (
       "<!DOCTYPE html>\n" +
-      '<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
+      '<html><head><meta charset="utf-8">' +
+      // (first, before anything from the data: only this page's own script, its own styles and pictures)
+      '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'nonce-' + nonce + '\'; style-src \'unsafe-inline\'; img-src data: blob:; base-uri \'none\'; form-action \'none\'">' +
+      '<meta name="viewport" content="width=device-width, initial-scale=1">' +
       "<title>" + escapeHtmlForReport(reportImageData.pageTitle) + "</title>" +
       "<style>" +
       ":root { " + rootVars + " }" +
@@ -14068,7 +14095,7 @@
       notesHtml +
       "<footer>" + escapeHtmlForReport(reportImageData.generatedText || "Generated " + reportImageData.generatedAt) + " · Pool Master Counter</footer>" +
       "</div>" +
-      buildColorfulReportShareScript(reportImageData) +
+      buildColorfulReportShareScript(reportImageData, nonce) +
       "</body></html>"
     );
   }
@@ -14356,18 +14383,20 @@
   // player/highlight/game/notes arrays buildDayReportColorfulHtml already
   // builds for the HTML view, embedded here as JSON so this canvas
   // renderer needs no access back to the app's own data functions.
-  function buildColorfulReportShareScript(reportData) {
+  function buildColorfulReportShareScript(reportData, nonce) {
     var filename = reportData.imageFilename;
     // Escaping "<" (not just "</script>") is the standard safe way to embed
     // JSON inside a <script> block - covers a player name that happens to
     // contain "</script>" verbatim, and any other "<..." sequence an HTML
-    // parser could misread while scanning for the tag's end.
+    // parser could misread while scanning for the tag's end. (The file's
+    // name too: an archived day's date is part of it - security review
+    // 2026-12-06.)
     var dataJson = JSON.stringify(reportData).replace(/</g, "\\u003c");
     var lines = [
-      "<" + "script>",
+      "<" + "script" + (nonce ? ' nonce="' + nonce + '"' : "") + ">",
       "(function(){",
       "var DATA=" + dataJson + ";",
-      'var filename=' + JSON.stringify(filename) + ";",
+      'var filename=' + JSON.stringify(String(filename)).replace(/</g, "\\u003c") + ";",
       "var W=680,PAD=28,CW=W-PAD*2,SCALE=2;",
       "var HERO_H=128,SECTION_GAP=30,LABEL_H=26,PLAYER_ROW_H=78,PLAYER_GAP=10;",
       "var HIGHLIGHT_ROW_H=40,HIGHLIGHT_GAP=8,GAME_ROW_H=30,NOTES_LINE_H=20,NOTES_PAD=18,FOOTER_H=56;",
@@ -14720,8 +14749,13 @@
   // a comma, quote, or newline), doubling any interior quotes - so
   // plain names/numbers stay unquoted and readable if this file is
   // ever opened in a plain text editor instead of a spreadsheet.
+  // 🔐 A name (another manager's, in an online session - security review
+  // 2026-12-06) starting with = + - @ would be a formula to a spreadsheet
+  // (=HYPERLINK(...) sends a click and the sheet's cells away): it goes in as
+  // text, after an apostrophe - a plain number stays a number.
   function csvField(value) {
     var s = value === null || value === undefined ? "" : String(value);
+    if (typeof value !== "number" && /^[=+\-@\t\r]/.test(s) && !/^[+-]?\d+([.,]\d+)?$/.test(s)) s = "'" + s;
     if (/[",\r\n]/.test(s)) {
       return '"' + s.replace(/"/g, '""') + '"';
     }
@@ -19783,16 +19817,28 @@
   // rendered image: an old report always looks right for today's theme,
   // at the cost of not being a pixel-exact record of how it looked when
   // it was first generated.
+  // (an archived day may come from an online session - another manager's
+  // device: its rows kept to the shape the report draws, text as text,
+  // numbers as numbers - security review 2026-12-06)
   function hydrateArchivedReportImageData(entry) {
-    return Object.assign(reportImageWords(entry.dateStr, entry.generatedAt), {
-      dateStr: entry.dateStr,
-      longDate: entry.longDate,
-      generatedAt: entry.generatedAt,
+    var text = function (v) { return v === null || v === undefined ? "" : typeof v === "object" ? "" : String(v); };
+    var num = function (v) { return typeof v === "number" && isFinite(v) ? v : 0; };
+    var list = function (v) { return Array.isArray(v) ? v.filter(function (x) { return x && typeof x === "object" && !Array.isArray(x); }) : []; };
+    var dateStr = text(entry.dateStr);
+    return Object.assign(reportImageWords(dateStr, text(entry.generatedAt)), {
+      dateStr: dateStr,
+      longDate: text(entry.longDate),
+      generatedAt: text(entry.generatedAt),
       tokens: readReportThemeTokens(),
-      players: entry.players || [],
-      highlights: entry.highlights || [],
-      games: entry.games || [],
-      notes: entry.notes
+      players: list(entry.players).map(function (p) {
+        return { medal: text(p.medal), name: text(p.name), rating: typeof p.rating === "number" ? p.rating : text(p.rating), deltaText: text(p.deltaText),
+          deltaClass: p.deltaClass === "up" || p.deltaClass === "down" ? p.deltaClass : "flat", wins: num(p.wins), losses: num(p.losses), barPct: Math.min(100, Math.max(0, num(p.barPct))) };
+      }),
+      highlights: (Array.isArray(entry.highlights) ? entry.highlights : []).map(text),
+      games: list(entry.games).map(function (g) {
+        return { time: text(g.time), winners: text(g.winners), losers: text(g.losers), label: text(g.label), skunkCount: num(g.skunkCount), desc: text(g.desc) };
+      }),
+      notes: entry.notes ? text(entry.notes) : null
     });
   }
 
@@ -28718,6 +28764,17 @@
   function cloudIsObj(v) {
     return !!v && typeof v === "object" && !Array.isArray(v);
   }
+  // (a list - when there is one - of what ok says; 🔐 the shapes a session's
+  // data once stopped the app's start with, security review 2026-12-06: a
+  // game's winnerIds an object, a null in a rating's history, a contact or a
+  // day of a player's log that isn't one, a saved rotation's order as text, a
+  // league without its members)
+  function cloudListOf(list, ok) {
+    return list === undefined || list === null || (Array.isArray(list) && list.every(ok));
+  }
+  function cloudIdOk(x) {
+    return typeof x === "string" || typeof x === "number";
+  }
   function cloudValidState(v) {
     if (!cloudIsObj(v) || !Array.isArray(v.players)) return false;
     var okPlayers = v.players.every(function (p) {
@@ -28725,7 +28782,8 @@
     });
     var strings = function (list) { return list === undefined || list === null || (Array.isArray(list) && list.every(function (x) { return typeof x === "string"; })); };
     var okHistory = v.gameHistory === undefined || (Array.isArray(v.gameHistory) && v.gameHistory.every(function (e) {
-      return typeof e === "string" || (cloudIsObj(e) && (e.ts === undefined || typeof e.ts === "string") && strings(e.winnerNames) && strings(e.opponentNames));
+      return typeof e === "string" || (cloudIsObj(e) && (e.ts === undefined || typeof e.ts === "string") && strings(e.winnerNames) && strings(e.opponentNames) &&
+        cloudListOf(e.winnerIds, cloudIdOk) && strings(e.tags) && cloudListOf(e.raceTeams, function () { return true; }));
     }));
     var counts = ["playerWins", "teamWins", "teamMvpWins"].every(function (f) {
       return v[f] === undefined || (cloudIsObj(v[f]) && Object.keys(v[f]).every(function (k) { return typeof v[f][k] === "number"; }));
@@ -28736,16 +28794,26 @@
   function cloudValidate(key, v) {
     if (key === STORAGE_KEY) return cloudValidState(v);
     var lists = [ROSTERS_KEY, TEAMS_KEY, ROTATIONS_KEY, GAME_SETUPS_KEY, TOURNAMENT_RESULTS_KEY, LEAGUES_KEY, CLOUD_BIG_PREFIX + "reportArchive", CLOUD_BIG_PREFIX + "resetSnapshots"];
-    if (lists.indexOf(key) !== -1) return Array.isArray(v) && v.every(cloudIsObj);
+    if (lists.indexOf(key) !== -1) {
+      if (!(Array.isArray(v) && v.every(cloudIsObj))) return false;
+      if (key === ROTATIONS_KEY) return v.every(function (r) { return cloudListOf(r.order, function (x) { return cloudIsObj(x) || typeof x === "string"; }); });
+      if (key === ROSTERS_KEY || key === TEAMS_KEY) return v.every(function (r) { return cloudListOf(r.players, function (x) { return typeof x === "string" || cloudIsObj(x); }); });
+      if (key === LEAGUES_KEY) return v.every(function (l) { return Array.isArray(l.members) && l.members.every(cloudIsObj) && cloudListOf(l.teams, cloudIsObj) && cloudListOf(l.matches, cloudIsObj); });
+      return true;
+    }
     if (key === RATED_GAMES_KEY || key === REPORT_ARCHIVE_DELETED_KEY) return Array.isArray(v) && v.every(function (x) { return typeof x === "string"; });
     if (key === TOURNAMENT_KEY) return v === null || cloudIsObj(v);
     if (key === CLOUD_BIG_PREFIX + "playerStats") {
-      return cloudIsObj(v) && Object.keys(v).every(function (n) { return cloudIsObj(v[n]) && (v[n].sessions === undefined || Array.isArray(v[n].sessions)); });
+      return cloudIsObj(v) && Object.keys(v).every(function (n) {
+        return cloudIsObj(v[n]) && cloudListOf(v[n].sessions, function (s) { return cloudIsObj(s) && cloudListOf(s.games, cloudIsObj); });
+      });
     }
     if (key === RATINGS_KEY) {
-      return cloudIsObj(v) && Object.keys(v).every(function (n) { return cloudIsObj(v[n]) && (v[n].history === undefined || Array.isArray(v[n].history)); });
+      return cloudIsObj(v) && Object.keys(v).every(function (n) { return cloudIsObj(v[n]) && cloudListOf(v[n].history, cloudIsObj); });
     }
-    // (every other synced key is a map: contacts, notes, runs, names...)
+    if (key === CONTACTS_KEY) return cloudIsObj(v) && Object.keys(v).every(function (n) { return cloudIsObj(v[n]); });
+    if (key === CLOUD_BIG_PREFIX + "cameraEnrollments") return cloudIsObj(v) && Object.keys(v).every(function (n) { return cloudIsObj(v[n]) && cloudListOf(v[n].descriptors, function () { return true; }); });
+    // (every other synced key is a map: notes, runs, names...)
     return cloudIsObj(v);
   }
 
@@ -28912,7 +28980,12 @@
       onStatus: renderCloudStatus,
       onNotice: cloudNotice,
       // (another tab switched this device to a session, or back: this one follows)
-      onElsewhere: function () { setTimeout(function () { location.reload(); }, 200); }
+      onElsewhere: function () { setTimeout(function () { location.reload(); }, 200); },
+      // (🛟 the bar js/cloud-sync.js shows when the session's data stops the app's start - in the app's language)
+      rescueWords: function () {
+        return { title: T("cloud.rescueTitle"), help: T("cloud.rescueHelp"), retry: T("cloud.rescueRetry"), local: T("cloud.rescueLocal"),
+          confirm: T("cloud.rescueConfirm"), yes: T("cloud.rescueYes"), cancel: T("cloud.rescueCancel") };
+      }
     });
   }
   // At the end of boot: the syncing starts (online only).
@@ -49189,7 +49262,14 @@
       syncKeypadSpeechToggleButtonText();
       populateKeypadVoiceSelect();
     }
-    boot();
+    // (☁️ a start stopped by an online session's data - a shape no check caught: js/cloud-sync.js's 🛟 way
+    // out, at once - security review 2026-12-06)
+    try {
+      boot();
+    } catch (e) {
+      if (cloudReady() && window.PMCCloud.rescue) window.PMCCloud.rescue(e);
+      throw e;
+    }
     setTimeout(showDamagedStateNotice, 600);
     consumePendingArchiveDates();
     backfillReportArchive();
