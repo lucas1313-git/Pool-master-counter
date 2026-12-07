@@ -8746,6 +8746,8 @@ body.network-guest-mode #header-group-start {
 .voice-heard-undo { grid-column: 2; grid-row: 1 / span 2; font-size: 1.3rem; min-height: 56px; padding: 0 22px; }
 .voice-clicker-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
 .voice-clicker-row .gs-note { flex-basis: 100%; margin: 0; }
+/* (in the 🎤 Voice Control sheet, over the sentences - 2026-12-07) */
+.voice-sheet-clicker { padding: 16px 24px 0; }
 
 /* the camera moved since the table was calibrated: amber, with an OK */
 .camera-trouble-banner.camera-moved { background: #9a6700; }
@@ -11520,8 +11522,12 @@ body.win-banner-up .page-toast {
   position: relative;
   flex: 0 0 auto;
 }
+a.board-topbar-btn {
+  text-decoration: none;
+}
 .board-topbar > .quick-settings > .quick-settings-btn,
-.board-topbar > .board-show-all-btn {
+.board-topbar > .board-show-all-btn,
+.board-topbar > .board-account-btn {
   min-height: 44px;
   padding: 4px 14px;
   font-size: 1rem;

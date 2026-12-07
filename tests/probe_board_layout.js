@@ -181,7 +181,7 @@ function board(opts) {
   }));
   // (resets live in Backup & Restore since P17; ✏️ Fix a score since 2026-12-03 - see probe_fix_score)
   const want = { "Play": ["New game", "Fix a score", "Players"], "Tournaments & leagues": ["Tournament", "League", "Challonge"], "Scores & reports": ["Standings", "Stats", "Day Report", "End night"],
-    "Camera & video": ["Camera", "Recording", "Tonight's highlights"], "Settings": ["Audio Score", "Voice Control", "Sounds", "Theme", "Language"], "Data & help": ["Backup & Restore", "Multi Tables", "Game Setup Wizard", "Help", "See all"] };
+    "Camera & video": ["Camera", "Recording", "Tonight's highlights"], "Settings": ["Audio Score", "Sounds", "Theme", "Language"], "Data & help": ["Backup & Restore", "Multi Tables", "Game Setup Wizard", "Help", "See all"] };
   const sorted = menu.map((m) => m.name).join("|") === Object.keys(want).join("|") && menu.every((m) => m.border && want[m.name].every((w, i) => m.rows[i] && m.rows[i].text.indexOf(w) !== -1) && m.rows.length === want[m.name].length);
   check("☰ Menu: " + menu.map((m) => m.name).join(" · ") + " - each in a border under its name, ▶️ New game first (the primary), 60 px rows", sorted && menu[0].rows[0].primary && menu.every((m) => m.rows.every((r) => r.h >= 60)), menu);
   if (OUT) await page.screenshot({ path: path.join(OUT, "layout_menu.png") });
@@ -209,12 +209,11 @@ function board(opts) {
   check("...🔊 Audio Score: the speaking switch and its voice, in the menu", voice.box && voice.inBox && voice.title === "🔊 Audio Score", voice);
   await page.click("#btn-board-menu-back");
   await sleep(150);
-  await menuClick("menu.voiceControl");
-  await sleep(200);
-  const talk = await page.evaluate(() => ({ box: !document.getElementById("menu-voice-control-box").classList.contains("hidden"), voiceBox: !document.getElementById("menu-voice-box").classList.contains("hidden"), inBox: document.getElementById("menu-voice-control-box").contains(document.getElementById("btn-voice-clicker")), title: document.getElementById("board-menu-title").textContent }));
-  check("...🎤 Voice Control: the sentences and the clicker, on a page of its own", talk.box && !talk.voiceBox && talk.inBox && talk.title === "🎤 Voice Control", talk);
-  await page.click("#btn-board-menu-back");
-  await sleep(150);
+  // (2026-12-07: ☰ Menu's 🎤 Voice Control page gave its place to 🛠 Manage sessions - 🎤 stays first in ⚙️ Quick
+  // settings, and the 🎮 clicker moved into the 🎤 sheet a tap on it opens)
+  const talkRow = await page.evaluate(() => !!document.querySelector('#board-menu-list .board-menu-row[data-menu-key="menu.voiceControl"]'));
+  const clickerInSheet = await page.evaluate(() => document.getElementById("voice-sheet-overlay").contains(document.getElementById("btn-voice-clicker")));
+  check("...🎤 Voice Control no longer in the menu; 🎮 the clicker in the 🎤 sheet", !talkRow && clickerInSheet, { talkRow, clickerInSheet });
   await menuClick("menu.help");
   await sleep(500);
   check("...Help: opens", await page.evaluate(() => !document.getElementById("help-overlay").classList.contains("hidden")));

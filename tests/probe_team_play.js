@@ -250,15 +250,11 @@ function threeTeams() {
   await sleep(300);
   check("...nobody changes seats", (await seats()) === seats0, [seats0, await seats()]);
 
-  // ---- ☰ › 🎤 Voice Control: the sentences ----
-  await page.click("#btn-quick-settings"); await page.click("#btn-board-menu");
-  await sleep(300);
-  await page.evaluate(() => document.querySelector('#board-menu-list .board-menu-row[data-menu-key="menu.voiceControl"]').click());
-  await sleep(300);
-  await page.evaluate(() => document.getElementById("btn-menu-voice-sentences").click());
+  // ---- 🎤 Voice Control: the sentences (a tap on 🎤 in ⚙️ Quick settings - ☰ Menu's page went 2026-12-07) ----
+  await page.evaluate(() => window.PMCVoice.openSheet());
   await sleep(400);
   const sheet = await page.evaluate(() => ({ open: !document.getElementById("voice-sheet-overlay").classList.contains("hidden"), title: document.querySelector("#voice-sheet-overlay [data-i18n='voice.sheetTitle']").textContent, menuShut: document.getElementById("board-menu-overlay").classList.contains("hidden") }));
-  check("☰ › 🎤 Voice Control › 🎤 Every sentence it knows: the \"🎤 Voice Control\" sheet opens", sheet.open && sheet.title === "🎤 Voice Control" && sheet.menuShut, sheet);
+  check("🎤 tapped: the \"🎤 Voice Control\" sheet with every sentence it knows", sheet.open && sheet.title === "🎤 Voice Control" && sheet.menuShut, sheet);
 
   check("no page errors", !errors.length, errors);
   await browser.close();

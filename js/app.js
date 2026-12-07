@@ -8511,6 +8511,7 @@
           { icon: "👥", key: "menu.playersRoster", feature: "fullPage", run: panel("players-panel") },
           { icon: "↕️", key: "menu.arrange", feature: "boardExtras", run: function () { closeBoardMenu(); setArrangeMode(true); } },
           { icon: "👋", key: "menu.welcomePlayer", feature: "contacts", when: notGuest, run: click("btn-test-onboarding") },
+          { icon: "👤", key: "menu.account", feature: "onlineData", when: function () { return accountsHere; }, run: function () { closeBoardMenu(); location.href = "account.html"; } },
           { icon: "📇", key: "menu.contactSheet", feature: "contacts", run: click("btn-open-contact-sheet") }
         ] }
       ] },
@@ -8547,7 +8548,9 @@
         // (2026-12-04, the user: "the term "voice" should be "Audio Score" and the button that get
         // to me telling commands should be titled "Voice Control"")
         { icon: "🔊", key: "menu.audioScore", feature: "audioScore", page: "voice" },
-        { icon: "🎤", key: "menu.voiceControl", feature: "voiceControl", page: "voiceControl" },
+        // 🛠 where 🎤 Voice Control was - 🎤 stays first in ⚙️ Quick settings (2026-12-07, the owner: "in the
+        // menu remove the "Voice Control" button and add the 🛠 Manage sessions button")
+        { icon: "🛠", key: "menu.manageSessions", feature: "onlineData", when: function () { return accountsHere; }, run: function () { closeBoardMenu(); location.href = "manage.html"; } },
         { icon: "🔊", key: "menu.sounds", feature: "looks", page: "sounds" },
         { icon: "🎨", key: "menu.theme", feature: "looks", select: "theme-select" },
         { icon: "🌐", key: "menu.language", feature: "looks", select: "language-select" }
@@ -28733,6 +28736,10 @@
   var cloudAccount = null; // { user, spaces, siteManager, requests } or { user: null, error }
   var cloudBooted = false;
   var cloudWasViewOnly = false;
+  // 👤 Your account and 🛠 Manage sessions show only where this site has accounts (poolmastercounter.com -
+  // not the Mac app, github.io or the iOS app): the board's 👤 at the top, the menu's 👤 and 🛠
+  // (2026-12-07, the owner: "👤 Your account should be at the top of the main window and also in the menu")
+  var accountsHere = false;
 
   function cloudReady() {
     return !!window.PMCCloud;
@@ -29012,6 +29019,11 @@
     if (!cloudReady()) return;
     cloudBooted = true;
     wireOnlinePanel();
+    if (featureShown("onlineData")) window.PMCCloud.available().then(function (yes) {
+      accountsHere = !!yes;
+      document.getElementById("btn-board-account").classList.toggle("hidden", !accountsHere);
+      if (!boardMenuOverlay.classList.contains("hidden")) renderBoardMenu();
+    });
     window.PMCCloud.start();
     renderCloudStatus(window.PMCCloud.status());
     cloudReload([]);

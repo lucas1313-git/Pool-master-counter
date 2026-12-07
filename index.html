@@ -80,7 +80,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
-<link rel="stylesheet" href="css/style.css?v=20261206u">
+<link rel="stylesheet" href="css/style.css?v=20261207a">
 <script>
   // Applied synchronously, before the stylesheet paints, so a saved theme
   // never flashes the default look first.
@@ -494,6 +494,9 @@
       </div>
       <!-- 🔍 Show all: the full page (🎱 Back to the board returns) - beside ⚙️ Quick settings, one tap (2026-12-05, the user: "beside the menu in the scoreboard I want a show all button") -->
       <button type="button" id="btn-board-show-all" data-feature="fullPage" class="board-topbar-btn board-show-all-btn" data-i18n-aria-label="board.showAllAria" aria-label="Show all - the full page"><span aria-hidden="true">🔍</span><span class="board-topbar-label" data-i18n="board.showAll">Show all</span></button>
+      <!-- 👤 Your account, where this site has accounts (poolmastercounter.com - accountsHere in app.js)
+           (2026-12-07, the owner: "👤 Your account should be at the top of the main window and also in the menu") -->
+      <a id="btn-board-account" class="board-topbar-btn board-account-btn hidden" href="account.html" data-feature="onlineData"><span aria-hidden="true">👤</span><span class="board-topbar-label" data-i18n="board.account">Your account</span></a>
       <div class="board-status" id="board-status"></div>
       <!-- ✓ Done arranging: only while the cards are being arranged - the way out, so not in the drop-down -->
       <button type="button" id="btn-arrange-done" class="btn btn-primary arrange-done-btn hidden" data-i18n="board.arrangeDone">✓ Done arranging</button>
@@ -1318,6 +1321,15 @@
       <button type="button" id="btn-voice-sheet-close" class="wizard-close-btn" aria-label="Close" data-i18n-aria-label="voice.sheetClose">×</button>
       <h2 class="help-title" data-i18n="voice.sheetTitle">🎤 Voice Control</h2>
     </div>
+    <!-- 🎮 the clicker, here since ☰ Menu lost its 🎤 Voice Control page (2026-12-07: 🛠 Manage sessions took its place) -->
+    <div class="voice-sheet-clicker">
+      <div class="voice-clicker-row">
+        <button type="button" id="btn-voice-clicker" class="btn btn-ghost" data-i18n="voice.clickerSet">🎮 Use a clicker to talk</button>
+        <button type="button" id="btn-voice-clicker-forget" class="btn btn-ghost hidden" data-i18n="voice.clickerForget">Forget the clicker</button>
+        <p class="gs-note" id="voice-clicker-status"></p>
+      </div>
+      <p class="gs-note" data-i18n="board.voiceTalkNote">🎤 Voice Control on the board: hold it and say what happened ("Kim wins the game") - tap it for every sentence it knows.</p>
+    </div>
     <div class="help-body" id="voice-sheet-body"></div>
   </div>
 </div>
@@ -1776,12 +1788,6 @@
       <!-- ☰ › 🎤 Voice Control: talking to the app - the sentences, a clicker (js/voice.js) -->
       <div class="menu-voice-box hidden" id="menu-voice-control-box">
         <button type="button" id="btn-menu-voice-sentences" class="btn btn-ghost voice-toggle-btn" data-i18n="voice.sentencesButton">🎤 Every sentence it knows</button>
-        <div class="voice-clicker-row">
-          <button type="button" id="btn-voice-clicker" class="btn btn-ghost" data-i18n="voice.clickerSet">🎮 Use a clicker to talk</button>
-          <button type="button" id="btn-voice-clicker-forget" class="btn btn-ghost hidden" data-i18n="voice.clickerForget">Forget the clicker</button>
-          <p class="gs-note" id="voice-clicker-status"></p>
-        </div>
-        <p class="gs-note" data-i18n="board.voiceTalkNote">🎤 Voice Control on the board: hold it and say what happened ("Kim wins the game") - tap it for every sentence it knows.</p>
       </div>
     </div>
   </div>
@@ -3586,38 +3592,38 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
 
 <div id="day-report-print-view" class="hidden"></div>
 
-<script src="js/analytics.js?v=20261206u"></script>
-<script src="js/pairing.js?v=20261206u"></script>
-<script src="js/big-store.js?v=20261206u"></script>
+<script src="js/analytics.js?v=20261207a"></script>
+<script src="js/pairing.js?v=20261207a"></script>
+<script src="js/big-store.js?v=20261207a"></script>
 <script src="js/cloud-sync.js?v=20261206cloud1"></script>
-<script src="js/mp4-clip.js?v=20261206u"></script>
-<script src="js/recording-consent.js?v=20261206u"></script>
-<script src="js/local-recorder.js?v=20261206u"></script>
-<script src="js/lib/pool-day.js?v=20261206u"></script>
-<script src="js/lib/race-math.js?v=20261206u"></script>
-<script src="js/lib/leaderboard-methods.js?v=20261206u"></script>
-<script src="js/lib/pdf-images.js?v=20261206u"></script>
-<script src="js/lib/history-charts.js?v=20261206u"></script>
-<script src="js/lib/handicaps.js?v=20261206u"></script>
-<script src="js/lib/brackets.js?v=20261206u"></script>
-<script src="js/lib/league.js?v=20261206u"></script>
-<script src="js/lib/events.js?v=20261206u"></script>
-<script src="js/lib/chips.js?v=20261206u"></script>
-<script src="js/lib/highlights.js?v=20261206u"></script>
-<script src="js/lib/score-bug.js?v=20261206u"></script>
-<script src="js/lib/payouts.js?v=20261206u"></script>
-<script src="js/lib/night-timeline.js?v=20261206u"></script>
-<script src="js/lib/day-races.js?v=20261206u"></script>
-<script src="js/night-map.js?v=20261206u"></script>
-<script src="js/night-braid.js?v=20261206u"></script>
-<script src="js/night-play.js?v=20261206u"></script>
-<script src="js/app.js?v=20261206u"></script>
-<script src="js/camera-client.js?v=20261206u"></script>
-<script src="js/voice.js?v=20261206u"></script>
+<script src="js/mp4-clip.js?v=20261207a"></script>
+<script src="js/recording-consent.js?v=20261207a"></script>
+<script src="js/local-recorder.js?v=20261207a"></script>
+<script src="js/lib/pool-day.js?v=20261207a"></script>
+<script src="js/lib/race-math.js?v=20261207a"></script>
+<script src="js/lib/leaderboard-methods.js?v=20261207a"></script>
+<script src="js/lib/pdf-images.js?v=20261207a"></script>
+<script src="js/lib/history-charts.js?v=20261207a"></script>
+<script src="js/lib/handicaps.js?v=20261207a"></script>
+<script src="js/lib/brackets.js?v=20261207a"></script>
+<script src="js/lib/league.js?v=20261207a"></script>
+<script src="js/lib/events.js?v=20261207a"></script>
+<script src="js/lib/chips.js?v=20261207a"></script>
+<script src="js/lib/highlights.js?v=20261207a"></script>
+<script src="js/lib/score-bug.js?v=20261207a"></script>
+<script src="js/lib/payouts.js?v=20261207a"></script>
+<script src="js/lib/night-timeline.js?v=20261207a"></script>
+<script src="js/lib/day-races.js?v=20261207a"></script>
+<script src="js/night-map.js?v=20261207a"></script>
+<script src="js/night-braid.js?v=20261207a"></script>
+<script src="js/night-play.js?v=20261207a"></script>
+<script src="js/app.js?v=20261207a"></script>
+<script src="js/camera-client.js?v=20261207a"></script>
+<script src="js/voice.js?v=20261207a"></script>
 <script>
   // The app opens with no network (sw.js, P21) - on http(s) only, not in the iOS app
   if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol) && !(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) {
-    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261206u").catch(function () {}); });
+    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261207a").catch(function () {}); });
   }
 </script>
 </body>
