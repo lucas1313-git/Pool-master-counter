@@ -274,8 +274,9 @@ const byName = (list, n) => list.find((p) => p.name === n) || {};
     };
     const editedTo = (ts, winnerId, oldId) => until(async () => {
       const g = await games(A, bill), v = await games(A, bill, "&voided=1");
-      const again = g.find((x) => x.ts === ts);
-      return g.length === 2 && again && again.winners[0].playerId === winnerId && v.some((x) => x.id === oldId && x.voided) && { again, count: g.length };
+      // (its time kept - or a millisecond or two later when the new result is one the Club holds voided)
+      const again = g.find((x) => x.playedAt >= Date.parse(ts) && x.playedAt < Date.parse(ts) + 4);
+      return g.length === 2 && again && again.winners[0].playerId === winnerId && v.some((x) => x.id === oldId && x.voided) && { again, count: g.length, shiftMs: again.playedAt - Date.parse(ts) };
     }, 25000, 500);
     const bobWin = (await games(A, bill)).find((x) => x.winners[0].playerId === bobId);
     await editWinner("Luc");
@@ -294,7 +295,7 @@ const byName = (list, n) => list.find((p) => p.name === n) || {};
     // ...and a winner changed there: the same, then sent again under a clientId of its own
     await editWinner("Bob");
     const editedThere = await editedTo(bobWin.ts, bobId, edited && edited.again.id);
-    check("...✏️ a winner changed there: found by its time, voided, sent again (Bob won again, clientId " + (editedThere && editedThere.again.clientId.slice(-10)) + ")", !!editedThere && editedThere.again.clientId !== edited.again.clientId, editedThere);
+    check("...✏️ a winner changed back there: found by its time, voided, sent again (Bob won again, clientId " + (editedThere && editedThere.again.clientId.slice(-10)) + ", " + (editedThere && editedThere.shiftMs) + " ms later: the first Bob win holds that key, voided)", !!editedThere && editedThere.again.clientId !== edited.again.clientId && editedThere.shiftMs === 1, editedThere);
     await openApp(a1, "");
 
     // ==== 📋 the day session ====
@@ -414,13 +415,16 @@ const byName = (list, n) => list.find((p) => p.name === n) || {};
       return false;
     };
     await winRack(a1, 1);
-    const fullSaid = await until(() => a1.evaluate(() => { const o = document.getElementById("confirm-modal-overlay"); return o && !o.classList.contains("hidden") && document.getElementById("confirm-modal-message").textContent; }), 20000, 300);
+    let toastSeen = "";
+    const fullSaid = await until(() => a1.evaluate(() => {
+      const t = document.getElementById("page-toast"), l = document.getElementById("club-outbox-line");
+      return { toast: t && !t.classList.contains("hidden") ? t.textContent : "", line: l && !l.classList.contains("hidden") ? l.textContent : "" };
+    }).then((s) => { if (/games are as many/.test(s.toast)) toastSeen = s.toast; return toastSeen && /games are as many/.test(s.line) && s.line; }), 20000, 200);
     await a1.evaluate(() => window.dispatchEvent(new Event("online")));
     await sleep(4000);
-    check("the Club's games full (413 quota_exceeded): said once (\"" + (fullSaid || "").slice(0, 60) + "…\"), that game dropped, never tried again (" + fullTries + " try)",
+    check("the Club's games full (413 quota_exceeded): said in a toast and kept in the ☁️ panel (\"" + (fullSaid || "").slice(0, 60) + "…\"), that game dropped, never tried again (" + fullTries + " try)",
       !!fullSaid && /games are as many as the online database holds/.test(fullSaid) && fullTries === 1 && (await outbox(a1)).games.length === 0 && (await games(A, barNight)).length === 3, { fullSaid, fullTries });
     a1.__hold = null;
-    await a1.evaluate(() => document.getElementById("btn-confirm-modal-ok").click());
 
     // ==== 🏆 the Leaderboard in Bar Night: the server's numbers ====
     const weekFrom = await a1.evaluate(() => window.PMCLib.poolDay.periodStartDate("week").getTime());

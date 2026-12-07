@@ -30573,11 +30573,11 @@
     if (code === "quota_exceeded") {
       // (the Club's games are as big as they may be - 413 { quotaBytes, gamesBytes, adding }: this game isn't recorded
       // there, never tried again; said once a Club)
+      // (a toast - it comes in the background, whatever is on the screen - and the ☁️ panel keeps saying it)
       clubOutboxRemove(e, code);
       if (!clubFullSaid[e.spaceId]) {
         clubFullSaid[e.spaceId] = true;
-        var sp = clubSpaceNow();
-        alertModal(T("club.gamesFull", { name: sp && sp.id === e.spaceId ? clubNameWithSerial(sp) : T("club.thatClub") }));
+        showToast(clubFullText(e.spaceId), "");
       }
       return false;
     }
@@ -30607,9 +30607,18 @@
     }, Promise.resolve()).then(function () {
       var body = clubGameBody(g, e, ids);
       if (!body) { clubOutboxRemove(e, "players"); return; }
+      // (an edited game whose new result is one the Club holds voided - a winner changed back: the server's "same time
+      // and players" key is taken by that voided copy, so it goes a millisecond later, up to 3 times)
+      var send = function (shift) {
+        return clubApi().postGame(e.spaceId, body).then(function (r) {
+          if (!(r.duplicate && r.voided && e.via === "edit" && shift < 3)) return r;
+          body.ts = new Date(Date.parse(body.ts) + 1).toISOString();
+          return send(shift + 1);
+        });
+      };
       return clubSessionFor(e.spaceId, body.day).then(function (sid) {
         if (sid) body.sessionId = sid;
-        return clubApi().postGame(e.spaceId, body);
+        return send(0);
       }).then(function (r) {
         var o = clubOutbox();
         var still = o.games.some(function (x) { return x.clientId === e.clientId && !x.void; });
@@ -30661,13 +30670,19 @@
     });
   }
 
+  function clubFullText(spaceId) {
+    var sp = clubSpaceNow();
+    return T("club.gamesFull", { name: sp && sp.id === spaceId ? clubNameWithSerial(sp) : T("club.thatClub") });
+  }
   // ---- the status: the ☁️ panel's line, the players' buttons ----
   function renderClubBits() {
     var line = document.getElementById("club-outbox-line");
     var waiting = clubOutbox().games.filter(function (e) { return !e.void; }).length;
+    var sp = clubSpaceNow(), full = !!(sp && clubFullSaid[sp.id]);
     if (line) {
-      line.classList.toggle("hidden", !waiting);
-      line.textContent = waiting ? TP("club.outboxWaiting", waiting, { n: waiting }) : "";
+      var words = [waiting ? TP("club.outboxWaiting", waiting, { n: waiting }) : "", full ? clubFullText(sp.id) : ""].filter(Boolean);
+      line.classList.toggle("hidden", !words.length);
+      line.textContent = words.join(" ");
     }
     var can = clubWrites();
     ["btn-club-add-players", "btn-players-sheet-club"].forEach(function (id) {

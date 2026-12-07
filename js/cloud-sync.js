@@ -2074,7 +2074,8 @@
     // a finished game (docs/clubs-api.md "Game record") -> { gameId, duplicate, ratingsPending }
     postGame: function (spaceId, body) {
       return call("POST", clubPath(spaceId, "/games"), body).then(function (d) {
-        return { gameId: isPlain(d.game) ? idOf(d.game.id) : null, sessionId: isPlain(d.game) ? idOf(d.game.sessionId) : null, duplicate: d.duplicate === true, ratingsPending: d.ratingsPending === true };
+        return { gameId: isPlain(d.game) ? idOf(d.game.id) : null, sessionId: isPlain(d.game) ? idOf(d.game.sessionId) : null, duplicate: d.duplicate === true,
+          voided: isPlain(d.game) && d.game.voided === true, ratingsPending: d.ratingsPending === true };
       });
     },
     gameIdByClientId: function (spaceId, clientId) {
@@ -2083,11 +2084,12 @@
         return isPlain(g) ? idOf(g.id) : null;
       });
     },
-    // the game at that very millisecond in the Club (a game is known by its time: another device's, taken back here)
+    // the counted game at that time in the Club (a game is known by its time: another device's, taken back here) -
+    // within 4 ms of it: an edited game sent again may sit a millisecond or two later (app.js clubPostOne)
     gameIdAt: function (spaceId, ms) {
-      return call("GET", clubPath(spaceId, "/games" + q({ from: ms, to: ms + 1, limit: 1 }))).then(function (d) {
-        var g = Array.isArray(d.games) ? d.games[0] : null;
-        return isPlain(g) && g.playedAt === ms ? idOf(g.id) : null;
+      return call("GET", clubPath(spaceId, "/games" + q({ from: ms, to: ms + 4, limit: 5 }))).then(function (d) {
+        var g = (Array.isArray(d.games) ? d.games : []).filter(function (x) { return isPlain(x) && x.voided !== true && typeof x.playedAt === "number" && x.playedAt >= ms && x.playedAt < ms + 4; })[0];
+        return g ? idOf(g.id) : null;
       });
     },
     voidGame: function (spaceId, gameId) {
