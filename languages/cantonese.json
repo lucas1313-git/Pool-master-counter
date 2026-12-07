@@ -4208,5 +4208,17 @@
   "contactSheet.shareNoClubs": "你仲未管理任何可以分享嘅球會。",
   "contactSheet.sharedToast": "已分享去 {{club}}：加咗 {{added}} 個，{{already}} 個已經喺度。",
   "club.addedToClub": "{{name}} 而家喺 {{club}} 嘅球員名單入面。",
-  "contactSheet.managersOnly": "只有球會嘅管理員先睇到佢嘅聯絡表。"
+  "contactSheet.managersOnly": "只有球會嘅管理員先睇到佢嘅聯絡表。",
+  "contactSheet.addTitle": "➕ 加一個球員",
+  "contactSheet.addNamePlaceholder": "球員名",
+  "contactSheet.addEmailPlaceholder": "電郵（可以唔填）",
+  "contactSheet.addPhonePlaceholder": "電話（可以唔填）",
+  "contactSheet.addButton": "➕ 加入",
+  "contactSheet.addHelp": "有名就得 - 有電郵同電話都可以填埋。",
+  "contactSheet.addHelpClub": "有名就得 - 有電郵同電話都可以填埋。佢哋亦會加入 {{club}} 嘅球員名單。",
+  "contactSheet.addNameNeeded": "輸入球員名。",
+  "contactSheet.addedToast": "{{name}} 已經喺聯絡表上面。",
+  "contactSheet.addExists": "{{name}} 本身已經喺聯絡表上面。",
+  "contactSheet.addOnRosterAlready": "{{name}} 已經喺 {{club}} 嘅球員名單入面。",
+  "bench.switchPlayer": "換球員"
 }

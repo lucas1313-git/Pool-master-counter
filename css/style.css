@@ -6904,6 +6904,13 @@ input[type="number"].title-number-input,
 /* 🏛 the Contact sheet in the online database: "Show" one Club's players (js/app.js contactSheetClubRender) */
 .contact-sheet-club-row { align-items: center; }
 .contact-sheet-club-label { font-weight: 700; white-space: nowrap; }
+/* 📇 ➕ Add a player at the top of the Contact sheet: the name box widest, the rest wrap under on a phone */
+.contact-sheet-add { margin: 0 0 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.12)); }
+.contact-sheet-add-title { margin: 0 0 8px; font-weight: 800; font-size: 1.05rem; }
+.contact-sheet-add .row { flex-wrap: wrap; margin-bottom: 6px; }
+.contact-sheet-add input { flex: 1 1 160px; min-width: 0; }
+.contact-sheet-add #contact-sheet-add-name { flex-basis: 200px; }
+.contact-sheet-add .player-stats-note { margin: 0; }
 /* 📇 a player's device in a Club: no Contact sheet - its people are the Club managers' to see */
 .club-managers-only { display: none !important; }
 .contact-sheet-list {
@@ -11756,31 +11763,36 @@ body.network-guest-mode .now-playing-stop-race {
   -webkit-line-clamp: 1;
   word-break: break-all;
 }
+/* ⇄ Switch Player (2026-12-07, the owner: "add text to button "Switch Player""): a labelled pill in the card, under
+   the name - no longer the corner circle, whose words would have covered the name */
 .card-swap-btn {
-  position: absolute;
-  top: 8px;
-  right: 8px;
+  flex: 0 0 auto;
+  align-self: center;
   z-index: 2;
-  width: 44px;
-  height: 44px;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 50%;
+  gap: 4px;
+  min-height: 40px;
+  max-width: calc(100% - 16px);
+  padding: 4px 14px;
+  border-radius: 999px;
   border: 2px solid var(--border);
   background: rgba(0, 0, 0, 0.35);
   color: var(--text);
-  font-size: 1.3rem;
+  font-size: 0.95rem;
   font-weight: 800;
-  line-height: 1;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   cursor: pointer;
 }
+.card-swap-btn:hover { border-color: var(--accent); }
 #app.focus-mode .card-swap-btn {
-  top: 10px;
-  right: 10px;
-  width: clamp(44px, min(10cqw, 10cqh), 56px);
-  height: clamp(44px, min(10cqw, 10cqh), 56px);
-  font-size: clamp(1.3rem, 4cqw, 1.7rem);
+  min-height: clamp(36px, 8cqh, 54px);
+  padding: 4px clamp(12px, 3cqw, 22px);
+  font-size: clamp(0.9rem, min(4.5cqw, 4cqh), 1.35rem);
 }
 .card-plus-zone {
   display: flex;
@@ -11854,6 +11866,10 @@ body.network-guest-mode .now-playing-stop-race {
 }
 @container (max-height: 300px) {
   #app.focus-mode .player-panel.card-v2 .stat-label {
+    display: none;
+  }
+  /* (⇄ alone on a very short card, as the label goes) */
+  #app.focus-mode .card-swap-btn .card-swap-words {
     display: none;
   }
 }

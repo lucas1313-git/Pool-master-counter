@@ -200,6 +200,27 @@ const byName = (list, n) => list.find((p) => p.name === n) || {};
         currentGame: { mode: "individual", gameType: "8ball", target: 1, unit: "rack" }, raceToWinsTarget: 1, rotation: { enabled: false, order: [], every: 1 } }),
       [CONTACTS]: JSON.stringify({ Luc: { email: "luc@example.com", phone: "+1 555 010 1234" }, Dana: { email: "dana@example.com", phone: "+1 555 010 9999" } })
     });
+    // ➕ a player straight onto the Contact sheet, on this device alone (the owner: "i need to be able to add a player in the contact sheet")
+    const addOnSheet = async (pg, name, email, phone) => {
+      await pg.evaluate((n, e, p) => {
+        document.getElementById("contact-sheet-add-name").value = n;
+        document.getElementById("contact-sheet-add-email").value = e || "";
+        document.getElementById("contact-sheet-add-phone").value = p || "";
+        document.getElementById("contact-sheet-add-form").requestSubmit();
+      }, name, email, phone);
+      await sleep(300);
+    };
+    await openApp(a1, "#contact-sheet");
+    const localHelp = await a1.evaluate(() => document.getElementById("contact-sheet-add-help").textContent);
+    await addOnSheet(a1, "quinn  ray", "quinn@example.com", "");
+    const quinn = await a1.evaluate((c) => ({ row: !!document.querySelector('#contact-sheet-list li[data-name="Quinn Ray"]'), contact: (JSON.parse(localStorage.getItem(c) || "{}"))["Quinn Ray"] || null, toast: document.getElementById("page-toast").textContent }), CONTACTS);
+    check("📇 ➕ Add a player (no Club): “quinn ray” and an email - “Quinn Ray is on the contact sheet.”, its row, the email kept (“" + localHelp + "”)",
+      quinn.row && !!quinn.contact && quinn.contact.email === "quinn@example.com" && /Quinn Ray is on the contact sheet\./.test(quinn.toast) && localHelp === "A name is enough - an email and a phone if you have them.", quinn);
+    await addOnSheet(a1, "QUINN RAY");
+    const quinnAgain = await a1.evaluate(() => ({ toast: document.getElementById("page-toast").textContent, rows: document.querySelectorAll('#contact-sheet-list li[data-name="Quinn Ray"], #contact-sheet-list li[data-name="QUINN RAY"]').length }));
+    check("...the same name again: “Quinn Ray is already on the contact sheet.”, still one row", /Quinn Ray is already on the contact sheet\./.test(quinnAgain.toast) && quinnAgain.rows === 1, quinnAgain);
+    await addOnSheet(a1, "   ", "x@example.com");
+    check("...no name: “Type the player's name.”", /Type the player's name\./.test(await a1.evaluate(() => document.getElementById("page-toast").textContent)));
     await openApp(a1, "");
     check("A signs in", (await login(a1, "ann.owner@example.com")) === 200);
     await openApp(a1, "#settings/online");
@@ -549,6 +570,23 @@ const byName = (list, n) => list.find((p) => p.name === n) || {};
     const againToast = await until(() => a1.evaluate(() => { const t = document.getElementById("page-toast").textContent; return /Shared with/.test(t) && /already/.test(t) && t; }), 15000, 200);
     check("...again with Luc too: those already there counted, nobody twice - “" + againToast + "”", /Shared with Bill's Club: 0 added, 4 already there\./.test(againToast || "") && (await roster(A, bill)).length === billAfter.length, againToast);
     await cdp.detach().catch(() => {});
+
+    // ➕ Add a player on the sheet in a Club: onto the Club this device is in - and, with another Club shown, onto that one
+    await openApp(a1, "#contact-sheet");
+    await until(() => a1.evaluate(() => /Bar Night's roster too/.test(document.getElementById("contact-sheet-add-help").textContent)), 10000, 200);
+    const clubHelp = await a1.evaluate(() => document.getElementById("contact-sheet-add-help").textContent);
+    await addOnSheet(a1, "Omar", "", "+1 555 010 4444");
+    const omarSaid = await until(() => a1.evaluate(() => /Omar is on Bar Night's roster now\./.test(document.getElementById("page-toast").textContent)), 15000, 200);
+    const omarRoster = await until(async () => { const r = await roster(A, barNight); return byName(r, "Omar").playerId && r; }, 15000, 400);
+    check("📇 ➕ in Bar Night: Omar with a phone - on the sheet and on Bar Night's roster (“" + clubHelp + "”), said so",
+      !!omarSaid && !!omarRoster && (byName(omarRoster, "Omar").contact || {}).phone === "+15550104444" && !!(await a1.$('#contact-sheet-list li[data-name="Omar"]')), { omar: byName(omarRoster || [], "Omar"), clubHelp });
+    await billPicked();
+    await until(() => a1.evaluate(() => /Bill's Club's roster too/.test(document.getElementById("contact-sheet-add-help").textContent)), 10000, 200);
+    await addOnSheet(a1, "Pia");
+    const piaSaid = await until(() => a1.evaluate(() => /Pia is on Bill's Club's roster now\./.test(document.getElementById("page-toast").textContent)), 15000, 200);
+    const piaShown = await until(() => a1.evaluate(() => !!document.querySelector('#contact-sheet-list li[data-name="Pia"]')), 10000, 200);
+    const piaBill = byName(await roster(A, bill), "Pia"), piaBar = byName(await roster(A, barNight), "Pia");
+    check("...🏛 Bill's Club shown: Pia (a name only) goes on Bill's Club's roster - not Bar Night's - and shows in the list, said so", !!piaSaid && !!piaShown && !!piaBill.playerId && !piaBar.playerId, { piaBill, piaBar });
 
     // ==== 💾 Restore while online: into the database as an import, then /manage ====
     const backupFile = path.join(TMP, "a-backup.json");

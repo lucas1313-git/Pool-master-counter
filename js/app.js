@@ -6792,7 +6792,12 @@
     var swap = document.createElement("button");
     swap.type = "button";
     swap.className = "card-swap-btn";
-    swap.textContent = "⇄";
+    // (2026-12-07, the owner: "there is this button -> <- to switch players, add text to button "Switch Player"")
+    swap.textContent = "⇄ ";
+    var swapWords = document.createElement("span");
+    swapWords.className = "card-swap-words";
+    swapWords.textContent = T("bench.switchPlayer");
+    swap.appendChild(swapWords);
     swap.setAttribute("aria-label", T("bench.swapAria", { name: player.name }));
     swap.title = T("bench.swapAria", { name: player.name });
     swap.addEventListener("click", function (e) {
@@ -30026,9 +30031,9 @@
   // game goes on. Typed in by hand (asked): the server's candidates are offered; added another way (a saved list,
   // the wizard...): only the automatic match, or a new player when nobody is like them - else a toast offers to say
   // who they are. ("Player 3"-style names wait for their first game.)
-  function clubPlayerAdded(name, asked) {
+  function clubPlayerAdded(name, asked, done) {
     if (!clubWrites() || !name || /^Player \d+$/.test(name)) return;
-    clubAddQueue.push({ spaceId: clubSpaceNow().id, name: name, asked: !!asked });
+    clubAddQueue.push({ spaceId: clubSpaceNow().id, name: name, asked: !!asked, done: done });
     clubAddNext();
   }
   function clubAddNext() {
@@ -30036,7 +30041,11 @@
     var job = clubAddQueue.shift(), sp = clubSpaceNow();
     if (!sp || sp.id !== job.spaceId || !clubWrites()) { clubAddQueue = []; return; }
     clubAddBusy = true;
-    var done = function () { clubAddBusy = false; clubAddNext(); };
+    var done = function () {
+      clubAddBusy = false;
+      if (job.done) { try { job.done(); } catch (e) {} }
+      clubAddNext();
+    };
     clubWhoIs(job).then(done, function (e) {
       // (offline, or the server said no: the player is added when they first play)
       if (e && e.status !== 0) console.warn("Could not add " + job.name + " to the Club's roster.", e && e.code);
@@ -30341,6 +30350,7 @@
     if (!on) contactSheetClub = null;
     var c = contactSheetClub;
     if (note) note.textContent = c ? T("contactSheet.clubFilterNote", { club: c.name, count: contactSheetShownNames().length }) : "";
+    contactSheetAddHelp();
     if (!on) return;
     clubMineLoad(false).then(function (m) {
       var sel = document.getElementById("contact-sheet-club-filter");
@@ -30378,6 +30388,51 @@
       contactSheetClubRender();
     });
   }
+  // ➕ A player straight onto the Contact sheet (2026-12-07, the owner: "i need to be able to add a player in the
+  // contact sheet"): a name is enough, an email and a phone when known. In a Club I manage they go onto a roster too:
+  // the Club shown (🏛 Show) - else the one this device is in, with the usual "who is it?" when they may already play
+  // in my Clubs. Someone already on the sheet is said so, never added twice.
+  function contactSheetAddTarget() {
+    var sp = clubWrites() ? clubSpaceNow() : null;
+    if (!sp) return null;
+    var shown = contactSheetClubShown();
+    return shown ? { spaceId: shown.spaceId, name: shown.name, current: shown.spaceId === sp.id } : { spaceId: sp.id, name: sp.name, current: true };
+  }
+  function contactSheetAddPlayer() {
+    var nameEl = document.getElementById("contact-sheet-add-name"), emailEl = document.getElementById("contact-sheet-add-email"), phoneEl = document.getElementById("contact-sheet-add-phone");
+    var name = capitalizeName(nameEl.value.trim()).slice(0, 40), email = emailEl.value.trim(), phone = phoneEl.value.trim();
+    if (!name) { showToast(T("contactSheet.addNameNeeded"), "📇 "); nameEl.focus(); return; }
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showToast(T("contactSheet.invalidEmail"), "📇 "); emailEl.focus(); return; }
+    var key = normalizeNameKey(name);
+    var there = contactSheetAllNames().filter(function (n) { return normalizeNameKey(n) === key; })[0];
+    if (there && isPlayerGraveyarded(there)) { showToast(T("players.graveyardedNameHint", { name: there }), "📇 "); return; }
+    if (there) { showToast(T("contactSheet.addExists", { name: there }), "📇 "); nameEl.focus(); return; }
+    setPlayerContact(name, { email: email, phone: phone });
+    getOrCreatePlayerLocalId(name);
+    nameEl.value = "";
+    emailEl.value = "";
+    phoneEl.value = "";
+    var target = contactSheetAddTarget(), refresh = function () { if (contactSheetClubShown()) contactSheetPickClub(contactSheetClub.spaceId); };
+    renderContactSheetPage();
+    showToast(T("contactSheet.addedToast", { name: name }), "📇 ");
+    nameEl.focus();
+    if (!target) return;
+    if (target.current) { clubPlayerAdded(name, true, refresh); return; }
+    // (another Club shown: onto its roster - the same player when the email and phone match one, else a new player)
+    clubApi().addPlayer(clubNewPlayerBody(name), target.spaceId).then(function (r) {
+      trackAction("club_player_added", { choice: r.matched, via: "added" });
+      showToast(T("club.addedToClub", { name: name, club: target.name }), "🏛 ");
+      refresh();
+    }, function (e) {
+      showToast(e && e.status === 409 && e.code === "conflict" ? T("contactSheet.addOnRosterAlready", { name: name, club: target.name }) : cloudErrorText(e), "⚠️ ");
+      refresh();
+    });
+  }
+  function contactSheetAddHelp() {
+    var help = document.getElementById("contact-sheet-add-help"), target = contactSheetAddTarget();
+    if (help) help.textContent = target ? T("contactSheet.addHelpClub", { club: target.name }) : T("contactSheet.addHelp");
+  }
+
   // 🏛 Share with a Club: the selected onto the roster of one of the Clubs I own or manage
   function contactSheetShareToClub() {
     var names = Object.keys(contactSheetSelected).filter(function (n) { return contactSheetSelected[n]; });
@@ -30404,7 +30459,7 @@
       lists.push(any);
       for (var i = 0; i < lists.length; i++) {
         var ids = [];
-        lists[i].forEach(function (p) { if (clubKey(p.name) === k && ids.indexOf(p.playerId) === -1) ids.push(p.playerId); });
+        lists[i].forEach(function (p) { if (p.playerId && clubKey(p.name) === k && ids.indexOf(p.playerId) === -1) ids.push(p.playerId); });
         if (ids.length === 1) return ids[0];
         if (ids.length > 1) return null;
       }
@@ -50710,6 +50765,10 @@
     if (e.target === multiTableHostOverlay) closeMultiTableHostPrompt();
   });
 
+  document.getElementById("contact-sheet-add-form").addEventListener("submit", function (e) {
+    e.preventDefault();
+    contactSheetAddPlayer();
+  });
   btnContactSheetSelectAll.addEventListener("click", function () {
     var names = contactSheetShownNames();
     var allSelected = names.length > 0 && names.every(function (n) {

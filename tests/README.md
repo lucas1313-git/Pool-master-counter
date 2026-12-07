@@ -840,7 +840,7 @@ Not part of the app - helpers for testing and for running this machine's own cop
 - **probe_front_page.js** — 🏠 the website's front page (welcome.html, 2026-12-07: "very simple "Play"
   "Just a counter" "play 8 ball" "Tournament" "League""), served as poolmastercounter.com serves it (/ the
   welcome page, /play the app, /api/account/me stubbed), its own server on 5217: the five buttons in order
-  and "What is Pool Master Counter?" (marketing/), Sign in and Create an account top right - 👤 Your account
+  and "What is Pool Master Counter?" (rack-em/), Sign in and Create an account top right - 👤 Your account
   once signed in; 390px and 1280px with no sideways scroll, all 5 languages, each button's own named click;
   play?start=counter / 8ball start Player 1 v Player 2 with no wizard (a reload, Back and Forward start
   nothing again; Kim and Jo's games filed into their stats first); ▶ Play, 🏆 Tournament and 🏅 League

@@ -4208,5 +4208,17 @@
   "contactSheet.shareNoClubs": "Vous ne gérez pas encore de club avec qui partager.",
   "contactSheet.sharedToast": "Partagé avec {{club}} : {{added}} ajoutés, {{already}} déjà là.",
   "club.addedToClub": "{{name}} est maintenant dans la liste des joueurs de {{club}}.",
-  "contactSheet.managersOnly": "Seuls les gestionnaires du club peuvent voir sa fiche de contacts."
+  "contactSheet.managersOnly": "Seuls les gestionnaires du club peuvent voir sa fiche de contacts.",
+  "contactSheet.addTitle": "➕ Ajouter un joueur",
+  "contactSheet.addNamePlaceholder": "Nom du joueur",
+  "contactSheet.addEmailPlaceholder": "E-mail (facultatif)",
+  "contactSheet.addPhonePlaceholder": "Téléphone (facultatif)",
+  "contactSheet.addButton": "➕ Ajouter",
+  "contactSheet.addHelp": "Un nom suffit - un e-mail et un téléphone si vous les avez.",
+  "contactSheet.addHelpClub": "Un nom suffit - un e-mail et un téléphone si vous les avez. Il va aussi dans la liste des joueurs de {{club}}.",
+  "contactSheet.addNameNeeded": "Tapez le nom du joueur.",
+  "contactSheet.addedToast": "{{name}} est sur la fiche de contacts.",
+  "contactSheet.addExists": "{{name}} est déjà sur la fiche de contacts.",
+  "contactSheet.addOnRosterAlready": "{{name}} est déjà dans la liste des joueurs de {{club}}.",
+  "bench.switchPlayer": "Changer de joueur"
 }

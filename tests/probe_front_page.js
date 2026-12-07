@@ -5,7 +5,7 @@
 // with player 1 and player 2 (rack game), same with 8 ball"). Served the way poolmastercounter.com serves it:
 // welcome.html at /, the scoreboard (index.html) at /play, /api/account/me stubbed.
 // - the page: ▶ Play, Just a counter, Play 8-Ball, 🏆 Tournament, 🏅 League in that order (play, play?start=
-//   counter, 8ball, tournament, league), then "What is Pool Master Counter?" (marketing/); Sign in and Create an
+//   counter, 8ball, tournament, league), then "What is Pool Master Counter?" (rack-em/); Sign in and Create an
 //   account at the top right - 👤 Your account there instead when /api/account/me says signed in; no accounts
 //   backend (a page, a 404): Sign in stays; no sideways scroll at 390x844 and 1280x800; all 5 languages; each
 //   button its own named click (click_welcome_counter...), the page view "home";
@@ -133,7 +133,7 @@ const BUTTONS = [["welcome-play", "play", "welcome.play"], ["welcome-counter", "
       check("the page: " + p.starts.map((s) => s.text + " (" + s.href + ")").join(", ") + " - in that order, each its own id",
         JSON.stringify(p.starts.map((s) => [s.id, s.href, s.text])) === JSON.stringify(BUTTONS.map((b) => [b[0], b[1], DICT.english[b[2]]])), p.starts);
       check("...big enough to hit at the table: " + p.starts.map((s) => s.h).join(", ") + "px tall", p.starts.every((s) => s.h >= 56), p.starts);
-      check("...then \"" + (p.what && p.what.text) + "\" to " + (p.what && p.what.href) + " (the marketing pages), under the five", p.what && p.what.href === "marketing/" && p.what.text === DICT.english["welcome.whatIs"] && p.what.t > p.lastStart, p.what);
+      check("...then \"" + (p.what && p.what.text) + "\" to " + (p.what && p.what.href) + " (the marketing pages), under the five", p.what && p.what.href === "rack-em/" && p.what.text === DICT.english["welcome.whatIs"] && p.what.t > p.lastStart, p.what);
       check("...and the About page still a small link (" + (p.about && p.about.href) + ")", p.about && p.about.href === "about", p.about);
       check("Sign in and Create an account at the top right (" + JSON.stringify([p.signin, p.signup]) + "); 👤 Your account not shown",
         p.signin && p.signup && p.signin.text === "Sign in" && p.signin.href === "signin" && p.signup.href === "signup" && p.signin.r > p.width - 40 && p.signin.t < 40 && p.signup.t < 40 && p.signup.l > p.width / 2 && !p.account, p);

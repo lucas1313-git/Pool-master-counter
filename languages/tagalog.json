@@ -4208,5 +4208,17 @@
   "contactSheet.shareNoClubs": "Wala ka pang hinahawakang club na mapagbabahagian.",
   "contactSheet.sharedToast": "Ibinahagi sa {{club}}: {{added}} naidagdag, {{already}} nandoon na.",
   "club.addedToClub": "Nasa roster na ng {{club}} si {{name}}.",
-  "contactSheet.managersOnly": "Ang mga manager lang ng club ang makakakita ng contact sheet nito."
+  "contactSheet.managersOnly": "Ang mga manager lang ng club ang makakakita ng contact sheet nito.",
+  "contactSheet.addTitle": "➕ Magdagdag ng manlalaro",
+  "contactSheet.addNamePlaceholder": "Pangalan ng manlalaro",
+  "contactSheet.addEmailPlaceholder": "Email (opsyonal)",
+  "contactSheet.addPhonePlaceholder": "Phone (opsyonal)",
+  "contactSheet.addButton": "➕ Idagdag",
+  "contactSheet.addHelp": "Sapat na ang pangalan - email at phone kung mayroon ka.",
+  "contactSheet.addHelpClub": "Sapat na ang pangalan - email at phone kung mayroon ka. Mapupunta rin sila sa roster ng {{club}}.",
+  "contactSheet.addNameNeeded": "I-type ang pangalan ng manlalaro.",
+  "contactSheet.addedToast": "Nasa contact sheet na si {{name}}.",
+  "contactSheet.addExists": "Nasa contact sheet na si {{name}} dati pa.",
+  "contactSheet.addOnRosterAlready": "Nasa roster na ng {{club}} si {{name}}.",
+  "bench.switchPlayer": "Palitan ang manlalaro"
 }

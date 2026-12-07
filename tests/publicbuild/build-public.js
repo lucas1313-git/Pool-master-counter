@@ -45,13 +45,13 @@ function forWebsite(rel, code) {
     m.start_url = "play";
     return JSON.stringify(m, null, 2) + "\n";
   }
-  // (marketing/'s own index.html is its story page, not the scoreboard)
-  if (path.extname(rel) === ".html" && rel !== "welcome.html" && rel.indexOf("marketing/") !== 0) return code.split('href="index.html"').join('href="play"');
+  // (rack-em/'s own index.html is its story page, not the scoreboard)
+  if (path.extname(rel) === ".html" && rel !== "welcome.html" && rel.indexOf("rack-em/") !== 0) return code.split('href="index.html"').join('href="play"');
   return code;
 }
 const DIRS = ["css", "js", "languages", "icons", "camera", "data", "settings", "rules", "docs/screenshots",
-  // 🎱 the marketing pages, at poolmastercounter.com/marketing/ (2026-12-07, the owner: "publish these pages in the main repository, under a folder")
-  "marketing"];
+  // 🎱 the marketing pages, at poolmastercounter.com/rack-em/ (2026-12-07, the owner: "publish these pages in the main repository, under a folder"; then "rename the url ... use a more fun name for the link")
+  "rack-em"];
 // source-only files inside the copied folders
 // (js/lib/rating.d.ts: the rating rules' types, for the accounts server's TypeScript only)
 const SKIP = [/(^|\/)README\.md$/, /^camera\/models\/(osnet|dinov2|depth|segment)\/convert\.py$/, /(^|\/)\.DS_Store$/, /\.d\.ts$/];
@@ -151,5 +151,6 @@ fs.writeFileSync(path.join(out, "_headers"), ["/*", "  Strict-Transport-Security
   accountPaths.reduce((lines, p) => lines.concat([p, "  X-Frame-Options: DENY", "  Content-Security-Policy: frame-ancestors 'none'", "  Referrer-Policy: strict-origin", ""]), []),
   appPaths.reduce((lines, p) => lines.concat([p, "  X-Frame-Options: SAMEORIGIN", "  Content-Security-Policy: frame-ancestors 'self'", ""]), [])).join("\n"));
 // (the sign-in page's address before 2026-12-06)
-if (WEBSITE) fs.writeFileSync(path.join(out, "_redirects"), ["/login /signin 301", "/login.html /signin 301", ""].join("\n"));
+// (the marketing pages' first address, before the owner asked for "a more fun name": every page of it forwards to rack-em/)
+if (WEBSITE) fs.writeFileSync(path.join(out, "_redirects"), ["/login /signin 301", "/login.html /signin 301", "/marketing /rack-em/ 301", "/marketing/* /rack-em/:splat 301", ""].join("\n"));
 console.log("public build: " + (WEBSITE ? "website, " : "") + files.length + " files, code " + (before / 1024 / 1024).toFixed(2) + " MB -> " + (after / 1024 / 1024).toFixed(2) + " MB, in " + out);
