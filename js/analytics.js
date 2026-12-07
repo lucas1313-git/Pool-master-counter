@@ -10,9 +10,12 @@
 // don't count. It sends:
 // - page_view: the page as it opens, then each screen (Leaderboard, a player's page...) by its name only -
 //   never whose page it is;
-// - ui_click: each button, link, tab or menu item used - by its id, its menu key or its words' key, never
+// - a click: each button, link, tab or menu item used - by its id, its menu key or its words' key, never
 //   what it says (a chip says a name) - where it was (the panel, page or sheet round it), and for a
-//   panel's toggle whether it opened;
+//   panel's toggle whether it opened. Each has an event of its own name (2026-12-07, the owner: "add
+//   event to all clicks name the event, so GTM can folow"): click_<its id> (btn- left off) or
+//   click_menu_<its menu key> - e.g. click_board_menu, click_menu_new_game; the controls the code makes
+//   without an id (chips, rows - numbered ids too) stay ui_click, as GA4 keeps 500 event names at most;
 // - setting_change: a checkbox, a choice, a slider - its value only when it's a code (a theme, a
 //   language, a game), never anything typed, never a player;
 // - game_recorded: each game as it's saved - its type, its unit and target, a team or not, how it came in
@@ -37,7 +40,8 @@
     if (v && ID_RE.test(v)) return v;
     return navigator.webdriver ? "" : BUILT_IN;
   }
-  function page() { return (location.pathname.split("/").pop() || "index.html").replace(/\.html?$/, "") || "index"; }
+  // (the page's name - the welcome page at poolmastercounter.com/ says its own: "home")
+  function page() { return window.PMC_PAGE || (location.pathname.split("/").pop() || "index.html").replace(/\.html?$/, "") || "index"; }
   function here() { return location.origin + location.pathname + (screenNow !== "main" ? "#" + screenNow : ""); }
   function lang() { try { return localStorage.getItem("poolMasterCounter.language.v1") || ""; } catch (e) { return ""; } }
   function gtm() { return /^GTM-/.test(id); }
@@ -111,6 +115,16 @@
     var cls = classOf(el).split(/\s+/).filter(function (c) { return c && !PLAIN.test(c); })[0];
     return (cls ? norm(cls) : el.tagName.toLowerCase()) + "@" + areaOf(el);
   }
+  // (a click's own event name, in GA4's form: a letter first, then letters, digits and _, 40 at most -
+  // only for an id or a menu key, whatever has digits in it ("#" by now) or comes from the code is ui_click)
+  function clickName(control) {
+    var m = /^menu:menu\.([A-Za-z]+)$/.exec(control), base;
+    if (m) base = "menu_" + m[1];
+    else if (/^[A-Za-z][\w-]*$/.test(control)) base = control.replace(/^btn-/, "");
+    else return "ui_click";
+    base = base.replace(/([a-z])([A-Z])/g, "$1_$2").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+    return base ? ("click_" + base).slice(0, 40).replace(/_+$/, "") : "ui_click";
+  }
 
   var CLICKS = "button, a[href], [role=button], [role=tab], [role=menuitem], [role=switch], summary, .panel-summary, [data-menu-key], canvas";
   document.addEventListener("click", function (ev) {
@@ -119,7 +133,7 @@
     if (!el) return;
     var p = { control: controlOf(el), area: areaOf(el) }, ex = el.getAttribute("aria-expanded");
     if (ex === "true" || ex === "false") p.opening = ex === "false" ? "yes" : "no"; // (a toggle, before it acts)
-    track("ui_click", p);
+    track(clickName(p.control), p);
   }, true);
   // (a value only when it's a code: lower case, no date or long number in it - a player's id has both, a
   // name a capital)

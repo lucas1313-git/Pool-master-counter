@@ -118,8 +118,8 @@ const NAME = "Zanzibar Quill";
     await click("#btn-toggle-players-panel");
     S = await sent();
     const tog = S[S.length - 1];
-    check("a panel's toggle: " + JSON.stringify(tog.params && { control: tog.params.control, area: tog.params.area, opening: tog.params.opening }),
-      tog.event === "ui_click" && tog.params.control === "btn-toggle-players-panel" && tog.params.area === "players-panel" && tog.params.opening === "yes", tog);
+    check("a panel's toggle: its own event, " + tog.event + " " + JSON.stringify(tog.params && { control: tog.params.control, area: tog.params.area, opening: tog.params.opening }),
+      tog.event === "click_toggle_players_panel" && tog.params.control === "btn-toggle-players-panel" && tog.params.area === "players-panel" && tog.params.opening === "yes", tog);
 
     // ---- a player's page: its name, never theirs ----
     await page.evaluate((name) => [...document.querySelectorAll(".roster-stats-btn")].find((b) => b.getAttribute("aria-label").indexOf(name) !== -1).click(), NAME);
@@ -141,9 +141,9 @@ const NAME = "Zanzibar Quill";
     S = await sent();
     const setc = S.filter((x) => x.event === "setting_change").pop();
     L = JSON.parse(await layer());
-    const lastClick = L.filter((x) => x.event === "ui_click").pop();
+    const lastClick = L.filter((x) => x.event === "click_toggle_players_panel").pop();
     check("🎨 Theme: " + JSON.stringify(setc && setc.params && { control: setc.params.control, choice: setc.params.choice }) + "; the click after it carries no choice (" + JSON.stringify(lastClick && lastClick.choice) + ")",
-      setc && setc.params.control === "theme-select" && setc.params.choice === "emerald-rail" && (await page.evaluate(() => { const l = window.dataLayer.filter((x) => x.event === "ui_click"), o = l[l.length - 1]; return "choice" in o && o.choice === undefined; })), { setc, lastClick });
+      setc && setc.params.control === "theme-select" && setc.params.choice === "emerald-rail" && (await page.evaluate(() => { const l = window.dataLayer.filter((x) => x.event === "click_toggle_players_panel"), o = l[l.length - 1]; return "choice" in o && o.choice === undefined; })), { setc, lastClick });
 
     // ---- a game recorded ----
     await page.keyboard.press("1"); await sleep(250);
@@ -181,11 +181,27 @@ const NAME = "Zanzibar Quill";
     const cfg = L.find((x) => Array.isArray(x) && x[0] === "config"), evs = L.filter((x) => Array.isArray(x) && x[0] === "event");
     check("G-TEST1234: gtag.js fetched, config " + JSON.stringify(cfg && cfg[2]) + ", events " + evs.map((x) => x[1]).join(", ") + " - each to G-TEST1234",
       google.some((u) => /gtag\/js\?id=G-TEST1234$/.test(u)) && cfg && cfg[1] === "G-TEST1234" && cfg[2].send_page_view === false && cfg[2].allow_google_signals === false && cfg[2].allow_ad_personalization_signals === false && cfg[2].page_referrer === "" &&
-      evs.map((x) => x[1]).join() === "page_view,ui_click" && evs.every((x) => x[2].send_to === "G-TEST1234") && evs[1][2].control === "btn-toggle-players-panel", { google, L });
+      evs.map((x) => x[1]).join() === "page_view,click_toggle_players_panel" && evs.every((x) => x[2].send_to === "G-TEST1234") && evs[1][2].control === "btn-toggle-players-panel", { google, L });
     google.length = 0;
     await page.goto(BASE + "cues.html", { waitUntil: "networkidle2" });
     await sleep(600);
     check("🎞️ Cues: gtag.js fetched there too (" + google.join(", ") + ")", google.some((u) => /gtag\/js\?id=G-TEST1234$/.test(u)), google);
+
+    // ---- the welcome page (poolmastercounter.com/): its page view as "home", ▶ Play its own named click ----
+    await page.goto(BASE + "welcome.html", { waitUntil: "networkidle2" });
+    await sleep(400);
+    await page.evaluate(() => document.getElementById("welcome-play").addEventListener("click", (e) => e.preventDefault())); // (stays here to look)
+    await click("#welcome-play");
+    S = await sent();
+    const home = S.find((x) => x.event === "page_view"), play = S.filter((x) => x.event === "click_welcome_play").pop();
+    check("the welcome page: page_view as \"" + (home && home.params.page) + "\", ▶ Play sent as " + (play && play.event) + " (control " + (play && play.params.control) + ")",
+      home && home.params.page === "home" && play && play.params.control === "welcome-play" && play.params.page === "home", S);
+    // (the event names: an id's or a menu key's, GA4's form - what has digits or comes from the code stays ui_click)
+    const names = await page.evaluate(() => ["btn-board-menu", "menu:menu.newGame", "menu:menu.manageSessions", "roster-stats-btn@players-panel", "highlights-ok-#", "words:board.menu"].map((c) => {
+      const m = /^menu:menu\.([A-Za-z]+)$/.exec(c); let b; if (m) b = "menu_" + m[1]; else if (/^[A-Za-z][\w-]*$/.test(c)) b = c.replace(/^btn-/, ""); else return "ui_click";
+      b = b.replace(/([a-z])([A-Z])/g, "$1_$2").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, ""); return ("click_" + b).slice(0, 40).replace(/_+$/, "");
+    }));
+    check("click event names: " + names.join(", "), names.join() === "click_board_menu,click_menu_new_game,click_menu_manage_sessions,ui_click,ui_click,ui_click", names);
 
     check("no page errors", errors.length === 0, errors);
   } catch (e) {
