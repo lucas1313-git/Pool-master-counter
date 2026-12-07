@@ -80,7 +80,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
-<link rel="stylesheet" href="css/style.css?v=20261207j">
+<link rel="stylesheet" href="css/style.css?v=20261207k">
 <script>
   // Applied synchronously, before the stylesheet paints, so a saved theme
   // never flashes the default look first.
@@ -1852,6 +1852,8 @@
         <input type="text" id="players-sheet-add-name" maxlength="40" data-i18n-placeholder="bench.newPlayerPlaceholder" placeholder="Someone new - their name" autocomplete="off">
         <button type="submit" class="btn btn-ghost" data-i18n="common.add">Add</button>
       </form>
+      <!-- 🏛 in a Club: my Clubs' players, offered in this box and the Players panel's (js/app.js clubFillSuggestions) -->
+      <datalist id="club-player-options"></datalist>
       <div class="players-sheet-actions">
         <button type="button" class="btn btn-ghost hidden" id="btn-players-sheet-club" data-i18n="club.addFromClubs">🏛 Add from your Clubs</button>
         <button type="button" class="btn btn-ghost" id="btn-players-sheet-more" data-feature="fullPage" data-i18n="playersSheet.more">👥 More player controls…</button>
@@ -2749,6 +2751,12 @@
     <div class="row">
       <button type="button" id="btn-contact-sheet-graveyard" class="btn btn-ghost" data-i18n="contactSheet.openGraveyard">🪦 Graveyard</button>
     </div>
+    <!-- 🏛 the online database (js/app.js contactSheetClubRender): one of your Clubs' players only - ✅ Select All picks them -->
+    <div class="row contact-sheet-club-row hidden" id="contact-sheet-club-row">
+      <label for="contact-sheet-club-filter" class="contact-sheet-club-label" data-i18n="contactSheet.clubFilter">🏛 Show</label>
+      <select id="contact-sheet-club-filter"></select>
+    </div>
+    <p id="contact-sheet-club-note" class="player-stats-note"></p>
     <div class="row">
       <button type="button" id="btn-contact-sheet-select-all" class="btn btn-ghost" data-i18n="contactSheet.selectAll">✅ Select All</button>
       <button type="button" id="btn-contact-sheet-import-rosters" class="btn btn-ghost" data-i18n="contactSheet.importRosters">📥 Import Names From Past Player Lists</button>
@@ -2762,6 +2770,9 @@
     <div class="row">
       <button type="button" id="btn-contact-sheet-email" class="btn btn-primary" data-i18n="contactSheet.emailSelected">✉️ Email Selected</button>
       <button type="button" id="btn-contact-sheet-sms" class="btn btn-primary" data-i18n="contactSheet.smsSelected">💬 Text Selected</button>
+    </div>
+    <div class="row hidden" id="contact-sheet-share-row">
+      <button type="button" id="btn-contact-sheet-share-club" class="btn btn-ghost" data-i18n="contactSheet.shareClub">🏛 Share with a Club…</button>
     </div>
     <div class="row">
       <button type="button" id="btn-contact-sheet-merge-selected" class="btn btn-ghost" data-i18n="mergePlayers.mergeSelectedButton">🔀 Merge Selected (2)</button>
@@ -3621,39 +3632,39 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
 
 <div id="day-report-print-view" class="hidden"></div>
 
-<script src="js/analytics.js?v=20261207j"></script>
-<script src="js/pairing.js?v=20261207j"></script>
-<script src="js/big-store.js?v=20261207j"></script>
+<script src="js/analytics.js?v=20261207k"></script>
+<script src="js/pairing.js?v=20261207k"></script>
+<script src="js/big-store.js?v=20261207k"></script>
 <script src="js/cloud-sync.js?v=20261207clubs1"></script>
-<script src="js/mp4-clip.js?v=20261207j"></script>
-<script src="js/recording-consent.js?v=20261207j"></script>
-<script src="js/local-recorder.js?v=20261207j"></script>
-<script src="js/lib/pool-day.js?v=20261207j"></script>
-<script src="js/lib/race-math.js?v=20261207j"></script>
-<script src="js/lib/leaderboard-methods.js?v=20261207j"></script>
-<script src="js/lib/pdf-images.js?v=20261207j"></script>
-<script src="js/lib/history-charts.js?v=20261207j"></script>
-<script src="js/lib/handicaps.js?v=20261207j"></script>
-<script src="js/lib/brackets.js?v=20261207j"></script>
-<script src="js/lib/league.js?v=20261207j"></script>
-<script src="js/lib/events.js?v=20261207j"></script>
-<script src="js/lib/chips.js?v=20261207j"></script>
-<script src="js/lib/highlights.js?v=20261207j"></script>
-<script src="js/lib/score-bug.js?v=20261207j"></script>
-<script src="js/lib/payouts.js?v=20261207j"></script>
-<script src="js/lib/night-timeline.js?v=20261207j"></script>
-<script src="js/lib/day-races.js?v=20261207j"></script>
-<script src="js/night-map.js?v=20261207j"></script>
-<script src="js/night-braid.js?v=20261207j"></script>
-<script src="js/night-play.js?v=20261207j"></script>
+<script src="js/mp4-clip.js?v=20261207k"></script>
+<script src="js/recording-consent.js?v=20261207k"></script>
+<script src="js/local-recorder.js?v=20261207k"></script>
+<script src="js/lib/pool-day.js?v=20261207k"></script>
+<script src="js/lib/race-math.js?v=20261207k"></script>
+<script src="js/lib/leaderboard-methods.js?v=20261207k"></script>
+<script src="js/lib/pdf-images.js?v=20261207k"></script>
+<script src="js/lib/history-charts.js?v=20261207k"></script>
+<script src="js/lib/handicaps.js?v=20261207k"></script>
+<script src="js/lib/brackets.js?v=20261207k"></script>
+<script src="js/lib/league.js?v=20261207k"></script>
+<script src="js/lib/events.js?v=20261207k"></script>
+<script src="js/lib/chips.js?v=20261207k"></script>
+<script src="js/lib/highlights.js?v=20261207k"></script>
+<script src="js/lib/score-bug.js?v=20261207k"></script>
+<script src="js/lib/payouts.js?v=20261207k"></script>
+<script src="js/lib/night-timeline.js?v=20261207k"></script>
+<script src="js/lib/day-races.js?v=20261207k"></script>
+<script src="js/night-map.js?v=20261207k"></script>
+<script src="js/night-braid.js?v=20261207k"></script>
+<script src="js/night-play.js?v=20261207k"></script>
 <script src="js/lib/rating.js?v=20261207rating1"></script>
-<script src="js/app.js?v=20261207j"></script>
-<script src="js/camera-client.js?v=20261207j"></script>
-<script src="js/voice.js?v=20261207j"></script>
+<script src="js/app.js?v=20261207k"></script>
+<script src="js/camera-client.js?v=20261207k"></script>
+<script src="js/voice.js?v=20261207k"></script>
 <script>
   // The app opens with no network (sw.js, P21) - on http(s) only, not in the iOS app
   if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol) && !(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) {
-    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261207j").catch(function () {}); });
+    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261207k").catch(function () {}); });
   }
 </script>
 </body>

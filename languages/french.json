@@ -4198,5 +4198,15 @@
   "manage.errRosterShape": "Dans la liste des joueurs - mais le tableau de score ne peut pas être modifié depuis cette page. Sur le tableau de score, utilisez 🏛 Ajouter depuis vos clubs.",
   "manage.errRosterBusy": "Dans la liste des joueurs - mais le tableau de score enregistrait au même moment. Sur le tableau de score, utilisez 🏛 Ajouter depuis vos clubs.",
   "manage.contactsPartly3": "Dans la liste des joueurs : {{n}}. Non ajoutés : {{failed}}. {{reason}}",
-  "manage.contactsToDecide": "Dans la liste des joueurs : {{n}}. Invités par e-mail : {{m}}. {{k}} jouent peut-être déjà dans vos clubs : dites qui ils sont ci-dessous."
+  "manage.contactsToDecide": "Dans la liste des joueurs : {{n}}. Invités par e-mail : {{m}}. {{k}} jouent peut-être déjà dans vos clubs : dites qui ils sont ci-dessous.",
+  "contactSheet.clubFilter": "🏛 Afficher",
+  "contactSheet.clubFilterAll": "Tout le monde sur cette fiche",
+  "contactSheet.clubFilterNote": "Joueurs de {{club}} affichés ({{count}}). ✅ Tout sélectionner les choisit tous.",
+  "contactSheet.shareClub": "🏛 Partager avec un club…",
+  "contactSheet.shareTitle": "Partager les joueurs sélectionnés avec quel club ?",
+  "contactSheet.shareHelp": "Ils vont dans la liste des joueurs de ce club avec leur e-mail et leur téléphone, et leur historique les suit.",
+  "contactSheet.shareNoClubs": "Vous ne gérez pas encore de club avec qui partager.",
+  "contactSheet.sharedToast": "Partagé avec {{club}} : {{added}} ajoutés, {{already}} déjà là.",
+  "club.addedToClub": "{{name}} est maintenant dans la liste des joueurs de {{club}}.",
+  "contactSheet.managersOnly": "Seuls les gestionnaires du club peuvent voir sa fiche de contacts."
 }

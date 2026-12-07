@@ -209,7 +209,7 @@ Never a Club's name or code, a manager's address or a typed name.
 | `sync_conflict` | two devices changed the same thing (a copy was kept) | - |
 | `club_game_sent` | 🏛 a finished game reached the Club's database (Clubs part 2: a manager's device, once the server has it) | `choice` (`stored`, `duplicate` - it was there already: a retry) |
 | `club_game_voided` | 🏛 a game taken back here (undo, ✏️ −, 🗑, a session not saved) was voided in the Club's database | - |
-| `club_player_added` | 🏛 a player went onto the Club's roster | `choice` (`new`, `existing` - picked among the server's candidates or from another Club, `auto` - the same email and phone), `via` (`added` - typed in, `picked` - a candidate picked, `list` - come onto the board another way, `other_club` - 🏛 Add from your Clubs, `game` - with their first game) |
+| `club_player_added` | 🏛 a player went onto the Club's roster | `choice` (`new`, `existing` - picked among the server's candidates or from another Club, `auto` - the same email and phone), `via` (`added` - typed in, `picked` - a candidate picked, `list` - come onto the board another way, `other_club` - 🏛 Add from your Clubs, `game` - with their first game, `shared` - 📇 Contact sheet › 🏛 Share with a Club, onto another of my Clubs) |
 | `club_import_uploaded` | 🏛 a backup brought into the online database (an import, merged on /manage) | `count` (the games staged) |
 
 ### Accounts

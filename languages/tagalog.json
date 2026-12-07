@@ -4198,5 +4198,15 @@
   "manage.errRosterShape": "Nasa roster na - pero hindi mababago ang scoreboard mula sa page na ito. Sa scoreboard, gamitin ang 🏛 Magdagdag mula sa mga club mo.",
   "manage.errRosterBusy": "Nasa roster na - pero sabay na nagse-save ang scoreboard. Sa scoreboard, gamitin ang 🏛 Magdagdag mula sa mga club mo.",
   "manage.contactsPartly3": "Nasa roster: {{n}}. Hindi naidagdag: {{failed}}. {{reason}}",
-  "manage.contactsToDecide": "Nasa roster: {{n}}. Inimbitahan sa email: {{m}}. Baka naglalaro na ang {{k}} sa mga club mo: sabihin sa ibaba kung sino ang bawat isa."
+  "manage.contactsToDecide": "Nasa roster: {{n}}. Inimbitahan sa email: {{m}}. Baka naglalaro na ang {{k}} sa mga club mo: sabihin sa ibaba kung sino ang bawat isa.",
+  "contactSheet.clubFilter": "🏛 Ipakita",
+  "contactSheet.clubFilterAll": "Lahat ng nasa sheet na ito",
+  "contactSheet.clubFilterNote": "Ipinapakita ang mga manlalaro ng {{club}} ({{count}}). Pinipili silang lahat ng ✅ Piliin Lahat.",
+  "contactSheet.shareClub": "🏛 Ibahagi sa isang club…",
+  "contactSheet.shareTitle": "Saang club ibabahagi ang mga napiling manlalaro?",
+  "contactSheet.shareHelp": "Mapupunta sila sa roster ng club na iyon kasama ang email at phone nila, at susunod sa kanila ang history nila.",
+  "contactSheet.shareNoClubs": "Wala ka pang hinahawakang club na mapagbabahagian.",
+  "contactSheet.sharedToast": "Ibinahagi sa {{club}}: {{added}} naidagdag, {{already}} nandoon na.",
+  "club.addedToClub": "Nasa roster na ng {{club}} si {{name}}.",
+  "contactSheet.managersOnly": "Ang mga manager lang ng club ang makakakita ng contact sheet nito."
 }

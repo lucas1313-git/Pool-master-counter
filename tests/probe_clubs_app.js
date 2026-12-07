@@ -19,6 +19,10 @@
 // - 🏆 the Leaderboard in Bar Night ranks the server's numbers (the one rating, every Club's games) and says so; 📊
 //   Luc's page lists his games in both Clubs, each with its Club's name and serial, and head-to-head with Bob across
 //   both; only what the server returns is shown (a history answer whose game has no Club shows no Club);
+// - 👥 the Players sheet's name box offers only my Clubs' players (Moe of Bill's Club); someone new typed there joins
+//   the Club, said so; 📇 the Contact sheet: 🏛 Show one Club's players (its roster's names too), ✅ Select All, one
+//   text and one email to everyone selected (the roster's number and address for its manager), 🏛 Share with a Club -
+//   the same players by id, those already there counted;
 // - 💾 Restore while online: "Bring this backup into the online database" uploads an import, then /manage?import=<id>;
 // - B (ben), a player of Bill's Club: his device posts nothing (no games, roster, sessions), sees Luc's games of
 //   Bill's Club only, with the note that only his own Clubs' games are shown;
@@ -456,6 +460,96 @@ const byName = (list, n) => list.find((p) => p.name === n) || {};
     const h2h = await until(() => a1.evaluate(() => { const t = document.querySelector(".club-h2h-totals"); return t && t.textContent; }), 10000);
     check("...🤝 head-to-head with Bob, across both Clubs: \"" + h2h + "\"", !!h2h && /Against Bob: \d won, \d lost \(5 in all\)/.test(h2h), h2h);
 
+    // ==== 📇 the Contact sheet and the add boxes in the online database (2026-12-07, the owner: "in the contact sheet i
+    // want to be able to select people from a club, when i select multiple people i want to be able to send them sms or
+    // email, to all of them, right now sms selected only send sms to one player"; "in the contact sheet i want to be able
+    // to share player info with another club"; "if I add a player that is either new or in the contact sheet, to be able
+    // to add this player to my actual club. only show players that are in any of my clubs") ====
+    const moe = (await A("POST", "/spaces/" + bill + "/players", { name: "Moe", email: "moe@example.com", phone: "+1 555 010 3333" })).body.player;
+    check("(Moe put on Bill's Club's roster through the API, with an email and a phone)", !!moe && !!moe.playerId, moe);
+    await openApp(a1, "#players");
+    const offered = await until(() => a1.evaluate(() => {
+      const input = document.getElementById("players-sheet-add-name"), names = [...document.querySelectorAll("#club-player-options option")].map((o) => o.value);
+      return input.getAttribute("list") === "club-player-options" && names.length && names;
+    }), 10000, 300);
+    check("👥 Players in a Club: the name box offers my Clubs' players not on the board - Moe of Bill's Club, nobody else", !!offered && offered.join() === "Moe", offered);
+    await a1.evaluate(() => { document.getElementById("players-sheet-add-name").value = "Nia"; document.getElementById("players-sheet-add-form").requestSubmit(); });
+    const niaSaid = await until(() => a1.evaluate(() => /Nia is on Bar Night's roster now\./.test(document.body.innerText)), 15000, 200);
+    const niaRoster = await until(async () => { const r = await roster(A, barNight); return byName(r, "Nia").playerId && r; }, 15000, 400);
+    check("...someone new typed there (Nia): on Bar Night's roster, and said so - “Nia is on Bar Night's roster now.”", !!niaSaid && !!niaRoster);
+    await a1.evaluate(() => document.getElementById("btn-players-sheet-done").click());
+
+    // 📇 🏛 Show: one of my Clubs' players - Bill's Club: Luc (on this sheet), Bob and Kim (on the board), Moe (only on its roster)
+    const navs = [];
+    const cdp = await a1.target().createCDPSession();
+    await cdp.send("Page.enable");
+    cdp.on("Page.frameRequestedNavigation", (e) => navs.push(e.url));
+    await openApp(a1, "#contact-sheet");
+    const clubChoices = await until(() => a1.evaluate(() => {
+      const row = document.getElementById("contact-sheet-club-row"), sel = document.getElementById("contact-sheet-club-filter");
+      return row && !row.classList.contains("hidden") && sel.options.length >= 3 && [...sel.options].map((o) => o.textContent);
+    }), 10000, 300);
+    check("📇 the Contact sheet in a Club: “🏛 Show” - everyone on this sheet, or one of my Clubs (with its serial)", !!clubChoices && clubChoices[0] === "Everyone on this sheet" && clubChoices.includes("Bill's Club · " + billSerial) && clubChoices.includes("Bar Night · " + fresh.space.serial), clubChoices);
+    await a1.evaluate((id) => { const s = document.getElementById("contact-sheet-club-filter"); s.value = id; s.dispatchEvent(new Event("change")); }, bill);
+    const shownBill = await until(() => a1.evaluate(() => {
+      const note = document.getElementById("contact-sheet-club-note").textContent;
+      return /Showing/.test(note) && { note, names: [...document.querySelectorAll("#contact-sheet-list > li.contact-sheet-row")].map((li) => li.dataset.name) };
+    }), 10000, 300);
+    check("...Bill's Club: “" + (shownBill && shownBill.note) + "” - Bob, Kim, Luc, Moe (Moe from its roster), not Dana, Zed or Nia",
+      !!shownBill && shownBill.names.join() === "Bob,Kim,Luc,Moe" && shownBill.note === "Showing Bill's Club's players (4). ✅ Select All picks them all.", shownBill);
+    await a1.click("#btn-contact-sheet-select-all");
+    await sleep(200);
+    const ticked = await a1.evaluate(() => [...document.querySelectorAll("#contact-sheet-list > li.contact-sheet-row")].filter((li) => li.querySelector("input[type=checkbox]").checked).map((li) => li.dataset.name));
+    check("...✅ Select All picks those four", ticked.join() === "Bob,Kim,Luc,Moe", ticked);
+    await a1.click("#btn-contact-sheet-sms");
+    await sleep(600);
+    const smsHref = navs.filter((u) => u.startsWith("sms:")).pop() || "";
+    const smsToast = await a1.evaluate(() => document.getElementById("page-toast").textContent);
+    check("💬 Text Selected: one text to everyone with a number - Luc (this sheet's) and Moe (Bill's roster's, for its manager) - “" + smsHref + "”; Bob and Kim named as left out",
+      smsHref === "sms://open?addresses=+15550101234,+15550103333" && /Bob/.test(smsToast) && /Kim/.test(smsToast), { smsHref, smsToast, navs });
+    // (a test's Chrome opens one outside app per page - the email from the sheet opened again, Bill's Club picked again)
+    const billPicked = async () => {
+      await openApp(a1, "#contact-sheet");
+      await until(() => a1.evaluate((id) => !!document.querySelector('#contact-sheet-club-filter option[value="' + id + '"]'), bill), 10000, 200);
+      await a1.evaluate((id) => { const s = document.getElementById("contact-sheet-club-filter"); s.value = id; s.dispatchEvent(new Event("change")); }, bill);
+      await until(() => a1.evaluate(() => /Showing/.test(document.getElementById("contact-sheet-club-note").textContent)), 10000, 200);
+    };
+    await billPicked();
+    await a1.click("#btn-contact-sheet-select-all");
+    await sleep(200);
+    await a1.click("#btn-contact-sheet-email");
+    await sleep(800);
+    const mailHref = navs.filter((u) => u.startsWith("mailto:")).pop() || "";
+    check("✉️ Email Selected: one email to both addresses - “" + mailHref + "”", mailHref === "mailto:luc%40example.com,moe%40example.com", { mailHref, navs });
+
+    // 🏛 Share with a Club: Dana, Zed and Nia (Bar Night's) onto Bill's Club - the same players, by id
+    await billPicked();
+    await a1.evaluate(() => { const s = document.getElementById("contact-sheet-club-filter"); s.value = ""; s.dispatchEvent(new Event("change")); });
+    const everyone = await until(() => a1.evaluate(() => { const n = [...document.querySelectorAll("#contact-sheet-list > li.contact-sheet-row")].map((li) => li.dataset.name); return n.includes("Nia") && n; }), 8000, 200);
+    const whereMoe = await a1.evaluate((st, ct) => { const keys = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (/Moe/.test(localStorage.getItem(k) || "")) keys.push(k); } return keys; }, STATE, CONTACTS);
+    check("...🏛 Show: everyone on this sheet again (" + (everyone || []).join(", ") + ") - Moe not on it: Bill's Club's roster shown left nothing behind on this device (" + whereMoe.join(", ") + ")", !!everyone && ["Dana", "Zed", "Nia", "Luc"].every((n) => everyone.includes(n)) && !everyone.includes("Moe") && !whereMoe.length, { everyone, whereMoe });
+    await a1.evaluate(() => ["Dana", "Zed", "Nia"].forEach((n) => { const b = document.querySelector('#contact-sheet-list li[data-name="' + n + '"] input[type=checkbox]'); if (b) b.click(); }));
+    const shareShown = await a1.evaluate(() => !document.getElementById("contact-sheet-share-row").classList.contains("hidden"));
+    await a1.click("#btn-contact-sheet-share-club");
+    const shareDialog = await until(() => a1.evaluate(() => {
+      const o = document.getElementById("club-dialog-overlay");
+      return o && { title: o.querySelector(".confirm-modal-message").textContent, choices: [...o.querySelectorAll(".club-choice")].map((b) => b.textContent) };
+    }), 10000, 300);
+    check("🏛 Share with a Club… (Dana, Zed, Nia selected): “" + (shareDialog && shareDialog.title) + "” - Bill's Club, Bar Night (the Clubs Ann manages)",
+      shareShown && !!shareDialog && shareDialog.title === "Share the selected players with which Club?" && shareDialog.choices.some((t) => t.includes("Bill's Club · " + billSerial)) && shareDialog.choices.some((t) => t.includes("Bar Night")), shareDialog);
+    await a1.evaluate(() => [...document.querySelectorAll("#club-dialog-overlay .club-choice")].find((b) => b.textContent.includes("Bill's Club")).click());
+    const sharedToast = await until(() => a1.evaluate(() => { const t = document.getElementById("page-toast").textContent; return /Shared with/.test(t) && t; }), 15000, 200);
+    const billAfter = await roster(A, bill), barAfter = await roster(A, barNight);
+    check("...“" + sharedToast + "” - on Bill's Club's roster as the same players as in Bar Night (Dana: C's Club's too)",
+      /Shared with Bill's Club: 3 added, 0 already there\./.test(sharedToast || "") && ["Dana", "Zed", "Nia"].every((n) => byName(billAfter, n).playerId && byName(billAfter, n).playerId === byName(barAfter, n).playerId) && byName(billAfter, "Dana").playerId === dana.playerId, { sharedToast, billAfter });
+    await a1.evaluate(() => { document.querySelector('#contact-sheet-list li[data-name="Luc"] input[type=checkbox]').click(); });
+    await a1.click("#btn-contact-sheet-share-club");
+    await until(() => a1.evaluate(() => !!document.getElementById("club-dialog-overlay")), 10000, 200);
+    await a1.evaluate(() => [...document.querySelectorAll("#club-dialog-overlay .club-choice")].find((b) => b.textContent.includes("Bill's Club")).click());
+    const againToast = await until(() => a1.evaluate(() => { const t = document.getElementById("page-toast").textContent; return /Shared with/.test(t) && /already/.test(t) && t; }), 15000, 200);
+    check("...again with Luc too: those already there counted, nobody twice - “" + againToast + "”", /Shared with Bill's Club: 0 added, 4 already there\./.test(againToast || "") && (await roster(A, bill)).length === billAfter.length, againToast);
+    await cdp.detach().catch(() => {});
+
     // ==== 💾 Restore while online: into the database as an import, then /manage ====
     const backupFile = path.join(TMP, "a-backup.json");
     fs.writeFileSync(backupFile, JSON.stringify({
@@ -510,6 +604,14 @@ const byName = (list, n) => list.find((p) => p.name === n) || {};
     const bBtn = await b1.evaluate(() => ["btn-club-add-players", "btn-players-sheet-club"].map((id) => document.getElementById(id).classList.contains("hidden")));
     check("a player's device posts nothing: no game, roster or session request (" + b1.__clubWrites.length + "), nothing queued, Bill's Club still 2 games", b1.__clubWrites.length === 0 && bBox.games.length === 0 && (await games(A, bill)).length === 2, { writes: b1.__clubWrites, bBox });
     check("...and no 🏛 Add from your Clubs there", bBtn.every(Boolean), bBtn);
+    // 📇 a player's device: no Contact sheet (the owner: "i need the people in th contact sheet to be visible only to club managers")
+    const bSheetBtn = await b1.evaluate(() => getComputedStyle(document.getElementById("btn-open-contact-sheet")).display);
+    await openApp(b1, "#contact-sheet");
+    const bSheet = await b1.evaluate(() => ({ open: !document.getElementById("view-contact-sheet-page").classList.contains("hidden"), hash: location.hash, rows: document.querySelectorAll("#contact-sheet-list > li.contact-sheet-row").length }));
+    await b1.evaluate(() => { document.getElementById("btn-open-contact-sheet").click(); });
+    const bSaid = await until(() => b1.evaluate(() => /Only the Club's managers can see its contact sheet/.test(document.body.innerText)), 5000, 200);
+    check("📇 a player's device in a Club: no Contact sheet - its button gone, its address (#contact-sheet) not opened, and if pressed anyway: “Only the Club's managers can see its contact sheet.”",
+      bSheetBtn === "none" && !bSheet.open && bSheet.rows === 0 && !!bSaid && !(await b1.evaluate(() => !document.getElementById("view-contact-sheet-page").classList.contains("hidden"))), { bSheetBtn, bSheet, bSaid });
     await openApp(b1, "#player/Luc");
     const bHist = await until(() => b1.evaluate(() => {
       const items = [...document.querySelectorAll("#club-history-list .club-history-game")];

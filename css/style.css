@@ -6901,6 +6901,11 @@ input[type="number"].title-number-input,
   margin-bottom: 16px;
 }
 
+/* 🏛 the Contact sheet in the online database: "Show" one Club's players (js/app.js contactSheetClubRender) */
+.contact-sheet-club-row { align-items: center; }
+.contact-sheet-club-label { font-weight: 700; white-space: nowrap; }
+/* 📇 a player's device in a Club: no Contact sheet - its people are the Club managers' to see */
+.club-managers-only { display: none !important; }
 .contact-sheet-list {
   list-style: none;
   margin: 0;

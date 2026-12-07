@@ -4198,5 +4198,15 @@
   "manage.errRosterShape": "On the roster - but the scoreboard can't be changed from this page. On the scoreboard, use 🏛 Add from your Clubs.",
   "manage.errRosterBusy": "On the roster - but the scoreboard was saving at the same moment. On the scoreboard, use 🏛 Add from your Clubs.",
   "manage.contactsPartly3": "On the roster: {{n}}. Not added: {{failed}}. {{reason}}",
-  "manage.contactsToDecide": "On the roster: {{n}}. Invited by email: {{m}}. {{k}} may already play in your Clubs: say who each one is below."
+  "manage.contactsToDecide": "On the roster: {{n}}. Invited by email: {{m}}. {{k}} may already play in your Clubs: say who each one is below.",
+  "contactSheet.clubFilter": "🏛 Show",
+  "contactSheet.clubFilterAll": "Everyone on this sheet",
+  "contactSheet.clubFilterNote": "Showing {{club}}'s players ({{count}}). ✅ Select All picks them all.",
+  "contactSheet.shareClub": "🏛 Share with a Club…",
+  "contactSheet.shareTitle": "Share the selected players with which Club?",
+  "contactSheet.shareHelp": "They go on that Club's roster with their email and phone, and their history follows them.",
+  "contactSheet.shareNoClubs": "You don't manage a Club to share with yet.",
+  "contactSheet.sharedToast": "Shared with {{club}}: {{added}} added, {{already}} already there.",
+  "club.addedToClub": "{{name}} is on {{club}}'s roster now.",
+  "contactSheet.managersOnly": "Only the Club's managers can see its contact sheet."
 }

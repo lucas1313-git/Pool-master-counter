@@ -4198,5 +4198,15 @@
   "manage.errRosterShape": "已加入球員名單 - 不過呢一頁改唔到計分板。喺計分板度用 🏛 由你嘅球會加人。",
   "manage.errRosterBusy": "已加入球員名單 - 不過計分板啱啱同時儲存緊。喺計分板度用 🏛 由你嘅球會加人。",
   "manage.contactsPartly3": "加入球員名單：{{n}}。未加入：{{failed}}。{{reason}}",
-  "manage.contactsToDecide": "加入球員名單：{{n}}。用電郵邀請：{{m}}。有 {{k}} 個可能已經喺你嘅球會打波：喺下面講返每個係邊個。"
+  "manage.contactsToDecide": "加入球員名單：{{n}}。用電郵邀請：{{m}}。有 {{k}} 個可能已經喺你嘅球會打波：喺下面講返每個係邊個。",
+  "contactSheet.clubFilter": "🏛 顯示",
+  "contactSheet.clubFilterAll": "呢張表上面所有人",
+  "contactSheet.clubFilterNote": "顯示緊 {{club}} 嘅球員（{{count}} 個）。✅ 全部揀晒會揀晒佢哋。",
+  "contactSheet.shareClub": "🏛 分享去一個球會…",
+  "contactSheet.shareTitle": "將揀咗嘅球員分享去邊個球會？",
+  "contactSheet.shareHelp": "佢哋會連埋電郵同電話加入嗰個球會嘅球員名單，佢哋嘅紀錄會跟住佢哋。",
+  "contactSheet.shareNoClubs": "你仲未管理任何可以分享嘅球會。",
+  "contactSheet.sharedToast": "已分享去 {{club}}：加咗 {{added}} 個，{{already}} 個已經喺度。",
+  "club.addedToClub": "{{name}} 而家喺 {{club}} 嘅球員名單入面。",
+  "contactSheet.managersOnly": "只有球會嘅管理員先睇到佢嘅聯絡表。"
 }

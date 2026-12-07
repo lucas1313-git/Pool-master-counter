@@ -8537,7 +8537,7 @@
           { icon: "↕️", key: "menu.arrange", feature: "boardExtras", run: function () { closeBoardMenu(); setArrangeMode(true); } },
           { icon: "👋", key: "menu.welcomePlayer", feature: "contacts", when: notGuest, run: click("btn-test-onboarding") },
           { icon: "👤", key: "menu.account", feature: "onlineData", when: function () { return accountsHere; }, run: function () { closeBoardMenu(); location.href = "account.html"; } },
-          { icon: "📇", key: "menu.contactSheet", feature: "contacts", run: click("btn-open-contact-sheet") }
+          { icon: "📇", key: "menu.contactSheet", feature: "contacts", when: contactSheetAllowed, run: click("btn-open-contact-sheet") }
         ] }
       ] },
       { key: "menu.secCompete", items: [
@@ -9285,6 +9285,7 @@
     closeBoardMenu();
     renderPlayersSheet();
     playersSheetOverlay.classList.remove("hidden");
+    clubFillSuggestions();
   }
   function closePlayersSheet() {
     playersSheetOverlay.classList.add("hidden");
@@ -30053,6 +30054,7 @@
       var addAsIs = function () {
         return clubAddToRoster(job.spaceId, mem, body, job.asked ? "added" : "list").then(function (r) {
           if (r.matched === "auto") showToast(T("club.autoMatched", { name: job.name }), "🏛 ");
+          else if (job.asked) clubSayAdded(job);
         });
       };
       return clubApi().candidates(ask).then(function (cands) {
@@ -30081,12 +30083,18 @@
             };
           });
           choices.push({ label: T("club.newPlayer"), id: "btn-club-candidate-new", run: function () {
-            clubAddToRoster(job.spaceId, mem, body, "added").then(resolve, resolve);
+            clubAddToRoster(job.spaceId, mem, body, "added").then(function () { clubSayAdded(job); }).then(resolve, resolve);
           } });
           clubDialog(T("club.whoTitle", { name: job.name }), T("club.whoHelp"), choices, T("club.decideLater"), function () { resolve(null); });
         });
       });
     });
+  }
+
+  // (a player typed in by hand, new to the Club: where they went)
+  function clubSayAdded(job) {
+    var sp = clubSpaceNow();
+    if (sp && sp.id === job.spaceId) showToast(T("club.addedToClub", { name: job.name, club: sp.name }), "🏛 ");
   }
 
   // a dialog, text only: a question, a help line, one button per choice (with a line under it), and a way out
@@ -30224,6 +30232,208 @@
       renderAll();
       if (playersSheetOpen()) renderPlayersSheet();
       showToast(refused.length ? T("club.addedSome", { count: added, names: refused.join(", ") }) : TP("club.addedToast", added, { count: added }), "🏛 ");
+    });
+  }
+
+  // ---- 🏛 my Clubs' players: the add boxes' suggestions, the 📇 Contact sheet's Club filter and sharing ----
+  // (2026-12-07, the owner: "if i go to players, in the main page, i want if I add a player that is either new or in
+  // the contact sheet, to be able to add this player to my actual club. only show players that are in any of my
+  // clubs"; "in the contact sheet i want to be able to share player info with another club"; "in the contact sheet i
+  // want to be able to select people from a club, when i select multiple people i want to be able to send them sms
+  // or email, to all of them")
+  var clubMine = { at: 0, loading: null, spaces: [], rosters: {} }; // (the Clubs I own or manage, their active rosters)
+  var CLUB_MINE_FRESH_MS = 60 * 1000;
+  // the Clubs I own or manage and each one's roster (with the players' email and phone - a manager's to see)
+  function clubMineLoad(force) {
+    if (!clubOn() || !window.PMCCloud.club) return Promise.resolve(null);
+    if (!force && clubMine.at && Date.now() - clubMine.at < CLUB_MINE_FRESH_MS) return Promise.resolve(clubMine);
+    if (clubMine.loading) return clubMine.loading;
+    clubMine.loading = window.PMCCloud.spaces().then(function (r) {
+      // (only the Clubs I own or manage: their people are a manager's to see - a player's Clubs stay out)
+      return Promise.all(r.spaces.filter(function (s) { return s.role !== "player"; }).map(function (s) {
+        return clubApi().roster(s.id, false).then(function (list) { return [s, list]; }, function () { return [s, null]; });
+      }));
+    }).then(function (pairs) {
+      clubMine.spaces = pairs.map(function (p) { return p[0]; });
+      clubMine.rosters = {};
+      pairs.forEach(function (p) { if (p[1]) clubMine.rosters[p[0].id] = p[1].filter(function (x) { return x.active; }); });
+      clubMine.at = Date.now();
+      clubMine.loading = null;
+      return clubMine;
+    }, function (e) { clubMine.loading = null; throw e; });
+    return clubMine.loading;
+  }
+  // the add boxes (👥 Players, the Players panel), in a Club: my Clubs' players offered as a name is typed - only
+  // theirs, not this device's whole history. Whoever is added - one of them, someone off the 📇 Contact sheet, or
+  // someone new - goes onto this Club's roster too (clubPlayerAdded)
+  function clubFillSuggestions() {
+    var on = clubWrites() && !!clubSpaceNow();
+    ["players-sheet-add-name", "new-player-name"].forEach(function (id) {
+      var input = document.getElementById(id);
+      if (!input) return;
+      if (on) input.setAttribute("list", "club-player-options");
+      else input.removeAttribute("list");
+    });
+    if (!on) return;
+    clubMineLoad(false).then(function (m) {
+      var dl = document.getElementById("club-player-options");
+      if (!m || !dl) return;
+      var onBoard = Object.create(null), names = Object.create(null);
+      state.players.forEach(function (p) { onBoard[clubKey(p.name)] = true; });
+      m.spaces.forEach(function (s) {
+        (m.rosters[s.id] || []).forEach(function (p) {
+          var k = clubKey(p.name);
+          if (!onBoard[k] && !names[k] && p.name.length <= 40) names[k] = p.name;
+        });
+      });
+      dl.innerHTML = "";
+      Object.keys(names).map(function (k) { return names[k]; }).sort(function (a, b) { return a.localeCompare(b); }).forEach(function (n) {
+        var o = document.createElement("option");
+        o.value = n;
+        dl.appendChild(o);
+      });
+    }, function () {});
+  }
+
+  // 📇 Only a Club's managers see its people (2026-12-07, the owner: "i need the people in th contact sheet to be visible
+  // only to club managers"): on a player's device in a Club, no 📇 Contact sheet - not in the menu, its button gone,
+  // its address refused. (The Club's contacts document is managers-only on the server already: "private:".)
+  function contactSheetAllowed() {
+    return !(cloudIsOnline() && cloudViewOnly());
+  }
+  // 📇 The Contact sheet in the online database: one of my Clubs' players only - its roster, names not on this
+  // sheet yet included - and ✅ Select All picks them; ✉️ / 💬 reach every one selected (the roster's email and phone
+  // when this sheet has none: a Club's managers are sent them); 🏛 Share with a Club puts the selected on another of
+  // my Clubs' rosters
+  var contactSheetClub = null; // { spaceId, name, players: [roster entry] } while one Club is shown
+  var contactSheetLocalKeys = null; // (while one is: the names this sheet has - the rest are only the roster's)
+  function contactSheetClubShown() {
+    return contactSheetClub && clubOn() ? contactSheetClub : null;
+  }
+  function contactSheetShownNames() {
+    var names = contactSheetVisibleNames(), c = contactSheetClubShown();
+    if (!c) return names;
+    var onRoster = Object.create(null), have = Object.create(null);
+    c.players.forEach(function (p) { onRoster[clubKey(p.name)] = p.name; });
+    var shown = names.filter(function (n) { return clubOwn(onRoster, clubKey(n)); });
+    shown.forEach(function (n) { have[clubKey(n)] = true; });
+    Object.keys(onRoster).forEach(function (k) { if (!have[k] && !isPlayerGraveyarded(onRoster[k])) shown.push(onRoster[k]); });
+    return shown.sort(function (a, b) { return a.localeCompare(b); });
+  }
+  // a selected player's email and phone to write to: this sheet's - what it lacks, from the Club shown's roster
+  function contactForSending(name) {
+    var c = getPlayerContact(name), out = { email: c.email || "", phone: c.phone || "" }, shown = contactSheetClubShown();
+    if (shown && (!out.email || !out.phone)) {
+      var k = clubKey(name), p = shown.players.filter(function (x) { return clubKey(x.name) === k; })[0];
+      if (p && p.contact) {
+        if (!out.email) out.email = p.contact.email || "";
+        if (!out.phone) out.phone = p.contact.phone || "";
+      }
+    }
+    return out;
+  }
+  function contactSheetClubRender() {
+    var row = document.getElementById("contact-sheet-club-row"), shareRow = document.getElementById("contact-sheet-share-row");
+    var note = document.getElementById("contact-sheet-club-note");
+    var on = clubOn() && !!window.PMCCloud.club;
+    if (row) row.classList.toggle("hidden", !on);
+    if (shareRow) shareRow.classList.toggle("hidden", !on);
+    if (!on) contactSheetClub = null;
+    var c = contactSheetClub;
+    if (note) note.textContent = c ? T("contactSheet.clubFilterNote", { club: c.name, count: contactSheetShownNames().length }) : "";
+    if (!on) return;
+    clubMineLoad(false).then(function (m) {
+      var sel = document.getElementById("contact-sheet-club-filter");
+      if (!m || !sel) return;
+      sel.innerHTML = "";
+      var all = document.createElement("option");
+      all.value = "";
+      all.textContent = T("contactSheet.clubFilterAll");
+      sel.appendChild(all);
+      m.spaces.forEach(function (s) {
+        var o = document.createElement("option");
+        o.value = s.id;
+        o.textContent = clubNameWithSerial(s);
+        sel.appendChild(o);
+      });
+      sel.value = contactSheetClub && m.spaces.some(function (s) { return s.id === contactSheetClub.spaceId; }) ? contactSheetClub.spaceId : "";
+    }, function () {});
+  }
+  function contactSheetPickClub(spaceId) {
+    var s = spaceId ? clubMine.spaces.filter(function (x) { return x.id === spaceId; })[0] : null;
+    if (!s) {
+      contactSheetClub = null;
+      renderContactSheetPage();
+      return;
+    }
+    // (read again: a roster just changed on /manage, or on another device)
+    clubApi().roster(s.id, false).then(function (list) {
+      var players = list.filter(function (x) { return x.active; });
+      clubMine.rosters[s.id] = players;
+      contactSheetClub = { spaceId: s.id, name: s.name, players: players };
+      contactSheetSelected = {};
+      renderContactSheetPage();
+    }, function (e) {
+      showToast(cloudErrorText(e), "⚠️ ");
+      contactSheetClubRender();
+    });
+  }
+  // 🏛 Share with a Club: the selected onto the roster of one of the Clubs I own or manage
+  function contactSheetShareToClub() {
+    var names = Object.keys(contactSheetSelected).filter(function (n) { return contactSheetSelected[n]; });
+    if (!names.length) { showToast(T("contactSheet.noneSelectedForGraveyard")); return; }
+    clubMineLoad(true).then(function (m) {
+      var targets = (m ? m.spaces : []).filter(function (s) { return s.role !== "player"; });
+      if (!targets.length) { showToast(T("contactSheet.shareNoClubs"), "🏛 "); return; }
+      clubDialog(T("contactSheet.shareTitle"), T("contactSheet.shareHelp"), targets.map(function (s, i) {
+        return { label: "🏛 " + clubNameWithSerial(s), id: "btn-contact-share-club-" + i, run: function () { contactSheetShareRun(s, names, m); } };
+      }), T("common.cancel"), null);
+    }, function (e) { showToast(cloudErrorText(e), "⚠️ "); });
+  }
+  // each one: the same player when one of my Clubs has them under that name (the Club shown first, then the one
+  // this device is in, then any - only when the name is one player's), else with this sheet's email and phone (the
+  // same email and phone as a known player is them - decision 1; else a new player). There already: counted, left.
+  function contactSheetShareRun(target, names, m) {
+    var added = 0, already = 0, failed = null;
+    var idFor = function (name) {
+      var k = clubKey(name), lists = [], shown = contactSheetClubShown(), sp = clubSpaceNow();
+      if (shown) lists.push(shown.players);
+      if (sp && m.rosters[sp.id]) lists.push(m.rosters[sp.id]);
+      var any = [];
+      Object.keys(m.rosters).forEach(function (id) { any = any.concat(m.rosters[id]); });
+      lists.push(any);
+      for (var i = 0; i < lists.length; i++) {
+        var ids = [];
+        lists[i].forEach(function (p) { if (clubKey(p.name) === k && ids.indexOf(p.playerId) === -1) ids.push(p.playerId); });
+        if (ids.length === 1) return ids[0];
+        if (ids.length > 1) return null;
+      }
+      return null;
+    };
+    var counted = function (r) {
+      added++;
+      trackAction("club_player_added", { choice: r.matched, via: "shared" });
+    };
+    names.reduce(function (p, name) {
+      return p.then(function () {
+        if (failed) return;
+        var pid = idFor(name), there = m.rosters[target.id] || [];
+        if (there.some(function (x) { return (pid && x.playerId === pid) || clubKey(x.name) === clubKey(name); })) { already++; return; }
+        var body = pid ? { name: String(name).slice(0, 80), playerId: pid } : clubNewPlayerBody(name);
+        return clubApi().addPlayer(body, target.id).then(counted, function (e) {
+          // (another player there has that name: there already)
+          if (e && e.status === 409 && e.code === "conflict") { already++; return; }
+          // (an email or a phone the server's checks don't take: shared without it)
+          if (e && e.code === "invalid_input" && (e.field === "email" || e.field === "phone") && !body.playerId) {
+            return clubApi().addPlayer({ name: body.name }, target.id).then(counted, function (e2) { failed = e2; });
+          }
+          failed = e;
+        });
+      });
+    }, Promise.resolve()).then(function () {
+      clubMine.at = 0;
+      var words = T("contactSheet.sharedToast", { club: target.name, added: added, already: already });
+      showToast(failed ? words + " " + cloudErrorText(failed) : words, failed ? "⚠️ " : "🏛 ");
     });
   }
 
@@ -30689,6 +30899,7 @@
       var b = document.getElementById(id);
       if (b) b.classList.toggle("hidden", !can);
     });
+    btnOpenContactSheet.classList.toggle("club-managers-only", !contactSheetAllowed());
   }
 
   // ---- 🏆 the Leaderboard in a Club: the Club's games from the server ----
@@ -31046,6 +31257,10 @@
       var b = document.getElementById(id);
       if (b) b.addEventListener("click", openClubAddPlayers);
     });
+    // (📇 the Contact sheet: a Club's players, and sharing the selected; the Players panel's box: my Clubs' players)
+    document.getElementById("contact-sheet-club-filter").addEventListener("change", function (e) { contactSheetPickClub(e.target.value); });
+    document.getElementById("btn-contact-sheet-share-club").addEventListener("click", contactSheetShareToClub);
+    newPlayerName.addEventListener("focus", clubFillSuggestions);
     // (📋 the Current Session unfolded: its Club session's games counted again)
     document.getElementById("btn-toggle-game-setup-panel").addEventListener("click", function () {
       setTimeout(function () { if (!document.getElementById("game-setup-panel").classList.contains("collapsed")) renderClubSessionLine(true); }, 0);
@@ -31165,12 +31380,12 @@
       appRoot.classList.remove("hidden");
     };
     navPageList = [
-      { slug: "graveyard", view: graveyardPageView, feature: "contacts",
+      { slug: "graveyard", view: graveyardPageView, feature: "contacts", can: contactSheetAllowed,
         open: function () { openContactSheetPage(true); openGraveyardPage(true); }, close: function () { closeContactSheetPage(true); } },
       { slug: "history", view: historyPageView, feature: "historyGraphs", open: function () { openHistoryPage(true); }, close: closeHistory },
       { slug: "player", view: playerPageView, feature: "stats", close: function () { closePlayerStatsPage(true); } },
       { slug: "all-players", view: allPlayersPageView, feature: "stats", open: function () { openAllPlayersPage(true); }, close: function () { closeAllPlayersPage(true); } },
-      { slug: "contact-sheet", view: contactSheetPageView, feature: "contacts", open: function () { openContactSheetPage(true); }, close: function () { closeContactSheetPage(true); } },
+      { slug: "contact-sheet", view: contactSheetPageView, feature: "contacts", can: contactSheetAllowed, open: function () { openContactSheetPage(true); }, close: function () { closeContactSheetPage(true); } },
       { slug: "leaderboard", view: leaderboardPageView, feature: "leaderboard", open: function () { openLeaderboardPage(true); }, close: function () { closeLeaderboardPage(true); } },
       { slug: "tournament", view: tournamentPageView, feature: "tournaments", open: function () { openTournamentPage(true); }, close: function () { closeTournamentPage(true); } },
       { slug: "league", view: leaguePageView, feature: "leagues", open: function () { openLeaguePage(true); }, close: function () { closeLeaguePage(true); } },
@@ -31306,7 +31521,7 @@
     var sheet = navSheets().filter(function (s) { return s.slug === slug; })[0];
     if (sheet) return (!sheet.feature || featureShown(sheet.feature)) && (!sheet.can || sheet.can()) ? { kind: "sheet", sheet: sheet } : null;
     var page = navPageFor(head);
-    if (!page || (page.feature && !featureShown(page.feature))) return null;
+    if (!page || (page.feature && !featureShown(page.feature)) || (page.can && !page.can())) return null;
     if (head === "player") {
       var names = getAllKnownPlayerNames(), code = rest.toLowerCase();
       var known = names.filter(function (n) { return navPlayerCode(n) === code; })[0];
@@ -33906,7 +34121,9 @@
     idInput.type = "text";
     idInput.readOnly = true;
     idInput.className = "contact-sheet-id-input";
-    idInput.value = getOrCreatePlayerLocalId(name);
+    // (🏛 a name only on the Club shown's roster: drawn, nothing written on this device - its sheet syncs to the Club
+    // it's in, another Club's people stay out of it - until it's edited here)
+    idInput.value = contactSheetLocalKeys && !contactSheetLocalKeys[normalizeNameKey(name)] ? "" : getOrCreatePlayerLocalId(name);
     idInput.setAttribute("aria-label", T("contactSheet.idAria", { name: name }));
     fields.appendChild(contactSheetFieldWrap("contactSheet.id", idInput));
 
@@ -33978,7 +34195,12 @@
   }
 
   function renderContactSheetPage() {
-    var names = contactSheetVisibleNames();
+    var names = contactSheetShownNames();
+    contactSheetLocalKeys = null;
+    if (contactSheetClubShown()) {
+      contactSheetLocalKeys = Object.create(null);
+      contactSheetVisibleNames().forEach(function (n) { contactSheetLocalKeys[normalizeNameKey(n)] = true; });
+    }
     // Drop selections for anyone no longer in the list (e.g. after a
     // rename folds two rows into one).
     Object.keys(contactSheetSelected).forEach(function (n) {
@@ -33996,9 +34218,11 @@
       });
     }
     updateContactSheetSelectedSummary();
+    contactSheetClubRender();
   }
 
   function openContactSheetPage(skipHistory) {
+    if (!contactSheetAllowed()) { showToast(T("contactSheet.managersOnly"), "📇 "); return; }
     renderContactSheetPage();
     appRoot.classList.add("hidden");
     allPlayersPageView.classList.add("hidden");
@@ -39857,7 +40081,7 @@
       return contactSheetSelected[n];
     });
     var withChannel = names.filter(function (n) {
-      var c = getPlayerContact(n);
+      var c = contactForSending(n);
       return method === "sms" ? !!c.phone : !!c.email;
     });
     var skipped = names.filter(function (n) {
@@ -39874,7 +40098,7 @@
     if (method === "sms") {
       var rawNumbers = withChannel
         .map(function (n) {
-          return getPlayerContact(n).phone;
+          return contactForSending(n).phone;
         })
         .join(", ");
       if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -39883,13 +40107,30 @@
       toastParts.push(T("contactSheet.smsNumbersCopied"));
     }
     if (toastParts.length) showToast(toastParts.join(" "));
+    if (method === "sms") {
+      window.location.href = smsGroupHref(withChannel.map(function (n) { return contactForSending(n).phone; }));
+      return;
+    }
     var to = withChannel
       .map(function (n) {
-        var c = getPlayerContact(n);
-        return encodeURIComponent(method === "sms" ? c.phone : c.email);
+        return encodeURIComponent(contactForSending(n).email);
       })
       .join(",");
-    window.location.href = (method === "sms" ? "sms:" : "mailto:") + to;
+    window.location.href = "mailto:" + to;
+  }
+
+  // One text to several numbers (2026-12-07, the owner: "right now sms selected only send sms to one player"): a plain
+  // `sms:a,b` with each number %-encoded is read as one odd number, or only its first, by iPhone, iPad and Mac
+  // Messages and by most Android apps. The numbers go as digits (a leading + kept); Apple's Messages takes several as
+  // `sms://open?addresses=a,b`, Android's apps as `sms:a;b`, anything else `sms:a,b`.
+  function smsGroupHref(phones) {
+    var nums = phones.map(function (ph) {
+      var raw = String(ph || "").trim(), digits = raw.replace(/\D/g, "");
+      return (raw.charAt(0) === "+" ? "+" : "") + digits;
+    }).filter(function (n) { return n.replace(/\D/g, "").length >= 3; });
+    var ua = navigator.userAgent || "";
+    if (nums.length > 1 && /iPhone|iPad|iPod|Macintosh/.test(ua)) return "sms://open?addresses=" + nums.join(",");
+    return "sms:" + nums.join(/Android/.test(ua) ? ";" : ",");
   }
 
   // Flexible parser for a contacts JSON import: accepts our own export
@@ -50470,7 +50711,7 @@
   });
 
   btnContactSheetSelectAll.addEventListener("click", function () {
-    var names = contactSheetVisibleNames();
+    var names = contactSheetShownNames();
     var allSelected = names.length > 0 && names.every(function (n) {
       return !!contactSheetSelected[n];
     });
