@@ -5,7 +5,10 @@
 // MANAGE_PORT), makes its users from Node (sign up → the outbox link → confirm → sign in), drives the pages in
 // headless Chrome, and stops the server at the end.
 // (2026-12-07: a session is a "Club" on these pages - the owner's word; joining with the code is immediate; ✉️
-// request an invitation; ➕ players from the Club's contacts; the 📐 join and request forms sized to what goes in.)
+// request an invitation; ➕ players from the Club's contacts; the 📐 join and request forms sized to what goes in.
+// 🏛 Clubs part 2: the site manager is a "super manager" in the words; a hand-over is an offer the new owner accepts
+// (here from her "Clubs offered to you"); a player sees the Club's players, sessions and Leaderboard blocks too - the
+// rest of Clubs part 2 is tests/probe_clubs_pages.js.)
 // Flows: signed out, /manage goes to sign in with ?next=/manage and comes back; the owner's Club made through
 // the API (owner on /manage); 📐 the join box fits the 23-character code with Join beside it (390px too), the
 // request form's fields and button the same width; a second user joins with the code on /manage - in at once -
@@ -200,7 +203,7 @@ async function signIn(u) {
       }));
       return {
         name: c.querySelector("h2").textContent, facts: c.querySelector(".facts").textContent, top: c.querySelector(":scope > p.status").textContent,
-        blocks: ["you", "requests", "members", "code", "invite", "contacts", "settings", "activity"].filter(shown),
+        blocks: ["you", "requests", "roster", "sessions", "leaderboard", "members", "code", "invite", "contacts", "settings", "activity"].filter(shown),
         you: blk("you").textContent, youButtons: [...blk("you").querySelectorAll("button")].map((b) => b.textContent.trim()),
         requests: shown("requests") ? rows("requests") : null, requestsText: blk("requests").textContent, members: shown("members") ? rows("members") : null,
         invites: shown("invite") ? rows("invite") : null, code: shown("code") ? c.querySelector(".code").textContent : null,
@@ -340,7 +343,7 @@ async function signIn(u) {
     check("Pete's list: the Club - Player, 2 members", rows.length === 1 && rows[0].role === "Player" && /2 members/.test(rows[0].sub), rows);
     await openSession(p, SNAME);
     st = await panelState(p);
-    check("Pete opens it: “You can see this Club's games and scores, but not change them.”, Ask to be a manager, Leave this Club… - no members, code, invitations, contacts or settings", /can see this Club's games and scores, but not change them/.test(st.you) && st.youButtons.join() === "Ask to be a manager,Leave this Club…" && st.blocks.join() === "you", st);
+    check("Pete opens it: “You can see this Club's games and scores, but not change them.”, Ask to be a manager, Leave this Club… - the players, sessions and Leaderboard; no members, code, invitations, contacts or settings", /can see this Club's games and scores, but not change them/.test(st.you) && st.youButtons.join() === "Ask to be a manager,Leave this Club…" && st.blocks.join() === "you,roster,sessions,leaderboard", st);
     if (OUT) await shot(p, "player_session");
     const forced = await p.evaluate((id) => fetch("/api/account/spaces/" + id + "/invite-code", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then((r) => r.status), SPACE);
     check("…a player forcing a new invite code through the API: 403", forced === 403, forced);
@@ -378,14 +381,14 @@ async function signIn(u) {
     await rt.click("#alsoManager");
     await rt.click("#joinBtn");
     s = await waitText(rt, "#joinStatus", /waits/);
-    check("Rita, with the code, ticking “Also ask to be a manager”: “You're in <the Club> as a player. Your request to manage it waits for its owner or the site manager.”", s === "You're in " + SNAME + " as a player. Your request to manage it waits for its owner or the site manager.", s);
+    check("Rita, with the code, ticking “Also ask to be a manager”: “You're in <the Club> as a player. Your request to manage it waits for its owner or a super manager.”", s === "You're in " + SNAME + " as a player. Your request to manage it waits for its owner or a super manager.", s);
     const notice = await outbox(olive.email);
     check("…the owner gets the short email (no names, no Club name, a link to /manage)", notice.some((x) => x.kind === "manager-request" && /\/manage$/.test(x.link) && !x.text.includes("Rita") && !x.text.includes("Tuesday")), notice.map((x) => [x.kind, x.link]));
     await m.click("#spaceCard .toolbar button.secondary");
     await m.waitForFunction(() => /Rita/.test(document.querySelector("[data-block=requests]").textContent), { timeout: 8000 }).catch(() => {});
     st = await panelState(m);
     const ritaForMona = (st.requests || []).find((x) => x.title === "Rita Requests");
-    check("Mona (manager) sees Rita's manager request - no Approve/Deny: “Only the owner or the site manager can answer this one.”", ritaForMona && ritaForMona.badges.includes("Wants to be a manager") && !ritaForMona.buttons.length && /Only the owner or the site manager can answer this one/.test(ritaForMona.text), st.requests);
+    check("Mona (manager) sees Rita's manager request - no Approve/Deny: “Only the owner or a super manager can answer this one.”", ritaForMona && ritaForMona.badges.includes("Wants to be a manager") && !ritaForMona.buttons.length && /Only the owner or a super manager can answer this one/.test(ritaForMona.text), st.requests);
     const ritaReq = (await call(olive, "GET", "spaces/" + SPACE)).data.space.requests.find((x) => x.kind === "manager");
     r = await call(mona, "POST", "spaces/" + SPACE + "/requests/" + ritaReq.id + "/approve", {});
     check("…forced through the API: 403 forbidden", r.status === 403 && r.data.error === "forbidden", r);
@@ -407,7 +410,7 @@ async function signIn(u) {
     await confirmYes(m);
     s = await topNote(m, /doesn't allow/);
     st = await panelState(m);
-    check("Mona demoted meanwhile (by the owner), presses Remove: 403 - “Your role in this Club doesn't allow that.”, redrawn as a player (no members)", s === "Your role in this Club doesn't allow that." && st.blocks.join() === "you" && /Player/.test(st.facts), { s, st });
+    check("Mona demoted meanwhile (by the owner), presses Remove: 403 - “Your role in this Club doesn't allow that.”, redrawn as a player (no members)", s === "Your role in this Club doesn't allow that." && st.blocks.join() === "you,roster,sessions,leaderboard" && /Player/.test(st.facts), { s, st });
     check("…and Pete is still in", (await call(olive, "GET", "spaces/" + SPACE)).data.space.members.some((x) => x.userId === peteId));
     await call(olive, "POST", "spaces/" + SPACE + "/members/" + monaId + "/role", { role: "manager" });
 
@@ -418,7 +421,7 @@ async function signIn(u) {
     await openSession(sm, SNAME);
     await clickButton(sm, "#spaceCard [data-block=you]", "Ask to be a manager");
     s = await blockNote(sm, "you", /waiting/);
-    check("Sam (player): Ask to be a manager - “Your request is waiting for the owner or the site manager.”", s === "Your request is waiting for the owner or the site manager.", s);
+    check("Sam (player): Ask to be a manager - “Your request is waiting for the owner or a super manager.”", s === "Your request is waiting for the owner or a super manager.", s);
     const adminMails = await outbox(ADMIN_EMAIL);
     check("…the site manager gets the short email, its link /admin", adminMails.some((x) => x.kind === "manager-request" && /\/admin$/.test(x.link)), adminMails.map((x) => [x.kind, x.link]));
     // (the site manager's address before its one password reset: /admin says how - and nothing else)
@@ -648,11 +651,24 @@ async function signIn(u) {
     const NAME2 = "Tuesday Night 8-Ball";
     await o.select("#sp-transfer", monaId);
     await clickButton(o, "#spaceCard [data-block=settings]", "Hand over…");
-    check("Hand over…: asks first - “Hand <the Club> over to Mona Manager? Only they or the site manager can hand it back.”", (await confirmText(o)) === "Hand " + NAME2 + " over to Mona Manager? Only they or the site manager can hand it back.", await confirmText(o));
+    check("Hand over…: asks first - “Offer <the Club> to Mona Manager? Once they accept, they own it and you become a manager.”", (await confirmText(o)) === "Offer " + NAME2 + " to Mona Manager? Once they accept, they own it and you become a manager.", await confirmText(o));
     await confirmYes(o);
-    s = await topNote(o, /owns the Club now/);
+    s = await blockNote(o, "settings", /Offered to/);
     st = await panelState(o);
-    check("…“Mona Manager owns the Club now.” - Olive now Manager, the Club's own block gone for her", s === "Mona Manager owns the Club now." && /Manager/.test(st.facts) && !st.blocks.includes("settings") && roleOf(st, "Mona Manager") === "Owner" && roleOf(st, "Olive Owner") === "Manager", { s, st });
+    const waitingLine = await o.$eval("#sp-handover-waiting", (e) => e.textContent).catch(() => "");
+    check("…an offer (2026-12-07): “Offered to Mona Manager. They'll find it on their Clubs page…” - “waiting for them to accept”, Olive still the owner", s === "Offered to Mona Manager. They'll find it on their Clubs page and have 14 days to accept." && /^Offered to Mona Manager: waiting for them to accept, until /.test(waitingLine) && /Owner/.test(st.facts), { s, waitingLine, facts: st.facts });
+    // (Mona accepts it from her list: "Clubs offered to you")
+    await openManage(m);
+    await m.waitForFunction(() => !document.getElementById("handoversCard").hidden, { timeout: 8000 }).catch(() => {});
+    const offered = await m.evaluate(() => [...document.querySelectorAll("#handoverList > li")].map((li) => li.textContent));
+    check("…Mona's /manage: “Clubs offered to you” - the Club, “Its owner wants to hand it to you…”, Accept the Club", offered.length === 1 && offered[0].includes(NAME2) && /Its owner wants to hand it to you/.test(offered[0]) && /Accept the Club/.test(offered[0]), offered);
+    await clickButton(m, "#handoverList", "Accept the Club");
+    s = await waitText(m, "#status", /You own/);
+    check("…Accept the Club: “You own <the Club> now.” - the offer gone", s === "You own " + NAME2 + " now." && (await m.$eval("#handoversCard", (e) => e.hidden)), s);
+    await o.click("#spaceCard .toolbar button.secondary");
+    await o.waitForFunction(() => /Manager/.test(document.querySelector("#spaceCard .facts").textContent), { timeout: 8000 }).catch(() => {});
+    st = await panelState(o);
+    check("…Olive (🔄 Refresh): Manager now, the Club's own block gone for her; Mona the owner", /Manager/.test(st.facts) && !st.blocks.includes("settings") && roleOf(st, "Mona Manager") === "Owner" && roleOf(st, "Olive Owner") === "Manager", st);
     // the hostile session: deleted by its owner (the name typed first)
     await clickButton(hk, "#spaceCard [data-block=settings]", "Delete this Club…");
     const delQ = await confirmText(hk);
@@ -665,7 +681,7 @@ async function signIn(u) {
     await confirmYes(hk);
     s = await waitText(hk, "#status", /is deleted/);
     rows = await listRows(hk);
-    check("…deleted: back on the list - “<name> is deleted. The site manager can bring it back within 30 days.”, gone from the list", s === HOSTILE_SESSION + " is deleted. The site manager can bring it back within 30 days." && !rows.some((x) => x.name === HOSTILE_SESSION) && !(await hk.evaluate(() => document.getElementById("listView").hidden)), { s, rows });
+    check("…deleted: back on the list - “<name> is deleted. A super manager can bring it back within 30 days.”, gone from the list", s === HOSTILE_SESSION + " is deleted. A super manager can bring it back within 30 days." && !rows.some((x) => x.name === HOSTILE_SESSION) && !(await hk.evaluate(() => document.getElementById("listView").hidden)), { s, rows });
     check("…no dialog was used (window.confirm / alert)", !errors.some((e) => /a dialog/.test(e)));
 
     // ---- restore on /admin; the site manager's other lists ----
@@ -678,7 +694,7 @@ async function signIn(u) {
     await ad.waitForFunction(() => !document.getElementById("spaceView").hidden && document.getElementById("ad-name").textContent, { timeout: 8000 }).catch(() => {});
     await sleep(200);
     st = await panelState(ad);
-    check("…opened: Deleted, “You see this Club as the site manager.”, the members (read only), Restore this Club", /Deleted/.test(st.facts) && /as the site manager/.test(st.you) && st.members && st.members.every((x) => !x.buttons.length) && st.blocks.includes("settings") && !st.blocks.includes("requests"), st);
+    check("…opened: Deleted, “You see this Club as a super manager.”, the members (read only), Restore this Club", /Deleted/.test(st.facts) && /as a super manager/.test(st.you) && st.members && st.members.every((x) => !x.buttons.length) && st.blocks.includes("settings") && !st.blocks.includes("requests"), st);
     check("…the page's address still /admin", (await here(ad)) === "/admin");
     await clickButton(ad, "#spaceCard [data-block=settings]", "Restore this Club");
     s = await topNote(ad, /Restored/);
@@ -698,14 +714,14 @@ async function signIn(u) {
     await ad.evaluate(() => document.querySelector("#sessionList button.open-row").click());
     await ad.waitForFunction(() => [...document.querySelectorAll("#spaceCard [data-block=members] .row-title")].some((t) => t.textContent === "Ivy Invitee"), { timeout: 8000 }).catch(() => {});
     st = await panelState(ad);
-    check("…opened by the site manager: Site manager, every block (they may do everything)", /Site manager/.test(st.facts) && ["requests", "members", "code", "invite", "settings", "activity"].every((b) => st.blocks.includes(b)) && st.members.find((x) => x.title === "Ivy Invitee").buttons.includes("Make manager"), st);
+    check("…opened by the site manager: Super manager, every block (they may do everything)", /Super manager/.test(st.facts) && ["requests", "members", "code", "invite", "settings", "activity"].every((b) => st.blocks.includes(b)) && st.members.find((x) => x.title === "Ivy Invitee").buttons.includes("Make manager"), st);
     await clickRow(ad, "members", "Ivy Invitee", "Make manager");
     s = await blockNote(ad, "members", /manager now/);
     check("…Make manager: “Ivy Invitee is a manager now.”", s === "Ivy Invitee is a manager now.", s);
     await clickButton(ad, "#spaceCard [data-block=activity]", "Show the activity");
     await ad.waitForFunction(() => document.querySelectorAll("#spaceCard ul.events li").length > 3, { timeout: 8000 }).catch(() => {});
     const acts = await ad.$$eval("#spaceCard ul.events li", (lis) => lis.map((li) => li.textContent));
-    check("…its activity: newest first - “Site Admin made Ivy Invitee a manager (as the site manager)”, the hand-over", /^Site Admin made Ivy Invitee a manager\(as the site manager\)/.test(acts[0]) && acts.some((t) => /Olive Owner handed the Club over to Mona Manager/.test(t)), acts.slice(0, 6));
+    check("…its activity: newest first - “Site Admin made Ivy Invitee a manager (as a super manager)”, the hand-over offered and accepted", /^Site Admin made Ivy Invitee a manager\(as a super manager\)/.test(acts[0]) && acts.some((t) => /Olive Owner offered the Club to Mona Manager/.test(t)) && acts.some((t) => /Mona Manager accepted the hand-over and owns the Club now/.test(t)), acts.slice(0, 8));
     const firstPage = acts.length;
     const moreShown = await clickButton(ad, "#spaceCard [data-block=activity]", "Show more");
     await ad.waitForFunction((n) => document.querySelectorAll("#spaceCard ul.events li").length > n, { timeout: 8000 }, firstPage).catch(() => {});
@@ -758,7 +774,7 @@ async function signIn(u) {
     await p.waitForFunction(() => !document.getElementById("denied").hidden, { timeout: 8000 }).catch(() => {});
     const na = await p.evaluate(() => ({ denied: document.getElementById("denied").textContent.trim(), ui: !document.getElementById("adminUi").hidden, lists: ["sessionList", "requestList", "managerList", "accountList", "eventList"].map((id) => document.getElementById(id).children.length).reduce((a, b) => a + b, 0), refresh: !document.getElementById("refreshBtn").hidden }));
     const adminCalls = requests.slice(before).filter((x) => x.page === p && /\/api\/account\/admin\//.test(x.url));
-    check("a signed-in non-admin on /admin: “This page is for the site manager.” - no tabs, no rows, no /admin/* request", na.denied === "This page is for the site manager." && !na.ui && na.lists === 0 && !na.refresh && adminCalls.length === 0, { na, adminCalls: adminCalls.map((x) => x.url) });
+    check("a signed-in non-admin on /admin: “This page is for super managers.” - no tabs, no rows, no /admin/* request", na.denied === "This page is for super managers." && !na.ui && na.lists === 0 && !na.refresh && adminCalls.length === 0, { na, adminCalls: adminCalls.map((x) => x.url) });
     const signedOutAdmin = await fresh(null);
     await go(signedOutAdmin, "admin");
     await signedOutAdmin.waitForFunction(() => location.pathname === "/signin", { timeout: 8000 }).catch(() => {});

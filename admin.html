@@ -8,7 +8,7 @@
 <title>Site admin - Pool Master Counter</title>
 <link rel="icon" href="icons/favicon-32.png">
 <link rel="stylesheet" href="css/account.css?v=20261207acct3">
-<link rel="stylesheet" href="css/manage.css?v=20261207manage2">
+<link rel="stylesheet" href="css/manage.css?v=20261207clubs3">
 </head>
 <body>
 <!-- 🛡 The site manager's page (ADMIN_EMAILS - GET /api/account/me says siteManager): every session (search,
@@ -17,7 +17,13 @@
      every owner and manager, accounts by email, the activity of all sessions. Anyone else signed in: "This
      page is for the site manager" and nothing else - no data asked for. Not signed in: sign in, then back.
      No usage tracking; nothing in the address but /admin (the searches go to the API, never into this page's
-     address). -->
+     address).
+     🏛 Clubs part 2 (docs/clubs-api.md): for super managers (GET /me says superManager - the ADMIN_EMAILS address,
+     or one another super manager named, each with its one "Forgot password" proof). The Clubs list shows each serial
+     number and finds a Club by it (C-000123, c123, 123); an opened Club has its players, sessions, games and
+     Leaderboard; 🦸 Super managers: the list, name another by the email of a confirmed account (the answer never
+     says whether the address has one), remove one (never the last, never an ADMIN_EMAILS one); 🧮 the ratings
+     check and the pending replay, by hand. -->
 <header class="acct-top">
   <p class="brand">🎱 Pool Master Counter</p>
   <div class="top-links">
@@ -33,10 +39,10 @@
     </div>
     <p class="status" id="status" role="status" aria-live="polite" tabindex="-1"></p>
     <p class="intro" id="loading" data-i18n="acct.loading">Loading…</p>
-    <div class="denied" id="denied" hidden><p data-i18n="admin.notForYou">This page is for the site manager.</p></div>
-    <!-- (the site manager's own address, before its one reset - GET /me's siteManagerSetup, said to that account only) -->
+    <div class="denied" id="denied" hidden><p data-i18n="admin.notForYou">This page is for super managers.</p></div>
+    <!-- (a super manager's own address, before its one reset - GET /me's superManagerSetup, said to that account only) -->
     <div class="denied" id="setupNeeded" hidden>
-      <p data-i18n="admin.setupNeeded">To switch on the site manager's rights, choose a new password once with “Forgot your password?”. It proves this email address is yours. Then sign in again.</p>
+      <p data-i18n="admin.setupNeeded">To switch on your super manager rights, choose a new password once with “Forgot your password?”. It proves this email address is yours. Then sign in again.</p>
       <p><a class="cta" data-page="forgot-password" href="forgot-password.html" data-i18n="acct.forgotLink">Forgot your password?</a></p>
     </div>
 
@@ -47,12 +53,13 @@
         <button type="button" role="tab" id="tabBtn-managers" aria-controls="tab-managers" data-tab="managers" data-i18n="admin.tabManagers">Managers</button>
         <button type="button" role="tab" id="tabBtn-accounts" aria-controls="tab-accounts" data-tab="accounts" data-i18n="admin.tabAccounts">Accounts</button>
         <button type="button" role="tab" id="tabBtn-activity" aria-controls="tab-activity" data-tab="activity" data-i18n="admin.tabActivity">Activity</button>
+        <button type="button" role="tab" id="tabBtn-supers" aria-controls="tab-supers" data-tab="supers" data-i18n="admin.tabSupers">Super managers</button>
       </div>
 
       <section id="tab-sessions" role="tabpanel" aria-labelledby="tabBtn-sessions" hidden>
         <form id="sessionSearch" class="search" method="post" novalidate>
           <div class="field">
-            <label for="sessionQ" data-i18n="admin.sessionSearchLabel">Club name or owner's email</label>
+            <label for="sessionQ" data-i18n="admin.clubSearchLabel">Club name, number (C-000123) or owner's email</label>
             <input id="sessionQ" type="search" maxlength="64" autocomplete="off" spellcheck="false" autocapitalize="none">
           </div>
           <div class="field">
@@ -110,6 +117,32 @@
         <ul class="events" id="eventList"></ul>
         <div class="row-actions" style="margin-top:12px"><button type="button" class="small-btn" id="activityMore" data-i18n="manage.showMore" hidden>Show more</button></div>
       </section>
+
+      <!-- 🦸 super managers: the list, name one, remove one; 🧮 the ratings, by hand -->
+      <section id="tab-supers" role="tabpanel" aria-labelledby="tabBtn-supers" hidden>
+        <p class="help" data-i18n="admin.supersHelp">Super managers manage every Club. Name another one by the email address of their confirmed account.</p>
+        <form id="superForm" class="search two" method="post" novalidate>
+          <div class="field">
+            <label for="superEmail" data-i18n="admin.superEmailLabel">Their account's email</label>
+            <input id="superEmail" name="email" type="email" maxlength="254" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="superEmail-error">
+            <p class="field-error" id="superEmail-error" hidden></p>
+          </div>
+          <button type="submit" class="secondary" data-i18n="admin.superName">Name a super manager</button>
+        </form>
+        <p class="status" id="supersStatus" role="status" aria-live="polite"></p>
+        <ul class="rows" id="superList"></ul>
+
+        <section class="block" id="ratingsBlock" aria-labelledby="ratingsTitle">
+          <h3 id="ratingsTitle" data-i18n="admin.ratingsTitle">🧮 Ratings</h3>
+          <p class="help" data-i18n="admin.ratingsHelp">The server works out every rating from the games. Check that they all match, or finish work left for later.</p>
+          <p class="status" id="ratingsStatus" role="status" aria-live="polite"></p>
+          <div class="row-actions">
+            <button type="button" class="small-btn" id="ratingsCheck" data-i18n="admin.ratingsCheck">Check the ratings</button>
+            <button type="button" class="small-btn" id="ratingsSettle" data-i18n="admin.ratingsSettle">Work out pending ratings</button>
+          </div>
+          <ul class="differences" id="ratingsDifferences" hidden></ul>
+        </section>
+      </section>
     </div>
   </section>
 
@@ -119,13 +152,14 @@
 </main>
 <script src="js/camera-i18n.js?v=20261206acct"></script>
 <script src="js/account-client.js?v=20261207acct7"></script>
-<script src="js/spaces-client.js?v=20261207manage2"></script>
+<script src="js/spaces-client.js?v=20261207clubs3"></script>
 <script>
 (function () {
   var A = window.PMCAccount, S = window.PMCSpaces, el = S.el, add = S.add;
   var $ = function (id) { return document.getElementById(id); };
   var gate = $("gate"), ui = $("adminUi"), spaceView = $("spaceView"), statusEl = $("status");
-  var TABS = ["sessions", "requests", "managers", "accounts", "activity"];
+  var TABS = ["sessions", "requests", "managers", "accounts", "activity", "supers"];
+  var myId = null; // (my own account: "(you)" in the super managers' list)
   var current = null;
   var names = Object.create(null); // session id → its name, as the lists gave it (the activity has ids only)
 
@@ -152,7 +186,7 @@
     $("denied").hidden = false;
     $("setupNeeded").hidden = true;
     S.note(statusEl, "", null);
-    ["sessionList", "requestList", "managerList", "accountList", "eventList"].forEach(function (id) { S.clear($(id)); });
+    ["sessionList", "requestList", "managerList", "accountList", "eventList", "superList"].forEach(function (id) { S.clear($(id)); });
   }
   // an admin answer that didn't go through
   function failed(r, target) {
@@ -274,6 +308,8 @@
       var main = add(el("span", "row-main"), el("bdi", "row-title", s.name),
         typeof s.deletedAt === "number" ? S.say(el("span", "badge state-deleted"), "manage.deletedBadge", "Deleted") : null);
       var sub = el("span", "row-sub");
+      // (its serial number - the one the search finds too)
+      if (S.serial(s.serial)) main.appendChild(S.say(el("span", "serial"), "manage.serialShort", "№ {{serial}}", { serial: s.serial }));
       var owner = s.owner ? S.personName(s.owner) : "";
       if (owner) sub.appendChild(S.sentence(el("span"), "admin.ownedBy", "owner: {{name}}", { name: S.who(owner + (s.owner.name && s.owner.email ? " - " + s.owner.email : "")) }));
       else sub.appendChild(S.say(el("span"), "admin.noOwner", "no owner"));
@@ -281,6 +317,10 @@
       add(sub, document.createTextNode(" · "), S.say(el("span"), w[0], w[1], w[2]));
       w = countWords(Number(s.managerCount) || 0, "1 manager", "{{n}} managers", "admin.managerCountOne", "admin.managerCount");
       add(sub, document.createTextNode(" · "), S.say(el("span"), w[0], w[1], w[2]));
+      if (typeof s.gameCount === "number") {
+        w = countWords(s.gameCount, "1 game", "{{n}} games", "manage.gameCountOne", "manage.gameCount");
+        add(sub, document.createTextNode(" · "), S.say(el("span"), w[0], w[1], w[2]));
+      }
       add(sub, document.createTextNode(" · "), S.say(el("span"), "manage.createdOn", "Started {{date}}", { date: S.day(s.createdAt) }));
       if (typeof s.purgeAt === "number") add(sub, document.createTextNode(" · "), S.say(el("span"), "admin.purgeOn", "gone for good {{date}}", { date: S.day(s.purgeAt) }));
       add(b, main, sub);
@@ -369,7 +409,7 @@
       var main = add(el("div", "row-main"), el("bdi", "row-title", a.email),
         a.emailVerified ? S.say(el("span", "badge ok"), "acct.verified", "✓ Confirmed") : S.say(el("span", "badge warn"), "acct.notVerified", "Not confirmed yet"),
         a.disabled ? S.say(el("span", "badge state-deleted"), "admin.disabled", "Disabled") : null,
-        a.siteManager ? S.say(el("span", "badge role-owner"), "manage.siteManagerBadge", "Site manager") : null);
+        a.superManager === true ? S.say(el("span", "badge role-owner"), "manage.siteManagerBadge", "Super manager") : null);
       var sub = el("div", "row-sub");
       if (a.name) add(sub, el("bdi", null, a.name), document.createTextNode(" · "));
       add(sub, S.say(el("span"), "admin.accountCounts", "owns {{owned}} · in {{in}}", { owned: Number(a.ownedSpaces) || 0, "in": Number(a.memberships) || 0 }), document.createTextNode(" · "),
@@ -384,7 +424,7 @@
           S.busy(show, false);
           if (!r.ok) { failed(r, $("accountsStatus")); return; }
           S.clear(box);
-          // (📞 the phone number given at sign-up - here, to the site manager, and to its owner only: never to a
+          // (📞 the phone number given at sign-up - here, to super managers, and to its owner only: never to a
           // Club's managers or players)
           var phone = r.data.account && typeof r.data.account.phone === "string" ? r.data.account.phone : "";
           box.appendChild(phone ? S.sentence(el("p", "row-sub account-phone"), "admin.accountPhone", "Phone: {{phone}}", { phone: S.who(phone) })
@@ -429,16 +469,123 @@
     }
   });
 
-  // ---- a site manager? (not signed in: sign in, then back here) ----
+  // 🦸 the super managers: who, since when, named by whom, whether their rights are on yet (a named account's switch
+  // on once it has set its password with "Forgot password"); name one by email (the same answer for any address);
+  // remove a named one - never an ADMIN_EMAILS one (no button), never the last (the server says so)
+  lists.supers = { loaded: false };
+  var supersTicket = 0;
+  lists.supers.load = function () {
+    var mine = ++supersTicket, btn = $("refreshBtn"), status = $("supersStatus");
+    S.busy(btn, true);
+    return A.api("GET", "admin/super-managers").then(function (r) {
+      S.busy(btn, false);
+      if (mine !== supersTicket) return;
+      if (!r.ok) { failed(r, status); return; }
+      lists.supers.loaded = true;
+      var ul = S.clear($("superList"));
+      var rows = (Array.isArray(r.data.superManagers) ? r.data.superManagers : []).filter(function (x) { return x && S.isId(x.userId); });
+      if (!rows.length) ul.appendChild(add(el("li", "plain"), S.say(el("p", "empty"), "admin.noSupers", "No super managers found.")));
+      rows.forEach(function (x) { ul.appendChild(superRow(x)); });
+    });
+  };
+  function superRow(x) {
+    var li = el("li");
+    li.setAttribute("data-super", x.userId);
+    var name = typeof x.name === "string" && x.name ? x.name : typeof x.email === "string" ? x.email : "";
+    var main = add(el("div", "row-main"), el("bdi", "row-title", name),
+      x.active === true ? S.say(el("span", "badge state-approved"), "admin.superActive", "Rights on")
+        : x.setupNeeded === true ? S.say(el("span", "badge state-pending"), "admin.superSetup", "Waiting for their password reset")
+        : S.say(el("span", "badge state-other"), "admin.superOff", "Rights off"),
+      x.source === "env" ? S.say(el("span", "badge role-owner"), "admin.superEnv", "From the site's settings") : null,
+      x.userId === myId ? S.say(el("span", "muted"), "manage.you", "(you)") : null);
+    var sub = el("div", "row-sub");
+    if (x.name && x.email) add(sub, el("bdi", null, x.email), document.createTextNode(" · "));
+    if (x.namedBy && typeof x.namedBy.email === "string") sub.appendChild(S.sentence(el("span"), "admin.superNamedBy", "named by {{email}} on {{date}}", { email: S.who(x.namedBy.email), date: S.day(x.namedAt) }));
+    else sub.appendChild(S.say(el("span"), "admin.since", "since {{date}}", { date: S.day(x.namedAt) }));
+    add(li, main, sub);
+    if (x.source === "named") {
+      var row = el("div", "row-actions");
+      var remove = S.button("small-btn danger", "admin.superRemove", "Remove…");
+      remove.addEventListener("click", function () {
+        S.confirm(row, {
+          words: x.userId === myId ? ["admin.superRemoveSelf", "Stop being a super manager yourself? This page closes for you at once."]
+            : ["admin.superRemoveConfirm", "Remove {{name}} as a super manager? They keep their account and their Clubs.", { name: S.who(name) }],
+          yes: ["admin.superRemoveYes", "Remove"],
+          onYes: function () {
+            return A.api("POST", S.path("admin", "super-managers", x.userId, "remove"), {}).then(function (r) {
+              if (r.ok) {
+                if (x.userId === myId) { denied(); return; }
+                return lists.supers.load().then(function () { S.note($("supersStatus"), "ok", ["admin.superRemoved", "{{name}} isn't a super manager any more.", { name: S.who(name) }]); });
+              }
+              if (failed(r, $("supersStatus"))) return;
+              S.note($("supersStatus"), "error", S.words(r.error, "super"));
+              if (r.status === 404) return lists.supers.load();
+            });
+          }
+        });
+      });
+      li.appendChild(add(row, remove));
+    }
+    return li;
+  }
+  var sf = A.form($("superForm"), null);
+  sf.onSubmit(function () {
+    S.note($("supersStatus"), "", null);
+    if (!sf.check([{ name: "email", required: ["admin.errSuperEmail", "Enter the email address of their account."], email: true }])) return;
+    return A.api("POST", "admin/super-managers", { email: sf.field("email").value.trim() }).then(function (r) {
+      if (r.ok) {
+        sf.field("email").value = "";
+        // (the same words whoever the address is: whether it has an account isn't said)
+        return lists.supers.load().then(function () { S.note($("supersStatus"), "ok", ["admin.superNamed", "If that address belongs to a confirmed account, it's a super manager now. Its rights switch on once it sets its password with “Forgot your password?”."]); });
+      }
+      if (S.signedOut(r)) { S.toSignIn(); return "leave"; }
+      if (r.error.field === "email") { sf.error("email", ["acct.errEmailInvalid", "Enter an email address like name@example.com."]); return sf.field("email"); }
+      failed(r, $("supersStatus"));
+    });
+  });
+
+  // 🧮 the ratings by hand: the check (every counted game replayed with js/lib/rating.js against what's stored) and the
+  // replay left for later (a long import's) worked out now
+  $("ratingsCheck").addEventListener("click", function () {
+    var btn = $("ratingsCheck"), st = $("ratingsStatus"), ul = $("ratingsDifferences");
+    S.busy(btn, true);
+    S.note(st, "info", ["admin.ratingsChecking", "Checking every game…"]);
+    ul.hidden = true;
+    A.api("GET", "admin/ratings/check").then(function (r) {
+      S.busy(btn, false);
+      if (!r.ok) { failed(r, st); return; }
+      var d = r.data, diffs = Array.isArray(d.differences) ? d.differences.filter(function (x) { return typeof x === "string"; }) : [];
+      if (d.ok === true) { S.note(st, "ok", ["admin.ratingsOk", "Every rating matches. Games: {{games}}, players: {{players}}.", { games: Number(d.games) || 0, players: Number(d.players) || 0 }]); return; }
+      S.note(st, "error", ["admin.ratingsDiffer", "Differences found: {{n}} (the first ones below). Work out pending ratings, then check again.", { n: diffs.length }]);
+      S.clear(ul);
+      diffs.slice(0, 20).forEach(function (x) { ul.appendChild(el("li", null, x)); });
+      ul.hidden = !diffs.length;
+    });
+  });
+  $("ratingsSettle").addEventListener("click", function () {
+    var btn = $("ratingsSettle"), st = $("ratingsStatus");
+    S.busy(btn, true);
+    A.api("POST", "admin/ratings/settle", {}).then(function (r) {
+      S.busy(btn, false);
+      if (!r.ok) { failed(r, st); return; }
+      var d = r.data;
+      S.note(st, d.done === true ? "ok" : "info", d.done === true
+        ? ["admin.ratingsSettled", "Done. Games looked at: {{walked}}, worked out again: {{recomputed}}.", { walked: Number(d.walked) || 0, recomputed: Number(d.recomputed) || 0 }]
+        : ["admin.ratingsMore", "Games looked at: {{walked}}, worked out again: {{recomputed}}. More is left: press again.", { walked: Number(d.walked) || 0, recomputed: Number(d.recomputed) || 0 }]);
+    });
+  });
+
+  // ---- a super manager? (GET /me's superManager - not signed in: sign in, then back here) ----
   A.me().then(function (user) {
     if (user === null) { S.toSignIn(); return; }
     $("loading").hidden = true;
     if (user.error) { S.note(statusEl, "error", S.words(user.error)); return; }
-    if (user.siteManager !== true) {
+    if (user.superManager !== true) {
       denied();
-      if (user.siteManagerSetup === true) { $("denied").hidden = true; $("setupNeeded").hidden = false; }
+      if (user.superManagerSetup === true) { $("denied").hidden = true; $("setupNeeded").hidden = false; }
       return;
     }
+    myId = typeof user.id === "string" ? user.id : null;
     ui.hidden = false;
     $("refreshBtn").hidden = false;
     showTab("sessions");

@@ -30,7 +30,7 @@
         </div>
         <div><dt data-i18n="acct.phone">Phone number</dt><dd id="userPhone"></dd></div>
       </dl>
-      <!-- 👥 shared sessions (manage.html) - and, for a site manager (GET /me says siteManager), admin.html -->
+      <!-- 👥 my Clubs (manage.html) - and, for a super manager (GET /me says superManager), admin.html -->
       <p class="actions space-links" style="margin-top:20px">
         <a class="btn" id="manageLink" data-page="manage" href="manage.html" data-i18n="manage.linkFromAccount">👥 Manage my Clubs</a>
         <a class="btn" id="adminLink" data-page="admin" href="admin.html" data-i18n="admin.linkFromAccount" hidden>🛡 Site admin</a>
@@ -112,7 +112,7 @@
     $("userEmail").textContent = user.email || "";
     drawPhone(user.phone);
     $("pwUser").value = user.email || "";
-    $("adminLink").hidden = user.siteManager !== true;
+    $("adminLink").hidden = user.superManager !== true;
     var badge = $("verifiedBadge");
     badge.className = "badge " + (user.emailVerified ? "ok" : "warn");
     A.say(badge, user.emailVerified ? ["acct.verified", "✓ Confirmed"] : ["acct.notVerified", "Not confirmed yet"]);
