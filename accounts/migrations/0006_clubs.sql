@@ -251,8 +251,9 @@ CREATE INDEX imports_owner ON imports(uploaded_by, created_at);
 CREATE INDEX imports_expires ON imports(expires_at);
 
 -- An imported player (by the backup's name, folded): the contact details its contacts had (normalised; dropped
--- when they don't pass the account checks), how many staged games they're in, and - once the merge has decided -
--- the player they became (a retried merge doesn't make them twice).
+-- when they don't pass the account checks), how many staged games they're in, its automatic match (the same email
+-- AND phone as a player anywhere - looked up once, within the uploader's daily allowance of such lookups:
+-- auto_checked), and - once the merge has decided - the player they became (a retried merge doesn't make them twice).
 CREATE TABLE import_players (
   import_id         TEXT NOT NULL REFERENCES imports(id) ON DELETE CASCADE,
   name_key          TEXT NOT NULL,
@@ -260,6 +261,8 @@ CREATE TABLE import_players (
   email_norm        TEXT,
   phone_norm        TEXT,
   games             INTEGER NOT NULL DEFAULT 0,
+  auto_checked      INTEGER NOT NULL DEFAULT 0 CHECK (auto_checked IN (0, 1)),
+  auto_player_id    TEXT REFERENCES players(id),
   mapped_player_id  TEXT REFERENCES players(id),
   PRIMARY KEY (import_id, name_key)
 );

@@ -583,7 +583,8 @@ export async function insertGames(
   if (games.length === 0) return { kind: 'ok', inserted: [] };
   const n = games.length;
   const days = new Map<string, number>();
-  for (const g of games) if (!days.has(g.day) || g.playedAt < days.get(g.day)!) days.set(g.day, g.playedAt);
+  // (the day sessions the games without a session of their own go into - found or made)
+  for (const g of games) if (!g.sessionId && (!days.has(g.day) || g.playedAt < days.get(g.day)!)) days.set(g.day, g.playedAt);
   const dayRows = [...days].map(([day, at]) => ({ id: newId(), day, at }));
   const gameRows = games.map((g, k) => ({
     k,
@@ -850,22 +851,21 @@ export function uncountStatements(db: SqlDatabase, pick: string, values: Array<s
  * restoration, after it; `cond` (SQL: ?1 is the Club's id, ?2... `condValues`) must be true only if that happened.
  */
 export function clubCountedStatements(db: SqlDatabase, spaceId: string, counted: 0 | 1, cond: string, condValues: Array<string | number>): SqlStatement[] {
-  const whenValues = condValues;
   if (counted === 0) {
     const pick = `SELECT g.id FROM games g WHERE g.space_id = ?1 AND g.counted = 1 AND ${cond}`;
     return [
-      ...uncountStatements(db, pick, [spaceId, ...whenValues]),
-      db.prepare(`UPDATE games SET counted = 0 WHERE space_id = ?1 AND counted = 1 AND ${cond}`).bind(spaceId, ...whenValues),
+      ...uncountStatements(db, pick, [spaceId, ...condValues]),
+      db.prepare(`UPDATE games SET counted = 0 WHERE space_id = ?1 AND counted = 1 AND ${cond}`).bind(spaceId, ...condValues),
     ];
   }
   return [
-    db.prepare(`UPDATE games SET counted = 1 WHERE space_id = ?1 AND counted = 0 AND voided_at IS NULL AND ${cond}`).bind(spaceId, ...whenValues),
+    db.prepare(`UPDATE games SET counted = 1 WHERE space_id = ?1 AND counted = 0 AND voided_at IS NULL AND ${cond}`).bind(spaceId, ...condValues),
     db
       .prepare(
         `UPDATE game_players SET counted = 1, rating_before = NULL, rating_after = NULL, games_before = NULL, delta = NULL
          WHERE counted = 0 AND game_id IN (SELECT g.id FROM games g WHERE g.space_id = ?1 AND g.counted = 1) AND ${cond}`,
       )
-      .bind(spaceId, ...whenValues),
+      .bind(spaceId, ...condValues),
     bumpRatingsEpoch(db),
   ];
 }

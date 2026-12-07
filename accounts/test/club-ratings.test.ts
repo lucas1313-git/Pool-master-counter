@@ -97,8 +97,8 @@ describe('one rating everywhere = replaying every game with js/lib/rating.js', (
     const w = await clubWorld(h);
     const { joe, bar } = await players(w);
     const r = rng(20261207);
-    const base = Date.UTC(2026, 8, 1, 19, 0, 0);
-    // 120 games over three months, recorded in a shuffled order (devices offline, nights entered afterwards)
+    const base = Date.UTC(2026, 10, 10, 19, 0, 0);
+    // 120 games over five days, recorded in a shuffled order (devices offline, nights entered afterwards)
     const games = Array.from({ length: 120 }, (_, i) => {
       const atBar = r() < 0.35;
       return { space: atBar ? w.barId : w.spaceId, game: randomGame(r, atBar ? bar : joe, new Date(base + i * 3_600_000 + Math.floor(r() * 1000)).toISOString()) };
@@ -148,7 +148,7 @@ describe('one rating everywhere = replaying every game with js/lib/rating.js', (
     await assertRatingsReplay(h, 'bar restored');
     // a second record of Luc (who only ever played Hal, at an early date) found to be Luc: one person, one rating
     const extra = await addPlayer(w.owner.client, w.spaceId, 'Luc Again');
-    await recordOk(w.manager.client, w.spaceId, { ts: nextTs(Date.UTC(2026, 9, 1, 20, 0, 0)), winners: [extra], losers: [joe[9]!] });
+    await recordOk(w.manager.client, w.spaceId, { ts: nextTs(Date.UTC(2026, 10, 7, 20, 0, 0)), winners: [extra], losers: [joe[9]!] });
     await assertRatingsReplay(h, 'before the merge');
     expectStatus(await w.owner.client.post('/players/merge', { fromPlayerId: extra, intoPlayerId: joe[0] }), 200, 'merge');
     await assertRatingsReplay(h, 'merged');

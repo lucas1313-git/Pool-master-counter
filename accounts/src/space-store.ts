@@ -270,38 +270,6 @@ export async function restoreSpace(db: SqlDatabase, spaceId: string, now: number
   return changes(r) === 1;
 }
 
-/**
- * Makes `targetId` (a manager or player of the space) its owner; the old owner becomes a manager. Only
- * the owner or a site manager. The last statement fails - rolling everything back - if the space would
- * be left without an owner, so no interleaving (a removal, another transfer) can leave it ownerless.
- */
-export async function transferOwnership(
-  db: SqlDatabase,
-  spaceId: string,
-  targetId: string,
-  actor: Actor,
-  now: number,
-): Promise<boolean> {
-  const results = await db.batch([
-    db
-      .prepare(
-        `UPDATE space_members SET role = 'manager', updated_at = ?4
-         WHERE space_id = ?1 AND role = 'owner' AND (?5 = 1 OR user_id = ?3) AND ${live(1)}
-           AND EXISTS (SELECT 1 FROM space_members t WHERE t.space_id = ?1 AND t.user_id = ?2 AND t.role IN ('manager', 'player'))`,
-      )
-      .bind(spaceId, targetId, actor.userId, now, sm(actor)),
-    db
-      .prepare(
-        `UPDATE space_members SET role = 'owner', updated_at = ?3
-         WHERE space_id = ?1 AND user_id = ?2 AND role IN ('manager', 'player')
-           AND NOT EXISTS (SELECT 1 FROM space_members o WHERE o.space_id = ?1 AND o.role = 'owner')`,
-      )
-      .bind(spaceId, targetId, now),
-    ownerGuard(db, spaceId),
-  ]);
-  return changes(results[0]) === 1 && changes(results[1]) === 1;
-}
-
 // ---- hand-overs that wait for the new owner ---------------------------------------------------
 // (security review 2026-12-07, finding 6: a Club could be handed to a stranger - who then couldn't leave it, and
 // whose allowance it used. Now the person offered it says yes first: POST /spaces/:id/transfer makes the offer,

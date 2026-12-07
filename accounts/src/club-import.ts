@@ -434,15 +434,48 @@ export interface ImportPlayerRow {
   email_norm: string | null;
   phone_norm: string | null;
   games: number;
+  auto_checked: number;
+  auto_player_id: string | null;
   mapped_player_id: string | null;
 }
 
 export async function importPlayers(db: SqlDatabase, importId: string): Promise<ImportPlayerRow[]> {
   const { results } = await db
-    .prepare('SELECT name_key, name, email_norm, phone_norm, games, mapped_player_id FROM import_players WHERE import_id = ?1 ORDER BY name_key LIMIT ?2')
+    .prepare(
+      `SELECT name_key, name, email_norm, phone_norm, games, auto_checked, auto_player_id, mapped_player_id FROM import_players
+       WHERE import_id = ?1 ORDER BY name_key LIMIT ?2`,
+    )
     .bind(importId, MAX_IMPORT_PLAYERS + 50)
     .all<ImportPlayerRow>();
   return results;
+}
+
+/**
+ * Looks up the automatic matches of the imported players that have an email AND a phone and weren't looked up yet -
+ * once each, and only if `allow(n)` says the uploader's daily allowance of such lookups covers all n of them (an
+ * import must not be a way to try thousands of address-and-number pairs: the roster's own add counts each try too).
+ * The ones past the allowance wait for the next call. Stored, so the suggestions and the merge read the same.
+ */
+export async function checkAutoMatches(db: SqlDatabase, importId: string, allow: (n: number) => Promise<boolean>): Promise<void> {
+  const { results } = await db
+    .prepare(
+      `SELECT name_key, email_norm, phone_norm FROM import_players
+       WHERE import_id = ?1 AND auto_checked = 0 AND email_norm IS NOT NULL AND phone_norm IS NOT NULL LIMIT ?2`,
+    )
+    .bind(importId, MAX_IMPORT_PLAYERS + 50)
+    .all<{ name_key: string; email_norm: string; phone_norm: string }>();
+  if (results.length === 0 || !(await allow(results.length))) return;
+  const found = await bulkFullMatches(db, results.map((r) => ({ key: r.name_key, email: r.email_norm, phone: r.phone_norm })));
+  const rows = results.map((r) => ({ k: r.name_key, p: found.get(r.name_key) ?? null }));
+  for (let i = 0; i < rows.length; i += 500) {
+    await db
+      .prepare(
+        `UPDATE import_players SET auto_checked = 1, auto_player_id = json_extract(j.value, '$.p')
+         FROM json_each(?2) AS j WHERE import_players.import_id = ?1 AND import_players.name_key = json_extract(j.value, '$.k')`,
+      )
+      .bind(importId, JSON.stringify(rows.slice(i, i + 500)))
+      .run();
+  }
 }
 
 export async function discardImport(db: SqlDatabase, importId: string, userId: string, now: number): Promise<boolean> {

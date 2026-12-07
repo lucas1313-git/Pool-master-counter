@@ -18,7 +18,7 @@ import type { AppEnv, Ctx } from './app.ts';
 import { isId, isSpaceId, newId } from './crypto.ts';
 import type { SqlDatabase } from './db.ts';
 import { ApiError, forbidden, invalidInput, notFound } from './errors.ts';
-import type { RateLimitBucket } from './rate-limit.ts';
+import { hitRateLimit, RATE_LIMITS, type RateLimitBucket } from './rate-limit.ts';
 import { countedGamesForReplay, settleRatings, storedRatings } from './club-ratings.ts';
 import {
   addToRoster,
@@ -73,7 +73,7 @@ import {
 } from './club-store.ts';
 import {
   applyPlayerMapping,
-  bulkFullMatches,
+  checkAutoMatches,
   createImport,
   discardImport,
   finishImport,
@@ -141,8 +141,14 @@ const MAX_PAGE = 100;
 const MAX_GAMES_PAGE = 200;
 /** A game's ratings worked out right away (the walk is short when the game is the latest). */
 const SETTLE_ON_RECORD = 5_000;
+/**
+ * How old a game recorded one by one may be (a device's offline queue): older games come with an import (limited to
+ * 20 merges a day). A game far in the past makes every later game of its players - and theirs - worked out again, in
+ * every Club: one by one, at the game-recording rate, that would be a cheap way to keep the replay busy.
+ */
+export const MAX_LIVE_GAME_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 /** The Leaderboard's per-player games for the app's other ranking methods (js/lib/leaderboard-methods.js). */
-const MAX_METHOD_GAMES = 5_000;
+const MAX_METHOD_GAMES = 2_000;
 const ALL_TIME_TO = 8_640_000_000_000_000; // (the largest Date)
 
 function param(c: Ctx, name: string): string | undefined {
@@ -548,8 +554,8 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     await t.readLimits(c, who);
     const { player, scope } = await visiblePlayer(c, who, param(c, 'playerId'));
     const otherParam = param(c, 'otherId');
-    const other = isId(otherParam) ? await currentPlayer(db(c), otherParam) : null;
-    const otherId = other?.id ?? (isId(otherParam) ? otherParam : null);
+    // (taken as given: a merged player's old id has no games left, so nothing - and never where it went)
+    const otherId = isId(otherParam) ? otherParam : null;
     if (!otherId) throw notFound('player');
     const limit = t.queryInt(c, 'limit', 50, 1, MAX_PAGE);
     const after = (await cursorOf(c, 'nn')) as [number, number] | null;
@@ -743,6 +749,9 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     t.need(a, 'write');
     const d = h.deps(c);
     const g = readGame(await h.body(c), d.now());
+    if (g.playedAt < d.now() - MAX_LIVE_GAME_AGE_MS) {
+      throw invalidInput('ts', 'A game more than 30 days old goes in with an import of the backup, not one by one.');
+    }
     if (g.clientId) {
       const again = await findGameByClientId(d.db, a.space.id, g.clientId);
       if (again) return c.json({ game: await oneGame(c, again), duplicate: true }, 200);
@@ -986,13 +995,26 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     return c.json({ import: importJson(fresh, await importCounts(d.db, imp.id)), added: { games: outcome.newGames, players: outcome.players }, skipped: outcome.skipped });
   });
 
+  /**
+   * The automatic matches still to look up for an import - within the uploader's daily allowance (per account and per
+   * IP: one per contact pair), all of them or none; the rest wait for the next look.
+   */
+  async function lookUpAutomatic(c: Ctx, who: Who, importId: string): Promise<void> {
+    const d = h.deps(c);
+    const rules = d.rateLimits ?? RATE_LIMITS;
+    await checkAutoMatches(d.db, importId, async (n) => {
+      if (!(await hitRateLimit(d.db, 'importMatchIp', h.ipSubject(c), d.now(), rules, n)).allowed) return false;
+      return (await hitRateLimit(d.db, 'importMatchUser', who.user.id, d.now(), rules, n)).allowed;
+    });
+  }
+
   /** The suggestions for an import: each imported player's candidates and automatic match, and the uploader's Clubs. */
   async function suggestions(c: Ctx, who: Who, imp: ImportRow) {
     const d = h.deps(c);
+    await lookUpAutomatic(c, who, imp.id);
     const players = await importPlayers(d.db, imp.id);
     const rosters = await managedRosters(d.db, who.user.id);
-    const withContacts = players.filter((p) => p.email_norm && p.phone_norm).map((p) => ({ key: p.name_key, email: p.email_norm!, phone: p.phone_norm! }));
-    const auto = await bulkFullMatches(d.db, withContacts);
+    const auto = new Map(players.filter((p) => p.auto_player_id).map((p) => [p.name_key, p.auto_player_id!]));
     const visibleIds = new Set(rosters.map((r) => r.player_id));
     const byPlayer = new Map<string, VisibleRosterRow[]>();
     for (const r of rosters) byPlayer.set(r.player_id, [...(byPlayer.get(r.player_id) ?? []), r]);
@@ -1075,14 +1097,12 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     const body = await t.input(c, ['spaceId', 'newClubName', 'players']);
     const d = h.deps(c);
     if ((body.spaceId === undefined) === (body.newClubName === undefined)) throw invalidInput('spaceId', 'Give spaceId (one of your Clubs) or newClubName - one of them.');
+    await lookUpAutomatic(c, who, imp.id);
     const staged = await importPlayers(d.db, imp.id);
     const byKey = new Map(staged.map((p) => [p.name_key, p]));
     if (!Array.isArray(body.players) || body.players.length > MAX_IMPORT_PLAYERS) throw invalidInput('players', 'players maps each imported player to a player or "new".');
-    // The mapping, checked before anything is written.
-    const auto = await bulkFullMatches(
-      d.db,
-      staged.filter((p) => p.email_norm && p.phone_norm).map((p) => ({ key: p.name_key, email: p.email_norm!, phone: p.phone_norm! })),
-    );
+    // The mapping, checked before anything is written (the automatic matches as the suggestions showed them).
+    const auto = new Map(staged.filter((p) => p.auto_player_id).map((p) => [p.name_key, p.auto_player_id!]));
     const plan = new Map<string, { kind: 'new'; name: string } | { kind: 'existing'; id: string; name: string | null }>();
     for (const [i, raw] of (body.players as unknown[]).entries()) {
       const at = `players[${i}]`;

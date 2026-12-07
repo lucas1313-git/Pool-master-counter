@@ -20,7 +20,8 @@ afterEach(() => {
 });
 
 const DAY = 24 * 60 * 60 * 1000;
-const at = (d: number, hour: number, min = 0) => new Date(Date.UTC(2026, 9, d, hour, min)).toISOString();
+// (November 18-21: the merge test records one of the backup's games live first - within the 30 days that allows)
+const at = (d: number, hour: number, min = 0) => new Date(Date.UTC(2026, 10, d + 15, hour, min)).toISOString();
 
 /** A backup's games as js/app.js keeps them: a winner's log (playerStats) and the live history (state.gameHistory). */
 function backup() {
@@ -35,11 +36,11 @@ function backup() {
       Luc: {
         name: 'Luc',
         sessions: [
-          // 20:00 and 21:00 UTC on Oct 3 - and 02:00 on Oct 4, the same night in Toronto (before 5 a.m.)
-          { date: '2026-10-03', games: [{ ...g(at(3, 20), ['Luc'], ['Bob']), result: 'won' }, { ...g(at(3, 21), ['Bob'], ['Luc']), result: 'lost', opponentNames: ['Bob'] }] },
+          // 20:00 and 21:00 UTC on Nov 18 - and 02:00 on Nov 19, the same night in Toronto (before 5 a.m.)
+          { date: '2026-11-18', games: [{ ...g(at(3, 20), ['Luc'], ['Bob']), result: 'won' }, { ...g(at(3, 21), ['Bob'], ['Luc']), result: 'lost', opponentNames: ['Bob'] }] },
         ],
       },
-      Bob: { name: 'Bob', sessions: [{ date: '2026-10-03', games: [{ ...g(at(3, 21), ['Bob'], ['Luc']), result: 'won' }, { ...g(at(3, 20), ['Luc'], ['Bob']), result: 'lost', opponentNames: ['Luc'] }] }] },
+      Bob: { name: 'Bob', sessions: [{ date: '2026-11-18', games: [{ ...g(at(3, 21), ['Bob'], ['Luc']), result: 'won' }, { ...g(at(3, 20), ['Luc'], ['Bob']), result: 'lost', opponentNames: ['Luc'] }] }] },
     },
     gameHistory: [
       g(at(4, 2), ['luc'], ['Bob', 'Dana'], { scores: { Luc: 5, BOB: 3, Dana: 1, Nobody: 9 } }),
@@ -62,8 +63,8 @@ describe('parsing a backup', () => {
     const byTs = new Map(p.games.map((g) => [new Date(g.ts).toISOString(), g]));
     assert.equal(p.games.length, 5, 'two from the logs (once each), two from the history, one league match');
     assert.deepEqual(byTs.get(at(3, 21))!.w, ['bob']);
-    assert.equal(byTs.get(at(3, 20))!.day, '2026-10-03');
-    assert.equal(byTs.get(at(4, 2))!.day, '2026-10-03', '2 a.m. in Toronto is still the night before');
+    assert.equal(byTs.get(at(3, 20))!.day, '2026-11-18');
+    assert.equal(byTs.get(at(4, 2))!.day, '2026-11-18', '2 a.m. in Toronto is still the night before');
     assert.deepEqual(byTs.get(at(4, 2))!.scores, { luc: 5, bob: 3, dana: 1 });
     assert.equal(byTs.get(at(4, 23))!.rot, true);
     assert.deepEqual(byTs.get(at(6, 20))!.league, { format: 'apa9ball', scoreA: 30, scoreB: 45 });
@@ -146,7 +147,7 @@ describe('importing a backup', () => {
     assert.equal(free.source, 'import');
     assert.equal(free.winners[0].score, 5);
     const sessions = (await w.player.client.get(`/spaces/${w.spaceId}/sessions`)).json.sessions;
-    assert.deepEqual(sessions.map((s: any) => [s.day, s.gameCount]).sort(), [['2026-10-03', 3], ['2026-10-04', 1], ['2026-10-06', 1]]);
+    assert.deepEqual(sessions.map((s: any) => [s.day, s.gameCount]).sort(), [['2026-11-18', 3], ['2026-11-19', 1], ['2026-11-21', 1]]);
     const roster = (await w.owner.client.get(`/spaces/${w.spaceId}/players`)).json.players;
     const dana = roster.find((p: any) => p.name === 'Dana');
     assert.deepEqual(dana.contact, { email: 'dana@example.com', phone: null });
@@ -182,6 +183,36 @@ describe('importing a backup', () => {
     assert.equal(r2.json.gamesAdded, 0);
     assert.equal(r2.json.duplicatesSkipped, 5);
     await assertRatingsReplay(h, 'twice');
+  });
+
+  it('automatic matches are looked up once per contact pair, within a daily allowance - an import is no way to try pairs at will', async () => {
+    h.close();
+    h = spaceHarness({ rateLimits: { importMatchUser: { limit: 3, windowMs: DAY } } });
+    const w = await clubWorld(h);
+    const luc = await addPlayer(w.manager.client, w.spaceId, 'Lucas', { email: 'luc@example.com', phone: '+15550101234' });
+    const imp = (await w.owner.client.post('/imports', {})).json.import.id;
+    const contacts: Record<string, { email: string; phone: string }> = { Luc: { email: 'luc@example.com', phone: '+15550101234' } };
+    for (let i = 0; i < 3; i++) contacts[`Probe ${i}`] = { email: `probe${i}@example.com`, phone: `+1555011${String(i).padStart(4, '0')}` };
+    expectStatus(await w.owner.client.post(`/imports/${imp}/batches`, { contacts }), 200);
+    // four pairs, an allowance of three: none looked up yet - the candidates (players the uploader sees) still come
+    let s = (await w.owner.client.get(`/imports/${imp}`)).json;
+    assert.equal(s.players.find((p: any) => p.key === 'luc').automatic, null);
+    assert.equal(await count(h, 'SELECT COUNT(*) AS n FROM import_players WHERE auto_checked = 1'), 0);
+    // the next day: all four at once, each once (asking again costs nothing)
+    h.advance(DAY + 1000);
+    s = (await w.owner.client.get(`/imports/${imp}`)).json;
+    assert.equal(s.players.find((p: any) => p.key === 'luc').automatic, null, 'still four > three');
+    h.close();
+    h = spaceHarness({ rateLimits: { importMatchUser: { limit: 4, windowMs: DAY } } });
+    const w2 = await clubWorld(h);
+    const luc2 = await addPlayer(w2.manager.client, w2.spaceId, 'Lucas', { email: 'luc@example.com', phone: '+15550101234' });
+    const imp2 = (await w2.owner.client.post('/imports', {})).json.import.id;
+    expectStatus(await w2.owner.client.post(`/imports/${imp2}/batches`, { contacts }), 200);
+    s = (await w2.owner.client.get(`/imports/${imp2}`)).json;
+    assert.deepEqual(s.players.find((p: any) => p.key === 'luc').automatic, { playerId: luc2, visible: true });
+    s = (await w2.owner.client.get(`/imports/${imp2}`)).json;
+    assert.deepEqual(s.players.find((p: any) => p.key === 'luc').automatic, { playerId: luc2, visible: true }, 'looked up once: no more allowance needed');
+    assert.ok(luc);
   });
 
   it('limits: 3 staged at once, a batch\'s shape checked before parsing, unknown fields refused; staged ones expire after 14 days', async () => {

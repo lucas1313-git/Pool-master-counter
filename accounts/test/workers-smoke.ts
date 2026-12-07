@@ -8,7 +8,11 @@
 // r=8, p=3) runs inside workerd. Then a space (shared session) round trip: create, write documents,
 // a conflict, a second user joining with the invite code (at once), reading as a player, a 1.4 MB
 // document, "request an invitation" (the link, adding from it), an email invitation joining by itself, the
-// phone number, soft delete and a site manager's restore - every new SQL statement shape on D1.
+// phone number, soft delete and a site manager's restore - every new SQL statement shape on D1. Then Clubs part 2
+// (migration 0006): serial numbers, players on rosters (the automatic same-person match), games recorded and one in
+// the past, the stored ratings checked against replaying every game with js/lib/rating.js on workerd, the
+// Leaderboard, a void, the player's own history, a backup imported as a new Club, super managers named and
+// removed, a hand-over accepted, a Club with games deleted.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -399,6 +403,129 @@ try {
   cookie = playerCookie;
   assert.equal((await call('GET', S)).json.space.me.playerName, 'Pat');
   step('roster link; soft delete hides the space; the site manager lists and restores it');
+
+  // ---- Clubs part 2 (migration 0006): every new SQL shape on D1 ----
+  cookie = ownerCookie;
+  r = await call('GET', '/spaces');
+  assert.deepEqual((r.json.spaces as Array<{ serial: string }>).map((s) => s.serial).sort(), ['C-000001', 'C-000002', 'C-000003']);
+  assert.equal(r.json.superManager, true);
+  step('serial numbers: the three Clubs are C-000001..3; GET /spaces says superManager');
+
+  const addP = async (body: Record<string, unknown>) => {
+    const res = await call('POST', `${S}/players`, body);
+    assert.ok(res.status === 201 || res.status === 200, JSON.stringify(res.json));
+    return res.json as { player: { playerId: string }; matched: string };
+  };
+  const luc = (await addP({ name: 'Luc', email: 'player@example.com', phone: '+1 555 010 0000' })).player.playerId;
+  const bob = (await addP({ name: 'Bob' })).player.playerId;
+  const cora = (await addP({ name: 'Cora' })).player.playerId;
+  // the same email AND phone at another Club: the same player, automatically (the json_each / UNION shapes on D1)
+  r = await call('POST', `/spaces/${third}/players`, { name: 'Lucky', email: 'PLAYER@example.com', phone: '+15550100000' });
+  assert.equal(r.json.matched, 'auto', JSON.stringify(r.json));
+  assert.equal(r.json.player.playerId, luc);
+  r = await call('POST', `${S}/players/candidates`, { name: 'luc' });
+  assert.equal(r.json.candidates[0].playerId, luc);
+  step('roster: new players; the same email and phone in another Club -> the same player (auto); candidates');
+
+  // (ten days ago, at a whole minute: a game can be recorded one by one up to 30 days after it was played)
+  const t0 = Math.floor((Date.now() - 10 * 86_400_000) / 60_000) * 60_000;
+  const day0 = new Date(t0).toISOString().slice(0, 10);
+  const tsAt = (min: number) => new Date(t0 + min * 60_000).toISOString();
+  r = await call('POST', `${S}/games`, { clientId: 'smoke:1', ts: tsAt(10), gameType: '9ball', unit: 'rack', target: 3, winners: [luc], losers: [bob], day: day0, details: { scores: { [luc]: 3, [bob]: 1 } } });
+  assert.equal(r.status, 201, JSON.stringify(r.json));
+  const firstGame = r.json.game.id as string;
+  assert.equal(r.json.game.winners[0].delta > 0, true);
+  r = await call('POST', `${S}/games`, { clientId: 'smoke:1', ts: tsAt(10), gameType: '9ball', unit: 'rack', target: 3, winners: [luc], losers: [bob] });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.duplicate, true);
+  r = await call('POST', `${S}/games`, { ts: tsAt(20), gameType: '8ball', winners: [bob, cora], losers: [luc], isTeam: false });
+  assert.equal(r.status, 201, JSON.stringify(r.json));
+  r = await call('POST', `/spaces/${third}/games`, { ts: tsAt(30), gameType: 'straight', unit: 'points', target: 100, winners: [luc], losers: [(await call('POST', `/spaces/${third}/players`, { name: 'Dee' })).json.player.playerId] });
+  assert.equal(r.status, 201, JSON.stringify(r.json));
+  // a game from before all of them (a device that was offline): everything after it is worked out again
+  r = await call('POST', `${S}/games`, { ts: tsAt(1), gameType: '8ball', winners: [bob], losers: [luc] });
+  assert.equal(r.status, 201, JSON.stringify(r.json));
+  r = await call('GET', '/admin/ratings/check');
+  assert.equal(r.json.ok, true, JSON.stringify(r.json));
+  assert.equal(r.json.games, 4);
+  step('games recorded (a retry answers the stored one), one in the past; the stored ratings = replaying every game with js/lib/rating.js on workerd');
+
+  r = await call('GET', `${S}/leaderboard?games=1`);
+  const lucRow = (r.json.players as Array<{ playerId: string; games: number; methodGames: unknown[] }>).find((p) => p.playerId === luc)!;
+  assert.equal(lucRow.games, 3);
+  assert.equal(lucRow.methodGames.length, 3);
+  r = await call('GET', `${S}/sessions`);
+  assert.ok((r.json.sessions as Array<{ day: string }>).some((s) => s.day === day0));
+  r = await call('POST', `${S}/games/${firstGame}/void`, {});
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal((await call('GET', '/admin/ratings/check')).json.ok, true);
+  step('the Club Leaderboard (its own games, the methods\' games); sessions by day; a game voided - ratings replayed');
+
+  cookie = playerCookie;
+  r = await call('GET', '/players/me');
+  assert.equal(r.json.player.playerId, luc, JSON.stringify(r.json));
+  r = await call('GET', `/players/${luc}/history`);
+  assert.equal(r.status, 200);
+  assert.equal(r.json.scope, 'all');
+  assert.deepEqual([...new Set((r.json.games as Array<{ club: { serial: string } }>).map((g) => g.club.serial))].sort(), ['C-000001', 'C-000003']);
+  assert.equal(JSON.stringify(r.json).includes('5550100000'), false);
+  step('the player\'s account linked from its side (its confirmed address); their history across both Clubs, no contact details');
+
+  // a local backup imported as a new Club
+  cookie = ownerCookie;
+  r = await call('POST', '/imports', { label: 'Old phone', timeZone: 'America/Toronto' });
+  assert.equal(r.status, 201, JSON.stringify(r.json));
+  const imp = r.json.import.id as string;
+  const g = (ts: string, w: string[], l: string[]) => ({ ts, gameType: '8ball', target: 1, unit: 'rack', winnerNames: w, opponentNames: l, result: 'won' });
+  r = await call('POST', `/imports/${imp}/batches`, {
+    contacts: { Luc: { email: 'player@example.com', phone: '+15550100000' } },
+    playerStats: { Luc: { sessions: [{ date: '2026-10-01', games: [g(tsAt(-60 * 24 * 50), ['Luc'], ['Old Ed']), g(tsAt(-60 * 24 * 50 + 30), ['Old Ed'], ['Luc'])] }] } },
+    gameHistory: [{ ts: tsAt(-60 * 24 * 49), gameType: '8ball', winnerNames: ['Old Ed'], opponentNames: ['Luc', 'Fay'] }],
+  });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  r = await call('GET', `/imports/${imp}`);
+  const lucImport = (r.json.players as Array<{ key: string; automatic: { playerId: string } | null }>).find((p) => p.key === 'luc')!;
+  assert.equal(lucImport.automatic?.playerId, luc);
+  assert.equal(r.json.clubs[0].matched, 1);
+  r = await call('POST', `/imports/${imp}/merge`, { newClubName: 'From the old phone', players: [{ key: 'luc', playerId: luc }, { key: 'old ed', new: true }, { key: 'fay', new: true }] });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(r.json.gamesAdded, 3);
+  assert.equal(r.json.serial, 'C-000004');
+  const importedClub = r.json.spaceId as string;
+  assert.equal((await call('GET', '/admin/ratings/check')).json.ok, true);
+  step('a backup staged, suggested (the automatic match), merged into a new Club C-000004 - old games first, ratings replayed');
+
+  // super managers: named (the same answer for any address), the reset proof first, removed
+  r = await call('POST', '/admin/super-managers', { email: 'player@example.com' });
+  assert.equal(r.status, 202);
+  assert.deepEqual((await call('POST', '/admin/super-managers', { email: 'nobody@example.com' })).json, r.json);
+  r = await call('GET', '/admin/super-managers');
+  const named = (r.json.superManagers as Array<{ email: string; source: string; active: boolean; userId: string }>).find((x) => x.email === 'player@example.com')!;
+  assert.equal(named.source, 'named');
+  assert.equal(named.active, false);
+  assert.equal((r.json.superManagers as Array<{ source: string }>).some((x) => x.source === 'env'), true);
+  cookie = playerCookie;
+  assert.equal((await call('GET', '/me')).json.user.superManagerSetup, true);
+  assert.equal((await call('GET', '/admin/super-managers')).status, 403);
+  cookie = ownerCookie;
+  assert.equal((await call('POST', `/admin/super-managers/${named.userId}/remove`, {})).status, 200);
+  step('super managers on D1: the ADMIN_EMAILS row, one named (rights waiting for its reset), removed');
+
+  // a hand-over waits for the new owner; deleting a Club with games: they stop counting at once
+  assert.equal((await call('POST', `/spaces/${third}/transfer`, { userId: playerId })).status, 202);
+  cookie = playerCookie;
+  assert.equal((await call('GET', '/spaces/handovers')).json.handovers.length, 1);
+  r = await call('POST', `/spaces/${third}/transfer/accept`, {});
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(r.json.space.role, 'owner');
+  cookie = ownerCookie;
+  assert.equal((await call('POST', `/spaces/${importedClub}/delete`, {})).status, 200);
+  r = await call('POST', '/admin/ratings/settle', {});
+  assert.equal(r.json.done, true);
+  r = await call('GET', '/admin/ratings/check');
+  assert.equal(r.json.ok, true, JSON.stringify(r.json));
+  assert.equal(r.json.games, 3);
+  step('a hand-over offered and accepted; the imported Club deleted - its games stop counting, ratings replayed');
 
   const logBefore = devLog.length;
   const cron = await fetch(`${BASE}/cdn-cgi/local/scheduled?cron=${encodeURIComponent('17 3 * * *')}`);

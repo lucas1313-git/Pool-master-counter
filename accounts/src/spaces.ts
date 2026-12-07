@@ -64,7 +64,6 @@ import {
   changedDocs,
   countMembers,
   countMemberships,
-  countOwned,
   countPendingInvites,
   countPendingRequests,
   createRequest,
@@ -106,7 +105,6 @@ import {
   setPlayerLink,
   softDeleteSpace,
   spaceMembers,
-  transferOwnership,
   upsertInvite,
   utf8Bytes,
   writeDocs,
@@ -1014,14 +1012,6 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     await audit(c, { type: 'handover_cancelled', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: viaSiteManager(a, 'owner') });
     return c.json({ ok: true });
   });
-
-  async function ownerOf(c: Ctx, spaceId: string): Promise<string | null> {
-    const row = await db(c)
-      .prepare("SELECT user_id FROM space_members WHERE space_id = ?1 AND role = 'owner'")
-      .bind(spaceId)
-      .first<{ user_id: string }>();
-    return row?.user_id ?? null;
-  }
 
   // POST /spaces/:spaceId/leave - any member but the owner (who transfers first).
   app.post('/spaces/:spaceId/leave', async (c) => {

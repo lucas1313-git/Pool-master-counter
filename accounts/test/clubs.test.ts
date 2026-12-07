@@ -203,6 +203,8 @@ describe('recording games', () => {
       [{ winners: [], losers: [b] }, 'winners'],
       [{ winners: [a], losers: [b], ts: '2026-11-01 20:00' }, 'ts'],
       [{ winners: [a], losers: [b], ts: new Date(h.now + 3 * DAY).toISOString() }, 'ts'],
+      // (older than 30 days: with an import - one by one, an old game would make every Club's later games replay)
+      [{ winners: [a], losers: [b], ts: new Date(h.now - 31 * DAY).toISOString() }, 'ts'],
       [{ winners: [a], losers: [b], gameType: '<script>' }, 'gameType'],
       [{ winners: [a], losers: [b], unit: 'inches' }, 'unit'],
       [{ winners: [a], losers: [b], weight: 99 }, 'weight'],
@@ -291,6 +293,8 @@ describe('recording games', () => {
     expectStatus(one, 200);
     assert.equal(one.json.session.gameCount, 2);
     assert.equal(one.json.games.length, 2);
+    // (games of their own session make no empty day session beside it)
+    assert.deepEqual((await w.player.client.get(`/spaces/${w.spaceId}/sessions`)).json.sessions.map((s: any) => s.kind), ['race']);
     expectStatus(await w.manager.client.post(`/spaces/${w.spaceId}/sessions/${sid}/update`, { endedAt: h.now }), 200);
     // the bar can't see or use Joe's session
     assert.equal((await w.barOwner.client.get(`/spaces/${w.barId}/sessions/${sid}`)).status, 404);

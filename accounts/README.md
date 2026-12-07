@@ -2,9 +2,12 @@
 
 The sign-up / sign-in backend for Pool Master Counter: accounts, users, sessions, email
 verification and password recovery - and the **shared sessions** of the full version's online
-database mode ("spaces" in the code: named, shared datasets with owners, managers and players, synced
-document by document; contract: [`docs/sessions-api.md`](../docs/sessions-api.md)). No payments yet.
-A confirmed email address is required to sign in.
+database mode ("spaces" in the code - **Clubs** on the pages: named, shared datasets with owners, managers and
+players, synced document by document; contract: [`docs/sessions-api.md`](../docs/sessions-api.md)), and **Clubs
+part 2**: serial numbers, one player across Clubs, rosters, sessions, structured games, one rating everywhere, the
+Club Leaderboard, histories across Clubs, imports of local backups and super managers (contract:
+[`docs/clubs-api.md`](../docs/clubs-api.md); design: [`docs/clubs-design.md`](../docs/clubs-design.md)). No payments
+yet. A confirmed email address is required to sign in.
 
 It is a separate system from the scoreboard: its own folder, package, Worker and database. The
 public site build (`tests/publicbuild/build-public.js`) does not copy this folder. The Worker answers
@@ -85,7 +88,7 @@ folder and walks through every flow over HTTP.
 ## Tests
 
 ```sh
-npm test               # node:test over the Node + SQLite adapter (about 370 tests, ~15 s)
+npm test               # node:test over the Node + SQLite adapter (about 440 tests, ~25 s)
 npm run test:workers   # smoke test under `wrangler dev` with a local D1 (port 4932), then the rating rules on workerd (4934)
 npm run typecheck      # tsc --noEmit (strict)
 ```
@@ -133,6 +136,19 @@ the change cursor, paging and answer budgets, resync, every limit and quota, the
 parts, and the write guard under concurrency (store level). The smoke test does a space round trip on
 workerd + D1, with 8 parallel writes and 6 parallel creations of one key.
 
+Clubs part 2 (2026-12-07): `test/club-ratings.test.ts` - the stored ratings equal replaying every counted game
+with js/lib/rating.js (`replayRatings` by player id) after random nights in two Clubs recorded in order and out of
+order, two games at one millisecond, voids, a Club deleted and restored, a merge, a replay cut short by its budget,
+three replays at once; `test/clubs.test.ts` - serials (and the migration numbering existing Clubs), the automatic
+same-person match (email AND phone), candidates only among the players a manager sees (no oracle), contact details
+(managers of the player's Clubs and super managers only; never in the audit trail), names per Club, games stored once
+(clientId, the global dedup key), the game record's checks, sessions, the Club Leaderboard, history scopes
+(decision 4), head-to-head, merges, the account's own player, hand-overs and allowances, the storage estimate against
+real SQLite pages; `test/club-imports.test.ts` - parsing a backup, staging, suggestions, merging into a Club or a new
+one, duplicates, retries, limits, expiry, the automatic-match allowance, super managers; `test/club-permissions.test.ts`
+- the permission matrix of every new endpoint, other Clubs' ids (IDOR), cross-Club scopes, the ground rules. The
+smoke test's Clubs part 2 steps run the same on workerd + D1 (and check the ratings with `/admin/ratings/check`).
+
 The pages against this backend, in a real browser: `node tests/probe_accounts_e2e.js` from the repo
 root (it starts and stops `npm run dev`'s server itself, on port 4911; see tests/README.md).
 
@@ -164,8 +180,9 @@ User object: `{ id, email, name, emailVerified, accountId, role }` - `name` is `
 Other errors any endpoint can give: `413 payload_too_large` (body over 16 KB), `404 not_found`,
 `500 server_error`.
 
-`GET /me`'s user also says `siteManager: true | false` (whether `ADMIN_EMAILS` makes this confirmed
-user a site manager of shared sessions).
+`GET /me`'s user also says `superManager: true | false` - the ADMIN_EMAILS account or one another super manager
+named (table `super_managers`), with its password set once through "Forgot password" - and `siteManager`, the same
+under the name the pages used first (Clubs part 2: [`docs/clubs-api.md`](../docs/clubs-api.md#super-managers)).
 
 **The phone number** (2026-12-07, the owner: *"I need the email and the phone number of the person
 registering and a notification to say that we will send game results and invitations using these"*):
@@ -377,6 +394,23 @@ set through an emailed reset link. A site manager needs it (security review 2026
 `migrations/0005_user_phone.sql` (2026-12-07) - `users.phone` (normalised, not unique) and
 `users.contact_notice_at` (when the account was made, or the phone last saved, with the notice shown).
 
+`migrations/0006_clubs.sql` (2026-12-07, Clubs part 2 - each table's comment in the file says what and why):
+
+| Table | What |
+|---|---|
+| `spaces.serial`, `game_count`, `games_bytes` | (new columns) the Club's serial number (unique, sequential, never reused; the existing Clubs numbered in creation order); its games and their estimated size on disk (with the documents, against `SPACES_TOTAL_BYTES`) |
+| `counters` | `space_serial`, `game_ord` (the order games are rated in), `ratings_epoch` (the rating replay's write guard) |
+| `players` | one person across Clubs: `display_name`, `name_key` (folded in code), `user_id` (the account, linked from its side), `email_norm` / `phone_norm` (as managers entered them; shown only to super managers and the managers of the player's Clubs), `merged_into` |
+| `club_players` | a Club's roster: `(space_id, player_id)` → the name used there (one active name per Club), `active` |
+| `club_sessions` | `kind` (`day` / `race` / `tournament` / `league` / `practice` / `import`), `label`, `day` (one `day` session per Club and day), `started_at`, `ended_at` |
+| `games` | a finished game: Club, session, `client_id` (unique per Club), `dedup_key` (unique everywhere), `played_at`, `ord`, what the Leaderboard and ratings use, `weight`, `details` (checked JSON), `counted`, `voided_at` |
+| `game_players` | who played: `won`, the name at the time, the score, each one's rating move (`rating_before`, `rating_after`, `games_before`, `delta`) |
+| `player_ratings`, `rating_dirty` | the one rating now; players whose ratings must be worked out again from a point |
+| `imports`, `import_players`, `import_games` | a backup staged for 14 days, only its uploader sees it: parsed players (with their automatic match) and games |
+| `super_managers` | `user_id`, `source` (`env`: ADMIN_EMAILS, `named`), `named_by`, `named_at` |
+| `space_handovers` | a hand-over waiting for the new owner (one per Club, 14 days) |
+| `space_events.target_player_id` | (new column) the player an audit event is about |
+
 Isolation: everything a customer owns hangs off `accounts(id)` with `ON DELETE CASCADE`.
 `account_data` has the account id as the first part of its primary key, and `src/account-data.ts`
 (the only code that touches it) takes the account id as a required first argument and filters every
@@ -397,7 +431,7 @@ the request. Tests check that one account can't read, list or delete another's r
 | `EMAIL_FROM` / `EMAIL_FROM_NAME` | var | `no-reply@poolmastercounter.com` / `Pool Master Counter` | sender |
 | `CF_ACCOUNT_ID`, `CF_EMAIL_API_TOKEN` | var / **secret** | none | Cloudflare Email Sending REST API (for Node in production) |
 | `RESEND_API_KEY` | **secret** | none | Resend, as a fallback provider |
-| `ADMIN_EMAILS` | var | none (`lucas1313@gmail.com` in `wrangler.jsonc`) | comma-separated; accounts with one of these **confirmed** addresses, whose password was set once with "Forgot password", are site managers of every shared session (Node: also `--admin-emails`) |
+| `ADMIN_EMAILS` | var | none (`lucas1313@gmail.com` in `wrangler.jsonc`) | comma-separated; accounts with one of these **confirmed** addresses, whose password was set once with "Forgot password", are super managers (site managers) of every Club - and can name more, in the database (Node: also `--admin-emails`) |
 | `SPACE_QUOTA_BYTES` | var | `52428800` (50 MiB) | most bytes one shared session's documents may take |
 | `SPACES_PER_USER` | var | `20` | most shared sessions one user may own (deleted ones count until purged) |
 | `SPACES_TOTAL_BYTES` | var | `8589934592` (8 GiB) | most bytes all shared sessions together may take (D1 stops at 10 GB; sign-in shares the database) |
@@ -466,6 +500,14 @@ Between (2) and (3) the old sign-up page sends no `phone` and the new Worker ref
 "phone"`), and the old pages' join expects a request back - keep that gap to minutes (a page still open from
 before needs a reload). Join requests made before stay answerable on /manage.
 
+**Clubs part 2 (0006, 2026-12-07)** - in this order: (1) `npx wrangler d1 migrations apply DB --remote` (applies
+0006) - **before** deploying: the new code reads `spaces.serial` and `super_managers` on every Club request and on
+`/me`; the migration only adds (tables, columns, the existing Clubs' serial numbers), so the code live now keeps working
+on the migrated database; (2) `npx wrangler deploy`; (3) the site, once the pages and the app are built from
+[`docs/clubs-api.md`](../docs/clubs-api.md). Between (2) and (3): `POST /spaces/:id/transfer` makes an offer the new
+owner accepts (`202`; the current page shows the Club unchanged - true, until they accept), and an emailed manager
+invitation waits for its Accept on /manage instead of joining by itself.
+
 ## Files
 
 ```
@@ -476,6 +518,14 @@ src/spaces.ts              shared sessions + site managers' routes (/spaces, /ad
 src/space-store.ts         their SQL: spaces, members, requests, invitations, documents, audit, purge
 migrations/0002_spaces.sql their schema (0004: invitation requests, invitations' roster names)
 migrations/0003, 0005       users.password_reset_at; users.phone and contact_notice_at
+migrations/0006_clubs.sql  Clubs part 2: serials, players, rosters, sessions, games, ratings, imports, super managers
+src/clubs.ts               Clubs part 2 routes (/spaces/:id/players|sessions|games|leaderboard, /players, /imports,
+                           /admin/super-managers, /admin/ratings) - docs/clubs-api.md
+src/club-store.ts          their SQL: players, matching, rosters, sessions, games, Leaderboard, histories, merges
+src/club-ratings.ts        the one rating: the incremental replay (= replaying every game with js/lib/rating.js)
+src/club-import.ts         local backups: parsing, staging, suggestions, the merge's SQL
+src/club-validate.ts       the game record and the other Clubs part 2 inputs
+src/super-managers.ts      super managers (ADMIN_EMAILS bootstrap with the reset proof, named ones)
 src/account-data.ts        account-scoped access to account_data (not routed yet)
 src/password.ts            scrypt hashing   src/password-policy.ts  password rules
 src/rate-limit.ts          D1 counters      src/email.ts            senders and messages

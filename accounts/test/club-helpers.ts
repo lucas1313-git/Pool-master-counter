@@ -30,7 +30,7 @@ export async function addPlayer(by: Client, spaceId: string, name: string, conta
   return r.json.player.playerId as string;
 }
 
-let clock = Date.UTC(2026, 10, 1, 20, 0, 0);
+let clock = Date.UTC(2026, 10, 20, 20, 0, 0); // (the harness says 2026-12-06: within the 30 days a game can be recorded one by one)
 /** A fresh game time (ISO), a minute after the last one (or `at`). */
 export function nextTs(at?: number): string {
   clock = at ?? clock + 60_000;

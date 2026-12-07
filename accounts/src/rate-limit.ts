@@ -74,6 +74,10 @@ export const RATE_LIMITS = {
   importCreateUser: { limit: 10, windowMs: DAY },
   importBatchUser: { limit: 400, windowMs: HOUR },
   importMergeUser: { limit: 20, windowMs: DAY },
+  // an import's automatic matches (the same email AND phone as a player anywhere), one per contact pair looked up:
+  // a big backup's worth a day - past it, the rest wait (the manager maps them from the candidates)
+  importMatchUser: { limit: 2000, windowMs: DAY },
+  importMatchIp: { limit: 6000, windowMs: DAY },
   superManagerNameUser: { limit: 20, windowMs: DAY },
   // Emails these send. Over the limit the email is skipped and the answer stays the same.
   managerNoticeSpace: { limit: 10, windowMs: DAY }, // "someone asked to be a manager", per space
@@ -96,31 +100,35 @@ function keyFor(bucket: string, subject: string): string {
   return sha256Hex(`${bucket}:${subject}`);
 }
 
-/** Counts one attempt and says whether it is within the limit. */
+/**
+ * Counts one attempt (or `cost` of them at once: an import's automatic matches, one per contact pair) and says
+ * whether it is within the limit.
+ */
 export async function hitRateLimit(
   db: SqlDatabase,
   bucket: RateLimitBucket,
   subject: string,
   now: number,
   rules: Record<RateLimitBucket, RateLimitRule> = RATE_LIMITS,
+  cost = 1,
 ): Promise<RateLimitOutcome> {
   const rule = rules[bucket];
   const row = await db
     .prepare(
-      `INSERT INTO rate_limits (key, window_start, count, expires_at) VALUES (?1, ?2, 1, ?3)
+      `INSERT INTO rate_limits (key, window_start, count, expires_at) VALUES (?1, ?2, ?4, ?3)
        ON CONFLICT(key) DO UPDATE SET
-         count        = CASE WHEN rate_limits.expires_at <= ?2 THEN 1 ELSE rate_limits.count + 1 END,
+         count        = CASE WHEN rate_limits.expires_at <= ?2 THEN ?4 ELSE rate_limits.count + ?4 END,
          window_start = CASE WHEN rate_limits.expires_at <= ?2 THEN ?2 ELSE rate_limits.window_start END,
          expires_at   = CASE WHEN rate_limits.expires_at <= ?2 THEN ?3 ELSE rate_limits.expires_at END
        RETURNING count, expires_at`,
     )
-    .bind(keyFor(bucket, subject), now, now + rule.windowMs)
+    .bind(keyFor(bucket, subject), now, now + rule.windowMs, cost)
     .first<{ count: number; expires_at: number }>();
-  const count = row?.count ?? 1;
+  const count = row?.count ?? cost;
   const expiresAt = row?.expires_at ?? now + rule.windowMs;
   return {
     allowed: count <= rule.limit,
-    firstBlocked: count === rule.limit + 1,
+    firstBlocked: count > rule.limit && count - cost <= rule.limit,
     retryAfter: Math.max(1, Math.ceil((expiresAt - now) / 1000)),
   };
 }
