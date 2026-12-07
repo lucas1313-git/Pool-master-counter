@@ -101,6 +101,12 @@ form .status:not(:empty) { margin: 0; }
 .links p { margin: 0; }
 .links a { font-weight: 700; }
 
+/* "we'll use your email and phone number…" by the button that gives them (sign-up, the account page's phone) */
+.notice {
+  margin: 0; padding: 12px 14px; border-radius: 10px; border-left: 4px solid var(--accent);
+  background: rgba(232, 185, 35, 0.10); font-weight: 600; font-size: 1rem;
+}
+
 /* the turnstile box (Cloudflare's own) */
 .turnstile { min-height: 65px; }
 

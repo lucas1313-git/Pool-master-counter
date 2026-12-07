@@ -11,8 +11,13 @@
 //   (?next= back here); signed in: a named session created - the upload cut short after its first batch by a
 //   reload, and finished by itself afterwards (what had landed not sent again); on the server: every synced key
 //   byte for byte, the big value in parts, the imported data - no secret, no device setting;
-// - B: signs in from the panel's link (back on #settings/online), asks with the invite code ("waiting for
-//   approval"), A approves through the API, B switches to the session after a backup file of his own data -
+// - 📐 the panel's look (2026-12-07): words about 1.1rem, buttons 44px+, the code's box fits the 23-character
+//   code in a monospace font with Join beside it (a 390px phone too, no sideways scroll), the request form's two
+//   fields and button the same width, a Club in the list a card as wide as what's in it; ✉️ Request an invitation
+//   from the panel (the same words whoever the address is; A, a manager, emailed a /manage?request= link without
+//   the player name; taken back with Cancel);
+// - B: signs in from the panel's link (back on #settings/online), joins with the invite code - in at once, no
+//   approval (2026-12-07) - B switches to the Club after a backup file of his own data -
 //   his own player never reaches the session; the session's data on his device, the view-only line, no score
 //   buttons, no ✏️ Fix a score, a forced tap and a direct save refused, nothing ever pushed, no refusal loop;
 //   then 🙋 Ask to be a manager from the panel (a manager request waiting for A);
@@ -123,7 +128,7 @@ function client() {
 }
 async function signUpConfirmed(email) {
   const c = client();
-  const s = await c("POST", "/signup", { email, password: PASSWORD });
+  const s = await c("POST", "/signup", { email, phone: "+1 555 010 0000", password: PASSWORD });
   if (s.status !== 201) throw new Error("sign-up " + email + ": " + JSON.stringify(s));
   let link = null;
   for (let i = 0; i < 40 && !link; i++) {
@@ -367,7 +372,7 @@ function game(min, w, l) {
     await openApp(a1, "#settings/online");
     await pickOnline(a1);
     const who = await until(() => a1.evaluate(() => { const w = document.getElementById("cloud-who"); return w && w.textContent; }), 8000);
-    check("signed in: \"Signed in as ann.owner@example.com\", no sessions yet, the create and join forms", who === "Signed in as ann.owner@example.com" && /No sessions yet/.test(await panelText(a1)) && await a1.evaluate(() => !!document.getElementById("cloud-new-name") && !!document.getElementById("cloud-join-code")), who);
+    check("signed in: \"Signed in as ann.owner@example.com\", no Clubs yet, the create, join and request forms", who === "Signed in as ann.owner@example.com" && /No Clubs yet/.test(await panelText(a1)) && await a1.evaluate(() => !!document.getElementById("cloud-new-name") && !!document.getElementById("cloud-join-code")), who);
     let writesSeen = 0, held = null;
     a1.__hold = (r) => {
       if (r.method() === "POST" && /\/docs\/write$/.test(r.url())) {
@@ -380,7 +385,7 @@ function game(min, w, l) {
     await a1.click("#btn-cloud-create");
     await sleep(300);
     const confirmText = await a1.evaluate(() => document.getElementById("confirm-modal-message").textContent);
-    check("Create: asked first - everything on this device goes up, A manages it", /Create the session "Tuesday 8-Ball" and upload everything on this device/.test(confirmText), confirmText);
+    check("Create: asked first - everything on this device goes up, A manages it", /Create the Club "Tuesday 8-Ball" and upload everything on this device/.test(confirmText), confirmText);
     await a1.click("#btn-confirm-modal-ok");
     await until(() => held, 15000, 100);
     const midway = await record(a1);
@@ -447,17 +452,67 @@ function game(min, w, l) {
     await booted(b);
     const back = await until(() => b.evaluate(() => { const w = document.getElementById("cloud-who"); return w && { where: location.pathname + location.hash, who: w.textContent, online: document.getElementById("cloud-where-online").checked }; }), 10000);
     check("B signs in from the panel's link and comes back to /index.html#settings/online, Online still chosen, signed in", back && back.where === "/index.html#settings/online" && back.who === "Signed in as ben.player@example.com" && back.online, back);
+    // 📐 the look (2026-12-07, the owner: "the buttons and the fonts are too small ... avoid these super wide input"):
+    // bigger words and buttons, the code's box sized to the code with Join beside it, the request form's fields and
+    // button the same width - on a computer's width and on a 390px phone, nothing wider than the screen
+    async function panelLayout(pg) {
+      return pg.evaluate(() => {
+        const r = (el) => el && el.getBoundingClientRect();
+        const code = document.getElementById("cloud-join-code"), join = document.getElementById("btn-cloud-join");
+        const email = document.getElementById("cloud-request-email"), name = document.getElementById("cloud-request-name"), send = document.getElementById("btn-cloud-request");
+        const body = document.getElementById("online-panel-body");
+        const cs = getComputedStyle(code);
+        // (how many characters of the code's font fit inside its box)
+        const m = document.createElement("canvas").getContext("2d");
+        m.font = cs.fontSize + " " + cs.fontFamily;
+        const inner = r(code).width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - parseFloat(cs.borderLeftWidth) - parseFloat(cs.borderRightWidth);
+        const fits = Math.floor(inner / m.measureText("W").width + 0.001);
+        const buttons = [...body.querySelectorAll("button.btn, a.btn")].filter((b) => b.offsetParent).map((b) => Math.round(r(b).height));
+        const note = body.querySelector(".player-stats-note");
+        return {
+          fits, codeW: Math.round(r(code).width), bodyW: Math.round(r(body).width), monospace: /mono|menlo|consolas|courier/i.test(cs.fontFamily),
+          joinBeside: Math.abs(r(join).top - r(code).top) < 6 && r(join).left >= r(code).right - 1,
+          sameWidth: [r(email).width, r(name).width, r(send).width].map(Math.round),
+          minButton: Math.min.apply(null, buttons), noteFont: parseFloat(getComputedStyle(note).fontSize), codeFont: parseFloat(cs.fontSize),
+          sideways: document.documentElement.scrollWidth > innerWidth + 1
+        };
+      });
+    }
+    const wide = await panelLayout(b);
+    check("📐 the code's box fits the whole code (XXXXX-XXXXX-XXXXX-XXXXX, 23 characters) in a monospace font - and isn't much wider - Join right beside it",
+      wide.fits >= 23 && wide.fits <= 26 && wide.monospace && wide.joinBeside && wide.codeW < wide.bodyW * 0.6, wide);
+    check("📐 Request an invitation: the manager's email, the player name and Send request all the same width - not the panel's",
+      Math.max.apply(null, wide.sameWidth) - Math.min.apply(null, wide.sameWidth) <= 2 && wide.sameWidth[0] < wide.bodyW * 0.6, wide);
+    check("📐 bigger to read and tap at the table: every button at least 44px tall, the panel's words about 1.1rem (17px+)", wide.minButton >= 44 && wide.noteFont >= 17, wide);
+    await b.setViewport({ width: 390, height: 844 });
+    await sleep(400);
+    const phone = await panelLayout(b);
+    check("📐 on a 390px phone: no sideways scroll, the code still fits whole, Join still beside it", !phone.sideways && phone.fits >= 23 && phone.joinBeside, phone);
+    await b.setViewport({ width: 1200, height: 900 });
+    await sleep(300);
+
+    // ✉️ Request an invitation from the panel: the same words whoever the address is; A, a manager, gets the email
+    await b.type("#cloud-request-email", "ann.owner@example.com");
+    await b.type("#cloud-request-name", "Ben from the panel");
+    await b.click("#btn-cloud-request");
+    const sentToast = await until(() => b.evaluate(() => { const t = [document.getElementById("win-toast"), document.getElementById("page-toast")].filter(Boolean).map((x) => x.classList.contains("hidden") ? "" : x.textContent).join(""); return /If that email belongs to a Club manager/.test(t) && t; }), 8000);
+    const waitingAsk = await until(async () => /Asked a\*\*\*@example\.com to add you as Ben from the panel/.test(await panelText(b)), 8000);
+    check("✉️ Request an invitation (A's address, a player name): \"…If that email belongs to a Club manager, they'll get your request\", then \"✉️ Asked a***@example.com to add you as Ben from the panel\" with Cancel", !!sentToast && !!waitingAsk, await panelText(b));
+    const annMail = await until(async () => (await (await fetch(API + "/dev/outbox?to=ann.owner%40example.com")).json()).messages.find((x) => x.kind === "invite-request"), 8000);
+    check("...A (a Club manager) got the email: a /manage?request= link, no player name in it", !!annMail && /\/manage\?request=[A-Za-z0-9_-]{43}$/.test(annMail.link) && !/Ben from the panel/.test(annMail.text), annMail && annMail.link);
+    await b.click("#btn-cloud-cancel-invite-0");
+    const cancelled = await until(async () => !/Asked a\*\*\*@example\.com/.test(await panelText(b)), 8000);
+    check("...Cancel takes it back (its line gone)", !!cancelled);
+
+    // 🔑 in at once with the code (2026-12-07, the owner: "with an invite code, someone should be able to join right away")
     await b.type("#cloud-join-code", invite.toLowerCase().replace(/-/g, " "));
     await b.click("#btn-cloud-join");
-    const waiting = await until(async () => /Waiting for approval: Tuesday 8-Ball/.test(await panelText(b)), 8000);
-    check("B asks with the invite code (typed any old way): \"⏳ Waiting for approval: Tuesday 8-Ball\"", !!waiting, await panelText(b));
-    const req = (await A("GET", "/spaces/" + spaceId)).body.space.requests[0];
-    check("A approves B's request through the API", (await A("POST", "/spaces/" + spaceId + "/requests/" + req.id + "/approve", {})).status === 200);
-    await openApp(b, "#settings/online");
-    await pickOnline(b);
-    await until(() => b.evaluate(() => !!document.getElementById("btn-cloud-use-0")), 8000);
+    const joined = await until(() => b.evaluate(() => !!document.getElementById("btn-cloud-use-0") && document.querySelector("#cloud-sessions .cloud-session").innerText), 8000);
+    check("B joins with the invite code (typed any old way): in at once - \"Tuesday 8-Ball\" in his Clubs, no approval", !!joined && /Tuesday 8-Ball/.test(joined) && !/Waiting for approval/.test(await panelText(b)), await panelText(b));
+    const cardW = await b.evaluate(() => { const li = document.querySelector("#cloud-sessions .cloud-session"); return { li: Math.round(li.getBoundingClientRect().width), list: Math.round(document.getElementById("cloud-sessions").getBoundingClientRect().width) }; });
+    check("📐 a Club in the list is a card as wide as what's in it, not the whole panel", cardW.li < cardW.list * 0.85, cardW);
     const row = await b.evaluate(() => document.querySelector("#cloud-sessions .cloud-session").innerText);
-    check("B's sessions: \"Tuesday 8-Ball\", Player, Use on this device; no Manage link for a player", /Tuesday 8-Ball/.test(row) && /Player/.test(row) && /Use on this device/.test(row) && await b.evaluate(() => !document.getElementById("cloud-manage-link")), row);
+    check("B's Clubs: \"Tuesday 8-Ball\", Player, Use on this device; no Manage link for a player", /Tuesday 8-Ball/.test(row) && /Player/.test(row) && /Use on this device/.test(row) && await b.evaluate(() => !document.getElementById("cloud-manage-link")), row);
     await b.click("#btn-cloud-use-0");
     await sleep(300);
     const offer = await b.evaluate(() => { const o = document.getElementById("tournament-chooser-overlay"); return o && { title: o.querySelector(".confirm-modal-message").textContent, buttons: [...o.querySelectorAll("button")].map((x) => x.textContent) }; });
@@ -483,7 +538,7 @@ function game(min, w, l) {
     check("...and asked for by key through the API: \"missing\", like keys never written", !Object.keys(bApi).some((k) => /^private:/.test(k)) && bAsk.body.docs.length === 0 && bAsk.body.missing.length === 3, { keys: Object.keys(bApi), ask: bAsk.body });
     docs = await serverDocs(A, spaceId);
     check("...and nothing of B's went into the session (no Zed anywhere, nor his own contacts)", JSON.stringify(Object.values(docs).map((d) => d.value)).indexOf("Zed") === -1 && JSON.stringify(Object.values(docs).map((d) => d.value)).indexOf("zed.own@example.com") === -1);
-    check("B, a player: \"👀 You can view this session; only its managers can change it.\" on the board", bNow.lineShown && bNow.viewOnly && /only its managers can change it/.test(bNow.line), bNow);
+    check("B, a player: \"👀 You can view this Club; only its managers can change it.\" on the board", bNow.lineShown && bNow.viewOnly && /only its managers can change it/.test(bNow.line), bNow);
 
     // ==== A scores on device 1; B sees it after a poll ====
     await toBoard(a1);
@@ -527,7 +582,7 @@ function game(min, w, l) {
     const direct = await b.evaluate((k) => { localStorage.setItem(k, JSON.stringify({ players: [] })); return localStorage.getItem(k); }, STATE);
     await sleep(2500);
     const bAfter = await b.evaluate((k) => localStorage.getItem(k), STATE);
-    check("...a forced tap: \"👀 You can view this session; only its managers can change it.\", nothing changed", forced && /only its managers can change it/.test(toast) && bAfter === bBefore, { toast });
+    check("...a forced tap: \"👀 You can view this Club; only its managers can change it.\", nothing changed", forced && /only its managers can change it/.test(toast) && bAfter === bBefore, { toast });
     check("...a save straight into storage refused (the session's copy stays)", direct === bBefore && bAfter === bBefore);
     check("...and B's device never wrote to the server", b.__writes === 0, b.__writes);
     const bl0 = (await b.evaluate(() => window.PMCCloud._stats())).blocked;
@@ -560,11 +615,9 @@ function game(min, w, l) {
     await until(() => c.evaluate(() => !!document.getElementById("cloud-join-code")), 8000);
     await c.type("#cloud-join-code", invite);
     await c.click("#btn-cloud-join");
-    await until(async () => /Waiting for approval/.test(await panelText(c)), 8000);
-    const reqC = (await A("GET", "/spaces/" + spaceId)).body.space.requests.find((r) => r.user.email === "cy.manager@example.com");
-    await A("POST", "/spaces/" + spaceId + "/requests/" + reqC.id + "/approve", {});
+    await until(() => c.evaluate(() => !!document.getElementById("btn-cloud-use-0")), 8000);
     const cUser = (await A("GET", "/spaces/" + spaceId)).body.space.members.find((m) => m.email === "cy.manager@example.com");
-    check("A approves C, then makes C a manager (API)", (await A("POST", "/spaces/" + spaceId + "/members/" + cUser.userId + "/role", { role: "manager" })).status === 200);
+    check("C joins with the code (in at once), A makes C a manager (API)", !!cUser && (await A("POST", "/spaces/" + spaceId + "/members/" + cUser.userId + "/role", { role: "manager" })).status === 200);
     await openApp(c, "#settings/online");
     await pickOnline(c);
     await until(() => c.evaluate(() => !!document.getElementById("btn-cloud-use-0")), 8000);
@@ -676,7 +729,7 @@ function game(min, w, l) {
     await c.click("#btn-confirm-modal-ok");
     await sleep(500);
     const cLocal = await c.evaluate(() => ({ s: window.PMCCloud.status(), hidden: document.getElementById("btn-cloud-status").classList.contains("hidden"), leave: !!document.querySelector("#cloud-sessions .cloud-leave-btn") }));
-    check("📱 On this device: asked first (everything stays here, the session stays online), then no ☁️ status, Leave offered to a manager", /Everything stays on this device, and the session stays online/.test(localAsk) && cLocal.s.mode === "local" && cLocal.hidden, { localAsk, cLocal });
+    check("📱 On this device: asked first (everything stays here, the session stays online), then no ☁️ status, Leave offered to a manager", /Everything stays on this device, and the Club stays online/.test(localAsk) && cLocal.s.mode === "local" && cLocal.hidden, { localAsk, cLocal });
     const v0 = (await serverDocs(A, spaceId))[STATE].version, w0 = c.__writes;
     await toBoard(c);
     await fixScore(c, "Kim", "Luc");
@@ -698,8 +751,7 @@ function game(min, w, l) {
       { key: "idb:pmc-big:resetSnapshots", baseVersion: 0, value: OLD_SNAPS },
       { key: "poolMasterCounter.challongeDayPushes.v1", baseVersion: 0, value: JSON.stringify({ "2026-11-02": { tournament: "redirected" } }) }
     ] });
-    const oldReq = await B_API("POST", "/spaces/join", { inviteCode: old.inviteCode });
-    await A("POST", "/spaces/" + old.id + "/requests/" + oldReq.body.request.id + "/approve", {});
+    await B_API("POST", "/spaces/join", { inviteCode: old.inviteCode }); // (in at once)
     const oldReqC = await C("POST", "/spaces/join", { inviteCode: old.inviteCode, as: "manager" });
     await A("POST", "/spaces/" + old.id + "/requests/" + oldReqC.body.request.id + "/approve", {});
     const oldBefore = await serverDocs(B_API, old.id);

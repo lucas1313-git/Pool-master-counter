@@ -25,13 +25,15 @@
 // window.PMCAccount: {
 //   api(method, path, body) → Promise<{ ok, status, data } | { ok: false, status, error: { error, message?, field?, retryAfter? } }>
 //     (error "network": no answer; "unavailable": no accounts backend here - an HTML page, a 404/502...)
-//   config() → Promise<{ minPasswordLength, turnstileSiteKey }> (once), me() → Promise<user|null|error>
+//   config() → Promise<{ minPasswordLength, turnstileSiteKey }> (once), me() → Promise<user|null|error> (user.phone:
+//     the person's own number, or null for an account made before sign-up asked for it)
 //     (null: not signed in - or a session for an address not confirmed, which the backend refuses)
 //   message(error) → [key, english, vars], say(el, key|[...], english, vars)
 //   page(name) → "account" or "account.html" (as this page's own address is), linkPages(), next()
 //   goSignedIn(flashKey) (on to ?next=, the scoreboard - the account page after a reset), flash(key),
 //   takeFlash(), linkToken(kind), dropLinkToken(kind)
-//   form(formEl, statusEl) → { field, error, status, clear, busy, values, onSubmit, showError }
+//   form(formEl, statusEl) → { field, error, status, clear, busy, values, onSubmit, showError } (check() rules:
+//     required, email, minLength, phone)
 //   passwordToggles(root), turnstile(container, siteKey, onLoadError) → { token(), reset(), failed() }
 //   resender(turnstileBox, onLoadError) → { start(), send(email) → Promise<api answer> } (📧 the link again)
 // }
@@ -261,6 +263,13 @@
     });
   }
 
+  // a phone number as the backend takes it (accounts/src/validate.ts readPhone): a "+" first if you like, then
+  // digits with spaces, dashes, dots or brackets between them - 7 to 15 digits
+  function phoneOk(v) {
+    var digits = String(v).replace(/[^0-9]/g, "").length;
+    return String(v).length <= 40 && /^\+?[0-9 ().-]+$/.test(v) && digits >= 7 && digits <= 15;
+  }
+
   // ---- a form: inline errors under each field, one status line, the button off while it's sent ----
   function form(el, statusEl) {
     var button = el.querySelector("button[type=submit]");
@@ -341,6 +350,7 @@
         if (r.required && !v) bad = r.required;
         else if (r.email && v && (!input.checkValidity() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v))) bad = ["acct.errEmailInvalid", "Enter an email address like name@example.com."];
         else if (r.minLength && v && v.length < cfg.minPasswordLength) bad = ["acct.errPasswordShort", "Use at least {{n}} characters.", { n: cfg.minPasswordLength }];
+        else if (r.phone && v && !phoneOk(v)) bad = ["acct.errPhoneInvalid", "Enter a phone number with 7 to 15 digits, like +1 555 123 4567."];
         if (bad) { error(input, bad); if (!first) first = input; }
       });
       if (first) first.focus();

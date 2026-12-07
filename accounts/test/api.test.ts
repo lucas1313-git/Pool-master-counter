@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { sha256Hex } from '../src/crypto.ts';
 import { cleanup, createSession } from '../src/store.ts';
-import { cookieAttributes, GOOD_PASSWORD, Harness, OTHER_PASSWORD, PROD_ORIGIN, type Client } from './helpers.ts';
+import { cookieAttributes, GOOD_PASSWORD, Harness, OTHER_PASSWORD, PROD_ORIGIN, TEST_PHONE, type Client } from './helpers.ts';
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -69,7 +69,7 @@ describe('GET /config', () => {
 describe('POST /signup', () => {
   it('creates an account with its owner and sends the confirmation email - without signing in', async () => {
     const c = h.client();
-    const r = await c.post('/signup', { email: '  Luc@Example.COM ', password: GOOD_PASSWORD, name: ' Luc  Martin ' });
+    const r = await c.post('/signup', { phone: TEST_PHONE, email: '  Luc@Example.COM ', password: GOOD_PASSWORD, name: ' Luc  Martin ' });
     assert.equal(r.status, 201);
     assert.deepEqual(Object.keys(r.json).sort(), ['confirmationSent', 'user']);
     assert.equal(r.json.confirmationSent, true);
@@ -100,21 +100,21 @@ describe('POST /signup', () => {
 
   it('leaves the session this browser already had as it is', async () => {
     const { client } = await h.signedIn('first@example.com');
-    const r = await client.post('/signup', { email: 'second@example.com', password: OTHER_PASSWORD });
+    const r = await client.post('/signup', { phone: TEST_PHONE, email: 'second@example.com', password: OTHER_PASSWORD });
     assert.equal(r.status, 201);
     assert.equal(r.setCookies.length, 0);
     assert.equal((await client.get('/me')).json.user.email, 'first@example.com');
   });
 
   it('allows a missing name', async () => {
-    const r = await h.client().post('/signup', { email: 'noname@example.com', password: GOOD_PASSWORD });
+    const r = await h.client().post('/signup', { phone: TEST_PHONE, email: 'noname@example.com', password: GOOD_PASSWORD });
     assert.equal(r.status, 201);
     assert.equal(r.json.user.name, null);
   });
 
   it('refuses an email that is already taken, whatever its case', async () => {
     await h.signup('taken@example.com');
-    const r = await h.client().post('/signup', { email: 'TAKEN@example.com', password: OTHER_PASSWORD });
+    const r = await h.client().post('/signup', { phone: TEST_PHONE, email: 'TAKEN@example.com', password: OTHER_PASSWORD });
     assert.equal(r.status, 409);
     assert.equal(r.json.error, 'email_taken');
     assert.equal(r.json.field, 'email');
@@ -135,7 +135,7 @@ describe('POST /signup', () => {
     ['a non-string name', { email: 'x@example.com', password: GOOD_PASSWORD, name: {} }, 'name'],
   ] as const) {
     it(`answers 400 invalid_input for ${label}`, async () => {
-      const r = await h.client().post('/signup', body);
+      const r = await h.client().post('/signup', { phone: TEST_PHONE, ...body });
       assert.equal(r.status, 400);
       assert.equal(r.json.error, 'invalid_input');
       assert.equal(r.json.field, field);
@@ -151,7 +151,7 @@ describe('POST /signup', () => {
   });
 
   it('answers 413 for a body over 16 KB', async () => {
-    const r = await h.client().post('/signup', { email: 'big@example.com', password: GOOD_PASSWORD, pad: 'x'.repeat(20_000) });
+    const r = await h.client().post('/signup', { phone: TEST_PHONE, email: 'big@example.com', password: GOOD_PASSWORD, pad: 'x'.repeat(20_000) });
     assert.equal(r.status, 413);
     assert.equal(r.json.error, 'payload_too_large');
   });
@@ -166,7 +166,7 @@ describe('POST /signup', () => {
     ['the email itself', 'weak.pw@example.com'],
   ] as const) {
     it(`answers 400 weak_password for ${label}`, async () => {
-      const r = await h.client().post('/signup', { email: 'weak.pw@example.com', password });
+      const r = await h.client().post('/signup', { phone: TEST_PHONE, email: 'weak.pw@example.com', password });
       assert.equal(r.status, 400);
       assert.equal(r.json.error, 'weak_password');
       assert.equal(r.json.field, 'password');
@@ -175,10 +175,10 @@ describe('POST /signup', () => {
   }
 
   it('accepts exactly 10 and exactly 256 characters', async () => {
-    assert.equal((await h.client().post('/signup', { email: 'ten@example.com', password: 'tbq7-mzk2x' })).status, 201);
+    assert.equal((await h.client().post('/signup', { phone: TEST_PHONE, email: 'ten@example.com', password: 'tbq7-mzk2x' })).status, 201);
     const long = 'tbq7-mzk2x'.repeat(25) + 'abcdef';
     assert.equal([...long].length, 256);
-    assert.equal((await h.client().post('/signup', { email: 'long@example.com', password: long })).status, 201);
+    assert.equal((await h.client().post('/signup', { phone: TEST_PHONE, email: 'long@example.com', password: long })).status, 201);
   });
 });
 
@@ -465,7 +465,7 @@ describe('Origin check (CSRF)', () => {
   }
 
   it('does not run the action when the Origin is refused', async () => {
-    const r = await h.client({ origin: 'https://evil.example' }).post('/signup', { email: 'csrf@example.com', password: GOOD_PASSWORD });
+    const r = await h.client({ origin: 'https://evil.example' }).post('/signup', { phone: TEST_PHONE, email: 'csrf@example.com', password: GOOD_PASSWORD });
     assert.equal(r.status, 403);
     assert.equal(await h.db.prepare('SELECT id FROM users').first(), null);
   });
@@ -886,12 +886,12 @@ describe('Turnstile (when TURNSTILE_SECRET is set)', () => {
       return token === 'good-token';
     };
     const c = t.client({ ip: '192.0.2.7' });
-    let r = await c.post('/signup', { email: 'ts@example.com', password: GOOD_PASSWORD });
+    let r = await c.post('/signup', { phone: TEST_PHONE, email: 'ts@example.com', password: GOOD_PASSWORD });
     assert.equal(r.status, 400);
     assert.equal(r.json.error, 'turnstile_failed');
-    r = await c.post('/signup', { email: 'ts@example.com', password: GOOD_PASSWORD, turnstileToken: 'bad-token' });
+    r = await c.post('/signup', { phone: TEST_PHONE, email: 'ts@example.com', password: GOOD_PASSWORD, turnstileToken: 'bad-token' });
     assert.equal(r.json.error, 'turnstile_failed');
-    r = await c.post('/signup', { email: 'ts@example.com', password: GOOD_PASSWORD, turnstileToken: 'good-token' });
+    r = await c.post('/signup', { phone: TEST_PHONE, email: 'ts@example.com', password: GOOD_PASSWORD, turnstileToken: 'good-token' });
     assert.equal(r.status, 201);
     assert.deepEqual(seen.at(-1), ['good-token', '192.0.2.7']);
 
@@ -919,14 +919,14 @@ describe('Turnstile (when TURNSTILE_SECRET is set)', () => {
   });
 
   it('is not required when TURNSTILE_SECRET is not set', async () => {
-    const r = await h.client().post('/signup', { email: 'nots@example.com', password: GOOD_PASSWORD, turnstileToken: 'whatever' });
+    const r = await h.client().post('/signup', { phone: TEST_PHONE, email: 'nots@example.com', password: GOOD_PASSWORD, turnstileToken: 'whatever' });
     assert.equal(r.status, 201);
   });
 });
 
 describe('error shape', () => {
   it('always has error and message, and field when it is about one field', async () => {
-    const r = await h.client().post('/signup', { email: 'bad', password: GOOD_PASSWORD });
+    const r = await h.client().post('/signup', { phone: TEST_PHONE, email: 'bad', password: GOOD_PASSWORD });
     assert.deepEqual(Object.keys(r.json).sort(), ['error', 'field', 'message']);
     assert.equal(r.headers.get('content-type')?.startsWith('application/json'), true);
   });
@@ -935,7 +935,7 @@ describe('error shape', () => {
 describe('development outbox endpoint', () => {
   it('lists messages in development and is absent in production', async () => {
     const dev = new Harness({ dev: true, baseUrl: 'http://localhost:4900' });
-    await dev.client({ origin: 'http://localhost:4900' }).post('/signup', { email: 'outbox@example.com', password: GOOD_PASSWORD });
+    await dev.client({ origin: 'http://localhost:4900' }).post('/signup', { phone: TEST_PHONE, email: 'outbox@example.com', password: GOOD_PASSWORD });
     await dev.settle();
     const r = await dev.client().get('/dev/outbox?to=outbox@example.com');
     assert.equal(r.status, 200);

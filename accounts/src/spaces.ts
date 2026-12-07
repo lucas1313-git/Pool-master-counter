@@ -20,12 +20,29 @@ import { Buffer } from 'node:buffer';
 import type { Hono } from 'hono';
 import type { AppEnv, Ctx, Deps } from './app.ts';
 import type { Config } from './config.ts';
-import { formatInviteCode, isId, isSpaceId, normaliseInviteCode } from './crypto.ts';
-import { managerRequestEmail, spaceInviteEmail } from './email.ts';
-import { ApiError, forbidden, invalidInput, notFound } from './errors.ts';
+import { formatInviteCode, isId, isSpaceId, isWellFormedToken, newToken, normaliseInviteCode, sha256Hex } from './crypto.ts';
+import { inviteRequestEmail, managerRequestEmail, spaceInviteEmail } from './email.ts';
+import { ApiError, forbidden, invalidInput, notFound, rateLimited } from './errors.ts';
 import { hitRateLimit, RATE_LIMITS, type RateLimitBucket } from './rate-limit.ts';
 import {
   acceptInvite,
+  acceptInviteRequest,
+  addressInviteRequest,
+  cancelInviteRequest,
+  countInviteRequestAttempt,
+  createInviteRequest,
+  declineInviteRequest,
+  findInviteRequestForManager,
+  findSessionManagerByEmail,
+  inviteRequestAttempts,
+  inviteRequestEmailHash,
+  invitesToJoin,
+  joinWithCode,
+  listMyInviteRequests,
+  managedSpaces,
+  MAX_INVITE_REQUESTS_PER_PAIR,
+  mySpace,
+  type MySpaceRow,
   adminFindAccounts,
   adminFindSpace,
   adminListManagers,
@@ -103,6 +120,7 @@ import {
   parseJsonObject,
   readChoice,
   readEmail,
+  readOptionalPlayerName,
   readPlayerName,
   readSpaceName,
   DOC_KEY,
@@ -116,6 +134,8 @@ export interface RouteHelpers {
   requireSession(c: Ctx): Promise<SessionWithUser>;
   limit(c: Ctx, ...checks: Array<[RateLimitBucket, string]>): Promise<void>;
   ipSubject(c: Ctx): string;
+  /** The caller's IPv6 /48 for the per-network limits (null for IPv4). */
+  netSubject(c: Ctx): string | null;
   afterAnswer(c: Ctx, what: string, task: () => Promise<void>): void;
 }
 
@@ -265,7 +285,66 @@ function memberJson(m: { user_id: string; email: string; name: string | null; ro
 }
 
 function inviteJson(i: InviteRow) {
-  return { id: i.id, emailHint: i.email_hint, role: i.role, status: i.status, invitedBy: i.invited_by, createdAt: i.created_at, expiresAt: i.expires_at };
+  return {
+    id: i.id,
+    emailHint: i.email_hint,
+    role: i.role,
+    status: i.status,
+    invitedBy: i.invited_by,
+    createdAt: i.created_at,
+    expiresAt: i.expires_at,
+    playerName: i.player_name ?? null,
+  };
+}
+
+/** A space as GET /spaces lists it (my role, my roster name). */
+function summaryJson(r: MySpaceRow) {
+  return {
+    id: r.id,
+    name: r.name,
+    role: r.role,
+    playerName: r.player_name,
+    memberCount: r.member_count,
+    seq: r.seq,
+    sizeBytes: r.size_bytes,
+    docCount: r.doc_count,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  };
+}
+
+/**
+ * Email invitations become memberships by themselves (2026-12-07, the owner: a manager "should be able to add
+ * directly players from the contact list to the session"): when someone whose CONFIRMED address was invited
+ * signs in or lists their spaces, they're in - linked to the roster name the invitation names, if it's free.
+ * Not for a space they left, or whose invitation they declined, before (those wait in GET /spaces/invites);
+ * nor past the member limits. The inviter's answer was the same whatever the address, and stays so: nothing
+ * here tells the inviter anything they wouldn't see anyway once the person is in. Never fails a sign-in.
+ */
+export async function joinInvitedSpaces(
+  d: Pick<Deps, 'db' | 'now' | 'clientIp'>,
+  user: Pick<UserRow, 'id' | 'email' | 'email_verified_at' | 'disabled_at'>,
+): Promise<number> {
+  if (user.email_verified_at === null || user.disabled_at !== null) return 0;
+  let joined = 0;
+  try {
+    for (const invite of await invitesToJoin(d.db, user, d.now())) {
+      if ((await memberRole(d.db, invite.space_id, user.id)) === null) {
+        if ((await countMemberships(d.db, user.id)) >= MAX_MEMBERSHIPS_PER_USER) break;
+        if ((await countMembers(d.db, invite.space_id)) >= MAX_MEMBERS_PER_SPACE) continue;
+      }
+      const at = d.now();
+      const done = await acceptInvite(d.db, invite.id, user, at);
+      if (!done.ok) continue;
+      joined += 1;
+      const base = { spaceId: invite.space_id, targetUserId: user.id, ip: d.clientIp };
+      await recordSpaceEvent(d.db, { ...base, type: 'invite_accepted', actorUserId: user.id, detail: invite.role }, at);
+      if (done.linked) await recordSpaceEvent(d.db, { ...base, type: 'player_linked', actorUserId: invite.invited_by }, at);
+    }
+  } catch (err) {
+    console.error('[accounts] joining invited sessions failed:', err instanceof Error ? err.message : 'unknown error');
+  }
+  return joined;
 }
 
 function eventJson(e: SpaceEventView) {
@@ -381,6 +460,11 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
 
   const readLimits = (c: Ctx, who: Who) => h.limit(c, ['spaceReadIp', h.ipSubject(c)], ['spaceReadUser', who.user.id]);
   const manageLimits = (c: Ctx, who: Who) => h.limit(c, ['spaceManageUser', who.user.id]);
+  /** The per-/48 check that goes before a per-IP one (none for IPv4). */
+  const netCheck = (c: Ctx, bucket: RateLimitBucket): Array<[RateLimitBucket, string]> => {
+    const net = h.netSubject(c);
+    return net ? [[bucket, net]] : [];
+  };
 
   async function spaceView(c: Ctx, a: Access) {
     const s = a.space;
@@ -449,64 +533,78 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     const name = readSpaceName(body);
     const d = h.deps(c);
     if ((await countMemberships(d.db, who.user.id)) >= MAX_MEMBERSHIPS_PER_USER) {
-      throw limitReached(`You are in ${MAX_MEMBERSHIPS_PER_USER} sessions already. Leave one first.`);
+      throw limitReached(`You are in ${MAX_MEMBERSHIPS_PER_USER} Clubs already. Leave one first.`);
     }
     const id = await createSpace(d.db, { name, userId: who.user.id, now: d.now(), maxOwned: d.config.maxSpacesPerUser });
     if (!id) {
       throw limitReached(
-        `You can own at most ${d.config.maxSpacesPerUser} sessions (deleted ones count until they are purged, 30 days after). Delete or hand one over first.`,
+        `You can own at most ${d.config.maxSpacesPerUser} Clubs (deleted ones count until they are purged, 30 days after). Delete or hand one over first.`,
       );
     }
     await audit(c, { type: 'space_created', spaceId: id, actorUserId: who.user.id });
     return c.json({ space: await freshView(c, who, id) }, 201);
   });
 
-  // GET /spaces - the spaces I'm in, with my role.
+  // GET /spaces - the spaces I'm in, with my role (email invitations to my address joined first).
   app.get('/spaces', async (c) => {
     const who = await signedIn(c);
     await readLimits(c, who);
+    await joinInvitedSpaces(h.deps(c), who.user);
     const rows = await listMySpaces(db(c), who.user.id);
-    return c.json({
-      siteManager: who.actor.siteManager,
-      spaces: rows.map((r) => ({
-        id: r.id,
-        name: r.name,
-        role: r.role,
-        playerName: r.player_name,
-        memberCount: r.member_count,
-        seq: r.seq,
-        sizeBytes: r.size_bytes,
-        docCount: r.doc_count,
-        createdAt: r.created_at,
-        updatedAt: r.updated_at,
-      })),
-    });
+    return c.json({ siteManager: who.actor.siteManager, spaces: rows.map(summaryJson) });
   });
 
-  // POST /spaces/join { inviteCode, as?: 'player' | 'manager' } - asks to join (or to be a manager).
+  // POST /spaces/join { inviteCode, as?: 'player' | 'manager' } - joins with the code, as a player, at once
+  // (2026-12-07, the owner: "with an invite code, someone should be able to join right away"): 200 { space, role }
+  // - the same answer for someone already in it. `as: 'manager'`: in as a player too (anyone with the code is),
+  // and a manager request for the owner or a site manager to answer: 202 { request, space, role }.
   app.post('/spaces/join', async (c) => {
     const who = await signedIn(c);
     // Counted before the code is looked up: every code tried counts.
-    await h.limit(c, ['spaceRequestIp', h.ipSubject(c)], ['spaceRequestUser', who.user.id]);
+    await h.limit(c, ...netCheck(c, 'spaceRequestNet'), ['spaceRequestIp', h.ipSubject(c)], ['spaceRequestUser', who.user.id]);
     const body = await input(c, ['inviteCode', 'as']);
     const as = readChoice(body, 'as', ['player', 'manager'] as const, 'player');
     const code = normaliseInviteCode(body.inviteCode);
     const space = code ? await findSpaceByInviteCode(db(c), code) : null;
-    if (!space) throw new ApiError(404, 'not_found', 'No session has this invite code. Check it, or ask for a new one.', { field: 'inviteCode' });
-    const role = await memberRole(db(c), space.id, who.user.id);
-    if (as === 'player' && role !== null) throw new ApiError(409, 'already_member', 'You are already in this session.');
+    const noSuchCode = () => new ApiError(404, 'not_found', 'No Club has this invite code. Check it, or ask for a new one.', { field: 'inviteCode' });
+    if (!space || !code) throw noSuchCode();
+    let role = await memberRole(db(c), space.id, who.user.id);
     if (as === 'manager' && (role === 'manager' || role === 'owner')) {
-      throw new ApiError(409, 'already_member', 'You already manage this session.');
+      throw new ApiError(409, 'already_member', 'You already manage this Club.');
     }
-    if (role === null && (await countMemberships(db(c), who.user.id)) >= MAX_MEMBERSHIPS_PER_USER) {
-      throw limitReached(`You are in ${MAX_MEMBERSHIPS_PER_USER} sessions already. Leave one first.`);
+    if (as === 'manager' && (await countPendingRequests(db(c), space.id)) >= MAX_PENDING_REQUESTS_PER_SPACE) {
+      throw limitReached('This Club has too many requests waiting. Try again later.');
     }
-    return makeRequest(c, who, space, as === 'manager' ? 'manager' : 'join');
+    if (role === null) {
+      if ((await countMemberships(db(c), who.user.id)) >= MAX_MEMBERSHIPS_PER_USER) {
+        throw limitReached(`You are in ${MAX_MEMBERSHIPS_PER_USER} Clubs already. Leave one first.`);
+      }
+      if ((await countMembers(db(c), space.id)) >= MAX_MEMBERS_PER_SPACE) throw limitReached('This Club is full.');
+      const joined = await joinWithCode(db(c), { spaceId: space.id, code, userId: who.user.id, now: now(c) });
+      role = await memberRole(db(c), space.id, who.user.id);
+      // (not in after all: the code was replaced, or the space deleted or filled, a moment ago)
+      if (role === null) {
+        if ((await countMembers(db(c), space.id)) >= MAX_MEMBERS_PER_SPACE) throw limitReached('This Club is full.');
+        throw noSuchCode();
+      }
+      if (joined) await audit(c, { type: 'member_joined', spaceId: space.id, actorUserId: who.user.id, targetUserId: who.user.id, detail: 'code' });
+    }
+    const mine = await mySpace(db(c), who.user.id, space.id);
+    if (!mine) throw noSuchCode();
+    const extra = { space: summaryJson(mine), role: mine.role };
+    if (as === 'manager') return makeRequest(c, who, space, 'manager', extra);
+    return c.json(extra, 200);
   });
 
-  async function makeRequest(c: Ctx, who: Who, space: { id: string; name: string }, kind: RequestKind): Promise<Response> {
+  async function makeRequest(
+    c: Ctx,
+    who: Who,
+    space: { id: string; name: string },
+    kind: RequestKind,
+    extra: Record<string, unknown> = {},
+  ): Promise<Response> {
     if ((await countPendingRequests(db(c), space.id)) >= MAX_PENDING_REQUESTS_PER_SPACE) {
-      throw limitReached('This session has too many requests waiting. Try again later.');
+      throw limitReached('This Club has too many requests waiting. Try again later.');
     }
     const { request, created } = await createRequest(db(c), { spaceId: space.id, userId: who.user.id, kind, now: now(c) });
     if (created) {
@@ -514,7 +612,7 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
       if (kind === 'manager') notifyManagerRequest(c, space.id, who.user.id);
     }
     return c.json(
-      { request: { id: request.id, kind: request.kind, status: request.status, spaceName: space.name, createdAt: request.created_at } },
+      { ...extra, request: { id: request.id, kind: request.kind, status: request.status, spaceName: space.name, createdAt: request.created_at } },
       202,
     );
   }
@@ -572,10 +670,13 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     return c.json({ request: { id: row.id, kind: row.kind, status: row.status } });
   });
 
-  // GET /spaces/invites - invitations sent to my (confirmed) address.
+  // GET /spaces/invites - invitations sent to my (confirmed) address that wait for me: the rest became
+  // memberships by themselves (joinInvitedSpaces - first, here too); these are for a space I left or whose
+  // invitation I declined before, or one past a limit.
   app.get('/spaces/invites', async (c) => {
     const who = await signedIn(c);
     await readLimits(c, who);
+    await joinInvitedSpaces(h.deps(c), who.user);
     const rows = await listInvitesForEmail(db(c), who.user.email, now(c));
     return c.json({
       invites: rows.map((i) => ({ id: i.id, role: i.role, spaceName: i.space_name, createdAt: i.created_at, expiresAt: i.expires_at })),
@@ -593,12 +694,14 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     const role = await memberRole(db(c), invite.space_id, who.user.id);
     if (role === null) {
       if ((await countMemberships(db(c), who.user.id)) >= MAX_MEMBERSHIPS_PER_USER) {
-        throw limitReached(`You are in ${MAX_MEMBERSHIPS_PER_USER} sessions already. Leave one first.`);
+        throw limitReached(`You are in ${MAX_MEMBERSHIPS_PER_USER} Clubs already. Leave one first.`);
       }
-      if ((await countMembers(db(c), invite.space_id)) >= MAX_MEMBERS_PER_SPACE) throw limitReached('This session is full.');
+      if ((await countMembers(db(c), invite.space_id)) >= MAX_MEMBERS_PER_SPACE) throw limitReached('This Club is full.');
     }
-    if (!(await acceptInvite(db(c), invite.id, who.user, now(c)))) throw notFound('invitation');
+    const done = await acceptInvite(db(c), invite.id, who.user, now(c));
+    if (!done.ok) throw notFound('invitation');
     await audit(c, { type: 'invite_accepted', spaceId: invite.space_id, actorUserId: who.user.id, targetUserId: who.user.id, detail: invite.role });
+    if (done.linked) await audit(c, { type: 'player_linked', spaceId: invite.space_id, actorUserId: invite.invited_by, targetUserId: who.user.id });
     return c.json({ ok: true, spaceId: invite.space_id, role: (await memberRole(db(c), invite.space_id, who.user.id)) ?? invite.role });
   });
 
@@ -611,6 +714,154 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     const invite = isId(id) ? await findInviteForEmail(db(c), id, who.user.email, now(c)) : null;
     if (!invite || !(await declineInvite(db(c), invite.id, who.user, now(c)))) throw notFound('invitation');
     await audit(c, { type: 'invite_declined', spaceId: invite.space_id, actorUserId: who.user.id, targetUserId: who.user.id, detail: invite.role });
+    return c.json({ ok: true });
+  });
+
+  // ---- invitation requests: "add me to one of your sessions" ----------------------------------
+  // (2026-12-07, the owner: "a button to request an invitation from the manager, with an input for his email,
+  // and the name of the new player. the email should have a direct link for the manager to click, that would
+  // add this player to the session. the same email should not be sendable more than 3 times so we avoid DOS
+  // and spam attack")
+
+  const INVITE_REQUEST_SENT = "If that email belongs to a Club manager, they'll get your request.";
+  const DAY_SECONDS = 24 * 60 * 60;
+
+  // POST /spaces/invite-requests { managerEmail, playerName } - always 202 with the same words: whether the
+  // address is a session manager's, an account's that isn't, or nobody's. Everything before the answer is the
+  // same work for all three (the limits, a stored row); the account is looked up, and the email sent, after it.
+  app.post('/spaces/invite-requests', async (c) => {
+    const who = await signedIn(c);
+    const body = await input(c, ['managerEmail', 'playerName']);
+    const managerEmail = readEmail(body, 'managerEmail');
+    const playerName = readPlayerName(body);
+    const d = h.deps(c);
+    const hash = inviteRequestEmailHash(managerEmail);
+    // Broadest first; a limit that refuses stops it, and the ones after don't count it (a person at their 3
+    // for this address doesn't use up the address's day for everyone else).
+    await h.limit(c, ...netCheck(c, 'inviteRequestNet'), ['inviteRequestIp', h.ipSubject(c)], ['inviteRequestUser', who.user.id]);
+    const pairFull = () =>
+      new ApiError(429, 'rate_limited', `You can send at most ${MAX_INVITE_REQUESTS_PER_PAIR} requests to one email address.`, { retryAfter: DAY_SECONDS });
+    if ((await inviteRequestAttempts(d.db, who.user.id, hash)) >= MAX_INVITE_REQUESTS_PER_PAIR) throw pairFull();
+    await h.limit(c, ['inviteRequestAddress', managerEmail]);
+    if (!(await countInviteRequestAttempt(d.db, who.user.id, hash, d.now()))) throw pairFull();
+    const token = newToken();
+    const id = await createInviteRequest(d.db, { requesterId: who.user.id, managerEmail, playerName, tokenHash: sha256Hex(token), now: d.now() });
+    await audit(c, { type: 'invite_request_created', spaceId: null, actorUserId: who.user.id });
+    h.afterAnswer(c, 'invitation request email', async () => {
+      const manager = await findSessionManagerByEmail(d.db, managerEmail);
+      if (!manager || manager.id === who.user.id) return; // (nobody asks themselves)
+      if (!(await addressInviteRequest(d.db, id, manager.id))) return;
+      // (the token only in this email's link: /manage takes it out of the address bar at once)
+      await d.email.send(inviteRequestEmail(manager.email, `${d.config.appOrigin}/manage?request=${token}`, who.user.email));
+    });
+    return c.json({ ok: true, message: INVITE_REQUEST_SENT }, 202);
+  });
+
+  // GET /spaces/invite-requests - the requests I sent (newest first): the address only as a hint, never whose it is.
+  app.get('/spaces/invite-requests', async (c) => {
+    const who = await signedIn(c);
+    await readLimits(c, who);
+    const at = now(c);
+    const rows = await listMyInviteRequests(db(c), who.user.id);
+    return c.json({
+      inviteRequests: rows.map((r) => ({
+        id: r.id,
+        emailHint: r.email_hint,
+        playerName: r.player_name,
+        status: r.status === 'pending' && r.expires_at <= at ? 'expired' : r.status,
+        createdAt: r.created_at,
+        expiresAt: r.expires_at,
+        decidedAt: r.decided_at,
+        spaceName: r.status === 'accepted' ? r.space_name : null,
+      })),
+    });
+  });
+
+  // POST /spaces/invite-requests/:id/cancel - takes my pending request back (its link stops working).
+  app.post('/spaces/invite-requests/:requestId/cancel', async (c) => {
+    const who = await signedIn(c);
+    await manageLimits(c, who);
+    await input(c, []);
+    const id = param(c, 'requestId');
+    const row = isId(id) ? await cancelInviteRequest(db(c), id, who.user.id, now(c)) : null;
+    if (!row) throw notFound('pending request');
+    await audit(c, { type: 'invite_request_cancelled', spaceId: null, actorUserId: who.user.id });
+    return c.json({ inviteRequest: { id: row.id, status: row.status } });
+  });
+
+  /** The request behind an emailed link's token, for the manager it was sent to - or the one 404 for anything else. */
+  async function requestForManager(c: Ctx, who: Who, token: unknown) {
+    const found = isWellFormedToken(token) ? await findInviteRequestForManager(db(c), sha256Hex(token), who.user.id, now(c)) : null;
+    if (!found) throw notFound('request');
+    return { row: found, tokenHash: sha256Hex(token as string) };
+  }
+
+  // POST /spaces/invite-requests/view { token } - what the emailed link shows on /manage (a POST so the token
+  // stays out of every address and log; it changes nothing): who asks, the name they asked for, and the
+  // spaces I own or manage to add them to. Only the manager it was sent to, signed in: 404 for everyone else.
+  app.post('/spaces/invite-requests/view', async (c) => {
+    const who = await signedIn(c);
+    await readLimits(c, who);
+    const body = await input(c, ['token']);
+    const { row } = await requestForManager(c, who, body.token);
+    const spaces = await managedSpaces(db(c), who.user.id, row.requester_user_id);
+    return c.json({
+      request: { id: row.id, requesterEmail: row.requester_email, playerName: row.player_name, createdAt: row.created_at, expiresAt: row.expires_at },
+      spaces: spaces.map((s) => ({ id: s.id, name: s.name, role: s.role, requesterIsMember: s.has_member === 1 })),
+    });
+  });
+
+  // POST /spaces/invite-requests/accept { token, spaceId } - adds the requester to that space (mine to manage),
+  // as a player, linked to the name they asked for when nobody else there has it. One click; once.
+  app.post('/spaces/invite-requests/accept', async (c) => {
+    const who = await signedIn(c);
+    await manageLimits(c, who);
+    const body = await input(c, ['token', 'spaceId']);
+    const { row, tokenHash } = await requestForManager(c, who, body.token);
+    if (!isSpaceId(body.spaceId)) throw invalidInput('spaceId', 'Choose one of your Clubs.');
+    // (my role there decides - not being a site manager: the request was for the sessions I run)
+    const a = await access(c, { ...who, actor: { ...who.actor, siteManager: false } }, { spaceId: body.spaceId });
+    if (!byRole(a.role, 'members')) throw forbidden();
+    if ((await memberRole(db(c), a.space.id, row.requester_user_id)) === null) {
+      if ((await countMembers(db(c), a.space.id)) >= MAX_MEMBERS_PER_SPACE) throw limitReached('This Club is full.');
+      if ((await countMemberships(db(c), row.requester_user_id)) >= MAX_MEMBERSHIPS_PER_USER) {
+        throw limitReached('That person is in too many Clubs already.');
+      }
+    }
+    const done = await acceptInviteRequest(db(c), { tokenHash, managerId: who.user.id, spaceId: a.space.id, now: now(c) });
+    if (!done.ok) {
+      // (answered a moment ago, or my role there went meanwhile: as it now stands)
+      await requestForManager(c, who, body.token);
+      need(await access(c, { ...who, actor: { ...who.actor, siteManager: false } }, { spaceId: a.space.id }), 'members');
+      throw raced();
+    }
+    await audit(c, {
+      type: 'invite_request_accepted',
+      spaceId: a.space.id,
+      actorUserId: who.user.id,
+      targetUserId: row.requester_user_id,
+      detail: done.linked ? 'linked' : 'not_linked',
+    });
+    return c.json({
+      ok: true,
+      spaceId: a.space.id,
+      member: {
+        userId: row.requester_user_id,
+        role: (await memberRole(db(c), a.space.id, row.requester_user_id)) ?? 'player',
+        playerName: await playerNameOf(db(c), a.space.id, row.requester_user_id),
+      },
+      linked: done.linked,
+    });
+  });
+
+  // POST /spaces/invite-requests/decline { token } - the manager it was sent to says no (its link stops working).
+  app.post('/spaces/invite-requests/decline', async (c) => {
+    const who = await signedIn(c);
+    await manageLimits(c, who);
+    const body = await input(c, ['token']);
+    const { row, tokenHash } = await requestForManager(c, who, body.token);
+    if (!(await declineInviteRequest(db(c), tokenHash, who.user.id, now(c)))) throw notFound('request');
+    await audit(c, { type: 'invite_request_declined', spaceId: null, actorUserId: who.user.id, targetUserId: row.requester_user_id });
     return c.json({ ok: true });
   });
 
@@ -655,13 +906,13 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     const a = await access(c, who);
     need(a, 'owner');
     const body = await input(c, ['userId']);
-    if (!isId(body.userId)) throw invalidInput('userId', 'Choose a member of this session.');
+    if (!isId(body.userId)) throw invalidInput('userId', 'Choose a member of this Club.');
     const target = body.userId;
     const role = await memberRole(db(c), a.space.id, target);
     if (role === null) throw notFound('member');
-    if (role === 'owner') throw new ApiError(409, 'conflict', 'That member already owns this session.');
+    if (role === 'owner') throw new ApiError(409, 'conflict', 'That member already owns this Club.');
     if ((await countOwned(db(c), target)) >= h.deps(c).config.maxSpacesPerUser) {
-      throw limitReached('That member owns as many sessions as anyone can.');
+      throw limitReached('That member owns as many Clubs as anyone can.');
     }
     const previous = await ownerOf(c, a.space.id);
     if (!(await transferOwnership(db(c), a.space.id, target, a.actor, now(c)))) throw raced();
@@ -692,7 +943,7 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     await input(c, []);
     if (a.role === null) throw notFound('membership');
     if (a.role === 'owner') {
-      throw new ApiError(409, 'owner_must_transfer', 'You own this session: hand it over to another member (or delete it) before leaving.');
+      throw new ApiError(409, 'owner_must_transfer', 'You own this Club: hand it over to another member (or delete it) before leaving.');
     }
     if (!(await leaveSpace(db(c), a.space.id, who.user.id, now(c)))) throw raced();
     await audit(c, { type: 'member_left', spaceId: a.space.id, actorUserId: who.user.id, targetUserId: who.user.id, detail: a.role });
@@ -738,7 +989,7 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     const a = await access(c, who);
     await input(c, []);
     if (a.role === null) throw notFound();
-    if (a.role !== 'player') throw new ApiError(409, 'already_member', 'You already manage this session.');
+    if (a.role !== 'player') throw new ApiError(409, 'already_member', 'You already manage this Club.');
     return makeRequest(c, who, { id: a.space.id, name: a.space.name }, 'manager');
   });
 
@@ -753,14 +1004,14 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     if (!request) throw notFound('request');
     if (request.status !== 'pending') throw new ApiError(409, 'not_pending', 'This request was already answered.');
     const perm: Perm = request.kind === 'manager' ? 'managers' : 'members';
-    if (!can(a, perm)) throw forbidden('Only the owner of the session (or a site manager) can answer a manager request.');
+    if (!can(a, perm)) throw forbidden('Only the owner of the Club (or a site manager) can answer a manager request.');
     if (request.user_id === who.user.id) {
       throw new ApiError(403, 'cannot_decide_own_request', 'Someone else has to answer your own request.');
     }
     if (approve && (await memberRole(db(c), a.space.id, request.user_id)) === null) {
-      if ((await countMembers(db(c), a.space.id)) >= MAX_MEMBERS_PER_SPACE) throw limitReached('This session is full.');
+      if ((await countMembers(db(c), a.space.id)) >= MAX_MEMBERS_PER_SPACE) throw limitReached('This Club is full.');
       if ((await countMemberships(db(c), request.user_id)) >= MAX_MEMBERSHIPS_PER_USER) {
-        throw limitReached('That person is in too many sessions already.');
+        throw limitReached('That person is in too many Clubs already.');
       }
     }
     const done = approve ? await approveRequest(db(c), request, a.actor, now(c)) : await denyRequest(db(c), request, a.actor, now(c));
@@ -804,7 +1055,7 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     const role = readChoice(body, 'role', ['manager', 'player'] as const);
     const target = await targetMember(c, a);
     if (target.userId === who.user.id) throw forbidden("You can't change your own role.");
-    if (target.role === 'owner') throw forbidden("The owner's role only changes by handing the session over (transfer).");
+    if (target.role === 'owner') throw forbidden("The owner's role only changes by handing the Club over (transfer).");
     if (target.role !== role) {
       if (!(await setMemberRole(db(c), a.space.id, target.userId, role, a.actor, now(c)))) throw raced();
       await audit(c, {
@@ -827,10 +1078,10 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     need(a, 'members');
     await input(c, []);
     const target = await targetMember(c, a);
-    if (target.userId === who.user.id) throw forbidden('To leave the session yourself, use leave.');
-    if (target.role === 'owner') throw forbidden("The owner can't be removed: the session can be handed over (transfer) instead.");
+    if (target.userId === who.user.id) throw forbidden('To leave the Club yourself, use leave.');
+    if (target.role === 'owner') throw forbidden("The owner can't be removed: the Club can be handed over (transfer) instead.");
     const perm: Perm = target.role === 'manager' ? 'managers' : 'members';
-    if (!can(a, perm)) throw forbidden('Only the owner of the session can remove a manager.');
+    if (!can(a, perm)) throw forbidden('Only the owner of the Club can remove a manager.');
     if (!(await removeMember(db(c), a.space.id, target.userId, target.role, a.actor, now(c)))) throw raced();
     await audit(c, {
       type: 'member_removed',
@@ -874,22 +1125,25 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
 
   // ---- invitations by email --------------------------------------------------------------------
 
-  // POST /spaces/:spaceId/invites { email, role?: 'player' | 'manager' } - always the same answer,
-  // whether the address has an account, is a member already or not (no enumeration).
+  // POST /spaces/:spaceId/invites { email, role?: 'player' | 'manager', playerName? } - always the same answer,
+  // whether the address has an account, is a member already or not (no enumeration). The invitation becomes a
+  // membership by itself once that address signs in (joinInvitedSpaces), linked to `playerName` if it's free -
+  // "➕ Add players from your contacts" on /manage.
   app.post('/spaces/:spaceId/invites', async (c) => {
     const who = await signedIn(c);
     await h.limit(c, ['spaceInviteIp', h.ipSubject(c)], ['spaceInviteUser', who.user.id]);
     const a = await access(c, who);
     need(a, 'members');
-    const body = await input(c, ['email', 'role']);
+    const body = await input(c, ['email', 'role', 'playerName']);
     const email = readEmail(body);
     const role = readChoice(body, 'role', ['player', 'manager'] as const, 'player');
+    const playerName = readOptionalPlayerName(body);
     const perm: Perm = role === 'manager' ? 'managers' : 'members';
-    if (!can(a, perm)) throw forbidden('Only the owner of the session can invite a manager.');
+    if (!can(a, perm)) throw forbidden('Only the owner of the Club can invite a manager.');
     if ((await countPendingInvites(db(c), a.space.id, now(c))) >= MAX_PENDING_INVITES_PER_SPACE) {
       throw limitReached(`At most ${MAX_PENDING_INVITES_PER_SPACE} invitations can wait at once. Revoke some first.`);
     }
-    const invite = await upsertInvite(db(c), { spaceId: a.space.id, email, role, actor: a.actor, now: now(c) });
+    const invite = await upsertInvite(db(c), { spaceId: a.space.id, email, role, actor: a.actor, now: now(c), playerName });
     if (!invite) throw raced();
     await audit(c, { type: 'invite_created', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: viaSiteManager(a, perm), detail: role });
     // Sent whether or not the address has an account (the answer is the same either way); at most 3 a day to one address.
@@ -913,7 +1167,7 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     if (!invite) throw notFound('invitation');
     if (invite.status !== 'pending') throw new ApiError(409, 'not_pending', 'This invitation was already answered or revoked.');
     const perm: Perm = invite.role === 'manager' ? 'managers' : 'members';
-    if (!can(a, perm)) throw forbidden('Only the owner of the session can revoke a manager invitation.');
+    if (!can(a, perm)) throw forbidden('Only the owner of the Club can revoke a manager invitation.');
     if (!(await revokeInvite(db(c), invite, a.actor, now(c)))) throw raced();
     await audit(c, { type: 'invite_revoked', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: viaSiteManager(a, perm), detail: invite.role });
     return c.json({ ok: true });
@@ -1036,11 +1290,11 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
         );
       }
       case 'quota':
-        throw new ApiError(413, 'quota_exceeded', 'This session is full: it has no room for this much more data.', {
+        throw new ApiError(413, 'quota_exceeded', 'This Club is full: it has no room for this much more data.', {
           details: { quotaBytes: d.config.spaceQuotaBytes, sizeBytes: outcome.sizeBytes, adding: outcome.adding },
         });
       case 'docs_limit':
-        throw limitReached('This session has as many documents as it can hold.');
+        throw limitReached('This Club has as many documents as it can hold.');
       case 'storage_full':
         throw new ApiError(507, 'storage_full', 'The online database is full. Nothing was written; please tell the site manager.');
       case 'gone': {
@@ -1048,7 +1302,7 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
         throw raced();
       }
       case 'busy':
-        throw new ApiError(503, 'busy', 'Others are writing to this session right now. Try again in a moment.', { retryAfter: 1 });
+        throw new ApiError(503, 'busy', 'Others are writing to this Club right now. Try again in a moment.', { retryAfter: 1 });
     }
   });
 
@@ -1116,7 +1370,7 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     const who = await siteManager(c);
     const a = await access(c, who, { allowDeleted: true });
     await input(c, []);
-    if (a.space.deleted_at === null) throw new ApiError(409, 'conflict', 'This session is not deleted.');
+    if (a.space.deleted_at === null) throw new ApiError(409, 'conflict', 'This Club is not deleted.');
     if (!(await restoreSpace(db(c), a.space.id, now(c)))) throw raced();
     await audit(c, { type: 'space_restored', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: true });
     return c.json({ space: await freshView(c, who) });
@@ -1192,7 +1446,7 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     const id = param(c, 'userId');
     const user = isId(id)
       ? await db(c)
-          .prepare('SELECT id, email, name, email_verified_at, disabled_at, password_reset_at, created_at FROM users WHERE id = ?1')
+          .prepare('SELECT id, email, name, email_verified_at, disabled_at, password_reset_at, created_at, phone FROM users WHERE id = ?1')
           .bind(id)
           .first<{
             id: string;
@@ -1202,6 +1456,7 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
             disabled_at: number | null;
             password_reset_at: number | null;
             created_at: number;
+            phone: string | null;
           }>()
       : null;
     if (!user) throw notFound('account');
@@ -1215,6 +1470,8 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
         disabled: user.disabled_at !== null,
         siteManager: isSiteManager(h.deps(c).config, user),
         createdAt: user.created_at,
+        // (the one place besides the person's own GET /me: the site manager's lookup of one account)
+        phone: user.phone ?? null,
       },
       spaces: spaces.map((s) => ({ id: s.space_id, name: s.space_name, role: s.role, deletedAt: s.deleted_at })),
     });
@@ -1224,7 +1481,7 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
   app.get('/admin/events', async (c) => {
     await siteManager(c);
     const spaceId = c.req.query('spaceId');
-    if (spaceId !== undefined && spaceId !== '' && !isSpaceId(spaceId)) throw invalidInput('spaceId', 'Not a session id.');
+    if (spaceId !== undefined && spaceId !== '' && !isSpaceId(spaceId)) throw invalidInput('spaceId', 'Not a Club id.');
     return c.json(await eventsPage(c, spaceId ? spaceId : null));
   });
 

@@ -85,7 +85,7 @@ folder and walks through every flow over HTTP.
 ## Tests
 
 ```sh
-npm test               # node:test over the Node + SQLite adapter (307 tests, ~6 s)
+npm test               # node:test over the Node + SQLite adapter (358 tests, ~15 s)
 npm run test:workers   # smoke test under `wrangler dev` with a local D1 (port 4932)
 npm run typecheck      # tsc --noEmit (strict)
 ```
@@ -102,11 +102,19 @@ limit (IPv6 by /64, a refused attempt not counted further, no lock-out from one 
 answers, token expiry and single use, sessions revoked after reset and change (a new token on
 change), the 90-day session cap, account isolation, the stored password (not plaintext, verifies,
 upgrades), the email senders, Turnstile (its timeout too), the client IP behind a proxy, the static
-file server and the migration runner.
+file server and the migration runner. `test/phone.test.ts`: the phone number - required, checked and
+normalised, never unique, in `/me` and the site manager's lookup only, changed with `/phone/change`, never in a
+space's answers, an email, a log line or the audit trail.
 
 The shared sessions (127 of the tests): `test/space-permissions.test.ts` is the permission matrix -
 every spaces / admin endpoint against the owner, a manager, a player, a signed-in outsider, a
 signed-out browser, an unconfirmed address and a site manager, each in a fresh world;
+`test/spaces-join.test.ts` (2026-12-07): joining with the code at once (the same answer again, wrong / old /
+deleted codes alike, a full space, old join requests closed), "request an invitation" (the same answer and the
+same stored row for a manager, a non-manager and no account, the email only to a manager and without the typed
+name, the link once / expired / for its manager only, Add with the roster name, a name taken, decline, cancel,
+the 3-ever pair limit for any address, the per-address and per-requester caps) and email invitations that join
+by themselves at sign-in with their roster name (not for a space left or declined before);
 `test/spaces.test.ts` covers creating, requests and approvals (twice at once, your own, after a
 demotion), invitations by email (the same answer for any address, only a hash stored, accept /
 decline / revoke / expiry), members, roster links, transfer racing a removal, soft delete / restore /
@@ -133,10 +141,11 @@ User object: `{ id, email, name, emailVerified, accountId, role }` - `name` is `
 | Method and path | Body | Success | Errors |
 |---|---|---|---|
 | `GET /config` | | `200 { minPasswordLength, maxPasswordLength, turnstileSiteKey }` (`turnstileSiteKey` is `null` unless Turnstile is on) | |
-| `POST /signup` | `{ email, password, name?, turnstileToken? }` | `201 { user, confirmationSent: true }`, emails the confirmation link. **No session, no cookie** (the browser's existing session, if any, is left alone) | `400 invalid_input / weak_password / turnstile_failed`, `409 email_taken`, `429` |
+| `POST /signup` | `{ email, phone, password, name?, turnstileToken? }` - `phone`: a `+` first if typed, then digits with spaces, dashes, dots or brackets between them, 7-15 digits; stored normalised (`+1 (555) 010-0000` → `+15550100000`); never unique | `201 { user, confirmationSent: true }`, emails the confirmation link. **No session, no cookie** (the browser's existing session, if any, is left alone) | `400 invalid_input` (`field: "phone"` for a missing or bad number) `/ weak_password / turnstile_failed`, `409 email_taken`, `429` |
 | `POST /login` | `{ email, password }` | `200 { user }`, sets the cookie - only for a confirmed address | `400 invalid_input`, `401 invalid_credentials` (wrong password, unknown email, disabled user), `403 email_not_verified` (the right password, the address not confirmed yet; no session), `429` |
 | `POST /logout` | | `204`, deletes the session, clears the cookie | |
-| `GET /me` | | `200 { user }` (always `emailVerified: true`) | `401 not_signed_in`, `403 email_not_verified` (see "Confirmed email" below) |
+| `GET /me` | | `200 { user }` (always `emailVerified: true`; with `phone` - the person's own, `null` for an account made before sign-up asked for it) | `401 not_signed_in`, `403 email_not_verified` (see "Confirmed email" below) |
+| `POST /phone/change` (signed in) | `{ phone }` (the same rules as sign-up; no other field) | `200 { user }` as `/me` has it; also notes when the contact notice was shown | `401 not_signed_in`, `403 email_not_verified`, `400 invalid_input` (`field`), `429` (10 per 15 min) |
 | `POST /password/forgot` | `{ email, turnstileToken? }` | `202 { ok: true }` whether or not the account exists (emails a link if it does) | `400 invalid_input / turnstile_failed`, `429` - none of them depends on the account, and no link is sent |
 | `POST /password/reset` | `{ token, password }` | `200 { user }`, marks the address confirmed (the link proves it), signs out every session, sets a new cookie | `400 invalid_token / weak_password / invalid_input`, `429` |
 | `POST /password/change` (signed in) | `{ currentPassword, newPassword }` | `204`, signs out every other session and sets a new cookie for this one | `401 not_signed_in` (no session) / `401 invalid_credentials` (wrong current password, `field: "currentPassword"`), `403 email_not_verified`, `400 weak_password / invalid_input`, `429` |
@@ -150,10 +159,20 @@ Other errors any endpoint can give: `413 payload_too_large` (body over 16 KB), `
 `GET /me`'s user also says `siteManager: true | false` (whether `ADMIN_EMAILS` makes this confirmed
 user a site manager of shared sessions).
 
-**Shared sessions** (`/spaces/...`, `/admin/...`): the full contract - endpoints, the permission
+**The phone number** (2026-12-07, the owner: *"I need the email and the phone number of the person
+registering and a notification to say that we will send game results and invitations using these"*):
+required at sign-up, with that notice by the button (`users.contact_notice_at` notes when). Only the
+person (`GET /me`, `POST /phone/change`) and site managers (`GET /admin/accounts/:userId`) see it - never a
+Club's owner, managers or players, never an email, a log line or an audit row (`phone_changed` says only
+that it changed).
+
+**Shared sessions - "Clubs" on the pages since 2026-12-07** (`/spaces/...`, `/admin/...`): the full contract - endpoints, the permission
 matrix, the sync protocol, limits, the first upload - is [`docs/sessions-api.md`](../docs/sessions-api.md).
-In short: `POST /spaces` creates one (its creator is the owner); `POST /spaces/join` asks to join with
-the invite code; owners and managers approve, invite by email, remove players and link members to
+In short: `POST /spaces` creates one (its creator is the owner); `POST /spaces/join` joins with the
+invite code - a player at once (asking to be a manager waits for the owner); `POST /spaces/invite-requests`
+asks a manager, by their email address, to add you (always the same answer; the manager gets a one-time
+link); owners and managers invite by email (the invitation becomes a membership when its confirmed address
+signs in, linked to a roster name if it names one), remove players and link members to
 roster names; the owner names managers, renames, transfers, deletes; documents are read with
 `GET /spaces/:id/docs/changes?since=` and `POST /spaces/:id/docs/get`, and written all-or-nothing
 with versions by `POST /spaces/:id/docs/write` (documents whose key starts `private:` are
@@ -334,6 +353,17 @@ Details: `docs/sessions-api.md`; the red-team pass: `docs/security-review-2026-1
 `migrations/0003_password_reset_proof.sql` - `users.password_reset_at`: when the password was last
 set through an emailed reset link. A site manager needs it (security review 2026-12-06, finding 1).
 
+`migrations/0004_join_now_and_invite_requests.sql` (2026-12-07):
+
+| Table | What |
+|---|---|
+| `space_invite_requests` | "add me to one of your Clubs": `requester_user_id`, `manager_email_hash` (SHA-256 of `invite-request:` + the address), `email_hint`, `manager_user_id` (set after the answer, only when the address is a confirmed account that owns or manages a live space), `player_name`, `token_hash` (SHA-256 of the emailed link's 32-byte token, unique), `status` (`pending` / `accepted` / `declined` / `cancelled`), `created_at`, `expires_at` (14 days), `decided_at/by`, `space_id` (where it was accepted). A row for every request, whatever the address |
+| `space_invite_request_pairs` | `(requester_user_id, manager_email_hash)` → `attempts` (at most 3, ever), `first_at`, `last_at` |
+| `space_invites.player_name` | (new column) the roster name an email invitation links its invitee to |
+
+`migrations/0005_user_phone.sql` (2026-12-07) - `users.phone` (normalised, not unique) and
+`users.contact_notice_at` (when the account was made, or the phone last saved, with the notice shown).
+
 Isolation: everything a customer owns hangs off `accounts(id)` with `ON DELETE CASCADE`.
 `account_data` has the account id as the first part of its primary key, and `src/account-data.ts`
 (the only code that touches it) takes the account id as a required first argument and filters every
@@ -413,6 +443,16 @@ rights switch on only after that (it also signs out anyone else who knew the old
 To deploy on every push like the site, a Workers Builds project with root directory `accounts/` and
 deploy command `npx wrangler deploy` would do it.
 
+**Joining at once, invitation requests, the phone number (0004 + 0005, 2026-12-07)** - in this order:
+(1) `npx wrangler d1 migrations apply DB --remote` (applies 0004 and 0005) - **before** deploying: the new
+code reads `users.phone` on every sign-in and session check, and writes the new tables; code without the
+columns would break sign-in. The migrations only add (tables, nullable columns): the code live now keeps
+working on the migrated database, so migrating first is safe; (2) `npx wrangler deploy`; (3) publish the
+site with the new pages (signup.html, account.html, manage.html, admin.html, the ☁️ panel) right after.
+Between (2) and (3) the old sign-up page sends no `phone` and the new Worker refuses it (`400`, `field:
+"phone"`), and the old pages' join expects a request back - keep that gap to minutes (a page still open from
+before needs a reload). Join requests made before stay answerable on /manage.
+
 ## Files
 
 ```
@@ -421,7 +461,8 @@ src/app.ts                 routes and middleware (runtime-neutral)
 src/store.ts               SQL for users, sessions, tokens, audit, cleanup
 src/spaces.ts              shared sessions + site managers' routes (/spaces, /admin)
 src/space-store.ts         their SQL: spaces, members, requests, invitations, documents, audit, purge
-migrations/0002_spaces.sql their schema
+migrations/0002_spaces.sql their schema (0004: invitation requests, invitations' roster names)
+migrations/0003, 0005       users.password_reset_at; users.phone and contact_notice_at
 src/account-data.ts        account-scoped access to account_data (not routed yet)
 src/password.ts            scrypt hashing   src/password-policy.ts  password rules
 src/rate-limit.ts          D1 counters      src/email.ts            senders and messages

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { sha256Hex } from '../src/crypto.ts';
 import { RATE_LIMITS } from '../src/rate-limit.ts';
-import { GOOD_PASSWORD, Harness, OTHER_PASSWORD } from './helpers.ts';
+import { GOOD_PASSWORD, Harness, OTHER_PASSWORD, TEST_PHONE } from './helpers.ts';
 
 const MIN = 60_000;
 
@@ -152,7 +152,7 @@ describe('rate limits', () => {
     h = new Harness({ rateLimits: { signupNet: { limit: 3, windowMs: 60 * MIN }, forgotNet: { limit: 3, windowMs: 60 * MIN }, resendNet: { limit: 3, windowMs: 60 * MIN }, tokenNet: { limit: 3, windowMs: 15 * MIN } } });
     const fresh = (i: number) => h.client({ ip: `2001:db8:99:${(i + 1).toString(16)}::1` });
     const calls: Array<[string, (i: number) => unknown]> = [
-      ['/signup', (i) => ({ email: `n${i}@example.com`, password: GOOD_PASSWORD })],
+      ['/signup', (i) => ({ phone: TEST_PHONE, email: `n${i}@example.com`, password: GOOD_PASSWORD })],
       ['/password/forgot', (i) => ({ email: `n${i}@example.com` })],
       ['/email/resend', (i) => ({ email: `n${i}@example.com` })],
       ['/email/verify', () => ({ token: 'A'.repeat(43) })],
@@ -192,13 +192,13 @@ describe('rate limits', () => {
 
   it('limits sign-ups per IP (20 per hour)', async () => {
     for (let i = 0; i < RATE_LIMITS.signupIp.limit; i++) {
-      const r = await h.client({ ip: '203.0.113.20' }).post('/signup', { email: `s${i}@example.com`, password: GOOD_PASSWORD });
+      const r = await h.client({ ip: '203.0.113.20' }).post('/signup', { phone: TEST_PHONE, email: `s${i}@example.com`, password: GOOD_PASSWORD });
       assert.equal(r.status, 201);
     }
-    assertLimited(await h.client({ ip: '203.0.113.20' }).post('/signup', { email: 'more@example.com', password: GOOD_PASSWORD }));
-    assert.equal((await h.client({ ip: '203.0.113.21' }).post('/signup', { email: 'more@example.com', password: GOOD_PASSWORD })).status, 201);
+    assertLimited(await h.client({ ip: '203.0.113.20' }).post('/signup', { phone: TEST_PHONE, email: 'more@example.com', password: GOOD_PASSWORD }));
+    assert.equal((await h.client({ ip: '203.0.113.21' }).post('/signup', { phone: TEST_PHONE, email: 'more@example.com', password: GOOD_PASSWORD })).status, 201);
     h.advance(60 * MIN);
-    assert.equal((await h.client({ ip: '203.0.113.20' }).post('/signup', { email: 'again@example.com', password: GOOD_PASSWORD })).status, 201);
+    assert.equal((await h.client({ ip: '203.0.113.20' }).post('/signup', { phone: TEST_PHONE, email: 'again@example.com', password: GOOD_PASSWORD })).status, 201);
   });
 
   it('limits forgot-password per email (5 per hour), for known and unknown addresses alike', async () => {

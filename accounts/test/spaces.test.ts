@@ -14,6 +14,7 @@ import {
   createSpace,
   expectStatus,
   joinVia,
+  legacyJoinRequest,
   person,
   roleIn,
   siteManagerPerson,
@@ -239,32 +240,27 @@ describe('invite codes and requests', () => {
     assert.equal(normaliseInviteCode(42), null);
   });
 
-  it('join: a request the owner approves; the requester never learns the space id before', async () => {
+  it('a join request made before joining was immediate: the owner still approves it, once; the requester never learns the space id before', async () => {
     const owner = await person(h);
     const joiner = await person(h);
-    const { id, inviteCode } = await createSpace(owner.client);
-    const r = await joiner.client.post('/spaces/join', { inviteCode: inviteCode.toLowerCase().replace(/-/g, ' ') });
-    assert.equal(r.status, 202);
-    assert.deepEqual(Object.keys(r.json.request).sort(), ['createdAt', 'id', 'kind', 'spaceName', 'status']);
-    assert.equal(r.json.request.spaceName, SPACE_NAME);
-    assert.equal(JSON.stringify(r.json).includes(id), false);
+    const { id } = await createSpace(owner.client);
+    const requestId = await legacyJoinRequest(h, id, joiner.user.id);
     assert.equal((await joiner.client.get(`/spaces/${id}`)).status, 404);
-    // asking again gives the same pending request
-    const again = await joiner.client.post('/spaces/join', { inviteCode });
-    assert.equal(again.json.request.id, r.json.request.id);
     const mine = await joiner.client.get('/spaces/requests');
     assert.equal(mine.json.requests[0].status, 'pending');
+    assert.equal(mine.json.requests[0].spaceName, SPACE_NAME);
     assert.equal(mine.json.requests[0].spaceId, undefined);
+    assert.equal(JSON.stringify(mine.json).includes(id), false);
 
     const view = await owner.client.get(`/spaces/${id}`);
     assert.equal(view.json.space.requests.length, 1);
     assert.equal(view.json.space.requests[0].user.email, joiner.user.email);
     assert.equal(view.json.space.requests[0].canDecide, true);
-    expectStatus(await owner.client.post(`/spaces/${id}/requests/${r.json.request.id}/approve`, {}), 200);
+    expectStatus(await owner.client.post(`/spaces/${id}/requests/${requestId}/approve`, {}), 200);
     assert.equal(await roleIn(h, id, joiner.user.id), 'player');
     assert.equal((await joiner.client.get(`/spaces/${id}`)).json.space.role, 'player');
     // approving twice: already answered
-    const twice = await owner.client.post(`/spaces/${id}/requests/${r.json.request.id}/approve`, {});
+    const twice = await owner.client.post(`/spaces/${id}/requests/${requestId}/approve`, {});
     assert.equal(twice.status, 409);
     assert.equal(twice.json.error, 'not_pending');
   });
@@ -289,24 +285,26 @@ describe('invite codes and requests', () => {
     assert.notEqual(r.json.inviteCode, w.inviteCode);
     const joiner = await person(h);
     assert.equal((await joiner.client.post('/spaces/join', { inviteCode: w.inviteCode })).status, 404);
-    assert.equal((await joiner.client.post('/spaces/join', { inviteCode: r.json.inviteCode })).status, 202);
+    assert.equal(await roleIn(h, w.spaceId, joiner.user.id), null);
+    assert.equal((await joiner.client.post('/spaces/join', { inviteCode: r.json.inviteCode })).status, 200);
+    assert.equal(await roleIn(h, w.spaceId, joiner.user.id), 'player');
   });
 
-  it('a denied or cancelled request makes nobody a member', async () => {
+  it('a denied or cancelled (old) join request makes nobody a member', async () => {
     const w = await world(h);
     const a = await person(h);
     const b = await person(h);
-    const ra = await a.client.post('/spaces/join', { inviteCode: w.inviteCode });
-    const rb = await b.client.post('/spaces/join', { inviteCode: w.inviteCode });
-    expectStatus(await w.manager.client.post(`/spaces/${w.spaceId}/requests/${ra.json.request.id}/deny`, {}), 200);
-    expectStatus(await b.client.post(`/spaces/requests/${rb.json.request.id}/cancel`, {}), 200);
+    const ra = await legacyJoinRequest(h, w.spaceId, a.user.id);
+    const rb = await legacyJoinRequest(h, w.spaceId, b.user.id);
+    expectStatus(await w.manager.client.post(`/spaces/${w.spaceId}/requests/${ra}/deny`, {}), 200);
+    expectStatus(await b.client.post(`/spaces/requests/${rb}/cancel`, {}), 200);
     assert.equal(await roleIn(h, w.spaceId, a.user.id), null);
     assert.equal(await roleIn(h, w.spaceId, b.user.id), null);
-    assert.equal((await w.owner.client.post(`/spaces/${w.spaceId}/requests/${rb.json.request.id}/approve`, {})).json.error, 'not_pending');
+    assert.equal((await w.owner.client.post(`/spaces/${w.spaceId}/requests/${rb}/approve`, {})).json.error, 'not_pending');
     // someone else's request can't be cancelled
     const c = await person(h);
-    const rc = await c.client.post('/spaces/join', { inviteCode: w.inviteCode });
-    assert.equal((await a.client.post(`/spaces/requests/${rc.json.request.id}/cancel`, {})).status, 404);
+    const rc = await legacyJoinRequest(h, w.spaceId, c.user.id);
+    assert.equal((await a.client.post(`/spaces/requests/${rc}/cancel`, {})).status, 404);
   });
 
   it('manager requests: the owner or a site manager approves, a manager cannot', async () => {
@@ -334,40 +332,42 @@ describe('invite codes and requests', () => {
 
   it('nobody approves their own request - not even a site manager', async () => {
     const w = await world(h);
-    const r = await w.admin.client.post('/spaces/join', { inviteCode: w.inviteCode });
+    const r = await w.admin.client.post('/spaces/join', { inviteCode: w.inviteCode, as: 'manager' });
     assert.equal(r.status, 202);
+    assert.equal(await roleIn(h, w.spaceId, w.admin.user.id), 'player'); // (in with the code, as anyone is)
     const self = await w.admin.client.post(`/spaces/${w.spaceId}/requests/${r.json.request.id}/approve`, {});
     assert.equal(self.status, 403);
     assert.equal(self.json.error, 'cannot_decide_own_request');
     assert.equal((await w.admin.client.post(`/spaces/${w.spaceId}/requests/${r.json.request.id}/deny`, {})).json.error, 'cannot_decide_own_request');
-    assert.equal(await roleIn(h, w.spaceId, w.admin.user.id), null);
-    expectStatus(await w.owner.client.post(`/spaces/${w.spaceId}/requests/${r.json.request.id}/approve`, {}), 200);
     assert.equal(await roleIn(h, w.spaceId, w.admin.user.id), 'player');
+    expectStatus(await w.owner.client.post(`/spaces/${w.spaceId}/requests/${r.json.request.id}/approve`, {}), 200);
+    assert.equal(await roleIn(h, w.spaceId, w.admin.user.id), 'manager');
   });
 
   it('a new manager cannot approve the join request they made before (it is closed)', async () => {
     const w = await world(h);
     const u = await person(h);
-    const join = await u.client.post('/spaces/join', { inviteCode: w.inviteCode });
+    const join = await legacyJoinRequest(h, w.spaceId, u.user.id);
     const asManager = await u.client.post('/spaces/join', { inviteCode: w.inviteCode, as: 'manager' });
+    // (in with the code at once: their old join request is closed already)
+    assert.equal((await h.db.prepare('SELECT status FROM space_requests WHERE id = ?1').bind(join).first<any>()).status, 'superseded');
     expectStatus(await w.owner.client.post(`/spaces/${w.spaceId}/requests/${asManager.json.request.id}/approve`, {}), 200);
     assert.equal(await roleIn(h, w.spaceId, u.user.id), 'manager');
-    const own = await u.client.post(`/spaces/${w.spaceId}/requests/${join.json.request.id}/approve`, {});
+    const own = await u.client.post(`/spaces/${w.spaceId}/requests/${join}/approve`, {});
     assert.equal(own.status, 409);
     assert.equal(own.json.error, 'not_pending');
-    const status = await h.db.prepare('SELECT status FROM space_requests WHERE id = ?1').bind(join.json.request.id).first<any>();
-    assert.equal(status.status, 'superseded');
   });
 
   it('two approvals of one request at the same time: one wins, one membership', async () => {
     const w = await world(h);
     const u = await person(h);
-    const r = await u.client.post('/spaces/join', { inviteCode: w.inviteCode });
-    const path = `/spaces/${w.spaceId}/requests/${r.json.request.id}/approve`;
+    const requestId = await legacyJoinRequest(h, w.spaceId, u.user.id);
+    const path = `/spaces/${w.spaceId}/requests/${requestId}/approve`;
     const [a, b] = await Promise.all([w.owner.client.post(path, {}), w.manager.client.post(path, {})]);
     assert.deepEqual([a.status, b.status].sort(), [200, 409]);
     assert.equal(await count(h, 'SELECT COUNT(*) AS n FROM space_members WHERE space_id = ?1 AND user_id = ?2', w.spaceId, u.user.id), 1);
-    assert.equal(await count(h, "SELECT COUNT(*) AS n FROM space_events WHERE type = 'request_approved'"), 3);
+    // (the world's own: the manager's request)
+    assert.equal(await count(h, "SELECT COUNT(*) AS n FROM space_events WHERE type = 'request_approved'"), 2);
   });
 
   it('a transfer racing a removal never leaves the space without exactly one owner', async () => {
@@ -398,17 +398,17 @@ describe('invite codes and requests', () => {
   it('a demoted manager is refused at once, even for a request already on its way', async () => {
     const w = await world(h);
     const u = await person(h);
-    const r = await u.client.post('/spaces/join', { inviteCode: w.inviteCode });
+    const requestId = await legacyJoinRequest(h, w.spaceId, u.user.id);
     // The manager's approval and the owner's demotion at the same moment.
     const [approve, demote] = await Promise.all([
-      w.manager.client.post(`/spaces/${w.spaceId}/requests/${r.json.request.id}/approve`, {}),
+      w.manager.client.post(`/spaces/${w.spaceId}/requests/${requestId}/approve`, {}),
       w.owner.client.post(`/spaces/${w.spaceId}/members/${w.manager.user.id}/role`, { role: 'player' }),
     ]);
     assert.equal(demote.status, 200);
     if (approve.status !== 200) assert.equal(await roleIn(h, w.spaceId, u.user.id), null);
     const later = await person(h);
-    const r2 = await later.client.post('/spaces/join', { inviteCode: w.inviteCode });
-    assert.equal((await w.manager.client.post(`/spaces/${w.spaceId}/requests/${r2.json.request.id}/approve`, {})).status, 403);
+    const r2 = await legacyJoinRequest(h, w.spaceId, later.user.id);
+    assert.equal((await w.manager.client.post(`/spaces/${w.spaceId}/requests/${r2}/approve`, {})).status, 403);
   });
 });
 
@@ -491,11 +491,11 @@ describe("other spaces' ids (IDOR / BOLA)", () => {
     const other = await person(h);
     const mine = await createSpace(other.client, 'Mine');
     const joiner = await person(h);
-    const req = await joiner.client.post('/spaces/join', { inviteCode: w.inviteCode });
+    const req = await legacyJoinRequest(h, w.spaceId, joiner.user.id);
     const inv = await w.owner.client.post(`/spaces/${w.spaceId}/invites`, { email: 'someone@example.com' });
     const M = `/spaces/${mine.id}`;
-    assert.equal((await other.client.post(`${M}/requests/${req.json.request.id}/approve`, {})).status, 404);
-    assert.equal((await other.client.post(`${M}/requests/${req.json.request.id}/deny`, {})).status, 404);
+    assert.equal((await other.client.post(`${M}/requests/${req}/approve`, {})).status, 404);
+    assert.equal((await other.client.post(`${M}/requests/${req}/deny`, {})).status, 404);
     assert.equal((await other.client.post(`${M}/members/${w.player.user.id}/remove`, {})).status, 404);
     assert.equal((await other.client.post(`${M}/members/${w.player.user.id}/role`, { role: 'manager' })).status, 404);
     assert.equal((await other.client.post(`${M}/members/${w.player.user.id}/player`, { playerName: 'Pat' })).status, 404);
@@ -517,7 +517,7 @@ describe('invitations by email', () => {
     for (const r of [unknown, existing, member]) {
       assert.equal(r.status, 202);
       assert.deepEqual(Object.keys(r.json).sort(), ['invite']);
-      assert.deepEqual(Object.keys(r.json.invite).sort(), ['createdAt', 'emailHint', 'expiresAt', 'id', 'invitedBy', 'role', 'status']);
+      assert.deepEqual(Object.keys(r.json.invite).sort(), ['createdAt', 'emailHint', 'expiresAt', 'id', 'invitedBy', 'playerName', 'role', 'status']);
       assert.equal(r.json.invite.status, 'pending');
     }
     assert.equal(unknown.json.invite.emailHint, 'n***@example.com');
@@ -540,26 +540,51 @@ describe('invitations by email', () => {
     assert.ok(events.results.every((e: any) => e.detail === 'player'));
   });
 
-  it('becomes a membership when the confirmed owner of the address accepts', async () => {
+  it('becomes a membership by itself when the confirmed owner of the address signs in (2026-12-07)', async () => {
     const w = await world(h);
     const inv = await w.owner.client.post(`/spaces/${w.spaceId}/invites`, { email: 'later@example.com', role: 'manager' });
-    // the address signs up later; unconfirmed it can't even look
+    // the address signs up later; unconfirmed it can't even look, and nothing joins
     const early = await unconfirmedPerson(h, 'later@example.com');
     assert.equal((await early.client.get('/spaces/invites')).status, 403);
+    assert.equal(await roleIn(h, w.spaceId, early.user.id), null);
+    // someone else can't accept it
+    assert.equal((await w.outsider.client.post(`/spaces/invites/${inv.json.invite.id}/accept`, {})).status, 404);
     await h.confirm('later@example.com');
     const login = h.client();
     expectStatus(await login.post('/login', { email: 'later@example.com', password: 'chalk the cue twice' }), 200);
-    const list = await login.get('/spaces/invites');
-    assert.equal(list.json.invites.length, 1);
-    assert.deepEqual(Object.keys(list.json.invites[0]).sort(), ['createdAt', 'expiresAt', 'id', 'role', 'spaceName']);
-    assert.equal(list.json.invites[0].spaceName, SPACE_NAME);
-    // someone else can't accept it
-    assert.equal((await w.outsider.client.post(`/spaces/invites/${inv.json.invite.id}/accept`, {})).status, 404);
-    const ok = await login.post(`/spaces/invites/${inv.json.invite.id}/accept`, {});
-    assert.equal(ok.status, 200);
-    assert.deepEqual(ok.json, { ok: true, spaceId: w.spaceId, role: 'manager' });
+    assert.equal(await roleIn(h, w.spaceId, early.user.id), 'manager');
+    assert.equal((await login.get('/spaces/invites')).json.invites.length, 0);
+    const mine = (await login.get('/spaces')).json.spaces;
+    assert.deepEqual(mine.map((s: any) => [s.id, s.name, s.role]), [[w.spaceId, SPACE_NAME, 'manager']]);
     assert.equal((await login.get(`/spaces/${w.spaceId}`)).json.space.role, 'manager');
     assert.equal((await login.post(`/spaces/invites/${inv.json.invite.id}/accept`, {})).status, 404);
+    const event = await h.db
+      .prepare("SELECT actor_user_id, target_user_id, detail FROM space_events WHERE type = 'invite_accepted' AND space_id = ?1")
+      .bind(w.spaceId)
+      .first<any>();
+    assert.deepEqual({ ...event }, { actor_user_id: early.user.id, target_user_id: early.user.id, detail: 'manager' });
+  });
+
+  it('waits to be accepted (not joined by itself) for a space the address left, or whose invitation it declined, before', async () => {
+    const w = await world(h);
+    const S = `/spaces/${w.spaceId}/invites`;
+    // the player leaves; invited again, nothing pulls them back in - the invitation waits for them
+    expectStatus(await w.player.client.post(`/spaces/${w.spaceId}/leave`, {}), 204);
+    const again = await w.owner.client.post(S, { email: w.player.user.email });
+    assert.equal((await w.player.client.get('/spaces')).json.spaces.length, 0);
+    const waiting = await w.player.client.get('/spaces/invites');
+    assert.deepEqual(waiting.json.invites.map((i: any) => i.id), [again.json.invite.id]);
+    expectStatus(await w.player.client.post(`/spaces/invites/${again.json.invite.id}/accept`, {}), 200);
+    assert.equal(await roleIn(h, w.spaceId, w.player.user.id), 'player');
+    // declined once: the next invitation to that space waits too
+    const d = await person(h, 'declines@example.com');
+    const first = await w.owner.client.post(S, { email: 'declines@example.com' });
+    expectStatus(await d.client.post(`/spaces/invites/${first.json.invite.id}/decline`, {}), 200);
+    const second = await w.owner.client.post(S, { email: 'declines@example.com' });
+    assert.notEqual(second.json.invite.id, first.json.invite.id);
+    assert.equal((await d.client.get('/spaces')).json.spaces.length, 0);
+    assert.equal((await d.client.get('/spaces/invites')).json.invites[0].id, second.json.invite.id);
+    assert.equal(await roleIn(h, w.spaceId, d.user.id), null);
   });
 
   it('revoked, declined and expired invitations do nothing', async () => {
@@ -578,6 +603,8 @@ describe('invitations by email', () => {
     h.advance(15 * DAY);
     assert.equal((await c.client.get('/spaces/invites')).json.invites.length, 0);
     assert.equal((await c.client.post(`/spaces/invites/${ic.json.invite.id}/accept`, {})).status, 404);
+    // ...and none of them joins by itself either
+    for (const p of [a, b, c]) assert.equal((await p.client.get('/spaces')).json.spaces.length, 0);
     for (const p of [a, b, c]) assert.equal(await roleIn(h, w.spaceId, p.user.id), null);
   });
 
@@ -599,10 +626,15 @@ describe('invitations by email', () => {
   it('accepting closes the pending join request it answers', async () => {
     const w = await world(h);
     const u = await person(h, 'joiner@example.com');
-    const join = await u.client.post('/spaces/join', { inviteCode: w.inviteCode });
+    const join = await legacyJoinRequest(h, w.spaceId, u.user.id);
+    // (the invitation's address left the space before, so it waits to be accepted instead of joining by itself)
+    await h.db
+      .prepare("INSERT INTO space_events (created_at, space_id, type, actor_user_id, target_user_id) VALUES (?1, ?2, 'member_left', ?3, ?3)")
+      .bind(h.now, w.spaceId, u.user.id)
+      .run();
     const inv = await w.owner.client.post(`/spaces/${w.spaceId}/invites`, { email: 'joiner@example.com' });
     expectStatus(await u.client.post(`/spaces/invites/${inv.json.invite.id}/accept`, {}), 200);
-    const row = await h.db.prepare('SELECT status FROM space_requests WHERE id = ?1').bind(join.json.request.id).first<any>();
+    const row = await h.db.prepare('SELECT status FROM space_requests WHERE id = ?1').bind(join).first<any>();
     assert.equal(row.status, 'superseded');
   });
 
@@ -659,8 +691,9 @@ describe('members, leaving and roster links', () => {
     assert.equal(approve.json.error, 'not_pending');
     assert.equal(await roleIn(h, w.spaceId, w.player.user.id), null);
     assert.equal((await w.admin.client.get('/admin/requests')).json.requests.length, 0);
-    // they can still ask again with the code
-    expectStatus(await w.player.client.post('/spaces/join', { inviteCode: w.inviteCode }), 202, 'asks again');
+    // they can still come back with the code (as a player - in at once)
+    expectStatus(await w.player.client.post('/spaces/join', { inviteCode: w.inviteCode }), 200, 'back with the code');
+    assert.equal(await roleIn(h, w.spaceId, w.player.user.id), 'player');
 
     // leaving: the same
     const other = await person(h);
@@ -770,6 +803,7 @@ describe('the manager-request notice', () => {
     h.close();
     h = spaceHarness({ rateLimits: { managerNoticeSpace: { limit: 3, windowMs: DAY } } });
     const w = await world(h); // (its manager's request used one)
+    await h.settle(); // (its email sent - after the answer)
     h.outbox.messages.length = 0;
     for (let i = 0; i < 4; i++) {
       const u = await person(h);

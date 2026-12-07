@@ -13,7 +13,7 @@ import { ApiError, emailNotVerified, invalidCredentials, invalidToken, notSigned
 import type { PasswordHasher } from './password.ts';
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, passwordProblem } from './password-policy.ts';
 import { clearRateLimit, hitRateLimit, RATE_LIMITS, type RateLimitBucket, type RateLimitRule } from './rate-limit.ts';
-import { bodyLimitFor, isSiteManager, registerSpaceRoutes, siteManagerSetupNeeded } from './spaces.ts';
+import { bodyLimitFor, isSiteManager, joinInvitedSpaces, registerSpaceRoutes, siteManagerSetupNeeded } from './spaces.ts';
 import {
   consumeEmailVerification,
   consumePasswordReset,
@@ -36,13 +36,14 @@ import {
   SESSION_REFRESH_MS,
   SESSION_TTL_MS,
   setPasswordHash,
+  setPhone,
   touchSession,
   type AuthEvent,
   type SessionWithUser,
   type UserRow,
 } from './store.ts';
 import type { TurnstileVerifier } from './turnstile.ts';
-import { parseJsonObject, readEmail, readOptionalName, readOptionalString, readPassword, type JsonObject } from './validate.ts';
+import { parseJsonObject, readEmail, readOptionalName, readOptionalString, readPassword, readPhone, type JsonObject } from './validate.ts';
 
 export const COOKIE_NAME = 'pmc_session';
 export const BASE_PATH = '/api/account';
@@ -177,6 +178,11 @@ function netCheck(c: Ctx, bucket: RateLimitBucket): Array<[RateLimitBucket, stri
   return net ? [[bucket, net]] : [];
 }
 
+/** The caller's IPv6 /48 as the per-network limits count it, or null (IPv4). */
+function netSubject(c: Ctx): string | null {
+  return rateLimitNetworkSubject(deps(c).clientIp);
+}
+
 /** Subject of the per-email-from-one-IP sign-in limit. Emails never contain spaces. */
 function emailIpSubject(c: Ctx, email: string): string {
   return `${email.toLowerCase()} ${ipSubject(c)}`;
@@ -217,10 +223,14 @@ function link(c: Ctx, path: string, token: string): string {
  * so the answer's timing says nothing about the email provider or about the account existing.
  */
 function afterAnswer(c: Ctx, what: string, task: () => Promise<void>): void {
+  // (started on the next turn of the event loop, not here: on Node the database answers synchronously, so a
+  // lookup started here would still run before the answer goes out - and its timing would be in it)
   deps(c).defer(
-    task().catch((err: unknown) => {
-      console.error(`[accounts] ${what} failed:`, err instanceof Error ? err.message : 'unknown error');
-    }),
+    new Promise((ready) => setTimeout(ready, 0))
+      .then(task)
+      .catch((err: unknown) => {
+        console.error(`[accounts] ${what} failed:`, err instanceof Error ? err.message : 'unknown error');
+      }),
   );
 }
 
@@ -316,13 +326,16 @@ export function createAccountsApp(resolve: DepsResolver): Hono<AppEnv> {
     });
   });
 
-  // POST /signup { email, password, name?, turnstileToken? } - makes the account and emails the
-  // confirmation link. Signs nobody in: /login needs the address confirmed first.
+  // POST /signup { email, phone, password, name?, turnstileToken? } - makes the account and emails the
+  // confirmation link. Signs nobody in: /login needs the address confirmed first. The page shows, by the
+  // button, that the email and phone number are used for game results and invitations (2026-12-07, the
+  // owner); the phone is never unique - "already used" would tell who has an account.
   app.post('/signup', async (c) => {
     const d = deps(c);
     const input = await body(c);
     const email = readEmail(input);
     const name = readOptionalName(input);
+    const phone = readPhone(input);
     const password = readPassword(input, 'password');
     checkPasswordRules(password, email, 'password');
     await limit(c, ...netCheck(c, 'signupNet'), ['signupIp', ipSubject(c)]);
@@ -332,7 +345,7 @@ export function createAccountsApp(resolve: DepsResolver): Hono<AppEnv> {
     const passwordHash = await d.hasher.hash(password);
     let user: UserRow;
     try {
-      user = await createAccountWithOwner(d.db, { email, name, passwordHash, now: d.now() });
+      user = await createAccountWithOwner(d.db, { email, name, passwordHash, phone, now: d.now() });
     } catch (err) {
       if (err instanceof EmailTakenError) throw emailTaken();
       throw err;
@@ -380,6 +393,8 @@ export function createAccountsApp(resolve: DepsResolver): Hono<AppEnv> {
     }
     await startSession(c, user);
     await audit(c, { type: 'login', userId: user.id, accountId: user.account_id });
+    // Email invitations to this (confirmed) address become memberships now (spaces.ts joinInvitedSpaces).
+    await joinInvitedSpaces(d, user);
     return c.json({ user: publicUser(user) });
   });
 
@@ -397,12 +412,39 @@ export function createAccountsApp(resolve: DepsResolver): Hono<AppEnv> {
   });
 
   // GET /me - siteManager: whether ADMIN_EMAILS makes this (confirmed) user a site manager; for that address
-  // alone, before its one reset, siteManagerSetup: true (/admin then says "Forgot password" once).
+  // alone, before its one reset, siteManagerSetup: true (/admin then says "Forgot password" once). phone: the
+  // person's own (null for an account made before it was asked for) - this is the one answer that has it.
   app.get('/me', async (c) => {
     const session = await requireSession(c);
     const config = deps(c).config;
     const setup = siteManagerSetupNeeded(config, session.user);
-    return c.json({ user: { ...publicUser(session.user), siteManager: isSiteManager(config, session.user), ...(setup ? { siteManagerSetup: true } : {}) } });
+    return c.json({
+      user: {
+        ...publicUser(session.user),
+        phone: session.user.phone ?? null,
+        siteManager: isSiteManager(config, session.user),
+        ...(setup ? { siteManagerSetup: true } : {}),
+      },
+    });
+  });
+
+  // POST /phone/change { phone } (signed in) - adds or changes the person's own phone number, from the account
+  // page, which shows the same notice as sign-up. Answers { user } as /me does. Never logged, never audited
+  // with the number (the event says only that it changed).
+  app.post('/phone/change', async (c) => {
+    const d = deps(c);
+    const session = await requireSession(c);
+    const input = await body(c);
+    for (const key of Object.keys(input)) {
+      if (key !== 'phone') throw new ApiError(400, 'invalid_input', `Unexpected field "${key.slice(0, 40)}".`, { field: key.slice(0, 40) });
+    }
+    const phone = readPhone(input);
+    await limit(c, ['phoneUser', session.user.id]);
+    const now = d.now();
+    await setPhone(d.db, session.user.id, phone, now);
+    await audit(c, { type: 'phone_changed', userId: session.user.id, accountId: session.user.account_id });
+    const config = d.config;
+    return c.json({ user: { ...publicUser(session.user), phone, siteManager: isSiteManager(config, session.user) } });
   });
 
   // POST /password/forgot { email, turnstileToken? } - always 202, whether or not the account exists.
@@ -456,6 +498,7 @@ export function createAccountsApp(resolve: DepsResolver): Hono<AppEnv> {
     await clearRateLimit(d.db, 'loginEmailIp', emailIpSubject(c, user.email));
     await audit(c, { type: 'password_reset', userId: user.id, accountId: user.account_id });
     const fresh = (await findUserById(d.db, user.id)) ?? user;
+    await joinInvitedSpaces(d, fresh); // (signed in, the address proven: as at sign-in)
     return c.json({ user: publicUser(fresh) });
   });
 
@@ -549,7 +592,7 @@ export function createAccountsApp(resolve: DepsResolver): Hono<AppEnv> {
   });
 
   // The spaces (shared sessions) and the site managers' API: src/spaces.ts, docs/sessions-api.md.
-  registerSpaceRoutes(app, { deps, body, requireSession, limit, ipSubject, afterAnswer });
+  registerSpaceRoutes(app, { deps, body, requireSession, limit, ipSubject, netSubject, afterAnswer });
 
   return app;
 }

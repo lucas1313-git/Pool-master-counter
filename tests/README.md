@@ -70,7 +70,9 @@ Not part of the app - helpers for testing and for running this machine's own cop
   link code in what it sends; no backend (a 404 page): "Accounts aren't available right now";
   links as the page is addressed (signin → signup, signin.html → signup.html); every form method=post
   (with scripts off, Enter puts no password in the address); framed by another site: hidden, by this
-  site: shown; nothing wider than 390px; no page errors. `node tests/probe_account_pages.js
+  site: shown; nothing wider than 390px; no page errors; 📞 (2026-12-07) the phone number field and the
+  notice above the sign-up button, a bad number caught before sending, the account page's phone (shown,
+  changed, "Add your phone number" for an account without one). 106 checks. `node tests/probe_account_pages.js
   [screenshot dir]` (PMC_SITE=<dir> for another build - the public one; in a worktree without
   tests/node_modules, NODE_PATH=<the main checkout>/tests/node_modules).
 - `probe_accounts_e2e.js` - 👤🔐 the account pages against the REAL accounts backend (2026-12-06
@@ -91,7 +93,8 @@ Not part of the app - helpers for testing and for running this machine's own cop
   others signed out; ?next=/.//evil.example stays on the site; the sign-in limit (the 11th wrong
   password per email from one IP, then the right one too: "Too many tries. Please wait 15 minutes";
   429 + Retry-After); from Node: a foreign or missing Origin → 403, the API's security headers, no
-  CORS; no page errors; no typed password in the server's log. 51 checks, ~50 s.
+  CORS; no page errors; no typed password in the server's log; 📞 (2026-12-07) sign-up with a phone number,
+  GET /me has it, the account page changes it, a foreign Origin can't. 56 checks, ~50 s.
   `node tests/probe_accounts_e2e.js` (once: `cd accounts && npm ci`; NODE_PATH as above in a worktree).
 - `test_voice_parser.js` - the voice commands' sentence parser on its own, in Node: every sentence
   on the "Voice commands" sheet and the usual mishearings ("Luke" for Luc, "at one point", "race 2
@@ -999,7 +1002,9 @@ Not part of the app - helpers for testing and for running this machine's own cop
   manager) gets them all; an earlier build's session (them under their plain names): C's device moves
   them and deletes the old documents (and the push records'), a player's device drops its old copy, a
   player no longer reads them; the Mac app: Online disabled ("needs poolmastercounter.com"); no page
-  errors. ~3 min.
+  errors; (2026-12-07) the panel's 📐 look (1.1rem words, 44px+ buttons, the code's box sized to the
+  23-character code with Join beside it - 390px too -, the request form's fields and button the same width,
+  a Club a card as wide as its contents), ✉️ Request an invitation, 🔑 joining at once. 76 checks, ~3 min.
   `node tests/probe_online_data.js` (once: `cd accounts && npm ci`; NODE_PATH as above in a worktree).
 - **probe_cloud_security.js** — 🔐 the online database attacked from the client side (2026-12-06, the
   security review: docs/security-review-2026-12-06-client.md), against the REAL accounts backend on 5020
@@ -1013,6 +1018,8 @@ Not part of the app - helpers for testing and for running this machine's own cop
   a page (#tournament) gets the 🛟 way out (the fix comes in by itself, Try again, Back to this device);
   a lost write answer doesn't count a race win twice; CSV cells never start a formula; a player reads
   none of the managers-only documents (contacts, camera samples, Recover Data copies), the owner does
-  (hostile contacts there no longer reach a player at all). PHASES=xss,dos,…
+  (hostile contacts there no longer reach a player at all); PHASES=landing (2026-12-07): an invitation
+  request's landing on /manage (a hostile player name, an address with ' and &, a hostile Club name) and ➕
+  the contacts list - text only. PHASES=xss,dos,…
   runs some; PHASES=impact (opt-in) shows what the XSS was worth; PMC_SITE=<dir> serves another copy (the
   code before the fix: its checks fail). ~6 min. `node tests/probe_cloud_security.js`.

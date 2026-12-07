@@ -14,6 +14,8 @@ export const FAST_SCRYPT = { logN: 10, r: 8, p: 1 };
 export const PROD_ORIGIN = 'https://poolmastercounter.com';
 export const GOOD_PASSWORD = 'chalk the cue twice';
 export const OTHER_PASSWORD = 'eight ball corner pocket';
+/** Sign-up needs a phone number (2026-12-07): stored as "+15550100000". */
+export const TEST_PHONE = '+1 (555) 010-0000';
 
 export interface HarnessOptions {
   env?: Record<string, string>;
@@ -138,7 +140,7 @@ export class Harness {
   /** Signs a new user up and returns its client (not signed in: sign-up never signs in) and the user. */
   async signup(email: string, password = GOOD_PASSWORD, name?: string): Promise<{ client: Client; user: any }> {
     const client = this.client();
-    const reply = await client.post('/signup', { email, password, ...(name ? { name } : {}) });
+    const reply = await client.post('/signup', { email, phone: TEST_PHONE, password, ...(name ? { name } : {}) });
     if (reply.status !== 201) throw new Error(`signup failed: ${reply.status} ${JSON.stringify(reply.json)}`);
     if (client.cookie) throw new Error('signup set a session cookie');
     await this.settle();

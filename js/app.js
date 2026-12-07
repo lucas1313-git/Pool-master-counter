@@ -29174,8 +29174,9 @@
           drawCloudAccount();
           return;
         }
-        return Promise.all([window.PMCCloud.spaces(), window.PMCCloud.requests().then(null, function () { return []; })]).then(function (r) {
-          cloudAccount = { user: user, spaces: r[0].spaces, siteManager: r[0].siteManager || user.siteManager === true, requests: r[1] };
+        var none = function () { return []; };
+        return Promise.all([window.PMCCloud.spaces(), window.PMCCloud.requests().then(null, none), window.PMCCloud.inviteRequests().then(null, none)]).then(function (r) {
+          cloudAccount = { user: user, spaces: r[0].spaces, siteManager: r[0].siteManager || user.siteManager === true, requests: r[1], inviteRequests: r[2] };
           drawCloudAccount();
         });
       });
@@ -29189,7 +29190,7 @@
     if (!box) return;
     // (what was being typed stays through a redraw)
     var typed = {};
-    ["cloud-new-name", "cloud-join-code"].forEach(function (id) { var el = document.getElementById(id); if (el) typed[id] = el.value; });
+    ["cloud-new-name", "cloud-join-code", "cloud-request-email", "cloud-request-name"].forEach(function (id) { var el = document.getElementById(id); if (el) typed[id] = el.value; });
     box.textContent = "";
     var acc = cloudAccount || {};
     var here = "?next=" + encodeURIComponent(location.pathname + "#settings/online");
@@ -29247,6 +29248,15 @@
       }));
       box.appendChild(p);
     });
+    // (✉️ the invitations this person asked a manager for, still waiting: take one back)
+    (acc.inviteRequests || []).filter(function (r) { return r.status === "pending"; }).forEach(function (r, i) {
+      var p = cloudEl("p", "player-stats-note cloud-waiting", T("cloud.requestWaiting", { hint: r.emailHint, name: r.playerName }));
+      p.appendChild(document.createTextNode(" "));
+      p.appendChild(cloudButton("btn-ghost cloud-cancel-btn", T("cloud.cancelRequest"), "btn-cloud-cancel-invite-" + i, function () {
+        window.PMCCloud.cancelInviteRequest(r.id).then(function () { renderOnlinePanel(true); }, function (e) { showToast(cloudErrorText(e), "⚠️ "); });
+      }));
+      box.appendChild(p);
+    });
 
     // ➕ a new session, from this device's data (not while it works from one: its data is that session's)
     var create = cloudEl("div", "cloud-form bk-card");
@@ -29258,8 +29268,8 @@
       var nameLabel = cloudEl("label", null, T("cloud.nameLabel"));
       nameLabel.htmlFor = "cloud-new-name";
       create.appendChild(nameLabel);
-      var nameRow = cloudEl("div", "row");
-      var nameInput = cloudEl("input");
+      var nameRow = cloudEl("div", "row cloud-inline");
+      var nameInput = cloudEl("input", "cloud-name-input");
       nameInput.type = "text";
       nameInput.id = "cloud-new-name";
       nameInput.maxLength = 80;
@@ -29273,21 +29283,25 @@
     }
     box.appendChild(create);
 
-    // 🔑 someone else's session, with its invite code
+    // 🔑 someone else's session, with its invite code: in at once, as a player (2026-12-07, the owner: "with
+    // an invite code, someone should be able to join right away") - the box just wide enough for the code
+    // (20 characters shown as XXXXX-XXXXX-XXXXX-XXXXX, 23 with the dashes), Join right beside it
     var join = cloudEl("div", "cloud-form bk-card");
     join.appendChild(cloudEl("h3", "backup-subsection-title", T("cloud.joinTitle")));
-    join.appendChild(cloudEl("p", "player-stats-note", T("cloud.joinHelp")));
+    join.appendChild(cloudEl("p", "player-stats-note", T("cloud.joinHelpNow")));
     var codeLabel = cloudEl("label", null, T("cloud.codeLabel"));
     codeLabel.htmlFor = "cloud-join-code";
     join.appendChild(codeLabel);
-    var codeRow = cloudEl("div", "row");
-    var codeInput = cloudEl("input");
+    var codeRow = cloudEl("div", "row cloud-inline");
+    var codeInput = cloudEl("input", "cloud-code-input");
     codeInput.type = "text";
     codeInput.id = "cloud-join-code";
-    codeInput.maxLength = 40;
+    codeInput.size = 23;
+    codeInput.maxLength = 29;
     codeInput.autocomplete = "off";
     codeInput.spellcheck = false;
     codeInput.setAttribute("autocapitalize", "characters");
+    codeInput.setAttribute("autocorrect", "off");
     codeInput.placeholder = "XXXXX-XXXXX-XXXXX-XXXXX";
     codeInput.value = typed["cloud-join-code"] || "";
     codeInput.addEventListener("keydown", function (e) { if (e.key === "Enter") cloudJoin(); });
@@ -29295,6 +29309,35 @@
     codeRow.appendChild(cloudButton("btn-primary", T("cloud.join"), "btn-cloud-join", cloudJoin));
     join.appendChild(codeRow);
     box.appendChild(join);
+
+    // ✉️ no code: ask a session's manager, by their email - they get a link that adds this person, under the
+    // player name typed here (the email itself never carries it). The answer is the same whoever the address is.
+    var ask = cloudEl("div", "cloud-form bk-card");
+    ask.appendChild(cloudEl("h3", "backup-subsection-title", T("cloud.requestTitle")));
+    ask.appendChild(cloudEl("p", "player-stats-note", T("cloud.requestHelp")));
+    var fields = cloudEl("div", "cloud-fields");
+    [["cloud-request-email", "email", "cloud.managerEmailLabel", 254], ["cloud-request-name", "text", "cloud.playerNameLabel", 80]].forEach(function (f) {
+      var wrap = cloudEl("div", "cloud-field");
+      var lab = cloudEl("label", null, T(f[2]));
+      lab.htmlFor = f[0];
+      var input = cloudEl("input");
+      input.type = f[1];
+      input.id = f[0];
+      input.maxLength = f[3];
+      input.autocomplete = "off";
+      input.spellcheck = false;
+      if (f[1] === "email") input.setAttribute("autocapitalize", "none");
+      input.value = typed[f[0]] || "";
+      input.addEventListener("keydown", function (e) { if (e.key === "Enter") cloudRequestInvite(); });
+      wrap.appendChild(lab);
+      wrap.appendChild(input);
+      fields.appendChild(wrap);
+    });
+    var sendWrap = cloudEl("div", "cloud-field cloud-field-button");
+    sendWrap.appendChild(cloudButton("btn-primary", T("cloud.sendRequest"), "btn-cloud-request", cloudRequestInvite));
+    fields.appendChild(sendWrap);
+    ask.appendChild(fields);
+    box.appendChild(ask);
   }
 
   // ➕ Create: the session, then everything here goes up into it - this
@@ -29326,7 +29369,7 @@
       });
     });
   }
-  // 🔑 Join: a request the session's owner or a manager approves
+  // 🔑 Join: in at once, as a player - the session shows in the list, ready for "Use on this device"
   function cloudJoin() {
     var input = document.getElementById("cloud-join-code");
     var code = input ? input.value.trim() : "";
@@ -29336,12 +29379,36 @@
     }
     if (cloudBusy) return;
     window.PMCCloud.join(code).then(function (d) {
-      var name = d && d.request && typeof d.request.spaceName === "string" ? d.request.spaceName : "";
       if (input) input.value = "";
-      showToast(T("cloud.askedToast", { name: name }), "🔑 ");
+      showToast(T("cloud.joinedToast", { name: d.space.name }), "🔑 ");
       renderOnlinePanel(true);
     }, function (e) {
       showToast(cloudErrorText(e), "⚠️ ");
+    });
+  }
+  // ✉️ Request an invitation: the same words back whoever the address is
+  function cloudRequestInvite() {
+    var emailInput = document.getElementById("cloud-request-email"), nameInput = document.getElementById("cloud-request-name");
+    if (!emailInput || !nameInput || cloudBusy) return;
+    var email = emailInput.value.trim(), name = nameInput.value.replace(/\s+/g, " ").trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      emailInput.focus();
+      showToast(T("cloud.errManagerEmail"), "⚠️ ");
+      return;
+    }
+    if (!name) {
+      nameInput.focus();
+      showToast(T("cloud.errPlayerName"), "⚠️ ");
+      return;
+    }
+    window.PMCCloud.requestInvite(email, name).then(function () {
+      emailInput.value = "";
+      nameInput.value = "";
+      showToast(T("cloud.requestSentToast"), "✉️ ");
+      renderOnlinePanel(true);
+    }, function (e) {
+      if (e && e.code === "invalid_input") showToast(T(e.field === "playerName" ? "cloud.errPlayerName" : "cloud.errManagerEmail"), "⚠️ ");
+      else showToast(cloudErrorText(e), "⚠️ ");
     });
   }
   // A session to this device: a backup file first if wanted, then the

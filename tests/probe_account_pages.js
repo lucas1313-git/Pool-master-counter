@@ -6,13 +6,15 @@
 // one since the owner's "require a confirmed email address" (2026-12-06), signs nobody in at sign-up, refuses
 // sign-in for an address not confirmed (403 email_not_verified, after the password check) and sends the link
 // again without a session (email/resend { email }, 202 whatever the address).
-// Checks: not signed in, /account goes to sign in; sign up - the checks before sending (nothing sent), a weak
+// Checks: not signed in, /account goes to sign in; sign up - the phone number field and the notice above the button
+// (2026-12-07), the checks before sending (nothing sent; a phone number that isn't one), a weak
 // password and a taken email under their fields, the button off while it's sent, then "📧 Check your email"
 // (the address in bold, no session cookie) with 🔁 Send it again (and too many tries); sign in before the
 // address is confirmed - "Confirm your email address first", Send the link again, the button gone for another
 // address, a wrong password still "don't match"; the link from the email - opening it confirms nothing (no
 // POST), the "Confirm my email" button does, then Sign in (not signed in); the account page - ✓ Confirmed,
-// no resend any more, 👥 Manage my sessions (no 🛡 Site admin), change the password (wrong current one, weak, done), sign out, a session the backend
+// no resend any more, 👥 Manage my Clubs (no 🛡 Site admin), 📞 the phone number (shown, changed; an account without one asked to
+// add it, with the notice), change the password (wrong current one, weak, done), sign out, a session the backend
 // refuses (403) → sign in; sign in - wrong password, by keyboard, ?next= on this site only, the links carrying
 // it; forgot - one sentence whatever the email, too many tries said; reset from the link - the code out of the
 // address bar, too short, done (signed in), a used link, no code; verify - a used link (a new one from there,
@@ -50,13 +52,20 @@ const db = {
   once: {} // path → { status, body } or { delay } for the next call
 };
 let nextId = 1;
-function addUser(email, password, name, verified) {
-  const u = { id: "u" + nextId, email, name: name || null, emailVerified: !!verified, accountId: "a" + nextId, role: "owner", password };
+function addUser(email, password, name, verified, phone) {
+  const u = { id: "u" + nextId, email, name: name || null, emailVerified: !!verified, accountId: "a" + nextId, role: "owner", password, phone: phone || null };
   nextId++;
   db.users.set(email.toLowerCase(), u);
   return u;
 }
 const pub = (u) => ({ id: u.id, email: u.email, name: u.name, emailVerified: u.emailVerified, accountId: u.accountId, role: u.role });
+// (as the real one, accounts/src/validate.ts readPhone: a + first if typed, then 7-15 digits; spaces, dashes, dots, brackets between)
+function readPhone(v) {
+  if (typeof v !== "string" || !v.trim()) return { error: "Enter your phone number." };
+  const t = v.trim(), digits = t.replace(/[^0-9]/g, "");
+  if (t.length > 40 || !/^\+?[0-9 ().-]+$/.test(t) || digits.length < 7 || digits.length > 15) return { error: "Enter a phone number with 7 to 15 digits." };
+  return { phone: (t.charAt(0) === "+" ? "+" : "") + digits };
+}
 const COMMON = ["password1234", "qwertyuiop12"];
 const weak = (p) => typeof p !== "string" || p.length < db.config.minPasswordLength || COMMON.includes(p.toLowerCase());
 function sessionUser(req) {
@@ -85,7 +94,8 @@ function api(req, res, route, body) {
   const me = sessionUser(req);
   if (req.method === "GET" && route === "config") return send(res, 200, db.config);
   // (as the real one: a session for an address not confirmed - there shouldn't be one - refused, 403)
-  if (req.method === "GET" && route === "me") return !me ? err(res, 401, "not_signed_in", "Not signed in.") : !me.emailVerified ? err(res, 403, ...NOT_VERIFIED) : send(res, 200, { user: pub(me) });
+  // (GET /me: the one answer with the person's own phone - null for an account made before sign-up asked for it)
+  if (req.method === "GET" && route === "me") return !me ? err(res, 401, "not_signed_in", "Not signed in.") : !me.emailVerified ? err(res, 403, ...NOT_VERIFIED) : send(res, 200, { user: Object.assign(pub(me), { phone: me.phone }) });
   if (req.method !== "POST") return err(res, 405, "method_not_allowed", "Method not allowed.");
   // (as the real one: the browser's Origin, and JSON)
   if (req.headers.origin !== ORIGIN) return err(res, 403, "bad_origin", "Cross-site request refused.");
@@ -94,12 +104,23 @@ function api(req, res, route, body) {
   switch (route) {
     case "signup": {
       if (typeof body.email !== "string" || !EMAIL.test(body.email)) return err(res, 400, "invalid_input", "Enter a valid email.", { field: "email" });
+      // (2026-12-07: the phone number, required - checked and normalised; never unique)
+      const ph = readPhone(body.phone);
+      if (ph.error) return err(res, 400, "invalid_input", ph.error, { field: "phone" });
       if (!turnstileOk(body)) return err(res, 400, "turnstile_failed", "Turnstile failed.");
       if (weak(body.password)) return err(res, 400, "weak_password", "Too weak.", { field: "password" });
       if (db.users.has(body.email.toLowerCase())) return err(res, 409, "email_taken", "Email taken.", { field: "email" });
       // (as the real one: the account made, a link to confirm it emailed - nobody signed in)
-      const u = addUser(body.email.toLowerCase(), body.password, body.name, false);
+      const u = addUser(body.email.toLowerCase(), body.password, body.name, false, ph.phone);
       return send(res, 201, { user: pub(u), confirmationSent: true });
+    }
+    case "phone/change": {
+      if (!me) return err(res, 401, "not_signed_in", "Not signed in.");
+      if (!me.emailVerified) return err(res, 403, ...NOT_VERIFIED);
+      const ph = readPhone(body.phone);
+      if (ph.error) return err(res, 400, "invalid_input", ph.error, { field: "phone" });
+      me.phone = ph.phone;
+      return send(res, 200, { user: Object.assign(pub(me), { phone: me.phone }) });
     }
     case "login": {
       const u = typeof body.email === "string" && db.users.get(body.email.toLowerCase());
@@ -282,7 +303,11 @@ const FAKE_TURNSTILE = `
     await go(pg, "signup");
     const form = await pg.evaluate(() => ({
       hint: document.getElementById("password-hint").textContent,
-      auto: ["name", "email", "password"].map((id) => document.getElementById(id).getAttribute("autocomplete")),
+      auto: ["name", "email", "phone", "password"].map((id) => document.getElementById(id).getAttribute("autocomplete")),
+      phoneType: [document.getElementById("phone").type, document.getElementById("phone").getAttribute("inputmode"), document.getElementById("phone").required],
+      // (the notice by the button: the email and the phone number are for game results and invitations)
+      notice: (document.getElementById("contactNotice") || {}).textContent,
+      noticeBeforeButton: !!document.getElementById("contactNotice") && !!(document.getElementById("contactNotice").compareDocumentPosition(document.querySelector("#form button[type=submit]")) & Node.DOCUMENT_POSITION_FOLLOWING),
       labelled: [...document.querySelectorAll("#form input")].every((i) => document.querySelector("label[for='" + i.id + "']")),
       live: document.getElementById("status").getAttribute("aria-live"),
       turnstile: document.getElementById("turnstile").hidden,
@@ -292,20 +317,28 @@ const FAKE_TURNSTILE = `
       analytics: window.PMCAnalytics && window.PMCAnalytics.id()
     }));
     check("sign up: the password hint from the config (at least 10 characters)", /At least 10 characters/.test(form.hint), form);
-    check("sign up: autocomplete name / email / new-password, every field labelled, the status line aria-live", form.auto.join() === "name,email,new-password" && form.labelled && form.live === "polite", form);
+    check("sign up: autocomplete name / email / tel / new-password, every field labelled, the status line aria-live", form.auto.join() === "name,email,tel,new-password" && form.labelled && form.live === "polite", form);
+    check("sign up: a phone number field (type tel, inputmode tel, required) - and, above the button, “We'll use your email and phone number to send you game results and invitations.”",
+      form.phoneType.join() === "tel,tel,true" && form.notice === "We'll use your email and phone number to send you game results and invitations." && form.noticeBeforeButton, form);
     check("sign up: no Turnstile without a site key; ← Back to the scoreboard; links as the page is addressed (signin)", form.turnstile && /Back to the scoreboard/.test(form.back) && form.links.includes("signin"), form);
     check("sign up: the title", form.title === "Create your account - Pool Master Counter", form.title);
     check("no usage tracking on the account pages, even for a visitor who has it on (G-PROBE1234)", !form.analytics && !(await pg.evaluate(() => [...document.scripts].some((x) => /analytics\.js|googletagmanager/.test(x.src)))), form.analytics);
     // nothing typed: both fields said, nothing sent
     await submit(pg);
-    let e = await field(pg, "email"), p = await field(pg, "password");
+    let e = await field(pg, "email"), p = await field(pg, "password"), ph = await field(pg, "phone");
     const focus1 = await pg.evaluate(() => document.activeElement.id);
-    check("sign up, nothing typed: inline errors under email and password (aria-invalid, described by), the email focused, nothing sent", e.invalid && /Enter your email address/.test(e.error) && e.described && p.invalid && /Enter your password/.test(p.error) && focus1 === "email" && calls("signup").length === 0, { e, p, focus1 });
+    check("sign up, nothing typed: inline errors under email, phone and password (aria-invalid, described by), the email focused, nothing sent", e.invalid && /Enter your email address/.test(e.error) && e.described && ph.invalid && /Enter your phone number/.test(ph.error) && ph.described && p.invalid && /Enter your password/.test(p.error) && focus1 === "email" && calls("signup").length === 0, { e, ph, p, focus1 });
     if (OUT) await shot(pg, "signup_errors");
     await type(pg, "#email", "not-an-email");
     e = await field(pg, "email");
     check("an error goes as its field is corrected", !e.invalid && !e.error, e);
     await type(pg, "#email", NEW_EMAIL);
+    await type(pg, "#phone", "555-CALL-ME");
+    await type(pg, "#password", NEW_PASS);
+    await submit(pg);
+    ph = await field(pg, "phone");
+    check("sign up, a phone number that isn't one: “Enter a phone number with 7 to 15 digits…” under it, nothing sent", ph.invalid && /7 to 15 digits/.test(ph.error) && calls("signup").length === 0, ph);
+    await type(pg, "#phone", "+1 (555) 010-0000");
     await type(pg, "#password", "short");
     await submit(pg);
     p = await field(pg, "password");
@@ -323,7 +356,7 @@ const FAKE_TURNSTILE = `
     let s = await status(pg);
     check("sign up, a taken email (409 email_taken): under the email, sign in / forgot links in the status line", e.invalid && /already an account/.test(e.error) && /Sign in instead/.test(s.text) && s.links.join() === "signin,forgot-password" && /error/.test(s.cls), { e, s });
     const sent = calls("signup").slice(-1)[0];
-    check("POST signup: JSON, the browser's Origin, the fields (no turnstileToken without a site key)", /^application\/json/.test(sent.type) && sent.origin === ORIGIN && sent.body.email === "taken@example.com" && sent.body.password === NEW_PASS && !("turnstileToken" in sent.body), sent);
+    check("POST signup: JSON, the browser's Origin, the fields - the phone as typed (no turnstileToken without a site key)", /^application\/json/.test(sent.type) && sent.origin === ORIGIN && sent.body.email === "taken@example.com" && sent.body.phone === "+1 (555) 010-0000" && sent.body.password === NEW_PASS && !("turnstileToken" in sent.body), sent);
     // done: the button off while it's sent, then the account page
     await type(pg, "#name", NEW_NAME);
     await type(pg, "#email", NEW_EMAIL);
@@ -421,7 +454,33 @@ const FAKE_TURNSTILE = `
     const acct = await pg.evaluate(() => ({ path: location.pathname, name: document.getElementById("userName").textContent, email: document.getElementById("userEmail").textContent, badge: document.getElementById("verifiedBadge").textContent, resend: !!document.getElementById("resendBtn") || !!document.getElementById("verifyBox"), user: document.getElementById("pwUser").value }));
     check("…the account page - the name, the email, ✓ Confirmed, no resend any more", acct.path === "/account" && acct.name === NEW_NAME && acct.email === NEW_EMAIL && /✓ Confirmed/.test(acct.badge) && !acct.resend && acct.user === NEW_EMAIL, acct);
     const spaceLinks = await pg.evaluate(() => ({ manage: document.getElementById("manageLink").getAttribute("href"), manageShown: !document.getElementById("manageLink").closest("[hidden]"), admin: !document.getElementById("adminLink").hidden }));
-    check("…“👥 Manage my sessions” → manage; no “🛡 Site admin” (GET /me says no siteManager)", spaceLinks.manage === "manage" && spaceLinks.manageShown && !spaceLinks.admin, spaceLinks);
+    check("…“👥 Manage my Clubs” → manage; no “🛡 Site admin” (GET /me says no siteManager)", spaceLinks.manage === "manage" && spaceLinks.manageShown && !spaceLinks.admin, spaceLinks);
+    // 📞 the phone number: shown, changed from the account page (the same notice)
+    const phoneView = await pg.evaluate(() => ({ shown: document.getElementById("userPhone").textContent, title: document.getElementById("phoneTitle").textContent, value: document.getElementById("phone").value, notice: document.getElementById("phoneNotice").textContent, card: !document.getElementById("phoneCard").hidden }));
+    check("…the phone number given at sign-up (as the backend keeps it: +15550100000), “Your phone number” to change it, with the notice", phoneView.shown === "+15550100000" && phoneView.title === "Your phone number" && phoneView.value === "+15550100000" && /game results and invitations/.test(phoneView.notice) && phoneView.card, phoneView);
+    await type(pg, "#phone", "12");
+    await submit(pg, "#phoneForm");
+    let phf = await field(pg, "phone");
+    check("…a number too short: under the field, nothing sent", phf.invalid && /7 to 15 digits/.test(phf.error) && calls("phone/change").length === 0, phf);
+    await type(pg, "#phone", "+44 20 7946 0958");
+    await submit(pg, "#phoneForm");
+    s = await status(pg, "phoneStatus");
+    const phoneAfter = await pg.evaluate(() => document.getElementById("userPhone").textContent);
+    check("…Save the number: POST phone/change - “Your phone number is saved.”, shown as kept (+442079460958)", /Your phone number is saved/.test(s.text) && phoneAfter === "+442079460958" && db.users.get(NEW_EMAIL).phone === "+442079460958" && calls("phone/change").slice(-1)[0].origin === ORIGIN, { s, phoneAfter });
+    // an account made before sign-up asked for a phone number (the owner's own, for one): asked gently, with the notice
+    const oldAcct = await fresh();
+    await go(oldAcct, "signin");
+    await type(oldAcct, "#email", "taken@example.com");
+    await type(oldAcct, "#password", "correct horse battery");
+    await submitAway(oldAcct);
+    await go(oldAcct, "account");
+    await oldAcct.waitForSelector("#phoneCard:not([hidden])", { timeout: 5000 }).catch(() => {});
+    const oldView = await oldAcct.evaluate(() => ({ shown: document.getElementById("userPhone").textContent, title: document.getElementById("phoneTitle").textContent, value: document.getElementById("phone").value, notice: document.getElementById("phoneNotice").textContent }));
+    check("an account without a phone number: “Not given yet”, “Add your phone number” with the same notice", oldView.shown === "Not given yet" && oldView.title === "Add your phone number" && !oldView.value && /We'll use your email and phone number to send you game results and invitations/.test(oldView.notice), oldView);
+    await type(oldAcct, "#phone", "+1 555 222 3333");
+    await submit(oldAcct, "#phoneForm");
+    const oldAfter = await oldAcct.evaluate(() => ({ shown: document.getElementById("userPhone").textContent, title: document.getElementById("phoneTitle").textContent }));
+    check("…added: shown, the card now “Your phone number”", oldAfter.shown === "+15552223333" && oldAfter.title === "Your phone number", oldAfter);
     if (OUT) await shot(pg, "account");
     const acctSent = await pg.evaluate(() => ({ tracker: !!window.PMCAnalytics, dataLayer: !!window.dataLayer }));
     check("the account page (it shows the email): no tracker, no dataLayer", !acctSent.tracker && !acctSent.dataLayer, acctSent);
@@ -655,6 +714,7 @@ const FAKE_TURNSTILE = `
     const ts = await pg.evaluate(() => ({ shown: !document.getElementById("turnstile").hidden, key: window.__ts && window.__ts.sitekey }));
     check("Turnstile: shown on sign up with the config's site key", ts.shown && ts.key === "0x4AAAAAAProbeKey", ts);
     await type(pg, "#email", "turnstile@example.com");
+    await type(pg, "#phone", "0612345678");
     await type(pg, "#password", "pocket the eight");
     db.once.signup = { status: 400, body: { error: "turnstile_failed", message: "Turnstile failed." } };
     await submit(pg);
@@ -756,6 +816,7 @@ const FAKE_TURNSTILE = `
     fr = await pg.evaluate(() => ({ h1: document.querySelector("h1").textContent, hint: document.getElementById("password-hint").textContent }));
     check("French: the sign-up page and its hint", fr.h1 === "Créer votre compte" && /Au moins 10 caractères/.test(fr.hint), fr);
     await type(pg, "#email", "nouveau@example.com");
+    await type(pg, "#phone", "+33 6 12 34 56 78");
     await type(pg, "#password", "queue de billard");
     await submit(pg);
     await pg.waitForSelector("#check:not([hidden])", { timeout: 5000 }).catch(() => {});

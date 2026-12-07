@@ -11,7 +11,7 @@
 import type { Config, EnvVars } from './config.ts';
 
 export interface EmailMessage {
-  kind: 'verify-email' | 'reset-password' | 'manager-request' | 'space-invite';
+  kind: 'verify-email' | 'reset-password' | 'manager-request' | 'space-invite' | 'invite-request';
   to: string;
   subject: string;
   text: string;
@@ -250,7 +250,7 @@ export function passwordResetEmail(to: string, link: string): EmailMessage {
   };
 }
 
-// The spaces' (shared sessions') notices. On purpose they carry no token and no text a user typed (no
+// The spaces' notices (the pages call a space a Club - the owner, 2026-12-07; it was "session"). On purpose they carry no token and no text a user typed (no
 // session name, no requester or inviter name): anyone can create a session with any name and make these
 // go out from our address, so a name could be a phishing line. They only say where to look.
 
@@ -258,8 +258,8 @@ export function managerRequestEmail(to: string, link: string, asSiteManager: boo
   const title = 'A manager request is waiting';
   const lines = [
     asSiteManager
-      ? 'Someone asked to become a manager of a Pool Master Counter session. As a site manager, you can approve or deny it.'
-      : 'Someone asked to become a manager of one of your Pool Master Counter sessions. You can approve or deny it.',
+      ? 'Someone asked to become a manager of a Pool Master Counter Club. As a site manager, you can approve or deny it.'
+      : 'Someone asked to become a manager of one of your Pool Master Counter Clubs. You can approve or deny it.',
     'Sign in and open the management page to see who it is.',
   ];
   const after = "If you don't recognise the request, deny it - nothing changes until someone approves it.";
@@ -274,18 +274,42 @@ export function managerRequestEmail(to: string, link: string, asSiteManager: boo
 }
 
 export function spaceInviteEmail(to: string, link: string): EmailMessage {
-  const title = "You're invited to a shared session";
+  const title = "You're invited to a Club";
+  // (2026-12-07: an invitation becomes a membership as soon as its address signs in - "add directly")
   const lines = [
-    'Someone invited this email address to a shared session on Pool Master Counter (a pool scoreboard).',
-    'To accept or decline, sign in - or create an account - with this address, confirm it, then open the management page.',
+    'Someone invited this email address to a Club on Pool Master Counter (a pool scoreboard).',
+    'Sign in - or create an account - with this address and confirm it: you are in the Club then. The management page shows it, and you can leave it there.',
   ];
-  const after = "If you weren't expecting this, ignore this email: nothing happens unless you accept. This invitation works for 14 days.";
+  const after = "If you weren't expecting this, ignore this email: nothing happens unless you sign in with this address. This invitation works for 14 days.";
   return {
     kind: 'space-invite',
     to,
-    subject: "You're invited to a shared session - Pool Master Counter",
+    subject: "You're invited to a Club - Pool Master Counter",
     text: `Hi,\n\n${lines.join('\n\n')}\n\n${link}\n\n${after}\n\nPool Master Counter`,
     html: layout(title, 'Hi,', lines, 'Open the management page', link, after),
+    link,
+  };
+}
+
+/**
+ * "Add me to one of your sessions" (2026-12-07): to a session owner or manager, with a one-time link that opens
+ * the request on /manage. Who asks is their CONFIRMED address (they proved they read it - the only text from
+ * someone else here); the player name they typed and the session names are shown on the page, never in the email.
+ * Opening the link changes nothing (mail scanners open links): the manager signs in and clicks Add or Decline.
+ */
+export function inviteRequestEmail(to: string, link: string, requesterEmail: string): EmailMessage {
+  const title = 'A player asks to join your Club';
+  const lines = [
+    `${requesterEmail} asks you to add them as a player to one of your Pool Master Counter Clubs.`,
+    'Open the link and sign in: you see the name they asked for, choose the Club, and add them in one click - or decline.',
+  ];
+  const after = "This link works for 14 days and only once. If you don't know who this is, decline or ignore this email: nothing changes unless you add them.";
+  return {
+    kind: 'invite-request',
+    to,
+    subject: 'A player asks to join your Club - Pool Master Counter',
+    text: `Hi,\n\n${lines.join('\n\n')}\n\n${link}\n\n${after}\n\nPool Master Counter`,
+    html: layout(title, 'Hi,', lines, 'See the request', link, after),
     link,
   };
 }

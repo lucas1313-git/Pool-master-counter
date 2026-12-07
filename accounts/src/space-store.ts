@@ -1,6 +1,7 @@
 // All SQL for spaces: the shared datasets the app and the owner call SESSIONS ("Tuesday 8-Ball at
-// Joe's"). `sessions` is the sign-in table, so here they are spaces. Members, requests, email
-// invitations, roster-name links, documents (the synced data) and the audit trail.
+// Joe's"). `sessions` is the sign-in table, so here they are spaces. Members (joining with the code),
+// requests, email invitations, invitation requests ("add me" to a manager), roster-name links, documents
+// (the synced data) and the audit trail.
 //
 // Rules:
 //   * every function that touches one space's rows takes the space id and filters on it; the routes
@@ -152,20 +153,26 @@ export interface MySpaceRow {
   member_count: number;
 }
 
+const MY_SPACE_SELECT = `SELECT s.id, s.name, m.role, s.seq, s.size_bytes, s.doc_count, s.created_at, s.updated_at, l.player_name,
+    (SELECT COUNT(*) FROM space_members c WHERE c.space_id = s.id) AS member_count
+  FROM space_members m JOIN spaces s ON s.id = m.space_id
+  LEFT JOIN space_player_links l ON l.space_id = m.space_id AND l.user_id = m.user_id`;
+
 /** The spaces the user is a member of (not deleted), with their role. */
 export async function listMySpaces(db: SqlDatabase, userId: string): Promise<MySpaceRow[]> {
   const { results } = await db
-    .prepare(
-      `SELECT s.id, s.name, m.role, s.seq, s.size_bytes, s.doc_count, s.created_at, s.updated_at, l.player_name,
-         (SELECT COUNT(*) FROM space_members c WHERE c.space_id = s.id) AS member_count
-       FROM space_members m JOIN spaces s ON s.id = m.space_id
-       LEFT JOIN space_player_links l ON l.space_id = m.space_id AND l.user_id = m.user_id
-       WHERE m.user_id = ?1 AND s.deleted_at IS NULL
-       ORDER BY s.created_at, s.id LIMIT ?2`,
-    )
+    .prepare(`${MY_SPACE_SELECT} WHERE m.user_id = ?1 AND s.deleted_at IS NULL ORDER BY s.created_at, s.id LIMIT ?2`)
     .bind(userId, MAX_MEMBERSHIPS_PER_USER + 50)
     .all<MySpaceRow>();
   return results;
+}
+
+/** One of them, as listMySpaces has it (null when not a member, or deleted). */
+export async function mySpace(db: SqlDatabase, userId: string, spaceId: string): Promise<MySpaceRow | null> {
+  return db
+    .prepare(`${MY_SPACE_SELECT} WHERE m.user_id = ?1 AND m.space_id = ?2 AND s.deleted_at IS NULL`)
+    .bind(userId, spaceId)
+    .first<MySpaceRow>();
 }
 
 export async function countRow(db: SqlDatabase, sql: string, ...values: Array<string | number>): Promise<number> {
@@ -364,6 +371,37 @@ export async function findSpaceByInviteCode(db: SqlDatabase, code: string): Prom
     .first<{ id: string; name: string }>();
 }
 
+/**
+ * Joining with the invite code (2026-12-07, the owner: "with an invite code, someone should be able to join right
+ * away"): the user is a player at once - only while the code is still the space's (a code regenerated a moment
+ * ago lets nobody in), the space is live and not full; checked in the insert itself. Their own pending join
+ * requests there (made before joining was immediate) are closed. True when they weren't a member before.
+ */
+export async function joinWithCode(
+  db: SqlDatabase,
+  input: { spaceId: string; code: string; userId: string; now: number },
+): Promise<boolean> {
+  const [joined] = await db.batch([
+    db
+      .prepare(
+        `INSERT INTO space_members (space_id, user_id, role, added_by, created_at, updated_at)
+         SELECT ?1, ?2, 'player', ?2, ?3, ?3
+         WHERE EXISTS (SELECT 1 FROM spaces s WHERE s.id = ?1 AND s.invite_code = ?4 AND s.deleted_at IS NULL)
+           AND (SELECT COUNT(*) FROM space_members c WHERE c.space_id = ?1) < ?5
+         ON CONFLICT (space_id, user_id) DO NOTHING`,
+      )
+      .bind(input.spaceId, input.userId, input.now, input.code, MAX_MEMBERS_PER_SPACE),
+    db
+      .prepare(
+        `UPDATE space_requests SET status = 'superseded', decided_at = ?3, decided_by = ?2
+         WHERE space_id = ?1 AND user_id = ?2 AND kind = 'join' AND status = 'pending'
+           AND EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = ?1 AND m.user_id = ?2)`,
+      )
+      .bind(input.spaceId, input.userId, input.now),
+  ]);
+  return changes(joined) === 1;
+}
+
 /** Makes a pending request, or finds the one already pending (one per person, space and kind). */
 export async function createRequest(
   db: SqlDatabase,
@@ -530,17 +568,20 @@ export interface InviteRow {
   invited_by: string | null;
   created_at: number;
   expires_at: number;
+  /** The roster name the invitee will be linked to once they're in (migration 0004), or null. */
+  player_name: string | null;
 }
 
-const INVITE_COLUMNS = 'id, space_id, email_hint, role, status, invited_by, created_at, expires_at';
+const INVITE_COLUMNS = 'id, space_id, email_hint, role, status, invited_by, created_at, expires_at, player_name';
 
 /**
  * Invites an address (or renews the pending invitation for it): a manager invitation only by the owner
- * or a site manager, a player invitation also by a manager. Null if the actor may not.
+ * or a site manager, a player invitation also by a manager. Null if the actor may not. `playerName`: the
+ * roster name they'll be linked to (➕ from the session's contacts); renewing without one keeps the old one.
  */
 export async function upsertInvite(
   db: SqlDatabase,
-  input: { spaceId: string; email: string; role: 'manager' | 'player'; actor: Actor; now: number },
+  input: { spaceId: string; email: string; role: 'manager' | 'player'; actor: Actor; now: number; playerName?: string | null },
 ): Promise<InviteRow | null> {
   const roles: SpaceRole[] = input.role === 'manager' ? ['owner'] : ['owner', 'manager'];
   const hash = inviteEmailHash(input.email);
@@ -548,14 +589,26 @@ export async function upsertInvite(
   // manager inviting the same address as a player leaves it as it is (or they could undo the owner's).
   const r = await db
     .prepare(
-      `INSERT INTO space_invites (id, space_id, email_hash, email_hint, role, status, invited_by, created_at, expires_at)
-       SELECT ?1, ?2, ?3, ?4, ?5, 'pending', ?6, ?7, ?8 WHERE ${live(2)} AND ${authority(2, 6, 9, roles)}
+      `INSERT INTO space_invites (id, space_id, email_hash, email_hint, role, status, invited_by, created_at, expires_at, player_name)
+       SELECT ?1, ?2, ?3, ?4, ?5, 'pending', ?6, ?7, ?8, ?10 WHERE ${live(2)} AND ${authority(2, 6, 9, roles)}
        ON CONFLICT (space_id, email_hash) WHERE status = 'pending' DO UPDATE SET
          email_hint = excluded.email_hint, role = excluded.role, invited_by = excluded.invited_by,
-         created_at = excluded.created_at, expires_at = excluded.expires_at
+         created_at = excluded.created_at, expires_at = excluded.expires_at,
+         player_name = COALESCE(excluded.player_name, space_invites.player_name)
        WHERE space_invites.role = 'player' OR ${authority(2, 6, 9, ['owner'])}`,
     )
-    .bind(newId(), input.spaceId, hash, emailHint(input.email), input.role, input.actor.userId, input.now, input.now + INVITE_TTL_MS, sm(input.actor))
+    .bind(
+      newId(),
+      input.spaceId,
+      hash,
+      emailHint(input.email),
+      input.role,
+      input.actor.userId,
+      input.now,
+      input.now + INVITE_TTL_MS,
+      sm(input.actor),
+      input.playerName ?? null,
+    )
     .run();
   const invite = await db
     .prepare(`SELECT ${INVITE_COLUMNS} FROM space_invites WHERE space_id = ?1 AND email_hash = ?2 AND status = 'pending'`)
@@ -638,8 +691,15 @@ export async function findInviteForEmail(db: SqlDatabase, inviteId: string, emai
 /**
  * Accepts an invitation for the user's own (confirmed) address: the membership is made (or a player
  * upgraded by a manager invitation) in the same transaction, and their pending requests it answers are closed.
+ * An invitation that names a roster player links them to it - if they aren't linked to a name yet and nobody
+ * else in the space has that one (never a refusal: they're in either way). `linked` says whether it was.
  */
-export async function acceptInvite(db: SqlDatabase, inviteId: string, user: { id: string; email: string }, now: number): Promise<boolean> {
+export async function acceptInvite(
+  db: SqlDatabase,
+  inviteId: string,
+  user: { id: string; email: string },
+  now: number,
+): Promise<{ ok: boolean; linked: boolean }> {
   const hash = inviteEmailHash(user.email);
   const results = await db.batch([
     db
@@ -665,8 +725,38 @@ export async function acceptInvite(db: SqlDatabase, inviteId: string, user: { id
            AND (kind = 'join' OR (SELECT i.role FROM space_invites i WHERE i.id = ?1) = 'manager')`,
       )
       .bind(inviteId, user.id, now),
+    // (NOCASE: the comparison the unique index on the space's names makes)
+    db
+      .prepare(
+        `INSERT INTO space_player_links (space_id, user_id, player_name, linked_by, created_at)
+         SELECT i.space_id, ?2, i.player_name, i.invited_by, ?3 FROM space_invites i
+         WHERE i.id = ?1 AND i.status = 'accepted' AND i.decided_by = ?2 AND i.decided_at = ?3 AND i.player_name IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM space_player_links l
+                           WHERE l.space_id = i.space_id AND (l.user_id = ?2 OR l.player_name = i.player_name COLLATE NOCASE))`,
+      )
+      .bind(inviteId, user.id, now),
   ]);
-  return changes(results[0]) === 1;
+  return { ok: changes(results[0]) === 1, linked: changes(results[3]) === 1 };
+}
+
+/**
+ * The invitations that become memberships by themselves for this signed-in user (their confirmed address):
+ * pending, unexpired, in live spaces - except a space they left, or whose invitation they declined, before (a
+ * person who walked out isn't pulled back in by a new invitation: that one waits in GET /spaces/invites).
+ */
+export async function invitesToJoin(db: SqlDatabase, user: { id: string; email: string }, now: number): Promise<InviteRow[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT ${INVITE_COLUMNS} FROM space_invites i
+       WHERE i.email_hash = ?1 AND i.status = 'pending' AND i.expires_at > ?2
+         AND EXISTS (SELECT 1 FROM spaces s WHERE s.id = i.space_id AND s.deleted_at IS NULL)
+         AND NOT EXISTS (SELECT 1 FROM space_events e
+                         WHERE e.space_id = i.space_id AND e.actor_user_id = ?3 AND e.type IN ('member_left', 'invite_declined'))
+       ORDER BY i.created_at, i.id LIMIT 50`,
+    )
+    .bind(inviteEmailHash(user.email), now, user.id)
+    .all<InviteRow>();
+  return results;
 }
 
 export async function declineInvite(db: SqlDatabase, inviteId: string, user: { id: string; email: string }, now: number): Promise<boolean> {
@@ -678,6 +768,236 @@ export async function declineInvite(db: SqlDatabase, inviteId: string, user: { i
     .bind(inviteId, inviteEmailHash(user.email), now, user.id)
     .run();
   return r.meta.changes === 1;
+}
+
+// ---- invitation requests: "add me to one of your sessions" -----------------------------------
+//
+// (2026-12-07, the owner: "a button to request an invitation from the manager, with an input for his email, and
+// the name of the new player. the email should have a direct link for the manager to click, that would add this
+// player to the session. the same email should not be sendable more than 3 times") A row for every request,
+// whatever the address is (see migrations/0004); only the addressed manager, signed in, opens or answers it,
+// by the token of the emailed link - never by its id (the id is the requester's, to take it back).
+
+/** Requests from one person to one address, ever. */
+export const MAX_INVITE_REQUESTS_PER_PAIR = 3;
+export const INVITE_REQUEST_TTL_MS = 14 * DAY;
+
+/** What a request is kept against: SHA-256 of "invite-request:" + the lower-cased address. */
+export function inviteRequestEmailHash(email: string): string {
+  return sha256Hex(`invite-request:${email.trim().toLowerCase()}`);
+}
+
+export interface InviteRequestRow {
+  id: string;
+  requester_user_id: string;
+  email_hint: string;
+  manager_user_id: string | null;
+  player_name: string;
+  status: string;
+  created_at: number;
+  expires_at: number;
+  decided_at: number | null;
+  space_id: string | null;
+}
+
+const INVITE_REQUEST_RETURNING =
+  'id, requester_user_id, email_hint, manager_user_id, player_name, status, created_at, expires_at, decided_at, space_id';
+const INVITE_REQUEST_COLUMNS = INVITE_REQUEST_RETURNING.split(', ').map((col) => `r.${col}`).join(', ');
+
+/** How many requests this person has sent to this address (by its hash) so far. */
+export async function inviteRequestAttempts(db: SqlDatabase, requesterId: string, emailHash: string): Promise<number> {
+  return countRow(
+    db,
+    'SELECT COALESCE(MAX(attempts), 0) AS n FROM space_invite_request_pairs WHERE requester_user_id = ?1 AND manager_email_hash = ?2',
+    requesterId,
+    emailHash,
+  );
+}
+
+/** Counts one more request from this person to this address - unless they're at the maximum (false then). */
+export async function countInviteRequestAttempt(db: SqlDatabase, requesterId: string, emailHash: string, now: number): Promise<boolean> {
+  const row = await db
+    .prepare(
+      `INSERT INTO space_invite_request_pairs (requester_user_id, manager_email_hash, attempts, first_at, last_at) VALUES (?1, ?2, 1, ?3, ?3)
+       ON CONFLICT (requester_user_id, manager_email_hash) DO UPDATE SET attempts = attempts + 1, last_at = excluded.last_at
+       WHERE space_invite_request_pairs.attempts < ?4
+       RETURNING attempts`,
+    )
+    .bind(requesterId, emailHash, now, MAX_INVITE_REQUESTS_PER_PAIR)
+    .first<{ attempts: number }>();
+  return row !== null;
+}
+
+/** Stores a request (status pending, no manager yet - that's looked up after the answer). Returns its id. */
+export async function createInviteRequest(
+  db: SqlDatabase,
+  input: { requesterId: string; managerEmail: string; playerName: string; tokenHash: string; now: number },
+): Promise<string> {
+  const id = newId();
+  await db
+    .prepare(
+      `INSERT INTO space_invite_requests (id, requester_user_id, manager_email_hash, email_hint, manager_user_id, player_name, token_hash, status, created_at, expires_at)
+       VALUES (?1, ?2, ?3, ?4, NULL, ?5, ?6, 'pending', ?7, ?8)`,
+    )
+    .bind(
+      id,
+      input.requesterId,
+      inviteRequestEmailHash(input.managerEmail),
+      emailHint(input.managerEmail),
+      input.playerName,
+      input.tokenHash,
+      input.now,
+      input.now + INVITE_REQUEST_TTL_MS,
+    )
+    .run();
+  return id;
+}
+
+/** The account at this address if it is confirmed, enabled, and owns or manages at least one live space. */
+export async function findSessionManagerByEmail(db: SqlDatabase, email: string): Promise<{ id: string; email: string } | null> {
+  return db
+    .prepare(
+      `SELECT u.id, u.email FROM users u
+       WHERE u.email = ?1 AND u.email_verified_at IS NOT NULL AND u.disabled_at IS NULL
+         AND EXISTS (SELECT 1 FROM space_members m JOIN spaces s ON s.id = m.space_id
+                     WHERE m.user_id = u.id AND m.role IN ('owner', 'manager') AND s.deleted_at IS NULL)`,
+    )
+    .bind(email.trim().toLowerCase())
+    .first<{ id: string; email: string }>();
+}
+
+/** The request is for this manager now (they get the email): only they can open or answer it. */
+export async function addressInviteRequest(db: SqlDatabase, id: string, managerId: string): Promise<boolean> {
+  const r = await db
+    .prepare("UPDATE space_invite_requests SET manager_user_id = ?2 WHERE id = ?1 AND manager_user_id IS NULL AND status = 'pending'")
+    .bind(id, managerId)
+    .run();
+  return r.meta.changes === 1;
+}
+
+/** A pending, unexpired request behind this token, addressed to this manager - or null (one answer for all else). */
+export async function findInviteRequestForManager(
+  db: SqlDatabase,
+  tokenHash: string,
+  managerId: string,
+  now: number,
+): Promise<(InviteRequestRow & { requester_email: string }) | null> {
+  return db
+    .prepare(
+      `SELECT ${INVITE_REQUEST_COLUMNS}, u.email AS requester_email FROM space_invite_requests r JOIN users u ON u.id = r.requester_user_id
+       WHERE r.token_hash = ?1 AND r.manager_user_id = ?2 AND r.status = 'pending' AND r.expires_at > ?3`,
+    )
+    .bind(tokenHash, managerId, now)
+    .first<InviteRequestRow & { requester_email: string }>();
+}
+
+export interface ManagedSpaceRow {
+  id: string;
+  name: string;
+  role: SpaceRole;
+  /** 1 when the given person is in it already. */
+  has_member: number;
+}
+
+/** The live spaces this user owns or manages (oldest first), and whether `otherId` is a member of each. */
+export async function managedSpaces(db: SqlDatabase, userId: string, otherId: string): Promise<ManagedSpaceRow[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT s.id, s.name, m.role,
+         EXISTS (SELECT 1 FROM space_members o WHERE o.space_id = s.id AND o.user_id = ?2) AS has_member
+       FROM space_members m JOIN spaces s ON s.id = m.space_id
+       WHERE m.user_id = ?1 AND m.role IN ('owner', 'manager') AND s.deleted_at IS NULL
+       ORDER BY s.created_at, s.id LIMIT ?3`,
+    )
+    .bind(userId, otherId, MAX_MEMBERSHIPS_PER_USER + 50)
+    .all<ManagedSpaceRow>();
+  return results;
+}
+
+/**
+ * The addressed manager adds the requester to a space they own or manage, as a player, linked to the name they
+ * asked for - in one transaction, once (the request must still be pending, unexpired, theirs, the space live and
+ * their role there owner or manager at this moment). The link is made unless another member has that name (they're
+ * in either way); someone already in the space keeps their role. False when nothing happened.
+ */
+export async function acceptInviteRequest(
+  db: SqlDatabase,
+  input: { tokenHash: string; managerId: string; spaceId: string; now: number },
+): Promise<{ ok: boolean; linked: boolean }> {
+  const { tokenHash, managerId, spaceId, now } = input;
+  const accepted = `SELECT r.requester_user_id FROM space_invite_requests r
+    WHERE r.token_hash = ?1 AND r.status = 'accepted' AND r.decided_by = ?2 AND r.decided_at = ?3 AND r.space_id = ?4`;
+  const results = await db.batch([
+    db
+      .prepare(
+        `UPDATE space_invite_requests SET status = 'accepted', decided_at = ?3, decided_by = ?2, space_id = ?4
+         WHERE token_hash = ?1 AND manager_user_id = ?2 AND status = 'pending' AND expires_at > ?3 AND requester_user_id <> ?2
+           AND ${live(4)} AND ${authority(4, 2, 5, ['owner', 'manager'])}`,
+      )
+      .bind(tokenHash, managerId, now, spaceId, 0),
+    db
+      .prepare(
+        `INSERT INTO space_members (space_id, user_id, role, added_by, created_at, updated_at)
+         SELECT ?4, (${accepted}), 'player', ?2, ?3, ?3 WHERE EXISTS (${accepted})
+         ON CONFLICT (space_id, user_id) DO NOTHING`,
+      )
+      .bind(tokenHash, managerId, now, spaceId),
+    db
+      .prepare(
+        `INSERT INTO space_player_links (space_id, user_id, player_name, linked_by, created_at)
+         SELECT ?4, r.requester_user_id, r.player_name, ?2, ?3 FROM space_invite_requests r
+         WHERE r.token_hash = ?1 AND r.status = 'accepted' AND r.decided_by = ?2 AND r.decided_at = ?3 AND r.space_id = ?4
+           AND NOT EXISTS (SELECT 1 FROM space_player_links l
+                           WHERE l.space_id = ?4 AND l.player_name = r.player_name COLLATE NOCASE AND l.user_id <> r.requester_user_id)
+         ON CONFLICT (space_id, user_id) DO UPDATE SET
+           player_name = excluded.player_name, linked_by = excluded.linked_by, created_at = excluded.created_at`,
+      )
+      .bind(tokenHash, managerId, now, spaceId),
+    db
+      .prepare(
+        `UPDATE space_requests SET status = 'superseded', decided_at = ?3, decided_by = ?2
+         WHERE space_id = ?4 AND kind = 'join' AND status = 'pending' AND user_id = (${accepted})`,
+      )
+      .bind(tokenHash, managerId, now, spaceId),
+  ]);
+  return { ok: changes(results[0]) === 1, linked: changes(results[2]) === 1 };
+}
+
+/** The addressed manager says no. Returns the request, or null (not theirs / not pending / expired). */
+export async function declineInviteRequest(db: SqlDatabase, tokenHash: string, managerId: string, now: number): Promise<InviteRequestRow | null> {
+  return db
+    .prepare(
+      `UPDATE space_invite_requests SET status = 'declined', decided_at = ?3, decided_by = ?2
+       WHERE token_hash = ?1 AND manager_user_id = ?2 AND status = 'pending' AND expires_at > ?3
+       RETURNING ${INVITE_REQUEST_RETURNING}`,
+    )
+    .bind(tokenHash, managerId, now)
+    .first<InviteRequestRow>();
+}
+
+/** The person who asked takes their pending request back (by its id - theirs only). */
+export async function cancelInviteRequest(db: SqlDatabase, id: string, requesterId: string, now: number): Promise<InviteRequestRow | null> {
+  return db
+    .prepare(
+      `UPDATE space_invite_requests SET status = 'cancelled', decided_at = ?3, decided_by = ?2
+       WHERE id = ?1 AND requester_user_id = ?2 AND status = 'pending'
+       RETURNING ${INVITE_REQUEST_RETURNING}`,
+    )
+    .bind(id, requesterId, now)
+    .first<InviteRequestRow>();
+}
+
+/** The requester's own requests, newest first (the address only as its hint; never the manager's account). */
+export async function listMyInviteRequests(db: SqlDatabase, requesterId: string): Promise<Array<InviteRequestRow & { space_name: string | null }>> {
+  const { results } = await db
+    .prepare(
+      `SELECT ${INVITE_REQUEST_COLUMNS}, s.name AS space_name FROM space_invite_requests r
+       LEFT JOIN spaces s ON s.id = r.space_id AND s.deleted_at IS NULL AND r.status = 'accepted'
+       WHERE r.requester_user_id = ?1 ORDER BY r.created_at DESC, r.id LIMIT 50`,
+    )
+    .bind(requesterId)
+    .all<InviteRequestRow & { space_name: string | null }>();
+  return results;
 }
 
 // ---- roster-name links -----------------------------------------------------------------------
@@ -1013,6 +1333,8 @@ export type SpaceEventType =
   | 'member_role_changed'
   | 'member_removed'
   | 'member_left'
+  /** joined with the invite code (detail "code"), 2026-12-07 */
+  | 'member_joined'
   | 'request_created'
   | 'request_approved'
   | 'request_denied'
@@ -1022,7 +1344,12 @@ export type SpaceEventType =
   | 'invite_accepted'
   | 'invite_declined'
   | 'player_linked'
-  | 'player_unlinked';
+  | 'player_unlinked'
+  /** "add me to one of your sessions": made (no space yet), answered (the space it went to), taken back */
+  | 'invite_request_created'
+  | 'invite_request_accepted'
+  | 'invite_request_declined'
+  | 'invite_request_cancelled';
 
 export interface SpaceEvent {
   type: SpaceEventType;
@@ -1265,7 +1592,8 @@ export const SPACE_EVENT_RETENTION_MS = 365 * DAY;
  *     requests, invitations and links go with it); a few per run, the rest on the next;
  *   * forgets deletions (tombstones) older than 30 days, moving purged_seq up so devices that last
  *     synced before them read everything again; counts every space's size and documents again;
- *   * deletes decided requests / invitations and expired invitations after a while, and year-old events.
+ *   * deletes decided requests / invitations / invitation requests and expired ones after a while, and
+ *     year-old events.
  */
 export async function cleanupSpaces(db: SqlDatabase, now: number): Promise<void> {
   const { results: due } = await db
@@ -1317,6 +1645,10 @@ export async function cleanupSpaces(db: SqlDatabase, now: number): Promise<void>
       .bind(now - DECIDED_REQUEST_TTL_MS),
     db
       .prepare("DELETE FROM space_invites WHERE (status <> 'pending' AND decided_at <= ?1) OR expires_at <= ?1")
+      .bind(now - PURGE_AFTER_MS),
+    // (their per-address counts stay: "at most 3, ever")
+    db
+      .prepare("DELETE FROM space_invite_requests WHERE (status <> 'pending' AND decided_at <= ?1) OR expires_at <= ?1")
       .bind(now - PURGE_AFTER_MS),
     db.prepare('DELETE FROM space_events WHERE created_at <= ?1').bind(now - SPACE_EVENT_RETENTION_MS),
   ]);

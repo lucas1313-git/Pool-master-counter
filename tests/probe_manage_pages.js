@@ -4,9 +4,19 @@
 // development mode so emails go to its dev outbox, --admin-emails site.admin.e2e@example.com; port 4970 or
 // MANAGE_PORT), makes its users from Node (sign up → the outbox link → confirm → sign in), drives the pages in
 // headless Chrome, and stops the server at the end.
-// Flows: signed out, /manage goes to sign in with ?next=/manage and comes back; the owner's session made through
-// the API (owner on /manage); a second user asks to join with the code on /manage, the owner approves there -
-// roles right on both sides (the player: their role, Ask to be a manager, Leave, no members); the owner makes a
+// (2026-12-07: a session is a "Club" on these pages - the owner's word; joining with the code is immediate; ✉️
+// request an invitation; ➕ players from the Club's contacts; the 📐 join and request forms sized to what goes in.)
+// Flows: signed out, /manage goes to sign in with ?next=/manage and comes back; the owner's Club made through
+// the API (owner on /manage); 📐 the join box fits the 23-character code with Join beside it (390px too), the
+// request form's fields and button the same width; a second user joins with the code on /manage - in at once -
+// roles right on both sides (the player: their role, Ask to be a manager, Leave, no members); ✉️ Rex requests an
+// invitation from the owner by email (the same words for an address nobody has), the owner's emailed link -
+// signed out: to sign in with ?next=/manage, the code kept in the tab, never in an address - the landing (who
+// asks, the hostile player name as text, her one Club picked), Add to Club (one click: a player, linked to the
+// name), the link again or opened by another manager: one sentence; a second request declined; Rex's list
+// (Added, Turned down, Waiting); ➕ players from the contacts document (only those with an email not in the Club,
+// a hostile name as text) - Select all, Add selected, each invited as a player under the contact's name - and
+// one of them signing up is in at sign-in, linked; the owner makes a
 // manager on /manage; a manager sees no role buttons, no rename/hand over/delete, can't answer a manager request,
 // and a role change forced through the API is 403; a manager demoted meanwhile who presses Remove gets "doesn't
 // allow that" and the page redrawn as a player's; asking to be a manager with the code, approved by the owner on
@@ -95,7 +105,7 @@ async function call(user, method, p, body) {
 }
 // a user: signed up, confirmed from the outbox link, signed in (from Node)
 async function makeUser(name, email, password) {
-  const su = await call(null, "POST", "signup", { name, email, password });
+  const su = await call(null, "POST", "signup", { name, email, phone: "+1 555 010 0000", password });
   if (su.status !== 201) throw new Error("signup " + email + ": " + su.status + " " + JSON.stringify(su.data));
   const token = new URL(await emailLink(email, "verify-email")).searchParams.get("token");
   const v = await call(null, "POST", "email/verify", { token });
@@ -190,11 +200,11 @@ async function signIn(u) {
       }));
       return {
         name: c.querySelector("h2").textContent, facts: c.querySelector(".facts").textContent, top: c.querySelector(":scope > p.status").textContent,
-        blocks: ["you", "requests", "members", "code", "invite", "settings", "activity"].filter(shown),
+        blocks: ["you", "requests", "members", "code", "invite", "contacts", "settings", "activity"].filter(shown),
         you: blk("you").textContent, youButtons: [...blk("you").querySelectorAll("button")].map((b) => b.textContent.trim()),
         requests: shown("requests") ? rows("requests") : null, requestsText: blk("requests").textContent, members: shown("members") ? rows("members") : null,
         invites: shown("invite") ? rows("invite") : null, code: shown("code") ? c.querySelector(".code").textContent : null,
-        status: Object.fromEntries(["you", "requests", "members", "code", "invite", "settings", "activity"].map((n) => [n, blk(n).querySelector(":scope > p.status").textContent]))
+        status: Object.fromEntries(["you", "requests", "members", "code", "invite", "contacts", "settings", "activity"].map((n) => [n, blk(n).querySelector(":scope > p.status").textContent]))
       };
     }, card);
     // a button in a block's row (by the row's title), clicked
@@ -242,7 +252,8 @@ async function signIn(u) {
     const hank = await makeUser(HOSTILE_USER, "hank.e2e@example.com", "rail first then the eight");
     const ivy = await makeUser("Ivy Invitee", "ivy.e2e@example.com", "break and run the rack");
     const admin = await makeUser("Site Admin", ADMIN_EMAIL, "the site manager's own pass");
-    const EMAILS = [olive, pete, mona, rita, sam, hank, ivy, admin].map((u) => u.email).concat(["nobody.e2e@example.com"]);
+    const rex = await makeUser("Rex Requester", "rex.e2e@example.com", "a fresh rack of balls");
+    const EMAILS = [olive, pete, mona, rita, sam, hank, ivy, admin, rex].map((u) => u.email).concat(["nobody.e2e@example.com", "cora.e2e@example.com"]);
 
     // ---- signed out: /manage → sign in (?next=/manage) → back on /manage ----
     const o = await fresh(null);
@@ -254,7 +265,7 @@ async function signIn(u) {
     await Promise.all([o.waitForNavigation({ waitUntil: "networkidle0" }), o.click("#form button[type=submit]")]);
     await o.waitForFunction(() => document.getElementById("loading").hidden, { timeout: 8000 }).catch(() => {});
     const empty = await o.evaluate(() => document.getElementById("spaceList").textContent);
-    check("…signed in there: back on /manage - “You're not in any session yet”", (await here(o)) === "/manage" && /not in any session yet/.test(empty), { at: await here(o), empty });
+    check("…signed in there: back on /manage - “You're not in any Club yet”", (await here(o)) === "/manage" && /not in any Club yet/.test(empty), { at: await here(o), empty });
     olive.sid = (await o.browserContext().cookies(ORIGIN)).find((c) => c.name === "pmc_session").value;
     const noTracking = await o.evaluate(() => ({ tracker: !!window.PMCAnalytics, dataLayer: !!window.dataLayer, scripts: [...document.scripts].map((s) => s.src).filter((s) => /analytics|googletagmanager/.test(s)) }));
     check("no usage tracking on /manage (a visitor with it on)", !noTracking.tracker && !noTracking.dataLayer && !noTracking.scripts.length, noTracking);
@@ -269,33 +280,54 @@ async function signIn(u) {
     let rows = await listRows(o);
     check("🔄 Refresh: the session in the owner's list - Owner, 1 member", rows.length === 1 && rows[0].name === SNAME && rows[0].role === "Owner" && /1 member/.test(rows[0].sub), rows);
 
-    // ---- a second user asks to join with the code, on /manage ----
+    // ---- a second user joins with the code, on /manage: in at once (2026-12-07, the owner: "with an invite code,
+    // someone should be able to join right away") ----
     const p = await fresh(pete);
     await openManage(p);
+    // 📐 the code's box sized to the code (23 characters, monospace), Join right beside it; the request form's
+    // fields and button the same width (the owner: "avoid these super wide input")
+    const layout = async (pg) => pg.evaluate(() => {
+      const r = (el) => el.getBoundingClientRect();
+      const code = document.getElementById("inviteCode"), join = document.getElementById("joinBtn"), cs = getComputedStyle(code);
+      const m = document.createElement("canvas").getContext("2d");
+      m.font = cs.fontSize + " " + cs.fontFamily;
+      const inner = r(code).width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - parseFloat(cs.borderLeftWidth) - parseFloat(cs.borderRightWidth);
+      const card = r(document.getElementById("joinCard"));
+      const ask = ["managerEmail", "askPlayerName"].map((id) => Math.round(r(document.getElementById(id)).width)).concat([Math.round(r(document.querySelector("#askForm button[type=submit]")).width)]);
+      return { fits: Math.floor(inner / m.measureText("W").width + 0.001), mono: /mono|menlo|consolas|courier/i.test(cs.fontFamily), beside: Math.abs(r(join).top - r(code).top) < 6 && r(join).left >= r(code).right - 1,
+        codeW: Math.round(r(code).width), cardW: Math.round(card.width), ask, sideways: document.documentElement.scrollWidth > innerWidth + 1, joinH: Math.round(r(join).height) };
+    });
+    let lay = await layout(p);
+    check("📐 join: the code's box fits the whole 23-character code (monospace) and isn't much wider, Join right beside it",
+      lay.fits >= 23 && lay.fits <= 26 && lay.mono && lay.beside && lay.codeW < lay.cardW * 0.7 && lay.joinH >= 44, lay);
+    check("📐 Request an invitation: the manager's email, the player name and Send request the same width - not the card's", Math.max.apply(null, lay.ask) - Math.min.apply(null, lay.ask) <= 2 && lay.ask[0] < lay.cardW * 0.6, lay);
+    await p.setViewport({ width: 390, height: 844 });
+    await sleep(200);
+    lay = await layout(p);
+    check("📐 …on a 390px phone: the code still fits whole with Join beside it, no sideways scroll", lay.fits >= 23 && lay.beside && !lay.sideways, lay);
+    await p.setViewport({ width: 1200, height: 900 });
     await type(p, "#inviteCode", code.toLowerCase().replace(/-/g, " "));
-    await p.click("#joinForm button[type=submit]");
-    let s = await waitText(p, "#joinStatus", /waiting/);
-    check("join with the code (typed in small letters, spaces for dashes): “Your request to join <the session> is waiting for its owner or a manager.”", s === "Your request to join " + SNAME + " is waiting for its owner or a manager." && !(await p.$eval("#inviteCode", (i) => i.value)), s);
-    let myReq = await p.evaluate(() => [...document.querySelectorAll("#requestList > li")].map((li) => li.textContent));
-    check("…“Your requests”: the session, Waiting, To join, Take back…", myReq.length === 1 && /Tuesday 8-Ball at Joe's/.test(myReq[0]) && /Waiting/.test(myReq[0]) && /To join/.test(myReq[0]) && /Take back…/.test(myReq[0]), myReq);
+    await p.click("#joinBtn");
+    let s = await waitText(p, "#joinStatus", /You're in/);
+    check("join with the code (typed in small letters, spaces for dashes): “You're in <the Club> now, as a player.” - at once, no request", s === "You're in " + SNAME + " now, as a player." && !(await p.$eval("#inviteCode", (i) => i.value)), s);
+    await p.waitForFunction(() => document.querySelectorAll("#spaceList button.open-row").length === 1, { timeout: 8000 }).catch(() => {});
+    rows = await listRows(p);
+    check("…in his list already: the Club - Player, 2 members; nothing waiting in “Your requests”", rows.length === 1 && rows[0].name === SNAME && rows[0].role === "Player" && /2 members/.test(rows[0].sub) && (await p.$eval("#requestsCard", (e) => e.hidden)), rows);
     check("…the code in no address (the page's, or any request's)", !navigations.concat(requests.map((r) => r.url)).some((u) => u.toUpperCase().replace(/[^0-9A-Z]/g, "").includes(code.replace(/-/g, ""))));
     await type(p, "#inviteCode", "ZZZZZ-ZZZZZ-ZZZZZ-ZZZZZ");
-    await p.click("#joinForm button[type=submit]");
+    await p.click("#joinBtn");
     s = await waitText(p, "#inviteCode-error", /invite code/);
-    check("a code nobody has (404): under the field - “No session has this invite code. Check it, or ask for a new one.”", s === "No session has this invite code. Check it, or ask for a new one." && (await p.$eval("#inviteCode", (i) => i.getAttribute("aria-invalid"))) === "true", s);
+    check("a code nobody has (404): under the field - “No Club has this invite code. Check it, or ask for a new one.”", s === "No Club has this invite code. Check it, or ask for a new one." && (await p.$eval("#inviteCode", (i) => i.getAttribute("aria-invalid"))) === "true", s);
     if (OUT) await shot(p, "player_list");
 
-    // ---- the owner approves on /manage ----
+    // ---- the owner's view: Pete in already ----
     await openManage(o);
     await openSession(o, SNAME);
     let st = await panelState(o);
-    check("the owner opens the session: Owner, its blocks (requests, members, code, invite, the session itself, activity)", /Owner/.test(st.facts) && ["you", "requests", "members", "code", "invite", "settings", "activity"].every((b) => st.blocks.includes(b)) && st.code === code, st);
-    check("…Pete's request waiting: “Wants to join”, Approve / Deny…", st.requests.length === 1 && st.requests[0].title === "Pete Player" && st.requests[0].badges.includes("Wants to join") && st.requests[0].buttons.join() === "Approve,Deny…", st.requests);
-    check("…the page's address still /manage (no session id, no code)", (await here(o)) === "/manage");
-    await clickRow(o, "requests", "Pete Player", "Approve");
-    s = await blockNote(o, "requests", /in the session/);
-    st = await panelState(o);
-    check("Approve: “Pete Player is in the session now.”, nobody waiting", s === "Pete Player is in the session now." && st.requests.length === 0 && /Nobody is waiting/.test(st.requestsText), { s, st });
+    check("the owner opens the Club: Owner, its blocks (requests, members, code, invite, ➕ contacts, the Club itself, activity)", /Owner/.test(st.facts) && ["you", "requests", "members", "code", "invite", "contacts", "settings", "activity"].every((b) => st.blocks.includes(b)) && st.code === code, st);
+    check("…the code's help: anyone with it joins at once; a new code shuts a leaked one out", /Anyone with this code can join as a player right away/.test(await o.$eval("#spaceCard [data-block=code]", (e) => e.textContent)));
+    check("…nobody waiting (Pete joined with the code)", st.requests.length === 0 && /Nobody is waiting/.test(st.requestsText), st.requests);
+    check("…the page's address still /manage (no Club id, no code)", (await here(o)) === "/manage");
     const roleOf = (st, name) => { const m = (st.members || []).find((x) => x.title === name); return m ? m.badges.join() : null; };
     check("…members: Olive Owner (you) Owner, Pete Player Player - with their emails", roleOf(st, "Olive Owner") === "Owner" && roleOf(st, "Pete Player") === "Player" && st.members.find((x) => x.title === "Pete Player").sub.includes(pete.email), st.members);
     const oliveRow = st.members.find((x) => x.title === "Olive Owner");
@@ -305,20 +337,17 @@ async function signIn(u) {
     // ---- the player's side: their role, Ask to be a manager, Leave; no members ----
     await openManage(p);
     rows = await listRows(p);
-    check("Pete's list: the session - Player, 2 members", rows.length === 1 && rows[0].role === "Player" && /2 members/.test(rows[0].sub), rows);
-    myReq = await p.evaluate(() => [...document.querySelectorAll("#requestList > li")].map((li) => li.textContent));
-    check("…his request: Approved", /Approved/.test(myReq[0]), myReq);
+    check("Pete's list: the Club - Player, 2 members", rows.length === 1 && rows[0].role === "Player" && /2 members/.test(rows[0].sub), rows);
     await openSession(p, SNAME);
     st = await panelState(p);
-    check("Pete opens it: “You can see this session's games and scores, but not change them.”, Ask to be a manager, Leave this session… - no members, code, invitations or settings", /can see this session's games and scores, but not change them/.test(st.you) && st.youButtons.join() === "Ask to be a manager,Leave this session…" && st.blocks.join() === "you", st);
+    check("Pete opens it: “You can see this Club's games and scores, but not change them.”, Ask to be a manager, Leave this Club… - no members, code, invitations, contacts or settings", /can see this Club's games and scores, but not change them/.test(st.you) && st.youButtons.join() === "Ask to be a manager,Leave this Club…" && st.blocks.join() === "you", st);
     if (OUT) await shot(p, "player_session");
     const forced = await p.evaluate((id) => fetch("/api/account/spaces/" + id + "/invite-code", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then((r) => r.status), SPACE);
     check("…a player forcing a new invite code through the API: 403", forced === 403, forced);
 
     // ---- the owner makes a manager on /manage ----
     let r = await call(mona, "POST", "spaces/join", { inviteCode: code });
-    r = await call(olive, "POST", "spaces/" + SPACE + "/requests/" + r.data.request.id + "/approve", {});
-    check("(Mona joins: asked with the code, the owner approves through the API)", r.status === 200, r);
+    check("(Mona joins with the code through the API: 200, a player at once)", r.status === 200 && r.data.role === "player" && r.data.space.id === SPACE, r);
     await o.click("#spaceCard .toolbar button.secondary");
     await o.waitForFunction(() => [...document.querySelectorAll("[data-block=members] .row-title")].some((t) => t.textContent === "Mona Manager"), { timeout: 8000 }).catch(() => {});
     await clickRow(o, "members", "Mona Manager", "Make manager");
@@ -331,8 +360,8 @@ async function signIn(u) {
     await openManage(m);
     await openSession(m, SNAME);
     st = await panelState(m);
-    check("Mona (manager) opens it: Manager, “You help manage this session…”, Leave this session…", /Manager/.test(st.facts) && /You help manage this session/.test(st.you) && st.youButtons.join() === "Leave this session…", st);
-    check("…requests, members, code, invitations, activity - not the session itself (rename, hand over, delete)", ["requests", "members", "code", "invite", "activity"].every((b) => st.blocks.includes(b)) && !st.blocks.includes("settings"), st.blocks);
+    check("Mona (manager) opens it: Manager, “You help manage this Club…”, Leave this Club…", /Manager/.test(st.facts) && /You help manage this Club/.test(st.you) && st.youButtons.join() === "Leave this Club…", st);
+    check("…requests, members, code, invitations, ➕ contacts, activity - not the Club itself (rename, hand over, delete)", ["requests", "members", "code", "invite", "contacts", "activity"].every((b) => st.blocks.includes(b)) && !st.blocks.includes("settings"), st.blocks);
     const peteRow = st.members.find((x) => x.title === "Pete Player"), oliveRowM = st.members.find((x) => x.title === "Olive Owner"), monaRow = st.members.find((x) => x.title === "Mona Manager");
     check("…no Make manager / Make player anywhere; Remove… for a player only (not the owner, not herself)", !st.members.some((x) => x.buttons.some((b) => /^Make /.test(b))) && peteRow.buttons.join() === "Player name…,Remove…" && oliveRowM.buttons.join() === "Player name…" && monaRow.buttons.join() === "Player name…", st.members);
     const inviteRoles = await m.$$eval("#spaceCard [data-block=invite] input[type=radio]", (els) => els.length);
@@ -346,12 +375,12 @@ async function signIn(u) {
     const rt = await fresh(rita);
     await openManage(rt);
     await type(rt, "#inviteCode", code);
-    await rt.click("#joinForm input[value=manager]");
-    await rt.click("#joinForm button[type=submit]");
-    s = await waitText(rt, "#joinStatus", /waiting/);
-    check("Rita, with the code, “asking to be a manager”: “Your request to manage <the session> is waiting for its owner or the site manager.”", s === "Your request to manage " + SNAME + " is waiting for its owner or the site manager.", s);
+    await rt.click("#alsoManager");
+    await rt.click("#joinBtn");
+    s = await waitText(rt, "#joinStatus", /waits/);
+    check("Rita, with the code, ticking “Also ask to be a manager”: “You're in <the Club> as a player. Your request to manage it waits for its owner or the site manager.”", s === "You're in " + SNAME + " as a player. Your request to manage it waits for its owner or the site manager.", s);
     const notice = await outbox(olive.email);
-    check("…the owner gets the short email (no names, no session name, a link to /manage)", notice.some((x) => x.kind === "manager-request" && /\/manage$/.test(x.link) && !x.text.includes("Rita") && !x.text.includes("Tuesday")), notice.map((x) => [x.kind, x.link]));
+    check("…the owner gets the short email (no names, no Club name, a link to /manage)", notice.some((x) => x.kind === "manager-request" && /\/manage$/.test(x.link) && !x.text.includes("Rita") && !x.text.includes("Tuesday")), notice.map((x) => [x.kind, x.link]));
     await m.click("#spaceCard .toolbar button.secondary");
     await m.waitForFunction(() => /Rita/.test(document.querySelector("[data-block=requests]").textContent), { timeout: 8000 }).catch(() => {});
     st = await panelState(m);
@@ -374,17 +403,16 @@ async function signIn(u) {
     await sleep(300);
     r = await call(olive, "POST", "spaces/" + SPACE + "/members/" + monaId + "/role", { role: "player" });
     await clickRow(m, "members", "Pete Player", "Remove…");
-    check("…Remove… asks first, in the page: “Remove Pete Player from this session? They lose access at once.”", (await confirmText(m)) === "Remove Pete Player from this session? They lose access at once.", await confirmText(m));
+    check("…Remove… asks first, in the page: “Remove Pete Player from this Club? They lose access at once.”", (await confirmText(m)) === "Remove Pete Player from this Club? They lose access at once.", await confirmText(m));
     await confirmYes(m);
     s = await topNote(m, /doesn't allow/);
     st = await panelState(m);
-    check("Mona demoted meanwhile (by the owner), presses Remove: 403 - “Your role in this session doesn't allow that.”, redrawn as a player (no members)", s === "Your role in this session doesn't allow that." && st.blocks.join() === "you" && /Player/.test(st.facts), { s, st });
+    check("Mona demoted meanwhile (by the owner), presses Remove: 403 - “Your role in this Club doesn't allow that.”, redrawn as a player (no members)", s === "Your role in this Club doesn't allow that." && st.blocks.join() === "you" && /Player/.test(st.facts), { s, st });
     check("…and Pete is still in", (await call(olive, "GET", "spaces/" + SPACE)).data.space.members.some((x) => x.userId === peteId));
     await call(olive, "POST", "spaces/" + SPACE + "/members/" + monaId + "/role", { role: "manager" });
 
     // ---- a player's "Ask to be a manager", approved by the site manager on /admin ----
-    r = await call(sam, "POST", "spaces/join", { inviteCode: code });
-    await call(olive, "POST", "spaces/" + SPACE + "/requests/" + r.data.request.id + "/approve", {});
+    r = await call(sam, "POST", "spaces/join", { inviteCode: code }); // (in at once)
     const sm = await fresh(sam);
     await openManage(sm);
     await openSession(sm, SNAME);
@@ -410,7 +438,7 @@ async function signIn(u) {
     await ad.click("#tabBtn-requests");
     await ad.waitForFunction(() => document.querySelectorAll("#requestList > li .row-title").length > 0, { timeout: 8000 }).catch(() => {});
     const adminReqs = await ad.evaluate(() => [...document.querySelectorAll("#requestList > li")].map((li) => ({ title: li.querySelector(".row-title") && li.querySelector(".row-title").textContent, text: li.textContent, buttons: [...li.querySelectorAll("button")].map((b) => b.textContent) })));
-    check("Manager requests: Sam's - in the session, Player now, Approve / Deny… / Open the session", adminReqs.length === 1 && adminReqs[0].title === "Sam Asks" && adminReqs[0].text.includes("in " + SNAME) && /Player/.test(adminReqs[0].text) && adminReqs[0].buttons.join() === "Approve,Deny…,Open the session", adminReqs);
+    check("Manager requests: Sam's - in the Club, Player now, Approve / Deny… / Open the Club", adminReqs.length === 1 && adminReqs[0].title === "Sam Asks" && adminReqs[0].text.includes("in " + SNAME) && /Player/.test(adminReqs[0].text) && adminReqs[0].buttons.join() === "Approve,Deny…,Open the Club", adminReqs);
     await ad.evaluate(() => [...document.querySelectorAll("#requestList button")].find((b) => b.textContent === "Approve").click());
     s = await waitText(ad, "#requestsStatus", /manager now/);
     check("…Approve: “Sam Asks is a manager now.” - the list empty", s === "Sam Asks is a manager now." && /No manager requests waiting/.test(await ad.$eval("#requestList", (e) => e.textContent)), s);
@@ -428,7 +456,7 @@ async function signIn(u) {
       inviteWords.push(await blockNote(o, "invite", /Invitation saved/));
       await sleep(100);
     }
-    check("invite by email - an account, no account, a member: the same words each time (“Invitation saved for 14 days…”)", inviteWords.every((w) => w === "Invitation saved for 14 days. We'll email that address a link; whoever signs in with it can accept.") && new Set(inviteWords).size === 1, inviteWords);
+    check("invite by email - an account, no account, a member: the same words each time (“Invitation saved for 14 days…”)", inviteWords.every((w) => w === "Invitation saved for 14 days. We'll email that address; whoever signs in with it is in the Club.") && new Set(inviteWords).size === 1, inviteWords);
     check("…the field emptied, the email nowhere on the page", !(await o.$eval("#sp-invite-email", (i) => i.value)) && !(await o.evaluate((e) => document.body.textContent.includes(e), "nobody.e2e@example.com")));
     st = await panelState(o);
     check("…“Invitations waiting”: three, by their hints (n***@example.com...), Take back…", st.invites.length === 3 && st.invites.every((x) => /\*\*\*@example\.com/.test(x.title) && x.buttons.join() === "Take back…"), st.invites);
@@ -443,14 +471,12 @@ async function signIn(u) {
     await confirmYes(o);
     s = await blockNote(o, "invite", /taken back/);
     check("…“Invitation taken back.” - two left", s === "Invitation taken back." && (await panelState(o)).invites.length === 2, s);
+    // (2026-12-07: an invitation becomes a membership by itself once its confirmed address lists its Clubs)
     const iv = await fresh(ivy);
     await openManage(iv);
-    const ivyInv = await iv.evaluate(() => ({ shown: !document.getElementById("invitesCard").hidden, text: document.getElementById("inviteList").textContent }));
-    check("Ivy (invited, has an account) on /manage: “Invitations for you” - the session, “You're invited to play in it, until …”, Accept / Decline…", ivyInv.shown && ivyInv.text.includes(SNAME) && /You're invited to play in it, until/.test(ivyInv.text) && /Accept/.test(ivyInv.text) && /Decline…/.test(ivyInv.text), ivyInv);
-    await clickButton(iv, "#inviteList", "Accept");
-    s = await waitText(iv, "#status", /You're in/);
+    await iv.waitForFunction((n) => [...document.querySelectorAll("#spaceList .row-title")].some((t) => t.textContent === n), { timeout: 8000 }, SNAME).catch(() => {});
     rows = await listRows(iv);
-    check("…Accept: “You're in <the session> now.”, in her list as Player, the invitation gone", s === "You're in " + SNAME + " now." && rows.some((x) => x.name === SNAME && x.role === "Player") && (await iv.$eval("#invitesCard", (e) => e.hidden)), { s, rows });
+    check("Ivy (invited, has an account) opens /manage: already in the Club as Player - no invitation to accept", rows.some((x) => x.name === SNAME && x.role === "Player") && (await iv.$eval("#invitesCard", (e) => e.hidden)), rows);
 
     // ---- a member linked to a roster name from the session's own state ----
     const state = JSON.stringify({ players: [{ id: "a", name: "Pete" }, { id: "b", name: "Mona" }, { id: "c", name: HOSTILE_PLAYER }, { id: "d", name: "pete" }, { name: 42 }, null], gameHistory: [] });
@@ -481,7 +507,97 @@ async function signIn(u) {
     rows = await listRows(p);
     check("Pete's own list: “on the scoreboard: Pete”", rows[0] && rows[0].sub.includes("on the scoreboard: Pete"), rows);
     await openSession(p, SNAME);
-    check("…in the session: “On the scoreboard you're Pete.”", /On the scoreboard you're Pete\./.test((await panelState(p)).you));
+    check("…in the Club: “On the scoreboard you're Pete.”", /On the scoreboard you're Pete\./.test((await panelState(p)).you));
+
+    // ---- ✉️ request an invitation: Rex asks Olive by her email, under a (hostile) player name; Olive's link ----
+    const REX_NAME = "Rex <img src=x onerror=\"window.__pwned='landing'\">";
+    const rx = await fresh(rex);
+    await openManage(rx);
+    const askWords = [];
+    for (const addr of [olive.email, "nobody.e2e@example.com"]) {
+      await type(rx, "#managerEmail", addr);
+      await type(rx, "#askPlayerName", REX_NAME);
+      await rx.click("#askForm button[type=submit]");
+      askWords.push(await waitText(rx, "#askStatus", /Sent/));
+      await rx.evaluate(() => { document.getElementById("askStatus").textContent = ""; });
+    }
+    check("Request an invitation - Olive (a Club manager) and an address nobody has: the same words (“Sent. If that email belongs to a Club manager, they'll get your request.”)",
+      askWords.length === 2 && askWords.every((w) => w === "Sent. If that email belongs to a Club manager, they'll get your request."), askWords);
+    await rx.waitForFunction(() => document.querySelectorAll("#askedList > li").length === 2, { timeout: 8000 }).catch(() => {});
+    const asked = await rx.evaluate(() => [...document.querySelectorAll("#askedList > li")].map((li) => li.textContent));
+    check("…“Invitations you asked for”: both, Waiting, by the address's hint, his name as text, Take back…", asked.length === 2 && asked.every((t) => /Waiting/.test(t) && /\*\*\*@example\.com/.test(t) && t.includes(REX_NAME) && /Take back…/.test(t)) && !(await pwned(rx)).flag && !(await pwned(rx)).img, asked);
+    const rexMail = (await outbox(olive.email)).find((x) => x.kind === "invite-request");
+    check("…Olive gets the email: who asks (Rex's confirmed address), a /manage?request= link - no player name, no Club name", !!rexMail && /\/manage\?request=[A-Za-z0-9_-]{43}$/.test(rexMail.link) && rexMail.text.includes(rex.email) && !rexMail.text.includes("Rex <img") && !rexMail.text.includes("Tuesday"), rexMail && rexMail.link);
+    check("…and the address nobody has gets nothing", !(await outbox("nobody.e2e@example.com")).some((x) => x.kind === "invite-request"));
+    const reqToken = new URL(rexMail.link).searchParams.get("request");
+    const reqPath = new URL(rexMail.link).pathname + new URL(rexMail.link).search;
+    // signed out: the link goes to sign in - the code kept in the tab, never in ?next=
+    const lo = await fresh(null);
+    await lo.goto(ORIGIN + reqPath, { waitUntil: "networkidle0" });
+    await lo.waitForFunction(() => location.pathname === "/signin", { timeout: 8000 }).catch(() => {});
+    const loAt = await here(lo);
+    check("Olive's link, signed out: off to sign in with ?next=/manage - the code in no address (taken out before anything loaded)", loAt === "/signin?next=%2Fmanage" && !loAt.includes(reqToken), loAt);
+    await type(lo, "#email", olive.email);
+    await type(lo, "#password", olive.password);
+    await Promise.all([lo.waitForNavigation({ waitUntil: "networkidle0" }), lo.click("#form button[type=submit]")]);
+    await lo.waitForFunction(() => !document.getElementById("requestCard").hidden && document.querySelector("#requestBody .asks"), { timeout: 8000 }).catch(() => {});
+    const landingNow = await lo.evaluate(() => ({ at: location.pathname + location.search, asks: (document.querySelector("#requestBody .asks") || {}).textContent, options: [...document.querySelectorAll("#requestSpace option")].map((o) => o.textContent), picked: (document.getElementById("requestSpace") || {}).value, buttons: [...document.querySelectorAll("#requestBody button")].map((b) => b.textContent) }));
+    check("…signed in there: back on /manage (the address bare) - “rex.e2e@example.com asks to join as “Rex <img…>”.”, her one Club already picked, Add to Club / Decline…",
+      landingNow.at === "/manage" && landingNow.asks === rex.email + " asks to join as " + REX_NAME + "." && landingNow.options.join() === SNAME && !!landingNow.picked && landingNow.buttons.join() === "Add to Club,Decline…" && !(await pwned(lo)).flag && !(await pwned(lo)).img, landingNow);
+    check("…the requester's name drawn as text, each name its own bold <bdi> (no element made from it)", (await lo.$$eval("#requestBody .asks bdi.who", (b) => b.map((x) => x.textContent))).join("|") === rex.email + "|" + REX_NAME && (await lo.$$eval("#requestBody img", (x) => x.length)) === 0);
+    await clickButton(lo, "#requestBody", "Add to Club");
+    s = await waitText(lo, "#requestStatus", /is in/);
+    check("Add to Club (one click): “rex.e2e@example.com is in <the Club> now, as Rex…” - the code gone from the tab", s === rex.email + " is in " + SNAME + " now, as " + REX_NAME + "." && (await lo.evaluate(() => sessionStorage.getItem("pmcSpaces.inviteRequest"))) === null, s);
+    const rexMember = (await call(olive, "GET", "spaces/" + SPACE)).data.space.members.find((x) => x.email === rex.email);
+    check("…Rex is a player of the Club, linked to the name he asked for", rexMember && rexMember.role === "player" && rexMember.playerName === REX_NAME, rexMember);
+    // the same link again (signed in): answered - one sentence, nothing to click
+    await lo.goto(ORIGIN + reqPath, { waitUntil: "networkidle0" });
+    await lo.waitForFunction(() => /expired|answered/.test(document.getElementById("requestStatus").textContent), { timeout: 8000 }).catch(() => {});
+    check("…the link again: “This link has expired, was already answered, or isn't for the account you're signed in with.” - and the address bare at once", (await lo.$eval("#requestStatus", (e) => e.textContent)) === "This link has expired, was already answered, or isn't for the account you're signed in with." && (await here(lo)) === "/manage" && !(await lo.$("#requestBody button")));
+    // a second request: someone else opening it gets the same sentence; Olive declines it
+    await type(rx, "#managerEmail", olive.email);
+    await type(rx, "#askPlayerName", "Rex Again");
+    await rx.click("#askForm button[type=submit]");
+    await waitText(rx, "#askStatus", /Sent/);
+    const second = (await outbox(olive.email)).find((x) => x.kind === "invite-request" && x.link !== rexMail.link);
+    const secondPath = new URL(second.link).pathname + new URL(second.link).search;
+    const mm = await fresh(mona);
+    await mm.goto(ORIGIN + secondPath, { waitUntil: "networkidle0" });
+    await mm.waitForFunction(() => /expired|answered/.test(document.getElementById("requestStatus").textContent), { timeout: 8000 }).catch(() => {});
+    check("…another manager (Mona) opening Olive's link: the same sentence, nothing about the request", /isn't for the account you're signed in with/.test(await mm.$eval("#requestStatus", (e) => e.textContent)) && !(await mm.evaluate(() => document.body.textContent.includes("Rex Again"))));
+    await lo.goto(ORIGIN + secondPath, { waitUntil: "networkidle0" });
+    await lo.waitForFunction(() => document.querySelector("#requestBody .asks"), { timeout: 8000 }).catch(() => {});
+    await clickButton(lo, "#requestBody", "Decline…");
+    check("Decline…: asks first - “Decline rex.e2e@example.com's request? Its link stops working.”", (await confirmText(lo)) === "Decline " + rex.email + "'s request? Its link stops working.", await confirmText(lo));
+    await confirmYes(lo);
+    s = await waitText(lo, "#requestStatus", /declined/);
+    check("…“Request declined.”", s === "Request declined.", s);
+    await openManage(rx);
+    await rx.waitForFunction(() => document.querySelectorAll("#askedList > li").length === 3, { timeout: 8000 }).catch(() => {});
+    const asked2 = await rx.evaluate(() => [...document.querySelectorAll("#askedList > li")].map((li) => ({ text: li.textContent, badge: (li.querySelector(".badge") || {}).textContent })));
+    check("…Rex's list: one Added (to the Club), one Turned down, the one to nobody still Waiting", asked2.some((x) => x.badge === "Added" && x.text.includes("Added to " + SNAME)) && asked2.some((x) => x.badge === "Turned down" && x.text.includes("Rex Again")) && asked2.some((x) => x.badge === "Waiting" && /n\*\*\*@example\.com/.test(x.text)), asked2);
+    check("…no request code in any page's address after the first (the emailed link itself)", !navigations.some((u) => u.includes(reqToken) && u !== ORIGIN + reqPath && !u.startsWith(ORIGIN + "/manage?request=")));
+
+    // ---- ➕ players from the Club's contacts: invited as players under their contact names; in at sign-in ----
+    const HOSTILE_CONTACT = "<img src=x onerror=\"window.__pwned='contact'\">Cy";
+    const contacts = JSON.stringify({ "Cora Contact": { email: "cora.e2e@example.com", phone: "555" }, Pete: { email: pete.email }, "No Mail": { phone: "123" }, [HOSTILE_CONTACT]: { email: "cy.e2e@example.com" }, Bad: { email: "javascript:alert(1)" } });
+    r = await call(olive, "POST", "spaces/" + SPACE + "/docs/write", { ops: [{ key: "private:poolMasterCounter.contacts.v1", baseVersion: 0, value: contacts }] });
+    check("(the Club's managers-only contacts document written: Cora, Pete (a member), one without an email, a hostile name, a bad address)", r.status === 200, r);
+    await o.click("#spaceCard .toolbar button.secondary");
+    await sleep(300);
+    await clickButton(o, "#spaceCard [data-block=contacts]", "Show the contacts");
+    await o.waitForFunction(() => document.querySelectorAll("#spaceCard ul.contact-list li").length > 0, { timeout: 8000 }).catch(() => {});
+    const listed = await o.$$eval("#spaceCard ul.contact-list li", (lis) => lis.map((li) => li.textContent));
+    check("➕ Add players from your contacts: those with an email not in the Club yet - Cora and the hostile name (as text); not Pete, not one without an email or with a bad one", listed.length === 2 && listed.some((t) => t.includes("Cora Contact") && t.includes("cora.e2e@example.com")) && listed.some((t) => t.includes(HOSTILE_CONTACT)) && !(await pwned(o)).flag && !(await pwned(o)).img, listed);
+    await o.click("#sp-contacts-all");
+    await clickButton(o, "#spaceCard [data-block=contacts]", "Add selected");
+    s = await blockNote(o, "contacts", /Invited/);
+    st = await panelState(o);
+    check("…Select all, Add selected: “Invited: 2. Each is in as soon as they sign in with that address.” - both waiting, each “as <name> on the scoreboard”", s === "Invited: 2. Each is in as soon as they sign in with that address." && st.invites.filter((x) => /as Cora Contact on the scoreboard/.test(x.text) || x.text.includes("as " + HOSTILE_CONTACT + " on the scoreboard")).length === 2, { s, invites: st.invites.map((x) => x.text) });
+    check("…and none left to add", /No contacts with an email left to add/.test(await o.$eval("#spaceCard [data-block=contacts]", (e) => e.textContent)));
+    const cora = await makeUser("Cora", "cora.e2e@example.com", "cue ball in the side");
+    const coraSpaces = (await call(cora, "GET", "spaces")).data.spaces;
+    check("Cora signs up and signs in: already a player of the Club, linked to “Cora Contact” (no invitation to accept)", coraSpaces.some((x) => x.id === SPACE && x.role === "player" && x.playerName === "Cora Contact"), coraSpaces);
 
     // ---- the invite code: copy, a new one ----
     await clickButton(o, "#spaceCard [data-block=code]", "Copy");
@@ -497,14 +613,15 @@ async function signIn(u) {
     check("…the old code: 404 for whoever tries it", oldTry.status === 404 && oldTry.data.field === "inviteCode", oldTry);
     code = newCode;
 
-    // ---- hostile names: a user, a session ----
-    r = await call(hank, "POST", "spaces/join", { inviteCode: code });
+    // ---- hostile names: a user, a Club ----
+    // (Hank joins with the code - in at once as a player - and asks to be a manager: a request to turn down)
+    r = await call(hank, "POST", "spaces/join", { inviteCode: code, as: "manager" });
     await o.click("#spaceCard .toolbar button.secondary");
     await o.waitForFunction(() => /Hank/.test(document.querySelector("[data-block=requests]").textContent), { timeout: 8000 }).catch(() => {});
     st = await panelState(o);
-    check("a hostile user name in the requests: as text (“<img src=x onerror=…>Hank”), nothing run", st.requests.some((x) => x.title === HOSTILE_USER) && !(await pwned(o)).flag && !(await pwned(o)).img, { req: st.requests, p: await pwned(o) });
+    check("a hostile user name in the requests and the members: as text (“<img src=x onerror=…>Hank”), nothing run", st.requests.some((x) => x.title === HOSTILE_USER) && st.members.some((x) => x.title === HOSTILE_USER) && !(await pwned(o)).flag && !(await pwned(o)).img, { req: st.requests, p: await pwned(o) });
     await clickRow(o, "requests", HOSTILE_USER, "Deny…");
-    check("…Deny…: asks first, the name as text in the question", (await confirmText(o)) === "Turn down " + HOSTILE_USER + "'s request to join?", await confirmText(o));
+    check("…Deny…: asks first, the name as text in the question", (await confirmText(o)) === "Turn down " + HOSTILE_USER + "'s request to be a manager?", await confirmText(o));
     const boldName = await o.$eval(".confirm p bdi.who", (b) => b.textContent).catch(() => null);
     check("…the name its own bold <bdi>", boldName === HOSTILE_USER, boldName);
     await confirmYes(o);
@@ -530,20 +647,20 @@ async function signIn(u) {
     const NAME2 = "Tuesday Night 8-Ball";
     await o.select("#sp-transfer", monaId);
     await clickButton(o, "#spaceCard [data-block=settings]", "Hand over…");
-    check("Hand over…: asks first - “Hand <session> over to Mona Manager? Only they or the site manager can hand it back.”", (await confirmText(o)) === "Hand " + NAME2 + " over to Mona Manager? Only they or the site manager can hand it back.", await confirmText(o));
+    check("Hand over…: asks first - “Hand <the Club> over to Mona Manager? Only they or the site manager can hand it back.”", (await confirmText(o)) === "Hand " + NAME2 + " over to Mona Manager? Only they or the site manager can hand it back.", await confirmText(o));
     await confirmYes(o);
-    s = await topNote(o, /owns the session now/);
+    s = await topNote(o, /owns the Club now/);
     st = await panelState(o);
-    check("…“Mona Manager owns the session now.” - Olive now Manager, the session's own block gone for her", s === "Mona Manager owns the session now." && /Manager/.test(st.facts) && !st.blocks.includes("settings") && roleOf(st, "Mona Manager") === "Owner" && roleOf(st, "Olive Owner") === "Manager", { s, st });
+    check("…“Mona Manager owns the Club now.” - Olive now Manager, the Club's own block gone for her", s === "Mona Manager owns the Club now." && /Manager/.test(st.facts) && !st.blocks.includes("settings") && roleOf(st, "Mona Manager") === "Owner" && roleOf(st, "Olive Owner") === "Manager", { s, st });
     // the hostile session: deleted by its owner (the name typed first)
-    await clickButton(hk, "#spaceCard [data-block=settings]", "Delete this session…");
+    await clickButton(hk, "#spaceCard [data-block=settings]", "Delete this Club…");
     const delQ = await confirmText(hk);
     const delDisabled = await hk.$eval(".confirm button[type=submit]", (b) => b.disabled);
     await hk.type(".confirm input", "not its name");
     const stillDisabled = await hk.$eval(".confirm button[type=submit]", (b) => b.disabled);
     await type(hk, ".confirm input", HOSTILE_SESSION.toUpperCase());
     const enabled = await hk.$eval(".confirm button[type=submit]", (b) => !b.disabled);
-    check("Delete this session…: asks first, the name to type - the button off until it's typed (any case)", delQ === "Delete " + HOSTILE_SESSION + " for everyone? Type its name below to confirm." && delDisabled && stillDisabled && enabled, { delQ, delDisabled, stillDisabled, enabled });
+    check("Delete this Club…: asks first, the name to type - the button off until it's typed (any case)", delQ === "Delete " + HOSTILE_SESSION + " for everyone? Type its name below to confirm." && delDisabled && stillDisabled && enabled, { delQ, delDisabled, stillDisabled, enabled });
     await confirmYes(hk);
     s = await waitText(hk, "#status", /is deleted/);
     rows = await listRows(hk);
@@ -560,9 +677,9 @@ async function signIn(u) {
     await ad.waitForFunction(() => !document.getElementById("spaceView").hidden && document.getElementById("ad-name").textContent, { timeout: 8000 }).catch(() => {});
     await sleep(200);
     st = await panelState(ad);
-    check("…opened: Deleted, “You see this session as the site manager.”, the members (read only), Restore this session", /Deleted/.test(st.facts) && /as the site manager/.test(st.you) && st.members && st.members.every((x) => !x.buttons.length) && st.blocks.includes("settings") && !st.blocks.includes("requests"), st);
+    check("…opened: Deleted, “You see this Club as the site manager.”, the members (read only), Restore this Club", /Deleted/.test(st.facts) && /as the site manager/.test(st.you) && st.members && st.members.every((x) => !x.buttons.length) && st.blocks.includes("settings") && !st.blocks.includes("requests"), st);
     check("…the page's address still /admin", (await here(ad)) === "/admin");
-    await clickButton(ad, "#spaceCard [data-block=settings]", "Restore this session");
+    await clickButton(ad, "#spaceCard [data-block=settings]", "Restore this Club");
     s = await topNote(ad, /Restored/);
     st = await panelState(ad);
     check("Restore: “Restored: its members see it again.” - live again, its blocks back", /^Restored/.test(s) && !/Deleted/.test(st.facts) && st.blocks.includes("settings") && st.blocks.includes("members"), { s, st });
@@ -587,12 +704,12 @@ async function signIn(u) {
     await clickButton(ad, "#spaceCard [data-block=activity]", "Show the activity");
     await ad.waitForFunction(() => document.querySelectorAll("#spaceCard ul.events li").length > 3, { timeout: 8000 }).catch(() => {});
     const acts = await ad.$$eval("#spaceCard ul.events li", (lis) => lis.map((li) => li.textContent));
-    check("…its activity: newest first - “Site Admin made Ivy Invitee a manager (as the site manager)”, the hand-over", /^Site Admin made Ivy Invitee a manager\(as the site manager\)/.test(acts[0]) && acts.some((t) => /Olive Owner handed the session over to Mona Manager/.test(t)), acts.slice(0, 6));
+    check("…its activity: newest first - “Site Admin made Ivy Invitee a manager (as the site manager)”, the hand-over", /^Site Admin made Ivy Invitee a manager\(as the site manager\)/.test(acts[0]) && acts.some((t) => /Olive Owner handed the Club over to Mona Manager/.test(t)), acts.slice(0, 6));
     const firstPage = acts.length;
     const moreShown = await clickButton(ad, "#spaceCard [data-block=activity]", "Show more");
     await ad.waitForFunction((n) => document.querySelectorAll("#spaceCard ul.events li").length > n, { timeout: 8000 }, firstPage).catch(() => {});
     const allOfIt = await ad.$$eval("#spaceCard ul.events li", (lis) => lis.map((li) => li.textContent));
-    check("…25 at a time: Show more - the older ones under them, down to “Olive Owner created the session”", firstPage === 25 && moreShown && allOfIt.length > 25 && /Olive Owner created the session/.test(allOfIt[allOfIt.length - 1]) && allOfIt.some((t) => /Olive Owner let Pete Player join/.test(t)), { firstPage, moreShown, n: allOfIt.length, last: allOfIt[allOfIt.length - 1] });
+    check("…25 at a time: Show more - the older ones under them, down to “Olive Owner created the Club”", firstPage === 25 && moreShown && allOfIt.length > 25 && /Olive Owner created the Club/.test(allOfIt[allOfIt.length - 1]) && allOfIt.some((t) => /Pete Player joined with the invite code/.test(t)), { firstPage, moreShown, n: allOfIt.length, last: allOfIt[allOfIt.length - 1] });
     await ad.evaluate(() => document.querySelector("#spaceCard .toolbar .link-btn").click());
     await ad.click("#tabBtn-managers");
     await ad.waitForFunction(() => document.querySelectorAll("#managerList > li .row-title").length > 2, { timeout: 8000 }).catch(() => {});
@@ -604,21 +721,22 @@ async function signIn(u) {
     await ad.waitForFunction(() => document.querySelectorAll("#accountList > li").length === 1 && /pete\.e2e@example\.com/.test(document.getElementById("accountList").textContent), { timeout: 8000 }).catch(() => {});
     const accts = await ad.evaluate(() => [...document.querySelectorAll("#accountList > li")].map((li) => li.textContent));
     check("Accounts, by email (“pete.e2e”): his account - ✓ Confirmed, owns 0 · in 1", accts.length === 1 && /pete\.e2e@example\.com/.test(accts[0]) && /✓ Confirmed/.test(accts[0]) && /owns 0 · in 1/.test(accts[0]), accts);
-    await clickButton(ad, "#accountList", "Their sessions");
+    await clickButton(ad, "#accountList", "Their Clubs");
     await ad.waitForFunction(() => /Tuesday Night/.test(document.getElementById("accountList").textContent), { timeout: 8000 }).catch(() => {});
-    check("…Their sessions: the session, Player", /Tuesday Night 8-Ball/.test(await ad.$eval("#accountList", (e) => e.textContent)) && /Player/.test(await ad.$eval("#accountList", (e) => e.textContent)));
+    const theirs = await ad.$eval("#accountList", (e) => e.textContent);
+    check("…Their Clubs: the Club, Player - and the phone number given at sign-up (the site manager's lookup only)", /Tuesday Night 8-Ball/.test(theirs) && /Player/.test(theirs) && /Phone: \+15550100000/.test(theirs), theirs);
     await ad.click("#tabBtn-activity");
     await ad.waitForFunction(() => document.querySelectorAll("#eventList > li").length > 5, { timeout: 8000 }).catch(() => {});
     const allActs = await ad.$$eval("#eventList > li", (lis) => lis.map((li) => li.textContent));
-    check("Activity (every session): newest first, with “in <session>” and Open the session", allActs.length > 10 && /Site Admin made Ivy Invitee a manager/.test(allActs[0]) && allActs[0].includes("in " + NAME2) && /Open the session/.test(allActs[0]) && allActs.some((t) => /restored the session/.test(t)), allActs.slice(0, 4));
+    check("Activity (every Club): newest first, with “in <the Club>” and Open the Club", allActs.length > 10 && /Site Admin made Ivy Invitee a manager/.test(allActs[0]) && allActs[0].includes("in " + NAME2) && /Open the Club/.test(allActs[0]) && allActs.some((t) => /restored the Club/.test(t)), allActs.slice(0, 4));
     if (OUT) await shot(ad, "admin_activity");
 
     // ---- a player leaves ----
     await openManage(iv);
     await openSession(iv, NAME2);
-    // (Ivy is a manager now: Leave this session… is still hers)
-    await clickButton(iv, "#spaceCard [data-block=you]", "Leave this session…");
-    check("Leave this session…: asks first", /^Leave Tuesday Night 8-Ball\? To come back you'll need the invite code or a new invitation\.$/.test(await confirmText(iv)), await confirmText(iv));
+    // (Ivy is a manager now: Leave this Club… is still hers)
+    await clickButton(iv, "#spaceCard [data-block=you]", "Leave this Club…");
+    check("Leave this Club…: asks first", /^Leave Tuesday Night 8-Ball\? To come back you'll need the invite code or a new invitation\.$/.test(await confirmText(iv)), await confirmText(iv));
     await confirmYes(iv);
     s = await waitText(iv, "#status", /You've left/);
     check("…“You've left <the session>.” - back on the list, not in it", s === "You've left " + NAME2 + "." && !(await listRows(iv)).some((x) => x.name === NAME2), s);
@@ -652,7 +770,7 @@ async function signIn(u) {
     await go(ad, "account");
     await ad.waitForSelector("#who:not([hidden])", { timeout: 8000 }).catch(() => {});
     const aLinks = await ad.evaluate(() => ({ manage: document.getElementById("manageLink").getAttribute("href"), admin: !document.getElementById("adminLink").hidden, href: document.getElementById("adminLink").getAttribute("href") }));
-    check("account page: “👥 Manage my sessions” → manage for everyone; “🛡 Site admin” → admin only for the site manager", oLinks.manage === "manage" && !oLinks.admin && aLinks.admin && aLinks.href === "admin", { oLinks, aLinks });
+    check("account page: “👥 Manage my Clubs” → manage for everyone; “🛡 Site admin” → admin only for the site manager", oLinks.manage === "manage" && !oLinks.admin && aLinks.admin && aLinks.href === "admin", { oLinks, aLinks });
     const backs = [];
     for (const pg of [o, ad]) for (const name of ["manage", "admin"]) { await go(pg, name); backs.push(await pg.$eval('a[data-i18n="acct.backToScoreboard"]', (a) => a.getAttribute("href"))); }
     check("every page: “← Back to the scoreboard” → " + BOARD + " (index.html; play on the website)", backs.every((h) => h === BOARD), backs);
@@ -662,7 +780,7 @@ async function signIn(u) {
     await openManage(fr);
     await sleep(300);
     const frWords = await fr.evaluate(() => ({ h1: document.querySelector("h1").textContent, title: document.title, join: document.getElementById("joinTitle").textContent, role: (document.querySelector("#spaceList .badge") || {}).textContent }));
-    check("French: “Vos sessions”, its title, “Rejoindre une session”, the role “Gérant”", frWords.h1 === "Vos sessions" && frWords.title === "Vos sessions - Pool Master Counter" && frWords.join === "Rejoindre une session" && frWords.role === "Gérant", frWords);
+    check("French: “Vos clubs”, its title, “Rejoindre un club avec votre code d'invitation”, the role “Gérant”", frWords.h1 === "Vos clubs" && frWords.title === "Vos clubs - Pool Master Counter" && frWords.join === "Rejoindre un club avec votre code d'invitation" && frWords.role === "Gérant", frWords);
 
     // ---- phone width ----
     const ph = await fresh(olive);

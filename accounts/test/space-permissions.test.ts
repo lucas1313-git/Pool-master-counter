@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import type { Harness } from './helpers.ts';
-import { clientOf, count, person, ROLE_NAMES, roleIn, spaceHarness, world, type RoleName, type World } from './space-helpers.ts';
+import { clientOf, count, legacyJoinRequest, person, ROLE_NAMES, roleIn, spaceHarness, world, type RoleName, type World } from './space-helpers.ts';
 
 let h: Harness;
 beforeEach(() => {
@@ -25,10 +25,10 @@ interface Case {
   expect: Record<'owner' | 'manager' | 'player' | 'outsider' | 'admin', number>;
 }
 
+// (a join request as one made before joining with the code was immediate: they stay answerable)
 async function joinRequest(w: World): Promise<Record<string, string>> {
   const joiner = await person(h);
-  const r = await joiner.client.post('/spaces/join', { inviteCode: w.inviteCode });
-  return { requestId: r.json.request.id, joinerId: joiner.user.id };
+  return { requestId: await legacyJoinRequest(h, w.spaceId, joiner.user.id), joinerId: joiner.user.id };
 }
 
 async function playerInvite(w: World): Promise<Record<string, string>> {
@@ -178,10 +178,11 @@ const CASES: Case[] = [
   // not tied to one space
   { name: 'POST /spaces', req: () => ['POST', '/spaces', { name: 'Another' }], expect: { owner: 201, manager: 201, player: 201, outsider: 201, admin: 201 } },
   { name: 'GET /spaces', req: () => ['GET', '/spaces'], expect: { owner: 200, manager: 200, player: 200, outsider: 200, admin: 200 } },
+  // (2026-12-07: in at once with the code - the same answer for someone already in)
   {
     name: 'POST /spaces/join',
     req: (w) => ['POST', '/spaces/join', { inviteCode: w.inviteCode }],
-    expect: { owner: 409, manager: 409, player: 409, outsider: 202, admin: 202 },
+    expect: { owner: 200, manager: 200, player: 200, outsider: 200, admin: 200 },
   },
   {
     name: 'POST /spaces/join as manager',
@@ -190,6 +191,22 @@ const CASES: Case[] = [
   },
   { name: 'GET /spaces/requests', req: () => ['GET', '/spaces/requests'], expect: { owner: 200, manager: 200, player: 200, outsider: 200, admin: 200 } },
   { name: 'GET /spaces/invites', req: () => ['GET', '/spaces/invites'], expect: { owner: 200, manager: 200, player: 200, outsider: 200, admin: 200 } },
+  {
+    name: 'POST /spaces/invite-requests',
+    req: () => ['POST', '/spaces/invite-requests', { managerEmail: 'someone@example.com', playerName: 'Rack Attack' }],
+    expect: { owner: 202, manager: 202, player: 202, outsider: 202, admin: 202 },
+  },
+  {
+    name: 'GET /spaces/invite-requests',
+    req: () => ['GET', '/spaces/invite-requests'],
+    expect: { owner: 200, manager: 200, player: 200, outsider: 200, admin: 200 },
+  },
+  // (a token nobody was sent: the one 404 for everyone - the real ones are in spaces-join.test.ts)
+  {
+    name: 'POST /spaces/invite-requests/view',
+    req: () => ['POST', '/spaces/invite-requests/view', { token: 'A'.repeat(43) }],
+    expect: { owner: 404, manager: 404, player: 404, outsider: 404, admin: 404 },
+  },
   // site managers only
   ...(
     [

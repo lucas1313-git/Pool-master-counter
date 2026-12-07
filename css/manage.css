@@ -79,6 +79,44 @@ form.inline { display: grid; gap: 12px; }
 form.inline button.primary { width: auto; min-width: 180px; justify-self: start; }
 @media (max-width: 480px) { form.inline button.primary { width: 100%; } }
 
+/* (2026-12-07, the owner: "avoid these super wide input the invite code should be right the size of the invite code
+   ... and the join button should be right beside it, same for the request to join, the email input and the button
+   should be the same minimum width size") a field as wide as what goes in it, its button beside it - on the next
+   line only when the screen is too narrow for both */
+.inline-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; min-width: 0; }
+.field .inline-row input { width: auto; flex: 0 1 auto; max-width: 100%; min-width: 0; }
+button.primary.inline { width: auto; flex: 0 0 auto; min-height: 54px; padding: 10px 16px; }
+/* the code's box: 23 characters (XXXXX-XXXXX-XXXXX-XXXXX) of a monospace font and its padding - a little
+   smaller type on a phone, so Join still fits beside it */
+.field input.code-input {
+  width: calc(23ch + 32px);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: clamp(0.9rem, 3.6vw, 1.15rem);
+  text-transform: uppercase;
+}
+.field input.code-input::placeholder { text-transform: none; }
+.field input.name-input { width: 20rem; }
+/* request an invitation: the two fields and the button the same width, side by side when there's room */
+form.same-width { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 14px; }
+form.same-width > .field { flex: 0 1 13.5rem; min-width: 0; max-width: 100%; }
+form.same-width > .field-button button.primary { min-height: 54px; }
+form.same-width > .field-button button.primary { width: 100%; }
+.check-line { display: inline-flex; gap: 10px; align-items: center; min-height: 44px; font-size: 1.02rem; cursor: pointer; }
+.check-line input { width: 22px; height: 22px; flex: 0 0 auto; accent-color: var(--accent); }
+#askedBlock { margin-top: 20px; }
+
+/* ✉️ a manager's link: who asks, as whom, the session to add them to */
+.card.landing { border-color: var(--accent); }
+.landing .asks { margin: 0 0 14px; font-size: 1.15rem; overflow-wrap: anywhere; }
+.landing .field { margin: 0 0 14px; max-width: 26rem; }
+
+/* ➕ the session's contacts to add */
+ul.contact-list { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 4px; }
+ul.contact-list .check-line { align-items: flex-start; padding: 6px 0; }
+ul.contact-list input { margin-top: 2px; }
+.contact-words { display: flex; flex-wrap: wrap; gap: 0 10px; min-width: 0; overflow-wrap: anywhere; }
+form.contacts-form { gap: 8px; }
+
 /* the invite code: big, spaced, easy to read out at the table */
 .code {
   display: block; margin: 0 0 12px; padding: 14px 12px; border-radius: 12px; text-align: center;
