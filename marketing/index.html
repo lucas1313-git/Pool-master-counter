@@ -1,23 +1,423 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>What is Pool Master Counter?</title>
-<!-- 🎱 poolmastercounter.com/marketing/ - the redesigned marketing pages land here (2026-12-07, the owner:
-     "a button on the first page to go to the marketing page "What is the Pool Master Counter""); until they
-     do, the About page in the visitor's language says what the app is -->
-<meta name="robots" content="noindex">
-<script>
-(function () {
-  var ABOUT = { french: "about.fr", spanish: "about.es", tagalog: "about.tl", cantonese: "about.zh-yue" }, code = null;
-  try { code = localStorage.getItem("poolMasterCounter.language.v1"); } catch (e) {}
-  location.replace("../" + (ABOUT[code] || "about"));
-})();
+<title>What is Pool Master Counter? A free pool scoreboard that grows with you</title>
+<meta name="description" content="Pool Master Counter is a free pool and billiards scoreboard. Tap + to score a rack, then grow into Winner Stays, ratings, leaderboards, tournaments, leagues, voice control, highlights and your own online Club. No account needed, works offline.">
+<link rel="canonical" href="https://poolmastercounter.com/marketing/">
+<meta name="theme-color" content="#5c0f14">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Pool Master Counter">
+<meta property="og:url" content="https://poolmastercounter.com/marketing/">
+<meta property="og:title" content="What is Pool Master Counter?">
+<meta property="og:description" content="A free pool scoreboard that starts as just a counter and grows into Winner Stays, ratings, tournaments, voice control, highlights and your own Club.">
+<meta property="og:image" content="https://poolmastercounter.com/icons/social-card.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The Pool Master Counter rooster logo beside the words: Pool and billiards scoreboard.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="img/icons/favicon-32.png">
+<link rel="apple-touch-icon" href="img/icons/apple-touch-icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Figtree:wght@400;600;700;800&family=Fraunces:ital,opsz,wght,SOFT,WONK@0,9..144,600..700,0..100,0..1;1,9..144,600..700,0..100,0..1&display=swap">
+<link rel="stylesheet" href="css/site.css">
+<script src="js/site.js" defer></script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebPage",
+  "name": "What is Pool Master Counter?",
+  "url": "https://poolmastercounter.com/marketing/",
+  "about": {
+    "@type": "WebApplication",
+    "name": "Pool Master Counter",
+    "url": "https://poolmastercounter.com/play",
+    "applicationCategory": "SportsApplication",
+    "operatingSystem": "Any (runs in a web browser)",
+    "isAccessibleForFree": true,
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+  }
+}
 </script>
-<meta http-equiv="refresh" content="1; url=../about">
 </head>
-<body style="background:#1a0a0a;color:#f6efe9;font:18px system-ui;text-align:center;padding:60px 16px">
-<p><a href="../about" style="color:#e8b923">What is Pool Master Counter?</a></p>
+<body>
+<a class="skip" href="#main">Skip to the story</a>
+
+<header class="site-head">
+  <div class="wrap">
+    <a class="brand" href="index.html"><img src="img/icons/rooster-320.webp" alt="" width="38" height="38">Pool Master Counter</a>
+    <nav class="site-nav" aria-label="Site">
+      <a href="index.html" aria-current="page">The story</a>
+      <a href="features.html">All features</a>
+      <a href="organizers.html">Organizers</a>
+      <a href="faq.html">FAQ</a>
+    </nav>
+    <a class="btn btn-gold btn-small" href="https://poolmastercounter.com/play">Play - free</a>
+  </div>
+</header>
+
+<main id="main">
+
+<!-- ============ hero ============ -->
+<section class="hero">
+  <div class="wrap hero-grid">
+    <div>
+      <p class="eyebrow"><span>Free</span><span>No account</span><span>Works offline</span></p>
+      <h1>It starts with two friends and <em>one table</em>.</h1>
+      <p class="lede">Pool Master Counter keeps score so you don't have to argue about it. Tap <strong>+</strong> when someone wins a rack. That's the whole app&hellip; until you want a little more.</p>
+      <div class="cta-row">
+        <a class="btn btn-gold" href="https://poolmastercounter.com/play">&#9654; Play now - free</a>
+        <a class="btn btn-plain" href="https://poolmastercounter.com/play?start=counter">Just a counter</a>
+      </div>
+      <p class="fine">Opens in your browser on a phone, tablet or computer. Nothing to install, nothing to sign. Or start at the <a href="https://poolmastercounter.com">front page</a>.</p>
+    </div>
+    <div class="hero-art">
+      <div class="device tab tablet"><img src="img/ch2-winner-stays.webp" width="1200" height="834" alt="The scoreboard on a tablet: Kim 3, Max 0, with Kim on a three-game streak and Lou next up."></div>
+      <div class="device phone"><img src="img/ch1-board.webp" width="600" height="1298" alt="The scoreboard on a phone: Sam 3, Rita 4 in a race to 5. Rita is on the hill."></div>
+      <p class="chalk-note" aria-hidden="true">Rita's on the hill.<br>Sam's on thin ice.<svg viewBox="0 0 74 44"><path d="M4 36 C 24 38, 50 30, 66 10"/><path d="M66 10 l -12 3 M66 10 l 1 12"/></svg></p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ the rack: chapter index ============ -->
+<section class="rack-band" aria-labelledby="rack-title">
+  <div class="wrap">
+    <div class="rack-table reveal">
+      <h2 class="rack-title" id="rack-title">Eight chapters, one rack</h2>
+      <p class="rack-sub">Follow one group of friends from a plain counter to their own Club. Stop at any ball: every chapter works on its own.</p>
+      <ol class="rack">
+        <li><a href="#ch1"><span class="ball" data-n="1" aria-hidden="true"></span>Just a counter</a></li>
+        <li><a href="#ch2"><span class="ball" data-n="2" aria-hidden="true"></span>Friday crowd</a></li>
+        <li><a href="#ch3"><span class="ball" data-n="3" aria-hidden="true"></span>Bragging rights</a></li>
+        <li><a href="#ch4"><span class="ball" data-n="4" aria-hidden="true"></span>Teams &amp; tournaments</a></li>
+        <li><a href="#ch5"><span class="ball" data-n="5" aria-hidden="true"></span>Hands-free</a></li>
+        <li><a href="#ch6"><span class="ball" data-n="6" aria-hidden="true"></span>Lights, camera</a></li>
+        <li><a href="#ch7"><span class="ball" data-n="7" aria-hidden="true"></span>Your Club</a></li>
+        <li><a href="#ch8"><span class="ball" data-n="8" aria-hidden="true"></span>Simple by choice</a></li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 1 ============ -->
+<section class="chapter" id="ch1" aria-labelledby="ch1-title">
+  <div class="wrap chapter-grid">
+    <div class="chapter-copy">
+      <div class="chapter-head"><span class="ball" data-n="1" aria-hidden="true"></span><p class="kicker"><b>Chapter 1</b> Two friends, one table</p></div>
+      <h2 id="ch1-title">Just a counter.</h2>
+      <p class="lede">Sam and Rita play every Tuesday. They don't want a system. They want to know who's up, without a napkin and a pen.</p>
+      <ul class="beats">
+        <li><span class="em" aria-hidden="true">&#9997;&#65039;</span><strong>Two names, one tap.</strong> Pick 8-Ball, 9-Ball, 10-Ball, Straight Pool or One Pocket, set the race, press Start. You're on the board.</li>
+        <li><span class="em" aria-hidden="true">&#128064;</span><strong>Readable from across the room.</strong> Huge numbers and a big <strong>+</strong> you can hit without putting your cue down.</li>
+        <li><span class="em" aria-hidden="true">&#8617;&#65039;</span><strong>Oops-proof.</strong> Tapped the wrong player? Undo puts the board back exactly as it was.</li>
+        <li><span class="em" aria-hidden="true">&#128225;</span><strong>No strings.</strong> No account, no download, works offline, and the scores stay on your device.</li>
+      </ul>
+      <p class="hint"><span class="tag">In the app:</span> open it, type two names, press <strong>&#9654;&#65039; Start</strong>. Even less to think about? <a href="https://poolmastercounter.com/play?start=counter">Just a counter</a> skips the questions.</p>
+    </div>
+    <div class="shots phone-pair stack-offset reveal">
+      <figure class="shot">
+        <a class="zoom" href="img/ch1-first-launch.webp"><img src="img/ch1-first-launch.webp" width="600" height="1298" loading="lazy" alt="The first screen: two name boxes, game choices (8-Ball, 9-Ball, 10-Ball, Straight Pool, One Pocket), Race to 5 and a big Start button."></a>
+        <figcaption><strong>The first screen.</strong> That's the whole setup.</figcaption>
+      </figure>
+      <figure class="shot">
+        <a class="zoom" href="img/ch1-undo.webp"><img src="img/ch1-undo.webp" width="640" height="577" loading="lazy" alt="After a rack: 'Rita won rack 7, 4-3' with Undo, Change winner and Balls left buttons, and a note that Rita is on the hill."></a>
+        <figcaption><strong>Every rack gets a little banner</strong> with Undo, in case Sam "forgot" who won.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 2 ============ -->
+<section class="chapter flip" id="ch2" aria-labelledby="ch2-title">
+  <div class="wrap chapter-grid">
+    <div class="chapter-copy">
+      <div class="chapter-head"><span class="ball" data-n="2" aria-hidden="true"></span><p class="kicker"><b>Chapter 2</b> Friday night gets crowded</p></div>
+      <h2 id="ch2-title">Then the whole gang shows up.</h2>
+      <p class="lede">Word gets around. Kim, Jo, Max and Lou want in, and "who's next?" becomes the loudest question in the room.</p>
+      <ul class="beats">
+        <li><span class="em" aria-hidden="true">&#127921;</span><strong>Winner Stays.</strong> The winner keeps the table, the loser goes to the back of the line, and the board says who's next. Nobody has to remember. Not even Max, who is always "pretty sure it's his turn".</li>
+        <li><span class="em" aria-hidden="true">&#128293;</span><strong>Streaks on show.</strong> "Kim: 3 in a row" is right there on the board. Kim likes that a lot.</li>
+        <li><span class="em" aria-hidden="true">&#128260;</span><strong>Game rotations.</strong> 8-Ball, then 9-Ball, then 10-Ball, switching by itself, with a big "Rack them for 9-Ball" when it's time.</li>
+        <li><span class="em" aria-hidden="true">&#9898;</span><strong>Balls left and skunks.</strong> Type how many balls were left after a rack; a shutout gets the credit it deserves.</li>
+        <li><span class="em" aria-hidden="true">&#9201;&#65039;</span><strong>Clocks and practice.</strong> A shot clock, timed sessions, and a Practice mode that saves nothing for nights that don't count.</li>
+        <li><span class="em" aria-hidden="true">&#127769;</span><strong>End the night in style.</strong> Tonight's standings, the MVP, who beat whom, and one Share button for the group chat.</li>
+      </ul>
+      <p class="hint"><span class="tag">In the app:</span> add friends in <strong>&#128101; Players</strong>. With a third player, the <strong>Winner Stays</strong> switch appears on the board. <strong>&#127921; Game</strong> holds rotations and clocks; <strong>&#127769; End night</strong> is in the menu.</p>
+    </div>
+    <div class="shots">
+      <figure class="shot reveal">
+        <a class="zoom" href="img/ch2-winner-stays.webp"><img src="img/ch2-winner-stays.webp" width="1200" height="834" loading="lazy" alt="Winner Stays on a tablet: Kim 3 racks, Max 0. Above the cards: Kim, 3 in a row, next up Lou, then Sam and Rita."></a>
+        <figcaption><strong>Winner Stays.</strong> The line is on the board: Lou, then Sam, then Rita.</figcaption>
+      </figure>
+      <div class="shots two">
+        <figure class="shot reveal">
+          <a class="zoom" href="img/ch2-game-change.webp"><img src="img/ch2-game-change.webp" width="1200" height="834" loading="lazy" alt="A popup: Game Changed! Rack them for 9-Ball. The rotation 8-Ball, 9-Ball, 10-Ball is shown with 9-Ball lit."></a>
+          <figcaption><strong>The rotation</strong> tells you when to rack for the next game.</figcaption>
+        </figure>
+        <figure class="shot reveal">
+          <a class="zoom" href="img/ch2-end-night.webp"><img src="img/ch2-end-night.webp" width="720" height="899" loading="lazy" alt="The Tonight sheet: games played, the MVP, the standings with each player's record and rating change, the matchups, and a Share button."></a>
+          <figcaption><strong>&#127769; Tonight:</strong> the MVP, the standings, the rematches to demand.</figcaption>
+        </figure>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 3 ============ -->
+<section class="chapter" id="ch3" aria-labelledby="ch3-title">
+  <div class="wrap chapter-grid">
+    <div class="chapter-copy">
+      <div class="chapter-head"><span class="ball" data-n="3" aria-hidden="true"></span><p class="kicker"><b>Chapter 3</b> Bragging rights</p></div>
+      <h2 id="ch3-title">"Who's really the best?" Now there's an answer.</h2>
+      <p class="lede">Max says he is. Kim says Max only shows up when she isn't there. Luckily, the app has been quietly keeping notes all along.</p>
+      <ul class="beats">
+        <li><span class="em" aria-hidden="true">&#128290;</span><strong>Ratings.</strong> One number per player that moves after every game. Everyone starts at 400; a 100-point gap means about 2-to-1 odds.</li>
+        <li><span class="em" aria-hidden="true">&#9878;&#65039;</span><strong>Balanced races.</strong> Switch it on and the underdog races to fewer games, so even a mismatch plays close.</li>
+        <li><span class="em" aria-hidden="true">&#127942;</span><strong>A leaderboard with manners.</strong> Rank by MVP score, Performance, Last 10 games or Best 3 nights, for the last week or all time. Fair to the regulars and to the once-a-month crowd.</li>
+        <li><span class="em" aria-hidden="true">&#128200;</span><strong>History, replayed.</strong> The leaderboard night by night, with a &#9654; Replay and a commentator who enjoys a little trash talk.</li>
+        <li><span class="em" aria-hidden="true">&#128100;</span><strong>A page for every player.</strong> Head-to-head records, achievements and graphs.</li>
+        <li><span class="em" aria-hidden="true">&#129482;</span><strong>The night in 3D.</strong> Who played whom, who won and who sat down, as a map you can turn around.</li>
+      </ul>
+      <p class="hint"><span class="tag">In the app:</span> <strong>&#9776; Menu &rsaquo; Stats</strong> holds the Leaderboard and History. Tap any name to open that player's page.</p>
+    </div>
+    <div class="shots">
+      <figure class="shot reveal">
+        <a class="zoom" href="img/ch3-leaderboard.webp"><img src="img/ch3-leaderboard.webp" width="1200" height="834" loading="lazy" alt="The Leaderboard, Hall of Fame: period buttons, ranking methods (MVP score, Performance, Last 10 games, Best 3 nights) and the top players with wins, games, win rate and rating."></a>
+        <figcaption><strong>The Hall of Fame.</strong> Max is top. For now.</figcaption>
+      </figure>
+      <div class="shots two">
+        <figure class="shot reveal">
+          <a class="zoom" href="img/ch3-history.webp"><img src="img/ch3-history.webp" width="1200" height="1037" loading="lazy" alt="History: each player's leaderboard position night by night as coloured lines, with arrows where a player won or lost ground, and a Replay button."></a>
+          <figcaption><strong>&#128200; History</strong>, with arrows for every climb and slip.</figcaption>
+        </figure>
+        <figure class="shot reveal">
+          <a class="zoom" href="img/ch3-night3d.webp"><img src="img/ch3-night3d.webp" width="1200" height="834" loading="lazy" alt="The night in 3D: one evening's 16 games as a 3D map, one line per player, with each player's score and change for the night."></a>
+          <figcaption><strong>&#129482; The night in 3D.</strong> Sixteen games, one picture.</figcaption>
+        </figure>
+      </div>
+      <figure class="shot reveal">
+        <a class="zoom" href="img/ch3-achievements.webp"><img src="img/ch3-achievements.webp" width="1200" height="557" loading="lazy" alt="Rita's player page: achievements such as Games Played, Wins and Win Streak, and her head-to-head record against six opponents."></a>
+        <figcaption><strong>Rita's page:</strong> achievements, and a head-to-head she'd rather you didn't see.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 4 ============ -->
+<section class="chapter flip" id="ch4" aria-labelledby="ch4-title">
+  <div class="wrap chapter-grid">
+    <div class="chapter-copy">
+      <div class="chapter-head"><span class="ball" data-n="4" aria-hidden="true"></span><p class="kicker"><b>Chapter 4</b> Team night &amp; tournaments</p></div>
+      <h2 id="ch4-title">Team night. Then, inevitably, a tournament.</h2>
+      <p class="lede">Once everyone has a rating, somebody suggests teams. Then somebody else wants a bracket. (It was Lou. It's always Lou.)</p>
+      <ul class="beats">
+        <li><span class="em" aria-hidden="true">&#128101;</span><strong>Teams.</strong> Each pair gets one card and one big +, like "Sam &amp; Lou 3 &ndash; 2 Kim &amp; Jo". Rotating teams too, and every pair keeps its own record.</li>
+        <li><span class="em" aria-hidden="true">&#127942;</span><strong>Tournaments.</strong> Double or single elimination, round robin, Swiss, or a chip tournament. The bracket draws itself and fills in after every match.</li>
+        <li><span class="em" aria-hidden="true">&#128176;</span><strong>Payouts, worked out.</strong> Entry fees, added money, the house cut and who takes what. (Bookkeeping only: no money goes through the app.)</li>
+        <li><span class="em" aria-hidden="true">&#127941;</span><strong>Leagues.</strong> Handicapped with APA, BCA, VNBA or TAP skill levels, with standings week after week.</li>
+        <li><span class="em" aria-hidden="true">&#128250;</span><strong>Show it off.</strong> A full-screen bracket for the TV, a printable one for the wall, and results sent to Challonge if you use it.</li>
+      </ul>
+      <p class="hint"><span class="tag">In the app:</span> <strong>&#9776; Menu &rsaquo; Tournament</strong> or <strong>League</strong>. Running events for a crowd? There's a page <a href="organizers.html">for organizers</a>.</p>
+    </div>
+    <div class="shots">
+      <figure class="shot reveal">
+        <a class="zoom" href="img/ch4-teams.webp"><img src="img/ch4-teams.webp" width="1200" height="834" loading="lazy" alt="Teams on the board: Sam and Lou, Team A, 3; Kim and Jo, Team B, 2; race to 5."></a>
+        <figcaption><strong>Team night.</strong> One card per pair, one big + each.</figcaption>
+      </figure>
+      <div class="shots two">
+        <figure class="shot reveal">
+          <a class="zoom" href="img/ch4-bracket.webp"><img src="img/ch4-bracket.webp" width="1200" height="1037" loading="lazy" alt="A double-elimination bracket for eight players: quarterfinals, semifinals and final in the winners bracket, and the first losers-bracket matches ready to play."></a>
+          <figcaption><strong>Double elimination</strong> for eight, drawn by the app.</figcaption>
+        </figure>
+        <figure class="shot reveal">
+          <a class="zoom" href="img/ch4-payouts.webp"><img src="img/ch4-payouts.webp" width="720" height="983" loading="lazy" alt="Payouts: entry fee 20, green fee 5, added money 50, house cut 10 percent. Collect 25 dollars from each of the 8 players; prize pool 194 dollars; first place 70 percent, 136 dollars."></a>
+          <figcaption><strong>&#128176; Payouts</strong>: the math, minus the napkin.</figcaption>
+        </figure>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 5 ============ -->
+<section class="chapter" id="ch5" aria-labelledby="ch5-title">
+  <div class="wrap chapter-grid">
+    <div class="chapter-copy">
+      <div class="chapter-head"><span class="ball" data-n="5" aria-hidden="true"></span><p class="kicker"><b>Chapter 5</b> Hands-free</p></div>
+      <h2 id="ch5-title">Hands full? Just say it.</h2>
+      <p class="lede">One hand on the cue, the other on a drink. Jo makes a fair point: why tap at all?</p>
+      <ul class="beats">
+        <li><span class="em" aria-hidden="true">&#127908;</span><strong>Voice Control.</strong> Hold the button and say what happened: "Kim wins the game", "add 3 points to Rita", "race to 7". The board shows what it heard, with Undo right next to it.</li>
+        <li><span class="em" aria-hidden="true">&#128266;</span><strong>Audio Score.</strong> The app says the score out loud, so nobody has to look up.</li>
+        <li><span class="em" aria-hidden="true">&#127918;</span><strong>Clickers and keypads.</strong> A Bluetooth clicker can be the talk button, and a number pad can pick players and type balls left.</li>
+      </ul>
+      <p class="hint"><span class="tag">In the app:</span> switch on <strong>&#127908; Voice Control</strong> in the menu, then tap the &#127908; button once to see every sentence it understands.</p>
+    </div>
+    <div class="shots">
+      <figure class="shot reveal">
+        <a class="zoom" href="img/ch5-voice.webp"><img src="img/ch5-voice.webp" width="1200" height="834" loading="lazy" alt="The board after a voice command: a banner at the bottom reads Heard: Kim wins the game, with an Undo button; the score is now Kim 3, Jo 3."></a>
+        <figcaption><strong>"Kim wins the game."</strong> Done, and Undo is right there.</figcaption>
+      </figure>
+      <figure class="shot small reveal">
+        <a class="zoom" href="img/ch5-voice-sheet.webp"><img src="img/ch5-voice-sheet.webp" width="760" height="860" loading="lazy" alt="The Voice Control sheet listing example sentences: Play 8-ball, Play 9-ball race to 5, Race to 7, Rotation 8-ball and 9-ball, and more."></a>
+        <figcaption><strong>Every sentence it knows</strong>, one tap away.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 6 ============ -->
+<section class="chapter flip" id="ch6" aria-labelledby="ch6-title">
+  <div class="wrap chapter-grid">
+    <div class="chapter-copy">
+      <div class="chapter-head"><span class="ball" data-n="6" aria-hidden="true"></span><p class="kicker"><b>Chapter 6</b> Lights, camera</p></div>
+      <h2 id="ch6-title">Lights, camera, highlights.</h2>
+      <p class="lede">Dee made the shot of the year. Nobody filmed it. Never again.</p>
+      <ul class="beats">
+        <li><span class="em" aria-hidden="true">&#128247;</span><strong>A camera over the table.</strong> It can recognise who's shooting, follow the shooter, and in Straight Pool even count the pocketed balls by itself.</li>
+        <li><span class="em" aria-hidden="true">&#127916;</span><strong>Record the night.</strong> Tap &#11088; (or say "mark") when something great happens.</li>
+        <li><span class="em" aria-hidden="true">&#127942;</span><strong>Winning shots.</strong> The last shot before each win, found in the recording for you.</li>
+        <li><span class="em" aria-hidden="true">&#10024;</span><strong>Tonight's highlights.</strong> The best moments cut into a reel of about a minute, only with players who said yes.</li>
+        <li><span class="em" aria-hidden="true">&#127902;&#65039;</span><strong>One video of the night,</strong> with score cards between the wins.</li>
+      </ul>
+      <p class="hint"><span class="tag">In the app:</span> <strong>&#9776; Menu &rsaquo; Camera</strong> to set it up, <strong>&#127916; Recording</strong> to roll. All optional, and private by default: recognition runs on your own device or computer, and recordings stay with you until you share them.</p>
+    </div>
+    <div class="shots">
+      <figure class="shot reveal">
+        <a class="zoom" href="img/ch6-record.webp"><img src="img/ch6-record.webp" width="1200" height="591" loading="lazy" alt="The Recording page: a top-down view of a pool table with a racked set of balls, Start recording and Pause buttons, Mark, Finish and Auto cue buttons, a zoom slider and Follow the shooter."></a>
+        <figcaption><strong>The recording page.</strong> (The table here is a drawing we fed in as the camera, so nobody real is on screen.)</figcaption>
+      </figure>
+      <figure class="shot small reveal">
+        <a class="zoom" href="img/ch6-camera-setup.webp"><img src="img/ch6-camera-setup.webp" width="700" height="821" loading="lazy" alt="Camera setup: use this device's own camera. An illustration shows a camera mounted high above a pool table, covering the table and about 3 feet around it."></a>
+        <figcaption><strong>Camera setup</strong>: mount it high, point it at the table, follow the steps.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 7 ============ -->
+<section class="chapter" id="ch7" aria-labelledby="ch7-title">
+  <div class="wrap chapter-grid">
+    <div class="chapter-copy">
+      <div class="chapter-head"><span class="ball" data-n="7" aria-hidden="true"></span><p class="kicker"><b>Chapter 7</b> Your Club, everywhere</p></div>
+      <h2 id="ch7-title">Your own Club, on everyone's phone.</h2>
+      <p class="lede">By now the group has a name, a group chat and strong opinions. So Sam turns the scoreboard into the <em>Friday Felt Club</em>.</p>
+      <ul class="beats">
+        <li><span class="em" aria-hidden="true">&#9729;&#65039;</span><strong>Create a Club.</strong> Give it a name and everything on this device goes up into it.</li>
+        <li><span class="em" aria-hidden="true">&#128273;</span><strong>Friends join with a code.</strong> They're in right away. No code? They can ask a manager by email.</li>
+        <li><span class="em" aria-hidden="true">&#128736;&#65039;</span><strong>Managers and players.</strong> Managers score from their own devices, players follow along on theirs, and every device stays in sync.</li>
+        <li><span class="em" aria-hidden="true">&#128241;</span><strong>Local is still the default.</strong> A Club is your choice. Switch a device back any time; the Club stays online.</li>
+      </ul>
+      <p class="hint"><span class="tag">In the app:</span> <strong>&#9776; Menu &rsaquo; &#9729;&#65039; Where your data lives</strong>. Clubs use a free account at poolmastercounter.com.</p>
+    </div>
+    <div class="shots">
+      <figure class="shot reveal">
+        <a class="zoom" href="img/ch7-club-panel.webp"><img src="img/ch7-club-panel.webp" width="1200" height="1034" loading="lazy" alt="Where your data lives: On this device or Online. Online is picked: Synced, Friday Felt Club (Owner). Your Clubs lists Friday Felt Club; below are Join a Club with your invite code and Request an invitation."></a>
+        <figcaption><strong>&#9729;&#65039; Where your data lives:</strong> on this device, or online in your Club.</figcaption>
+      </figure>
+      <figure class="shot small reveal">
+        <a class="zoom" href="img/ch7-club-members.webp"><img src="img/ch7-club-members.webp" width="900" height="1066" loading="lazy" alt="Managing the Club: four members (Sam the owner, Rita, Kim and Jo as players) with Make manager buttons, and the Club's invite code with Copy and New code buttons."></a>
+        <figcaption><strong>Members and the invite code.</strong> Make someone a manager in one tap.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 8: finale ============ -->
+<section class="chapter finale" id="ch8" aria-labelledby="ch8-title">
+  <div class="wrap">
+    <div class="chapter-grid">
+      <div class="chapter-copy">
+        <div class="chapter-head"><span class="ball" data-n="8" aria-hidden="true"></span><p class="kicker"><b>Chapter 8</b> Simple by choice</p></div>
+        <h2 id="ch8-title">All of that is in there. None of it gets in your way.</h2>
+        <p class="lede">Sam still mostly taps +. That's fine. The app only shows what you use.</p>
+        <ul class="beats">
+          <li><span class="em" aria-hidden="true">&#129513;</span><strong>Pick your size.</strong> &#127793; Basic (players, the score, Undo, Winner Stays and who won tonight), &#129520; Full, &#127942; Only tournament or &#127941; Only league. Or tick features one by one. A hidden feature keeps its data and comes back as it was.</li>
+          <li><span class="em" aria-hidden="true">&#127757;</span><strong>Five languages:</strong> English, French, Spanish, Tagalog and Cantonese.</li>
+          <li><span class="em" aria-hidden="true">&#127912;</span><strong>Nineteen themes,</strong> from Crimson Felt to Pearl Lounge, plus two high-contrast ones.</li>
+          <li><span class="em" aria-hidden="true">&#128242;</span><strong>Add it to your home screen</strong> and it opens like an app, offline too.</li>
+        </ul>
+        <p class="hint"><span class="tag">In the app:</span> <strong>&#9776; Menu &rsaquo; &#129513; Features</strong>. Want the full list first? Here's <a href="features.html">everything in the rack</a>.</p>
+      </div>
+      <div class="shots">
+        <figure class="shot reveal">
+          <a class="zoom" href="img/ch8-features.webp"><img src="img/ch8-features.webp" width="600" height="1298" loading="lazy" alt="The Features page on a phone: Basic, Full, Only tournament and Only league choices, then a box for each feature such as Teams and Winner Stays." style="max-width:300px;margin-inline:auto"></a>
+          <figcaption style="text-align:center"><strong>&#129513; Features:</strong> Basic, Full, or exactly what you want.</figcaption>
+        </figure>
+      </div>
+    </div>
+    <div class="shots two reveal" style="margin-top:34px">
+      <figure class="shot">
+        <a class="zoom" href="img/ch8-themes.webp"><img src="img/ch8-themes.webp" width="1640" height="460" loading="lazy" alt="The same scoreboard, Sam 3 Rita 4, in six themes: Crimson Felt, Emerald Rail, Pearl Lounge, Neon Arcade, Sunset Chalk and Daybreak Chalk." style="background:transparent;box-shadow:none"></a>
+        <figcaption><strong>Six of the nineteen themes.</strong> Same race, different outfits.</figcaption>
+      </figure>
+      <figure class="shot">
+        <a class="zoom" href="img/ch8-languages.webp"><img src="img/ch8-languages.webp" width="1248" height="495" loading="lazy" alt="The first screen in French, Spanish, Tagalog and Cantonese." style="background:transparent;box-shadow:none"></a>
+        <figcaption><strong>On joue, a jugar, tara laro, 開波.</strong> Same first screen, four more languages.</figcaption>
+      </figure>
+    </div>
+
+    <div class="pool-table reveal">
+      <span class="pocket tl"></span><span class="pocket tm"></span><span class="pocket tr"></span><span class="pocket bl"></span><span class="pocket bm"></span><span class="pocket br"></span>
+      <span class="ball cue roll-in" aria-hidden="true"></span>
+      <h2>Start with just a counter. <br>It grows when you do.</h2>
+      <p>Two names and a + tonight. Ratings, brackets, highlights and a Club whenever your group is ready. Free, in your browser, no account needed.</p>
+      <div class="cta-row">
+        <a class="btn btn-gold" href="https://poolmastercounter.com/play">&#9654; Play now - free</a>
+        <a class="btn btn-plain" href="https://poolmastercounter.com/play?start=counter">Just a counter</a>
+      </div>
+      <p><a class="quiet" href="https://poolmastercounter.com">Visit the front page</a></p>
+      <p class="slogan">Don't get cocky!</p>
+    </div>
+
+    <ul class="chips" aria-label="Good to know">
+      <li><span aria-hidden="true">&#127873;</span>Free</li>
+      <li><span aria-hidden="true">&#128275;</span>No account to play</li>
+      <li><span aria-hidden="true">&#128225;</span>Works offline</li>
+      <li><span aria-hidden="true">&#128241;</span>Phone, tablet, computer</li>
+      <li><span aria-hidden="true">&#128274;</span>Your data stays on your device</li>
+      <li><span aria-hidden="true">&#127757;</span>5 languages</li>
+    </ul>
+    <p style="text-align:center;margin-top:18px;color:var(--ink-faint)">Questions about privacy or offline play? <a href="faq.html">Read the FAQ</a>.</p>
+  </div>
+</section>
+
+</main>
+
+<footer class="site-foot">
+  <div class="wrap">
+    <div class="foot-grid">
+      <div>
+        <p class="foot-brand"><img src="img/icons/rooster-320.webp" alt="" width="44" height="44">Pool Master Counter</p>
+        <p class="foot-tag">Don't get cocky!</p>
+      </div>
+      <nav aria-label="This site">
+        <h2>This site</h2>
+        <ul>
+          <li><a href="index.html">The story</a></li>
+          <li><a href="features.html">All features</a></li>
+          <li><a href="organizers.html">For organizers</a></li>
+          <li><a href="faq.html">Privacy &amp; offline FAQ</a></li>
+        </ul>
+      </nav>
+      <nav aria-label="The app">
+        <h2>The app</h2>
+        <ul>
+          <li><a href="https://poolmastercounter.com/play">Play now - free</a></li>
+          <li><a href="https://poolmastercounter.com/play?start=counter">Just a counter</a></li>
+          <li><a href="https://poolmastercounter.com">Front page</a></li>
+        </ul>
+      </nav>
+    </div>
+    <div class="fine">
+      <span>Every screen here is the real app. The players are made up.</span>
+      <span><a href="https://lucas1313-git.github.io/pool-counter-marketing/investors.html">For investors</a> · <a href="https://lucas1313-git.github.io/pool-counter-marketing/business-plan.html">Business plan</a></span>
+    </div>
+  </div>
+</footer>
+<!-- 📊 the site's anonymous usage tracking (the main site's js/analytics.js - on poolmastercounter.com/marketing/; elsewhere the file isn't there and nothing is sent) -->
+<script>window.PMC_PAGE = "marketing-story";</script>
+<script src="../js/analytics.js?v=mkt1" defer></script>
 </body>
 </html>

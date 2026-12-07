@@ -45,7 +45,8 @@ function forWebsite(rel, code) {
     m.start_url = "play";
     return JSON.stringify(m, null, 2) + "\n";
   }
-  if (path.extname(rel) === ".html" && rel !== "welcome.html") return code.split('href="index.html"').join('href="play"');
+  // (marketing/'s own index.html is its story page, not the scoreboard)
+  if (path.extname(rel) === ".html" && rel !== "welcome.html" && rel.indexOf("marketing/") !== 0) return code.split('href="index.html"').join('href="play"');
   return code;
 }
 const DIRS = ["css", "js", "languages", "icons", "camera", "data", "settings", "rules", "docs/screenshots",
