@@ -23238,7 +23238,8 @@
     badge.classList.toggle("hidden", !readOnly);
     if (readOnly) badge.textContent = T("db.readOnlyBadge", { name: s.spaceName });
     setPanelSummary("online-db-panel", online ? T("db.summaryOnline", { name: s.spaceName }) : T("db.summaryLocal"));
-    document.getElementById("db-unavailable").classList.toggle("hidden", onlineDb.here !== false || online);
+    document.getElementById("db-unavailable").classList.toggle("hidden", onlineDb.here !== false || onlineDb.soon || online);
+    document.getElementById("db-not-yet").classList.toggle("hidden", !onlineDb.soon || online);
     document.getElementById("db-controls").classList.toggle("hidden", !(onlineDb.here || online));
     var wantSpace = online || onlineDb.asked;
     Array.prototype.forEach.call(document.querySelectorAll('input[name="db-mode"]'), function (r) { r.checked = r.value === (wantSpace ? "space" : "local"); r.disabled = onlineDb.busy; });
@@ -23374,7 +23375,8 @@
     if (!sync || typeof indexedDB === "undefined" || !PMCBigStore.available()) { onlineDb.here = false; renderOnlineDb(); return; }
     sync.onChange(renderOnlineDb);
     sync.configure({ keys: onlineDbKeys(), big: ONLINE_DB_BIG, contactsKey: CONTACTS_KEY });
-    sync.available().then(function (yes) { onlineDb.here = !!yes; renderOnlineDb(); });
+    // ("soon": this site's backend doesn't have the sessions yet - the panel says so, nothing to pick)
+    sync.available().then(function (yes) { onlineDb.here = yes === true; onlineDb.soon = yes === "soon"; renderOnlineDb(); });
     Array.prototype.forEach.call(document.querySelectorAll('input[name="db-mode"]'), function (radio) {
       radio.addEventListener("change", function () {
         if (!radio.checked) return;
@@ -23413,7 +23415,7 @@
     // (the address's #online-db - back from signing in: the panel open, ☁️ An online session picked)
     if (location.hash === "#online-db") {
       expandAndScrollToPanel("online-db-panel", "btn-toggle-online-db-panel");
-      if (sync.state().mode !== "space") { onlineDb.asked = true; sync.available().then(function (yes) { if (yes) loadOnlineDbAccount(); }); }
+      if (sync.state().mode !== "space") { onlineDb.asked = true; sync.available().then(function (yes) { if (yes === true) loadOnlineDbAccount(); }); }
     }
     renderOnlineDb();
   }

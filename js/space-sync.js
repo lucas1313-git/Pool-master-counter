@@ -165,7 +165,16 @@
   var availablePromise = null;
   function available() {
     if (!availablePromise) {
-      availablePromise = /^https?:$/.test(location.protocol) ? api("GET", "config").then(function (r) { if (!r.ok) availablePromise = null; return r.ok; }) : Promise.resolve(false);
+      // → true | false (no accounts backend on this site) | "soon" (the backend is there, without the
+      //   sessions yet: an older version answers "no such endpoint" where a current one says "not signed in")
+      availablePromise = /^https?:$/.test(location.protocol) ? api("GET", "config").then(function (r) {
+        if (!r.ok) { availablePromise = null; return false; }
+        return api("GET", "spaces").then(function (s) {
+          if (!s.ok && s.status === 404) return "soon";
+          if (!s.ok && (s.status === 0 || s.status >= 500)) availablePromise = null;
+          return true;
+        });
+      }) : Promise.resolve(false);
     }
     return availablePromise;
   }

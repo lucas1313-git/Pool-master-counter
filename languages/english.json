@@ -3648,5 +3648,7 @@
   "acct.adAccountFacts": "since {{date}} · owns {{owned}} · in {{in}}",
   "acct.adTheirSpaces": "Their sessions",
   "acct.adNoSpaces": "In no session.",
-  "acct.adNotForYou": "This page is for the site's managers."
+  "acct.adNotForYou": "This page is for the site's managers.",
+  "db.notYet": "The online database isn't switched on yet on this site. Until it is, the app keeps its data on this device.",
+  "acct.mgNotYet": "Online sessions aren't switched on yet on this site."
 }

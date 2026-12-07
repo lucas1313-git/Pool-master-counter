@@ -3648,5 +3648,7 @@
   "acct.adAccountFacts": "mula {{date}} · may-ari ng {{owned}} · kasali sa {{in}}",
   "acct.adTheirSpaces": "Mga session nila",
   "acct.adNoSpaces": "Wala sa kahit anong session.",
-  "acct.adNotForYou": "Para sa mga site manager ang page na ito."
+  "acct.adNotForYou": "Para sa mga site manager ang page na ito.",
+  "db.notYet": "Hindi pa naka-on ang online database sa site na ito. Hangga't hindi pa, sa device na ito itinatago ng app ang data nito.",
+  "acct.mgNotYet": "Hindi pa naka-on ang mga online session sa site na ito."
 }
