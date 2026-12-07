@@ -327,6 +327,7 @@ try {
   r = await call('POST', '/spaces', { name: 'Second table' });
   assert.equal(r.status, 201);
   const second: string = r.json.space.id;
+  const secondCode: string = r.json.space.inviteCode;
   r = await call('POST', '/spaces', { name: 'Third table' });
   const third: string = r.json.space.id;
   r = await call('POST', `/spaces/${third}/invites`, { email: 'player@example.com', playerName: 'Pat Invited' });
@@ -364,6 +365,27 @@ try {
   r = await call('GET', '/spaces/invite-requests');
   assert.deepEqual((r.json.inviteRequests as Array<{ status: string }>).map((x) => x.status).sort(), ['accepted', 'pending', 'pending', 'pending']);
   step('the manager views and adds (one click, linked to the name; the link then dead); an email invitation with a name joined by itself at GET /spaces');
+
+  // ---- a removal sticks (security review 2026-12-07): every new statement shape on D1 ----
+  cookie = ownerCookie;
+  const members2 = (await call('GET', `/spaces/${second}`)).json.space.members as Array<{ userId: string; email: string }>;
+  const playerId = members2.find((m) => m.email === 'player@example.com')!.userId;
+  assert.equal((await call('POST', `/spaces/${second}/invites`, { email: 'player@example.com' })).status, 202); // waiting for the player
+  assert.equal((await call('POST', `/spaces/${second}/members/${playerId}/role`, { role: 'manager' })).status, 200);
+  cookie = playerCookie;
+  assert.equal((await call('POST', `/spaces/${second}/invites`, { email: 'friend@example.com', playerName: 'Friend' })).status, 202);
+  cookie = ownerCookie;
+  assert.equal((await call('POST', `/spaces/${second}/members/${playerId}/role`, { role: 'player' })).status, 200);
+  r = await call('GET', `/spaces/${second}`);
+  assert.deepEqual((r.json.space.invites as Array<{ playerName: string | null }>).map((i) => i.playerName), [null]); // the former manager's went
+  assert.equal((await call('POST', `/spaces/${second}/members/${playerId}/remove`, {})).status, 204);
+  assert.deepEqual((await call('GET', `/spaces/${second}`)).json.space.invites, []); // ...and the one waiting for the removed player
+  cookie = playerCookie;
+  r = await call('GET', '/spaces');
+  assert.equal((r.json.spaces as Array<{ id: string }>).some((s) => s.id === second), false);
+  r = await call('POST', '/spaces/join', { inviteCode: secondCode });
+  assert.equal(r.status, 404, JSON.stringify(r.json));
+  step('a removal sticks: a manager made a player -> their invitation revoked; removed -> the one waiting for them revoked, the old code -> 404');
 
   cookie = ownerCookie;
   assert.equal((await call('POST', `${S}/members/${(await call('GET', S)).json.space.members[1].userId}/player`, { playerName: 'Pat' })).status, 200);

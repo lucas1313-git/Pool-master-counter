@@ -751,8 +751,9 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
       const manager = await findSessionManagerByEmail(d.db, managerEmail);
       if (!manager || manager.id === who.user.id) return; // (nobody asks themselves)
       if (!(await addressInviteRequest(d.db, id, manager.id))) return;
-      // (the token only in this email's link: /manage takes it out of the address bar at once)
-      await d.email.send(inviteRequestEmail(manager.email, `${d.config.appOrigin}/manage?request=${token}`, who.user.email));
+      // (the token only in this email's link: /manage takes it out of the address bar at once; who asks is shown
+      // there, never in the email - security review 2026-12-07, finding 4)
+      await d.email.send(inviteRequestEmail(manager.email, `${d.config.appOrigin}/manage?request=${token}`));
     });
     return c.json({ ok: true, message: INVITE_REQUEST_SENT }, 202);
   });

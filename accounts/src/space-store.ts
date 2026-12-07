@@ -293,6 +293,7 @@ export async function removeMember(
   now: number,
 ): Promise<boolean> {
   const roles: SpaceRole[] = seenRole === 'manager' ? ['owner'] : ['owner', 'manager'];
+  const target = await db.prepare('SELECT email FROM users WHERE id = ?1').bind(targetId).first<{ email: string }>();
   const [removed] = await db.batch([
     db
       .prepare(
@@ -301,15 +302,21 @@ export async function removeMember(
       )
       .bind(spaceId, targetId, seenRole, actor.userId, sm(actor)),
     closeRequestsOfFormerMember(db, spaceId, targetId, actor.userId, now),
+    ...(target ? [closeInvitesToFormerMember(db, spaceId, targetId, inviteEmailHash(target.email), actor.userId, now)] : []),
+    closeInvitesOfFormerManager(db, spaceId, targetId, actor.userId, now),
   ]);
-  return changes(removed) === 1;
+  // (at least 1, not exactly: D1 counts the roster link the foreign key deletes with the member - one member row
+  // at most matches the key. Exactly 1 answered 409 on Workers after the removal had happened, and left out its
+  // audit row, which joinWithCode reads: security review 2026-12-07, finding 5)
+  return changes(removed) >= 1;
 }
 
 /**
  * After a removal (or leaving): the person's pending requests in that space are closed, if they are no
  * longer a member. Otherwise an old "make me a manager" request, still listed, could be approved without
  * anyone noticing it brings back - as a manager - someone who was just removed (security review
- * 2026-12-06). They can still ask again with an invite code.
+ * 2026-12-06). Since joining with the code is immediate (2026-12-07), a removed person can't use the code
+ * they knew either (joinWithCode) - only a new one, or a manager letting them in.
  */
 function closeRequestsOfFormerMember(db: SqlDatabase, spaceId: string, userId: string, actorId: string, now: number): SqlStatement {
   return db
@@ -321,7 +328,50 @@ function closeRequestsOfFormerMember(db: SqlDatabase, spaceId: string, userId: s
     .bind(spaceId, userId, now, actorId);
 }
 
-/** Owner or site manager: makes a (non-owner, not themselves) member a manager or a player. */
+/**
+ * After a removal: the invitations waiting for the removed person's address in that space are closed (revoked),
+ * if they are no longer a member - an invitation made before the removal would otherwise bring them back by
+ * itself at their next sign-in (or by Accept). One made after it is a manager's new choice (security review
+ * 2026-12-07, finding 2).
+ */
+function closeInvitesToFormerMember(
+  db: SqlDatabase,
+  spaceId: string,
+  userId: string,
+  emailHash: string,
+  actorId: string,
+  now: number,
+): SqlStatement {
+  return db
+    .prepare(
+      `UPDATE space_invites SET status = 'revoked', decided_at = ?3, decided_by = ?4
+       WHERE space_id = ?1 AND email_hash = ?5 AND status = 'pending'
+         AND NOT EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = ?1 AND m.user_id = ?2)`,
+    )
+    .bind(spaceId, userId, now, actorId, emailHash);
+}
+
+/**
+ * When someone stops running a space (removed, made a player, or leaving): the invitations they sent there and
+ * that still wait are revoked - an invitation only works while whoever sent it still owns or manages the space.
+ * Otherwise a manager about to be removed could invite a second address of their own, under a roster name, and
+ * be back in by itself even after the owner made a new code (security review 2026-12-07, finding 3). A hand-over
+ * leaves the old owner a manager: nothing changes for them.
+ */
+function closeInvitesOfFormerManager(db: SqlDatabase, spaceId: string, userId: string, actorId: string, now: number): SqlStatement {
+  return db
+    .prepare(
+      `UPDATE space_invites SET status = 'revoked', decided_at = ?3, decided_by = ?4
+       WHERE space_id = ?1 AND invited_by = ?2 AND status = 'pending'
+         AND NOT EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = ?1 AND m.user_id = ?2 AND m.role IN ('owner', 'manager'))`,
+    )
+    .bind(spaceId, userId, now, actorId);
+}
+
+/**
+ * Owner or site manager: makes a (non-owner, not themselves) member a manager or a player. A manager made a
+ * player: the invitations they sent there and that still wait are revoked (closeInvitesOfFormerManager).
+ */
 export async function setMemberRole(
   db: SqlDatabase,
   spaceId: string,
@@ -330,24 +380,30 @@ export async function setMemberRole(
   actor: Actor,
   now: number,
 ): Promise<boolean> {
-  const r = await db
-    .prepare(
-      `UPDATE space_members SET role = ?3, updated_at = ?4
-       WHERE space_id = ?1 AND user_id = ?2 AND role IN ('manager', 'player') AND user_id <> ?5 AND ${live(1)}
-         AND ${authority(1, 5, 6, ['owner'])}`,
-    )
-    .bind(spaceId, targetId, role, now, actor.userId, sm(actor))
-    .run();
-  return r.meta.changes === 1;
+  const [changed] = await db.batch([
+    db
+      .prepare(
+        `UPDATE space_members SET role = ?3, updated_at = ?4
+         WHERE space_id = ?1 AND user_id = ?2 AND role IN ('manager', 'player') AND user_id <> ?5 AND ${live(1)}
+           AND ${authority(1, 5, 6, ['owner'])}`,
+      )
+      .bind(spaceId, targetId, role, now, actor.userId, sm(actor)),
+    closeInvitesOfFormerManager(db, spaceId, targetId, actor.userId, now),
+  ]);
+  return changes(changed) === 1;
 }
 
-/** A member leaves. Not the owner: they transfer the space first. */
+/** A member leaves. Not the owner: they transfer the space first. A manager's waiting invitations go with them. */
 export async function leaveSpace(db: SqlDatabase, spaceId: string, userId: string, now: number): Promise<boolean> {
   const [left] = await db.batch([
     db.prepare("DELETE FROM space_members WHERE space_id = ?1 AND user_id = ?2 AND role <> 'owner'").bind(spaceId, userId),
     closeRequestsOfFormerMember(db, spaceId, userId, userId, now),
+    closeInvitesOfFormerManager(db, spaceId, userId, userId, now),
   ]);
-  return changes(left) === 1;
+  // (at least 1: D1 counts the roster link deleted with the member - see removeMember. Exactly 1 answered 409 on
+  // Workers for a linked member, and its "member_left" row - what keeps invitations from pulling them back in by
+  // themselves - was never written)
+  return changes(left) >= 1;
 }
 
 // ---- requests --------------------------------------------------------------------------------
@@ -376,6 +432,12 @@ export async function findSpaceByInviteCode(db: SqlDatabase, code: string): Prom
  * away"): the user is a player at once - only while the code is still the space's (a code regenerated a moment
  * ago lets nobody in), the space is live and not full; checked in the insert itself. Their own pending join
  * requests there (made before joining was immediate) are closed. True when they weren't a member before.
+ *
+ * Not someone removed from the space since its code was last made (security review 2026-12-07, finding 1): they
+ * know the code - it used to let them only ask again, which a manager had to approve; now it would undo the
+ * removal in one click. A new code (whoever the manager gives it to), an invitation or an emailed request a
+ * manager adds lets them in again; once let back in that way, the old removal no longer counts. Read from the
+ * audit trail by event order (`id`): `member_removed` (target), `invite_code_regenerated`, and the ways back in.
  */
 export async function joinWithCode(
   db: SqlDatabase,
@@ -388,6 +450,13 @@ export async function joinWithCode(
          SELECT ?1, ?2, 'player', ?2, ?3, ?3
          WHERE EXISTS (SELECT 1 FROM spaces s WHERE s.id = ?1 AND s.invite_code = ?4 AND s.deleted_at IS NULL)
            AND (SELECT COUNT(*) FROM space_members c WHERE c.space_id = ?1) < ?5
+           AND NOT EXISTS (
+             SELECT 1 FROM space_events r
+             WHERE r.space_id = ?1 AND r.target_user_id = ?2 AND r.type = 'member_removed'
+               AND r.id > COALESCE((SELECT MAX(g.id) FROM space_events g WHERE g.space_id = ?1 AND g.type = 'invite_code_regenerated'), 0)
+               AND NOT EXISTS (SELECT 1 FROM space_events b
+                               WHERE b.space_id = ?1 AND b.target_user_id = ?2 AND b.id > r.id
+                                 AND b.type IN ('invite_accepted', 'invite_request_accepted', 'request_approved')))
          ON CONFLICT (space_id, user_id) DO NOTHING`,
       )
       .bind(input.spaceId, input.userId, input.now, input.code, MAX_MEMBERS_PER_SPACE),
@@ -1621,7 +1690,8 @@ export async function cleanupSpaces(db: SqlDatabase, now: number): Promise<void>
       .prepare('DELETE FROM spaces WHERE id = ?1 AND deleted_at IS NOT NULL AND deleted_at <= ?2')
       .bind(id, now - PURGE_AFTER_MS)
       .run();
-    if (gone.meta.changes === 1) await recordSpaceEvent(db, { type: 'space_purged', spaceId: id, actorUserId: null }, now);
+    // (at least 1: D1 counts every row the foreign keys delete or clear with the space)
+    if (gone.meta.changes >= 1) await recordSpaceEvent(db, { type: 'space_purged', spaceId: id, actorUserId: null }, now);
   }
 
   const tombstoneCutoff = now - TOMBSTONE_TTL_MS;

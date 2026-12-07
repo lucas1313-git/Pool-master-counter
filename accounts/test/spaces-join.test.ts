@@ -8,12 +8,13 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { sha256Hex } from '../src/crypto.ts';
-import { inviteRequestEmailHash } from '../src/space-store.ts';
+import { inviteRequestEmailHash, removeMember } from '../src/space-store.ts';
 import type { Harness, Reply } from './helpers.ts';
 import {
   count,
   createSpace,
   expectStatus,
+  joinVia,
   legacyJoinRequest,
   person,
   roleIn,
@@ -193,9 +194,12 @@ describe('request an invitation (a manager\'s email, a player name)', () => {
     assert.equal(rows.some((r: any) => JSON.stringify(r).includes(token)), false);
   });
 
-  it('the email: who asks (their confirmed address) and a one-time link to /manage - never the player name or a session name', async () => {
+  // (security review 2026-12-07, finding 4: the requester's address was in it - an address is text its owner picks,
+  // "refund-of-499.call-1-800-555-0199@billing-desk.example", sent from our domain to any Club manager. Who asks is on
+  // the page the link opens, after signing in, like every other notice of ours: they only say where to look.)
+  it('the email: a one-time link to /manage - never who asks, the player name or a Club name', async () => {
     const w = await world(h);
-    const asker = await person(h, 'asker@example.com');
+    const asker = await person(h, 'refund-of-499.call-1-800-555-0199@billing-desk.example');
     await ask(asker, w.owner.user.email, 'Call 555-0199 URGENT refund');
     await h.settle();
     const mail = h.outbox.latest(w.owner.user.email, 'invite-request')!;
@@ -205,9 +209,13 @@ describe('request an invitation (a manager\'s email, a player name)', () => {
       assert.equal(part.includes('URGENT'), false);
       assert.equal(part.includes(SPACE_NAME), false);
       assert.equal(part.includes(SPACE_NAME.replace("'", '&#39;')), false);
+      assert.equal(part.includes('billing-desk'), false);
+      assert.equal(part.includes('1-800-555-0199'), false);
     }
-    assert.ok(mail.text.includes('asker@example.com'));
-    assert.ok(mail.html.includes('asker@example.com'));
+    // ...the page the link opens says who it is
+    const view = await w.owner.client.post('/spaces/invite-requests/view', { token: requestToken(w.owner.user.email) });
+    expectStatus(view, 200);
+    assert.equal(view.json.request.requesterEmail, 'refund-of-499.call-1-800-555-0199@billing-desk.example');
   });
 
   it('only the addressed manager, signed in, can open or answer it: one 404 for everyone else; opening changes nothing', async () => {
@@ -496,5 +504,140 @@ describe('email invitations join by themselves (➕ from the contacts)', () => {
     const mail = h.outbox.latest('nobody@example.com', 'space-invite')!;
     assert.equal(mail.text.includes('Nob'), false);
     assert.equal(mail.text.includes(SPACE_NAME), false);
+  });
+});
+
+// Security review 2026-12-07 (docs/security-review-2026-12-07-clubs-join.md): since joining with the code is
+// immediate, a removal must not be undone by something the removed person (or a former manager) already holds.
+describe('a removal sticks (security review 2026-12-07)', () => {
+  // Finding 1: the removed member knows the code - before, it only let them ask again; now it let them straight back in.
+  it("a member removed from a Club can't walk back in with the code they know: the same 404 as a wrong code, until the code is new", async () => {
+    const w = await world(h);
+    const wrong = await w.outsider.client.post('/spaces/join', { inviteCode: 'ZZZZZ-ZZZZZ-ZZZZZ-ZZZZZ' });
+    expectStatus(wrong, 404, 'a wrong code');
+    expectStatus(await w.manager.client.post(`/spaces/${w.spaceId}/members/${w.player.user.id}/remove`, {}), 204);
+    for (const as of ['player', 'manager'] as const) {
+      const back = await w.player.client.post('/spaces/join', { inviteCode: w.inviteCode, as });
+      expectStatus(back, 404, `back as ${as}`);
+      assert.deepEqual(back.json, wrong.json);
+    }
+    assert.equal(await roleIn(h, w.spaceId, w.player.user.id), null);
+    assert.equal(await count(h, "SELECT COUNT(*) AS n FROM space_requests WHERE user_id = ?1 AND status = 'pending'", w.player.user.id), 0);
+    // a manager removed by the site manager: the same
+    expectStatus(await w.admin.client.post(`/spaces/${w.spaceId}/members/${w.manager.user.id}/remove`, {}), 204);
+    expectStatus(await w.manager.client.post('/spaces/join', { inviteCode: w.inviteCode }), 404, 'the removed manager');
+    // someone who LEFT comes back with it (their own choice both times), and a newcomer gets in as before
+    const leaver = await person(h);
+    await joinVia(w.owner.client, leaver.client, w.spaceId, w.inviteCode);
+    expectStatus(await leaver.client.post(`/spaces/${w.spaceId}/leave`, {}), 204);
+    expectStatus(await leaver.client.post('/spaces/join', { inviteCode: w.inviteCode }), 200, 'the leaver, back');
+    expectStatus(await w.outsider.client.post('/spaces/join', { inviteCode: w.inviteCode }), 200, 'a newcomer');
+    // a new code: whoever the manager gives it to is let in - the removed player too
+    const fresh = await w.owner.client.post(`/spaces/${w.spaceId}/invite-code`, {});
+    expectStatus(fresh, 200);
+    expectStatus(await w.player.client.post('/spaces/join', { inviteCode: fresh.json.inviteCode }), 200, 'with the new code');
+    assert.equal(await roleIn(h, w.spaceId, w.player.user.id), 'player');
+  });
+
+  it('a manager letting them back in afterwards counts: invited again, they can later leave and come back with the code', async () => {
+    const w = await world(h);
+    expectStatus(await w.owner.client.post(`/spaces/${w.spaceId}/members/${w.player.user.id}/remove`, {}), 204);
+    // (an invitation made after the removal is the manager's own new choice: it joins by itself)
+    expectStatus(await w.manager.client.post(`/spaces/${w.spaceId}/invites`, { email: w.player.user.email }), 202);
+    await w.player.client.get('/spaces');
+    assert.equal(await roleIn(h, w.spaceId, w.player.user.id), 'player');
+    expectStatus(await w.player.client.post(`/spaces/${w.spaceId}/leave`, {}), 204);
+    expectStatus(await w.player.client.post('/spaces/join', { inviteCode: w.inviteCode }), 200);
+    // removed a second time: out again
+    expectStatus(await w.owner.client.post(`/spaces/${w.spaceId}/members/${w.player.user.id}/remove`, {}), 204);
+    expectStatus(await w.player.client.post('/spaces/join', { inviteCode: w.inviteCode }), 404);
+  });
+
+  // Finding 2: an invitation already waiting for the removed person's address brought them back by itself.
+  it('removing a member closes the invitations waiting for their address there: none brings them back, by itself or by hand', async () => {
+    const w = await world(h);
+    expectStatus(await w.manager.client.post(`/spaces/${w.spaceId}/invites`, { email: w.player.user.email.toUpperCase(), playerName: 'Pat' }), 202);
+    // a removal the SQL refuses (the role changed meanwhile) closes nothing
+    assert.equal(await removeMember(h.db, w.spaceId, w.player.user.id, 'manager', { userId: w.owner.user.id, siteManager: false }, h.now), false);
+    assert.equal(await count(h, "SELECT COUNT(*) AS n FROM space_invites WHERE status = 'pending'"), 1);
+    expectStatus(await w.owner.client.post(`/spaces/${w.spaceId}/members/${w.player.user.id}/remove`, {}), 204);
+    assert.deepEqual((await w.player.client.get('/spaces')).json.spaces, []);
+    assert.deepEqual((await w.player.client.get('/spaces/invites')).json.invites, []);
+    assert.equal(await roleIn(h, w.spaceId, w.player.user.id), null);
+    assert.equal(await count(h, "SELECT COUNT(*) AS n FROM space_invites WHERE status = 'revoked'"), 1);
+    assert.equal(await count(h, 'SELECT COUNT(*) AS n FROM space_player_links WHERE player_name = ?1', 'Pat'), 0);
+
+    // by hand: someone who left once (so nothing joins them by itself there), came back, was invited, then removed
+    const p2 = await person(h, 'p2@example.com');
+    await joinVia(w.owner.client, p2.client, w.spaceId, w.inviteCode);
+    expectStatus(await p2.client.post(`/spaces/${w.spaceId}/leave`, {}), 204);
+    expectStatus(await p2.client.post('/spaces/join', { inviteCode: w.inviteCode }), 200);
+    expectStatus(await w.owner.client.post(`/spaces/${w.spaceId}/invites`, { email: 'p2@example.com' }), 202);
+    const waiting = await h.db.prepare("SELECT id FROM space_invites WHERE status = 'pending'").first<{ id: string }>();
+    assert.ok(waiting);
+    expectStatus(await w.owner.client.post(`/spaces/${w.spaceId}/members/${p2.user.id}/remove`, {}), 204);
+    expectStatus(await p2.client.post(`/spaces/invites/${waiting!.id}/accept`, {}), 404, 'the old invitation, by hand');
+    assert.equal(await roleIn(h, w.spaceId, p2.user.id), null);
+    // invitations to other addresses are left alone
+    expectStatus(await w.owner.client.post(`/spaces/${w.spaceId}/invites`, { email: 'someone.else@example.com' }), 202);
+    expectStatus(await w.owner.client.post(`/spaces/${w.spaceId}/members/${w.manager.user.id}/remove`, {}), 204);
+    const other = await person(h, 'someone.else@example.com');
+    assert.equal(await roleIn(h, w.spaceId, other.user.id), 'player');
+  });
+
+  // Finding 5: on D1 (Workers), a member linked to a roster name - every player added from the contacts or by an
+  // emailed request is - left or was removed with a 409, after it had happened, and without the audit row the
+  // rules above read. (The Node adapter now counts changes as D1 does, foreign-key cascades included.)
+  it('a member linked to a roster name leaves or is removed like anyone (204), on record: no invitation pulls them back, no old code lets them in', async () => {
+    const w = await world(h);
+    expectStatus(await w.owner.client.post(`/spaces/${w.spaceId}/invites`, { email: 'lefty@example.com', playerName: 'Lefty' }), 202);
+    const lefty = await person(h, 'lefty@example.com');
+    assert.equal((await lefty.client.get('/spaces')).json.spaces[0].playerName, 'Lefty');
+    expectStatus(await lefty.client.post(`/spaces/${w.spaceId}/leave`, {}), 204, 'leaving, linked');
+    assert.equal(await count(h, "SELECT COUNT(*) AS n FROM space_events WHERE type = 'member_left' AND actor_user_id = ?1", lefty.user.id), 1);
+    expectStatus(await w.owner.client.post(`/spaces/${w.spaceId}/invites`, { email: 'lefty@example.com' }), 202);
+    await lefty.client.get('/spaces');
+    assert.equal(await roleIn(h, w.spaceId, lefty.user.id), null, 'a new invitation waits for their click');
+    assert.equal((await lefty.client.get('/spaces/invites')).json.invites.length, 1);
+
+    expectStatus(await w.owner.client.post(`/spaces/${w.spaceId}/members/${w.player.user.id}/player`, { playerName: 'Pat' }), 200);
+    expectStatus(await w.owner.client.post(`/spaces/${w.spaceId}/members/${w.player.user.id}/remove`, {}), 204, 'removing, linked');
+    assert.equal(await count(h, "SELECT COUNT(*) AS n FROM space_events WHERE type = 'member_removed' AND target_user_id = ?1", w.player.user.id), 1);
+    assert.equal(await count(h, 'SELECT COUNT(*) AS n FROM space_player_links WHERE user_id = ?1', w.player.user.id), 0);
+    expectStatus(await w.player.client.post('/spaces/join', { inviteCode: w.inviteCode }), 404, 'the old code');
+    // (what D1 answers for a delete that takes a linked row with it - and now the Node adapter too)
+    await h.db.prepare("INSERT INTO space_members (space_id, user_id, role, added_by, created_at, updated_at) VALUES (?1, ?2, 'player', NULL, 1, 1)").bind(w.spaceId, w.player.user.id).run();
+    await h.db.prepare('INSERT INTO space_player_links (space_id, user_id, player_name, linked_by, created_at) VALUES (?1, ?2, ?3, NULL, 1)').bind(w.spaceId, w.player.user.id, 'Pat').run();
+    const gone = await h.db.prepare('DELETE FROM space_members WHERE space_id = ?1 AND user_id = ?2').bind(w.spaceId, w.player.user.id).run();
+    assert.equal(gone.meta.changes, 2);
+  });
+
+  // Finding 3: a removed manager's invitations - to a second address of their own, say - still let them in by name.
+  it("a manager removed, made a player or leaving: the invitations they sent there stop; the owner's stay", async () => {
+    for (const how of ['remove', 'demote', 'leave'] as const) {
+      h.close();
+      h = spaceHarness();
+      const w = await world(h);
+      const sock = `sock-${how}@example.com`;
+      expectStatus(await w.manager.client.post(`/spaces/${w.spaceId}/invites`, { email: sock, playerName: 'Luc' }), 202);
+      expectStatus(await w.owner.client.post(`/spaces/${w.spaceId}/invites`, { email: `kept-${how}@example.com` }), 202);
+      if (how === 'remove') expectStatus(await w.owner.client.post(`/spaces/${w.spaceId}/members/${w.manager.user.id}/remove`, {}), 204);
+      if (how === 'demote') expectStatus(await w.owner.client.post(`/spaces/${w.spaceId}/members/${w.manager.user.id}/role`, { role: 'player' }), 200);
+      if (how === 'leave') expectStatus(await w.manager.client.post(`/spaces/${w.spaceId}/leave`, {}), 204);
+      const s = await person(h, sock);
+      assert.equal(await roleIn(h, w.spaceId, s.user.id), null, `${how}: the former manager's invitation`);
+      assert.deepEqual((await s.client.get('/spaces/invites')).json.invites, [], how);
+      assert.equal(await count(h, 'SELECT COUNT(*) AS n FROM space_player_links WHERE player_name = ?1', 'Luc'), 0, how);
+      const kept = await person(h, `kept-${how}@example.com`);
+      assert.equal(await roleIn(h, w.spaceId, kept.user.id), 'player', `${how}: the owner's invitation`);
+    }
+    // a hand-over leaves the old owner a manager: their invitations go on
+    h.close();
+    h = spaceHarness();
+    const w = await world(h);
+    expectStatus(await w.owner.client.post(`/spaces/${w.spaceId}/invites`, { email: 'after-transfer@example.com' }), 202);
+    expectStatus(await w.owner.client.post(`/spaces/${w.spaceId}/transfer`, { userId: w.manager.user.id }), 200);
+    const t = await person(h, 'after-transfer@example.com');
+    assert.equal(await roleIn(h, w.spaceId, t.user.id), 'player');
   });
 });

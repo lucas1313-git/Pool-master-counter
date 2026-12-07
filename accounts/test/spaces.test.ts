@@ -691,9 +691,13 @@ describe('members, leaving and roster links', () => {
     assert.equal(approve.json.error, 'not_pending');
     assert.equal(await roleIn(h, w.spaceId, w.player.user.id), null);
     assert.equal((await w.admin.client.get('/admin/requests')).json.requests.length, 0);
-    // they can still come back with the code (as a player - in at once)
-    expectStatus(await w.player.client.post('/spaces/join', { inviteCode: w.inviteCode }), 200, 'back with the code');
+    // not with the code they knew (security review 2026-12-07: joining is immediate now, so that would undo the
+    // removal) - with a new one, yes (as a player, in at once)
+    expectStatus(await w.player.client.post('/spaces/join', { inviteCode: w.inviteCode }), 404, 'back with the old code');
+    const fresh = await w.owner.client.post(`/spaces/${w.spaceId}/invite-code`, {});
+    expectStatus(await w.player.client.post('/spaces/join', { inviteCode: fresh.json.inviteCode }), 200, 'back with a new code');
     assert.equal(await roleIn(h, w.spaceId, w.player.user.id), 'player');
+    w.inviteCode = fresh.json.inviteCode;
 
     // leaving: the same
     const other = await person(h);

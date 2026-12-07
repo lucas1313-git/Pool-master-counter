@@ -163,7 +163,7 @@ success answers. `400 invalid_input` (with `field`), `401`, `403 email_not_verif
 |---|---|---|
 | `POST /spaces` | `{ name }` (1-80 characters after trimming; no control, bidi-override or invisible characters; emoji fine) | **`201 { space }`** (view; I'm the owner; empty; a fresh invite code). `409 limit_reached` (I own `SPACES_PER_USER` spaces - deleted ones count until purged - or I'm in 200 spaces) |
 | `GET /spaces` | | **`200 { siteManager, spaces: [summary] }`** - the spaces I'm a member of (not deleted), oldest first. Email invitations to my confirmed address become memberships first (see "Invite by email") |
-| `POST /spaces/join` | `{ inviteCode, as?: "player" \| "manager" }` (code in any case, with or without dashes/spaces; `O`→`0`, `I`/`L`→`1`) | **`200 { space: summary, role }`** - I'm a player at once (2026-12-07); the same answer when I'm in it already, whatever my role. `as: "manager"`: a player at once too, plus a manager request: **`202 { space, role, request: { id, kind, status, spaceName, createdAt } }`** (the same pending request again if there was one). `404 not_found` (`field: "inviteCode"`: no live space has that code - typos, old or regenerated codes and deleted spaces alike; the same body). `409 already_member` (as manager: already manager/owner). `409 limit_reached` (the space has 500 members, I'm in 200 spaces, or - as manager - 200 requests wait). My pending join request there, if one was made before, is closed (`superseded`) |
+| `POST /spaces/join` | `{ inviteCode, as?: "player" \| "manager" }` (code in any case, with or without dashes/spaces; `O`→`0`, `I`/`L`→`1`) | **`200 { space: summary, role }`** - I'm a player at once (2026-12-07); the same answer when I'm in it already, whatever my role. `as: "manager"`: a player at once too, plus a manager request: **`202 { space, role, request: { id, kind, status, spaceName, createdAt } }`** (the same pending request again if there was one). `404 not_found` (`field: "inviteCode"`: no live space has that code - typos, old or regenerated codes and deleted spaces alike; the same body - and the same for someone **removed** from that space since its code was last made: a new code, an invitation or an emailed request a manager adds lets them in again; security review 2026-12-07). `409 already_member` (as manager: already manager/owner). `409 limit_reached` (the space has 500 members, I'm in 200 spaces, or - as manager - 200 requests wait). My pending join request there, if one was made before, is closed (`superseded`) |
 | `GET /spaces/requests` | | **`200 { requests: [my request] }`** - my 50 newest |
 | `POST /spaces/requests/:requestId/cancel` | `{}` | **`200 { request: { id, kind, status: "cancelled" } }`**. `404` (not mine, or not pending) |
 | `POST /spaces/invite-requests` | `{ managerEmail, playerName }` (a manager's address; the name I'd like on the scoreboard, 1-80 characters) | **`202 { ok: true, message: "If that email belongs to a Club manager, they'll get your request." }`** - always, whether the address is a manager's, an account's that manages nothing, or nobody's. `400 invalid_input` (`field`), `429 rate_limited` (see "Request an invitation") |
@@ -184,14 +184,14 @@ success answers. `400 invalid_input` (with `field`), `401`, `403 email_not_verif
 | `POST /spaces/:id/rename` | owner | `{ name }` | **`200 { space }`**. `403`, `404`, `409 conflict` (changed meanwhile - reload) |
 | `POST /spaces/:id/invite-code` | owner, managers | `{}` | **`200 { inviteCode }`** - the old code stops working at once. `403`, `404` |
 | `POST /spaces/:id/transfer` | owner | `{ userId }` (a manager or player of this space) | **`200 { space }`** - the target is owner, the old owner a manager (the view is the caller's after the change). `404` (not a member), `409 conflict` (already the owner, or changed meanwhile), `409 limit_reached` (the target owns the maximum), `403` |
-| `POST /spaces/:id/leave` | managers, players | `{}` | **`204`** - my pending requests in this space are closed (`superseded`). `409 owner_must_transfer`. `404` |
+| `POST /spaces/:id/leave` | managers, players | `{}` | **`204`** - my pending requests in this space are closed (`superseded`); a manager's own invitations still waiting there are revoked. `409 owner_must_transfer`. `404` |
 | `POST /spaces/:id/delete` | owner | `{}` | **`200 { ok: true, deletedAt, purgeAt }`** - hidden from everyone at once; purged after 30 days (until then a site manager can restore it). `403`, `404` |
 | `GET /spaces/:id/events?before=&limit=` | owner, managers | | **`200 { events: [event], before }`** - newest first, `limit` 1-100 (default 50); pass `before` back for the next page (`null` at the end). `403`, `404` |
 | `POST /spaces/:id/request-manager` | players | `{}` | **`202 { request }`** (as `join`'s). `409 already_member` (manager/owner), `409 limit_reached`, `404` |
 | `POST /spaces/:id/requests/:requestId/approve` | join: owner, managers; manager: owner | `{}` | **`200 { request: { id, kind, status: "approved" } }`** - the person is a player (join) or a manager (manager request; an existing player is upgraded). `404` (no such request in this space), `409 not_pending` (already answered - e.g. by someone else a moment ago), `403 forbidden` (a manager answering a manager request), `403 cannot_decide_own_request`, `409 limit_reached` (space full, or they're in 200 spaces) |
 | `POST /spaces/:id/requests/:requestId/deny` | same | `{}` | **`200 { request: { id, kind, status: "denied" } }`**. Same errors |
-| `POST /spaces/:id/members/:userId/role` | owner | `{ role: "manager" \| "player" }` | **`200 { member: { userId, role } }`**. `403` (not the owner; my own role; the owner's role), `404` (not a member) |
-| `POST /spaces/:id/members/:userId/remove` | players: owner, managers; managers: owner | `{}` | **`204`** - their pending requests in this space are closed (`superseded`): an old "make me a manager" can't bring them back. `403` (myself - use leave; the owner; a manager removing a manager), `404`, `409 conflict` (their role changed meanwhile) |
+| `POST /spaces/:id/members/:userId/role` | owner | `{ role: "manager" \| "player" }` | **`200 { member: { userId, role } }`** - a manager made a player: the invitations they sent there and that still wait are revoked. `403` (not the owner; my own role; the owner's role), `404` (not a member) |
+| `POST /spaces/:id/members/:userId/remove` | players: owner, managers; managers: owner | `{}` | **`204`** - their pending requests in this space are closed (`superseded`): an old "make me a manager" can't bring them back; so are the invitations waiting for their address there, and - a manager - the ones they sent (revoked); and the invite code they knew no longer lets them in (`POST /spaces/join` → `404`) until it's regenerated (security review 2026-12-07). `403` (myself - use leave; the owner; a manager removing a manager), `404`, `409 conflict` (their role changed meanwhile) |
 | `POST /spaces/:id/members/:userId/player` | owner, managers | `{ playerName: "<1-80 characters>" \| null }` | **`200 { member: { userId, playerName } }`** - links the member to a roster name in this space's data (`null` unlinks). One name per member, one member per name (case-insensitive): `409 conflict` (`field: "playerName"`). `404` |
 | `POST /spaces/:id/invites` | player invitations: owner, managers; manager invitations: owner | `{ email, role?: "player" \| "manager", playerName? }` | **`202 { invite }`** - **the same answer whether or not the address has an account or is already a member**. An email goes to the address (at most 3 a day to one address; past that silently none). Inviting the same address again renews the pending invitation (a manager can't turn the owner's manager invitation into a player one; renewing without `playerName` keeps the one it had). `playerName` (1-80 characters, the same rules as a roster link): the invitee is linked to it once in. `403`, `409 limit_reached` (200 waiting) |
 | `POST /spaces/:id/invites/:inviteId/revoke` | as above, by the invitation's role | `{}` | **`200 { ok: true }`**. `404`, `409 not_pending`, `403` |
@@ -231,7 +231,14 @@ A bad `cursor`, `limit`, `q` or `deleted` → `400 invalid_input`.
   requests or code). **Anyone with the code can join** - the pages say so; regenerate it to shut out a
   leaked one (the insert checks the code is still the space's, so a code replaced a moment ago lets nobody
   in; the people already in stay). Every code tried counts against the limits, and a wrong, old or deleted
-  space's code all answer the same `404`. **Join requests made before** (kind `join`, pending): left as they
+  space's code all answer the same `404`. **A removal sticks** (security review 2026-12-07): someone removed
+  from the space since its code was last made gets that same `404` with the code they knew (it used to let them
+  only ask again) - a new code, an invitation or an emailed request a manager adds lets them back in, after which
+  the old removal no longer counts (read from the audit trail: `member_removed`, `invite_code_regenerated`,
+  `invite_accepted` / `invite_request_accepted` / `request_approved`, by event order). Removing someone also
+  revokes the invitations waiting for their address there, and an invitation only works while whoever sent it
+  still owns or manages the space (removed, made a player or leaving: theirs are revoked; a hand-over keeps the
+  old owner a manager). **Join requests made before** (kind `join`, pending): left as they
   are and still answerable on `/manage` (no migration touches them); someone who joins with the code
   meanwhile has theirs closed (`superseded`).
 - **Request an invitation** (2026-12-07, the owner: *"a button to request an invitation from the manager,
@@ -242,9 +249,10 @@ A bad `cursor`, `limit`, `q` or `deleted` → `400 invalid_input`.
     (a hash of the address, its hint, the name, the hash of a fresh 32-byte token) before the answer,
     whatever the address is; the account is looked up only after the answer (`afterAnswer`, started on the
     next turn of the event loop). If it's a confirmed, enabled account that owns or manages a live space
-    (and not the requester), the row is addressed to it and it gets an email: who asks (the requester's
-    **confirmed** address - the only text from someone else in it) and the link
-    `https://poolmastercounter.com/manage?request=<token>`. **No player name, no Club name** in the email.
+    (and not the requester), the row is addressed to it and it gets an email with the link
+    `https://poolmastercounter.com/manage?request=<token>` and **no text from anyone**: not who asks, no player
+    name, no Club name - the page says who it is, after signing in (security review 2026-12-07: the requester's
+    address was in it, and an address is text its owner picks).
   - **The link**: opening it changes nothing (mail scanners open links). `/manage` takes the token out of the
     address bar before anything loads (as reset-password does), keeps it in `sessionStorage` for that tab
     (signed out: to sign in with `?next=/manage` - the token never in an address), and shows "<email> asks to
@@ -549,6 +557,11 @@ Rate limits (per user unless said; `429` + `Retry-After`):
   but the email's), the accept SQL (role, liveness and the token in one statement), invitations that join
   by themselves (someone pulled into a space they never chose: they can leave, and leaving or declining
   once stops it for that space), and the phone number staying out of every space answer and email.
+- **Red-team pass on these, 2026-12-07**: [docs/security-review-2026-12-07-clubs-join.md](security-review-2026-12-07-clubs-join.md) -
+  a removal now sticks (the code the removed person knew, an invitation waiting for them, a former manager's
+  invitations), removing or leaving as a member linked to a roster name no longer answers `409` on D1 (which
+  counts the link the foreign key deletes - and skipped the audit row the "left" rule reads), the invitation
+  request's email carries no text from anyone; and what held up (the token, races, timing, limits, the phone).
 - **Managers-only documents (`private:`), 2026-12-06**: the owner's answer to that privacy question.
   Filtered in SQL for players (`changedDocs(..., includePrivate)`, `substr` - not `LIKE`, which ignores
   case) and never looked up in `docs/get`; tests in `accounts/test/space-docs.test.ts` ("managers-only

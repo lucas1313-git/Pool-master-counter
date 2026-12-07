@@ -36,9 +36,16 @@ class NodeStatement implements SqlStatement {
     const row = this.owner.statement(this.sql).get(...(this.params as SQLInputValue[]));
     return row ? ({ ...row } as T) : null;
   }
+  /**
+   * `changes` counted as D1 counts them: every row the statement changed, including the rows its foreign keys'
+   * ON DELETE CASCADE / SET NULL changed (SQLite's total_changes() before and after). node:sqlite's own count
+   * leaves those out, so code that wanted exactly 1 passed here and failed on D1 (security review 2026-12-07:
+   * removing or leaving as a member linked to a roster name answered 409 on Workers - after it had happened).
+   */
   runSync(): SqlRunResult {
-    const result = this.owner.statement(this.sql).run(...(this.params as SQLInputValue[]));
-    return { meta: { changes: Number(result.changes) } };
+    const before = this.owner.totalChanges();
+    this.owner.statement(this.sql).run(...(this.params as SQLInputValue[]));
+    return { meta: { changes: this.owner.totalChanges() - before } };
   }
 }
 
@@ -67,6 +74,11 @@ export class NodeSqliteDatabase implements SqlDatabase {
 
   prepare(sql: string): SqlStatement {
     return new NodeStatement(this, sql);
+  }
+
+  /** SQLite's total_changes(): rows changed on this connection so far, cascades included. */
+  totalChanges(): number {
+    return Number((this.statement('SELECT total_changes() AS n').get() as { n: number | bigint }).n);
   }
 
   /**
