@@ -68,8 +68,6 @@
   function refresh() {
     return Promise.all([call("GET", "spaces"), call("GET", "spaces/requests"), call("GET", "spaces/invites")]).then(function (r) {
       $("loading").hidden = true;
-      // (a backend from before the sessions answers "no such endpoint")
-      if (!r[0].ok && r[0].status === 404) { show($("status"), "info", ["acct.mgNotYet", "Online sessions aren't switched on yet on this site."]); return; }
       if (!r[0].ok) { show($("status"), "error", A.message(r[0].error)); return; }
       S.spaces = r[0].data.spaces || [];
       S.siteManager = r[0].data.siteManager === true;

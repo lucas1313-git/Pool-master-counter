@@ -3648,7 +3648,5 @@
   "acct.adAccountFacts": "由 {{date}} 起 · 擁有 {{owned}} 個 · 喺 {{in}} 個入面",
   "acct.adTheirSpaces": "佢嘅場次",
   "acct.adNoSpaces": "冇喺任何場次入面。",
-  "acct.adNotForYou": "呢一頁只畀網站管理員用。",
-  "db.notYet": "呢個網站仲未開通網上資料庫。開通之前，應用程式會將資料留喺呢部裝置。",
-  "acct.mgNotYet": "呢個網站仲未開通網上場次。"
+  "acct.adNotForYou": "呢一頁只畀網站管理員用。"
 }

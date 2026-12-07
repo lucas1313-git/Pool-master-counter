@@ -3648,7 +3648,5 @@
   "acct.adAccountFacts": "desde el {{date}} · es dueño de {{owned}} · en {{in}}",
   "acct.adTheirSpaces": "Sus sesiones",
   "acct.adNoSpaces": "En ninguna sesión.",
-  "acct.adNotForYou": "Esta página es para los administradores del sitio.",
-  "db.notYet": "La base de datos en línea todavía no está activada en este sitio. Mientras tanto, la aplicación guarda sus datos en este dispositivo.",
-  "acct.mgNotYet": "Las sesiones en línea todavía no están activadas en este sitio."
+  "acct.adNotForYou": "Esta página es para los administradores del sitio."
 }
