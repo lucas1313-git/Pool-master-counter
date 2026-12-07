@@ -783,20 +783,6 @@ Not part of the app - helpers for testing and for running this machine's own cop
   with no network at all opens all the same; the server back, the new worker takes over
   with its cache whole and the old one goes. Its own file server on 4311:
   `node tests/probe_update_bad_network.js`.
-- **probe_online_db.js** — 🗄️ the online database (☰ Menu › Online database, js/space-sync.js) against the
-  real accounts backend (accounts/, Node + SQLite in memory, started by the probe on 4913; needs
-  `cd accounts && npm ci` once), two accounts on two "devices": this device's data goes into a new
-  session; a rack saved online; a second device (a player) takes the session, read-only; the first
-  device's score shows there by itself; back to its own data; as a manager it scores and the first
-  device shows it; two devices changing the same thing offline - the session's version wins, with a
-  notice; a reset on one device waits for a yes before it empties the session. Takes 2-4 minutes:
-  `node tests/probe_online_db.js [shots]`.
-- **probe_sessions_pages.js** — 👥 the online sessions' pages (manage.html, admin.html) against the same
-  backend (4914, `--admin-emails` for the site manager), four accounts: create a session; ask to join
-  with the code from a link; the owner says yes; make manager; rename; invite by email and accept;
-  what a player, a manager and the owner each see; the history; admin.html refused to an ordinary
-  account; the site manager's lists, account lookup, a deleted session restored.
-  `node tests/probe_sessions_pages.js [shots]`.
 - **probe_night_3d.js** — 🧊 The night in 3D (☰ Menu › Day Report): no games - the panel says so;
   then a night played here (three players at 8-Ball, Winner Stays bringing the next one in): the
   day it picks, the night rebuilt from the saved games (the tally, who came in and who sat down

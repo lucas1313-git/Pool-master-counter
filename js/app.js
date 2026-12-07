@@ -216,7 +216,7 @@
     { key: "features.grpReports", ids: ["dayReport", "endNight", "night3d", "aiTake"] },
     { key: "features.grpEvents", ids: ["tournaments", "leagues", "challonge", "multiTables"] },
     { key: "features.grpVideo", ids: ["camera", "recording", "voiceControl", "audioScore"] },
-    { key: "features.grpData", ids: ["contacts", "wizard", "backup", "onlineDb", "fullPage", "looks", "tips"] }
+    { key: "features.grpData", ids: ["contacts", "wizard", "backup", "fullPage", "looks", "tips"] }
   ];
   var FEATURE_ICONS = {
     teams: "👥", winnerStays: "🎱", rotation: "🔄", shotClock: "⏱️", timedSession: "⏰", practice: "🧪", events: "🎯", ballsLeft: "⚪",
@@ -225,7 +225,7 @@
     dayReport: "📝", endNight: "🌙", night3d: "🧊", aiTake: "🤖",
     tournaments: "🏆", leagues: "🏅", challonge: "☁️", multiTables: "🎯",
     camera: "📷", recording: "🎬", voiceControl: "🎤", audioScore: "🔊",
-    contacts: "📇", wizard: "🧙", backup: "💾", onlineDb: "🗄️", fullPage: "🔍", looks: "🎨", tips: "💡"
+    contacts: "📇", wizard: "🧙", backup: "💾", fullPage: "🔍", looks: "🎨", tips: "💡"
   };
   // Basic: these on, everything else off. Always there whatever is picked:
   // the board (names, the score, +), ↩ Undo, 👥 Players, ▶️ New game, ☰ Menu,
@@ -307,7 +307,6 @@
     var g = (state && state.currentGame) || {};
     switch (id) {
       case "teams": return g.mode === "teams";
-      case "onlineDb": return !!(window.PMCSpaceSync && window.PMCSpaceSync.state().mode === "space");
       case "winnerStays": return !!g.queueEnabled;
       case "rotation": return !!(state.rotation && state.rotation.enabled && (state.rotation.order || []).length >= 2);
       case "shotClock": return !!g.shotCounterEnabled;
@@ -8551,7 +8550,6 @@
       ] },
       { key: "menu.secData", items: [
         { icon: "💾", key: "menu.backup", feature: "backup", run: panel("backup-panel") },
-        { icon: "🗄️", key: "menu.onlineDb", feature: "onlineDb", run: panel("online-db-panel") },
         { icon: "🎯", key: "menu.multiTables", feature: "multiTables", run: click("btn-open-group-session") },
         { icon: "📱", key: "menu.pairedDevices", feature: "multiTables", when: function () { return !document.getElementById("pairing-panel").classList.contains("hidden"); }, run: panel("pairing-panel") },
         { icon: "🧙", key: "menu.wizard", feature: "wizard", when: notGuest, run: click("btn-open-wizard") },
@@ -23197,227 +23195,6 @@
   // device with no players yet adopting a backup (applyDeviceSettings).
   // (the storage names written out - several of their constants live in
   // scopes this one can't see, e.g. CAMERA_SETTINGS_STORAGE_KEY inside boot())
-  // ---- 🗄️ Online database (2026-12-06, the owner: "in the full version, I would like the option to be
-  // using the DB or the local (default) ... all local data should be in the db, including imported
-  // data") ----
-  // js/space-sync.js does the work (it watches what's written here and keeps an online session - a
-  // "space" of the accounts backend - in step); this is its panel: 📱 This device / ☁️ An online
-  // session, which session, how it starts (the session's data here, or this device's data in it),
-  // and how it's going. Who's in a session, requests and invitations: manage.html.
-  // What a session holds: the data an import writes - never this device's own settings (the theme,
-  // the language, the features...), never a key or a token (the backend refuses those too), not the
-  // camera's samples of the players or the Recover Data copies; the contact sheet only when ticked
-  // (every member of a session can read what's in it).
-  var ONLINE_DB_BIG = ["playerStats", "reportArchive"];
-  var onlineDb = { sync: window.PMCSpaceSync || null, here: null, user: undefined, spaces: null, siteManager: false, asked: false, busy: false };
-  function onlineDbKeys() {
-    var device = {};
-    deviceSettingKeys().concat([BIG_STORE_GEN_KEY, LAST_SYNC_IMPORT_KEY, LAST_SYNC_IMPORT_NAME_KEY, DRIVE_FOLDER_LINK_KEY, CAMERA_ENROLLMENTS_KEY,
-      CAMERA_CALLS_KEY, RESET_SNAPSHOTS_KEY, PLAYER_STATS_KEY, REPORT_ARCHIVE_KEY]).forEach(function (k) { device[k] = true; });
-    return importStorageKeys().filter(function (k) { return !device[k]; });
-  }
-  function onlineDbRoleWord(s) {
-    return T(s.role === "owner" ? "db.roleOwner" : s.role === "manager" ? "db.roleManager" : s.role === "player" ? "db.rolePlayer" : "db.roleSite");
-  }
-  function onlineDbDetail(error) {
-    return error ? String(error.message || error.error || "") : "";
-  }
-  // the account pages, as this page's own address is ("signin" on the website, "signin.html" in a folder)
-  function onlineDbPage(name) {
-    return /\.html$/.test(location.pathname) || !/^https?:$/.test(location.protocol) ? name + ".html" : name;
-  }
-  function renderOnlineDb() {
-    var sync = onlineDb.sync;
-    var panel = document.getElementById("online-db-panel");
-    if (!panel) return;
-    var s = sync ? sync.state() : { mode: "local", status: "off" };
-    var online = s.mode === "space";
-    // the board: a session this device can only read
-    var badge = document.getElementById("online-readonly-badge");
-    var readOnly = online && s.role === "player" && !s.siteManager;
-    badge.classList.toggle("hidden", !readOnly);
-    if (readOnly) badge.textContent = T("db.readOnlyBadge", { name: s.spaceName });
-    setPanelSummary("online-db-panel", online ? T("db.summaryOnline", { name: s.spaceName }) : T("db.summaryLocal"));
-    document.getElementById("db-unavailable").classList.toggle("hidden", onlineDb.here !== false || online);
-    document.getElementById("db-controls").classList.toggle("hidden", !(onlineDb.here || online));
-    var wantSpace = online || onlineDb.asked;
-    Array.prototype.forEach.call(document.querySelectorAll('input[name="db-mode"]'), function (r) { r.checked = r.value === (wantSpace ? "space" : "local"); r.disabled = onlineDb.busy; });
-    document.getElementById("db-on").classList.toggle("hidden", !online);
-    document.getElementById("db-pick").classList.toggle("hidden", online || !onlineDb.asked);
-    ["db-signin", "db-signin-again"].forEach(function (id) { document.getElementById(id).href = onlineDbPage("signin") + "?next=" + encodeURIComponent(location.pathname + "#online-db"); });
-    document.getElementById("db-signup").href = onlineDbPage("signup");
-    document.getElementById("db-manage").href = onlineDbPage("manage");
-    if (online) {
-      document.getElementById("db-session-line").textContent = T("db.sessionLine", { name: s.spaceName, role: onlineDbRoleWord(s) });
-      var when = s.lastSyncAt ? new Date(s.lastSyncAt).toLocaleTimeString(reportLocale(), { hour: "numeric", minute: "2-digit" }) : "";
-      var stale = s.error && s.error.error === "stale";
-      var text = stale ? T("db.statusStale")
-        : s.status === "ok" ? (readOnly ? T("db.statusOkReadOnly", { time: when }) : T("db.statusOk", { time: when }))
-        : s.status === "syncing" ? T("db.statusSyncing")
-        : s.status === "offline" ? T("db.statusOffline")
-        : s.status === "signedOut" ? T("db.statusSignedOut")
-        : s.status === "full" ? T("db.statusFull", { detail: onlineDbDetail(s.error) })
-        : s.status === "reset" ? T("db.statusReset")
-        : s.status === "error" ? T("db.statusError", { detail: onlineDbDetail(s.error) })
-        : T("db.statusStarting");
-      document.getElementById("db-status").textContent = text;
-      document.getElementById("btn-db-sync").classList.toggle("hidden", s.status === "reset" || s.status === "signedOut" || stale);
-      document.getElementById("btn-db-reload").classList.toggle("hidden", !stale);
-      document.getElementById("db-signin-again").classList.toggle("hidden", s.status !== "signedOut");
-      document.getElementById("btn-db-reset-keep").classList.toggle("hidden", s.status !== "reset");
-      document.getElementById("btn-db-reset-drop").classList.toggle("hidden", s.status !== "reset");
-      document.getElementById("db-contacts-row").classList.toggle("hidden", readOnly);
-      document.getElementById("db-contacts").checked = s.contacts;
-      return;
-    }
-    if (!onlineDb.asked) return;
-    var signedIn = !!onlineDb.user;
-    document.getElementById("db-signed-out").classList.toggle("hidden", signedIn || onlineDb.user === undefined);
-    document.getElementById("db-signed-in").classList.toggle("hidden", !signedIn);
-    if (!signedIn) return;
-    document.getElementById("db-who").textContent = T("db.signedInAs", { email: onlineDb.user.email });
-    // the sessions I'm in, then a new one (names are other people's text: as text, never as HTML)
-    var select = document.getElementById("db-space");
-    select.innerHTML = "";
-    (onlineDb.spaces || []).forEach(function (sp) {
-      var o = document.createElement("option");
-      o.value = sp.id;
-      o.textContent = sp.name + " - " + onlineDbRoleWord(sp);
-      select.appendChild(o);
-    });
-    var fresh = document.createElement("option");
-    fresh.value = "";
-    fresh.textContent = T("db.newSession");
-    select.appendChild(fresh);
-    // (the one picked; nothing picked yet: the first session I'm in - a new one when there's none)
-    var picked = onlineDb.picked;
-    select.value = picked !== undefined && (picked === "" || (onlineDb.spaces || []).some(function (sp) { return sp.id === picked; })) ? picked
-      : onlineDb.spaces && onlineDb.spaces.length ? onlineDb.spaces[0].id : "";
-    renderOnlineDbChoice();
-  }
-  // a new session starts from this device's data (it's empty); one I can only read is taken as it is
-  function renderOnlineDbChoice() {
-    var select = document.getElementById("db-space");
-    var sp = (onlineDb.spaces || []).filter(function (x) { return x.id === select.value; })[0] || null;
-    var canWrite = !sp || sp.role === "owner" || sp.role === "manager";
-    document.getElementById("db-new-row").classList.toggle("hidden", !!sp);
-    document.getElementById("db-how-download-row").classList.toggle("hidden", !sp);
-    document.getElementById("db-how-upload-row").classList.toggle("hidden", !canWrite);
-    var how = document.querySelector('input[name="db-how"]:checked');
-    if (!sp || !canWrite || !how) document.querySelector('input[name="db-how"][value="' + (sp ? "download" : "upload") + '"]').checked = true;
-    document.getElementById("btn-db-start").disabled = onlineDb.busy;
-  }
-  function onlineDbError(text) {
-    var el = document.getElementById("db-pick-error");
-    el.textContent = text || "";
-    el.classList.toggle("hidden", !text);
-  }
-  // who's signed in, and their sessions (asked when ☁️ An online session is picked)
-  function loadOnlineDbAccount() {
-    var sync = onlineDb.sync;
-    onlineDb.user = undefined;
-    renderOnlineDb();
-    return sync.me().then(function (user) {
-      onlineDb.user = user;
-      if (!user) { onlineDb.spaces = null; renderOnlineDb(); return; }
-      return sync.spaces().then(function (got) {
-        onlineDb.spaces = got.error ? [] : (got.spaces || []).map(function (sp) { return { id: String(sp.id), name: String(sp.name), role: sp.role, siteManager: got.siteManager === true }; });
-        onlineDb.siteManager = got.siteManager === true;
-        if (got.error) onlineDbError(T("db.errGeneric", { detail: onlineDbDetail(got.error) }));
-        renderOnlineDb();
-      });
-    });
-  }
-  function startOnlineDb() {
-    var sync = onlineDb.sync;
-    var select = document.getElementById("db-space");
-    var how = (document.querySelector('input[name="db-how"]:checked') || {}).value === "upload" ? "upload" : "download";
-    var sp = (onlineDb.spaces || []).filter(function (x) { return x.id === select.value; })[0] || null;
-    onlineDbError("");
-    var go = function (space, way) {
-      onlineDb.busy = true;
-      renderOnlineDb();
-      onlineDbError(T("db.working"));
-      return sync.useSpace(space, way).then(function (r) {
-        onlineDb.busy = false;
-        if (r && r.error) { onlineDbError(T("db.errGeneric", { detail: onlineDbDetail(r.error) })); renderOnlineDb(); return; }
-        onlineDbError("");
-        onlineDb.asked = false;
-        renderOnlineDb();
-        if (!r.reloading) showToast(T("db.noticeJoined", { name: space.name }), "☁️ ");
-      });
-    };
-    if (!sp) {
-      var name = document.getElementById("db-new-name").value.replace(/\s+/g, " ").trim();
-      if (!name) { onlineDbError(T("db.errName")); document.getElementById("db-new-name").focus(); return; }
-      onlineDb.busy = true;
-      renderOnlineDb();
-      sync.create(name).then(function (made) {
-        onlineDb.busy = false;
-        if (made.error || !made.space) { onlineDbError(T("db.errGeneric", { detail: onlineDbDetail(made.error) })); renderOnlineDb(); return; }
-        go({ id: String(made.space.id), name: String(made.space.name), role: "owner" }, "upload");
-      });
-      return;
-    }
-    if (how === "upload") {
-      confirmModal(T("db.confirmUpload", { name: sp.name }), function () { go(sp, "upload"); });
-      return;
-    }
-    go(sp, "download");
-  }
-  function initOnlineDb() {
-    var sync = onlineDb.sync;
-    var panel = document.getElementById("online-db-panel");
-    if (!panel) return;
-    wireCollapsiblePanel("online-db-panel", "btn-toggle-online-db-panel");
-    // (no accounts backend on this site, or no IndexedDB to keep this device's own data aside: local only)
-    if (!sync || typeof indexedDB === "undefined" || !PMCBigStore.available()) { onlineDb.here = false; renderOnlineDb(); return; }
-    sync.onChange(renderOnlineDb);
-    sync.configure({ keys: onlineDbKeys(), big: ONLINE_DB_BIG, contactsKey: CONTACTS_KEY });
-    sync.available().then(function (yes) { onlineDb.here = !!yes; renderOnlineDb(); });
-    Array.prototype.forEach.call(document.querySelectorAll('input[name="db-mode"]'), function (radio) {
-      radio.addEventListener("change", function () {
-        if (!radio.checked) return;
-        var s = sync.state();
-        if (radio.value === "space") {
-          if (s.mode === "space") return;
-          onlineDb.asked = true;
-          loadOnlineDbAccount();
-          return;
-        }
-        onlineDb.asked = false;
-        if (s.mode !== "space") { renderOnlineDb(); return; }
-        // back to this device's own data (kept aside when the session's came; else what's here stays)
-        confirmModal(T(s.parked ? "db.confirmLocal" : "db.confirmLocalKeep", { name: s.spaceName }), function () {
-          onlineDb.busy = true;
-          renderOnlineDb();
-          sync.useLocal();
-        }, renderOnlineDb);
-      });
-    });
-    document.getElementById("db-space").addEventListener("change", function (e) { onlineDb.picked = e.target.value; renderOnlineDbChoice(); });
-    document.getElementById("btn-db-start").addEventListener("click", startOnlineDb);
-    document.getElementById("btn-db-sync").addEventListener("click", function () { sync.syncNow(); });
-    document.getElementById("btn-db-reload").addEventListener("click", function () { location.reload(); });
-    document.getElementById("btn-db-reset-keep").addEventListener("click", function () {
-      confirmModal(T("db.confirmResetKeep", { name: sync.state().spaceName }), function () { sync.keepReset(); });
-    });
-    document.getElementById("btn-db-reset-drop").addEventListener("click", function () { sync.dropReset(); });
-    document.getElementById("db-contacts").addEventListener("change", function (e) { sync.setContacts(e.target.checked); });
-    // what the page says once it has reloaded for the session
-    var said = sync.takeNotice();
-    var name = sync.state().spaceName;
-    if (said === "conflict") showBannerNotice(T("db.noticeConflict"), true);
-    else if (said === "joined") showToast(T("db.noticeJoined", { name: name }), "☁️ ");
-    else if (said === "gone") showBannerNotice(T("db.noticeGone"), true);
-    // (the address's #online-db - back from signing in: the panel open, ☁️ An online session picked)
-    if (location.hash === "#online-db") {
-      expandAndScrollToPanel("online-db-panel", "btn-toggle-online-db-panel");
-      if (sync.state().mode !== "space") { onlineDb.asked = true; sync.available().then(function (yes) { if (yes) loadOnlineDbAccount(); }); }
-    }
-    renderOnlineDb();
-  }
-
   // Every key an import may write (see withStorageRollback).
   function importStorageKeys() {
     return [STORAGE_KEY, ROSTERS_KEY, TEAMS_KEY, PLAYER_STATS_KEY, RATINGS_KEY, RATED_GAMES_KEY, RATINGS_RECOMPUTE_KEY,
@@ -48384,7 +48161,6 @@
     window.scrollTo(0, 0);
   });
   watchForAppUpdate();
-  initOnlineDb();
   document.getElementById("btn-update-ready").addEventListener("click", function () {
     location.reload();
   });
