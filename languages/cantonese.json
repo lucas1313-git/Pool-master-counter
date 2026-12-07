@@ -4220,5 +4220,10 @@
   "contactSheet.addedToast": "{{name}} 已經喺聯絡表上面。",
   "contactSheet.addExists": "{{name}} 本身已經喺聯絡表上面。",
   "contactSheet.addOnRosterAlready": "{{name}} 已經喺 {{club}} 嘅球員名單入面。",
-  "bench.switchPlayer": "換球員"
+  "bench.switchPlayer": "換球員",
+  "club.pastTitle": "🏛 呢個球會以前嘅波",
+  "club.pastHelp": "評分同紀錄只計網上資料庫入面嘅波。將 {{name}} 以前嘅波送一次上去，然後喺 🛠 管理球會度合併 - 已經有嘅會略過。",
+  "club.pastButton": "🏛 送呢個球會以前嘅波",
+  "club.pastLabel": "{{name}} - 以前嘅波",
+  "manage.rosterRatingsHint": "評分同紀錄計網上資料庫入面嘅波。要加入呢個球會以前嘅波：喺計分板，☁️ 你啲資料放喺邊 › 🏛 送呢個球會以前嘅波。"
 }

@@ -29513,6 +29513,27 @@
       box.appendChild(p);
     });
 
+    // 🏛 this Club's past games into the online database (2026-12-07, the owner: "the players in my club management all
+    // have a rating of 400, this is wrong, these players should have their all across clubs rating and history"): the
+    // ratings and histories count the games the database has, and a Club's games from before Clubs part 2 are only in
+    // its documents, on its devices. Sent once as an import (clubImportBackup - what this device holds for the Club),
+    // then merged on /manage into this Club: its players matched to its roster by name, the games already there
+    // skipped (the same time and players), the ratings counted again with every Club's games.
+    if (current && !cloudViewOnly()) {
+      var past = cloudEl("div", "cloud-form bk-card");
+      past.appendChild(cloudEl("h3", "backup-subsection-title", T("club.pastTitle")));
+      past.appendChild(cloudEl("p", "player-stats-note", T("club.pastHelp", { name: st.space.name })));
+      var pastNote = cloudEl("p", "player-stats-note cloud-past-note");
+      pastNote.setAttribute("role", "status");
+      var pastBtn = cloudButton("btn-primary", T("club.pastButton"), "btn-cloud-past-games", function () {
+        pastBtn.disabled = true;
+        clubImportBackup(buildBackupPayload(), function (text) { pastNote.textContent = text; }, function () { pastBtn.disabled = false; }, T("club.pastLabel", { name: st.space.name }));
+      });
+      past.appendChild(pastBtn);
+      past.appendChild(pastNote);
+      box.appendChild(past);
+    }
+
     // ➕ a new Club: from this device's data - or, while it works from a Club, a clean start (🏛 Clubs part 2: a
     // fresh session, no games, no players here; the Club it worked from keeps everything online)
     var create = cloudEl("div", "cloud-form bk-card");
@@ -31227,12 +31248,12 @@
     }
     return parts;
   }
-  function clubImportBackup(data, say, done) {
+  function clubImportBackup(data, say, done, label) {
     var parts = clubImportParts(data);
     var tz = "";
     try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) {}
     if (!/^[A-Za-z0-9_+\-/]{1,64}$/.test(tz)) tz = undefined;
-    var label = T("club.importLabel", { date: formatDateISO(data.exportedAt || new Date()) }).replace(/\s+/g, " ").trim().slice(0, 80);
+    label = String(label || T("club.importLabel", { date: formatDateISO(data.exportedAt || new Date()) })).replace(/\s+/g, " ").trim().slice(0, 80);
     say(T("club.importStarting"));
     clubApi().startImport(label, tz).then(function (imp) {
       var i = 0, games = 0;

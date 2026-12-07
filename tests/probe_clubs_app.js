@@ -19,6 +19,8 @@
 // - 🏆 the Leaderboard in Bar Night ranks the server's numbers (the one rating, every Club's games) and says so; 📊
 //   Luc's page lists his games in both Clubs, each with its Club's name and serial, and head-to-head with Bob across
 //   both; only what the server returns is shown (a history answer whose game has no Club shows no Club);
+// - 🏛 ☁️ Send this Club's past games: Bar Night's game the server never had goes in through an import merged on
+//   /manage (players pre-matched to its roster), the 3 already there skipped, Luc's rated games one more;
 // - 👥 the Players sheet's name box offers only my Clubs' players (Moe of Bill's Club); someone new typed there joins
 //   the Club, said so; 📇 the Contact sheet: 🏛 Show one Club's players (its roster's names too), ✅ Select All, one
 //   text and one email to everyone selected (the roster's number and address for its manager), 🏛 Share with a Club -
@@ -480,6 +482,35 @@ const byName = (list, n) => list.find((p) => p.name === n) || {};
     await a1.evaluate((id) => { const s = document.getElementById("club-h2h-select"); s.value = id; s.dispatchEvent(new Event("change")); }, bobId);
     const h2h = await until(() => a1.evaluate(() => { const t = document.querySelector(".club-h2h-totals"); return t && t.textContent; }), 10000);
     check("...🤝 head-to-head with Bob, across both Clubs: \"" + h2h + "\"", !!h2h && /Against Bob: \d won, \d lost \(5 in all\)/.test(h2h), h2h);
+
+    // ==== 🏛 this Club's past games into the online database (2026-12-07, the owner: "the players in my club management
+    // all have a rating of 400, this is wrong, these players should have their all across clubs rating and history"):
+    // Bar Night's device holds 4 games, the server 3 (the one the full Club refused) - sent from ☁️, merged on /manage
+    // into Bar Night, its players matched to its roster: 1 added, 3 already there, the ratings counted again ====
+    const barGamesBefore = (await games(A, barNight)).length;
+    const lucBefore = byName((await A("GET", "/spaces/" + barNight + "/leaderboard")).body.players, "Luc");
+    await openApp(a1, "#settings/online");
+    await until(() => a1.evaluate(() => !!document.getElementById("btn-cloud-past-games")), 10000, 200);
+    const pastHelp = await a1.evaluate(() => document.getElementById("btn-cloud-past-games").closest(".cloud-form").innerText);
+    check("☁️ in Bar Night: “🏛 This Club's past games” - ratings and histories count only the database's games; send them once", /This Club's past games/.test(pastHelp) && /Send Bar Night's earlier games once/.test(pastHelp), pastHelp);
+    await Promise.all([a1.waitForNavigation({ waitUntil: "load", timeout: 30000 }).catch(() => {}), a1.click("#btn-cloud-past-games")]);
+    await until(() => /\/manage/.test(a1.url()), 15000);
+    await a1.waitForFunction(() => !document.getElementById("importView").hidden && document.getElementById("importReview"), { timeout: 15000 }).catch(() => {});
+    const pastScreen = await a1.evaluate(() => {
+      const pick = document.getElementById("importClub"), rows = [...document.querySelectorAll("#importBody li[data-import-key]")];
+      return { title: (document.getElementById("importTitle") || {}).textContent, pick: pick ? pick.options[pick.selectedIndex].textContent : null,
+        rows: rows.map((li) => ({ name: li.querySelector(".row-title").textContent, choice: li.querySelector("select").value })) };
+    });
+    check("...🛠 Manage Clubs, the import: Bar Night picked, each player matched to Bar Night's (none left as new) - " + (pastScreen.rows || []).map((r) => r.name).join(", "),
+      !!pastScreen.pick && /Bar Night/.test(pastScreen.pick) && pastScreen.rows.length >= 2 && pastScreen.rows.every((r) => /^p:/.test(r.choice)) && ["Luc", "Bob"].every((n) => pastScreen.rows.some((r) => r.name === n)), pastScreen);
+    await a1.click("#importReview");
+    await until(() => a1.evaluate(() => !!document.querySelector(".confirm button[type=submit]")), 8000, 200);
+    await a1.click(".confirm button[type=submit]");
+    const merged = await until(() => a1.evaluate(() => { const s = (document.getElementById("importStatus") || {}).textContent || ""; return /Merged into/.test(s) && { s, result: (document.getElementById("importResult") || {}).textContent || "" }; }), 20000, 300);
+    const barGamesAfter = (await games(A, barNight)).length;
+    const lucAfter = byName((await A("GET", "/spaces/" + barNight + "/leaderboard")).body.players, "Luc");
+    check("...merged: “" + (merged && merged.s) + "” - " + (merged && merged.result) + " - Bar Night's games " + barGamesBefore + " → " + barGamesAfter + ", Luc's rated games " + lucBefore.ratingGames + " → " + lucAfter.ratingGames,
+      !!merged && /Games added: 1 · already recorded: 3/.test(merged.result) && barGamesAfter === barGamesBefore + 1 && lucAfter.ratingGames === lucBefore.ratingGames + 1, { merged, barGamesBefore, barGamesAfter, lucBefore, lucAfter });
 
     // ==== 📇 the Contact sheet and the add boxes in the online database (2026-12-07, the owner: "in the contact sheet i
     // want to be able to select people from a club, when i select multiple people i want to be able to send them sms or

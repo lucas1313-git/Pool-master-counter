@@ -4220,5 +4220,10 @@
   "contactSheet.addedToast": "{{name}} está en la lista de contactos.",
   "contactSheet.addExists": "{{name}} ya está en la lista de contactos.",
   "contactSheet.addOnRosterAlready": "{{name}} ya está en la lista de jugadores de {{club}}.",
-  "bench.switchPlayer": "Cambiar jugador"
+  "bench.switchPlayer": "Cambiar jugador",
+  "club.pastTitle": "🏛 Las partidas pasadas de este club",
+  "club.pastHelp": "Las puntuaciones y los historiales solo cuentan las partidas de la base de datos en línea. Envía una vez las partidas pasadas de {{name}} y luego fusiónalas en 🛠 Gestionar clubes; las que ya están se omiten.",
+  "club.pastButton": "🏛 Enviar las partidas pasadas del club",
+  "club.pastLabel": "{{name}} - partidas pasadas",
+  "manage.rosterRatingsHint": "Las puntuaciones y los historiales cuentan las partidas de la base de datos en línea. Para traer las partidas pasadas de este club: en el marcador, ☁️ Dónde viven tus datos › 🏛 Enviar las partidas pasadas del club."
 }

@@ -1007,6 +1007,13 @@
       body.appendChild(say(el("p", "help"), "manage.rosterHelp", "Everyone who plays in this Club, with or without an account. A player is the same person in every Club they play in."));
       if (players === null) { body.appendChild(say(el("p", "empty"), "acct.loading", "Loading…")); return; }
       var on = players.filter(function (p) { return p.active; }), off = players.filter(function (p) { return !p.active; });
+      // (players with no game in the database yet - a Club's games from before Clubs part 2 are on its devices: where to
+      // send them from, so the ratings and histories count them - 2026-12-07, the owner: "the players in my club
+      // management all have a rating of 400, this is wrong")
+      if (c.members && on.some(function (p) { return !(Number(p.ratingGames) > 0); })) {
+        var hint = say(el("p", "hint roster-ratings-hint"), "manage.rosterRatingsHint", "Ratings and histories count the games in the online database. To bring in this Club's earlier games: on the scoreboard, ☁️ Where your data lives › 🏛 Send this Club's past games.");
+        body.appendChild(hint);
+      }
       if (!on.length) body.appendChild(say(el("p", "empty"), "manage.rosterEmpty", "No players on this roster yet."));
       else body.appendChild(rosterList(on, c));
       if (off.length) {

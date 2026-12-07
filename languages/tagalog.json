@@ -4220,5 +4220,10 @@
   "contactSheet.addedToast": "Nasa contact sheet na si {{name}}.",
   "contactSheet.addExists": "Nasa contact sheet na si {{name}} dati pa.",
   "contactSheet.addOnRosterAlready": "Nasa roster na ng {{club}} si {{name}}.",
-  "bench.switchPlayer": "Palitan ang manlalaro"
+  "bench.switchPlayer": "Palitan ang manlalaro",
+  "club.pastTitle": "🏛 Mga nakaraang laro ng club na ito",
+  "club.pastHelp": "Ang mga laro lang sa online database ang binibilang ng ratings at history. Ipadala nang isang beses ang mga nakaraang laro ng {{name}}, tapos i-merge sa 🛠 Pamahalaan ang mga club - nilalaktawan ang mga nandoon na.",
+  "club.pastButton": "🏛 Ipadala ang mga nakaraang laro ng club",
+  "club.pastLabel": "{{name}} - mga nakaraang laro",
+  "manage.rosterRatingsHint": "Binibilang ng ratings at history ang mga laro sa online database. Para maidagdag ang mga nakaraang laro ng club na ito: sa scoreboard, ☁️ Kung saan nakatira ang data mo › 🏛 Ipadala ang mga nakaraang laro ng club."
 }
