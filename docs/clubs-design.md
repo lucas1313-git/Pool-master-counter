@@ -123,7 +123,16 @@ Leaderboard and ratings can span Clubs.
    the email AND the phone match - and where the red team should look).
 2. **App and pages**: the words (Club), Create new Club, adding players with matches, finished games to
    the server, the Club Leaderboard and the player history from the server, imports → /manage, the
-   serial shown discreetly, /admin's super managers.
+   serial shown discreetly, /admin's super managers. **The app's side done 2026-12-07** (js/app.js "🏛 Clubs
+   part 2", js/cloud-sync.js `PMCCloud.club` / `freshClub`, `tests/probe_clubs_app.js`): a game goes a few
+   seconds after its win (its balls left typed in), queued on the device (`poolMasterCounter.clubOutbox.v1`)
+   until the server has it, `clientId` = the device's id + the game's time; a game taken back (↩ Undo, ✏️ −, 🗑,
+   a session not saved) is never sent or is voided; the Club session is the pool day's `day` session; the board's
+   players go onto the roster (typed in by hand: the candidates offered; another way: only the automatic match or
+   a new player, else a toast offers to say who); "Create new Club" while in one clears this device's copy of the
+   old Club (nothing online) and carries the contact sheet over; the Leaderboard's Players view in a Club ranks
+   the server's numbers with the app's methods (Teams and leagues stay the device's own); the player page lists
+   the server's history and head-to-head, showing only what the server returns.
 3. **Security pass** on both (red team, as before).
 4. **Deploy**: the owner runs the migration and the deploy; then the site.
 

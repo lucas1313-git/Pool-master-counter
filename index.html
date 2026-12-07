@@ -222,6 +222,10 @@
         <input type="number" id="new-player-rating" data-feature="ratings" data-i18n-placeholder="players.ratingPlaceholder" placeholder="Starting rating (optional)" min="0" max="900" value="400">
         <button type="submit" id="btn-add-player" class="btn btn-primary" disabled data-i18n="common.add">Add</button>
       </form>
+      <!-- 🏛 in a Club (a manager's device): players of this Club's roster and of the manager's other Clubs (js/app.js openClubAddPlayers) -->
+      <div class="row">
+        <button type="button" id="btn-club-add-players" class="btn btn-ghost hidden" data-i18n="club.addFromClubs">🏛 Add from your Clubs</button>
+      </div>
       <div class="row">
         <select id="roster-load-select"></select>
         <button type="button" id="btn-roster-load" class="btn btn-ghost" data-i18n="players.loadPlayerList">Load Player List</button>
@@ -361,6 +365,8 @@
     </button>
     <p class="panel-summary" id="game-setup-panel-summary"></p>
     <div class="panel-body" id="game-setup-panel-body">
+      <!-- 🏛 in a Club: the Club session this session belongs to (its pool day) and its games on the server -->
+      <p class="player-stats-note club-session-line hidden" id="club-session-line" aria-live="polite"></p>
 
       <div class="session-subsection">
         <h3 class="session-subsection-heading" data-i18n="gameSetup.tournamentSetupHeading">Tournament Setup</h3>
@@ -1044,6 +1050,7 @@
       </div>
       <p class="player-stats-note cloud-unavailable hidden" id="cloud-unavailable" data-i18n="cloud.needsSite">Online needs poolmastercounter.com: open the app there (poolmastercounter.com/play) to use it.</p>
       <p class="player-stats-note cloud-status-line" id="cloud-status-line" aria-live="polite"></p>
+      <p class="player-stats-note club-outbox-line hidden" id="club-outbox-line" aria-live="polite"></p>
       <div class="cloud-progress hidden" id="cloud-progress-box"><progress id="cloud-progress" max="100" value="0"></progress> <span id="cloud-progress-text" aria-live="polite"></span></div>
       <div class="cloud-online-box hidden" id="cloud-online-box"></div>
       <div class="cloud-kept-box hidden" id="cloud-kept-box"></div>
@@ -1191,6 +1198,12 @@
           <div id="bk-step-how" class="hidden">
             <p class="bk-backup-summary" id="bk-backup-summary"></p>
             <p class="bk-step-q" data-i18n="bk.howQuestion">How should it come in?</p>
+            <!-- 🏛 working from a Club: into the online database as an import, merged on /manage (js/app.js clubImportBackup) -->
+            <button type="button" id="btn-bk-to-club" class="btn btn-primary bk-how hidden">
+              <b data-i18n="club.importTitle">🏛 Bring this backup into the online database</b>
+              <small data-i18n="club.importNote">It waits, private to you, in 🛠 Manage Clubs: merge it into one of your Clubs or keep it as a new Club. Nothing here changes.</small>
+            </button>
+            <p class="player-stats-note" id="bk-club-progress" aria-live="polite"></p>
             <button type="button" id="btn-bk-add" class="btn btn-primary bk-how">
               <b data-i18n="bk.addTitle">➕ Add to what's here</b>
               <small data-i18n="bk.addNote">Keeps everything on this device and adds what's new from the backup. Nothing here is lost. (Best for moving games between devices.)</small>
@@ -1840,6 +1853,7 @@
         <button type="submit" class="btn btn-ghost" data-i18n="common.add">Add</button>
       </form>
       <div class="players-sheet-actions">
+        <button type="button" class="btn btn-ghost hidden" id="btn-players-sheet-club" data-i18n="club.addFromClubs">🏛 Add from your Clubs</button>
         <button type="button" class="btn btn-ghost" id="btn-players-sheet-more" data-feature="fullPage" data-i18n="playersSheet.more">👥 More player controls…</button>
         <button type="button" class="btn btn-primary" id="btn-players-sheet-done" data-i18n="fix.done">Done</button>
       </div>
@@ -2600,6 +2614,13 @@
     </div>
   </section>
 
+  <!-- 🏛 in a Club: this player's games from the online database - each with its Club and session, as far as the
+       server lets this account see them (js/app.js renderClubPlayerPanel) -->
+  <section class="panel hidden" id="player-page-club-panel">
+    <h2 class="club-history-heading" data-i18n="club.historyHeading">🏛 Games in the online database</h2>
+    <div id="player-page-club-body" aria-live="polite"></div>
+  </section>
+
   <!-- Minimal, title-only chips - the same "compact card, click opens a
        full-width detail below and scrolls to it, non-accordion" system
        as the All Players page's player cards (see .all-player-card /
@@ -2826,6 +2847,8 @@
   </div>
   <p id="leaderboard-method-hint" class="leaderboard-method-hint"></p>
   <p id="leaderboard-onboarding-note" class="leaderboard-method-hint hidden"></p>
+  <!-- 🏛 in a Club: where these numbers come from (the Club's games on the server, or this device's for now) -->
+  <p id="leaderboard-club-note" class="leaderboard-method-hint leaderboard-club-note hidden" aria-live="polite"></p>
 
   <div class="leaderboard-view-toggle" role="radiogroup" data-i18n-aria-label="leaderboard.viewToggleAria" aria-label="Show leaderboard for">
     <label class="leaderboard-view-option">
@@ -3601,7 +3624,7 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
 <script src="js/analytics.js?v=20261207i"></script>
 <script src="js/pairing.js?v=20261207i"></script>
 <script src="js/big-store.js?v=20261207i"></script>
-<script src="js/cloud-sync.js?v=20261207cloud2"></script>
+<script src="js/cloud-sync.js?v=20261207clubs1"></script>
 <script src="js/mp4-clip.js?v=20261207i"></script>
 <script src="js/recording-consent.js?v=20261207i"></script>
 <script src="js/local-recorder.js?v=20261207i"></script>

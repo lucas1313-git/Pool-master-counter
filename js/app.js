@@ -9157,6 +9157,7 @@
       fixedAfter: true
     });
     trackGame(state.gameHistory[0], "fix");
+    clubQueueGame(state.gameHistory[0], "fix");
     trimGameHistory();
     if (!noStatsMode) {
       applyPairwiseRatingResult(p.name, q.name, ts, currentGameRatingWeight());
@@ -9263,6 +9264,7 @@
       fixedAfter: true
     });
     trackGame(state.gameHistory[0], "fix");
+    clubQueueGame(state.gameHistory[0], "fix");
     trimGameHistory();
     if (!noStatsMode) {
       applyTeamGameRatingResult(state.rotatingTeamsEnabled, winnerNames, loserNames, ts, currentGameRatingWeight());
@@ -9406,7 +9408,7 @@
       showToast(blocked, "⇄ ");
       return;
     }
-    var player = existing || addPlayer(trimmed);
+    var player = existing || addPlayerByHand(trimmed);
     if (!player) return;
     closeBenchSheet();
     swapSeat(benchSeatId, player.id);
@@ -9815,7 +9817,7 @@
         showToast(blocked, "👥 ");
         return;
       }
-      if (!existingId && !addPlayer(raw)) return;
+      if (!existingId && !addPlayerByHand(raw)) return;
       input.value = "";
       renderAll();
     });
@@ -10165,6 +10167,9 @@
     }
     if (!participants || participants.indexOf(winnerName) === -1) return;
     var losers = participants.filter(function (n) { return n !== winnerName; });
+    // (🏛 another winner: the Club's copy voided and the game sent again as it is now)
+    var wasWinners = any && Array.isArray(any.winnerNames) ? any.winnerNames.slice() : [];
+    if (wasWinners.length !== 1 || normalizeNameKey(wasWinners[0]) !== normalizeNameKey(winnerName)) clubGameEdited(ts, winnerName, losers, scores, any);
     retractRatingsAt(ts);
     if (live) {
       var winnerId = getPlayerIdByName(winnerName);
@@ -10348,7 +10353,18 @@
       entry.rating = startingRating;
       saveRatingsToStorage(PLAYER_RATINGS);
     }
+    // (🏛 in a Club: onto its roster too - typed in by hand, who they are is asked when the server knows people like them)
+    clubPlayerAdded(name, clubAskOnAdd);
     return player;
+  }
+  // a name typed in and added by hand (the Players form, the 👥 Players sheet, the bench, the wizard)
+  function addPlayerByHand(name, startingRating) {
+    clubAskOnAdd = true;
+    try {
+      return addPlayer(name, startingRating);
+    } finally {
+      clubAskOnAdd = false;
+    }
   }
 
   // Just takes them off today's active list — their saved career stats
@@ -10924,6 +10940,7 @@
       tags: null
     });
     trackGame(state.gameHistory[0], "board");
+    clubQueueGame(state.gameHistory[0], "board");
     if (state.currentGame.trackEvents) startNextRackTracking(winnerNames);
     // The race is closed the moment this win reaches it - saved, so a
     // reload with the win popup still open closes and archives it then
@@ -11111,6 +11128,8 @@
     });
     saveRatingsToStorage(PLAYER_RATINGS);
     saveState();
+    // (🏛 the game this action made, gone with it: not sent to the Club - or voided there)
+    if (snap.createdTs && !state.gameHistory.some(function (g) { return g && g.ts === snap.createdTs; })) clubGamesTakenBack([snap.createdTs]);
     syncGameTypeUI();
     renderAll();
     renderBoardUndo();
@@ -11177,6 +11196,7 @@
     state.gameHistory.shift();
     state.gamesPlayedCount = Math.max(0, state.gamesPlayedCount - 1);
     applyRotationIfDue();
+    clubGamesTakenBack([entry.ts]); // (🏛 not sent to the Club - or voided there)
     return entry;
   }
 
@@ -12041,6 +12061,12 @@
       saveState();
 
       var poppedRatingHistory = revertRatingsChangedSince(todayStartMs);
+      // (🏛 in a Club: today's games taken back from its database too - voided, kept there as such)
+      var todaysTs = todaysGameHistory.map(function (e) { return e.ts; });
+      Object.keys(prunedSessions).forEach(function (k) {
+        prunedSessions[k].forEach(function (s) { (s.games || []).forEach(function (g) { if (g && g.ts && todaysTs.indexOf(g.ts) === -1) todaysTs.push(g.ts); }); });
+      });
+      clubGamesTakenBack(todaysTs);
 
       saveResetSnapshot("todayStats", T("resetSnapshot.todayStatsLabel", { date: today }), {
         date: today,
@@ -13046,6 +13072,7 @@
     saveGameSetupSnapshotIfNew();
     applyRotationIfDue();
     renderAll();
+    clubSessionStarted(); // (🏛 in a Club: that pool day's Club session)
     // 📊 a fresh session of scores - and, with a race on, a fresh race
     trackAction("session_started", function () { return Object.assign({ via: via || "reset", players_count: activePlayers().length }, analyticsGameParams()); });
     trackAction("race_started", function () {
@@ -29231,6 +29258,7 @@
     var flash = null;
     try { flash = sessionStorage.getItem(CLOUD_FLASH_KEY); sessionStorage.removeItem(CLOUD_FLASH_KEY); } catch (e) {}
     if (flash && cloudIsOnline()) showToast(T("cloud.usingToast", { name: window.PMCCloud.status().space.name }), "☁️ ");
+    clubStart(); // (🏛 the Club's games, roster and session - a Club's device)
   }
 
   // ---- the status: ⚙️ Quick settings, the panel, the board's view-only line ----
@@ -29272,7 +29300,8 @@
       document.getElementById("cloud-status-label").textContent = text;
     }
     var statusLine = document.getElementById("cloud-status-line");
-    if (statusLine) statusLine.textContent = on ? text + (s.space ? " · " + s.space.name + " (" + cloudRoleLabel(s.space.role) + ")" : "") : "";
+    // (🏛 the Club's serial number, discreetly, after its name)
+    if (statusLine) statusLine.textContent = on ? text + (s.space ? " · " + s.space.name + (s.space.serial ? " · " + s.space.serial : "") + " (" + cloudRoleLabel(s.space.role) + ")" : "") : "";
     var summary = document.getElementById("online-panel-summary");
     if (summary) summary.textContent = on && s.space ? T("cloud.summaryOnline", { name: s.space.name, role: cloudRoleLabel(s.space.role) }) : T("cloud.summaryLocal");
     var busyPhase = s.phase === "uploading" || s.phase === "downloading";
@@ -29283,6 +29312,7 @@
       renderAll();
     }
     if (cloudBooted) applyFeatureClasses();
+    if (cloudBooted) renderClubBits();
   }
   function cloudProgress(f, way) {
     var box = document.getElementById("cloud-progress-box");
@@ -29446,6 +29476,8 @@
       var words = cloudEl("span", "cloud-session-words");
       words.appendChild(cloudEl("span", "cloud-session-name", sp.name));
       words.appendChild(cloudEl("span", "cloud-session-role", cloudRoleLabel(sp.role)));
+      // (🏛 its serial number - names change, the serial never does: shown small)
+      if (sp.serial) words.appendChild(cloudEl("span", "cloud-session-serial", sp.serial));
       li.appendChild(words);
       if (sp.id === current) li.appendChild(cloudEl("span", "cloud-session-here", T("cloud.thisDevice")));
       else li.appendChild(cloudButton("btn-primary cloud-use-btn", T("cloud.use"), "btn-cloud-use-" + i, function () { cloudUseSpace(sp); }));
@@ -29475,11 +29507,27 @@
       box.appendChild(p);
     });
 
-    // ➕ a new session, from this device's data (not while it works from one: its data is that session's)
+    // ➕ a new Club: from this device's data - or, while it works from a Club, a clean start (🏛 Clubs part 2: a
+    // fresh session, no games, no players here; the Club it worked from keeps everything online)
     var create = cloudEl("div", "cloud-form bk-card");
     create.appendChild(cloudEl("h3", "backup-subsection-title", T("cloud.createTitle")));
     if (current) {
-      create.appendChild(cloudEl("p", "player-stats-note", T("cloud.createWhenLocal")));
+      create.appendChild(cloudEl("p", "player-stats-note", T("club.freshHelp", { name: st.space.name })));
+      var freshLabel = cloudEl("label", null, T("cloud.nameLabel"));
+      freshLabel.htmlFor = "cloud-new-name";
+      create.appendChild(freshLabel);
+      var freshRow = cloudEl("div", "row cloud-inline");
+      var freshInput = cloudEl("input", "cloud-name-input");
+      freshInput.type = "text";
+      freshInput.id = "cloud-new-name";
+      freshInput.maxLength = 80;
+      freshInput.autocomplete = "off";
+      freshInput.placeholder = T("cloud.namePlaceholder");
+      freshInput.value = typed["cloud-new-name"] || "";
+      freshInput.addEventListener("keydown", function (e) { if (e.key === "Enter") cloudCreateFresh(); });
+      freshRow.appendChild(freshInput);
+      freshRow.appendChild(cloudButton("btn-primary", T("cloud.create"), "btn-cloud-create-fresh", cloudCreateFresh));
+      create.appendChild(freshRow);
     } else {
       create.appendChild(cloudEl("p", "player-stats-note", T("cloud.createHelp")));
       var nameLabel = cloudEl("label", null, T("cloud.nameLabel"));
@@ -29576,11 +29624,14 @@
         cloudBusy = false;
         cloudChoosing = false;
         // (📊 never the club's name or code: made - and this device works from it now)
-        trackAction("club_created", {});
+        trackAction("club_created", { via: "device_data" });
         trackAction("online_mode_on", { via: "created" });
         showToast(T("cloud.createdToast", { name: name }), "☁️ ");
         renderOnlinePanel(true);
         renderAll();
+        // (🏛 the board's players onto the new Club's roster, its day session started)
+        clubReconcileBoard();
+        clubSessionStarted();
       }, function (e) {
         cloudBusy = false;
         // (made, but not all of it up yet: it goes on by itself - the status says so)
@@ -29644,7 +29695,10 @@
       cloudBusy = true;
       drawCloudAccount();
       cloudProgress(0, "down");
-      window.PMCCloud.use(sp, cloudAccount.user.email, function (f) { cloudProgress(f, "down"); }).then(function () {
+      // (🏛 the games this device still has for the Club it leaves: sent first, when they can be)
+      (wasOnline ? clubFlushBeforeLeaving(false) : Promise.resolve()).then(function () {
+        return window.PMCCloud.use(sp, cloudAccount.user.email, function (f) { cloudProgress(f, "down"); });
+      }).then(function () {
         try { sessionStorage.setItem(CLOUD_FLASH_KEY, "1"); } catch (e) {}
         // (📊 from another club, or from this device's own data)
         if (wasOnline) trackAction("club_switched", { choice: backup ? "backup_first" : "no_backup" });
@@ -29755,6 +29809,1244 @@
       payload.keptFromConflict = { key: entry.key, at: new Date(entry.at).toISOString(), session: entry.spaceName || "" };
       downloadJSON("pool-master-counter-kept-copy-" + new Date(entry.at).toISOString().replace(/[:.]/g, "-") + ".json", payload);
     });
+  }
+
+  // ---------------------------------------------------------------------
+  // 🏛 Clubs part 2, the app's side (2026-12-07, the owner: "the players
+  // should have their game history saved, across sessions. wins, loss,
+  // q-score opponents, game type. Basically everything we use for the
+  // Leaderboaard and q-score. I want the players to be able to play in
+  // multiple Clubs and keep their history and score ... this functionnality
+  // only belongs to the database system"). Only on a device working from a
+  // Club (☁️ Online): on this device alone nothing here runs. The board
+  // keeps syncing its documents as before (js/cloud-sync.js); this adds the
+  // Club's structured data on the server (docs/clubs-api.md, through
+  // PMCCloud.club):
+  // - 🎱 every finished game a manager's device saves goes to the Club's
+  //   games (clubQueueGame): its players by their Club player ids, its day
+  //   session, and a key of its own (clientId: this device + the game's
+  //   time) so a retry never makes a second game. It waits on this device
+  //   (CLUB_OUTBOX_KEY) until the server has it - offline, closed, crashed -
+  //   and goes a few seconds after the win, once the balls left are in. A
+  //   game taken back (↩ Undo, ✏️ Fix a score's −, Recent Games' 🗑, a
+  //   session not saved) is never sent, or voided if it was.
+  // - 📋 the Current Session's pool day is the Club's day session (one per
+  //   Club and day, the contract's), started with the session and shown in
+  //   the Current Session panel.
+  // - 👥 a player added on the board goes onto the Club's roster: the same
+  //   player automatically when their email AND phone match one (decision
+  //   1), else the manager picks among the players the server suggests or
+  //   keeps them new. 🏛 Add from your Clubs brings players of the manager's
+  //   other Clubs, their history following them on the server.
+  // - 🏆 the Leaderboard in a Club ranks the Club's games from the server,
+  //   with the one rating everywhere, by the app's own methods; 📊 a
+  //   player's page lists their games from the server, with the Club and
+  //   the session of each - only what the server returns (who sees which
+  //   Clubs is the server's rule, never assumed here).
+  // - 💾 Restore of a local backup while online: brought into the database
+  //   as an import, then the manager goes to /manage to merge it.
+  // A player of a Club (view only) reads the Leaderboard and the histories;
+  // their device never sends anything. Names from the server are other
+  // people's typing: shown as text, always.
+  // ---------------------------------------------------------------------
+  var CLUB_OUTBOX_KEY = "poolMasterCounter.clubOutbox.v1"; // (this device's own: never synced, never in a backup)
+  var CLUB_ROSTER_KEY = "poolMasterCounter.clubRoster.v1";
+  var CLUB_SESSIONS_KEY = "poolMasterCounter.clubSessions.v1";
+  var CLUB_DEVICE_KEY = "poolMasterCounter.clubDevice.v1";
+  var CLUB_FRESH_KEY = "pmcClub.fresh"; // (sessionStorage: a new Club just made from another - its first start)
+  var CLUB_SETTLE_MS = 6000; // a game goes this long after its win - its balls left typed in meanwhile...
+  var CLUB_SETTLE_MAX_MS = 5 * 60 * 1000; // ...and after this anyway, banner open or not
+  var CLUB_ROSTER_FRESH_MS = 60 * 1000;
+  var clubOutboxTimer = null, clubOutboxTimerAt = 0, clubOutboxBusy = false, clubOutboxFailures = 0, clubSettleNow = false;
+  var clubAddQueue = [], clubAddBusy = false, clubAskOnAdd = false;
+  var clubRosters = Object.create(null); // space id -> { spaceId, at, players: [{ playerId, name, active }], alias: { name key: player id } }
+  var clubFullSaid = Object.create(null); // space id -> true: "this Club's games are full" said (once a page)
+
+  function clubOn() {
+    return cloudIsOnline();
+  }
+  function clubWrites() {
+    return cloudIsOnline() && !cloudViewOnly();
+  }
+  function clubSpaceNow() {
+    var s = cloudReady() ? window.PMCCloud.status() : null;
+    return s && s.mode === "online" && s.space ? s.space : null;
+  }
+  function clubApi() {
+    return window.PMCCloud.club;
+  }
+  // (names compared the way the server folds them - js/lib/rating.js nameKey)
+  function clubKey(name) {
+    try { return RatingLib.nameKey(String(name || "")); } catch (e) { return String(name || "").trim().toLowerCase(); }
+  }
+  function clubOwn(o, k) {
+    return !!o && Object.prototype.hasOwnProperty.call(o, k);
+  }
+  function clubReadJson(key) {
+    try {
+      var v = JSON.parse(localStorage.getItem(key) || "null");
+      return v && typeof v === "object" && !Array.isArray(v) ? v : null;
+    } catch (e) {
+      return null;
+    }
+  }
+  function clubWriteJson(key, v) {
+    try { localStorage.setItem(key, JSON.stringify(v)); } catch (e) { console.warn("Could not keep the Club's " + key + ".", e); }
+  }
+  // this device's own id, in each game's clientId
+  function clubDeviceId() {
+    var id = null;
+    try { id = localStorage.getItem(CLUB_DEVICE_KEY); } catch (e) {}
+    if (!id || !/^[A-Za-z0-9]{8,24}$/.test(id)) {
+      id = generateUuid().replace(/[^A-Za-z0-9]/g, "").slice(0, 16);
+      try { localStorage.setItem(CLUB_DEVICE_KEY, id); } catch (e) {}
+    }
+    return id;
+  }
+  function clubText(tag, cls, text) {
+    var el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (text !== undefined && text !== null) el.textContent = text;
+    return el;
+  }
+  // "Bill's Club · C-000012"
+  function clubNameWithSerial(c) {
+    return c ? (c.name || "") + (c.serial ? " · " + c.serial : "") : "";
+  }
+
+  // ---- 👥 the roster: each name on the board -> the Club's player id ----
+  function clubRosterOf(spaceId) {
+    if (clubRosters[spaceId]) return clubRosters[spaceId];
+    var all = clubReadJson(CLUB_ROSTER_KEY) || {};
+    var r = clubOwn(all, spaceId) && all[spaceId] && typeof all[spaceId] === "object" ? all[spaceId] : {};
+    var alias = Object.create(null);
+    if (r.alias && typeof r.alias === "object") Object.keys(r.alias).forEach(function (k) { if (typeof r.alias[k] === "string") alias[k] = r.alias[k]; });
+    var mem = {
+      spaceId: spaceId,
+      at: typeof r.at === "number" ? r.at : 0,
+      players: (Array.isArray(r.players) ? r.players : []).filter(function (p) { return p && typeof p.playerId === "string" && typeof p.name === "string"; }),
+      alias: alias
+    };
+    clubRosters[spaceId] = mem;
+    return mem;
+  }
+  function clubRosterSave(mem) {
+    var all = clubReadJson(CLUB_ROSTER_KEY) || {};
+    var out = {};
+    // (this Club's and the four last used: a game queued for a Club left meanwhile still finds its players)
+    Object.keys(all).filter(function (k) { return k !== mem.spaceId && all[k] && typeof all[k].at === "number"; })
+      .sort(function (a, b) { return all[b].at - all[a].at; }).slice(0, 4).forEach(function (k) { out[k] = all[k]; });
+    var alias = {};
+    Object.keys(mem.alias).forEach(function (k) { alias[k] = mem.alias[k]; });
+    out[mem.spaceId] = { at: mem.at, players: mem.players, alias: alias };
+    clubWriteJson(CLUB_ROSTER_KEY, out);
+  }
+  function clubRosterFind(mem, name) {
+    var k = clubKey(name);
+    var hit = mem.players.filter(function (p) { return clubKey(p.name) === k; })[0];
+    if (hit) return hit.playerId;
+    return mem.alias[k] || null;
+  }
+  function clubRosterPut(mem, p) {
+    mem.players = mem.players.filter(function (x) { return x.playerId !== p.playerId; });
+    mem.players.push({ playerId: p.playerId, name: p.name, active: p.active !== false });
+  }
+  function clubRosterRefresh(spaceId, force) {
+    var mem = clubRosterOf(spaceId);
+    if (!force && mem.at && Date.now() - mem.at < CLUB_ROSTER_FRESH_MS) return Promise.resolve(mem);
+    return clubApi().roster(spaceId, true).then(function (list) {
+      mem.players = list.map(function (p) { return { playerId: p.playerId, name: p.name, active: p.active }; });
+      mem.at = Date.now();
+      clubRosterSave(mem);
+      return mem;
+    });
+  }
+  // what a new player is sent with: their name, and the contact sheet's email and phone when it has them (both:
+  // the same player automatically if one has both - decision 1)
+  function clubNewPlayerBody(name) {
+    var c = getPlayerContact(name) || {};
+    var body = { name: String(name || "").replace(/\s+/g, " ").trim().slice(0, 80) };
+    var email = typeof c.email === "string" ? c.email.trim() : "", phone = typeof c.phone === "string" ? c.phone.trim() : "";
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 254) body.email = email;
+    if (phone.replace(/\D/g, "").length >= 5 && phone.length <= 40) body.phone = phone;
+    return body;
+  }
+  function clubAddToRoster(spaceId, mem, body, via) {
+    var send = function (b) {
+      return clubApi().addPlayer(b, spaceId).then(function (r) {
+        clubRosterPut(mem, r.player);
+        trackAction("club_player_added", { choice: r.matched, via: via });
+        var was = r.player.name;
+        if (clubKey(was) === clubKey(b.name)) { clubRosterSave(mem); return r; }
+        // (someone on this roster already, under another name - picked, or the same email and phone: the Club's name
+        // for them becomes this board's, so every manager's device finds them by it - unless the board has that other
+        // name too; then, or if the server says no, this device's name points at them)
+        var keep = function () { mem.alias[clubKey(b.name)] = r.player.playerId; clubRosterSave(mem); return r; };
+        if (getPlayerIdByName(resolvePlayerName(was))) return keep();
+        return clubApi().updatePlayer(r.player.playerId, { name: b.name }, spaceId).then(function (p) {
+          if (p) clubRosterPut(mem, p);
+          clubRosterSave(mem);
+          return r;
+        }, keep);
+      });
+    };
+    return send(body).then(null, function (e) {
+      // (an email or a phone the server's checks don't take: the player goes on without it)
+      if (e && e.code === "invalid_input" && (e.field === "email" || e.field === "phone") && !body.playerId) return send({ name: body.name });
+      // (a new name another player here has already: it's them - the roster read again. Never for someone picked:
+      // that name here is somebody else's)
+      if (e && e.status === 409 && e.code === "conflict" && !body.playerId) {
+        return clubRosterRefresh(spaceId, true).then(function (m2) {
+          var id = clubRosterFind(m2, body.name);
+          if (!id) throw e;
+          return { player: { playerId: id, name: body.name }, matched: "existing" };
+        });
+      }
+      throw e;
+    });
+  }
+  // a name onto the roster without asking (a game's players, who came onto the board some other way): the same
+  // player automatically when email and phone match one, else a new player (merged on /manage if need be)
+  function clubEnsurePlayer(spaceId, name) {
+    return clubRosterRefresh(spaceId, false).then(function (mem) {
+      var id = clubRosterFind(mem, name);
+      if (id) return id;
+      return clubRosterRefresh(spaceId, true).then(function (m2) {
+        var again = clubRosterFind(m2, name);
+        if (again) return again;
+        var sp = clubSpaceNow();
+        var body = sp && sp.id === spaceId ? clubNewPlayerBody(name) : { name: String(name).slice(0, 80) };
+        return clubAddToRoster(spaceId, m2, body, "game").then(function (r) { return r.player.playerId; });
+      });
+    });
+  }
+
+  // 👥 A player added on the board, in a Club (addPlayer): onto its roster too - after the board has them, so the
+  // game goes on. Typed in by hand (asked): the server's candidates are offered; added another way (a saved list,
+  // the wizard...): only the automatic match, or a new player when nobody is like them - else a toast offers to say
+  // who they are. ("Player 3"-style names wait for their first game.)
+  function clubPlayerAdded(name, asked) {
+    if (!clubWrites() || !name || /^Player \d+$/.test(name)) return;
+    clubAddQueue.push({ spaceId: clubSpaceNow().id, name: name, asked: !!asked });
+    clubAddNext();
+  }
+  function clubAddNext() {
+    if (clubAddBusy || !clubAddQueue.length) return;
+    var job = clubAddQueue.shift(), sp = clubSpaceNow();
+    if (!sp || sp.id !== job.spaceId || !clubWrites()) { clubAddQueue = []; return; }
+    clubAddBusy = true;
+    var done = function () { clubAddBusy = false; clubAddNext(); };
+    clubWhoIs(job).then(done, function (e) {
+      // (offline, or the server said no: the player is added when they first play)
+      if (e && e.status !== 0) console.warn("Could not add " + job.name + " to the Club's roster.", e && e.code);
+      done();
+    });
+  }
+  function clubWhoIs(job) {
+    return clubRosterRefresh(job.spaceId, false).then(function (mem) {
+      if (clubRosterFind(mem, job.name)) return null;
+      var body = clubNewPlayerBody(job.name);
+      var ask = { name: body.name };
+      if (body.email) ask.email = body.email;
+      if (body.phone) ask.phone = body.phone;
+      // (the same email and phone as a player anywhere - one this manager sees or not: the same player, said so)
+      var addAsIs = function () {
+        return clubAddToRoster(job.spaceId, mem, body, job.asked ? "added" : "list").then(function (r) {
+          if (r.matched === "auto") showToast(T("club.autoMatched", { name: job.name }), "🏛 ");
+        });
+      };
+      return clubApi().candidates(ask).then(function (cands) {
+        var auto = cands.filter(function (c) { return c.automatic; })[0];
+        if ((auto && body.email && body.phone) || !cands.length) return addAsIs();
+        if (!job.asked) {
+          showActionToast(T("club.mayBeKnown", { name: job.name }), T("club.whoButton"), function () {
+            clubAddQueue.push({ spaceId: job.spaceId, name: job.name, asked: true });
+            clubAddNext();
+          });
+          return null;
+        }
+        return new Promise(function (resolve) {
+          var choices = cands.map(function (c, i) {
+            var where = c.clubs.map(clubNameWithSerial).filter(Boolean).join(", ");
+            var how = c.match.map(function (m) { return T(m === "email" ? "club.matchEmail" : m === "phone" ? "club.matchPhone" : "club.matchName"); }).join(", ");
+            return {
+              label: "👤 " + c.name,
+              detail: [where ? T("club.candidateClubs", { clubs: where }) : "", how, c.onThisRoster ? T("club.candidateHere") : ""].filter(Boolean).join(" · "),
+              id: "btn-club-candidate-" + i,
+              run: function () {
+                clubAddToRoster(job.spaceId, mem, { name: body.name, playerId: c.playerId }, "picked").then(function () {
+                  showToast(T("club.linkedToast", { name: job.name }), "🏛 ");
+                }).then(resolve, resolve);
+              }
+            };
+          });
+          choices.push({ label: T("club.newPlayer"), id: "btn-club-candidate-new", run: function () {
+            clubAddToRoster(job.spaceId, mem, body, "added").then(resolve, resolve);
+          } });
+          clubDialog(T("club.whoTitle", { name: job.name }), T("club.whoHelp"), choices, T("club.decideLater"), function () { resolve(null); });
+        });
+      });
+    });
+  }
+
+  // a dialog, text only: a question, a help line, one button per choice (with a line under it), and a way out
+  function clubDialog(title, help, choices, cancelLabel, onCancel) {
+    var overlay = clubText("div", "confirm-modal-overlay tournament-chooser-overlay club-dialog-overlay");
+    overlay.id = "club-dialog-overlay";
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
+    var card = clubText("div", "confirm-modal-card club-dialog-card");
+    var h = clubText("p", "confirm-modal-message", title);
+    h.id = "club-dialog-title";
+    overlay.setAttribute("aria-labelledby", h.id);
+    card.appendChild(h);
+    if (help) card.appendChild(clubText("p", "player-stats-note club-dialog-help", help));
+    var closed = false;
+    var close = function () {
+      closed = true;
+      if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+    };
+    choices.forEach(function (c) {
+      var btn = clubText("button", "btn " + (c.primary ? "btn-primary" : "btn-ghost") + " tournament-chooser-btn club-choice");
+      btn.type = "button";
+      if (c.id) btn.id = c.id;
+      btn.appendChild(clubText("span", "club-choice-label", c.label));
+      if (c.detail) btn.appendChild(clubText("span", "club-choice-detail", c.detail));
+      btn.addEventListener("click", function () { close(); c.run(); });
+      card.appendChild(btn);
+    });
+    var cancel = clubText("button", "btn btn-ghost", cancelLabel || T("common.cancel"));
+    cancel.type = "button";
+    cancel.id = "btn-club-dialog-cancel";
+    cancel.setAttribute("data-dialog-close", "");
+    var out = function () { if (closed) return; close(); if (onCancel) onCancel(); };
+    cancel.addEventListener("click", out);
+    card.appendChild(cancel);
+    overlay.appendChild(card);
+    overlay.addEventListener("click", function (e) { if (e.target === overlay) out(); });
+    document.body.appendChild(overlay);
+    var first = card.querySelector("button");
+    if (first) { try { first.focus({ preventScroll: true }); } catch (e) {} }
+    return overlay;
+  }
+
+  // 🏛 Add from your Clubs: this Club's roster players not on the board, and the players of the manager's other
+  // Clubs - ticked ones come onto the board, the others' history following them (the same player, by id)
+  function openClubAddPlayers() {
+    if (!clubWrites()) return;
+    var sp = clubSpaceNow();
+    showToast(T("club.addLoading"), "🏛 ");
+    Promise.all([window.PMCCloud.spaces(), clubRosterRefresh(sp.id, true)]).then(function (r) {
+      var mine = r[0].spaces.filter(function (s) { return s.id !== sp.id && s.role !== "player"; });
+      return Promise.all(mine.map(function (s) {
+        return clubApi().roster(s.id, false).then(function (list) { return { space: s, players: list }; }, function () { return { space: s, players: [] }; });
+      })).then(function (others) { drawClubAddPlayers(sp, r[1], others); });
+    }).then(null, function (e) { showToast(cloudErrorText(e), "⚠️ "); });
+  }
+  function drawClubAddPlayers(sp, mem, others) {
+    var onBoard = Object.create(null);
+    state.players.forEach(function (p) { onBoard[clubKey(p.name)] = true; });
+    var here = Object.create(null);
+    mem.players.forEach(function (p) { here[p.playerId] = true; });
+    var groups = [];
+    var mineHere = mem.players.filter(function (p) { return p.active && !onBoard[clubKey(p.name)]; });
+    if (mineHere.length) groups.push({ title: T("club.addThisClub", { name: clubNameWithSerial(sp) }), players: mineHere.map(function (p) { return { playerId: p.playerId, name: p.name, here: true }; }) });
+    var seen = Object.create(null);
+    others.forEach(function (o) {
+      var list = o.players.filter(function (p) {
+        if (here[p.playerId] || seen[p.playerId] || onBoard[clubKey(p.name)]) return false;
+        seen[p.playerId] = true;
+        return true;
+      });
+      if (list.length) groups.push({ title: T("club.addFromClub", { name: clubNameWithSerial(o.space) }), players: list.map(function (p) { return { playerId: p.playerId, name: p.name, here: false }; }) });
+    });
+    var overlay = clubText("div", "confirm-modal-overlay tournament-chooser-overlay club-dialog-overlay");
+    overlay.id = "club-add-overlay";
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
+    var card = clubText("div", "confirm-modal-card club-dialog-card club-add-card");
+    var h = clubText("p", "confirm-modal-message", T("club.addTitle"));
+    h.id = "club-add-title";
+    overlay.setAttribute("aria-labelledby", h.id);
+    card.appendChild(h);
+    card.appendChild(clubText("p", "player-stats-note club-dialog-help", groups.length ? T("club.addHelp") : T("club.addNothing")));
+    var boxes = [];
+    groups.forEach(function (g) {
+      card.appendChild(clubText("p", "club-add-group", g.title));
+      var ul = clubText("ul", "club-add-list");
+      g.players.forEach(function (p) {
+        var li = clubText("li", "club-add-row");
+        var label = clubText("label", "club-add-label");
+        var box = document.createElement("input");
+        box.type = "checkbox";
+        box.className = "club-add-box";
+        label.appendChild(box);
+        label.appendChild(document.createTextNode(" " + p.name));
+        li.appendChild(label);
+        ul.appendChild(li);
+        boxes.push({ box: box, player: p });
+      });
+      card.appendChild(ul);
+    });
+    var close = function () { if (overlay.parentNode) overlay.parentNode.removeChild(overlay); };
+    var row = clubText("div", "row club-add-actions");
+    var add = clubText("button", "btn btn-primary", T("club.addButton"));
+    add.type = "button";
+    add.id = "btn-club-add-confirm";
+    add.disabled = !boxes.length;
+    var cancel = clubText("button", "btn btn-ghost", T("common.cancel"));
+    cancel.type = "button";
+    cancel.setAttribute("data-dialog-close", "");
+    cancel.addEventListener("click", close);
+    add.addEventListener("click", function () {
+      var picked = boxes.filter(function (b) { return b.box.checked; }).map(function (b) { return b.player; });
+      close();
+      clubAddPicked(sp.id, mem, picked);
+    });
+    row.appendChild(add);
+    row.appendChild(cancel);
+    card.appendChild(row);
+    overlay.appendChild(card);
+    overlay.addEventListener("click", function (e) { if (e.target === overlay) close(); });
+    document.body.appendChild(overlay);
+  }
+  function clubAddPicked(spaceId, mem, picked) {
+    var added = 0, refused = [];
+    picked.reduce(function (p, pl) {
+      return p.then(function () {
+        if (getPlayerIdByName(resolvePlayerName(pl.name))) { refused.push(pl.name); return; }
+        var onRoster = pl.here ? Promise.resolve() : clubAddToRoster(spaceId, mem, { name: pl.name.slice(0, 80), playerId: pl.playerId }, "other_club");
+        return onRoster.then(function () {
+          if (addPlayer(pl.name)) added++;
+        }, function () { refused.push(pl.name); });
+      });
+    }, Promise.resolve()).then(function () {
+      renderAll();
+      if (playersSheetOpen()) renderPlayersSheet();
+      showToast(refused.length ? T("club.addedSome", { count: added, names: refused.join(", ") }) : TP("club.addedToast", added, { count: added }), "🏛 ");
+    });
+  }
+
+  // ---- 🎱 finished games to the Club ----
+  function clubOutbox() {
+    var o = clubReadJson(CLUB_OUTBOX_KEY) || {};
+    var ok = function (e) { return e && typeof e === "object" && typeof e.clientId === "string" && typeof e.ts === "string" && typeof e.spaceId === "string"; };
+    return {
+      games: (Array.isArray(o.games) ? o.games : []).filter(ok),
+      posted: (Array.isArray(o.posted) ? o.posted : []).filter(ok),
+      dropped: typeof o.dropped === "number" ? o.dropped : 0
+    };
+  }
+  function clubOutboxSave(o) {
+    // (the games sent are remembered a day: one taken back later is voided by its id)
+    var dayAgo = Date.now() - 24 * 60 * 60 * 1000;
+    clubWriteJson(CLUB_OUTBOX_KEY, { v: 1, games: o.games.slice(-1000), posted: o.posted.filter(function (p) { return (p.at || 0) > dayAgo; }).slice(-500), dropped: o.dropped || 0 });
+  }
+  // what of a game the server is sent - kept with it while it waits (the live entry is read again when it goes)
+  var CLUB_GAME_FIELDS = ["ts", "gameType", "gameLabel", "unit", "target", "winnerNames", "opponentNames", "isTeam", "rotatingTeams", "raceId", "raceTarget", "wonRace",
+    "raceCount", "mvpName", "durationMs", "ballsLeftOnTable", "pointsGapAtWin", "skunk", "scores", "raceTally", "turns", "tags", "teamCredit", "fixedAfter", "breakerName", "tournamentId"];
+  function clubSnap(g) {
+    var out = {};
+    CLUB_GAME_FIELDS.forEach(function (f) { if (g[f] !== undefined) out[f] = g[f]; });
+    return JSON.parse(JSON.stringify(out));
+  }
+  // A game just saved on this device (the board, ✏️ Fix a score, a tournament's rack): queued for the Club
+  function clubQueueGame(g, via) {
+    try {
+      if (!clubWrites() || noStatsMode || !g || typeof g !== "object" || typeof g.ts !== "string") return;
+      var sp = clubSpaceNow(), o = clubOutbox();
+      var clientId = clubDeviceId() + ":" + g.ts;
+      if (o.games.some(function (e) { return e.clientId === clientId; }) || o.posted.some(function (e) { return e.clientId === clientId; })) return;
+      o.games.push({ spaceId: sp.id, clientId: clientId, ts: g.ts, via: via, at: Date.now(), snap: clubSnap(g), tries: 0 });
+      clubOutboxSave(o);
+      clubOutboxSchedule(CLUB_SETTLE_MS + 300);
+      renderClubBits();
+    } catch (e) {
+      console.warn("Could not queue the game for the Club.", e);
+    }
+  }
+  // ↩ Games taken back (by their times): never sent if still waiting here; voided on the server if they were
+  function clubGamesTakenBack(tsList) {
+    try {
+      if (!cloudReady() || !tsList || !tsList.length) return;
+      var set = Object.create(null);
+      tsList.forEach(function (ts) { if (typeof ts === "string") set[ts] = true; });
+      var o = clubOutbox(), changed = false, known = Object.create(null);
+      o.games = o.games.filter(function (e) {
+        if (!e.void && set[e.ts]) { changed = true; known[e.ts] = true; return false; }
+        return true;
+      });
+      o.posted = o.posted.filter(function (p) {
+        if (!set[p.ts]) return true;
+        o.games.push({ spaceId: p.spaceId, clientId: p.clientId, ts: p.ts, gameId: p.gameId || null, void: true, at: 0, tries: 0 });
+        changed = true;
+        known[p.ts] = true;
+        return false;
+      });
+      // (another manager's device sent it - or this one, more than a day ago: found in the Club by its time)
+      var sp = clubWrites() ? clubSpaceNow() : null;
+      if (sp) {
+        Object.keys(set).forEach(function (ts) {
+          if (known[ts] || isNaN(Date.parse(ts)) || o.games.some(function (e) { return e.void && e.ts === ts; })) return;
+          o.games.push({ spaceId: sp.id, clientId: "t:" + ts, ts: ts, gameId: null, byTime: true, void: true, at: 0, tries: 0 });
+          changed = true;
+        });
+      }
+      if (changed) {
+        clubOutboxSave(o);
+        clubOutboxSchedule(300);
+        renderClubBits();
+      }
+    } catch (e) {
+      console.warn("Could not take the game back from the Club.", e);
+    }
+  }
+  // ✏️ A game's winner changed in Recent Games (same time, another result). Still waiting here: it goes as it is now.
+  // Sent already: the Club's copy is voided and the game sent again under a new clientId (its sides differ, so the
+  // server's "same time and players" key does too). A score alone changed isn't sent again: same result, same rating.
+  function clubGameEdited(ts, winnerName, losers, scores, game) {
+    try {
+      if (!cloudReady()) return;
+      var o = clubOutbox(), changed = false, known = false;
+      // (the game's clientId with ":e" and the moment of this edit: a clientId the Club never had - a game voided keeps
+      // its own, and the same one again would answer that voided game)
+      var editId = function (clientId) { return clientId.replace(/:e[0-9a-z]+$/, "") + ":e" + Date.now().toString(36); };
+      var fix = function (snap) {
+        snap.winnerNames = [winnerName];
+        snap.opponentNames = losers.slice();
+        snap.mvpName = winnerName;
+        if (scores) snap.scores = scores;
+        return snap;
+      };
+      o.games.forEach(function (e) {
+        if (e.void || e.ts !== ts) return;
+        e.snap = fix(e.snap || { ts: ts });
+        changed = known = true;
+      });
+      o.posted = o.posted.filter(function (p) {
+        if (p.ts !== ts) return true;
+        o.games.push({ spaceId: p.spaceId, clientId: p.clientId, ts: ts, gameId: p.gameId || null, void: true, at: 0, tries: 0 });
+        o.games.push({ spaceId: p.spaceId, clientId: editId(p.clientId), ts: ts, via: "edit", at: Date.now() - CLUB_SETTLE_MS, snap: fix(p.snap ? JSON.parse(JSON.stringify(p.snap)) : { ts: ts }), tries: 0 });
+        changed = known = true;
+        return false;
+      });
+      // (another manager's device sent it - or this one, more than a day ago: the Club's copy found by its time)
+      var sp = clubWrites() ? clubSpaceNow() : null;
+      if (!known && sp && game && typeof game === "object" && !isNaN(Date.parse(ts))) {
+        o.games.push({ spaceId: sp.id, clientId: "t:" + ts, ts: ts, gameId: null, byTime: true, void: true, at: 0, tries: 0 });
+        o.games.push({ spaceId: sp.id, clientId: editId(clubDeviceId() + ":" + ts), ts: ts, via: "edit", at: Date.now() - CLUB_SETTLE_MS, snap: fix(clubSnap(game)), tries: 0 });
+        changed = true;
+      }
+      if (changed) {
+        clubOutboxSave(o);
+        clubOutboxSchedule(300);
+      }
+    } catch (e) {
+      console.warn("Could not send the game's new result to the Club.", e);
+    }
+  }
+  function clubSettled(e) {
+    if (e.void || clubSettleNow) return true;
+    var age = Date.now() - (e.at || 0);
+    if (age >= CLUB_SETTLE_MAX_MS) return true;
+    if (age < CLUB_SETTLE_MS) return false;
+    // (its balls left still being typed in: the win banner or the race-won screen shows it)
+    if (winBannerShowsGame() && winBanner.entry && winBanner.entry.ts === e.ts) return false;
+    if (milestoneBallsOpen() && milestoneBalls.entry && milestoneBalls.entry.ts === e.ts) return false;
+    return true;
+  }
+  // the game as it is now on this device (balls left typed in, a winner changed...) - or as it was queued
+  function clubGameNow(e) {
+    var sp = clubSpaceNow(), snap = e.snap || {};
+    if (!sp || sp.id !== e.spaceId) return snap;
+    var live = state.gameHistory.filter(function (x) { return x && typeof x === "object" && x.ts === e.ts; })[0];
+    if (live) return clubSnap(live);
+    // (archived meanwhile - a race won, a session saved: its winner's log has the fields typed in since)
+    var out = JSON.parse(JSON.stringify(snap));
+    (snap.winnerNames || []).some(function (n) {
+      return getPlayerSessions(n).some(function (s) {
+        var hit = (s.games || []).filter(function (x) { return x && x.ts === e.ts; })[0];
+        if (!hit) return false;
+        ["ballsLeftOnTable", "skunk", "teamCredit", "tags", "mvpName"].forEach(function (f) { if (hit[f] !== undefined) out[f] = hit[f]; });
+        return true;
+      });
+    });
+    return out;
+  }
+  // the contract's game record (docs/clubs-api.md) from the app's entry; null when its sides can't be told apart
+  function clubGameBody(g, e, ids) {
+    var int = function (v, lo, hi) { return typeof v === "number" && isFinite(v) ? Math.max(lo, Math.min(hi, Math.round(v))) : undefined; };
+    var code = function (v, max) { v = typeof v === "number" ? String(v) : v; return typeof v === "string" && v.length && v.length <= max && /^[A-Za-z0-9._:-]+$/.test(v) ? v : undefined; };
+    var text = function (v, max) {
+      if (typeof v !== "string") return undefined;
+      v = v.replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁠-⁤﻿]/g, "").replace(/\s+/g, " ").trim();
+      return v ? v.slice(0, max) : undefined;
+    };
+    var idOf = function (n) { return typeof n === "string" ? ids[clubKey(n)] || null : null; };
+    var side = function (names) {
+      var out = [];
+      (Array.isArray(names) ? names : []).forEach(function (n) { var id = idOf(n); if (id && out.indexOf(id) === -1) out.push(id); });
+      return out;
+    };
+    var winners = side(g.winnerNames), losers = side(g.opponentNames);
+    if (!winners.length || !losers.length || winners.some(function (id) { return losers.indexOf(id) !== -1; })) return null;
+    var inGame = function (id) { return !!id && (winners.indexOf(id) !== -1 || losers.indexOf(id) !== -1); };
+    var body = {
+      clientId: e.clientId,
+      ts: g.ts,
+      gameType: code(g.gameType, 40) || "custom",
+      gameLabel: text(g.gameLabel, 80),
+      unit: ["rack", "points", "balls"].indexOf(g.unit) !== -1 ? g.unit : undefined,
+      target: int(g.target, 1, 100000),
+      winners: winners.slice(0, 16),
+      losers: losers.slice(0, 16),
+      isTeam: !!g.isTeam,
+      rotatingTeams: !!(g.isTeam && g.rotatingTeams),
+      raceId: code(g.raceId, 64),
+      raceTarget: int(g.raceTarget, 1, 10000),
+      wonRace: !!g.wonRace,
+      raceCount: int(g.raceCount, 0, 100000),
+      durationMs: int(g.durationMs, 0, 7 * 24 * 60 * 60 * 1000),
+      ballsLeftOnTable: int(g.ballsLeftOnTable, 0, 99),
+      pointsGapAtWin: typeof g.pointsGapAtWin === "number" && isFinite(g.pointsGapAtWin) && g.pointsGapAtWin >= 0 ? Math.min(100000, g.pointsGapAtWin) : undefined,
+      skunk: !!g.skunk,
+      day: localDateStrFromTs(g.ts)
+    };
+    var mvp = idOf(g.mvpName);
+    if (inGame(mvp)) body.mvpId = mvp;
+    // details: kept and given back by the server as they are (scores and the race tally by player id)
+    var d = {};
+    var numbers = function (m) {
+      if (!m || typeof m !== "object" || Array.isArray(m)) return null;
+      var out = {}, any = false;
+      Object.keys(m).forEach(function (n) {
+        var id = idOf(n), v = m[n];
+        if (inGame(id) && typeof v === "number" && isFinite(v) && Math.abs(v) <= 1000000) { out[id] = v; any = true; }
+      });
+      return any ? out : null;
+    };
+    var scores = numbers(g.scores), tally = numbers(g.raceTally);
+    if (scores) d.scores = scores;
+    if (tally) d.raceTally = tally;
+    if (g.turns && typeof g.turns === "object") {
+      var turns = {}, anyTurn = false;
+      ["innings", "best", "safeties", "fouls"].forEach(function (k) { var v = int(g.turns[k], 0, 100000); if (v !== undefined) { turns[k] = v; anyTurn = true; } });
+      if (anyTurn) d.turns = turns;
+    }
+    if (Array.isArray(g.tags)) {
+      var tags = g.tags.map(function (t) { return text(t, 40); }).filter(Boolean).slice(0, 10);
+      if (tags.length) d.tags = tags;
+    }
+    if (text(g.teamCredit, 80)) d.teamCredit = text(g.teamCredit, 80);
+    if (g.fixedAfter === true) d.fixedAfter = true;
+    var breaker = idOf(g.breakerName);
+    if (inGame(breaker)) d.breakerId = breaker;
+    if (code(g.tournamentId, 64)) d.tournamentId = code(g.tournamentId, 64);
+    ["raceTally", "tags", "turns", "scores"].forEach(function (k) { if (JSON.stringify(d).length > 4000) delete d[k]; });
+    if (Object.keys(d).length && JSON.stringify(d).length <= 4000) body.details = d;
+    Object.keys(body).forEach(function (k) { if (body[k] === undefined) delete body[k]; });
+    return body;
+  }
+
+  // ---- 📋 the Club's day session: one per Club and pool day ----
+  function clubSessionsOf(spaceId) {
+    var all = clubReadJson(CLUB_SESSIONS_KEY) || {};
+    var s = clubOwn(all, spaceId) && all[spaceId] && typeof all[spaceId] === "object" ? all[spaceId] : {};
+    return { all: all, mine: s };
+  }
+  function clubSessionKept(spaceId, day) {
+    var s = clubSessionsOf(spaceId).mine;
+    return clubOwn(s, day) && s[day] && typeof s[day].id === "string" ? s[day] : null;
+  }
+  function clubSessionKeep(spaceId, session) {
+    if (!session || !session.day) return;
+    var c = clubSessionsOf(spaceId), mine = {};
+    // (the last 14 days kept, this Club's and two others')
+    Object.keys(c.mine).sort().slice(-13).forEach(function (d) { mine[d] = c.mine[d]; });
+    mine[session.day] = { id: session.id, gameCount: session.gameCount || 0, kind: session.kind };
+    var out = {};
+    Object.keys(c.all).filter(function (k) { return k !== spaceId; }).slice(-2).forEach(function (k) { out[k] = c.all[k]; });
+    out[spaceId] = mine;
+    clubWriteJson(CLUB_SESSIONS_KEY, out);
+  }
+  // that day's session id - found or made (managers' devices); null when it can't be had (the server then files the
+  // game under its day session itself)
+  function clubSessionFor(spaceId, day) {
+    var kept = clubSessionKept(spaceId, day);
+    if (kept) return Promise.resolve(kept.id);
+    return clubApi().startSession({ kind: "day", day: day }, spaceId).then(function (s) {
+      clubSessionKeep(spaceId, s);
+      return s.id;
+    }, function () { return null; });
+  }
+  // 📋 a session starts on the board (startNewSession), or a Club starts fresh: that pool day's Club session
+  function clubSessionStarted() {
+    if (!clubWrites()) return;
+    var sp = clubSpaceNow();
+    clubSessionFor(sp.id, todayDateStr()).then(function () { renderClubSessionLine(false); });
+  }
+  // the Current Session panel's line: the Club session this session belongs to, and its games on the server
+  function renderClubSessionLine(refresh) {
+    var line = document.getElementById("club-session-line");
+    if (!line) return;
+    var sp = clubSpaceNow();
+    line.classList.toggle("hidden", !sp);
+    if (!sp) return;
+    var day = todayDateStr(), kept = clubSessionKept(sp.id, day);
+    line.textContent = kept ? TP("club.sessionLine", kept.gameCount || 0, { club: clubNameWithSerial(sp), day: day, count: kept.gameCount || 0 }) : T("club.sessionNone", { club: clubNameWithSerial(sp) });
+    if (!refresh) return;
+    clubApi().sessions(5).then(function (list) {
+      var today = list.filter(function (s) { return s.kind === "day" && s.day === day; })[0];
+      if (today) clubSessionKeep(sp.id, today);
+      renderClubSessionLine(false);
+    }, function () {});
+  }
+
+  // ---- the outbox's round: what waits goes, oldest first ----
+  function clubOutboxSchedule(ms) {
+    var at = Date.now() + ms;
+    if (clubOutboxTimer && clubOutboxTimerAt <= at) return;
+    clearTimeout(clubOutboxTimer);
+    clubOutboxTimerAt = at;
+    clubOutboxTimer = setTimeout(clubOutboxTick, ms);
+  }
+  function clubOutboxTick() {
+    clubOutboxTimer = null;
+    if (clubOutboxBusy || !cloudReady() || !window.PMCCloud.club) return;
+    var o = clubOutbox(), now = Date.now();
+    if (!o.games.length) { renderClubBits(); return; }
+    // (in their order: a game's void before its new result - one not ready yet holds back the others of its time)
+    var held = Object.create(null);
+    var ready = o.games.filter(function (e) {
+      var ok = !held[e.ts] && clubSettled(e) && !(e.waitUntil > now);
+      if (!ok) held[e.ts] = true;
+      return ok;
+    });
+    if (!ready.length) {
+      var soonest = o.games.reduce(function (m, e) { return Math.min(m, e.waitUntil > now ? e.waitUntil : (e.at || 0) + CLUB_SETTLE_MS); }, now + 30000);
+      clubOutboxSchedule(Math.max(500, Math.min(30000, soonest - now + 50)));
+      return;
+    }
+    clubOutboxBusy = true;
+    var stop = false;
+    ready.reduce(function (p, e) {
+      return p.then(function () {
+        if (stop) return;
+        return (e.void ? clubVoidOne(e) : clubPostOne(e)).then(null, function (err) { stop = clubOutboxError(e, err); });
+      });
+    }, Promise.resolve()).then(function () {
+      clubOutboxBusy = false;
+      if (!stop) clubOutboxFailures = 0;
+      renderClubBits();
+      if (clubOutbox().games.length) clubOutboxSchedule(stop ? Math.min(60000, 2000 * Math.pow(2, Math.min(clubOutboxFailures, 5))) : 1000);
+    });
+  }
+  function clubOutboxRemove(e, why) {
+    var o = clubOutbox();
+    o.games = o.games.filter(function (x) { return !(x.clientId === e.clientId && !!x.void === !!e.void); });
+    if (why) {
+      o.dropped = (o.dropped || 0) + 1;
+      console.warn("A game couldn't be recorded in the Club (" + why + ").");
+    }
+    clubOutboxSave(o);
+  }
+  // true: stop this round (offline, signed out, too many) - false: go on with the next game
+  function clubOutboxError(e, err) {
+    var status = err && typeof err.status === "number" ? err.status : -1, code = (err && err.code) || "";
+    if (status === 0 || status === 401 || status === 429 || status >= 500 || code === "email_not_verified" || code === "limit_reached") {
+      clubOutboxFailures++;
+      var o = clubOutbox();
+      o.games.forEach(function (x) {
+        if (x.clientId === e.clientId) x.waitUntil = Date.now() + (status === 429 && err.retryAfter ? err.retryAfter * 1000 : Math.min(60000, 2000 * Math.pow(2, Math.min(clubOutboxFailures, 5))));
+      });
+      clubOutboxSave(o);
+      return true;
+    }
+    if (status === 404 || status === 403) {
+      // (the Club is gone, or this account can't record there any more: what waits for it can't go)
+      var o2 = clubOutbox(), n = o2.games.length;
+      o2.games = o2.games.filter(function (x) { return x.spaceId !== e.spaceId; });
+      o2.dropped = (o2.dropped || 0) + (n - o2.games.length);
+      clubOutboxSave(o2);
+      return false;
+    }
+    if (code === "quota_exceeded") {
+      // (the Club's games are as big as they may be - 413 { quotaBytes, gamesBytes, adding }: this game isn't recorded
+      // there, never tried again; said once a Club)
+      clubOutboxRemove(e, code);
+      if (!clubFullSaid[e.spaceId]) {
+        clubFullSaid[e.spaceId] = true;
+        var sp = clubSpaceNow();
+        alertModal(T("club.gamesFull", { name: sp && sp.id === e.spaceId ? clubNameWithSerial(sp) : T("club.thatClub") }));
+      }
+      return false;
+    }
+    if (code === "invalid_input" && /^(winners|losers)/.test(err.field || "") && (e.tries || 0) < 1) {
+      // (a player taken off the roster meanwhile: the roster read again, once)
+      var o3 = clubOutbox();
+      o3.games.forEach(function (x) { if (x.clientId === e.clientId && !x.void) x.tries = (x.tries || 0) + 1; });
+      clubOutboxSave(o3);
+      clubRosterOf(e.spaceId).at = 0;
+      return false;
+    }
+    clubOutboxRemove(e, code || "error");
+    return false;
+  }
+  function clubPostOne(e) {
+    var g = clubGameNow(e), names = [];
+    (g.winnerNames || []).concat(g.opponentNames || []).concat([g.mvpName, g.breakerName]).forEach(function (n) {
+      if (typeof n === "string" && n && names.indexOf(n) === -1) names.push(n);
+    });
+    var ids = Object.create(null), sides = (g.winnerNames || []).concat(g.opponentNames || []);
+    return names.reduce(function (p, n) {
+      return p.then(function () {
+        // (only the players of the game must be on the roster - the MVP and breaker are among them)
+        if (sides.indexOf(n) === -1) return;
+        return clubEnsurePlayer(e.spaceId, n).then(function (id) { ids[clubKey(n)] = id; });
+      });
+    }, Promise.resolve()).then(function () {
+      var body = clubGameBody(g, e, ids);
+      if (!body) { clubOutboxRemove(e, "players"); return; }
+      return clubSessionFor(e.spaceId, body.day).then(function (sid) {
+        if (sid) body.sessionId = sid;
+        return clubApi().postGame(e.spaceId, body);
+      }).then(function (r) {
+        var o = clubOutbox();
+        var still = o.games.some(function (x) { return x.clientId === e.clientId && !x.void; });
+        o.games = o.games.filter(function (x) { return !(x.clientId === e.clientId && !x.void); });
+        // (taken back while it was on its way: voided at once)
+        if (!still && r.gameId) o.games.push({ spaceId: e.spaceId, clientId: e.clientId, ts: e.ts, gameId: r.gameId, void: true, at: 0, tries: 0 });
+        else if (still) o.posted.push({ spaceId: e.spaceId, clientId: e.clientId, ts: e.ts, gameId: r.gameId, at: Date.now(), snap: clubSnap(g) });
+        clubOutboxSave(o);
+        if (!r.duplicate) {
+          var kept = clubSessionKept(e.spaceId, body.day);
+          if (kept) clubSessionKeep(e.spaceId, { id: kept.id, day: body.day, kind: kept.kind, gameCount: (kept.gameCount || 0) + 1 });
+        }
+        trackAction("club_game_sent", { choice: r.duplicate ? "duplicate" : "stored" });
+        renderClubSessionLine(false);
+      });
+    });
+  }
+  function clubVoidOne(e) {
+    var id = e.gameId ? Promise.resolve(e.gameId) : e.byTime ? clubApi().gameIdAt(e.spaceId, Date.parse(e.ts)) : clubApi().gameIdByClientId(e.spaceId, e.clientId);
+    return id.then(function (gameId) {
+      if (!gameId) return null;
+      return clubApi().voidGame(e.spaceId, gameId).then(function () { return true; }, function (err) {
+        if (err && (err.status === 409 || err.status === 404)) return null; // (voided already - another tab, a retry - or gone)
+        throw err;
+      });
+    }).then(function (did) {
+      clubOutboxRemove(e, null);
+      if (did) trackAction("club_game_voided", {});
+    });
+  }
+  // before this device leaves the Club it works from: its games sent first - and its documents (docsToo) - for up
+  // to 15 s (what can't go meanwhile waits here: a game with what it was saved with, the documents in the record)
+  function clubFlushBeforeLeaving(docsToo) {
+    var sp = clubSpaceNow();
+    if (!sp) return Promise.resolve();
+    var waiting = function () { return clubOutbox().games.filter(function (e) { return e.spaceId === sp.id; }).length; };
+    if (!waiting() && (!docsToo || !window.PMCCloud.status().pending)) return Promise.resolve();
+    clubSettleNow = true;
+    if (docsToo) window.PMCCloud.syncNow();
+    clubOutboxSchedule(0);
+    var deadline = Date.now() + 15000;
+    return new Promise(function (ok) {
+      var check = function () {
+        var s = window.PMCCloud.status();
+        if (((!docsToo || !s.pending) && !waiting()) || Date.now() > deadline) { clubSettleNow = false; ok(); return; }
+        setTimeout(check, 400);
+      };
+      check();
+    });
+  }
+
+  // ---- the status: the ☁️ panel's line, the players' buttons ----
+  function renderClubBits() {
+    var line = document.getElementById("club-outbox-line");
+    var waiting = clubOutbox().games.filter(function (e) { return !e.void; }).length;
+    if (line) {
+      line.classList.toggle("hidden", !waiting);
+      line.textContent = waiting ? TP("club.outboxWaiting", waiting, { n: waiting }) : "";
+    }
+    var can = clubWrites();
+    ["btn-club-add-players", "btn-players-sheet-club"].forEach(function (id) {
+      var b = document.getElementById(id);
+      if (b) b.classList.toggle("hidden", !can);
+    });
+  }
+
+  // ---- 🏆 the Leaderboard in a Club: the Club's games from the server ----
+  var clubLb = { key: null, at: 0, data: null, loading: null, failed: false };
+  var clubLbRobustness = null; // (while a Club's Leaderboard is ranked: each name's rated games, the one rating's)
+  function leaderboardRobustness(name) {
+    if (clubLbRobustness && clubOwn(clubLbRobustness, clubKey(name))) return clubLbRobustness[clubKey(name)];
+    return getPlayerRobustness(name);
+  }
+  // the ranked entries from the server's numbers - null while they aren't here (the device's own meanwhile)
+  function clubLeaderboardEntries(period) {
+    var sp = clubSpaceNow();
+    if (!sp) return null;
+    var key = sp.id + "|" + period;
+    if (clubLb.key !== key) { clubLb = { key: key, at: 0, data: null, loading: null, failed: false }; }
+    if (!clubLb.loading && Date.now() - clubLb.at > 30000) clubLeaderboardFetch(key, period);
+    if (!clubLb.data) return null;
+    var robust = Object.create(null);
+    var raw = clubLb.data.players.map(function (p) {
+      robust[clubKey(p.name)] = p.ratingGames;
+      return { name: p.name, gamesPlayed: p.games, wins: p.wins, winPct: p.winRate, rating: p.rating, tournamentWins: p.racesWon, avgDominanceRatio: p.avgDominanceRatio,
+        skunkWins: p.skunkWins, methodGames: p.methodGames, onboarded: p.onboarded, clubPlayerId: p.playerId };
+    });
+    clubLbRobustness = robust;
+    var entries = rankLeaderboardEntries(raw, period);
+    entries.fromClub = true;
+    return entries;
+  }
+  function clubLeaderboardFetch(key, period) {
+    var start = period === "all" ? null : periodStartDate(period);
+    clubLb.loading = clubApi().leaderboard(start ? start.getTime() : 0).then(function (data) {
+      if (clubLb.key !== key) return;
+      clubLb.data = data;
+      clubLb.at = Date.now();
+      clubLb.loading = null;
+      clubLb.failed = false;
+      if (!leaderboardPageView.classList.contains("hidden")) renderLeaderboardPage();
+    }, function () {
+      if (clubLb.key !== key) return;
+      clubLb.loading = null;
+      clubLb.failed = true;
+      clubLb.at = Date.now();
+      if (!leaderboardPageView.classList.contains("hidden")) renderLeaderboardPage();
+    });
+  }
+  function renderClubLeaderboardNote(mode, entries) {
+    var note = document.getElementById("leaderboard-club-note");
+    if (!note) return;
+    var sp = clubSpaceNow();
+    note.classList.toggle("hidden", !sp);
+    if (!sp) return;
+    var name = clubNameWithSerial(sp);
+    if (mode !== "players") note.textContent = T("club.lbLocalView");
+    else if (entries && entries.fromClub) note.textContent = T("club.lbFromClub", { name: name }) + (clubLb.data && clubLb.data.truncated ? " " + T("club.lbTruncated") : "");
+    else if (clubLb.failed) note.textContent = T("club.lbOffline");
+    else note.textContent = T("club.lbLoading", { name: name });
+  }
+
+  // ---- 📊 a player's page in a Club: their games from the server ----
+  var clubHist = { token: 0 };
+  function renderClubPlayerPanel(name) {
+    var panel = document.getElementById("player-page-club-panel"), body = document.getElementById("player-page-club-body");
+    if (!panel || !body) return;
+    var sp = clubSpaceNow();
+    panel.classList.toggle("hidden", !sp);
+    var token = ++clubHist.token;
+    clubHist = { token: token, name: name, playerId: null, games: [], cursor: null, player: null, scope: null };
+    body.textContent = "";
+    if (!sp) return;
+    body.appendChild(clubText("p", "player-stats-note", T("club.historyLoading")));
+    var find = function (force) { return clubRosterRefresh(sp.id, force).then(function (mem) { return clubRosterFind(mem, name); }); };
+    find(false).then(function (id) { return id || find(true); }).then(function (id) {
+      if (token !== clubHist.token) return;
+      if (!id) {
+        body.textContent = "";
+        body.appendChild(clubText("p", "player-stats-note", T("club.historyNotOnRoster", { name: name })));
+        return;
+      }
+      clubHist.playerId = id;
+      return clubApi().history(id, null, 50).then(function (h) {
+        if (token !== clubHist.token) return;
+        clubHist.player = h.player;
+        clubHist.scope = h.scope;
+        clubHist.games = h.games;
+        clubHist.cursor = h.cursor;
+        drawClubHistory();
+      });
+    }).then(null, function (e) {
+      if (token !== clubHist.token) return;
+      body.textContent = "";
+      body.appendChild(clubText("p", "player-stats-note", T(e && e.status === 404 ? "club.historyNotVisible" : "club.historyError")));
+    });
+  }
+  // a name as the server gave it - or, when it gave none (scope "clubs": a player without a name in the caller's own
+  // Clubs), this Club's roster name for them, else a dash
+  function clubShownName(ref) {
+    if (ref && ref.name) return ref.name;
+    var sp = clubSpaceNow(), mem = sp ? clubRosters[sp.id] : null;
+    var hit = mem && ref ? mem.players.filter(function (p) { return p.playerId === ref.playerId; })[0] : null;
+    return hit ? hit.name : "—";
+  }
+  function clubGameLabel(g) {
+    return g.gameLabel || (GAME_TYPES[g.gameType] ? GAME_TYPES[g.gameType].label : g.gameType || "");
+  }
+  // one game of a history: when, what, the result and against whom, where (the Club, the session), the rating's move
+  function clubHistoryItem(g) {
+    var li = clubText("li", "club-history-game club-history-" + g.result);
+    li.appendChild(clubText("strong", "club-history-when", formatDateISO(g.ts) + " · " + clubGameLabel(g)));
+    var names = function (list) { return list.map(clubShownName).join(", "); };
+    var what = T(g.result === "won" ? "club.historyWon" : "club.historyLost", { names: names(g.opponents) });
+    if (g.teammates.length) what += " " + T("club.historyWith", { names: names(g.teammates) });
+    if (g.wonRace) what += " · " + T("club.historyRace");
+    li.appendChild(clubText("span", "club-history-what", what));
+    var where = [];
+    if (g.club && g.club.name) where.push(clubNameWithSerial(g.club));
+    if (g.session) where.push(g.session.label || (g.session.day ? T("club.historySession", { day: g.session.day }) : ""));
+    if (where.filter(Boolean).length) li.appendChild(clubText("span", "club-history-where", where.filter(Boolean).join(" · ")));
+    if (g.rating) {
+      var delta = Math.round(g.rating.delta);
+      li.appendChild(clubText("span", "club-history-rating", T("club.historyRating", { delta: (delta > 0 ? "+" : delta < 0 ? "−" : "±") + Math.abs(delta), after: g.rating.after === null ? "" : Math.round(g.rating.after) })));
+    }
+    return li;
+  }
+  function drawClubHistory() {
+    var body = document.getElementById("player-page-club-body");
+    if (!body) return;
+    body.textContent = "";
+    var p = clubHist.player;
+    if (p) {
+      body.appendChild(clubText("p", "player-stats-note club-history-summary", T(p.provisional ? "club.historySummaryProvisional" : "club.historySummary", { rating: Math.round(p.rating || 0), games: p.ratingGames })));
+      if (p.clubs.length) body.appendChild(clubText("p", "player-stats-note club-history-clubs", T("club.historyClubs", { clubs: p.clubs.map(clubNameWithSerial).join(", ") })));
+    }
+    if (clubHist.scope === "clubs") body.appendChild(clubText("p", "player-stats-note club-history-scope", T("club.historyScopeClubs")));
+    if (!clubHist.games.length) {
+      body.appendChild(clubText("p", "player-stats-note", T("club.historyNone")));
+      return;
+    }
+    var ul = clubText("ul", "player-history-list club-history-list");
+    ul.id = "club-history-list";
+    clubHist.games.forEach(function (g) { ul.appendChild(clubHistoryItem(g)); });
+    body.appendChild(ul);
+    if (clubHist.cursor) {
+      var more = clubText("button", "btn btn-ghost", T("club.historyMore"));
+      more.type = "button";
+      more.id = "btn-club-history-more";
+      more.addEventListener("click", function () {
+        var token = clubHist.token;
+        more.disabled = true;
+        clubApi().history(clubHist.playerId, clubHist.cursor, 50).then(function (h) {
+          if (token !== clubHist.token) return;
+          clubHist.games = clubHist.games.concat(h.games);
+          clubHist.cursor = h.cursor;
+          drawClubHistory();
+        }, function (e) { more.disabled = false; showToast(cloudErrorText(e), "⚠️ "); });
+      });
+      body.appendChild(more);
+    }
+    // 🤝 head-to-head with someone they played (as the server lets this account see it)
+    var opponents = [], seen = Object.create(null);
+    clubHist.games.forEach(function (g) { g.opponents.forEach(function (o) { if (!seen[o.playerId]) { seen[o.playerId] = true; opponents.push(o); } }); });
+    if (!opponents.length) return;
+    var label = clubText("label", "club-h2h-label", T("club.h2hLabel"));
+    label.htmlFor = "club-h2h-select";
+    var select = document.createElement("select");
+    select.id = "club-h2h-select";
+    select.appendChild(clubText("option", null, "—"));
+    select.firstChild.value = "";
+    opponents.forEach(function (o) {
+      var opt = clubText("option", null, clubShownName(o));
+      opt.value = o.playerId;
+      select.appendChild(opt);
+    });
+    var out = clubText("div", "club-h2h-body");
+    out.id = "club-h2h-body";
+    select.addEventListener("change", function () {
+      var other = select.value, token = clubHist.token;
+      out.textContent = "";
+      if (!other) return;
+      out.appendChild(clubText("p", "player-stats-note", T("club.historyLoading")));
+      clubApi().headToHead(clubHist.playerId, other).then(function (h) {
+        if (token !== clubHist.token || select.value !== other) return;
+        out.textContent = "";
+        var t = h.totals;
+        out.appendChild(clubText("p", "player-stats-note club-h2h-totals", T("club.h2hTotals", { name: clubShownName(h.other || { playerId: other }), games: t.games, wins: t.wins, losses: t.losses }) +
+          (t.together ? " " + T("club.h2hTogether", { together: t.together, wins: t.togetherWins }) : "")));
+        var list = clubText("ul", "player-history-list club-history-list");
+        h.games.forEach(function (g) { list.appendChild(clubHistoryItem(g)); });
+        out.appendChild(list);
+      }, function (e) {
+        if (token !== clubHist.token) return;
+        out.textContent = "";
+        out.appendChild(clubText("p", "player-stats-note", T(e && e.status === 404 ? "club.historyNotVisible" : "club.historyError")));
+      });
+    });
+    var row = clubText("div", "row club-h2h-row");
+    row.appendChild(label);
+    row.appendChild(select);
+    body.appendChild(row);
+    body.appendChild(out);
+  }
+
+  // ---- 💾 a local backup into the online database: an import, then /manage ----
+  // The backup's parts the server reads (docs/clubs-api.md "Importing a backup"): the contacts' email and phone,
+  // the roster's names, the live games, the leagues' matches and the players' logs - each part under ~700 KB (a big
+  // player's log split by days). Nothing else leaves the device: camera samples, settings, keys, reports, ratings.
+  var CLUB_PART_BYTES = 700000;
+  function clubImportParts(data) {
+    var parts = [];
+    var size = function (v) { return JSON.stringify(v).length; };
+    var plainObj = function (v) { return !!v && typeof v === "object" && !Array.isArray(v); };
+    var okName = function (n) { return typeof n === "string" && n.length > 0 && n.length <= 200 && n !== "__proto__" && n !== "constructor" && n !== "prototype"; };
+    // a map, a few names at a time
+    var mapParts = function (field, map) {
+      var cur = {}, curSize = 0;
+      Object.keys(map).forEach(function (n) {
+        var s = size(map[n]) + n.length + 8;
+        if (curSize && curSize + s > CLUB_PART_BYTES) { var p = {}; p[field] = cur; parts.push(p); cur = {}; curSize = 0; }
+        cur[n] = map[n];
+        curSize += s;
+      });
+      if (curSize) { var last = {}; last[field] = cur; parts.push(last); }
+    };
+    var listParts = function (field, list) {
+      var cur = [], curSize = 0;
+      list.forEach(function (x) {
+        var s = size(x) + 2;
+        if (cur.length && curSize + s > CLUB_PART_BYTES) { var p = {}; p[field] = cur; parts.push(p); cur = []; curSize = 0; }
+        cur.push(x);
+        curSize += s;
+      });
+      if (cur.length) { var last = {}; last[field] = cur; parts.push(last); }
+    };
+    if (plainObj(data.contacts)) {
+      var contacts = {};
+      Object.keys(data.contacts).forEach(function (n) {
+        var c = data.contacts[n];
+        if (!okName(n) || !plainObj(c)) return;
+        var e = typeof c.email === "string" ? c.email.slice(0, 254) : "", ph = typeof c.phone === "string" ? c.phone.slice(0, 40) : "";
+        if (e || ph) contacts[n] = { email: e, phone: ph };
+      });
+      mapParts("contacts", contacts);
+    }
+    var st = plainObj(data.state) ? data.state : {};
+    var roster = (Array.isArray(st.players) ? st.players : []).map(function (p) { return p && okName(p.name) ? p.name : null; }).filter(Boolean);
+    if (roster.length) listParts("roster", roster);
+    listParts("gameHistory", (Array.isArray(st.gameHistory) ? st.gameHistory : []).filter(plainObj));
+    (Array.isArray(data.leagues) ? data.leagues : []).forEach(function (l) {
+      if (!plainObj(l) || !Array.isArray(l.matches) || !l.matches.length) return;
+      var matches = l.matches.filter(plainObj).map(function (m) { return { ts: m.ts, playerA: m.playerA, playerB: m.playerB, winner: m.winner, scoreA: m.scoreA, scoreB: m.scoreB }; });
+      for (var i = 0; i < matches.length; i += 2000) parts.push({ leagues: [{ format: typeof l.format === "string" ? l.format : "other", matches: matches.slice(i, i + 2000) }] });
+    });
+    if (plainObj(data.playerStats)) {
+      var stats = {};
+      Object.keys(data.playerStats).forEach(function (n) {
+        var entry = data.playerStats[n];
+        if (!okName(n) || !plainObj(entry) || !Array.isArray(entry.sessions)) return;
+        var sessions = entry.sessions.filter(plainObj);
+        if (size(sessions) <= CLUB_PART_BYTES) { stats[n] = { sessions: sessions }; return; }
+        // (one player's log bigger than a part: its days in several parts - a game is known by its time)
+        var cur = [], curSize = 0;
+        sessions.forEach(function (s) {
+          var sz = size(s);
+          if (cur.length && curSize + sz > CLUB_PART_BYTES) { var p = { playerStats: {} }; p.playerStats[n] = { sessions: cur }; parts.push(p); cur = []; curSize = 0; }
+          cur.push(s);
+          curSize += sz;
+        });
+        if (cur.length) { var last = { playerStats: {} }; last.playerStats[n] = { sessions: cur }; parts.push(last); }
+      });
+      mapParts("playerStats", stats);
+    }
+    return parts;
+  }
+  function clubImportBackup(data, say, done) {
+    var parts = clubImportParts(data);
+    var tz = "";
+    try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) {}
+    if (!/^[A-Za-z0-9_+\-/]{1,64}$/.test(tz)) tz = undefined;
+    var label = T("club.importLabel", { date: formatDateISO(data.exportedAt || new Date()) }).replace(/\s+/g, " ").trim().slice(0, 80);
+    say(T("club.importStarting"));
+    clubApi().startImport(label, tz).then(function (imp) {
+      var i = 0, games = 0;
+      var next = function () {
+        if (i >= parts.length) return Promise.resolve();
+        say(T("club.importProgress", { pct: Math.round((i / parts.length) * 100) }));
+        return clubApi().importPart(imp.id, parts[i]).then(function (r) { games = r.games; i++; return next(); });
+      };
+      return next().then(function () {
+        trackAction("club_import_uploaded", { count: games });
+        say(T("club.importDone"));
+        // (the import is the uploader's alone - its id in the address is no key to anything)
+        setTimeout(function () { location.assign("/manage?import=" + encodeURIComponent(imp.id)); }, 300);
+      }, function (e) {
+        clubApi().discardImport(imp.id).then(null, function () {});
+        throw e;
+      });
+    }).then(null, function (e) {
+      say(cloudErrorText(e));
+      done();
+    });
+  }
+
+  // ---- ☁️ Create new Club while working from one: a clean start here, the old Club untouched online ----
+  function cloudCreateFresh() {
+    var input = document.getElementById("cloud-new-name");
+    var name = input ? input.value.replace(/\s+/g, " ").trim() : "";
+    if (!name) {
+      if (input) input.focus();
+      showToast(T("cloud.nameNeeded"), "⚠️ ");
+      return;
+    }
+    if (cloudBusy || !cloudAccount || !cloudAccount.user) return;
+    var old = clubSpaceNow();
+    if (!old) return;
+    confirmModal(T("club.freshConfirm", { name: name, old: old.name }), function () {
+      cloudBusy = true;
+      drawCloudAccount();
+      clubFlushBeforeLeaving(true).then(function () {
+        var carry = {};
+        try { var c = localStorage.getItem(CONTACTS_KEY); if (c) carry[CONTACTS_KEY] = c; } catch (e) {}
+        return window.PMCCloud.freshClub(name, cloudAccount.user.email, carry);
+      }).then(function () {
+        try { sessionStorage.setItem(CLUB_FRESH_KEY, "1"); } catch (e) {}
+        trackAction("club_created", { via: "fresh" });
+        setTimeout(function () { location.reload(); }, 50);
+      }, function (e) {
+        cloudBusy = false;
+        alertModal(e && e.code === "pending" ? T("club.freshPending", { name: old.name }) : cloudErrorText(e));
+        renderOnlinePanel(true);
+      });
+    });
+  }
+
+  // The board's players not on the Club's roster yet (a Club made before Clubs part 2, or from this device's data
+  // just now; players added while offline): put on it the quiet way (clubPlayerAdded) - at most 30 at a time, the
+  // server allowing 200 adds a day
+  function clubReconcileBoard() {
+    var sp = clubSpaceNow();
+    if (!sp || !clubWrites()) return;
+    clubRosterRefresh(sp.id, false).then(function (mem) {
+      var sp2 = clubSpaceNow();
+      if (!sp2 || sp2.id !== sp.id) return;
+      state.players.filter(function (p) { return p && typeof p.name === "string" && p.name && !clubRosterFind(mem, p.name); }).slice(0, 30).forEach(function (p) {
+        clubPlayerAdded(p.name, false);
+      });
+    }, function () {});
+  }
+
+  // At the end of boot (cloudStart): what waits goes, the roster read, the session line drawn - a Club's
+  // device only. A new Club made from another: its day session started, and a word about it.
+  function clubStart() {
+    if (!cloudReady() || !window.PMCCloud.club) return;
+    window.addEventListener("online", function () { clubOutboxFailures = 0; clubOutboxSchedule(500); });
+    document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") clubOutboxSchedule(1000); });
+    ["btn-club-add-players", "btn-players-sheet-club"].forEach(function (id) {
+      var b = document.getElementById(id);
+      if (b) b.addEventListener("click", openClubAddPlayers);
+    });
+    // (📋 the Current Session unfolded: its Club session's games counted again)
+    document.getElementById("btn-toggle-game-setup-panel").addEventListener("click", function () {
+      setTimeout(function () { if (!document.getElementById("game-setup-panel").classList.contains("collapsed")) renderClubSessionLine(true); }, 0);
+    });
+    var fresh = false;
+    try { fresh = !!sessionStorage.getItem(CLUB_FRESH_KEY); sessionStorage.removeItem(CLUB_FRESH_KEY); } catch (e) {}
+    renderClubBits();
+    if (clubOutbox().games.length) clubOutboxSchedule(1500);
+    var sp = clubSpaceNow();
+    if (!sp) return;
+    renderClubSessionLine(true);
+    clubReconcileBoard();
+    if (fresh) {
+      clubSessionStarted();
+      showToast(T("club.freshToast", { name: sp.name }), "🏛 ");
+    }
   }
 
   // ---------------------------------------------------------------------
@@ -30368,6 +31660,7 @@
     currentStatsSessions = getPlayerSessions(name);
     renderPlayerHistoryList(currentStatsSessions);
     setStatsPeriod("all");
+    renderClubPlayerPanel(name); // (🏛 in a Club: their games from the server, in every Club it lets this account see)
   }
 
   function closePlayerStatsPage(skipHistory) {
@@ -33108,7 +34401,7 @@
         });
       });
       entries.waiting = waiting.sort(function (a, b) {
-        return getPlayerRobustness(b) - getPlayerRobustness(a);
+        return leaderboardRobustness(b) - leaderboardRobustness(a);
       });
     }
     entries.method = method;
@@ -36265,10 +37558,18 @@
     if (mode === "league") return computeLeaderboardLeagueEntries(period);
     return computeLeaderboardEntries(period);
   }
+  // What the page shows: in a Club, its Players view from the Club's games on the server (🏛 Clubs part 2) once
+  // they're here - this device's own numbers meanwhile, and for Teams and leagues
+  function leaderboardEntriesShown(mode, period) {
+    clubLbRobustness = null;
+    var fromClub = mode === "players" && !LEADERBOARD_AS_OF ? clubLeaderboardEntries(period) : null;
+    return fromClub || leaderboardEntriesForView(mode, period);
+  }
 
   function renderLeaderboardPage() {
     var mode = leaderboardViewMode();
-    var entries = leaderboardEntriesForView(mode, leaderboardPeriod);
+    var entries = leaderboardEntriesShown(mode, leaderboardPeriod);
+    renderClubLeaderboardNote(mode, entries);
     leaderboardList.innerHTML = "";
     if (entries.length === 0) {
       leaderboardList.classList.add("hidden");
@@ -36309,6 +37610,7 @@
         nights: M.BEST_NIGHTS
       });
     }
+    clubLbRobustness = null;
   }
 
   // 🎯 Teams: every pair's best team run (2026-12-04, the user: the team's longest run "should be
@@ -36360,7 +37662,7 @@
   var LEADERBOARD_WAITING_SHOWN = 6;
   function leaderboardWaitingText(waiting, mode) {
     var items = waiting.slice(0, LEADERBOARD_WAITING_SHOWN).map(function (n) {
-      return T("leaderboard.waitingItem", { name: n, games: getPlayerRobustness(n), rated: RATING_PROVISIONAL_GAMES });
+      return T("leaderboard.waitingItem", { name: n, games: leaderboardRobustness(n), rated: RATING_PROVISIONAL_GAMES });
     });
     var more = waiting.length - LEADERBOARD_WAITING_SHOWN;
     if (more > 0) items.push(TP("leaderboard.waitingMore", more, { count: more }));
@@ -36378,7 +37680,8 @@
   function buildLeaderboardShareText() {
     var mode = leaderboardViewMode();
     var isTeamView = mode === "teams";
-    var entries = leaderboardEntriesForView(mode, leaderboardPeriod);
+    var entries = leaderboardEntriesShown(mode, leaderboardPeriod);
+    clubLbRobustness = null;
     var scopeLabel = T(leaderboardScopeLabelKey(mode));
     var method = entries.method;
     var lines = [T("leaderboard.shareHeading", { scope: scopeLabel })];
@@ -42035,6 +43338,7 @@
       tournamentId: TOURNAMENT.createdAt
     });
     trackGame(state.gameHistory[0], "tournament");
+    clubQueueGame(state.gameHistory[0], "tournament");
     trimGameHistory();
     var rackWeight = ratingWeightFor(TOURNAMENT.gameType, TOURNAMENT.target);
     if (isTeam) applyTeamRatingResult(winnerMembers, loserMembers, ts, rackWeight);
@@ -42489,6 +43793,7 @@
     if (statsChanged) savePlayerStatsToStorage(PLAYER_STATS);
     saveRatingsToStorage(PLAYER_RATINGS);
     saveState();
+    clubGamesTakenBack(tsList); // (🏛 not sent to the Club - or voided there)
     return { live: liveRemoved, ratings: ratingPoints };
   }
   // Every rack of this tournament still on record: kept on its matches,
@@ -45298,6 +46603,8 @@
     summary: document.getElementById("bk-backup-summary"),
     add: document.getElementById("btn-bk-add"),
     replace: document.getElementById("btn-bk-replace"),
+    toClub: document.getElementById("btn-bk-to-club"),
+    clubNote: document.getElementById("bk-club-progress"),
     back: document.getElementById("btn-bk-back"),
     cancel: document.getElementById("btn-bk-cancel")
   };
@@ -45340,6 +46647,9 @@
     bkChosen = { text: text, data: data };
     var n = backupPlayerCount(data);
     bkEl.summary.textContent = data.exportedAt ? TP("bk.summary", n, { date: formatTimestamp(data.exportedAt, true), players: n }) : TP("bk.summaryNoDate", n, { players: n });
+    // (🏛 working from a Club: the backup can go into the online database instead - an import merged on /manage)
+    bkEl.toClub.classList.toggle("hidden", !clubOn());
+    bkEl.clubNote.textContent = "";
     bkStep("how");
   }
   // a folder's backups, newest first - one tap reads one
@@ -45477,6 +46787,17 @@
     var chosen = bkChosen;
     closeRestore();
     if (chosen) importAllDataFromText(chosen.text);
+  });
+  // 🏛 Bring this backup into the online database: uploaded as an import (a temporary Club only its uploader
+  // sees), then /manage, where it's merged into a Club or kept as a new one - nothing on this device changes
+  bkEl.toClub.addEventListener("click", function () {
+    var chosen = bkChosen;
+    if (!chosen || !clubOn()) return;
+    var buttons = [bkEl.toClub, bkEl.add, bkEl.replace, bkEl.back];
+    buttons.forEach(function (b) { b.disabled = true; });
+    clubImportBackup(chosen.data, function (text) { bkEl.clubNote.textContent = text; }, function () {
+      buttons.forEach(function (b) { b.disabled = false; });
+    });
   });
   bkEl.replace.addEventListener("click", function () {
     var chosen = bkChosen;
@@ -45640,7 +46961,7 @@
     // not touching it, so it shouldn't warn on every re-add of an
     // already-rated name the way an explicit custom number should.
     var alreadyRated = starting !== null && starting !== DEFAULT_RATING && !!findRatingKey(resolvePlayerName(trimmed));
-    var player = addPlayer(newPlayerName.value, starting === null ? undefined : starting);
+    var player = addPlayerByHand(newPlayerName.value, starting === null ? undefined : starting);
     if (!player) return;
     newPlayerName.value = "";
     newPlayerRatingInput.value = String(DEFAULT_RATING);
@@ -48093,6 +49414,8 @@
         teamMvpWins: JSON.parse(JSON.stringify(state.teamMvpWins)),
         ratingHistory: poppedSessionRatingHistory
       });
+      // (🏛 the session's games treated as never played: taken back from the Club too)
+      clubGamesTakenBack(state.gameHistory.filter(function (e) { return e && e.ts && !liveTournamentTs[e.ts]; }).map(function (e) { return e.ts; }));
     }
     closeSaveSessionPopup();
     startNewSession(false, "skipped");
@@ -48596,7 +49919,7 @@
     }
     var starting = parseStartingRatingInput(wizardNewPlayerRatingInput);
     var alreadyRated = starting !== null && starting !== DEFAULT_RATING && !!findRatingKey(resolvePlayerName(trimmed));
-    var player = addPlayer(wizardNewPlayerName.value, starting === null ? undefined : starting);
+    var player = addPlayerByHand(wizardNewPlayerName.value, starting === null ? undefined : starting);
     if (!player) return;
     // Someone added while setting up is here to play: Playing at once (with
     // Winner Stays already two at the table, they join the line instead)

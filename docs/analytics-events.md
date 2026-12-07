@@ -199,7 +199,7 @@ Never a Club's name or code, a manager's address or a typed name.
 
 | Event | When it fires | Parameters |
 |---|---|---|
-| `club_created` | a Club is created (this device then works from it - `online_mode_on` follows) | - |
+| `club_created` | a Club is created and this device works from it | `via` (`device_data` - from this device's own data, `online_mode_on` follows; `fresh` - a clean new Club made while working from another, Clubs part 2) |
 | `club_joined` | 🔑 joined with an invite code | - |
 | `club_invite_requested` | ✉️ an invitation requested from a manager | - |
 | `club_switched` | this device moves from one Club to another | `choice` (`backup_first`, `no_backup`) |
@@ -207,6 +207,10 @@ Never a Club's name or code, a manager's address or a typed name.
 | `online_mode_on` | this device starts working from a Club (from its own data) | `via` (`created`, `used`), `choice` (`used` only: `backup_first`, `no_backup`) |
 | `online_mode_off` | 📱 back to this device's own data | - |
 | `sync_conflict` | two devices changed the same thing (a copy was kept) | - |
+| `club_game_sent` | 🏛 a finished game reached the Club's database (Clubs part 2: a manager's device, once the server has it) | `choice` (`stored`, `duplicate` - it was there already: a retry) |
+| `club_game_voided` | 🏛 a game taken back here (undo, ✏️ −, 🗑, a session not saved) was voided in the Club's database | - |
+| `club_player_added` | 🏛 a player went onto the Club's roster | `choice` (`new`, `existing` - picked among the server's candidates or from another Club, `auto` - the same email and phone), `via` (`added` - typed in, `picked` - a candidate picked, `list` - come onto the board another way, `other_club` - 🏛 Add from your Clubs, `game` - with their first game) |
+| `club_import_uploaded` | 🏛 a backup brought into the online database (an import, merged on /manage) | `count` (the games staged) |
 
 ### Accounts
 
@@ -474,7 +478,7 @@ own parameters (`commonParams` go with every event); `click_<id>` is a family of
     { "event": "restore_done", "params": ["method", "kind"] },
     { "event": "reset_done", "params": ["kind"] },
     { "event": "features_preset", "params": ["kind"] },
-    { "event": "club_created", "params": [] },
+    { "event": "club_created", "params": ["via"] },
     { "event": "club_joined", "params": [] },
     { "event": "club_invite_requested", "params": [] },
     { "event": "club_switched", "params": ["choice"] },
@@ -482,6 +486,10 @@ own parameters (`commonParams` go with every event); `click_<id>` is a family of
     { "event": "online_mode_on", "params": ["via", "choice"] },
     { "event": "online_mode_off", "params": [] },
     { "event": "sync_conflict", "params": [] },
+    { "event": "club_game_sent", "params": ["choice"] },
+    { "event": "club_game_voided", "params": [] },
+    { "event": "club_player_added", "params": ["choice", "via"] },
+    { "event": "club_import_uploaded", "params": ["count"] },
     { "event": "sign_up", "params": ["method"] },
     { "event": "email_confirmed", "params": [] },
     { "event": "login", "params": ["method"] },

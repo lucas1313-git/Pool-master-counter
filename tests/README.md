@@ -1065,3 +1065,13 @@ Not part of the app - helpers for testing and for running this machine's own cop
   the contacts list - text only. PHASES=xss,dos,…
   runs some; PHASES=impact (opt-in) shows what the XSS was worth; PMC_SITE=<dir> serves another copy (the
   code before the fix: its checks fail). ~6 min. `node tests/probe_cloud_security.js`.
+- **probe_clubs_app.js** — 🏛 Clubs part 2, the app's side (2026-12-07), against the real accounts backend
+  (its own Node server on CLUBS_PORT, 5360 by default; a temp SQLite; the dev outbox): finished games posted
+  with the device's clientId and the day session, a retry never a second game, a game waiting while the server
+  can't be reached, ↩ Undo before (never sent) and after (voided), a take-back found by its time, a ✏️ winner
+  change voided and sent again; the Current Session's Club line; ➕ Create new Club while in one (a clean start
+  here, the old Club untouched online); adding players (automatic match by email and phone, a candidate picked
+  in the dialog, a match in a Club the manager can't see, a new one, 🏛 Add from your Clubs); the Club
+  Leaderboard from the server's numbers; a player's history across two Clubs with head-to-head, and only what
+  the server returns; 💾 Restore → an import → /manage?import=<id>; a player's device posting nothing; no page
+  errors. ~4 min. `node tests/probe_clubs_app.js`.
