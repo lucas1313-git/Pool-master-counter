@@ -13767,19 +13767,66 @@ html.feature-off-onlineData [data-feature~="onlineData"] {
   font-weight: 700;
   overflow-wrap: anywhere;
 }
+/* (2026-12-07, the owner: "in the "where your data lives" the buttons and the fonts are too small ... the
+   session name in the your session, should not take all the width of the window it should be a normal button
+   width ... avoid these super wide input"): read and tapped at a pool table - text about 1.1-1.2rem, every
+   button and field at least 48px tall; each session a card as wide as what's in it; fields as wide as what
+   goes in them, their button beside them; a phone's 390px still fits, nothing wider than the screen. */
+#online-panel .panel-body {
+  font-size: 1.15rem;
+}
+#online-panel .player-stats-note {
+  font-size: 1.1rem;
+  line-height: 1.4;
+  text-align: left;
+}
+#online-panel .cloud-where .features-preset-text b {
+  font-size: 1.3rem;
+}
+#online-panel .cloud-where .features-preset-text small {
+  font-size: 1.05rem;
+}
+#online-panel .btn {
+  min-height: 48px;
+  padding: 10px 18px;
+  font-size: 1.12rem;
+}
+#online-panel .cloud-links a.btn {
+  display: inline-flex;
+  align-items: center;
+}
+#online-panel .cloud-form label {
+  display: block;
+  margin: 0 0 6px;
+  font-size: 1.08rem;
+  font-weight: 700;
+  color: var(--text);
+}
+#online-panel .cloud-form input[type="text"],
+#online-panel .cloud-form input[type="email"] {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 48px;
+  font-size: 1.15rem;
+}
 .cloud-sessions {
   list-style: none;
   margin: 8px 0;
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  align-items: flex-start;
+  gap: 10px;
 }
 .cloud-session {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
+  width: fit-content;
+  max-width: 100%;
+  min-width: 0;
   padding: 10px 14px;
   border: 2px solid var(--border);
   border-radius: 14px;
@@ -13791,17 +13838,18 @@ html.feature-off-onlineData [data-feature~="onlineData"] {
 .cloud-session-words {
   display: flex;
   flex-direction: column;
-  flex: 1 1 200px;
+  flex: 0 1 auto;
   min-width: 0;
+  max-width: 22rem;
 }
 .cloud-session-name {
-  font-size: 1.1rem;
+  font-size: 1.2rem;
   font-weight: 800;
   overflow-wrap: anywhere;
 }
 .cloud-session-role,
 .cloud-session-here {
-  font-size: 0.9rem;
+  font-size: 1rem;
   font-weight: 600;
   color: var(--text-dim);
 }
@@ -13810,14 +13858,47 @@ html.feature-off-onlineData [data-feature~="onlineData"] {
 }
 .cloud-form {
   margin-top: 12px;
+  padding: 12px;
+  border-radius: 14px;
 }
 .cloud-form .row {
   flex-wrap: wrap;
   gap: 8px;
 }
-.cloud-form input[type="text"] {
-  flex: 1 1 220px;
+/* a field and its button on one line, wrapping only when the screen is too narrow for both */
+.cloud-inline {
+  justify-content: flex-start;
+}
+#online-panel .cloud-name-input {
+  width: 20rem;
+}
+/* the invite code's box: 23 characters (XXXXX-XXXXX-XXXXX-XXXXX) of a monospace font, and its padding - the
+   type a little smaller on a phone, so Join still fits beside it */
+#online-panel .cloud-form input.cloud-code-input {
+  width: calc(23ch + 28px);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: clamp(0.85rem, 3.4vw, 1.15rem);
+  text-transform: uppercase;
+}
+#online-panel .cloud-code-input::placeholder {
+  text-transform: none;
+}
+/* Request an invitation: the two fields and the button, each the same width - side by side when there's room */
+.cloud-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 12px;
+}
+.cloud-field {
+  flex: 0 1 15rem;
   min-width: 0;
+  max-width: 100%;
+}
+#online-panel .cloud-field input[type="text"],
+#online-panel .cloud-field input[type="email"],
+#online-panel .cloud-field .btn {
+  width: 100%;
 }
 .cloud-waiting {
   font-weight: 700;

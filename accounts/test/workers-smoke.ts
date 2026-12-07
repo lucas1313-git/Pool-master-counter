@@ -6,8 +6,9 @@
 // resend / confirm / sign-in / sign-out / forgot / reset / sign-in / change over HTTP, and
 // reads the stored password hash back with `wrangler d1 execute --local` to prove scrypt (N=2^15,
 // r=8, p=3) runs inside workerd. Then a space (shared session) round trip: create, write documents,
-// a conflict, a second user joining with the invite code, approval, reading as a player, a 1.4 MB
-// document, soft delete and a site manager's restore - every new SQL statement shape on D1.
+// a conflict, a second user joining with the invite code (at once), reading as a player, a 1.4 MB
+// document, "request an invitation" (the link, adding from it), an email invitation joining by itself, the
+// phone number, soft delete and a site manager's restore - every new SQL statement shape on D1.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -118,19 +119,21 @@ try {
   assert.equal(r.headers.get('cache-control'), 'no-store');
   step('GET /config');
 
-  r = await call('POST', '/signup', { email: 'worker@example.com', password: 'break and run tonight', name: 'Worker' });
+  r = await call('POST', '/signup', { phone: '+1 555 010 0000', email: 'worker@example.com', password: 'break and run tonight', name: 'Worker' });
   assert.equal(r.status, 201, JSON.stringify(r.json));
   assert.equal(r.json.confirmationSent, true);
   assert.equal(r.setCookies.length, 0);
   step(`POST /signup -> 201 { confirmationSent }, no session cookie (scrypt hash + D1 writes took ${Math.round(r.ms)} ms)`);
 
   const stored = JSON.parse(
-    wrangler(['d1', 'execute', 'DB', '--local', '--persist-to', persist, '--json', '--command', 'SELECT password_hash FROM users']),
-  ) as Array<{ results: Array<{ password_hash: string }> }>;
+    wrangler(['d1', 'execute', 'DB', '--local', '--persist-to', persist, '--json', '--command', 'SELECT password_hash, phone, contact_notice_at FROM users']),
+  ) as Array<{ results: Array<{ password_hash: string; phone: string; contact_notice_at: number }> }>;
   const hash = stored[0]?.results[0]?.password_hash ?? '';
   assert.match(hash, /^\$scrypt\$ln=15,r=8,p=3\$/);
   assert.ok(!hash.includes('break and run tonight'));
-  step(`stored hash in D1 is scrypt: ${hash.slice(0, 26)}...`);
+  assert.equal(stored[0]?.results[0]?.phone, '+15550100000');
+  assert.equal(typeof stored[0]?.results[0]?.contact_notice_at, 'number');
+  step(`stored hash in D1 is scrypt: ${hash.slice(0, 26)}...; the phone normalised (+15550100000), the notice's time kept`);
 
   assert.equal((await call('GET', '/me')).status, 401);
   r = await call('POST', '/login', { email: 'worker@example.com', password: 'break and run tonight' });
@@ -195,6 +198,13 @@ try {
   r = await call('POST', '/password/change', { currentPassword: 'a new rack every night', newPassword: 'cue ball in hand now' });
   assert.equal(r.status, 204);
   step('login with the new password, then change it');
+
+  assert.equal((await call('GET', '/me')).json.user.phone, '+15550100000');
+  r = await call('POST', '/phone/change', { phone: '+44 20 7946 0958' });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal((await call('GET', '/me')).json.user.phone, '+442079460958');
+  assert.equal((await call('POST', '/phone/change', { phone: 'call me' })).json.field, 'phone');
+  step('GET /me has the phone; POST /phone/change saves a new one (a bad one -> 400 under phone)');
 
   // ---- spaces (shared sessions) ----
   r = await call('GET', '/me');
@@ -280,22 +290,19 @@ try {
 
   const ownerCookie = cookie;
   cookie = '';
-  r = await call('POST', '/signup', { email: 'player@example.com', password: 'safety break please' });
+  r = await call('POST', '/signup', { phone: '+1 555 010 0000', email: 'player@example.com', password: 'safety break please' });
   assert.equal(r.status, 201);
   const playerLink = await latestLink('player@example.com', 'verify-email');
   assert.equal((await call('POST', '/email/verify', { token: playerLink.searchParams.get('token') })).status, 200);
   assert.equal((await call('POST', '/login', { email: 'player@example.com', password: 'safety break please' })).status, 200);
   assert.equal((await call('GET', S)).status, 404);
   r = await call('POST', '/spaces/join', { inviteCode: inviteCode.toLowerCase() });
-  assert.equal(r.status, 202, JSON.stringify(r.json));
-  const requestId: string = r.json.request.id;
-  const playerCookie = cookie;
-  step('a second user: not a member -> 404; asks to join with the invite code -> 202');
-
-  cookie = ownerCookie;
-  r = await call('POST', `${S}/requests/${requestId}/approve`, {});
   assert.equal(r.status, 200, JSON.stringify(r.json));
-  cookie = playerCookie;
+  assert.equal(r.json.role, 'player');
+  assert.equal(r.json.space.id, spaceId);
+  const playerCookie = cookie;
+  step('a second user: not a member -> 404; joins with the invite code -> 200, a player at once');
+
   r = await call('GET', `${S}/docs/changes?since=0`);
   assert.equal(r.status, 200);
   const live = (r.json.docs as Array<{ deleted: boolean; value: unknown }>).filter((d) => !d.deleted);
@@ -313,7 +320,50 @@ try {
   assert.deepEqual(r.json.missing, ['nope', PRIVATE_KEY]);
   r = await call('POST', `${S}/docs/write`, { ops: [{ key: 'poolMasterCounter.theme.v1', baseVersion: 1, value: 'light' }] });
   assert.equal(r.status, 403);
-  step('approved: the player reads every document but the managers-only one (changes, get: "missing") and may not write (403)');
+  step('the player reads every document but the managers-only one (changes, get: "missing") and may not write (403)');
+
+  // ---- "request an invitation" and email invitations that join by themselves (2026-12-07) ----
+  cookie = ownerCookie;
+  r = await call('POST', '/spaces', { name: 'Second table' });
+  assert.equal(r.status, 201);
+  const second: string = r.json.space.id;
+  r = await call('POST', '/spaces', { name: 'Third table' });
+  const third: string = r.json.space.id;
+  r = await call('POST', `/spaces/${third}/invites`, { email: 'player@example.com', playerName: 'Pat Invited' });
+  assert.equal(r.status, 202, JSON.stringify(r.json));
+  cookie = playerCookie;
+  r = await call('POST', '/spaces/invite-requests', { managerEmail: 'worker@example.com', playerName: 'Pat Request' });
+  assert.equal(r.status, 202, JSON.stringify(r.json));
+  const nobodyAsked = await call('POST', '/spaces/invite-requests', { managerEmail: 'nobody@example.com', playerName: 'Pat Request' });
+  assert.deepEqual(nobodyAsked.json, r.json);
+  // (at most 3 ever from one person to one address: two more, then refused - the pair counter's upsert on D1)
+  for (const expected of [202, 202, 429]) {
+    assert.equal((await call('POST', '/spaces/invite-requests', { managerEmail: 'nobody@example.com', playerName: 'P' })).status, expected);
+  }
+  const requestLink = await latestLink('worker@example.com', 'invite-request');
+  const requestToken = requestLink.searchParams.get('request');
+  assert.match(requestToken ?? '', /^[A-Za-z0-9_-]{43}$/);
+  assert.equal(requestLink.pathname, '/manage');
+  step('request an invitation -> 202, the same for nobody@; the 4th to one address -> 429; the manager emailed a /manage?request= link');
+
+  cookie = ownerCookie;
+  r = await call('POST', '/spaces/invite-requests/view', { token: requestToken });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(r.json.request.requesterEmail, 'player@example.com');
+  assert.equal(r.json.request.playerName, 'Pat Request');
+  assert.deepEqual(r.json.spaces.map((s: { id: string; requesterIsMember: boolean }) => [s.id, s.requesterIsMember]), [[spaceId, true], [second, false], [third, false]]);
+  r = await call('POST', '/spaces/invite-requests/accept', { token: requestToken, spaceId: second });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(r.json.linked, true);
+  assert.equal((await call('POST', '/spaces/invite-requests/accept', { token: requestToken, spaceId: second })).status, 404);
+  cookie = playerCookie;
+  r = await call('GET', '/spaces');
+  const mineNow = new Map((r.json.spaces as Array<{ id: string; playerName: string | null }>).map((s) => [s.id, s.playerName]));
+  assert.equal(mineNow.get(second), 'Pat Request');
+  assert.equal(mineNow.get(third), 'Pat Invited');
+  r = await call('GET', '/spaces/invite-requests');
+  assert.deepEqual((r.json.inviteRequests as Array<{ status: string }>).map((x) => x.status).sort(), ['accepted', 'pending', 'pending', 'pending']);
+  step('the manager views and adds (one click, linked to the name; the link then dead); an email invitation with a name joined by itself at GET /spaces');
 
   cookie = ownerCookie;
   assert.equal((await call('POST', `${S}/members/${(await call('GET', S)).json.space.members[1].userId}/player`, { playerName: 'Pat' })).status, 200);

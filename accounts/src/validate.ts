@@ -69,6 +69,27 @@ export function readEmail(body: JsonObject, field = 'email'): string {
   return email;
 }
 
+// A phone number as people type it: an optional "+" first, then digits with spaces, dashes, dots or brackets
+// between them (2026-12-07, the owner: "I need the email and the phone number of the person registering").
+const PHONE_TYPED = /^\+?[0-9 ().-]+$/;
+export const MIN_PHONE_DIGITS = 7;
+export const MAX_PHONE_DIGITS = 15; // (E.164's longest)
+
+/**
+ * A phone number, normalised to what is stored: "+" if it was typed first, then its digits only
+ * ("+1 (555) 123-4567" → "+15551234567"). 7-15 digits; letters, extensions and anything else refused.
+ */
+export function readPhone(body: JsonObject, field = 'phone'): string {
+  const raw = body[field];
+  if (typeof raw !== 'string' || raw.trim() === '') throw invalidInput(field, 'Enter your phone number.');
+  const typed = raw.trim();
+  const bad = () => invalidInput(field, `Enter a phone number with ${MIN_PHONE_DIGITS} to ${MAX_PHONE_DIGITS} digits (a + first if you like; spaces, dashes, dots and brackets are fine).`);
+  if (typed.length > 40 || !PHONE_TYPED.test(typed)) throw bad();
+  const digits = typed.replace(/[^0-9]/g, '');
+  if (digits.length < MIN_PHONE_DIGITS || digits.length > MAX_PHONE_DIGITS) throw bad();
+  return (typed.startsWith('+') ? '+' : '') + digits;
+}
+
 /** A password as typed: must be a non-empty string (the strength rules are in password-policy.ts). */
 export function readPassword(body: JsonObject, field: string): string {
   const raw = body[field];
@@ -147,6 +168,11 @@ export function readSpaceName(body: JsonObject, field = 'name'): string {
 /** A roster player's name, same rules. */
 export function readPlayerName(body: JsonObject, field = 'playerName'): string {
   return readLabel(body, field, MAX_PLAYER_NAME_LENGTH, 'player name');
+}
+
+/** The same, optional: null when the field is absent or null. */
+export function readOptionalPlayerName(body: JsonObject, field = 'playerName'): string | null {
+  return body[field] === undefined || body[field] === null ? null : readPlayerName(body, field);
 }
 
 /** One of `allowed` (e.g. a role); `fallback` when the field is absent (if given). */

@@ -32,6 +32,7 @@ export const RATE_LIMITS = {
   resendIp: { limit: 20, windowMs: HOUR },
   tokenIp: { limit: 30, windowMs: 15 * MIN }, // reset / verify link submissions
   changeUser: { limit: 10, windowMs: 15 * MIN },
+  phoneUser: { limit: 10, windowMs: 15 * MIN }, // the account page's phone number saved
   // The same, per IPv6 /48 network (src/ip.ts rateLimitNetworkSubject): 65,536 /64s fit in one /48, so
   // without these a single attacker could multiply every per-IP limit above by 65,536. About four times
   // the per-IP limits: a /48 is normally one site (one pool hall, one office, one customer).
@@ -44,8 +45,17 @@ export const RATE_LIMITS = {
   // Spaces (shared sessions; src/spaces.ts). Per user, plus per IP where one account could be many.
   spaceCreateUser: { limit: 10, windowMs: DAY },
   spaceCreateIp: { limit: 50, windowMs: DAY },
-  spaceRequestUser: { limit: 30, windowMs: HOUR }, // join / manager requests: every invite code tried counts
+  spaceRequestUser: { limit: 30, windowMs: HOUR }, // joining with a code / manager requests: every code tried counts
   spaceRequestIp: { limit: 100, windowMs: HOUR },
+  spaceRequestNet: { limit: 400, windowMs: HOUR }, // ...per IPv6 /48
+  // "Request an invitation" (a manager's email address and a player name; 2026-12-07). Checked before the
+  // answer, the same for every address - a manager's, an account that isn't one, no account - so a refusal
+  // says nothing about it. Plus at most 3 ever from one person to one address (space_invite_request_pairs:
+  // the owner, "the same email should not be sendable more than 3 times so we avoid DOS and spam attack").
+  inviteRequestNet: { limit: 100, windowMs: DAY },
+  inviteRequestIp: { limit: 30, windowMs: DAY },
+  inviteRequestUser: { limit: 10, windowMs: DAY },
+  inviteRequestAddress: { limit: 10, windowMs: DAY }, // to one address, all requesters together
   spaceInviteUser: { limit: 50, windowMs: DAY }, // invitations by email
   spaceInviteIp: { limit: 200, windowMs: DAY },
   spaceManageUser: { limit: 120, windowMs: 10 * MIN }, // approvals, roles, removals, renames, codes, links...

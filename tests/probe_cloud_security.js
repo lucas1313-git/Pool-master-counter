@@ -27,7 +27,9 @@
 //   formula (=, +, -, @) from a name; a player reads none of the managers-only documents (contacts, camera
 //   samples, Recover Data copies - "private:" keys, the owner's decision of 2026-12-06), the owner does;
 // - no page errors that aren't the attack's own.
-// PHASES=xss,backup,dos,brick,count,analytics,privacy,csv runs some; PHASES=impact (opt-in, not in the default
+// - ✉️ /manage (2026-12-07): an invitation request's landing - a hostile player name, a requester address with ' and &, a
+//   hostile Club name in the picker - and ➕ the Club's contacts list (hostile names, addresses that aren't): text only;
+// PHASES=xss,backup,dos,brick,count,analytics,privacy,csv,landing runs some; PHASES=impact (opt-in, not in the default
 // run) shows what the XSS got before the fix, with PMC_SITE=<a copy of the old site>.
 // usage: node tests/probe_cloud_security.js   (needs `cd accounts && npm ci` once; puppeteer-core from
 // tests/node_modules - in a worktree without it, NODE_PATH=<the main checkout>/tests/node_modules)
@@ -139,7 +141,7 @@ function client() {
 }
 async function signUpConfirmed(email, name) {
   const c = client();
-  const s = await c("POST", "/signup", { email, password: PASSWORD, name: name || undefined });
+  const s = await c("POST", "/signup", { email, phone: "+1 555 010 0000", password: PASSWORD, name: name || undefined });
   if (s.status !== 201) throw new Error("sign-up " + email + ": " + JSON.stringify(s));
   let link = null;
   for (let i = 0; i < 40 && !link; i++) {
@@ -186,14 +188,12 @@ async function newSpace(owner, name) {
 }
 async function addMember(owner, spaceId, memberClient, role) {
   const code = (await owner("GET", "/spaces/" + spaceId)).body.space.inviteCode;
+  // (in at once with the code since 2026-12-07)
   const j = await memberClient("POST", "/spaces/join", { inviteCode: code });
-  if (j.status !== 202) throw new Error("join: " + JSON.stringify(j));
-  const req = (await owner("GET", "/spaces/" + spaceId)).body.space.requests.find((r) => r.id === j.body.request.id);
-  const a = await owner("POST", "/spaces/" + spaceId + "/requests/" + req.id + "/approve", {});
-  if (a.status !== 200) throw new Error("approve: " + JSON.stringify(a));
+  if (j.status !== 200) throw new Error("join: " + JSON.stringify(j));
   if (role === "manager") {
-    const m = (await owner("GET", "/spaces/" + spaceId)).body.space.members.find((x) => x.userId === req.user.id);
-    await owner("POST", "/spaces/" + spaceId + "/members/" + m.userId + "/role", { role: "manager" });
+    const me = (await memberClient("GET", "/me")).body.user;
+    await owner("POST", "/spaces/" + spaceId + "/members/" + me.id + "/role", { role: "manager" });
   }
 }
 
@@ -722,6 +722,43 @@ function hostileDocs() {
       const cells = (text || "").split(/\r?\n/).map((l) => l.split(",")).flat();
       const formulas = cells.filter((c) => /^"?[=+@-]/.test(c) && !/^"?-?\d/.test(c));
       check("📄 the day report as CSV: a name starting with = + - @ comes out as text, never a formula", csv && !!text && formulas.length === 0, { formulas, head: (text || "").slice(0, 300) });
+    }
+
+    // ======================================================================== ✉️ /manage: what other people typed
+    // (2026-12-07) A manager's emailed link shows who asks and the player name they typed; ➕ the Club's contacts are
+    // a manager's document. Both are someone else's text on the manager's page: drawn as text, nothing runs.
+    if (phase("landing")) {
+      const ODD = "o'neil+&x@example.com"; // (an address can carry quotes and ampersands - and its owner confirmed it)
+      const REQ = await signUpConfirmed(ODD);
+      const space = await newSpace(MAL, "<svg onload=window.__pwned=3>Club");
+      const ASKED = "\"><img src=x onerror=window.__pwned=1>Rex";
+      const sent = await REQ("POST", "/spaces/invite-requests", { managerEmail: "mal.owner@example.com", playerName: ASKED });
+      let mail = null;
+      for (let i = 0; i < 40 && !mail; i++) {
+        mail = (await (await fetch(API + "/dev/outbox?to=" + encodeURIComponent("mal.owner@example.com"))).json()).messages.find((x) => x.kind === "invite-request");
+        if (!mail) await sleep(100);
+      }
+      check("✉️ a request with a hostile player name from an address with ' and &: accepted (202), Mal emailed - the name not in the email", sent.status === 202 && !!mail && !mail.text.includes("onerror"), { sent, link: mail && mail.link });
+      const ml = await device("Mal-landing");
+      await ml.setCookie({ name: "pmc_session", value: MAL.cookie().replace(/^pmc_session=/, "").split(";")[0], url: ORIGIN });
+      await ml.goto(mail.link, { waitUntil: "networkidle0" });
+      await ml.waitForFunction(() => document.querySelector("#requestBody .asks"), { timeout: 8000 }).catch(() => {});
+      const land = await ml.evaluate(() => ({ at: location.pathname + location.search, asks: (document.querySelector("#requestBody .asks") || {}).textContent, options: [...document.querySelectorAll("#requestSpace option")].map((o) => o.textContent), imgs: document.querySelectorAll("#requestBody img, #requestBody svg").length }));
+      const lp = await pwned(ml);
+      check("...on Mal's /manage landing: the requester's address and the hostile name as text, the hostile Club name as text in the picker - nothing ran, no element made from them, the code out of the address",
+        land.at === "/manage" && land.asks === ODD + " asks to join as " + ASKED + "." && land.options.includes("<svg onload=window.__pwned=3>Club") && land.imgs === 0 && !lp.flag && !lp.marker && !lp.handlers, { land, lp });
+      // ➕ the contacts list: hostile names and addresses that aren't addresses
+      await writeDocs(MAL, space.id, { [K.contacts]: JSON.stringify({ "<img src=x onerror=window.__pwned=4>Cy": { email: "cy@example.com" }, "Ok Name": { email: "javascript:alert(1)//@x.y" }, "Quote\"Name": { email: "q\"<b>@example.com" }, "__proto__": { email: "proto@example.com" } }) });
+      await ml.goto(ORIGIN + "/manage", { waitUntil: "networkidle0" });
+      await ml.waitForFunction(() => document.querySelectorAll("#spaceList button.open-row").length > 0, { timeout: 8000 }).catch(() => {});
+      await ml.evaluate(() => [...document.querySelectorAll("#spaceList button.open-row")].find((b) => b.querySelector(".row-title").textContent === "<svg onload=window.__pwned=3>Club").click());
+      await ml.waitForFunction(() => !document.getElementById("spaceView").hidden && document.querySelector("[data-block=contacts]:not([hidden]) button"), { timeout: 8000 }).catch(() => {});
+      await ml.evaluate(() => [...document.querySelectorAll("[data-block=contacts] button")].find((b) => /Show the contacts/.test(b.textContent)).click());
+      await ml.waitForFunction(() => document.querySelectorAll("ul.contact-list li").length > 0, { timeout: 8000 }).catch(() => {});
+      const listed = await ml.$$eval("ul.contact-list li", (lis) => lis.map((li) => li.textContent));
+      const cp = await pwned(ml);
+      check("➕ the Club's contacts drawn as text: the hostile name listed as it is, an address that isn't one and __proto__ left out - nothing ran",
+        listed.length === 1 && listed[0].includes("<img src=x onerror=window.__pwned=4>Cy") && !cp.flag && !cp.marker && !cp.handlers && (await ml.$$eval("ul.contact-list img", (x) => x.length)) === 0, { listed, cp });
     }
 
     check("no page errors", errors.length === 0, errors);

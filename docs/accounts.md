@@ -5,17 +5,17 @@ separate TypeScript service (Hono) with its own database, running on Cloudflare 
 production and on Node.js + SQLite locally. It is not part of the public site build; the Worker
 answers `poolmastercounter.com/api/account/*` since 2026-12-06.
 
-- API: `/api/account/*` (signup, login, logout, me, password forgot/reset/change, email verify/resend).
+- API: `/api/account/*` (signup - with the phone number since 2026-12-07 -, login, logout, me, phone change, password forgot/reset/change, email verify/resend).
   A confirmed email address is required to sign in (see below).
 - Run locally with the pages on the same origin: `cd accounts && npm ci && npm run dev` → http://localhost:4900
 - Everything else (security design, schema, environment variables, deploy steps): [`accounts/README.md`](../accounts/README.md)
 - Shared sessions (the full version's online database mode): `/api/account/spaces/*` and
   `/api/account/admin/*` - the contract is [`docs/sessions-api.md`](sessions-api.md); see "Shared
   sessions" below.
-- Tests: `cd accounts && npm test && npx tsc --noEmit` (307 tests), `npm run test:workers` (the real
+- Tests: `cd accounts && npm test && npx tsc --noEmit` (358 tests), `npm run test:workers` (the real
   Workers runtime, local D1, no login), and from the repo root `node tests/probe_account_pages.js`
-  (the pages against a fake backend, 97 checks) and `node tests/probe_accounts_e2e.js` (the pages
-  against the real backend in headless Chrome, emailed links read from the dev outbox, 51 checks).
+  (the pages against a fake backend, 106 checks) and `node tests/probe_accounts_e2e.js` (the pages
+  against the real backend in headless Chrome, emailed links read from the dev outbox, 56 checks).
 
 ## Confirmed email required (2026-12-06)
 
@@ -53,10 +53,30 @@ already called `sessions`):
   write the data), `player`s (read the data, leave). **Site managers** = confirmed accounts whose address
   is in `ADMIN_EMAILS` (`lucas1313@gmail.com`): everything on every space, plus `/admin` (all spaces,
   deleted ones and restoring, pending manager requests, all managers, account lookup, the audit trail).
-- **Getting in**: the invite code (20 characters, shown to owners and managers, regenerated at will)
-  makes a *request* that the owner or a manager approves; asking to be a manager goes to the owner or a
-  site manager, who get a short email (no token, no names). Owners and managers can also invite by email
-  (the answer never tells whether an account exists).
+- **Getting in** (since 2026-12-07 - and the pages call a space a **Club**): the invite code (20
+  characters, shown to owners and managers, regenerated at will) makes whoever types it a *player at
+  once*; asking to be a manager goes to the owner or a site manager, who get a short email (no token, no
+  names). Without a code: **request an invitation** - a manager's email address and your player name; the
+  answer is the same whatever the address, and a manager gets a one-time link that adds you in one click (3
+  requests ever per address and requester, 10 a day per address, 10 a day per requester). Owners and
+  managers can also invite by email - or ➕ from the Club's contacts - and the invitation becomes a
+  membership as soon as its address signs in (the answer never tells whether an account exists).
+
+## The phone number (2026-12-07)
+
+The owner: *"in the signin for an account, I need the email and the phone number of the person registering
+and a notification to say that we will send game ressults and invitations using these."*
+
+- **Sign-up** asks for it (required; `type="tel"`, `autocomplete="tel"`), with the notice above the button:
+  "We'll use your email and phone number to send you game results and invitations." `POST /signup` needs
+  `phone`: a `+` first if typed, then 7-15 digits with spaces, dashes, dots or brackets between them;
+  stored normalised (`+15550100000`) with `users.contact_notice_at`. Never unique: "already used" would tell
+  who has an account.
+- **account.html** shows it and changes it (`POST /phone/change`, Origin-checked, 10 per 15 minutes); an
+  account made before (the owner's, for one) sees "Add your phone number" with the same notice.
+- **Who sees it**: the person (`GET /me`) and the site manager (`/admin` › Accounts › Their Clubs). Never a
+  Club's owner, managers or players; never an email, a log line or the audit trail (`phone_changed` has no
+  detail). Migration `0005_user_phone.sql`.
 - **The data**: each localStorage key / IndexedDB value is a document; writes are all-or-nothing with
   versions (a conflict sends back the current value), devices poll for changes with a cursor; values up
   to 1.5 MB, bigger ones in parts; 50 MB per space, 20 spaces per owner, 8 GiB all together.

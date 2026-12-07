@@ -5,10 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Create your account - Pool Master Counter</title>
 <link rel="icon" href="icons/favicon-32.png">
-<link rel="stylesheet" href="css/account.css?v=20261206acct2">
+<link rel="stylesheet" href="css/account.css?v=20261207acct3">
 </head>
 <body>
-<!-- 👤 Sign up (js/account-client.js): POST /api/account/signup - the account made and a link to confirm the
+<!-- 👤 Sign up (js/account-client.js): POST /api/account/signup { email, phone, password, name? } - with the notice by
+     the button that the email and phone number are used for game results and invitations - the account made and a link to confirm the
      address emailed, nobody signed in (a confirmed address is needed for that); then "📧 Check your email"
      here, with 🔁 Send it again (POST email/resend) and the way to sign in. Cloudflare Turnstile when the
      backend's config has a site key -->
@@ -32,6 +33,12 @@
         <input id="email" name="email" type="email" autocomplete="email" required maxlength="254" spellcheck="false" autocapitalize="none" autocorrect="off" aria-describedby="email-error">
         <p class="field-error" id="email-error" hidden></p>
       </div>
+      <!-- (2026-12-07, the owner: "I need the email and the phone number of the person registering") -->
+      <div class="field">
+        <label for="phone" data-i18n="acct.phone">Phone number</label>
+        <input id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" required maxlength="40" spellcheck="false" autocorrect="off" aria-describedby="phone-error contactNotice">
+        <p class="field-error" id="phone-error" hidden></p>
+      </div>
       <div class="field">
         <label for="password" data-i18n="acct.password">Password</label>
         <div class="pw-wrap">
@@ -42,6 +49,8 @@
         <p class="field-error" id="password-error" hidden></p>
       </div>
       <div class="turnstile" id="turnstile" hidden></div>
+      <!-- (the owner: "a notification to say that we will send game ressults and invitations using these") -->
+      <p class="notice" id="contactNotice" data-i18n="acct.contactNotice">We'll use your email and phone number to send you game results and invitations.</p>
       <button type="submit" class="primary" data-i18n="acct.signupButton">Create account</button>
     </form>
     <div class="links" id="formLinks">
@@ -60,7 +69,7 @@
   </section>
 </main>
 <script src="js/camera-i18n.js?v=20261206acct"></script>
-<script src="js/account-client.js?v=20261206acct5"></script>
+<script src="js/account-client.js?v=20261207acct6"></script>
 <script>
 (function () {
   var A = window.PMCAccount;
@@ -113,6 +122,7 @@
     return A.config().then(ready).then(function () {
       var ok = f.check([
         { name: "email", required: ["acct.errEmailRequired", "Enter your email address."], email: true },
+        { name: "phone", required: ["acct.errPhoneRequired", "Enter your phone number."], phone: true },
         { name: "password", required: ["acct.errPasswordRequired", "Enter your password."], minLength: true }
       ]);
       if (!ok) return;
@@ -120,7 +130,7 @@
         f.status("error", ts.failed() ? LOAD_ERROR : ["acct.errTurnstileWait", "Please finish the security check first."]);
         return;
       }
-      var v = f.values(), body = { email: v.email, password: v.password };
+      var v = f.values(), body = { email: v.email, phone: v.phone, password: v.password };
       if (v.name) body.name = v.name;
       if (ts) body.turnstileToken = ts.token();
       return A.api("POST", "signup", body).then(function (r) {
@@ -134,6 +144,7 @@
           ]);
           return f.field("email");
         }
+        if (r.error.field === "phone") { f.error("phone", ["acct.errPhoneInvalid", "Enter a phone number with 7 to 15 digits, like +1 555 123 4567."]); return f.field("phone"); }
         return f.showError(r.error, { weak_password: "password" });
       });
     });

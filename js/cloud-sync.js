@@ -52,7 +52,8 @@
 //   init(cfg), start() - see app.js cloudInit (cfg: lsKeys, bigNames, privateKeys, droppedKeys, validate,
 //     merge, reload, quiet, onStatus, onNotice, onElsewhere; validate / merge / reload are by local key)
 //   status(), record(), isOnline(), isReadOnly(), available(), me(), api(method, path, body),
-//   spaces(), requests(), join(code), askManager(spaceId), cancelRequest(id), leave(spaceId), forget(),
+//   spaces(), requests(), join(code) (in at once), requestInvite(managerEmail, playerName), inviteRequests(),
+//   cancelInviteRequest(id), askManager(spaceId), cancelRequest(id), leave(spaceId), forget(),
 //   create(name, email, onProgress), use(space, email, onProgress), goLocal(), syncNow(),
 //   keptList(), keptGet(id), keptDrop(id), seenConflicts(), lastInput(), rescue(error) (🛟 - app.js, when its
 //   start failed; cfg.rescueWords() gives the bar its words)
@@ -289,6 +290,7 @@
     e.code = (err && err.error) || "unavailable";
     if (err && typeof err.retryAfter === "number") e.retryAfter = err.retryAfter;
     if (err && Array.isArray(err.conflicts)) e.conflicts = err.conflicts;
+    if (err && typeof err.field === "string") e.field = err.field.slice(0, 40);
     return e;
   }
   function api(method, path, body) {
@@ -1809,8 +1811,31 @@
       });
     });
   }
+  // 🔑 in with the code at once (2026-12-07): { space: { id, name, role }, role } - checked before the panel uses it
   function join(code) {
-    return call("POST", "spaces/join", { inviteCode: String(code || "").slice(0, 64) });
+    return call("POST", "spaces/join", { inviteCode: String(code || "").slice(0, 64) }).then(function (d) {
+      var s = isPlain(d.space) ? d.space : null;
+      if (!s || typeof s.id !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(s.id) || typeof s.name !== "string") throw apiError(-1, { error: "unavailable" });
+      var role = ["owner", "manager", "player"].indexOf(s.role) !== -1 ? s.role : "player";
+      return { space: { id: s.id, name: s.name.slice(0, 120), role: role }, role: role };
+    });
+  }
+  // ✉️ "Request an invitation": the answer is the same whoever the address is (202 { ok }); the manager, if it
+  // is one, gets an email with a link that adds this person
+  function requestInvite(managerEmail, playerName) {
+    return call("POST", "spaces/invite-requests", { managerEmail: String(managerEmail || "").slice(0, 254), playerName: String(playerName || "").slice(0, 320) });
+  }
+  function inviteRequests() {
+    return call("GET", "spaces/invite-requests").then(function (d) {
+      return (Array.isArray(d.inviteRequests) ? d.inviteRequests : []).filter(function (r) {
+        return isPlain(r) && typeof r.id === "string" && /^[0-9a-f-]{36}$/.test(r.id) && typeof r.status === "string";
+      }).map(function (r) {
+        return { id: r.id, status: r.status, emailHint: typeof r.emailHint === "string" ? r.emailHint.slice(0, 260) : "", playerName: typeof r.playerName === "string" ? r.playerName.slice(0, 120) : "" };
+      });
+    });
+  }
+  function cancelInviteRequest(id) {
+    return call("POST", "spaces/invite-requests/" + encodeURIComponent(id) + "/cancel", {});
   }
   function askManager(spaceId) {
     return call("POST", "spaces/" + encodeURIComponent(spaceId) + "/request-manager", {});
@@ -2122,6 +2147,9 @@
     spaces: spaces,
     requests: requests,
     join: join,
+    requestInvite: requestInvite,
+    inviteRequests: inviteRequests,
+    cancelInviteRequest: cancelInviteRequest,
     askManager: askManager,
     cancelRequest: cancelRequest,
     leave: leave,

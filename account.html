@@ -6,12 +6,12 @@
 <meta name="robots" content="noindex">
 <title>Your account - Pool Master Counter</title>
 <link rel="icon" href="icons/favicon-32.png">
-<link rel="stylesheet" href="css/account.css?v=20261206acct2">
+<link rel="stylesheet" href="css/account.css?v=20261207acct3">
 </head>
 <body>
 <!-- 👤 Who's signed in (GET /api/account/me - not signed in: on to the sign-in page): name, email (always
-     confirmed - sign-in needs that), 👥 Manage my sessions (and 🛡 Site admin for a site manager), change the
-     password, sign out -->
+     confirmed - sign-in needs that), phone number (📞 add it if the account has none, or change it), 👥 Manage my
+     Clubs (and 🛡 Site admin for a site manager), change the password, sign out -->
 <header class="acct-top">
   <p class="brand">🎱 Pool Master Counter</p>
   <a class="btn" href="index.html" data-i18n="acct.backToScoreboard">← Back to the scoreboard</a>
@@ -28,14 +28,31 @@
           <dt data-i18n="acct.email">Email</dt>
           <dd><span id="userEmail"></span><br><span class="badge" id="verifiedBadge"></span></dd>
         </div>
+        <div><dt data-i18n="acct.phone">Phone number</dt><dd id="userPhone"></dd></div>
       </dl>
       <!-- 👥 shared sessions (manage.html) - and, for a site manager (GET /me says siteManager), admin.html -->
       <p class="actions space-links" style="margin-top:20px">
-        <a class="btn" id="manageLink" data-page="manage" href="manage.html" data-i18n="manage.linkFromAccount">👥 Manage my sessions</a>
+        <a class="btn" id="manageLink" data-page="manage" href="manage.html" data-i18n="manage.linkFromAccount">👥 Manage my Clubs</a>
         <a class="btn" id="adminLink" data-page="admin" href="admin.html" data-i18n="admin.linkFromAccount" hidden>🛡 Site admin</a>
       </p>
       <div class="card-foot"><button type="button" class="secondary" id="signOutBtn" data-i18n="acct.signOut">Sign out</button></div>
     </div>
+  </section>
+
+  <!-- 📞 the phone number (2026-12-07): an account made before sign-up asked for it gets "Add your phone number",
+       with the same notice as sign-up; POST /api/account/phone/change -->
+  <section class="card" id="phoneCard" aria-labelledby="phoneTitle" hidden>
+    <h2 id="phoneTitle" data-i18n="acct.phoneChangeTitle">Your phone number</h2>
+    <form id="phoneForm" method="post" novalidate>
+      <p class="status" id="phoneStatus" role="status" aria-live="polite"></p>
+      <div class="field">
+        <label for="phone" data-i18n="acct.phone">Phone number</label>
+        <input id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" required maxlength="40" spellcheck="false" autocorrect="off" aria-describedby="phone-error phoneNotice">
+        <p class="field-error" id="phone-error" hidden></p>
+      </div>
+      <p class="notice" id="phoneNotice" data-i18n="acct.contactNotice">We'll use your email and phone number to send you game results and invitations.</p>
+      <button type="submit" class="primary" data-i18n="acct.phoneSave">Save the number</button>
+    </form>
   </section>
 
   <section class="card" id="passwordCard" aria-labelledby="pwTitle" hidden>
@@ -66,20 +83,34 @@
   </section>
 </main>
 <script src="js/camera-i18n.js?v=20261206acct"></script>
-<script src="js/account-client.js?v=20261206acct5"></script>
+<script src="js/account-client.js?v=20261207acct6"></script>
 <script>
 (function () {
   var A = window.PMCAccount;
   var $ = function (id) { return document.getElementById(id); };
   var statusEl = $("status");
   var pw = A.form($("pwForm"), $("pwStatus"));
+  var ph = A.form($("phoneForm"), $("phoneStatus"));
   function toLogin() { location.replace(A.page("signin")); }
   function show(kind, msg) { statusEl.className = "status " + kind; A.say(statusEl, msg); }
+
+  // 📞 the number (as text), or "not given yet" - and the card's title: add it, or change it
+  function drawPhone(phone) {
+    var has = typeof phone === "string" && phone !== "";
+    if (has) $("userPhone").textContent = phone;
+    else A.say($("userPhone"), "acct.phoneNone", "Not given yet");
+    var t = $("phoneTitle");
+    t.setAttribute("data-i18n", has ? "acct.phoneChangeTitle" : "acct.phoneAddTitle");
+    A.say(t, has ? ["acct.phoneChangeTitle", "Your phone number"] : ["acct.phoneAddTitle", "Add your phone number"]);
+    if (has && !ph.field("phone").value) ph.field("phone").value = phone;
+    $("phoneCard").hidden = false;
+  }
 
   function render(user) {
     $("loading").hidden = true;
     $("userName").textContent = user.name || "—";
     $("userEmail").textContent = user.email || "";
+    drawPhone(user.phone);
     $("pwUser").value = user.email || "";
     $("adminLink").hidden = user.siteManager !== true;
     var badge = $("verifiedBadge");
@@ -124,6 +155,22 @@
         if (r.error.error === "invalid_credentials") { pw.error("currentPassword", ["acct.errWrongCurrent", "That isn't your current password."]); return pw.field("currentPassword"); }
         return pw.showError(r.error, { weak_password: "newPassword" });
       });
+    });
+  });
+
+  ph.onSubmit(function () {
+    if (!ph.check([{ name: "phone", required: ["acct.errPhoneRequired", "Enter your phone number."], phone: true }])) return;
+    return A.api("POST", "phone/change", { phone: ph.values().phone }).then(function (r) {
+      if (r.ok) {
+        var saved = r.data.user && typeof r.data.user.phone === "string" ? r.data.user.phone : ph.values().phone;
+        ph.field("phone").value = saved;
+        drawPhone(saved);
+        ph.status("ok", ["acct.phoneSaved", "Your phone number is saved."]);
+        return;
+      }
+      if (r.error.error === "not_signed_in" || r.error.error === "email_not_verified") { toLogin(); return "leave"; }
+      if (r.error.field === "phone") { ph.error("phone", ["acct.errPhoneInvalid", "Enter a phone number with 7 to 15 digits, like +1 555 123 4567."]); return ph.field("phone"); }
+      return ph.showError(r.error);
     });
   });
 

@@ -85,7 +85,7 @@ describe('Node server', () => {
       return { status: r.status, json: text ? JSON.parse(text) : null };
     };
 
-    let r = await call('POST', '/signup', { email: 'node@example.com', password: 'rack them up again', name: 'Node' });
+    let r = await call('POST', '/signup', { phone: '+1 555 010 0000', email: 'node@example.com', password: 'rack them up again', name: 'Node' });
     assert.equal(r.status, 201);
     assert.equal(r.json.confirmationSent, true);
     assert.equal(cookie, '', 'sign-up signs nobody in');
@@ -160,7 +160,7 @@ describe('migrations on Node', () => {
   it('apply once, record themselves in d1_migrations like wrangler, and are idempotent', () => {
     const path = join(dir, 'migrate.sqlite');
     const db = new NodeSqliteDatabase(path);
-    assert.deepEqual(applyMigrations(db, MIGRATIONS_DIR), ['0001_init.sql', '0002_spaces.sql', '0003_password_reset_proof.sql']);
+    assert.deepEqual(applyMigrations(db, MIGRATIONS_DIR), ['0001_init.sql', '0002_spaces.sql', '0003_password_reset_proof.sql', '0004_join_now_and_invite_requests.sql', '0005_user_phone.sql']);
     assert.deepEqual(applyMigrations(db, MIGRATIONS_DIR), []);
     const tables = db.raw
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
@@ -177,6 +177,8 @@ describe('migrations on Node', () => {
       'sessions',
       'space_docs',
       'space_events',
+      'space_invite_request_pairs',
+      'space_invite_requests',
       'space_invites',
       'space_members',
       'space_player_links',

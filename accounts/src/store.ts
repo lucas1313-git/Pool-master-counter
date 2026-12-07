@@ -29,6 +29,14 @@ export interface UserRow {
    * chose it reads the mailbox. Site managers need it (see isSiteManager in spaces.ts).
    */
   password_reset_at: number | null;
+  /**
+   * The phone number given at sign-up or on the account page (migration 0005), normalised (validate.ts
+   * readPhone); null for accounts made before. Only for the person themselves (GET /me) and site managers
+   * (/admin's account lookup): never in publicUser(), a space's answers, an email, a log or the audit trail.
+   */
+  phone: string | null;
+  /** When the account was made, or the phone last saved, with the "we'll use your email and phone" notice shown. */
+  contact_notice_at: number | null;
 }
 
 /** What the API returns about a user. */
@@ -53,7 +61,7 @@ export function publicUser(row: UserRow): PublicUser {
 }
 
 const USER_COLUMNS =
-  'u.id, u.account_id, u.email, u.name, u.password_hash, u.role, u.email_verified_at, u.created_at, u.updated_at, u.disabled_at, u.password_reset_at';
+  'u.id, u.account_id, u.email, u.name, u.password_hash, u.role, u.email_verified_at, u.created_at, u.updated_at, u.disabled_at, u.password_reset_at, u.phone, u.contact_notice_at';
 
 // ---- users -----------------------------------------------------------------------------------
 
@@ -71,10 +79,10 @@ function isUniqueViolation(err: unknown): boolean {
   return err instanceof Error && /UNIQUE constraint failed/i.test(err.message);
 }
 
-/** Sign-up: a new account and its owner, in one transaction. */
+/** Sign-up: a new account and its owner, in one transaction (the sign-up page showed the contact notice). */
 export async function createAccountWithOwner(
   db: SqlDatabase,
-  input: { email: string; name: string | null; passwordHash: string; now: number },
+  input: { email: string; name: string | null; passwordHash: string; phone: string; now: number },
 ): Promise<UserRow> {
   const accountId = newId();
   const userId = newId();
@@ -86,10 +94,10 @@ export async function createAccountWithOwner(
         .bind(accountId, input.name ?? email, 'free', input.now),
       db
         .prepare(
-          `INSERT INTO users (id, account_id, email, name, password_hash, role, email_verified_at, created_at, updated_at, disabled_at)
-           VALUES (?1, ?2, ?3, ?4, ?5, 'owner', NULL, ?6, ?6, NULL)`,
+          `INSERT INTO users (id, account_id, email, name, password_hash, role, email_verified_at, created_at, updated_at, disabled_at, phone, contact_notice_at)
+           VALUES (?1, ?2, ?3, ?4, ?5, 'owner', NULL, ?6, ?6, NULL, ?7, ?6)`,
         )
-        .bind(userId, accountId, email, input.name, input.passwordHash, input.now),
+        .bind(userId, accountId, email, input.name, input.passwordHash, input.now, input.phone),
     ]);
   } catch (err) {
     if (isUniqueViolation(err)) throw new EmailTakenError('email taken');
@@ -107,11 +115,18 @@ export async function createAccountWithOwner(
     updated_at: input.now,
     disabled_at: null,
     password_reset_at: null,
+    phone: input.phone,
+    contact_notice_at: input.now,
   };
 }
 
 export async function setPasswordHash(db: SqlDatabase, userId: string, passwordHash: string, now: number): Promise<void> {
   await db.prepare('UPDATE users SET password_hash = ?1, updated_at = ?2 WHERE id = ?3').bind(passwordHash, now, userId).run();
+}
+
+/** The person's own phone number, saved on the account page with the contact notice shown there. */
+export async function setPhone(db: SqlDatabase, userId: string, phone: string, now: number): Promise<void> {
+  await db.prepare('UPDATE users SET phone = ?1, contact_notice_at = ?2, updated_at = ?2 WHERE id = ?3').bind(phone, now, userId).run();
 }
 
 /** A password set through an emailed reset link: whoever chose it reads the mailbox. */
@@ -269,6 +284,7 @@ export type AuthEventType =
   | 'password_change_failed'
   | 'email_verification_sent'
   | 'email_verified'
+  | 'phone_changed'
   | 'rate_limited';
 
 export interface AuthEvent {

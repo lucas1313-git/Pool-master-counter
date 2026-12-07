@@ -126,7 +126,11 @@
     approved: ["manage.stateApproved", "Approved", "approved"],
     denied: ["manage.stateDenied", "Turned down", "denied"],
     cancelled: ["manage.stateCancelled", "Taken back", "other"],
-    superseded: ["manage.stateSuperseded", "No longer needed", "other"]
+    superseded: ["manage.stateSuperseded", "No longer needed", "other"],
+    // (✉️ an invitation asked of a manager by email)
+    accepted: ["manage.stateAccepted", "Added", "approved"],
+    declined: ["manage.stateDenied", "Turned down", "denied"],
+    expired: ["manage.stateExpired", "Expired", "other"]
   };
   function stateBadge(status) {
     var w = Object.prototype.hasOwnProperty.call(STATES, status) ? STATES[status] : null;
@@ -140,27 +144,27 @@
 
   // ---- the backend's answers in words ----
   var WORDS = {
-    forbidden: ["manage.errForbidden", "Your role in this session doesn't allow that."],
+    forbidden: ["manage.errForbidden", "Your role in this Club doesn't allow that."],
     cannot_decide_own_request: ["manage.errOwnRequest", "Someone else has to answer your own request."],
     not_found: ["manage.errNotFound", "That isn't there any more - it may have been answered, removed or deleted."],
     conflict: ["manage.errConflict", "Something changed in the meantime. Here's how it stands now - please try again."],
     not_pending: ["manage.errNotPending", "That was already answered."],
-    already_member: ["manage.errAlreadyMember", "You're already in this session."],
-    owner_must_transfer: ["manage.errOwnerMustTransfer", "You own this session: hand it over to another member, or delete it, before leaving."],
-    limit_reached: ["manage.errLimit", "That goes over a limit (sessions, members or requests waiting). Take something away first, or try again later."],
+    already_member: ["manage.errAlreadyMember", "You're already in this Club."],
+    owner_must_transfer: ["manage.errOwnerMustTransfer", "You own this Club: hand it over to another member, or delete it, before leaving."],
+    limit_reached: ["manage.errLimit", "That goes over a limit (Clubs, members or requests waiting). Take something away first, or try again later."],
     origin_not_allowed: ["manage.errOrigin", "Changes can only be made from Pool Master Counter's own pages."],
     busy: ["manage.errBusy", "Busy right now. Please try again in a moment."],
     storage_full: ["manage.errStorageFull", "The online database is full. Please tell the site manager."]
   };
   function words(err, ctx) {
     var code = err && err.error;
-    if (code === "already_member" && ctx === "manager") return ["manage.errAlreadyManager", "You already manage this session."];
-    if (code === "not_found" && (ctx === "code" || err.field === "inviteCode")) return ["manage.errNoSuchCode", "No session has this invite code. Check it, or ask for a new one."];
+    if (code === "already_member" && ctx === "manager") return ["manage.errAlreadyManager", "You already manage this Club."];
+    if (code === "not_found" && (ctx === "code" || err.field === "inviteCode")) return ["manage.errNoSuchCode", "No Club has this invite code. Check it, or ask for a new one."];
     if (code === "conflict" && err.field === "playerName") return ["manage.errPlayerTaken", "That player name is already linked to another member."];
     if (code === "invalid_input") {
       if (err.field === "name") return ["manage.errName", "Use 1 to 80 characters for the name (letters, numbers, spaces and emoji)."];
       if (err.field === "playerName") return ["manage.errPlayerName", "Use 1 to 80 characters for the player name."];
-      if (err.field === "email") return ["acct.errEmailInvalid", "Enter an email address like name@example.com."];
+      if (err.field === "email" || err.field === "managerEmail") return ["acct.errEmailInvalid", "Enter an email address like name@example.com."];
       if (err.field === "inviteCode") return ["manage.errCodeFormat", "Type the invite code as you were given it."];
     }
     if (code && Object.prototype.hasOwnProperty.call(WORDS, code)) return WORDS[code];
@@ -211,7 +215,7 @@
     var input = null;
     if (o.typeName !== undefined) {
       var f = el("div", "field");
-      var lab = say(el("label"), "manage.typeNameLabel", "Type the session's name to confirm");
+      var lab = say(el("label"), "manage.typeNameLabel", "Type the Club's name to confirm");
       input = el("input");
       input.type = "text";
       input.id = id + "-name";
@@ -256,21 +260,27 @@
 
   // ---- an audit event, in words ----
   var EVENTS = {
-    space_created: ["manage.evCreated", "{{actor}} created the session"],
-    space_renamed: ["manage.evRenamed", "{{actor}} renamed the session"],
-    space_deleted: ["manage.evDeleted", "{{actor}} deleted the session"],
-    space_restored: ["manage.evRestored", "{{actor}} restored the session"],
-    space_purged: ["manage.evPurged", "The session was removed for good"],
+    space_created: ["manage.evCreated", "{{actor}} created the Club"],
+    space_renamed: ["manage.evRenamed", "{{actor}} renamed the Club"],
+    space_deleted: ["manage.evDeleted", "{{actor}} deleted the Club"],
+    space_restored: ["manage.evRestored", "{{actor}} restored the Club"],
+    space_purged: ["manage.evPurged", "The Club was removed for good"],
     invite_code_regenerated: ["manage.evNewCode", "{{actor}} made a new invite code"],
-    owner_transferred: ["manage.evTransferred", "{{actor}} handed the session over to {{target}}"],
+    owner_transferred: ["manage.evTransferred", "{{actor}} handed the Club over to {{target}}"],
     member_removed: ["manage.evRemoved", "{{actor}} removed {{target}}"],
-    member_left: ["manage.evLeft", "{{actor}} left the session"],
+    member_left: ["manage.evLeft", "{{actor}} left the Club"],
     request_cancelled: ["manage.evRequestCancelled", "{{actor}} took back a request"],
     invite_accepted: ["manage.evInviteAccepted", "{{actor}} accepted an invitation"],
     invite_declined: ["manage.evInviteDeclined", "{{actor}} declined an invitation"],
     invite_revoked: ["manage.evInviteRevoked", "{{actor}} took back an email invitation"],
     player_linked: ["manage.evLinked", "{{actor}} linked {{target}} to a player name"],
-    player_unlinked: ["manage.evUnlinked", "{{actor}} took away {{target}}'s player name"]
+    player_unlinked: ["manage.evUnlinked", "{{actor}} took away {{target}}'s player name"],
+    // (2026-12-07: in with the code at once; "add me" asked of a manager by email)
+    member_joined: ["manage.evJoined", "{{actor}} joined with the invite code"],
+    invite_request_created: ["manage.evRequestAsked", "{{actor}} asked a manager by email to be added"],
+    invite_request_accepted: ["manage.evRequestAdded", "{{actor}} added {{target}}, who asked by email"],
+    invite_request_declined: ["manage.evRequestDeclined", "{{actor}} turned down {{target}}'s request by email"],
+    invite_request_cancelled: ["manage.evRequestTakenBack", "{{actor}} took back a request sent by email"]
   };
   var BY_DETAIL = {
     member_role_changed: { "player->manager": ["manage.evMadeManager", "{{actor}} made {{target}} a manager"], "manager->player": ["manage.evMadePlayer", "{{actor}} made {{target}} a player"] },
@@ -317,6 +327,31 @@
     });
     return out.sort(function (a, b) { return a.localeCompare(b); });
   }
+  // ---- a session's contacts: the managers-only document the app keeps them in (js/app.js CONTACTS_KEY under
+  // cloud-sync's "private:"), name → { email, phone, … } - another manager's app wrote it: each entry checked, only a
+  // plain name and a plausible address kept ----
+  var CONTACTS_DOC = "private:poolMasterCounter.contacts.v1";
+  var EMAIL_RE = /^[^\s@<>()[\]\\,;:"]+@[^\s@<>()[\]\\,;:"]+\.[^\s@<>()[\]\\,;:".]+$/;
+  function contactList(value) {
+    var map = value;
+    for (var i = 0; i < 2 && typeof map === "string"; i++) {
+      try { map = JSON.parse(map); } catch (e) { return []; }
+    }
+    if (!map || typeof map !== "object" || Array.isArray(map)) return [];
+    var seen = Object.create(null), out = [];
+    Object.keys(map).slice(0, 2000).forEach(function (raw) {
+      if (/^(__proto__|constructor|prototype)$/.test(raw)) return;
+      var entry = map[raw], name = norm(raw);
+      var email = entry && typeof entry === "object" && typeof entry.email === "string" ? entry.email.trim() : "";
+      if (!name || chars(name) > 80 || /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/.test(name)) return;
+      if (!email || email.length > 254 || !EMAIL_RE.test(email)) return;
+      if (seen[name.toLowerCase()]) return;
+      seen[name.toLowerCase()] = true;
+      out.push({ name: name, email: email });
+    });
+    return out.sort(function (a, b) { return a.name.localeCompare(b.name); });
+  }
+
   // a document's value; a big one written in parts (the contract's $pmcParts) put back together
   function readDoc(id, key) {
     return A.api("POST", path("spaces", id, "docs", "get"), { keys: [key] }).then(function (r) {
@@ -354,6 +389,7 @@
   function panel(card, opts) {
     var view = null, id = null, roster = null, rosterId = null;
     var events = [], eventsBefore = null, eventsOpen = false;
+    var contacts = null, contactsOpen = false;
 
     var head = el("div", "space-head");
     var nav = el("div", "toolbar");
@@ -398,7 +434,8 @@
     block("members", "manage.membersTitle", "Members");
     block("code", "manage.codeTitle", "Invite code");
     block("invite", "manage.inviteTitle", "Invite by email");
-    block("settings", "manage.settingsTitle", "The session itself");
+    block("contacts", "manage.contactsTitle", "➕ Add players from your contacts");
+    block("settings", "manage.settingsTitle", "The Club itself");
     block("activity", "manage.activityTitle", "Activity");
 
     function notes(blockName, kind, w) {
@@ -470,6 +507,7 @@
       renderMembers(v, c);
       renderCode(v, c);
       renderInvite(v, c);
+      renderContacts(v, c);
       renderSettings(v, c);
       renderActivity(v, c);
     }
@@ -479,10 +517,10 @@
       var b = B.you, body = clear(b.body);
       b.sec.hidden = false;
       var line = el("p", "help");
-      if (c.role === "owner") say(line, "manage.youOwner", "You own this session: you manage everything in it, and you name its managers.");
-      else if (c.role === "manager") say(line, "manage.youManager", "You help manage this session: its players, requests, invitations and invite code.");
-      else if (c.role === "player") say(line, "manage.youPlayer", "You can see this session's games and scores, but not change them.");
-      else say(line, "manage.youSite", "You see this session as the site manager.");
+      if (c.role === "owner") say(line, "manage.youOwner", "You own this Club: you manage everything in it, and you name its managers.");
+      else if (c.role === "manager") say(line, "manage.youManager", "You help manage this Club: its players, requests, invitations and invite code.");
+      else if (c.role === "player") say(line, "manage.youPlayer", "You can see this Club's games and scores, but not change them.");
+      else say(line, "manage.youSite", "You see this Club as the site manager.");
       body.appendChild(line);
       if (v.me && typeof v.me.playerName === "string" && v.me.playerName) {
         body.appendChild(sentence(el("p", "help"), "manage.yourPlayerName", "On the scoreboard you're {{name}}.", { name: who(v.me.playerName) }));
@@ -497,7 +535,7 @@
         row.appendChild(ask);
       }
       if (c.role === "player" || c.role === "manager") {
-        var leave = button("small-btn danger", "manage.leave", "Leave this session…");
+        var leave = button("small-btn danger", "manage.leave", "Leave this Club…");
         leave.addEventListener("click", function () {
           confirmBox(row, {
             words: ["manage.leaveConfirm", "Leave {{name}}? To come back you'll need the invite code or a new invitation.", { name: who(v.name) }],
@@ -539,7 +577,7 @@
           var no = button("small-btn danger", "manage.deny", "Deny…");
           yes.addEventListener("click", function () {
             change(yes, "requests", "POST", path("spaces", id, "requests", rq.id, "approve"), {},
-              rq.kind === "manager" ? ["manage.approvedManager", "{{name}} is a manager now.", { name: who(name) }] : ["manage.approvedJoin", "{{name}} is in the session now.", { name: who(name) }]);
+              rq.kind === "manager" ? ["manage.approvedManager", "{{name}} is a manager now.", { name: who(name) }] : ["manage.approvedJoin", "{{name}} is in the Club now.", { name: who(name) }]);
           });
           no.addEventListener("click", function () {
             confirmBox(row, {
@@ -599,7 +637,7 @@
             var remove = button("small-btn danger", "manage.remove", "Remove…");
             remove.addEventListener("click", function () {
               confirmBox(row, {
-                words: ["manage.removeConfirm", "Remove {{name}} from this session? They lose access at once.", { name: who(name) }],
+                words: ["manage.removeConfirm", "Remove {{name}} from this Club? They lose access at once.", { name: who(name) }],
                 yes: ["manage.removeYes", "Remove"],
                 onYes: function () { return change(remove, "members", "POST", path("spaces", id, "members", m.userId, "remove"), {}, ["manage.removed", "{{name}} was removed.", { name: who(name) }]); }
               });
@@ -632,7 +670,7 @@
       input.setAttribute("list", opts.prefix + "-roster");
       input.setAttribute("aria-describedby", fid + "-hint " + fid + "-error");
       lab.htmlFor = fid;
-      var hint = say(el("p", "hint"), "manage.linkHint", "Pick one of this session's players, or type the name as the scoreboard writes it.");
+      var hint = say(el("p", "hint"), "manage.linkHint", "Pick one of this Club's players, or type the name as the scoreboard writes it.");
       hint.id = fid + "-hint";
       var err = el("p", "field-error");
       err.id = fid + "-error";
@@ -698,7 +736,7 @@
       var b = B.code, body = clear(b.body);
       b.sec.hidden = !c.members || typeof v.inviteCode !== "string";
       if (b.sec.hidden) return;
-      body.appendChild(say(el("p", "help"), "manage.codeHelp", "Players type this code on their own Manage page to ask to join. You approve each one."));
+      body.appendChild(say(el("p", "help"), "manage.codeHelpOpen", "Anyone with this code can join as a player right away. Share it with your players only; a new code shuts out a leaked one."));
       var code = el("p", "code", v.inviteCode);
       code.id = opts.prefix + "-code";
       body.appendChild(code);
@@ -719,7 +757,7 @@
       });
       fresh.addEventListener("click", function () {
         confirmBox(row, {
-          words: ["manage.newCodeConfirm", "Make a new code? The old one stops working at once. Requests already sent stay."],
+          words: ["manage.newCodeAsk", "Make a new code? The old one stops working at once. Everyone already in stays."],
           yes: ["manage.newCodeYes", "Make a new code"],
           onYes: function () { return change(fresh, "code", "POST", path("spaces", id, "invite-code"), {}, ["manage.newCodeDone", "Here's the new code. The old one doesn't work any more."]); }
         });
@@ -733,7 +771,7 @@
       var b = B.invite, body = clear(b.body);
       b.sec.hidden = !c.members;
       if (!c.members) return;
-      body.appendChild(say(el("p", "help"), "manage.inviteHelp", "We email them a link to this page. Signed in with that address, they accept the invitation here."));
+      body.appendChild(say(el("p", "help"), "manage.inviteHelpAuto", "We email them a link. They're in as soon as they sign in with that address."));
       var f = el("form", "inline");
       f.method = "post";
       f.noValidate = true;
@@ -792,7 +830,7 @@
           if (r.ok) {
             input.value = "";
             // (the same words for every address: whether it has an account, or is in the session already, isn't said)
-            return load().then(function () { notes("invite", "ok", ["manage.inviteSaved", "Invitation saved for 14 days. We'll email that address a link; whoever signs in with it can accept."]); });
+            return load().then(function () { notes("invite", "ok", ["manage.inviteSavedAuto", "Invitation saved for 14 days. We'll email that address; whoever signs in with it is in the Club."]); });
           }
           if (signedOut(r)) return toSignIn();
           if (r.error.field === "email") return showErr(words(r.error));
@@ -813,6 +851,7 @@
         add(main, el("bdi", "row-title", inv.emailHint || ""), roleBadge(inv.role));
         var sub = say(el("div", "row-sub"), "manage.inviteUntil", "until {{date}}", { date: day(inv.expiresAt) });
         add(li, main, sub);
+        if (typeof inv.playerName === "string" && inv.playerName) li.appendChild(sentence(el("div", "row-sub"), "manage.inviteAsName", "as {{player}} on the scoreboard", { player: who(inv.playerName) }));
         if (inv.role === "manager" ? c.managers : c.members) {
           var row = el("div", "row-actions");
           var revoke = button("small-btn danger", "manage.revoke", "Take back…");
@@ -831,6 +870,108 @@
       body.appendChild(ul);
     }
 
+    // -- ➕ players from the session's contacts (2026-12-07, the owner: "the manager should be able to add directly
+    // players from the contact list to the session"): its managers-only contacts document (name → { email, … },
+    // written by its managers' apps - checked one by one, drawn as text), those with an email who aren't members
+    // or invited yet; the ones ticked get an email invitation as players under their contact name - and are in as
+    // soon as they sign in with that address --
+    function renderContacts(v, c) {
+      var b = B.contacts, body = clear(b.body);
+      b.sec.hidden = !c.members || c.dead;
+      if (b.sec.hidden) return;
+      body.appendChild(say(el("p", "help"), "manage.contactsHelp", "This Club's contacts with an email who aren't in it yet. They're in as soon as they sign in with that address."));
+      if (!contactsOpen) {
+        var show = button("small-btn", "manage.contactsShow", "Show the contacts");
+        show.addEventListener("click", function () {
+          busy(show, true);
+          loadContacts().then(function (ok) {
+            busy(show, false);
+            if (!ok) { notes("contacts", "error", ["manage.contactsCantRead", "Couldn't read this Club's contacts. Please try again."]); return; }
+            contactsOpen = true;
+            renderContacts(view, caps(view));
+          });
+        });
+        body.appendChild(add(el("div", "row-actions"), show));
+        return;
+      }
+      // (who's in already, or invited: by their address, or the roster name they're linked to or invited as)
+      var inEmails = Object.create(null), inNames = Object.create(null);
+      (Array.isArray(v.members) ? v.members : []).forEach(function (m) {
+        if (m && typeof m.email === "string") inEmails[m.email.toLowerCase()] = true;
+        if (m && typeof m.playerName === "string") inNames[norm(m.playerName).toLowerCase()] = true;
+      });
+      (Array.isArray(v.invites) ? v.invites : []).forEach(function (i) {
+        if (i && typeof i.playerName === "string") inNames[norm(i.playerName).toLowerCase()] = true;
+      });
+      var list = (contacts || []).filter(function (x) { return !inEmails[x.email.toLowerCase()] && !inNames[x.name.toLowerCase()]; });
+      if (!list.length) { body.appendChild(say(el("p", "empty"), "manage.contactsNone", "No contacts with an email left to add.")); return; }
+      var f = el("form", "contacts-form");
+      f.method = "post";
+      f.noValidate = true;
+      var allId = opts.prefix + "-contacts-all";
+      var allLabel = el("label", "check-line select-all"), all = el("input");
+      all.type = "checkbox";
+      all.id = allId;
+      add(allLabel, all, say(el("span"), "manage.contactsSelectAll", "Select all"));
+      f.appendChild(allLabel);
+      var ul = el("ul", "contact-list"), boxes = [];
+      list.forEach(function (x, i) {
+        var li = el("li"), lab = el("label", "check-line"), box = el("input");
+        box.type = "checkbox";
+        box.id = opts.prefix + "-contact-" + i;
+        boxes.push({ box: box, contact: x });
+        add(lab, box, add(el("span", "contact-words"), el("bdi", "who", x.name), el("bdi", "muted contact-email", x.email)));
+        ul.appendChild(add(li, lab));
+      });
+      f.appendChild(ul);
+      all.addEventListener("change", function () { boxes.forEach(function (o) { o.box.checked = all.checked; }); });
+      boxes.forEach(function (o) { o.box.addEventListener("change", function () { all.checked = boxes.every(function (p) { return p.box.checked; }); }); });
+      var go = say(el("button", "small-btn go"), "manage.contactsAdd", "Add selected");
+      go.type = "submit";
+      f.appendChild(add(el("div", "row-actions"), go));
+      f.addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        if (go.disabled) return;
+        var chosen = boxes.filter(function (o) { return o.box.checked; }).map(function (o) { return o.contact; });
+        if (!chosen.length) { notes("contacts", "error", ["manage.contactsNoneChosen", "Tick at least one contact first."]); return; }
+        notes("contacts", "", null);
+        busy(go, true);
+        // (one at a time: each an invitation like "Invite by email", rate limits and all; the first refusal stops it)
+        var done = 0, stopped = null;
+        chosen.reduce(function (p, x) {
+          return p.then(function () {
+            if (stopped) return;
+            return A.api("POST", path("spaces", id, "invites"), { email: x.email, playerName: x.name }).then(function (r) {
+              if (r.ok) done++;
+              else stopped = r;
+            });
+          });
+        }, Promise.resolve()).then(function () {
+          busy(go, false);
+          if (stopped && signedOut(stopped)) return toSignIn();
+          return load().then(function () {
+            if (!stopped) notes("contacts", "ok", ["manage.contactsAdded", "Invited: {{n}}. Each is in as soon as they sign in with that address.", { n: done }]);
+            else {
+              var why = words(stopped.error);
+              notes("contacts", "error", ["manage.contactsPartly", "Invited: {{n}}. Not invited: {{failed}}. {{reason}}", { n: done, failed: chosen.length - done, reason: T(why[0], why[1], why[2]) }]);
+            }
+          });
+        });
+      });
+      body.appendChild(f);
+    }
+    // the contacts document (a big one put back together from its parts), checked entry by entry
+    function loadContacts() {
+      var space = id;
+      return readDoc(space, CONTACTS_DOC).then(function (value) {
+        return value === null ? readDoc(space, CONTACTS_DOC.slice("private:".length)) : value;
+      }).then(function (value) {
+        if (space !== id) return false;
+        contacts = contactList(value);
+        return true;
+      }, function () { return false; });
+    }
+
     // -- the session itself: rename, hand over, delete - and, deleted, restore (the site manager) --
     function renderSettings(v, c) {
       var b = B.settings, body = clear(b.body);
@@ -838,7 +979,7 @@
       if (b.sec.hidden) return;
       if (c.dead) {
         body.appendChild(say(el("p", "help"), "manage.deletedHelp", "Deleted {{date}}. It goes for good on {{purge}}.", { date: day(v.deletedAt), purge: day(v.purgeAt) }));
-        var restore = button("small-btn go", "manage.restore", "Restore this session");
+        var restore = button("small-btn go", "manage.restore", "Restore this Club");
         restore.addEventListener("click", function () {
           notes("settings", "", null);
           busy(restore, true);
@@ -857,7 +998,7 @@
       f.noValidate = true;
       var fid = opts.prefix + "-rename";
       var field = el("div", "field");
-      var lab = say(el("label"), "manage.renameLabel", "Session name");
+      var lab = say(el("label"), "manage.renameLabel", "Club name");
       var input = el("input");
       input.type = "text";
       input.id = fid;
@@ -899,7 +1040,7 @@
       body.appendChild(add(el("h3"), say(el("span"), "manage.transferTitle", "Hand it over")));
       var others = (Array.isArray(v.members) ? v.members : []).filter(function (m) { return m && isId(m.userId) && m.role !== "owner"; });
       if (!others.length) {
-        body.appendChild(say(el("p", "help"), "manage.transferNobody", "Once someone else is a member, you can hand the session over to them."));
+        body.appendChild(say(el("p", "help"), "manage.transferNobody", "Once someone else is a member, you can hand the Club over to them."));
       } else {
         body.appendChild(say(el("p", "help"), c.role === "owner" ? "manage.transferHelp" : "manage.transferHelpSite", c.role === "owner" ? "The member you choose becomes the owner; you become a manager." : "The member you choose becomes the owner; the owner now becomes a manager."));
         var tf = el("div", "field");
@@ -931,7 +1072,7 @@
               notes("settings", "", null);
               return A.api("POST", path("spaces", id, "transfer"), { userId: target.userId }).then(function (r) {
                 if (!r.ok) return failed("settings", r);
-                return load().then(function () { notes("top", "ok", ["manage.transferred", "{{name}} owns the session now.", { name: who(tname) }]); });
+                return load().then(function () { notes("top", "ok", ["manage.transferred", "{{name}} owns the Club now.", { name: who(tname) }]); });
               });
             }
           });
@@ -942,13 +1083,13 @@
       body.appendChild(add(el("h3"), say(el("span"), "manage.deleteTitle", "Delete it")));
       body.appendChild(say(el("p", "help"), "manage.deleteHelp", "It disappears for everyone at once. The site manager can bring it back within 30 days."));
       var drow = el("div", "row-actions");
-      var del = button("small-btn danger", "manage.delete", "Delete this session…");
+      var del = button("small-btn danger", "manage.delete", "Delete this Club…");
       drow.appendChild(del);
       body.appendChild(drow);
       del.addEventListener("click", function () {
         confirmBox(drow, {
           words: ["manage.deleteConfirm", "Delete {{name}} for everyone? Type its name below to confirm.", { name: who(v.name) }],
-          yes: ["manage.deleteYes", "Delete the session"],
+          yes: ["manage.deleteYes", "Delete the Club"],
           typeName: v.name,
           onYes: function () {
             notes("settings", "", null);
@@ -959,7 +1100,7 @@
           }
         });
       });
-      if (c.role === "owner") body.appendChild(say(el("p", "help"), "manage.ownerLeaveHelp", "To leave a session you own, hand it over first."));
+      if (c.role === "owner") body.appendChild(say(el("p", "help"), "manage.ownerLeaveHelp", "To leave a Club you own, hand it over first."));
     }
 
     // -- activity: the audit trail, newest first, read when asked for --
@@ -1009,6 +1150,8 @@
         events = [];
         eventsBefore = null;
         eventsOpen = false;
+        contacts = null;
+        contactsOpen = false;
         if (rosterId !== id) { roster = null; rosterId = null; }
         title.textContent = "";
         clear(facts);

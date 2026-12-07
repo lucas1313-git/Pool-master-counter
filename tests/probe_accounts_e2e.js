@@ -2,7 +2,7 @@
 // starts the backend's Node server itself (node accounts/src/node/cli.ts --static <repo> --db :memory:, port
 // 4911 or E2E_PORT; development mode, so emails go to its dev outbox), drives the real pages in headless
 // Chrome, reads the emailed links from GET /api/account/dev/outbox, and stops the server at the end.
-// Flows (a confirmed email address is required - the owner, 2026-12-06): sign up → no session, "📧 Check your
+// Flows (a confirmed email address is required - the owner, 2026-12-06): sign up (with a phone number, 2026-12-07) → no session, "📧 Check your
 // email" → sign in refused (403 email_not_verified, the page's "Confirm your email address first") → 📧 Send
 // the link again (a second email in the outbox) → the outbox link opened: nothing confirmed until "Confirm my
 // email" is pressed, and that signs nobody in → sign in works (session cookie HttpOnly, SameSite=Lax, out of
@@ -15,7 +15,8 @@
 // browser kept signed in with a new session token, the other sessions signed out, the old password refused;
 // ?next=/.//evil.example stays on the site; the sign-in limit (10 wrong passwords per email from one IP in
 // 15 min: the 11th - and then the right password too - "Too many tries"); from Node: a foreign Origin
-// refused (403), the API's security headers; no page errors.
+// refused (403), the API's security headers; 📞 GET /me has the phone, the account page changes it (and a foreign
+// Origin can't); no page errors.
 // usage: node tests/probe_accounts_e2e.js   (needs `cd accounts && npm ci` once; puppeteer-core from
 // tests/node_modules - in a worktree without it, NODE_PATH=<the main checkout>/tests/node_modules)
 const puppeteer = require("puppeteer-core");
@@ -134,6 +135,7 @@ async function apiLogin(email, password) {
       await go(pg, "signup");
       if (name) await type(pg, "#name", name);
       await type(pg, "#email", email);
+      await type(pg, "#phone", "+1 (555) 010-0000"); // (2026-12-07: required, with the notice above the button)
       await type(pg, "#password", password);
       await submit(pg);
       await pg.waitForSelector("#check:not([hidden])", { timeout: 8000 }).catch(() => {});
@@ -211,7 +213,17 @@ async function apiLogin(email, password) {
     check("the session cookie: pmc_session, HttpOnly, SameSite=Lax, Path=/, ~30 days (no Secure on http://localhost in development)", cookie && cookie.httpOnly && cookie.sameSite === "Lax" && cookie.path === "/" && !cookie.secure && days > 29 && days <= 30, cookie && { httpOnly: cookie.httpOnly, sameSite: cookie.sameSite, path: cookie.path, secure: cookie.secure, days });
     check("…and out of reach of the page's scripts (document.cookie)", !(await a.evaluate(() => document.cookie)).includes("pmc_session"));
     const me = await a.evaluate(() => fetch("/api/account/me").then((r) => r.json()));
-    check("GET /me: the user, confirmed", me.user && me.user.email === LUC && me.user.emailVerified === true && me.user.role === "owner", me);
+    check("GET /me: the user, confirmed - and the phone number given at sign-up, as the backend keeps it", me.user && me.user.email === LUC && me.user.emailVerified === true && me.user.role === "owner" && me.user.phone === "+15550100000", me);
+    // 📞 the account page: the number shown; a new one saved through the real backend (Origin-checked, rate-limited)
+    const phoneShown = await a.evaluate(() => ({ shown: document.getElementById("userPhone").textContent, title: document.getElementById("phoneTitle").textContent }));
+    check("…the account page shows it (+15550100000), “Your phone number” to change it", phoneShown.shown === "+15550100000" && phoneShown.title === "Your phone number", phoneShown);
+    await type(a, "#phone", "+44 20 7946 0958");
+    await submit(a, "#phoneForm");
+    const phoneSaved = await a.evaluate(() => ({ status: document.getElementById("phoneStatus").textContent, shown: document.getElementById("userPhone").textContent }));
+    const meAgain = await a.evaluate(() => fetch("/api/account/me").then((r) => r.json()));
+    check("…Save the number: “Your phone number is saved.”, the backend has +442079460958", /Your phone number is saved/.test(phoneSaved.status) && phoneSaved.shown === "+442079460958" && meAgain.user.phone === "+442079460958", { phoneSaved, me: meAgain.user });
+    const foreignPhone = await fetch(API + "/phone/change", { method: "POST", headers: { Origin: "https://evil.example", "Content-Type": "application/json", Cookie: "pmc_session=" + (await sessionCookie(a)).value }, body: JSON.stringify({ phone: "+1 555 000 0000" }) });
+    check("…a phone change from another site: 403 (the Origin check)", foreignPhone.status === 403, foreignPhone.status);
 
     // ---- the used link again; the new-link form says the same whatever the address ----
     await go(c, secondLink);

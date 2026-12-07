@@ -12,7 +12,7 @@ the security pass build from. The code is in [`accounts/`](../accounts/): `src/s
 
 | The owner and the pages say | The code, schema and API paths say | What it is |
 |---|---|---|
-| **session** | **space** (`/spaces`, table `spaces`) | A named, shared dataset: one group's players, games and history, e.g. "Tuesday 8-Ball at Joe's". (`sessions` in the database and the `pmc_session` cookie are *sign-in* sessions - a different thing.) |
+| **Club** (until 2026-12-07: "session") | **space** (`/spaces`, table `spaces`) | A named, shared dataset: one group's players, games and history, e.g. "Tuesday 8-Ball at Joe's". The owner, 2026-12-07: *"let's rename Database session created by manager into the term "Club""* - every page and email says Club (球會 in Cantonese); the scoreboard's "📋 Current Session" (a night of play) keeps its name. (`sessions` in the database and the `pmc_session` cookie are *sign-in* sessions - a different thing.) |
 | session manager / owner | `owner` | Exactly one per space: its creator, or whoever it was handed to |
 | sub-manager | `manager` | Named by the owner, or a request approved by the owner or a site manager |
 | player | `player` | Was given access: reads the space's data, can't change it |
@@ -66,7 +66,9 @@ the site manager's. Signed out: `401` everywhere; unconfirmed address: `403 emai
 | Write / delete documents | ✅ | ✅ | ❌ | 🚫 | ✅ |
 | See members, requests, invitations, invite code | ✅ | ✅ | ❌ (not in the view) | 🚫 | ✅ |
 | Regenerate the invite code | ✅ | ✅ | ❌ | 🚫 | ✅ |
-| Approve / deny a **join** request | ✅ | ✅ | ❌ | 🚫 | ✅ |
+| Join with the invite code (`POST /spaces/join`) - a player at once | `200` (as it is) | `200` | `200` | ✅ | ✅ |
+| Approve / deny a **join** request (only ones made before 2026-12-07) | ✅ | ✅ | ❌ | 🚫 | ✅ |
+| Add someone who asked by email (`invite-requests/accept`) - only the manager it was emailed to, into a space they own or manage | ✅ | ✅ | ❌ | 🚫 | (not as site manager) |
 | Approve / deny a **manager** request | ✅ | ❌ | ❌ | 🚫 | ✅ |
 | Invite a **player** by email; revoke a player invitation | ✅ | ✅ | ❌ | 🚫 | ✅ |
 | Invite a **manager** by email; revoke a manager invitation | ✅ | ❌ | ❌ | 🚫 | ✅ |
@@ -117,9 +119,14 @@ Always, for everyone (site managers included):
   "requests": [ { "id", "kind": "join" | "manager", "status": "pending", "createdAt",
                   "user": { "id", "email", "name" }, "canDecide": true } ],
   "invites":  [ { "id", "emailHint": "l***@example.com", "role": "player" | "manager",
-                  "status": "pending", "invitedBy": "<userId>", "createdAt", "expiresAt" } ]
+                  "status": "pending", "invitedBy": "<userId>", "createdAt", "expiresAt",
+                  "playerName": "Cora" | null } ]   // the roster name they'll be linked to (2026-12-07)
 }
 ```
+
+No answer about a space carries anyone's **phone number** (members, requests, invitations, the activity, the
+site manager's lists): only the person's own `GET /me` and the site manager's `GET /admin/accounts/:userId` have
+it (2026-12-07).
 
 (`deletedAt` / `purgeAt` appear only on a deleted space, seen through `/admin`.) Members are listed
 owner first, then managers, then players. `canDecide` says whether *I* may answer that request.
@@ -134,9 +141,13 @@ was accepted or a manager request approved). A requester never sees the space id
 target: { userId, email, name } | null, detail }` - `type` is one of `space_created`, `space_renamed`,
 `space_deleted`, `space_restored`, `space_purged`, `invite_code_regenerated`, `owner_transferred`
 (`detail: "previous:<userId>"`), `member_role_changed` (`detail: "player->manager"`), `member_removed`,
-`member_left`, `request_created`, `request_approved`, `request_denied`, `request_cancelled`
-(`detail`: `join`/`manager`), `invite_created`, `invite_revoked`, `invite_accepted`, `invite_declined`
-(`detail`: the role), `player_linked`, `player_unlinked`. No names, emails or codes are kept in it.
+`member_left`, `member_joined` (with the invite code, `detail: "code"`), `request_created`, `request_approved`,
+`request_denied`, `request_cancelled` (`detail`: `join`/`manager`), `invite_created`, `invite_revoked`,
+`invite_accepted` (also when an invitation became a membership by itself), `invite_declined` (`detail`: the
+role), `player_linked`, `player_unlinked`, `invite_request_created` / `invite_request_declined` /
+`invite_request_cancelled` (no space: `spaceId` null - in `/admin/events` only), `invite_request_accepted`
+(the space it went to; `detail`: `linked` / `not_linked`). No names, emails, phone numbers, codes or tokens
+are kept in it.
 
 **Document**: `{ key, version, seq, deleted, updatedAt, value }` (see "Sync").
 
@@ -151,11 +162,17 @@ success answers. `400 invalid_input` (with `field`), `401`, `403 email_not_verif
 | Method and path | Body | Answers |
 |---|---|---|
 | `POST /spaces` | `{ name }` (1-80 characters after trimming; no control, bidi-override or invisible characters; emoji fine) | **`201 { space }`** (view; I'm the owner; empty; a fresh invite code). `409 limit_reached` (I own `SPACES_PER_USER` spaces - deleted ones count until purged - or I'm in 200 spaces) |
-| `GET /spaces` | | **`200 { siteManager, spaces: [summary] }`** - the spaces I'm a member of (not deleted), oldest first |
-| `POST /spaces/join` | `{ inviteCode, as?: "player" \| "manager" }` (code in any case, with or without dashes/spaces; `O`→`0`, `I`/`L`→`1`) | **`202 { request: { id, kind, status, spaceName, createdAt } }`** - also when the same request was pending already (same id). `404 not_found` (`field: "inviteCode"`: no live space has that code - typos, old codes and deleted spaces alike). `409 already_member` (as player: already in it; as manager: already manager/owner). `409 limit_reached` (200 requests waiting in that space, or I'm in 200 spaces). A member asking `as: "manager"` makes a manager request |
+| `GET /spaces` | | **`200 { siteManager, spaces: [summary] }`** - the spaces I'm a member of (not deleted), oldest first. Email invitations to my confirmed address become memberships first (see "Invite by email") |
+| `POST /spaces/join` | `{ inviteCode, as?: "player" \| "manager" }` (code in any case, with or without dashes/spaces; `O`→`0`, `I`/`L`→`1`) | **`200 { space: summary, role }`** - I'm a player at once (2026-12-07); the same answer when I'm in it already, whatever my role. `as: "manager"`: a player at once too, plus a manager request: **`202 { space, role, request: { id, kind, status, spaceName, createdAt } }`** (the same pending request again if there was one). `404 not_found` (`field: "inviteCode"`: no live space has that code - typos, old or regenerated codes and deleted spaces alike; the same body). `409 already_member` (as manager: already manager/owner). `409 limit_reached` (the space has 500 members, I'm in 200 spaces, or - as manager - 200 requests wait). My pending join request there, if one was made before, is closed (`superseded`) |
 | `GET /spaces/requests` | | **`200 { requests: [my request] }`** - my 50 newest |
 | `POST /spaces/requests/:requestId/cancel` | `{}` | **`200 { request: { id, kind, status: "cancelled" } }`**. `404` (not mine, or not pending) |
-| `GET /spaces/invites` | | **`200 { invites: [my invitation] }`** - pending, unexpired invitations for my confirmed address |
+| `POST /spaces/invite-requests` | `{ managerEmail, playerName }` (a manager's address; the name I'd like on the scoreboard, 1-80 characters) | **`202 { ok: true, message: "If that email belongs to a Club manager, they'll get your request." }`** - always, whether the address is a manager's, an account's that manages nothing, or nobody's. `400 invalid_input` (`field`), `429 rate_limited` (see "Request an invitation") |
+| `GET /spaces/invite-requests` | | **`200 { inviteRequests: [ { id, emailHint, playerName, status, createdAt, expiresAt, decidedAt, spaceName } ] }`** - the ones I sent, 50 newest; `status` `pending` / `accepted` / `declined` / `cancelled` / `expired`; `spaceName` only once accepted |
+| `POST /spaces/invite-requests/:requestId/cancel` | `{}` | **`200 { inviteRequest: { id, status: "cancelled" } }`** - its link stops working. `404` (not mine, or not pending) |
+| `POST /spaces/invite-requests/view` | `{ token }` (from the emailed link) | **`200 { request: { id, requesterEmail, playerName, createdAt, expiresAt }, spaces: [ { id, name, role, requesterIsMember } ] }`** - the spaces I own or manage. Changes nothing. `404 not_found` for anything else (unknown, used, declined, expired, or sent to someone else - one body) |
+| `POST /spaces/invite-requests/accept` | `{ token, spaceId }` | **`200 { ok: true, spaceId, member: { userId, role, playerName }, linked }`** - the requester is a player of that space (someone in it already keeps their role), linked to the name they asked for unless another member has it (`linked: false`). Once. `404` (the token as above; a space I'm not in), `403 forbidden` (I'm only a player there), `409 limit_reached`, `409 conflict` (answered or my role changed a moment ago) |
+| `POST /spaces/invite-requests/decline` | `{ token }` | **`200 { ok: true }`** - its link stops working. `404` as above |
+| `GET /spaces/invites` | | **`200 { invites: [my invitation] }`** - pending, unexpired invitations for my confirmed address that wait for me: the rest became memberships by themselves (for a space I left, or whose invitation I declined, before) |
 | `POST /spaces/invites/:inviteId/accept` | `{}` | **`200 { ok: true, spaceId, role }`** - I'm a member now (a player invited as manager is upgraded; never downgraded). `404` (not for my address, expired, revoked, answered, space deleted). `409 limit_reached` (space full: 500 members; or I'm in 200 spaces) |
 | `POST /spaces/invites/:inviteId/decline` | `{}` | **`200 { ok: true }`**. `404` |
 
@@ -176,7 +193,7 @@ success answers. `400 invalid_input` (with `field`), `401`, `403 email_not_verif
 | `POST /spaces/:id/members/:userId/role` | owner | `{ role: "manager" \| "player" }` | **`200 { member: { userId, role } }`**. `403` (not the owner; my own role; the owner's role), `404` (not a member) |
 | `POST /spaces/:id/members/:userId/remove` | players: owner, managers; managers: owner | `{}` | **`204`** - their pending requests in this space are closed (`superseded`): an old "make me a manager" can't bring them back. `403` (myself - use leave; the owner; a manager removing a manager), `404`, `409 conflict` (their role changed meanwhile) |
 | `POST /spaces/:id/members/:userId/player` | owner, managers | `{ playerName: "<1-80 characters>" \| null }` | **`200 { member: { userId, playerName } }`** - links the member to a roster name in this space's data (`null` unlinks). One name per member, one member per name (case-insensitive): `409 conflict` (`field: "playerName"`). `404` |
-| `POST /spaces/:id/invites` | player invitations: owner, managers; manager invitations: owner | `{ email, role?: "player" \| "manager" }` | **`202 { invite }`** - **the same answer whether or not the address has an account or is already a member**. An email goes to the address (at most 3 a day to one address; past that silently none). Inviting the same address again renews the pending invitation (a manager can't turn the owner's manager invitation into a player one). `403`, `409 limit_reached` (200 waiting) |
+| `POST /spaces/:id/invites` | player invitations: owner, managers; manager invitations: owner | `{ email, role?: "player" \| "manager", playerName? }` | **`202 { invite }`** - **the same answer whether or not the address has an account or is already a member**. An email goes to the address (at most 3 a day to one address; past that silently none). Inviting the same address again renews the pending invitation (a manager can't turn the owner's manager invitation into a player one; renewing without `playerName` keeps the one it had). `playerName` (1-80 characters, the same rules as a roster link): the invitee is linked to it once in. `403`, `409 limit_reached` (200 waiting) |
 | `POST /spaces/:id/invites/:inviteId/revoke` | as above, by the invitation's role | `{}` | **`200 { ok: true }`**. `404`, `409 not_pending`, `403` |
 | `GET /spaces/:id/docs/changes?since=&limit=&values=` | members | | see "Sync" |
 | `POST /spaces/:id/docs/get` | members | `{ keys: [ ...1-100 keys ] }` | see "Sync" |
@@ -206,24 +223,63 @@ A bad `cursor`, `limit`, `q` or `deleted` → `400 invalid_input`.
 
 ## Requests, invitations and the emails
 
-- **Join with the code.** The owner or a manager shows the invite code (`space.inviteCode`, e.g.
-  `7K2QD-M9XWT-H4FZB-0PAJC`: 20 Crockford base-32 characters, 100 random bits) - read out at the table,
-  or in a link to your own page (e.g. `/manage?join=<code>`; keep it out of analytics). Whoever types
-  it (signed in, confirmed) gets a pending request; the owner or a manager approves it. The code alone
-  never grants access. Regenerate it any time to shut the door.
+- **Join with the code - at once** (2026-12-07, the owner: *"with an invite code, someone should be able to
+  join right away"*). The owner or a manager shows the invite code (`space.inviteCode`, e.g.
+  `7K2QD-M9XWT-H4FZB-0PAJC`: 20 Crockford base-32 characters, 100 random bits, shown as 23 with the dashes) -
+  read out at the table (keep it out of addresses and analytics). Whoever types it (signed in, confirmed)
+  is a **player** straight away: they read the space's data (never its `private:` documents, its members,
+  requests or code). **Anyone with the code can join** - the pages say so; regenerate it to shut out a
+  leaked one (the insert checks the code is still the space's, so a code replaced a moment ago lets nobody
+  in; the people already in stay). Every code tried counts against the limits, and a wrong, old or deleted
+  space's code all answer the same `404`. **Join requests made before** (kind `join`, pending): left as they
+  are and still answerable on `/manage` (no migration touches them); someone who joins with the code
+  meanwhile has theirs closed (`superseded`).
+- **Request an invitation** (2026-12-07, the owner: *"a button to request an invitation from the manager,
+  with an input for his email, and the name of the new player. the email should have a direct link for the
+  manager to click, that would add this player to the session. the same email should not be sendable more
+  than 3 times so we avoid DOS and spam attack"*): `POST /spaces/invite-requests { managerEmail, playerName }`.
+  - **The same answer, the same work, for every address**: the limits are counted and a row is stored
+    (a hash of the address, its hint, the name, the hash of a fresh 32-byte token) before the answer,
+    whatever the address is; the account is looked up only after the answer (`afterAnswer`, started on the
+    next turn of the event loop). If it's a confirmed, enabled account that owns or manages a live space
+    (and not the requester), the row is addressed to it and it gets an email: who asks (the requester's
+    **confirmed** address - the only text from someone else in it) and the link
+    `https://poolmastercounter.com/manage?request=<token>`. **No player name, no Club name** in the email.
+  - **The link**: opening it changes nothing (mail scanners open links). `/manage` takes the token out of the
+    address bar before anything loads (as reset-password does), keeps it in `sessionStorage` for that tab
+    (signed out: to sign in with `?next=/manage` - the token never in an address), and shows "<email> asks to
+    join as “<name>”" (text only), a picker of the manager's spaces (pre-picked when there's one), **Add to
+    Club** and **Decline**, through `POST invite-requests/view | accept | decline { token }` (the token in the
+    body, never a URL). Only the manager it was addressed to, signed in, gets anything but one `404`; accept
+    checks their role in the chosen space in the same SQL that marks the request used (once, unexpired). The
+    request's id is the requester's alone (their list, cancel); a manager answers by the token only.
+  - **Limits** (all checked before the answer, the same for every address, `429 rate_limited`): at most **3
+    ever** from one person to one address (`space_invite_request_pairs` - counted for any address, never
+    cleaned up), 10 a day to one address from everyone together, 10 a day per requester, 30 a day per IP (an
+    IPv6 by its /64) and 100 per IPv6 /48. A limit that refuses doesn't count the ones after it (someone at
+    their 3 for an address doesn't use up that address's day). The row lasts 14 days; decided or expired ones
+    are cleaned up 30 days later (the pair counts stay).
+- **Invite by email - joins by itself**. `POST /spaces/:id/invites { email, role?, playerName? }`. The answer
+  never tells whether an account exists (or is a member). The invitation is stored against a hash of the
+  address. Since 2026-12-07 (the owner: a manager *"should be able to add directly players from the contact
+  list"*) it **becomes a membership by itself** when a user whose **confirmed** address matches signs in
+  (`/login`, a password reset) or lists their spaces (`GET /spaces`, `GET /spaces/invites`) - linked to its
+  `playerName` when it names one that's free - except for a space they left, or whose invitation they
+  declined, before (that one waits in `GET /spaces/invites` to be accepted or declined), or past the member
+  limits. `/manage`'s **➕ Add players from your contacts** reads the space's managers-only contacts document
+  (`private:poolMasterCounter.contacts.v1`, name → `{ email, … }`), lists those with an email who aren't
+  members or invited yet (text only), and sends one invitation per ticked contact with their name as
+  `playerName`. The email (generic, same rules: no names, no token) links to `/manage`. Invitations last 14 days.
 - **Become a manager.** A player (`POST /spaces/:id/request-manager`) or anyone with the code
   (`POST /spaces/join` with `as: "manager"`) asks; the owner or a site manager answers. The owner and
   every site manager get a short email - **no token, no names, no session name** (anyone can make up
   a session name, so it never goes into our emails), just "a manager request is waiting" and a link to
   `https://poolmastercounter.com/manage` (owner) or `/admin` (site managers). At most 5 a day per
   person asking, 10 per space, 30 per site manager; past that the request is still made, without email.
-- **Invite by email.** The answer never tells whether an account exists (or is a member). The
-  invitation is stored against a hash of the address; it shows in `GET /spaces/invites` once a user
-  with that address has *confirmed* it and signed in, and becomes a membership when they accept. The
-  email (generic, same rules: no names, no token) links to `/manage`. Invitations last 14 days.
-- **Pages to build**: `/manage` (my sessions; per session: members, requests, invitations, invite code,
-  roster links, audit trail; my own pending requests and invitations) and `/admin` (all sessions with
-  search and the deleted ones, pending manager requests, all managers, account lookup, audit trail).
+- **Pages**: `/manage` (my Clubs; join with a code; request an invitation and the ones I sent; a manager's
+  link; per Club: members, requests, invitations, invite code, ➕ contacts, roster links, audit trail; my own
+  pending requests and invitations) and `/admin` (all Clubs with search and the deleted ones, pending manager
+  requests, all managers, account lookup - with the phone number -, audit trail).
 
 ## Sync: the documents of a space
 
@@ -411,7 +467,7 @@ A player can only read: their device downloads (`changes?since=0`), never upload
 | A changes page | `limit` ≤ 500 (2000 without values), ≤ ~6 MB of values |
 | Admin / events pages | `limit` ≤ 100 |
 | Invite code | 20 characters, 100 random bits |
-| Invitation | 14 days |
+| Invitation; invitation request (its link) | 14 days; 14 days, once |
 | Deleted space | purged 30 days after deletion |
 | Tombstone | forgotten 30 days after the deletion (→ `resync`) |
 
@@ -420,7 +476,8 @@ Rate limits (per user unless said; `429` + `Retry-After`):
 | What | Limit |
 |---|---|
 | Create a space | 10 a day (50 per IP) |
-| Join / manager requests (every code tried counts) | 30 an hour (100 per IP) |
+| Joining with a code / manager requests (every code tried counts) | 30 an hour (100 per IP, 400 per IPv6 /48) |
+| Invitation requests ("add me", by a manager's email) | 3 ever per requester and address; 10 a day per address (everyone together); 10 a day per requester; 30 a day per IP, 100 per IPv6 /48 - the same answer for every address |
 | Invitations by email | 50 a day (200 per IP); emails to one address: 3 a day (silently) |
 | Answering, roles, removals, renames, codes, links, leave, accept/decline | 120 per 10 minutes |
 | Document write batches | 300 per 5 minutes (1,000 per IP) |
@@ -463,7 +520,8 @@ Rate limits (per user unless said; `429` + `Retry-After`):
   makes a NOT NULL column NULL, which aborts the whole batch.
 - Invitations: stored as SHA-256 of `space-invite:` + the lower-cased address (unsalted: someone with
   the database could test guessed addresses - the database holds the accounts' addresses anyway).
-  The invite code is stored as it is (it has to be shown again; on its own it only lets someone ask).
+  The invite code is stored as it is (it has to be shown again). Since 2026-12-07 it lets whoever has it in as a
+  player (it used to let them only ask): treat it like a key - regenerating it is the way to shut a leaked one out.
 - The audit trail (`space_events`) keeps who, what, the target, when and the IP - never names,
   emails, codes or values.
 - Things worth attacking hardest are listed in the backend's hand-over report (races between
@@ -480,6 +538,17 @@ Rate limits (per user unless said; `429` + `Retry-After`):
   instead of stopping every member's sync, stricter shape checks plus a 🛟 way out when the data stops
   the app's start, a lost write answer no longer counting race wins twice, CSV cells never a formula -
   and what a player of a session can read (every document: contacts and camera samples included).
+- **Joining at once, invitation requests, invitations that join by themselves, the phone number,
+  2026-12-07** (`migrations/0004_join_now_and_invite_requests.sql`, `0005_user_phone.sql`; tests in
+  `accounts/test/spaces-join.test.ts`, `phone.test.ts`, the Workers smoke test, `probe_manage_pages`,
+  `probe_online_data`, `probe_cloud_security` phase `landing`). Worth attacking: a leaked invite code now
+  lets strangers in as players (they read the non-private data) - only regenerating the code stops it;
+  the invitation request's constant answer and timing (the lookup after the answer), its limits (an
+  attacker with many accounts can use up a manager address's 10 a day - that's a nuisance by design, it
+  reveals nothing), the token (32 bytes, hashed, once, 14 days, addressed to one account, never in a URL
+  but the email's), the accept SQL (role, liveness and the token in one statement), invitations that join
+  by themselves (someone pulled into a space they never chose: they can leave, and leaving or declining
+  once stops it for that space), and the phone number staying out of every space answer and email.
 - **Managers-only documents (`private:`), 2026-12-06**: the owner's answer to that privacy question.
   Filtered in SQL for players (`changedDocs(..., includePrivate)`, `substr` - not `LIKE`, which ignores
   case) and never looked up in `docs/get`; tests in `accounts/test/space-docs.test.ts` ("managers-only

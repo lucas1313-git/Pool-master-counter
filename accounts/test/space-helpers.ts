@@ -2,6 +2,7 @@
 // and a "world" - one space with its owner, a manager and a player, plus an outsider, a site manager,
 // a signed-out browser and a session for an unconfirmed address.
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { createSession } from '../src/store.ts';
 import { Harness, type Client, type HarnessOptions, type Reply } from './helpers.ts';
 
@@ -68,7 +69,10 @@ export async function createSpace(client: Client, name = SPACE_NAME): Promise<{ 
   return { id: reply.json.space.id, inviteCode: reply.json.space.inviteCode, reply };
 }
 
-/** `who` asks to join with the code (as a player or a manager); `approver` approves. */
+/**
+ * `who` joins with the code - a player at once (2026-12-07); as a manager, they're a player too and `approver`
+ * approves their manager request.
+ */
 export async function joinVia(
   approver: Client,
   who: Client,
@@ -76,10 +80,27 @@ export async function joinVia(
   inviteCode: string,
   as: 'player' | 'manager' = 'player',
 ): Promise<void> {
-  const asked = await who.post('/spaces/join', { inviteCode, as });
-  expectStatus(asked, 202, `join as ${as}`);
-  const ok = await approver.post(`/spaces/${spaceId}/requests/${asked.json.request.id}/approve`, {});
+  const joined = await who.post('/spaces/join', { inviteCode, as });
+  if (as === 'player') {
+    expectStatus(joined, 200, 'join');
+    return;
+  }
+  expectStatus(joined, 202, 'join as manager');
+  const ok = await approver.post(`/spaces/${spaceId}/requests/${joined.json.request.id}/approve`, {});
   expectStatus(ok, 200, `approve ${as}`);
+}
+
+/**
+ * A pending join request as one made before joining with the code was immediate (they stay answerable on
+ * /manage after the deploy): put straight into the database. Returns its id.
+ */
+export async function legacyJoinRequest(h: Harness, spaceId: string, userId: string): Promise<string> {
+  const id = randomUUID();
+  await h.db
+    .prepare("INSERT INTO space_requests (id, space_id, user_id, kind, status, created_at) VALUES (?1, ?2, ?3, 'join', 'pending', ?4)")
+    .bind(id, spaceId, userId, h.now)
+    .run();
+  return id;
 }
 
 export async function world(h: Harness): Promise<World> {
