@@ -31034,16 +31034,20 @@
   // rating, from every Club's games, stays on each player's page)
   var clubLb = { key: null, at: 0, data: null, loading: null, failed: false };
   var clubLbRobustness = null; // (while a Club's Leaderboard is ranked: each name's rated games, the Club rating's)
-  var clubLbPick = null; // 🏛 the Club whose Leaderboard shows - null: the one this device works from
+  var clubLbPick = null; // 🏛 the Club whose Leaderboard shows - null: the one this device works from; CLUB_LB_EVERY: every Club
   var clubLbClubs = { at: 0, list: null, loading: false }; // (my Clubs, for the 🏛 picker)
+  // 🏛 Every Club (2026-12-07, the owner: "i also need a everyclub option"): all my Clubs' games together, the one rating
+  var CLUB_LB_EVERY = "*";
   function leaderboardRobustness(name) {
     if (clubLbRobustness && clubOwn(clubLbRobustness, clubKey(name))) return clubLbRobustness[clubKey(name)];
     return getPlayerRobustness(name);
   }
-  // the Club the Leaderboard shows: the one picked (while it's one of mine), else this device's
+  // the Club the Leaderboard shows: the one picked (while it's one of mine) or every Club (while I have two), else this
+  // device's
   function clubLeaderboardSpace() {
     var sp = clubSpaceNow();
     if (!sp || !clubLbPick || clubLbPick === sp.id) return sp;
+    if (clubLbPick === CLUB_LB_EVERY) return (clubLbClubs.list || []).length > 1 ? { id: CLUB_LB_EVERY, name: T("club.lbEveryClub") } : sp;
     return (clubLbClubs.list || []).filter(function (s) { return s.id === clubLbPick; })[0] || sp;
   }
   // the ranked entries from the server's numbers - null while they aren't here (the device's own meanwhile)
@@ -31055,10 +31059,14 @@
     if (!clubLb.loading && Date.now() - clubLb.at > 30000) clubLeaderboardFetch(key, period, sp.id);
     if (!clubLb.data) return null;
     var robust = Object.create(null);
+    // (every Club: each player under this Club's name for them, when they're on its roster - else their first Club's)
+    var here = clubSpaceNow(), mem = sp.id === CLUB_LB_EVERY && here ? clubRosters[here.id] : null;
     var raw = clubLb.data.players.map(function (p) {
-      var own = p.club || p; // (the Club rating - from a server before it, the one rating)
-      robust[clubKey(p.name)] = own.ratingGames;
-      return { name: p.name, gamesPlayed: p.games, wins: p.wins, winPct: p.winRate, rating: own.rating, tournamentWins: p.racesWon, avgDominanceRatio: p.avgDominanceRatio,
+      var own = p.club || p; // (the Club rating - every Club, or from a server before it: the one rating)
+      var hit = mem ? mem.players.filter(function (x) { return x.playerId === p.playerId; })[0] : null;
+      var name = hit ? hit.name : p.name;
+      robust[clubKey(name)] = own.ratingGames;
+      return { name: name, gamesPlayed: p.games, wins: p.wins, winPct: p.winRate, rating: own.rating, tournamentWins: p.racesWon, avgDominanceRatio: p.avgDominanceRatio,
         skunkWins: p.skunkWins, methodGames: p.methodGames, onboarded: own.onboarded, clubPlayerId: p.playerId };
     });
     clubLbRobustness = robust;
@@ -31068,7 +31076,8 @@
   }
   function clubLeaderboardFetch(key, period, spaceId) {
     var start = period === "all" ? null : periodStartDate(period);
-    clubLb.loading = clubApi().leaderboard(start ? start.getTime() : 0, undefined, spaceId).then(function (data) {
+    var from = start ? start.getTime() : 0;
+    clubLb.loading = (spaceId === CLUB_LB_EVERY ? clubApi().leaderboardEvery(from) : clubApi().leaderboard(from, undefined, spaceId)).then(function (data) {
       if (clubLb.key !== key) return;
       clubLb.data = data;
       clubLb.at = Date.now();
@@ -31100,6 +31109,7 @@
     var list = (clubLbClubs.list || []).slice();
     if (!list.some(function (s) { return s.id === sp.id; })) list.unshift(sp);
     row.classList.toggle("hidden", list.length < 2 || mode !== "players");
+    if (list.length > 1) list.push({ id: CLUB_LB_EVERY, name: T("club.lbEveryClub") });
     var words = list.map(function (s) { return s.id + "\n" + clubNameWithSerial(s); }).join("\n");
     if (pick.dataset.words !== words) {
       pick.dataset.words = words;
@@ -31118,9 +31128,9 @@
     var name = clubNameWithSerial(sp);
     var own = !!(clubLb.data && clubLb.data.players.every(function (p) { return p.club; }));
     if (mode !== "players") note.textContent = T("club.lbLocalView");
-    else if (entries && entries.fromClub) note.textContent = T(own ? "club.lbFromClubOwn" : "club.lbFromClub", { name: name }) + (clubLb.data && clubLb.data.truncated ? " " + T("club.lbTruncated") : "");
+    else if (entries && entries.fromClub) note.textContent = T(sp.id === CLUB_LB_EVERY ? "club.lbFromEvery" : own ? "club.lbFromClubOwn" : "club.lbFromClub", { name: name }) + (clubLb.data && clubLb.data.truncated ? " " + T("club.lbTruncated") : "");
     else if (clubLb.failed) note.textContent = T("club.lbOffline");
-    else note.textContent = T("club.lbLoading", { name: name });
+    else note.textContent = sp.id === CLUB_LB_EVERY ? T("club.lbLoadingEvery") : T("club.lbLoading", { name: name });
   }
 
   // ---- 📊 a player's page in a Club: their games from the server ----

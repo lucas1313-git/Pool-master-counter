@@ -57,6 +57,7 @@ import {
   ratingsOf,
   roster,
   rosterEntry,
+  rosterNamesIn,
   setContacts,
   unlinkPlayer,
   updateRoster,
@@ -111,7 +112,7 @@ import {
   type GameInput,
 } from './club-validate.ts';
 import { DEFAULT_RATING, gameWeight, leagueMatchWeight, replayRatings } from './rating.ts';
-import { createSpace, countMemberships, MAX_MEMBERSHIPS_PER_USER, storageUsed, type SpaceEvent } from './space-store.ts';
+import { createSpace, countMemberships, listMySpaces, MAX_MEMBERSHIPS_PER_USER, storageUsed, type SpaceEvent } from './space-store.ts';
 import type { Access, Perm, RouteHelpers, Who } from './spaces.ts';
 import { listSuperManagers, nameSuperManager, removeSuperManager, superManagerActive } from './super-managers.ts';
 import { allowOnly, jsonShapeProblem, parseJsonObject, readEmail, readPlayerName, readSpaceName, type JsonObject } from './validate.ts';
@@ -876,34 +877,28 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
 
   // ---- the Leaderboard -----------------------------------------------------------------------
 
-  // GET /spaces/:spaceId/leaderboard?from=&to=&games=1 - the Club's players over its own games in [from, to): games,
-  // wins, losses, win rate, races won, skunks, how dominant their wins were, the one rating, `club`: the Club's own
-  // rating (its games alone, all of them before `to` - clubOnlyRatings; 2026-12-07, the owner: "the leaderboard by
-  // Club ... should use the score, events and performances of the players when they were performing in the Club"), and
-  // - games=1 - each one's games as js/lib/leaderboard-methods.js reads them ({ ts, won, opp: the opponents' Club
-  // rating now, names }). Members. The app ranks them with its chosen method.
-  app.get('/spaces/:spaceId/leaderboard', async (c) => {
-    const who = await t.signedIn(c);
-    await t.readLimits(c, who);
-    const a = await t.access(c, who);
-    t.need(a, 'read');
+  // A Leaderboard over these Clubs' games in [from, to): games, wins, losses, win rate, races won, skunks, how dominant
+  // their wins were, the one rating, and - games=1 - each one's games as js/lib/leaderboard-methods.js reads them ({ ts,
+  // won, opp: the opponents' rating now, names }). `own`: one Club's own ratings (`club`, and the opponents' ratings
+  // with them); null - 🏛 Every Club - the one rating alone. Players: everyone with a game there, plus the active
+  // roster(s) at zero.
+  async function leaderboardOver(c: Ctx, spaceIds: string[], own: Map<string, { rating: number; games: number }> | null) {
     const { from, to } = range(c);
     const withGames = c.req.query('games') === '1';
-    const rows = await leaderboardRows(db(c), a.space.id, from, to);
-    const members = await roster(db(c), a.space.id, true);
-    const names = new Map(members.map((m) => [m.player_id, { name: m.name, active: m.active === 1 }]));
-    const ids = new Set<string>([...rows.map((r) => r.player_id), ...members.filter((m) => m.active === 1).map((m) => m.player_id)]);
+    const rows = spaceIds.length ? await leaderboardRows(db(c), spaceIds, from, to) : [];
+    const names = spaceIds.length ? await rosterNamesIn(db(c), spaceIds) : new Map<string, { name: string; active: boolean }>();
+    const ids = new Set<string>([...rows.map((r) => r.player_id), ...[...names].filter(([, m]) => m.active).map(([id]) => id)]);
     const ratings = await ratingsOf(db(c), [...ids]);
-    const own = await clubOnlyRatings(db(c), a.space.id, to);
     let methodGames: Map<string, Array<{ ts: string; won: boolean; opp: number | null; names: string[] }>> | null = null;
     let truncated = false;
     const gameNames = new Map<string, string>();
-    if (withGames || rows.some((r) => !names.has(r.player_id))) {
-      const games = await clubGamesWithPlayers(db(c), a.space.id, from, to, MAX_METHOD_GAMES);
+    if (spaceIds.length && (withGames || rows.some((r) => !names.has(r.player_id)))) {
+      const games = await clubGamesWithPlayers(db(c), spaceIds, from, to, MAX_METHOD_GAMES);
       truncated = games.length === MAX_METHOD_GAMES;
       for (const g of games) for (const p of g.players) if (!gameNames.has(p.player_id)) gameNames.set(p.player_id, p.name);
       if (withGames) {
-        const ratingNow = (id: string) => own.get(id)?.rating ?? DEFAULT_RATING;
+        const oppRatings = own ?? (await ratingsOf(db(c), [...new Set(games.flatMap((g) => g.players.map((p) => p.player_id)))]));
+        const ratingNow = (id: string) => oppRatings.get(id)?.rating ?? DEFAULT_RATING;
         methodGames = new Map();
         for (const g of [...games].reverse()) {
           for (const p of g.players) {
@@ -924,7 +919,7 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     const players = [...ids].map((id) => {
       const r = byId.get(id);
       const rt = ratings.get(id);
-      const ownRt = own.get(id);
+      const ownRt = own?.get(id);
       const games = r?.games ?? 0;
       const wins = r?.wins ?? 0;
       return {
@@ -937,7 +932,7 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
         winRate: games ? wins / games : 0,
         ...ratingJson(rt?.rating ?? null, rt?.games ?? null),
         onboarded: (rt?.games ?? 0) >= ONBOARDED_GAMES,
-        club: { ...ratingJson(ownRt?.rating ?? null, ownRt?.games ?? null), onboarded: (ownRt?.games ?? 0) >= ONBOARDED_GAMES },
+        ...(own ? { club: { ...ratingJson(ownRt?.rating ?? null, ownRt?.games ?? null), onboarded: (ownRt?.games ?? 0) >= ONBOARDED_GAMES } } : {}),
         racesWon: r?.races_won ?? 0,
         skunkWins: r?.skunk_wins ?? 0,
         avgDominanceRatio: r?.dominance ?? 0,
@@ -945,8 +940,32 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
         ...(methodGames ? { methodGames: methodGames.get(id) ?? [] } : {}),
       };
     });
-    players.sort((x, y) => y.club.rating - x.club.rating || y.games - x.games || (x.name ?? '').localeCompare(y.name ?? ''));
+    const ranked = (p: (typeof players)[number]) => p.club?.rating ?? p.rating;
+    players.sort((x, y) => ranked(y) - ranked(x) || y.games - x.games || (x.name ?? '').localeCompare(y.name ?? ''));
     return c.json({ from, to, players, ...(withGames ? { methodGamesTruncated: truncated } : {}) });
+  }
+
+  // GET /spaces/:spaceId/leaderboard?from=&to=&games=1 - the Club's players over its own games (decision 3), with
+  // `club`: the Club's own rating (its games alone, all of them before `to` - clubOnlyRatings; 2026-12-07, the owner:
+  // "the leaderboard by Club ... should use the score, events and performances of the players when they were
+  // performing in the Club"), the methods' opponents at it. Members. The app ranks them with its chosen method.
+  app.get('/spaces/:spaceId/leaderboard', async (c) => {
+    const who = await t.signedIn(c);
+    await t.readLimits(c, who);
+    const a = await t.access(c, who);
+    t.need(a, 'read');
+    return leaderboardOver(c, [a.space.id], await clubOnlyRatings(db(c), a.space.id, range(c).to));
+  });
+
+  // GET /leaderboard?from=&to=&games=1 - 🏛 Every Club (2026-12-07, the owner: "i also need a everyclub option"): the
+  // games of every live Club the caller is a member of (any role) together, the one rating (every Club's games, as
+  // each player's page has it); each player's name on the first of those rosters they joined. Anyone signed in: no
+  // Club, nobody.
+  app.get('/leaderboard', async (c) => {
+    const who = await t.signedIn(c);
+    await t.readLimits(c, who);
+    const mine = await listMySpaces(db(c), who.user.id);
+    return leaderboardOver(c, mine.map((s) => s.id), null);
   });
 
   // ---- imports -------------------------------------------------------------------------------

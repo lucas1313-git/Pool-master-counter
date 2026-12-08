@@ -378,6 +378,50 @@ describe('the Club Leaderboard (decision 3): its own games, the one rating', () 
   });
 });
 
+describe('🏛 Every Club: GET /leaderboard - the games of every Club I am in, together', () => {
+  it("adds up my Clubs' games (not a Club I'm not in), ranks by the one rating, no `club`", async () => {
+    const w = await clubWorld(h);
+    const luc = await addPlayer(w.owner.client, w.spaceId, 'Luc');
+    const bob = await addPlayer(w.owner.client, w.spaceId, 'Bob');
+    const kim = await addPlayer(w.owner.client, w.spaceId, 'Kim');
+    expectStatus(await w.owner.client.post(`/spaces/${w.barId}/players`, { name: 'Lucky', playerId: luc }), 200);
+    expectStatus(await w.owner.client.post(`/spaces/${w.barId}/players`, { name: 'Bob', playerId: bob }), 200);
+    const zed = await addPlayer(w.barOwner.client, w.barId, 'Zed');
+    // a Club of the bar's owner the world's owner isn't in, with Luc and Bob on it
+    const secret = await createSpace(w.barOwner.client, 'Secret Club');
+    expectStatus(await w.barOwner.client.post(`/spaces/${secret.id}/players`, { name: 'Luc', playerId: luc }), 200);
+    expectStatus(await w.barOwner.client.post(`/spaces/${secret.id}/players`, { name: 'Bob', playerId: bob }), 200);
+    await recordOk(w.manager.client, w.spaceId, { winners: [bob], losers: [luc] });
+    await recordOk(w.manager.client, w.spaceId, { winners: [bob], losers: [kim], wonRace: true });
+    await recordOk(w.owner.client, w.barId, { winners: [luc], losers: [bob] });
+    await recordOk(w.owner.client, w.barId, { winners: [luc], losers: [zed], skunk: true });
+    await recordOk(w.barOwner.client, secret.id, { winners: [luc], losers: [bob] });
+    const every = await w.owner.client.get('/leaderboard?games=1');
+    expectStatus(every, 200);
+    const lb = new Map(every.json.players.map((p: any) => [p.playerId, p])) as Map<string, any>;
+    assert.deepEqual([...lb.keys()].sort(), [luc, bob, kim, zed].sort(), "everyone of Joe's and the bar's, nobody else");
+    const l = lb.get(luc);
+    assert.deepEqual([l.name, l.games, l.wins, l.losses, l.skunkWins], ['Luc', 3, 2, 1, 1], "Luc: Joe's 0-1, the bar's 2-0 (the secret Club's win left out), his first roster's name");
+    assert.deepEqual([lb.get(bob).games, lb.get(bob).wins, lb.get(bob).racesWon], [3, 2, 1]);
+    assert.deepEqual([lb.get(kim).games, lb.get(zed).games], [1, 1]);
+    assert.equal(l.ratingGames, 4, 'the one rating still counts every Club');
+    const joe = (await w.owner.client.get(`/spaces/${w.spaceId}/leaderboard`)).json.players.find((p: any) => p.playerId === luc);
+    assert.equal(l.rating, joe.rating);
+    assert.ok(every.json.players.every((p: any) => p.club === undefined), 'no Club rating here');
+    assert.equal(l.methodGames.length, 3);
+    assert.equal(l.methodGames[0].opp, lb.get(bob).rating, "the methods' opponents at the one rating");
+    const ratings = every.json.players.map((p: any) => p.rating);
+    assert.deepEqual(ratings, [...ratings].sort((a: number, b: number) => b - a), 'ordered by the one rating');
+    // a player of Joe's only: Joe's games alone; someone in no Club: nobody
+    const pl = new Map((await w.player.client.get('/leaderboard')).json.players.map((p: any) => [p.playerId, p])) as Map<string, any>;
+    assert.deepEqual([pl.get(luc).games, pl.has(zed)], [1, false]);
+    const none = await w.outsider.client.get('/leaderboard');
+    expectStatus(none, 200);
+    assert.deepEqual(none.json.players, []);
+    assert.equal((await h.client().get('/leaderboard')).status, 401);
+  });
+});
+
 describe("a player's history across Clubs (decision 4)", () => {
   async function owners(): Promise<{ w: Awaited<ReturnType<typeof clubWorld>>; luc: string; bob: string }> {
     const w = await clubWorld(h);

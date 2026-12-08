@@ -488,6 +488,20 @@ const byName = (list, n) => list.find((p) => p.name === n) || {};
     // (⭐ MVP ranks only those with the period's games - Luc's 2 at Bill's may be too few: then the list says so)
     check("...Bill's Club picked: its own Leaderboard - " + (lucBillRow ? "Luc " + lucBillRow.stats : "“" + (lbBill && lbBill.empty) + "”") + " (server: Luc's Club rating there " + Math.round(lucBill.club.rating) + " from " + lucBill.club.ratingGames + " games)",
       !!lbBill && lucBill.club.ratingGames === 2 && (lucBillRow ? lucBillRow.stats.indexOf(Math.round(lucBill.club.rating) + " rating") !== -1 : !!lbBill.empty && !lbBill.rows.length), { lbBill, lucBill });
+    // 🏛 Every Club (2026-12-07, the owner: "i also need a everyclub option"): Bill's Club and Bar Night together, the one rating
+    const everyLb = (await A("GET", "/leaderboard?from=" + weekFrom)).body.players;
+    const lucEvery = byName(everyLb, "Luc");
+    check("(the server's Every Club: Luc's 5 games of both Clubs, the one rating, no Club rating)", lucEvery.games === 5 && lucEvery.ratingGames === 5 && lucEvery.club === undefined, lucEvery);
+    const everyChoice = await a1.evaluate(() => [...document.getElementById("leaderboard-club-pick").options].map((o) => o.textContent).pop());
+    await a1.evaluate(() => { const s = document.getElementById("leaderboard-club-pick"); s.value = "*"; s.dispatchEvent(new Event("change")); });
+    const lbEvery = await until(() => a1.evaluate(() => {
+      const note = document.getElementById("leaderboard-club-note").textContent, hint = document.getElementById("leaderboard-empty-hint");
+      const rows = [...document.querySelectorAll("#leaderboard-list .leaderboard-row")].map((r) => ({ name: r.querySelector(".leaderboard-name-btn").firstChild.textContent, stats: r.querySelector(".leaderboard-row-stats").textContent }));
+      return /Every Club of yours together/.test(note) && { note, rows, empty: hint && !hint.classList.contains("hidden") ? hint.textContent : null };
+    }), 15000, 400);
+    const lucEveryRow = lbEvery && lbEvery.rows.find((r) => r.name === "Luc");
+    check("...“" + everyChoice + "” at the end of the picker: “" + (lbEvery && lbEvery.note) + "” - " + (lucEveryRow ? "Luc " + lucEveryRow.stats : "“" + (lbEvery && lbEvery.empty) + "”") + " (server: " + Math.round(lucEvery.rating) + " from his 5 games)",
+      everyChoice === "Every Club" && !!lbEvery && (lucEveryRow ? lucEveryRow.stats.indexOf(Math.round(lucEvery.rating) + " rating") !== -1 : !!lbEvery.empty && !lbEvery.rows.length), { everyChoice, lbEvery, lucEvery });
     await a1.evaluate((id) => { const s = document.getElementById("leaderboard-club-pick"); s.value = id; s.dispatchEvent(new Event("change")); }, barNight);
 
     // ==== 📊 Luc's page: his games in both Clubs ====

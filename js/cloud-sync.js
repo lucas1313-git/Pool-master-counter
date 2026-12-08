@@ -56,7 +56,7 @@
 //   cancelInviteRequest(id), askManager(spaceId), cancelRequest(id), leave(spaceId), forget(),
 //   create(name, email, onProgress), use(space, email, onProgress), goLocal(), syncNow(),
 //   freshClub(name, email, carry) (🏛 a new, empty Club from a device in another - Clubs part 2),
-//   club.{roster, candidates, addPlayer, updatePlayer, sessions, startSession, postGame, gameIdByClientId, voidGame,
+//   club.{roster, candidates, addPlayer, updatePlayer, sessions, startSession, postGame, gameIdByClientId, voidGame, leaderboardEvery,
 //     leaderboard, history, headToHead, startImport, importPart, discardImport} (docs/clubs-api.md, answers checked),
 //   keptList(), keptGet(id), keptDrop(id), seenConflicts(), lastInput(), rescue(error) (🛟 - app.js, when its
 //   start failed; cfg.rescueWords() gives the bar its words)
@@ -2024,6 +2024,26 @@
   function cursorOf(v) {
     return typeof v === "string" && v.length <= 400 && /^[A-Za-z0-9_.~=-]+$/.test(v) ? v : null;
   }
+  // (a Leaderboard as the server answers it, checked - a Club's or 🏛 Every Club's)
+  function leaderboardOf(d) {
+    var clubOf = function (c) {
+      return isPlain(c) && typeof c.rating === "number" && isFinite(c.rating) ? { rating: c.rating, ratingGames: numOr(c.ratingGames, 0), provisional: c.provisional !== false, onboarded: c.onboarded === true } : null;
+    };
+    return {
+      truncated: d.methodGamesTruncated === true,
+      players: listOf(d.players, function (p) {
+        if (!isPlain(p) || !idOf(p.playerId) || typeof p.name !== "string") return null;
+        return { playerId: p.playerId, name: p.name.slice(0, 120), active: p.active !== false, games: numOr(p.games, 0), wins: numOr(p.wins, 0), losses: numOr(p.losses, 0),
+          winRate: numOr(p.winRate, 0), rating: numOr(p.rating, 400), ratingGames: numOr(p.ratingGames, 0), provisional: p.provisional !== false, onboarded: p.onboarded === true,
+          club: clubOf(p.club),
+          racesWon: numOr(p.racesWon, 0), skunkWins: numOr(p.skunkWins, 0), avgDominanceRatio: numOr(p.avgDominanceRatio, 0), lastPlayedAt: numOr(p.lastPlayedAt, null),
+          methodGames: listOf(p.methodGames, function (g) {
+            if (!isPlain(g) || typeof g.ts !== "string") return null;
+            return { ts: g.ts.slice(0, 40), won: g.won === true, opp: numOr(g.opp, null), names: listOf(g.names, function (n) { return typeof n === "string" ? n.slice(0, 120) : null; }) };
+          }) };
+      })
+    };
+  }
   function clubPath(spaceId, rest) {
     var id = spaceId || (rec.space && rec.space.id);
     if (!id || !ID_RE.test(id)) throw apiError(-1, { error: "not_found" });
@@ -2098,25 +2118,11 @@
     // a Club's Leaderboard over [from, to) (this Club's, or `spaceId`'s - one of mine) - each player's games for the
     // other ranking methods with it, and `club`: the rating from that Club's games alone (null from a server before it)
     leaderboard: function (from, to, spaceId) {
-      return call("GET", clubPath(spaceId, "/leaderboard" + q({ from: from, to: to, games: 1 }))).then(function (d) {
-        var clubOf = function (c) {
-          return isPlain(c) && typeof c.rating === "number" && isFinite(c.rating) ? { rating: c.rating, ratingGames: numOr(c.ratingGames, 0), provisional: c.provisional !== false, onboarded: c.onboarded === true } : null;
-        };
-        return {
-          truncated: d.methodGamesTruncated === true,
-          players: listOf(d.players, function (p) {
-            if (!isPlain(p) || !idOf(p.playerId) || typeof p.name !== "string") return null;
-            return { playerId: p.playerId, name: p.name.slice(0, 120), active: p.active !== false, games: numOr(p.games, 0), wins: numOr(p.wins, 0), losses: numOr(p.losses, 0),
-              winRate: numOr(p.winRate, 0), rating: numOr(p.rating, 400), ratingGames: numOr(p.ratingGames, 0), provisional: p.provisional !== false, onboarded: p.onboarded === true,
-              club: clubOf(p.club),
-              racesWon: numOr(p.racesWon, 0), skunkWins: numOr(p.skunkWins, 0), avgDominanceRatio: numOr(p.avgDominanceRatio, 0), lastPlayedAt: numOr(p.lastPlayedAt, null),
-              methodGames: listOf(p.methodGames, function (g) {
-                if (!isPlain(g) || typeof g.ts !== "string") return null;
-                return { ts: g.ts.slice(0, 40), won: g.won === true, opp: numOr(g.opp, null), names: listOf(g.names, function (n) { return typeof n === "string" ? n.slice(0, 120) : null; }) };
-              }) };
-          })
-        };
-      });
+      return call("GET", clubPath(spaceId, "/leaderboard" + q({ from: from, to: to, games: 1 }))).then(leaderboardOf);
+    },
+    // 🏛 Every Club: every Club of mine together over [from, to) - the one rating, no `club`
+    leaderboardEvery: function (from, to) {
+      return call("GET", "leaderboard" + q({ from: from, to: to, games: 1 })).then(leaderboardOf);
     },
     // a player's history (newest first, a page at a time) - only what the server lets this account see
     history: function (playerId, cursor, limit) {

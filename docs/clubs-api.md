@@ -290,6 +290,7 @@ email_not_verified`, `403 origin_not_allowed`, `413`, `415`, `429` and `500` can
 | Method and path | Who | Answers |
 |---|---|---|
 | `GET /spaces/:id/leaderboard?from=&to=&games=1` | members | **`200 { from, to, players: [leaderboard player], methodGamesTruncated? }`** - every player with a counted game here in `[from, to)` plus the active roster (zeros), by the Club's own rating (`club`). `games=1`: each one's games for the other ranking methods (the Club's latest 2,000 games in the period at most; `methodGamesTruncated: true` past that - ask for a shorter period). The app ranks them with its chosen method |
+| `GET /leaderboard?from=&to=&games=1` | anyone signed in | **`200 { from, to, players: [leaderboard player], methodGamesTruncated? }`** - 🏛 **Every Club** (2026-12-07, the owner: "i also need a everyclub option"): the games of every live Club the caller is a member of (any role) together, plus their active rosters (zeros) - never a Club they aren't in. No `club`: ranked by the one rating, the methods' opponents at it. Each player's `name`: on the first of those rosters they joined. No Club: no players |
 
 The period's bounds are the app's (js/lib/pool-day.js `periodStartDate`: today, the last 7 / 30 days... from 5 a.m.
 local time) - the device sends them as `from` / `to`.
@@ -468,7 +469,7 @@ events (each keeps who recorded it, `recorded_by`).
 - A finished game: `clientId` = something unique per game on the device (e.g. a device id + the game's `ts`), `day` =
   `localDateStrFromTs(ts)`, the rest from the `gameHistory` entry; queue it while offline and retry until `201`/`200`.
   "Take back a win": `POST .../games/:id/void` (find it by `clientId` if the id wasn't kept).
-- The Leaderboard in a Club: `GET /spaces/:id/leaderboard?from=&to=&games=1`, then the app's own ranking.
+- The Leaderboard in a Club: `GET /spaces/:id/leaderboard?from=&to=&games=1` (🏛 another of my Clubs: its id; 🏛 Every Club: `GET /leaderboard`), then the app's own ranking.
 - A player's page: `GET /players/:id/history` (paged), `GET /players/:id/head-to-head/:other`.
 - 💾 Restore while online → the import flow, then `/manage` for the mapping and the merge.
 

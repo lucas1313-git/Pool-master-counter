@@ -273,6 +273,25 @@ export async function roster(db: SqlDatabase, spaceId: string, includeInactive: 
   return results;
 }
 
+/** Several Clubs' rosters at once (🏛 Every Club): each player once - their name on the first roster they joined, active
+ * if they are on any of them. */
+export async function rosterNamesIn(db: SqlDatabase, spaceIds: string[]): Promise<Map<string, { name: string; active: boolean }>> {
+  const { results } = await db
+    .prepare(
+      `SELECT cp.player_id, cp.name, cp.active FROM club_players cp
+        WHERE cp.space_id IN (SELECT j.value FROM json_each(?1) AS j) ORDER BY cp.added_at, cp.space_id`,
+    )
+    .bind(JSON.stringify(spaceIds))
+    .all<{ player_id: string; name: string; active: number }>();
+  const out = new Map<string, { name: string; active: boolean }>();
+  for (const r of results) {
+    const had = out.get(r.player_id);
+    if (!had) out.set(r.player_id, { name: r.name, active: r.active === 1 });
+    else if (r.active === 1) had.active = true;
+  }
+  return out;
+}
+
 export async function rosterEntry(db: SqlDatabase, spaceId: string, playerId: string): Promise<RosterRow | null> {
   return db.prepare(`${ROSTER_SELECT} WHERE cp.space_id = ?1 AND cp.player_id = ?2`).bind(spaceId, playerId).first<RosterRow>();
 }
@@ -947,8 +966,8 @@ export interface LeaderboardRow {
   last_played: number;
 }
 
-/** A Club's Leaderboard: its own counted games in [from, to), per player (decision 3). */
-export async function leaderboardRows(db: SqlDatabase, spaceId: string, from: number, to: number): Promise<LeaderboardRow[]> {
+/** A Club's Leaderboard: its own counted games in [from, to), per player (decision 3) - or several Clubs' (🏛 Every Club). */
+export async function leaderboardRows(db: SqlDatabase, spaceIds: string[], from: number, to: number): Promise<LeaderboardRow[]> {
   const { results } = await db
     .prepare(
       `SELECT gp.player_id, COUNT(*) AS games, SUM(gp.won) AS wins,
@@ -958,28 +977,29 @@ export async function leaderboardRows(db: SqlDatabase, spaceId: string, from: nu
                   THEN min(1.0, g.balls_left * 1.0 / ${BALLS_LEFT_MAX_SQL}) END) AS dominance,
          MAX(g.played_at) AS last_played
        FROM games g JOIN game_players gp ON gp.game_id = g.id
-       WHERE g.space_id = ?1 AND g.counted = 1 AND g.played_at >= ?2 AND g.played_at < ?3
+       WHERE g.space_id IN (SELECT j.value FROM json_each(?1) AS j) AND g.counted = 1 AND g.played_at >= ?2 AND g.played_at < ?3
        GROUP BY gp.player_id`,
     )
-    .bind(spaceId, from, to)
+    .bind(JSON.stringify(spaceIds), from, to)
     .all<LeaderboardRow>();
   return results;
 }
 
-/** Every player's games in the Club in [from, to) - newest first, at most `limit` games - as the methods read them. */
+/** Every player's games in the Club (or Clubs) in [from, to) - newest first, at most `limit` games - as the methods read them. */
 export async function clubGamesWithPlayers(
   db: SqlDatabase,
-  spaceId: string,
+  spaceIds: string[],
   from: number,
   to: number,
   limit: number,
 ): Promise<Array<{ id: string; played_at: number; players: Array<{ player_id: string; won: number; name: string }> }>> {
   const { results: games } = await db
     .prepare(
-      `SELECT g.id, g.played_at FROM games g WHERE g.space_id = ?1 AND g.counted = 1 AND g.played_at >= ?2 AND g.played_at < ?3
+      `SELECT g.id, g.played_at FROM games g WHERE g.space_id IN (SELECT j.value FROM json_each(?1) AS j) AND g.counted = 1
+         AND g.played_at >= ?2 AND g.played_at < ?3
        ORDER BY g.played_at DESC, g.ord DESC LIMIT ?4`,
     )
-    .bind(spaceId, from, to, limit)
+    .bind(JSON.stringify(spaceIds), from, to, limit)
     .all<{ id: string; played_at: number }>();
   const players = await playersOfGames(db, games.map((g) => g.id));
   return games.map((g) => ({ id: g.id, played_at: g.played_at, players: (players.get(g.id) ?? []).map((p) => ({ player_id: p.player_id, won: p.won, name: p.name })) }));
