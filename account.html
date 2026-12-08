@@ -125,6 +125,11 @@
       if (user === null) { toLogin(); return; }
       if (user.error) { $("loading").hidden = true; show("error", A.message(user.error)); return; }
       render(user);
+      // (🔒 "Password and security" from the scoreboard's 👤 My account - account.html#security: there once it shows)
+      if (location.hash === "#security") {
+        $("passwordCard").scrollIntoView({ block: "start" });
+        $("currentPassword").focus({ preventScroll: true });
+      }
     });
   }
   var flash = A.takeFlash();

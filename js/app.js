@@ -9589,6 +9589,78 @@
       btn.focus();
     });
   }
+  // 👤 My account (2026-12-07, the owner: "i need a my account button with a menu to 1- see account 2- manage Clubs
+  // 3- invite player 4- password and security 5- switch storage (actually database/actually local storage)", "the menu
+  // should be a drop down"): the board's drop-down beside ⚙️ Quick settings, closed again the same ways. Its links go to
+  // account.html, manage.html (✉️ Invite a player: straight to this Club's invitations - manage.html?club=<id>&show=invite
+  // - where this device manages one, else the list of Clubs) and account.html#security; 💾 Switch storage says where the
+  // data is now and opens ☁️ Where your data lives, where it's switched.
+  function wireAccountMenu() {
+    var btn = document.getElementById("btn-board-account"), panel = document.getElementById("account-menu-panel");
+    var isOpen = function () { return !panel.classList.contains("hidden"); };
+    var setOpen = function (open) {
+      if (open) renderAccountMenu();
+      panel.style.left = "";
+      panel.classList.toggle("hidden", !open);
+      btn.setAttribute("aria-expanded", open ? "true" : "false");
+      if (!open) return;
+      // (kept on the screen: a button near the right edge opens it leftwards)
+      var r = panel.getBoundingClientRect();
+      if (r.right > window.innerWidth - 8) panel.style.left = Math.round(window.innerWidth - 8 - r.right) + "px";
+    };
+    btn.addEventListener("click", function () { setOpen(!isOpen()); });
+    panel.addEventListener("click", function (e) { if (e.target.closest("a, button")) setOpen(false); });
+    document.getElementById("account-menu-storage").addEventListener("click", openOnlinePanel);
+    document.getElementById("account-menu-signout").addEventListener("click", accountMenuSignOut);
+    document.addEventListener("pointerdown", function (e) {
+      if (isOpen() && !(e.target.closest && e.target.closest("#account-menu"))) setOpen(false);
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key !== "Escape" || !isOpen()) return;
+      setOpen(false);
+      btn.focus();
+    });
+  }
+  // who is signed in, as the backend last said (undefined: not asked yet, or no answer - neither Sign in nor Sign out)
+  var accountMenuUser;
+  function drawAccountMenuUser() {
+    var user = accountMenuUser, line = document.getElementById("account-menu-who");
+    line.classList.toggle("hidden", !user);
+    line.textContent = user ? T("acctMenu.signedInAs", { who: user.name || user.email }) : "";
+    document.getElementById("account-menu-signin").classList.toggle("hidden", user !== null);
+    document.getElementById("account-menu-signout").classList.toggle("hidden", !user);
+  }
+  // 🚪 Sign out: asked first; this device keeps everything it holds (a Club's changes wait here for the next sign-in)
+  function accountMenuSignOut() {
+    var user = accountMenuUser;
+    if (!user) return;
+    confirmModal(T("acctMenu.signOutConfirm", { who: user.name || user.email }), function () {
+      window.PMCCloud.api("POST", "logout", {}).then(function (r) {
+        if (!r.ok && r.status !== 401) { showToast(cloudErrorText(r.error), "⚠️ "); return; }
+        accountMenuUser = null;
+        cloudAccount = null;
+        showToast(T("acctMenu.signedOut"), "🚪 ");
+        renderOnlinePanel(true);
+      }, function (e) { showToast(cloudErrorText(e), "⚠️ "); });
+    });
+  }
+  // what the menu says now: who is signed in, where the data is, and where ✉️ Invite a player goes
+  function renderAccountMenu() {
+    drawAccountMenuUser();
+    document.getElementById("account-menu-signin").setAttribute("href", "/signin?next=" + encodeURIComponent(location.pathname));
+    if (cloudReady()) window.PMCCloud.me().then(function (user) {
+      if (user && user.error) return;
+      accountMenuUser = user;
+      drawAccountMenuUser();
+    }, function () {});
+    var sp = cloudReady() && cloudIsOnline() ? clubSpaceNow() : null;
+    document.getElementById("account-menu-storage-now").textContent = sp
+      ? T("acctMenu.storageOnline", { club: clubNameWithSerial(sp) })
+      : T("acctMenu.storageLocal");
+    document.getElementById("account-menu-invite").setAttribute("href", sp && clubWrites()
+      ? "manage.html?club=" + encodeURIComponent(sp.id) + "&show=invite"
+      : "manage.html");
+  }
   function closeBoardTips() {
     document.getElementById("board-tips").classList.add("hidden");
     try { localStorage.setItem(BOARD_TIPS_KEY, "1"); } catch (e) {}
@@ -9726,6 +9798,7 @@
       expandAndScrollToPanel("game-setup-panel", "btn-toggle-game-setup-panel");
     });
     wireQuickSettings();
+    wireAccountMenu();
     document.getElementById("btn-back-to-board").addEventListener("click", function () {
       setFocusMode(true);
       window.scrollTo(0, 0);
@@ -29261,7 +29334,7 @@
     wireOnlinePanel();
     if (featureShown("onlineData")) window.PMCCloud.available().then(function (yes) {
       accountsHere = !!yes;
-      document.getElementById("btn-board-account").classList.toggle("hidden", !accountsHere);
+      document.getElementById("account-menu").classList.toggle("hidden", !accountsHere);
       if (!boardMenuOverlay.classList.contains("hidden")) renderBoardMenu();
     });
     window.PMCCloud.start();

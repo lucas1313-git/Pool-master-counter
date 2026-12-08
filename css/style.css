@@ -11569,7 +11569,7 @@ a.board-topbar-btn {
 }
 .board-topbar > .quick-settings > .quick-settings-btn,
 .board-topbar > .board-show-all-btn,
-.board-topbar > .board-account-btn {
+.board-topbar > .account-menu > .board-account-btn {
   min-height: 44px;
   padding: 4px 14px;
   font-size: 1rem;
@@ -11578,8 +11578,36 @@ a.board-topbar-btn {
   font-size: 0.95rem;
   opacity: 0.75;
 }
-.quick-settings-btn[aria-expanded="true"] {
+.quick-settings-btn[aria-expanded="true"],
+.board-account-btn[aria-expanded="true"] {
   border-color: var(--accent);
+}
+/* 👤 My account: a drop-down like ⚙️ Quick settings (js/app.js wireAccountMenu moves it left when it would leave the
+   screen); 💾 Switch storage says where the data is now on a second line */
+.account-menu {
+  position: relative;
+  flex: 0 0 auto;
+}
+.account-menu-panel a.board-topbar-btn {
+  display: flex;
+  align-items: center;
+}
+.account-menu-panel .account-menu-storage {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+.account-menu-who {
+  margin: 2px 6px 4px;
+  font-size: 0.92rem;
+  opacity: 0.85;
+  overflow-wrap: anywhere;
+}
+.account-menu-storage-now {
+  font-size: 0.88rem;
+  font-weight: 400;
+  opacity: 0.8;
+  white-space: normal;
 }
 .quick-settings-panel {
   position: absolute;

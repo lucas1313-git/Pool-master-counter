@@ -9,10 +9,15 @@
 // until it's answered: through signing in too, never in ?next=)
 // (💾 a backup the app just staged - /manage?import=<id> (its 💾 Restore, online, sends the manager here): the same -
 // out of the address at once, kept for this tab until it's merged or discarded)
+// (✉️ the scoreboard's 👤 My account › Invite a player - /manage?club=<id>&show=invite: that Club opened at its
+// invitations - out of the address too, kept for this tab until it's opened, through signing in)
 (function () {
   try {
-    var u = new URL(location.href), t = u.searchParams.get("request"), i = u.searchParams.get("import");
-    if (!t && i === null) return;
+    var u = new URL(location.href), t = u.searchParams.get("request"), i = u.searchParams.get("import"), c = u.searchParams.get("club");
+    if (!t && i === null && c === null) return;
+    if (c !== null && /^[A-Za-z0-9_-]{8,64}$/.test(c)) {
+      try { sessionStorage.setItem("pmcSpaces.openClub", JSON.stringify({ id: c, show: u.searchParams.get("show") === "invite" ? "invite" : null })); } catch (e) {}
+    }
     if (t) {
       window.PMCInviteRequestToken = t;
       try { sessionStorage.setItem("pmcSpaces.inviteRequest", t); } catch (e) {}
@@ -23,6 +28,8 @@
     }
     u.searchParams.delete("request");
     u.searchParams.delete("import");
+    u.searchParams.delete("club");
+    u.searchParams.delete("show");
     history.replaceState(null, "", u.pathname + u.search + u.hash);
   } catch (e) {}
 })();
@@ -183,7 +190,7 @@
 </main>
 <script src="js/camera-i18n.js?v=20261206acct"></script>
 <script src="js/account-client.js?v=20261207acct7"></script>
-<script src="js/spaces-client.js?v=20261207clubs6"></script>
+<script src="js/spaces-client.js?v=20261207clubs7"></script>
 <script>
 (function () {
   var A = window.PMCAccount, S = window.PMCSpaces, el = S.el, add = S.add;
@@ -204,7 +211,7 @@
 
   // ---- the list ↔ a Club ↔ an import (Back and Forward too; the address stays as it is) ----
   try { history.replaceState(null, ""); } catch (e) {}
-  function open(id, push, firstNote) {
+  function open(id, push, firstNote, show) {
     id = S.spaceId(id);
     if (!id) return;
     if (push) { try { history.pushState({ pmcSpace: id }, ""); } catch (e) {} }
@@ -213,7 +220,7 @@
     importView.hidden = true;
     spaceView.hidden = false;
     window.scrollTo(0, 0);
-    panel.open(id, firstNote);
+    panel.open(id, firstNote, show);
   }
   function showList(w, kind) {
     S.closeConfirm();
@@ -1090,6 +1097,10 @@
     var iid = importId();
     if (iid) openImport(iid, true);
     else dropImportId();
+    // (✉️ a Club asked for in the address - Invite a player: opened at its invitations, once)
+    var asked = null;
+    try { asked = JSON.parse(sessionStorage.getItem("pmcSpaces.openClub") || "null"); sessionStorage.removeItem("pmcSpaces.openClub"); } catch (e) {}
+    if (!iid && asked && S.spaceId(asked.id)) open(asked.id, true, null, asked.show);
   });
 })();
 </script>

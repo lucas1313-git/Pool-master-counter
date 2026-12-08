@@ -703,6 +703,15 @@
       };
     }
 
+    // ✉️ the invitations in view (the invite code first, Invite by email under it), the email box focused - false when
+    // this Club doesn't show them to this account
+    function showBlock(name) {
+      if (name !== "invite" || !B.invite || B.invite.sec.hidden) return false;
+      (B.code && !B.code.sec.hidden ? B.code : B.invite).sec.scrollIntoView({ block: "start" });
+      var box = B.invite.body.querySelector("input[type=email]");
+      if (box) box.focus({ preventScroll: true });
+      return true;
+    }
     // (only the newest read is drawn: one for another session, or overtaken by a later one, is dropped)
     var loadTicket = 0, eventsTicket = 0;
     function load() {
@@ -2252,7 +2261,9 @@
     }
 
     return {
-      open: function (spaceIdValue, firstNote) {
+      // show: a block to bring into view once it's drawn ("invite": the invite code and Invite by email, its email box
+      // focused - the scoreboard's ✉️ Invite a player)
+      open: function (spaceIdValue, firstNote, show) {
         closeConfirm();
         id = spaceIdValue;
         view = null;
@@ -2282,7 +2293,7 @@
           if (!ok) return false;
           notes("top", "", null);
           if (firstNote) notes("top", "ok", firstNote);
-          else title.focus({ preventScroll: true });
+          else if (!showBlock(show)) title.focus({ preventScroll: true });
           loadClub();
           return true;
         });

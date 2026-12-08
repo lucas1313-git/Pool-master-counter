@@ -504,6 +504,65 @@ const byName = (list, n) => list.find((p) => p.name === n) || {};
       everyChoice === "Every Club" && !!lbEvery && (lucEveryRow ? lucEveryRow.stats.indexOf(Math.round(lucEvery.rating) + " rating") !== -1 : !!lbEvery.empty && !lbEvery.rows.length), { everyChoice, lbEvery, lucEvery });
     await a1.evaluate((id) => { const s = document.getElementById("leaderboard-club-pick"); s.value = id; s.dispatchEvent(new Event("change")); }, barNight);
 
+    // ==== 👤 My account: a drop-down (2026-12-07, the owner: "i need a my account button with a menu to 1- see account
+    // 2- manage Clubs 3- invite player 4- password and security 5- switch storage (actually database/actually local
+    // storage)", "the menu should be a drop down") ====
+    await openApp(a1);
+    await until(() => a1.evaluate(() => !document.getElementById("account-menu").classList.contains("hidden")), 10000, 200);
+    await a1.click("#btn-board-account");
+    const acctMenu = await until(() => a1.evaluate(() => {
+      const panel = document.getElementById("account-menu-panel");
+      if (panel.classList.contains("hidden")) return null;
+      const r = panel.getBoundingClientRect();
+      const shown = [...panel.children].filter((x) => !x.classList.contains("hidden"));
+      if (!/^Signed in as /.test(shown[0].innerText)) return null; // (who is signed in: asked when it opens)
+      return { items: shown.map((x) => x.innerText.replace(/\s+/g, " ").trim()), hrefs: shown.filter((x) => x.tagName === "A").map((a) => a.getAttribute("href")),
+        expanded: document.getElementById("btn-board-account").getAttribute("aria-expanded"), onScreen: r.left >= 0 && r.right <= innerWidth };
+    }), 5000, 100);
+    check("👤 My account opens a drop-down: " + JSON.stringify(acctMenu && acctMenu.items),
+      !!acctMenu && acctMenu.expanded === "true" && acctMenu.onScreen && acctMenu.items.length === 7 && /^Signed in as /.test(acctMenu.items[0]) && acctMenu.items[1] === "👤 See my account" && acctMenu.items[2] === "🛠 Manage Clubs" && acctMenu.items[3] === "✉️ Invite a player" && acctMenu.items[4] === "🔒 Password and security" && acctMenu.items[5] === "💾 Switch storage Now: the online database - Bar Night · " + fresh.space.serial && acctMenu.items[6] === "🚪 Sign out", acctMenu);
+    check("...its links: account.html, manage.html, this Club's invitations (manage.html?club=…&show=invite), account.html#security - " + JSON.stringify(acctMenu && acctMenu.hrefs),
+      !!acctMenu && acctMenu.hrefs.join() === ["account.html", "manage.html", "manage.html?club=" + barNight + "&show=invite", "account.html#security"].join(), acctMenu);
+    await a1.click("#account-menu-storage");
+    const storageOpened = await until(() => a1.evaluate(() => {
+      const p = document.getElementById("online-panel");
+      return document.getElementById("account-menu-panel").classList.contains("hidden") && p && !p.classList.contains("collapsed") && p.getBoundingClientRect().height > 0;
+    }), 8000, 200);
+    check("...💾 Switch storage: the menu closes, ☁️ Where your data lives opens (where it's switched)", !!storageOpened);
+    await a1.goto(ORIGIN + "/manage.html?club=" + barNight + "&show=invite", { waitUntil: "networkidle2" });
+    const invited = await until(() => a1.evaluate(() => {
+      const card = document.getElementById("spaceCard"), sec = card && card.querySelector("[data-block=invite]");
+      const box = sec && sec.querySelector("input[type=email]");
+      return !document.getElementById("spaceView").hidden && box && document.activeElement === box && { club: (document.getElementById("sp-name") || {}).textContent, address: location.search };
+    }), 15000, 300);
+    check("...✉️ Invite a player: 🛠 Manage Clubs opens at Bar Night's invitations, the email box ready, the address cleaned - " + JSON.stringify(invited),
+      !!invited && invited.club === "Bar Night" && invited.address === "", invited);
+
+    await a1.goto(ORIGIN + "/account.html#security", { waitUntil: "networkidle2" });
+    const security = await until(() => a1.evaluate(() => {
+      const card = document.getElementById("passwordCard"), r = card.getBoundingClientRect();
+      return !card.hidden && document.activeElement === document.getElementById("currentPassword") && { top: Math.round(r.top), seen: r.top >= 0 && r.top < innerHeight - 120 };
+    }), 10000, 200);
+    check("...🔒 Password and security: Your account opens at Change your password (in view), its first box ready - " + JSON.stringify(security), !!security && security.seen, security);
+
+    // 🚪 Sign out from it (asked first), then 🔑 Sign in in its place; signed in again for what follows
+    await openApp(a1);
+    await a1.click("#btn-board-account");
+    await until(() => a1.evaluate(() => !document.getElementById("account-menu-signout").classList.contains("hidden")), 5000, 100);
+    await a1.click("#account-menu-signout");
+    const outAsked = await until(() => a1.evaluate(() => { const o = document.getElementById("confirm-modal-overlay"); return o && !o.classList.contains("hidden") && o.querySelector(".confirm-modal-message").textContent; }), 5000, 100);
+    await confirmOk(a1);
+    const outSaid = await until(() => a1.evaluate(() => /Signed out\./.test(document.getElementById("page-toast").textContent)), 8000, 200);
+    const meAfter = await a1.evaluate(() => fetch("/api/account/me", { credentials: "same-origin" }).then((r) => r.status));
+    await a1.click("#btn-board-account");
+    const signInShown = await until(() => a1.evaluate(() => {
+      const a = document.getElementById("account-menu-signin"), out = document.getElementById("account-menu-signout");
+      return !a.classList.contains("hidden") && out.classList.contains("hidden") && document.getElementById("account-menu-who").classList.contains("hidden") && { text: a.textContent, href: a.getAttribute("href") };
+    }), 8000, 200);
+    check("...🚪 Sign out: asked (“" + outAsked + "”), “Signed out.”, the backend agrees (" + meAfter + "); the menu then offers " + JSON.stringify(signInShown),
+      /^Sign out of .+\? This device keeps everything it holds/.test(outAsked || "") && !!outSaid && meAfter === 401 && !!signInShown && signInShown.text === "🔑 Sign in" && signInShown.href === "/signin?next=%2Findex.html", { outAsked, outSaid, meAfter, signInShown });
+    check("(A signs in again)", (await login(a1, "ann.owner@example.com")) === 200);
+
     // ==== 📊 Luc's page: his games in both Clubs ====
     await openApp(a1, "#player/Luc");
     const hist = await until(() => a1.evaluate(() => {

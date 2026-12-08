@@ -80,7 +80,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
-<link rel="stylesheet" href="css/style.css?v=20261207p">
+<link rel="stylesheet" href="css/style.css?v=20261207q">
 <script>
   // Applied synchronously, before the stylesheet paints, so a saved theme
   // never flashes the default look first.
@@ -500,9 +500,26 @@
       </div>
       <!-- 🔍 Show all: the full page (🎱 Back to the board returns) - beside ⚙️ Quick settings, one tap (2026-12-05, the user: "beside the menu in the scoreboard I want a show all button") -->
       <button type="button" id="btn-board-show-all" data-feature="fullPage" class="board-topbar-btn board-show-all-btn" data-i18n-aria-label="board.showAllAria" aria-label="Show all - the full page"><span aria-hidden="true">🔍</span><span class="board-topbar-label" data-i18n="board.showAll">Show all</span></button>
-      <!-- 👤 Your account, where this site has accounts (poolmastercounter.com - accountsHere in app.js)
-           (2026-12-07, the owner: "👤 Your account should be at the top of the main window and also in the menu") -->
-      <a id="btn-board-account" class="board-topbar-btn board-account-btn hidden" href="account.html" data-feature="onlineData"><span aria-hidden="true">👤</span><span class="board-topbar-label" data-i18n="board.account">Your account</span></a>
+      <!-- 👤 My account, where this site has accounts (poolmastercounter.com - accountsHere in app.js)
+           (2026-12-07, the owner: "👤 Your account should be at the top of the main window and also in the menu"; then
+           "i need a my account button with a menu to 1- see account 2- manage Clubs 3- invite player 4- password and
+           security 5- switch storage (actually database/actually local storage)", "the menu should be a drop down"):
+           a drop-down like ⚙️ Quick settings - js/app.js wireAccountMenu -->
+      <div class="account-menu hidden" id="account-menu" data-feature="onlineData">
+        <button type="button" id="btn-board-account" class="board-topbar-btn board-account-btn" aria-expanded="false" aria-controls="account-menu-panel" aria-haspopup="true"><span aria-hidden="true">👤</span><span class="board-topbar-label" data-i18n="board.myAccount">My account</span><span class="quick-settings-caret" aria-hidden="true">▾</span></button>
+        <div class="quick-settings-panel account-menu-panel hidden" id="account-menu-panel">
+          <!-- who is signed in; 🔑 Sign in first while nobody is, 🚪 Sign out last while someone is (2026-12-07, the owner:
+               "i also want a logout et un login in it") -->
+          <p class="account-menu-who hidden" id="account-menu-who"></p>
+          <a class="board-topbar-btn hidden" id="account-menu-signin" href="/signin" data-i18n="acctMenu.signIn">🔑 Sign in</a>
+          <a class="board-topbar-btn" id="account-menu-see" href="account.html" data-i18n="acctMenu.see">👤 See my account</a>
+          <a class="board-topbar-btn" id="account-menu-manage" href="manage.html" data-i18n="acctMenu.manage">🛠 Manage Clubs</a>
+          <a class="board-topbar-btn" id="account-menu-invite" href="manage.html" data-i18n="acctMenu.invite">✉️ Invite a player</a>
+          <a class="board-topbar-btn" id="account-menu-security" href="account.html#security" data-i18n="acctMenu.security">🔒 Password and security</a>
+          <button type="button" class="board-topbar-btn account-menu-storage" id="account-menu-storage"><span class="account-menu-storage-title" data-i18n="acctMenu.storage">💾 Switch storage</span><span class="account-menu-storage-now" id="account-menu-storage-now"></span></button>
+          <button type="button" class="board-topbar-btn hidden" id="account-menu-signout" data-i18n="acctMenu.signOut">🚪 Sign out</button>
+        </div>
+      </div>
       <div class="board-status" id="board-status"></div>
       <!-- ✓ Done arranging: only while the cards are being arranged - the way out, so not in the drop-down -->
       <button type="button" id="btn-arrange-done" class="btn btn-primary arrange-done-btn hidden" data-i18n="board.arrangeDone">✓ Done arranging</button>
@@ -3650,39 +3667,39 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
 
 <div id="day-report-print-view" class="hidden"></div>
 
-<script src="js/analytics.js?v=20261207p"></script>
-<script src="js/pairing.js?v=20261207p"></script>
-<script src="js/big-store.js?v=20261207p"></script>
+<script src="js/analytics.js?v=20261207q"></script>
+<script src="js/pairing.js?v=20261207q"></script>
+<script src="js/big-store.js?v=20261207q"></script>
 <script src="js/cloud-sync.js?v=20261207clubs1"></script>
-<script src="js/mp4-clip.js?v=20261207p"></script>
-<script src="js/recording-consent.js?v=20261207p"></script>
-<script src="js/local-recorder.js?v=20261207p"></script>
-<script src="js/lib/pool-day.js?v=20261207p"></script>
-<script src="js/lib/race-math.js?v=20261207p"></script>
-<script src="js/lib/leaderboard-methods.js?v=20261207p"></script>
-<script src="js/lib/pdf-images.js?v=20261207p"></script>
-<script src="js/lib/history-charts.js?v=20261207p"></script>
-<script src="js/lib/handicaps.js?v=20261207p"></script>
-<script src="js/lib/brackets.js?v=20261207p"></script>
-<script src="js/lib/league.js?v=20261207p"></script>
-<script src="js/lib/events.js?v=20261207p"></script>
-<script src="js/lib/chips.js?v=20261207p"></script>
-<script src="js/lib/highlights.js?v=20261207p"></script>
-<script src="js/lib/score-bug.js?v=20261207p"></script>
-<script src="js/lib/payouts.js?v=20261207p"></script>
-<script src="js/lib/night-timeline.js?v=20261207p"></script>
-<script src="js/lib/day-races.js?v=20261207p"></script>
-<script src="js/night-map.js?v=20261207p"></script>
-<script src="js/night-braid.js?v=20261207p"></script>
-<script src="js/night-play.js?v=20261207p"></script>
+<script src="js/mp4-clip.js?v=20261207q"></script>
+<script src="js/recording-consent.js?v=20261207q"></script>
+<script src="js/local-recorder.js?v=20261207q"></script>
+<script src="js/lib/pool-day.js?v=20261207q"></script>
+<script src="js/lib/race-math.js?v=20261207q"></script>
+<script src="js/lib/leaderboard-methods.js?v=20261207q"></script>
+<script src="js/lib/pdf-images.js?v=20261207q"></script>
+<script src="js/lib/history-charts.js?v=20261207q"></script>
+<script src="js/lib/handicaps.js?v=20261207q"></script>
+<script src="js/lib/brackets.js?v=20261207q"></script>
+<script src="js/lib/league.js?v=20261207q"></script>
+<script src="js/lib/events.js?v=20261207q"></script>
+<script src="js/lib/chips.js?v=20261207q"></script>
+<script src="js/lib/highlights.js?v=20261207q"></script>
+<script src="js/lib/score-bug.js?v=20261207q"></script>
+<script src="js/lib/payouts.js?v=20261207q"></script>
+<script src="js/lib/night-timeline.js?v=20261207q"></script>
+<script src="js/lib/day-races.js?v=20261207q"></script>
+<script src="js/night-map.js?v=20261207q"></script>
+<script src="js/night-braid.js?v=20261207q"></script>
+<script src="js/night-play.js?v=20261207q"></script>
 <script src="js/lib/rating.js?v=20261207rating1"></script>
-<script src="js/app.js?v=20261207p"></script>
-<script src="js/camera-client.js?v=20261207p"></script>
-<script src="js/voice.js?v=20261207p"></script>
+<script src="js/app.js?v=20261207q"></script>
+<script src="js/camera-client.js?v=20261207q"></script>
+<script src="js/voice.js?v=20261207q"></script>
 <script>
   // The app opens with no network (sw.js, P21) - on http(s) only, not in the iOS app
   if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol) && !(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) {
-    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261207p").catch(function () {}); });
+    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261207q").catch(function () {}); });
   }
 </script>
 </body>
