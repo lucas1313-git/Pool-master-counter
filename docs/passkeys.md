@@ -113,7 +113,7 @@ The registration options always contain:
 
 - `id`: a random UUID. Paths use it, never the credential id.
 - `name`: what the person typed, or `null`.
-- `provider`: a brand name (for example "iCloud Keychain" or "Google Password Manager"), taken from the AAGUID through
+- `provider`: a brand name (for example "Apple Passwords" or "Google Password Manager"), taken from the AAGUID through
   a small table in `passkeys.ts`, or `null`. The page shows `name || provider || "Passkey"`.
 - `synced`: the BS flag.
 - `lastUsedAt`: `null` until the passkey is first used.

@@ -87,10 +87,10 @@ const TRANSPORTS = new Set(['ble', 'cable', 'hybrid', 'internal', 'nfc', 'smart-
 const B64URL = /^[A-Za-z0-9_-]+$/;
 
 // The passkey providers whose name the account page shows when the person gave none - by the AAGUID their passkeys
-// carry (the community list at github.com/passkeydeveloper/passkey-authenticator-aaguids). Brand names: not
+// carry (the community list at github.com/passkeydeveloper/passkey-authenticator-aaguids, checked 2026-12-08). Brand names: not
 // translated. A browser may hide the AAGUID (all zeros): the page then says "Passkey".
 const PROVIDERS: Record<string, string> = {
-  'fbfc3007-154e-4ecc-8c0b-6e020557d7bd': 'iCloud Keychain',
+  'fbfc3007-154e-4ecc-8c0b-6e020557d7bd': 'Apple Passwords', // (iCloud Keychain's passkeys; the app's name since iOS 18)
   'dd4ec289-e01d-41c9-bb89-70fa845d4bf2': 'iCloud Keychain',
   'ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4': 'Google Password Manager',
   'adce0002-35bc-c60a-648b-0b25f1f05503': 'Chrome on Mac',

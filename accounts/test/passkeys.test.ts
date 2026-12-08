@@ -71,7 +71,7 @@ describe('the relying party', () => {
     assert.throws(() => readPasskeyName({ name: 'a\u0007b' }), /not allowed/);
     assert.throws(() => readPasskeyName({ name: 'a​b' }), /not allowed/);
     assert.throws(() => readPasskeyName({ name: 5 }), /text/);
-    assert.equal(providerName(ICLOUD), 'iCloud Keychain');
+    assert.equal(providerName(ICLOUD), 'Apple Passwords');
     assert.equal(providerName('00000000-0000-0000-0000-000000000000'), null);
   });
 });
@@ -123,7 +123,7 @@ describe('🔑 Add a passkey (signed in)', () => {
     const p = verify.json.passkey;
     assert.deepEqual(Object.keys(p).sort(), ['createdAt', 'credentialId', 'id', 'lastUsedAt', 'name', 'provider', 'synced']);
     assert.equal(p.name, null);
-    assert.equal(p.provider, 'iCloud Keychain');
+    assert.equal(p.provider, 'Apple Passwords');
     assert.equal(p.synced, true);
     assert.equal(p.credentialId, device.id);
     assert.equal(p.createdAt, h.now);
