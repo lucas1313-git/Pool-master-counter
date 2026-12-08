@@ -118,6 +118,7 @@ User properties on every hit: `app_version` (the build, e.g. `20261207f`), `ui_l
 | `teams_set` | teams are made, or their number changes (Teams on) | `count` (teams), `rotating_teams` |
 | `rotation_set` | the game rotation is switched on or off | `choice` (`on`, `off`), `count` (games in the lineup) |
 | `player_seat_swapped` | someone from the bench takes a seat (⇄) | `mode`, `choice` (`newcomer` - new to a race in progress, `regular`) |
+| `player_renamed_on_board` | ✏️ a name typed over on the board renames that player (2026-12-08) | `choice` (`placeholder` - a "Player 1"-style seat, `regular` - someone with nothing on record yet) |
 
 ### Sessions and nights
 
@@ -442,6 +443,7 @@ own parameters (`commonParams` go with every event); `click_<id>` is a family of
     { "event": "teams_set", "params": ["count", "rotating_teams"] },
     { "event": "rotation_set", "params": ["choice", "count"] },
     { "event": "player_seat_swapped", "params": ["mode", "choice"] },
+    { "event": "player_renamed_on_board", "params": ["choice"] },
     { "event": "night_ended", "params": ["count", "players_count"] },
     { "event": "day_report_shared", "params": ["method", "via", "kind"] },
     { "event": "report_archived", "params": ["players_count"] },

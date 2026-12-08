@@ -4002,7 +4002,17 @@ button.stat-value:active {
   align-items: center;
   justify-content: center;
   padding: 20px;
-  z-index: 1000;
+  /* (over the rack's banner - 1150 - and the board's drop-downs, under any sheet or dialog it opens: 1200 and up -
+     the UX test of 2026-12-08 found the banner over its heading) */
+  z-index: 1190;
+}
+.milestone-score {
+  margin: 4px 0 10px;
+  font-size: clamp(2rem, 7vw, 3.4rem);
+  font-weight: 900;
+  line-height: 1.1;
+  color: var(--accent);
+  overflow-wrap: anywhere;
 }
 
 .milestone-card {
@@ -11348,6 +11358,14 @@ body.has-not-saved-banner #app {
 .win-banner.win-banner-pending {
   visibility: hidden;
 }
+/* (a tap on its words goes through to the board under it - a name typed over there, a card - only its buttons take
+   taps: the UX test of 2026-12-08 tapped a name under "⇄ Maia in for Maya" and hit the banner) */
+.win-banner {
+  pointer-events: none;
+}
+.win-banner button {
+  pointer-events: auto;
+}
 .win-banner-main {
   font-size: clamp(1.1rem, 3.6vw, 1.6rem);
   font-weight: 800;
@@ -11751,6 +11769,44 @@ body.network-guest-mode .now-playing-stop-race {
 #app.focus-mode .player-panel.card-v2 .player-name {
   padding: 0 calc(clamp(42px, min(12cqw, 12cqh), 64px) + 14px);
   font-size: clamp(2rem, min(16cqw, 15cqh), 6rem);
+}
+/* ✏️ a name on the board typed over where it's shown (js/app.js startBoardNameEdit): the box is the name - the card's
+   own font, size, weight and colour, only a line under it - with the usual name list below, over the cards beside */
+.player-panel.card-v2 .player-name-text {
+  cursor: text;
+}
+.player-panel.card-v2 .player-name.is-editing {
+  display: block;
+  overflow: visible;
+  -webkit-line-clamp: unset;
+}
+.player-panel.card-v2.is-editing-name {
+  z-index: 40;
+}
+.player-panel.card-v2 .player-name-input {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0 4px;
+  border: 0;
+  border-bottom: 3px solid var(--accent);
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  line-height: 1.15;
+  text-align: center;
+  outline: none;
+}
+.player-panel.card-v2 .player-name-input::placeholder {
+  color: inherit;
+  opacity: 0.4;
+}
+.player-panel.card-v2 .player-name .name-autocomplete-list li {
+  font-size: 1.15rem;
+  font-weight: 600;
+  text-align: left;
 }
 .card-v2 .stat-block {
   flex: 1 1 auto;
@@ -12291,9 +12347,18 @@ body.network-guest-mode .now-playing-stop-race {
   color: var(--text-dim);
 }
 .players-sheet-row .btn-playing,
+.players-sheet-row .btn-gone-home,
 .players-sheet-row .team-toggle button {
   min-height: 44px;
   min-width: 44px;
+}
+/* 🏠 Gone home: out of the line for the night (js/app.js sendHome) */
+.players-sheet-row .btn-gone-home {
+  background: var(--bg-panel);
+  color: var(--text-dim);
+  border: 1px solid var(--border);
+  font-size: 0.78rem;
+  padding: 8px 12px;
 }
 .players-sheet-add {
   margin-top: 12px;
@@ -13007,26 +13072,6 @@ body[data-tournament-tv="bracket"] .tournament-round-col {
 .bk-persist-warn {
   color: var(--accent);
 }
-/* 📲 the one-time Add to Home Screen tip (P21) */
-.home-screen-tip {
-  position: fixed;
-  left: 50%;
-  bottom: max(16px, env(safe-area-inset-bottom));
-  transform: translateX(-50%);
-  width: min(560px, calc(100vw - 32px));
-  z-index: 1150;
-  background: var(--bg-card);
-  border: 2px solid var(--accent);
-  border-radius: 14px;
-  padding: 14px 16px;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
-  text-align: center;
-}
-.home-screen-tip p {
-  margin: 0 0 10px;
-  font-weight: 600;
-}
-
 /* 📺 Next up (P22): the room's TV - who goes where now, every live table,
    what's coming, and a QR to follow on a phone */
 #tournament-next-up {

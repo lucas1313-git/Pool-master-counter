@@ -4,7 +4,7 @@
 //   winning rack and the close (the saved "race closed" flag) closes it at start-up, once;
 // - a board left at 6 wins of a race to 5 (from before this fix) closes at start-up;
 // - the race lowered mid-match under someone's wins (Race to 5, Kim on 3, lowered to 3): it asks;
-//   Cancel puts the race back at 5 and nothing ends; OK ends it - "Kim won the tournament with 3
+//   Cancel puts the race back at 5 and nothing ends; OK ends it - "Kim wins the race to 3
 //   wins! (race-to 3)", archived once;
 // - no page errors.
 // Its own file server on 4255.
@@ -99,7 +99,7 @@ const readBig = (page, name) => page.evaluate((name) => new Promise((resolve) =>
   check("Race to 3: Kim's 3rd win closes the race at once - archived (Kim 1 race win), a fresh session, nothing left pending",
     st.gameHistory.length === 0 && !st.raceClosedPending && wins.Kim === 1 && !wins.Jo, { games: st.gameHistory.length, pending: st.raceClosedPending, wins });
   await sleep(600);
-  check("...its race-won screen: \"Kim won the tournament with 3 wins!\"", (await visible("milestone-overlay")) && /Kim won the tournament with 3 wins/.test(await headline()), await headline());
+  check("...its race-won screen: \"Kim wins the race to 3!\"", (await visible("milestone-overlay")) && /Kim wins the race to 3!/.test(await headline()), await headline());
   await reload();
   wins = await raceWins();
   check("...reloaded: nothing more (still 1 race win, no race-won screen again)", wins.Kim === 1 && !(await visible("milestone-overlay")), wins);
@@ -119,8 +119,8 @@ const readBig = (page, name) => page.evaluate((name) => new Promise((resolve) =>
   st = await state();
   wins = await raceWins();
   const m1 = await visible("milestone-overlay");
-  check("the page gone between the winning rack and the close (the saved flag): at start-up the race closes - \"Kim won the tournament with 3 wins!\", a fresh session, 1 race win",
-    m1 && /Kim won the tournament with 3 wins/.test(await headline()) && st.gameHistory.length === 0 && !st.raceClosedPending && wins.Kim === 1 && !wins.Jo, { m1, games: st.gameHistory.length, pending: st.raceClosedPending, wins });
+  check("the page gone between the winning rack and the close (the saved flag): at start-up the race closes - \"Kim wins the race to 3!\", a fresh session, 1 race win",
+    m1 && /Kim wins the race to 3!/.test(await headline()) && st.gameHistory.length === 0 && !st.raceClosedPending && wins.Kim === 1 && !wins.Jo, { m1, games: st.gameHistory.length, pending: st.raceClosedPending, wins });
   if (OUT) await page.screenshot({ path: path.join(OUT, "closed_after_reload.png") });
   await page.click("#btn-milestone-close");
   await sleep(300);
@@ -178,8 +178,8 @@ const readBig = (page, name) => page.evaluate((name) => new Promise((resolve) =>
   await sleep(1200);
   st = await state();
   wins = await raceWins();
-  check("...lowered again, OK: \"Kim won the tournament with 3 wins! (race-to 3)\", archived once, a fresh session",
-    (await visible("milestone-overlay")) && /Kim won the tournament with 3 wins! \(race-to 3\)/.test(await headline()) && wins.Kim === 1 && st.gameHistory.length === 0, { headline: await headline(), wins, games: st.gameHistory.length });
+  check("...lowered again, OK: \"Kim wins the race to 3!\", archived once, a fresh session",
+    (await visible("milestone-overlay")) && /Kim wins the race to 3!/.test(await headline()) && wins.Kim === 1 && st.gameHistory.length === 0, { headline: await headline(), wins, games: st.gameHistory.length });
 
   check("no page errors", errors.length === 0, errors);
   await browser.close();

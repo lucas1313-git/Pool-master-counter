@@ -80,7 +80,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
-<link rel="stylesheet" href="css/style.css?v=20261207q">
+<link rel="stylesheet" href="css/style.css?v=20261208a">
 <script>
   // Applied synchronously, before the stylesheet paints, so a saved theme
   // never flashes the default look first.
@@ -1344,11 +1344,6 @@
 <!-- each rack's win, its Undo and every notice (on the hill, next player, game change) - never in the way (js/app.js showWinBanner) -->
 <div id="win-banner" class="win-banner hidden"></div>
 <div id="score-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
-<!-- 📲 once, in Safari on an iPad or iPhone: Add to Home Screen (js/app.js maybeShowHomeScreenTip) -->
-<div id="home-screen-tip" data-feature="tips" class="home-screen-tip hidden" role="note">
-  <p data-i18n="a2hs.tip">📲 Add Pool Master Counter to your Home Screen: tap Share, then "Add to Home Screen". It opens full screen, works offline, and Safari won't clear its data after 7 days without a visit.</p>
-  <button type="button" id="btn-home-screen-tip-ok" class="btn btn-primary" data-i18n="tips.ok">Got it</button>
-</div>
 <div id="voice-live" class="voice-live hidden" aria-live="polite"></div>
 
 <div id="voice-sheet-overlay" class="help-overlay hidden">
@@ -1375,6 +1370,8 @@
     <div class="milestone-emoji">🎉🏆🎉</div>
     <h2 data-i18n="milestone.congrats">Congratulations!</h2>
     <p id="milestone-headline"></p>
+    <!-- the race's final score, big: "Linda 3 – 1 Frank" (2026-12-08, the UX test: "I never saw it say I'd won") -->
+    <p id="milestone-score" class="milestone-score hidden"></p>
     <div id="milestone-details" class="milestone-details"></div>
     <!-- 🎱 the rack that won the race: balls left on the table (number pad: type it, Enter = Nice!) - js/app.js renderMilestoneBalls -->
     <div class="milestone-balls-row hidden" id="milestone-balls-row" data-feature="ballsLeft">
@@ -1611,8 +1608,10 @@
 
 <!-- Three tips on the board, once (js/app.js showBoardTips) -->
 <div id="board-tips" data-feature="tips" class="board-tips hidden" role="dialog" aria-modal="true" data-i18n-aria-label="tips.aria" aria-label="Tips">
-  <div class="board-tip" id="board-tip-plus" data-i18n="tips.plus">Tap + to score</div>
-  <div class="board-tip" id="board-tip-quick" data-i18n="tips.quickSettings">⚙️ Undo, the game's settings and the menu are here</div>
+  <!-- one at a time (2026-12-08, the UX test: two tips and a toast landed on top of each other): the name, +, ⚙️ -->
+  <div class="board-tip hidden" id="board-tip-name" data-i18n="tips.name">✏️ Tap a name to change it</div>
+  <div class="board-tip hidden" id="board-tip-plus" data-i18n="tips.plus">Tap + to score</div>
+  <div class="board-tip hidden" id="board-tip-quick" data-i18n="tips.quickSettings">⚙️ Undo, the game's settings and the menu are here</div>
   <button type="button" id="btn-board-tips-ok" class="btn btn-primary board-tips-ok" data-i18n="tips.ok">Got it</button>
 </div>
 
@@ -3667,39 +3666,39 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
 
 <div id="day-report-print-view" class="hidden"></div>
 
-<script src="js/analytics.js?v=20261207q"></script>
-<script src="js/pairing.js?v=20261207q"></script>
-<script src="js/big-store.js?v=20261207q"></script>
+<script src="js/analytics.js?v=20261208a"></script>
+<script src="js/pairing.js?v=20261208a"></script>
+<script src="js/big-store.js?v=20261208a"></script>
 <script src="js/cloud-sync.js?v=20261207clubs1"></script>
-<script src="js/mp4-clip.js?v=20261207q"></script>
-<script src="js/recording-consent.js?v=20261207q"></script>
-<script src="js/local-recorder.js?v=20261207q"></script>
-<script src="js/lib/pool-day.js?v=20261207q"></script>
-<script src="js/lib/race-math.js?v=20261207q"></script>
-<script src="js/lib/leaderboard-methods.js?v=20261207q"></script>
-<script src="js/lib/pdf-images.js?v=20261207q"></script>
-<script src="js/lib/history-charts.js?v=20261207q"></script>
-<script src="js/lib/handicaps.js?v=20261207q"></script>
-<script src="js/lib/brackets.js?v=20261207q"></script>
-<script src="js/lib/league.js?v=20261207q"></script>
-<script src="js/lib/events.js?v=20261207q"></script>
-<script src="js/lib/chips.js?v=20261207q"></script>
-<script src="js/lib/highlights.js?v=20261207q"></script>
-<script src="js/lib/score-bug.js?v=20261207q"></script>
-<script src="js/lib/payouts.js?v=20261207q"></script>
-<script src="js/lib/night-timeline.js?v=20261207q"></script>
-<script src="js/lib/day-races.js?v=20261207q"></script>
-<script src="js/night-map.js?v=20261207q"></script>
-<script src="js/night-braid.js?v=20261207q"></script>
-<script src="js/night-play.js?v=20261207q"></script>
+<script src="js/mp4-clip.js?v=20261208a"></script>
+<script src="js/recording-consent.js?v=20261208a"></script>
+<script src="js/local-recorder.js?v=20261208a"></script>
+<script src="js/lib/pool-day.js?v=20261208a"></script>
+<script src="js/lib/race-math.js?v=20261208a"></script>
+<script src="js/lib/leaderboard-methods.js?v=20261208a"></script>
+<script src="js/lib/pdf-images.js?v=20261208a"></script>
+<script src="js/lib/history-charts.js?v=20261208a"></script>
+<script src="js/lib/handicaps.js?v=20261208a"></script>
+<script src="js/lib/brackets.js?v=20261208a"></script>
+<script src="js/lib/league.js?v=20261208a"></script>
+<script src="js/lib/events.js?v=20261208a"></script>
+<script src="js/lib/chips.js?v=20261208a"></script>
+<script src="js/lib/highlights.js?v=20261208a"></script>
+<script src="js/lib/score-bug.js?v=20261208a"></script>
+<script src="js/lib/payouts.js?v=20261208a"></script>
+<script src="js/lib/night-timeline.js?v=20261208a"></script>
+<script src="js/lib/day-races.js?v=20261208a"></script>
+<script src="js/night-map.js?v=20261208a"></script>
+<script src="js/night-braid.js?v=20261208a"></script>
+<script src="js/night-play.js?v=20261208a"></script>
 <script src="js/lib/rating.js?v=20261207rating1"></script>
-<script src="js/app.js?v=20261207q"></script>
-<script src="js/camera-client.js?v=20261207q"></script>
-<script src="js/voice.js?v=20261207q"></script>
+<script src="js/app.js?v=20261208a"></script>
+<script src="js/camera-client.js?v=20261208a"></script>
+<script src="js/voice.js?v=20261208a"></script>
 <script>
   // The app opens with no network (sw.js, P21) - on http(s) only, not in the iOS app
   if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol) && !(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) {
-    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261207q").catch(function () {}); });
+    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261208a").catch(function () {}); });
   }
 </script>
 </body>

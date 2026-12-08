@@ -19,8 +19,8 @@
 // - a device in use: ▶ Play - the board at once (and with games but nobody on the roster too);
 //   🏆 Tournament with a bracket kept - the bracket, not the setup; 🏅 League with a league - its page,
 //   no wizard;
-// - kept: Kim and Jo with two games tonight, then Just a counter - the games filed into their stats, both
-//   still on the roster, sitting out; a "Player 1" already on the roster is the one seated (no second one);
+// - kept: Kim and Jo with two games tonight, then Just a counter - the games filed into their stats, and the
+//   group going on seated again (the last game's two, Jo v Kim - since 2026-12-08, not Player 1 and Player 2);
 // - offline with the website's service worker (PAGE "play"): play?start=8ball still opens the app and starts;
 // - no page errors.
 // Its own file server on 5217.
@@ -99,7 +99,8 @@ const BUTTONS = [["welcome-play", "play", "welcome.play"], ["welcome-counter", "
     return {
       path: location.pathname, search: location.search, hash: location.hash,
       board: shown("app") && document.getElementById("app").classList.contains("focus-mode"),
-      cards: [...document.querySelectorAll("#scoreboard .player-name")].map((n) => (n.firstChild && n.firstChild.nodeType === 3 ? n.firstChild.textContent : n.textContent).trim()),
+      // (the name's own text - since 2026-12-08 in its tappable span, ✏️ typed over on the board)
+      cards: [...document.querySelectorAll("#scoreboard .player-name")].map((n) => (n.querySelector(".player-name-text") || (n.firstChild && n.firstChild.nodeType === 3 ? n.firstChild : n)).textContent.trim()),
       status: [...(document.getElementById("board-status") || { childNodes: [] }).childNodes].map(function f(n) { return n.nodeType === 3 ? n.textContent : n.tagName === "INPUT" ? n.value : [...n.childNodes].map(f).join(""); }).join("").trim(),
       firstRun: shown("first-run-overlay"), wizard: shown("wizard-overlay"), welcome: shown("onboarding-overlay"), newGame: shown("quick-game-overlay"),
       tournament: shown("view-tournament-page"), tSetup: shown("tournament-setup-panel"), tActive: shown("tournament-active-panel"),
@@ -330,8 +331,9 @@ const BUTTONS = [["welcome-play", "play", "welcome.play"], ["welcome-counter", "
         const n = (name) => { const e = all && all[name]; return e ? e.sessions.reduce((t, x) => t + (x.games || []).length, 0) : 0; };
         return { Kim: n("Kim"), Jo: n("Jo") };
       }));
-      check("Kim and Jo with two games tonight, then Just a counter: the games filed into their stats (Kim " + stats.Kim + ", Jo " + stats.Jo + "), roster " + a.players.join(", "),
-        stats.Kim === 2 && stats.Jo === 2 && a.players.join() === "Kim,Jo,Player 1*,Player 2*" && a.cards.join() === "Player 1,Player 2" && a.game === "custom rack 1 individual 1" && !a.firstRun && !a.newGame, { a, stats });
+      // (2026-12-08: the group going on - the last game's two, in their roster order - not Player 1 and Player 2 again)
+      check("Kim and Jo with two games tonight, then Just a counter: the games filed into their stats (Kim " + stats.Kim + ", Jo " + stats.Jo + "), Jo and Kim at the table again, roster " + a.players.join(", "),
+        stats.Kim === 2 && stats.Jo === 2 && a.players.join() === "Kim*,Jo*,Player 1" && a.cards.join() === "Kim,Jo" && a.game === "custom rack 1 individual 1" && !a.firstRun && !a.newGame, { a, stats });
     }
 
     // ---- offline, the website's service worker ----

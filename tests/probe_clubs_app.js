@@ -644,6 +644,18 @@ const byName = (list, n) => list.find((p) => p.name === n) || {};
     check("...someone new typed there (Nia): on Bar Night's roster, and said so - “Nia is on Bar Night's roster now.”", !!niaSaid && !!niaRoster);
     await a1.evaluate(() => document.getElementById("btn-players-sheet-done").click());
 
+    // ✏️ a name tapped on the board in a Club (2026-12-08, the owner: "use drop list if there are already players in the
+    // club"): the list under the box offers my Clubs' players - Moe, on Bill's Club's roster only - not those at the table
+    await openApp(a1);
+    await a1.click("#scoreboard .player-panel.card-v2 .player-name-text");
+    const boardList = await until(() => a1.evaluate(() => {
+      const items = [...document.querySelectorAll("#scoreboard .player-name .name-autocomplete-list li")].map((li) => li.textContent);
+      return items.indexOf("Moe") !== -1 && { items, seated: [...document.querySelectorAll("#scoreboard .player-name-text")].map((t) => t.textContent) };
+    }), 10000, 300);
+    await a1.keyboard.press("Escape");
+    check("✏️ in a Club, a name tapped on the board: the list offers my Clubs' players (Moe of Bill's Club) - " + JSON.stringify(boardList && boardList.items),
+      !!boardList && boardList.items.indexOf("Moe") !== -1, boardList);
+
     // 📇 🏛 Show: one of my Clubs' players - Bill's Club: Luc (on this sheet), Bob and Kim (on the board), Moe (only on its roster)
     const navs = [];
     const cdp = await a1.target().createCDPSession();

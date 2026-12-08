@@ -76,14 +76,28 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     plus: [...document.querySelectorAll("#scoreboard .btn-ball.plus")].filter((b) => !b.disabled).length
   }));
   check("\"Kim\", \"Jo\", Start: a scorable 8-Ball race to 5 on the board in " + taps + " tap(s) - at most 3", taps <= 3 && board.focus && board.names.join() === "Kim,Jo" && /^8-Ball · Race to 5/.test(board.line) && board.plus === 2, { taps, board });
-  const tips = await page.evaluate(() => {
+  // (one at a time since 2026-12-08: ✏️ the name, then +, then ⚙️ - Next, Next, Got it)
+  const tipNow = () => page.evaluate(() => {
     const box = (id) => { const r = document.getElementById(id).getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
+    const visible = [...document.querySelectorAll("#board-tips .board-tip")].filter((t) => !t.classList.contains("hidden")).map((t) => t.id);
     const plus = document.querySelector("#scoreboard .btn-ball.plus").getBoundingClientRect(), quick = document.getElementById("btn-quick-settings").getBoundingClientRect();
-    return { shown: !document.getElementById("board-tips").classList.contains("hidden"), count: [...document.querySelectorAll("#board-tips .board-tip")].length, plus: box("board-tip-plus"), quick: box("board-tip-quick"), targets: { plus: { t: plus.top, l: plus.left, r: plus.right }, quick: { b: quick.bottom, l: quick.left, r: quick.right } } };
+    const name = document.querySelector("#scoreboard .player-name-text").getBoundingClientRect();
+    return { shown: !document.getElementById("board-tips").classList.contains("hidden"), visible, button: document.getElementById("btn-board-tips-ok").textContent,
+      tip: visible.length ? box(visible[0]) : null, targets: { name: { b: name.bottom, l: name.left, r: name.right }, plus: { t: plus.top, l: plus.left, r: plus.right }, quick: { b: quick.bottom, l: quick.left, r: quick.right } } };
   });
   const near = (tip, x1, x2) => tip.r > x1 - 40 && tip.l < x2 + 40;
-  check("...then two tips: \"Tap + to score\" just above a +, \"⚙️ Undo, the game's settings and the menu are here\" under ⚙️ Quick settings", tips.shown && tips.count === 2 && tips.plus.b <= tips.targets.plus.t && tips.targets.plus.t - tips.plus.b < 40 && near(tips.plus, tips.targets.plus.l, tips.targets.plus.r) && tips.quick.t >= tips.targets.quick.b && near(tips.quick, tips.targets.quick.l, tips.targets.quick.r), tips);
+  const t1 = await tipNow();
   if (OUT) await page.screenshot({ path: path.join(OUT, "first_tips.png") });
+  await page.click("#btn-board-tips-ok");
+  await sleep(200);
+  const t2 = await tipNow();
+  await page.click("#btn-board-tips-ok");
+  await sleep(200);
+  const t3 = await tipNow();
+  check("...then the tips one at a time: \"✏️ Tap a name to change it\" under the name (Next), \"Tap + to score\" just above a + (Next), \"⚙️ Undo, the game's settings and the menu are here\" under ⚙️ Quick settings (Got it)",
+    t1.shown && t1.visible.join() === "board-tip-name" && t1.button === "Next" && t1.tip.t >= t1.targets.name.b && near(t1.tip, t1.targets.name.l, t1.targets.name.r) &&
+    t2.visible.join() === "board-tip-plus" && t2.button === "Next" && t2.tip.b <= t2.targets.plus.t && t2.targets.plus.t - t2.tip.b < 40 && near(t2.tip, t2.targets.plus.l, t2.targets.plus.r) &&
+    t3.visible.join() === "board-tip-quick" && t3.button === "Got it" && t3.tip.t >= t3.targets.quick.b && near(t3.tip, t3.targets.quick.l, t3.targets.quick.r), { t1, t2, t3 });
   await page.click("#btn-board-tips-ok");
   await sleep(300);
   await page.goto(BASE, { waitUntil: "networkidle2" });
@@ -121,7 +135,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await open();
   await page.click("#btn-first-run-start");
   await sleep(900);
-  await page.evaluate(() => { const t = document.getElementById("btn-board-tips-ok"); if (t.offsetParent || !document.getElementById("board-tips").classList.contains("hidden")) t.click(); });
+  // (the tips one at a time: Next, Next, Got it)
+  await page.evaluate(() => { const t = document.getElementById("btn-board-tips-ok"); for (let i = 0; i < 3 && !document.getElementById("board-tips").classList.contains("hidden"); i++) t.click(); });
   await sleep(200);
   await page.click("#btn-quick-settings"); await page.click("#btn-board-menu");
   await sleep(200);

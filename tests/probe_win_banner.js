@@ -3,7 +3,8 @@
 // - the race takes exactly 5 taps on Kim's + and nothing else: after each rack the banner
 //   ("Kim won rack 3 · 3–0"), no dialog but ⛰️ on the hill at rack 4 (back by request 2026-11-19,
 //   taps go through it), no toast saying the same thing again; one race-won
-//   screen at the end, which closes itself after about 6 s and offers 🔁 Rematch / 👥 New players;
+//   screen at the end, which offers 🔁 Rematch / 👥 New players and stays until it's closed (the final score on it,
+//   then left on the board);
 // - nothing appears under the + tap point for 600 ms (looked at 50-550 ms after the tap) - the
 //   race-won screen too comes only after;
 // - ↩ Undo in the banner takes the last rack back (2–0 again);
@@ -118,9 +119,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const buttons = await page.evaluate(() => [...document.querySelectorAll("#milestone-overlay button")].filter((b) => b.offsetParent).map((b) => b.textContent.trim()));
   check("...it offers 🔁 Rematch and 👥 New players", buttons.includes("🔁 Rematch") && buttons.includes("👥 New players"), buttons);
   if (OUT) await page.screenshot({ path: path.join(OUT, "race_won.png") });
+  // (2026-12-08: it waits for Nice! or Rematch - the UX test's winner never saw it close by itself - and the result
+  // stays on the board after)
   await sleep(6200);
   s5 = await shown();
-  check("...and closes itself after about 6 s", !s5.milestone, s5);
+  const score5 = await page.evaluate(() => document.getElementById("milestone-score").textContent);
+  check("...and stays until it's closed, the final score big on it (“" + score5 + "”)", s5.milestone && /^Kim 5 – \d+ /.test(score5), { s5, score5 });
+  await page.click("#btn-milestone-close");
+  await sleep(400);
+  const left = await page.evaluate(() => ({ up: !document.getElementById("milestone-overlay").classList.contains("hidden"), banner: document.getElementById("win-banner").textContent }));
+  check("...Nice!: it closes, the result left on the board - “" + left.banner.replace("✕", "").trim() + "”", !left.up && /🏆 Race won: Kim 5 – \d+ /.test(left.banner), left);
 
   // ---- Undo in the banner ----
   await fresh();
@@ -171,7 +179,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await tapPlus("Kim");
   await sleep(1200);
   const off = await shown();
-  check("Celebrations Off: the race won is a line in the banner (\"🏆 Kim won the race to 2!\"), no full screen", !off.milestone && /Kim won the race to 2/.test(off.banner || ""), off);
+  check("Celebrations Off: the race won is a line in the banner, with its score (\"🏆 Race won: Kim 2 – 0 Jo\"), no full screen", !off.milestone && /🏆 Race won: Kim 2 – 0 Jo/.test(off.banner || ""), off);
 
   check("no page errors", errors.length === 0, errors);
   await browser.close();

@@ -178,7 +178,21 @@ function teamPoints() {
   await page.click("#players-sheet-add-form button[type=submit]");
   await sleep(400);
   r = await rows();
-  check("...Zed added - on standby, in the list", r.some((x) => x.name === "Zed" && x.playing === "Standby") && (await st()).players.some((p) => p.name === "Zed"), r);
+  check("...Zed added - waiting, #2 in line, his button what it does (⬆ Next up)", r.some((x) => x.name === "Zed" && x.playing === "⬆ Next up" && x.where === "#2 in line") && (await st()).players.some((p) => p.name === "Zed"), r);
+  // 🏠 Gone home (2026-12-08, the UX test: "Standby" read as "out" and sent Lou to the front of the line): out of the
+  // line, still on the roster; ↩ Back - at the end of the line
+  const rowBtn = (name, cls) => page.evaluate((name, cls) => { const li = [...document.querySelectorAll("#players-sheet-list .players-sheet-row")].find((x) => x.querySelector(".players-sheet-name").firstChild.textContent === name); li.querySelector(cls).click(); }, name, cls);
+  await rowBtn("Jo", ".btn-gone-home");
+  await sleep(400);
+  r = await rows();
+  s = await st();
+  const nextUp = await page.evaluate(() => document.getElementById("board-status").textContent);
+  check("...🏠 Gone home on Jo: out of the line (Zed #1 now), still on the roster - " + JSON.stringify(r.map((x) => [x.name, x.where, x.playing])),
+    r.find((x) => x.name === "Jo").where === "🏠 gone home" && r.find((x) => x.name === "Jo").playing === "↩ Back" && r.find((x) => x.name === "Zed").where === "#1 in line" && s.players.some((p) => p.name === "Jo" && p.away) && !/Jo/.test(nextUp.replace(/Next up:.*?Zed/, "")), { r, nextUp });
+  await rowBtn("Jo", ".btn-playing");
+  await sleep(400);
+  r = await rows();
+  check("...↩ Back: Jo at the end of the line again (#2)", r.find((x) => x.name === "Jo").where === "#2 in line" && !(await st()).players.find((p) => p.name === "Jo").away, r);
   await page.evaluate(() => [...document.getElementsByName("players-sheet-mode")].find((x) => x.value === "teams").click());
   await sleep(500);
   s = await st();

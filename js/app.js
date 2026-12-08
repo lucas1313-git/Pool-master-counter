@@ -713,29 +713,6 @@
     return defaultState();
   }
 
-  // 📲 once, in Safari on an iPad or iPhone (not already a Home Screen app,
-  // not the iOS app): Add to Home Screen (P21) - never over the first-run
-  // screen or the board's tips
-  var HOME_SCREEN_TIP_KEY = "poolMasterCounter.homeScreenTipSeen.v1";
-  function isIosSafariTab() {
-    var ua = navigator.userAgent || "";
-    var ios = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-    var standalone = navigator.standalone === true || (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches);
-    return ios && !standalone && !IS_NATIVE && !/CriOS|FxiOS|EdgiOS/.test(ua);
-  }
-  function maybeShowHomeScreenTip() {
-    if (!featureOn("tips")) return; // (🧩 Tips hidden)
-    var seen = "1";
-    try { seen = localStorage.getItem(HOME_SCREEN_TIP_KEY); } catch (e) {}
-    if (seen || !isIosSafariTab()) return;
-    var busy = ["first-run-overlay", "board-tips"].some(function (id) { var el = document.getElementById(id); return el && !el.classList.contains("hidden"); });
-    if (busy || topDialog()) {
-      setTimeout(maybeShowHomeScreenTip, 5000);
-      return;
-    }
-    document.getElementById("home-screen-tip").classList.remove("hidden");
-  }
-
   function showDamagedStateNotice() {
     if (!damagedStateKey) return;
     var key = damagedStateKey;
@@ -994,6 +971,8 @@
   // currently standby but not yet tracked lands at the back automatically,
   // so nobody can silently fall out of the line. Callers that change the
   // order persist the result back with saveQueue(effectiveQueue()).
+  // (🏠 someone gone home for the night - p.away, the 👥 Players sheet's "Gone home" - is out of the line, still on the
+  // roster with their results; "Back" or a seat puts them in again)
   function effectiveQueue() {
     var known = {};
     var ordered = (state.queue || [])
@@ -1001,13 +980,13 @@
         return getPlayer(id);
       })
       .filter(function (p) {
-        return p && !p.playing;
+        return p && !p.playing && !p.away;
       });
     ordered.forEach(function (p) {
       known[p.id] = true;
     });
     state.players.forEach(function (p) {
-      if (!p.playing && !known[p.id]) ordered.push(p);
+      if (!p.playing && !p.away && !known[p.id]) ordered.push(p);
     });
     return ordered;
   }
@@ -4000,6 +3979,7 @@
 
   var milestoneOverlay = document.getElementById("milestone-overlay");
   var milestoneHeadline = document.getElementById("milestone-headline");
+  var milestoneScore = document.getElementById("milestone-score");
   var milestoneDetails = document.getElementById("milestone-details");
   var btnMilestoneClose = document.getElementById("btn-milestone-close");
   var btnMilestoneUndo = document.getElementById("btn-milestone-undo");
@@ -5676,7 +5656,24 @@
     renderAll();
   }
 
-  function buildStandingsRow(name, wins, memberNames, key) {
+  // "Kenji, Rita and Sam" - four or more: "Kenji, Rita, Sam and 2 more"
+  function standingsNameList(names) {
+    if (names.length > 3) return T("standings.namesMore", { names: names.slice(0, 3).join(", "), n: names.length - 3 });
+    return names.length > 1 ? T("standings.namesAnd", { names: names.slice(0, -1).join(", "), last: names[names.length - 1] }) : names[0] || "";
+  }
+  // each player's losses this session, by id (every game's beaten side - a free-for-all: everyone it beat)
+  function sessionLossesById() {
+    var out = Object.create(null);
+    state.gameHistory.forEach(function (g) {
+      if (!g || typeof g !== "object" || !Array.isArray(g.opponentNames)) return;
+      g.opponentNames.forEach(function (n) {
+        var id = getPlayerIdByName(n);
+        if (id) out[id] = (out[id] || 0) + 1;
+      });
+    });
+    return out;
+  }
+  function buildStandingsRow(name, wins, memberNames, key, losses) {
     var racing = isRacing();
     var target = effectiveRaceTarget(key);
     var reached = raceReached(wins, key);
@@ -5697,13 +5694,14 @@
       if (member) {
         var status = document.createElement("span");
         status.className = "standings-status" + (member.playing ? " is-playing" : "");
-        status.textContent = T(member.playing ? "players.playing" : "players.standby");
+        status.textContent = T(member.playing ? "players.playing" : member.away ? "playersSheet.goneHomeTag" : "players.standby");
         nameEl.appendChild(status);
       }
     });
     var countEl = document.createElement("span");
     countEl.className = "standings-count";
-    countEl.textContent = racing ? wins + " / " + target + (reached ? " 🏁" : "") : String(wins);
+    // (no race: wins and losses - the UX test's "no losses" - when the losses are known)
+    countEl.textContent = racing ? wins + " / " + target + (reached ? " 🏁" : "") : typeof losses === "number" ? T("standings.winsLosses", { wins: wins, losses: losses }) : String(wins);
     top.appendChild(nameEl);
     top.appendChild(countEl);
     li.appendChild(top);
@@ -5781,6 +5779,7 @@
     }
 
     playerStandingsList.innerHTML = "";
+    var lossesById = sessionLossesById();
     if (state.players.length === 0) {
       var playerHint = document.createElement("li");
       playerHint.className = "empty-hint";
@@ -5793,7 +5792,7 @@
           return (state.playerWins[b.id] || 0) - (state.playerWins[a.id] || 0) || a.name.localeCompare(b.name);
         })
         .forEach(function (p) {
-          playerStandingsList.appendChild(buildStandingsRow(p.name, state.playerWins[p.id] || 0, [p.name], p.id));
+          playerStandingsList.appendChild(buildStandingsRow(p.name, state.playerWins[p.id] || 0, [p.name], p.id, lossesById[p.id] || 0));
         });
     }
 
@@ -5808,6 +5807,9 @@
     var leader = sorted[0];
     var leaderWins = state.playerWins[leader.id] || 0;
     if (leaderWins === 0) return T("standings.noGamesWonYet");
+    // (a tie said as one - 2026-12-08, the UX test: "Kenji leads with 2 wins" while four had 2)
+    var tied = sorted.filter(function (p) { return (state.playerWins[p.id] || 0) === leaderWins; });
+    if (tied.length > 1) return TP("standings.tiedSummary", leaderWins, { names: standingsNameList(tied.map(function (p) { return p.name; })), count: leaderWins });
     if (!isRacing()) return T(leaderWins === 1 ? "standings.leaderSummaryNoRaceOne" : "standings.leaderSummaryNoRaceMany", { name: leader.name, wins: leaderWins });
     return T(leaderWins === 1 ? "standings.leaderSummaryOne" : "standings.leaderSummaryMany", {
       name: leader.name,
@@ -6422,7 +6424,14 @@
     plusBtn.textContent = "+";
     plusBtn.setAttribute("aria-label", scoreButtonAria(1, player.name, quickCounterMode ? "points" : state.currentGame.unit, !quickCounterMode && state.currentGame.unit === "rack" && (state.currentGame.target || 1) <= 1));
     plusBtn.disabled = disabled || networkBlocked;
-    plusBtn.addEventListener("click", function () {
+    plusBtn.addEventListener("click", function (e) {
+      // (a rack game: a second real tap on a + within RACK_TAP_GAP_MS of the last is the same finger bouncing, not
+      // another rack - the UX test of 2026-12-08 counted two racks from taps 350 ms apart)
+      if (!quickCounterMode && state.currentGame.unit === "rack" && e && e.isTrusted) {
+        var tapNow = Date.now();
+        if (tapNow - lastRackTapAt < RACK_TAP_GAP_MS) return;
+        lastRackTapAt = tapNow;
+      }
       // A direct tap on a card's own +/- (not the keypad) now also
       // selects that player - same as tapping their name/score - and
       // always speaks the change, per explicit request. Only the
@@ -6723,6 +6732,9 @@
   function shortDisplayNameForPlayer(player) {
     var spaceIdx = player.name.indexOf(" ");
     if (spaceIdx <= 0) return player.name;
+    // ("Player 2" - a number isn't a family name: always whole, never "Player" - the UX test of 2026-12-08 saw
+    // "Who plays instead of Player?" once Player 1 had left)
+    if (/^\d+$/.test(player.name.slice(spaceIdx + 1).trim())) return player.name;
     var firstName = player.name.slice(0, spaceIdx);
     var collides = activePlayers().some(function (p) {
       if (p.id === player.id) return false;
@@ -6731,10 +6743,163 @@
       return otherFirstName.toLowerCase() === firstName.toLowerCase();
     });
     if (!collides) return firstName;
-    // ("Player 1" v "Player 2" - a number isn't a family name: both whole, not "Player 1.")
-    if (/^\d+$/.test(player.name.slice(spaceIdx + 1).trim())) return player.name;
     var familyInitial = player.name.slice(spaceIdx + 1).trim().charAt(0).toUpperCase();
     return familyInitial ? firstName + " " + familyInitial + "." : firstName;
+  }
+
+  // ---- ✏️ a name on the board, typed over where it's shown ----
+  // (2026-12-08, the owner: "make player 1 and player 2 names editable in the counter page, use drop list if there
+  // are already players in the club and of course text input, as usual we do for names. Keep the font!"; the UX test
+  // that day: everyone tapped "Player 1" to rename it, and nothing happened). Tapped, the name becomes a box in the
+  // card's own font, the usual name list under it (attachNameAutocomplete): in a Club its players (and my other
+  // Clubs'), else everyone this device knows - never those at the table. The box opens empty with the name faint in
+  // it, so the whole list shows at once. Enter, a pick or a tap elsewhere keeps what's typed (commitBoardName -
+  // nothing typed: nothing changes), Escape puts it back. The board doesn't redraw under the box meanwhile.
+  var boardNameEditing = null; // { id, input } while a name is being typed
+  var boardRenderWanted = false;
+  function boardNameEditable() {
+    return !quickCounterMode && !boardArrangeMode && !cloudViewOnly() && !document.body.classList.contains("network-guest-mode");
+  }
+  // "Player 1", "Player 2"... (and the first launch's, in this language): a seat's placeholder, not a person
+  function isPlaceholderName(name) {
+    var n = String(name || "").trim();
+    return /^player \d+$/i.test(n) || n === T("firstRun.player1") || n === T("firstRun.player2");
+  }
+  // anything on record under this player: tonight's games, their stats or their rating
+  function boardNameHasRecord(player) {
+    var key = normalizeNameKey(player.name);
+    var played = state.gameHistory.some(function (g) {
+      return g && typeof g === "object" && (g.winnerNames || []).concat(g.opponentNames || []).some(function (n) { return normalizeNameKey(n) === key; });
+    });
+    return played || (state.playerWins[player.id] || 0) > 0 || !!findPlayerStatsKey(player.name) || !!findRatingKey(player.name);
+  }
+  function boardNameCandidates(player) {
+    var seated = Object.create(null), seen = Object.create(null), out = [];
+    activePlayers().forEach(function (p) { seated[normalizeNameKey(p.name)] = true; });
+    var add = function (n) {
+      var k = normalizeNameKey(n || "");
+      if (!n || !k || seated[k] || seen[k]) return;
+      seen[k] = true;
+      out.push(n);
+    };
+    var sp = clubOn() ? clubSpaceNow() : null;
+    if (sp) {
+      clubRosterOf(sp.id).players.forEach(function (p) { if (p.active !== false) add(p.name); });
+      (clubMine.spaces || []).forEach(function (s) { (clubMine.rosters[s.id] || []).forEach(function (p) { add(p.name); }); });
+      state.players.forEach(function (p) { if (!isPlaceholderName(p.name)) add(p.name); });
+    } else {
+      state.players.forEach(function (p) { if (!isPlaceholderName(p.name)) add(p.name); });
+      contactSheetVisibleNames().forEach(function (n) { if (!isPlaceholderName(n)) add(n); });
+    }
+    return out.sort(function (a, b) { return a.localeCompare(b); });
+  }
+  function startBoardNameEdit(nameEl, player) {
+    if (boardNameEditing) return;
+    var panel = nameEl.closest(".player-panel");
+    if (panel) panel.classList.add("is-editing-name");
+    nameEl.classList.add("is-editing");
+    nameEl.textContent = "";
+    var input = document.createElement("input");
+    input.type = "text";
+    input.className = "player-name-input";
+    input.maxLength = 40;
+    // (empty, the name shown faintly in it: the whole list drops down at once, and typing starts a name afresh)
+    input.value = "";
+    input.placeholder = player.name;
+    input.setAttribute("aria-label", T("aria.renamePlayer", { name: player.name }));
+    input.setAttribute("enterkeyhint", "done");
+    nameEl.appendChild(input);
+    boardNameEditing = { id: player.id, input: input };
+    var done = false;
+    var finish = function (keep) {
+      if (done) return;
+      done = true;
+      boardNameEditing = null;
+      boardRenderWanted = false;
+      if (keep) commitBoardName(player.id, input.value);
+      else renderScoreboard();
+    };
+    attachNameAutocomplete(input, function () { return boardNameCandidates(player); }, function () { finish(true); });
+    input.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") { e.preventDefault(); finish(true); }
+      else if (e.key === "Escape") { e.preventDefault(); finish(false); }
+      e.stopPropagation();
+    });
+    input.addEventListener("blur", function () { setTimeout(function () { finish(true); }, 0); });
+    input.addEventListener("click", function (e) { e.stopPropagation(); });
+    // (in a Club: its roster and my Clubs' players read, for the list - shown again once they're here, while the box
+    // is still open)
+    var sp = clubOn() ? clubSpaceNow() : null;
+    var relist = function () { if (!done && document.activeElement === input) input.dispatchEvent(new Event("input", { bubbles: true })); };
+    if (sp) {
+      clubRosterRefresh(sp.id, false).then(relist, function () {});
+      clubMineLoad(false).then(relist, function () {});
+    }
+    input.focus();
+  }
+  // What a name typed over a seat does:
+  // - someone already known (at the board, on the Contact Sheet, in the Club): they sit in for this player - a
+  //   placeholder with nothing on record goes, it was never anyone;
+  // - a new name over a placeholder, or over someone with nothing on record yet (a typo): the same player renamed,
+  //   everything they have going with them (renamePlayerEverywhere) - in a Club, their roster entry too;
+  // - a new name over a real player: someone new sits in; the player keeps their games, waiting.
+  function commitBoardName(playerId, raw) {
+    var player = getPlayer(playerId);
+    var typed = String(raw || "").replace(/\s+/g, " ").trim();
+    var resolved = typed ? resolvePlayerName(typed) : "";
+    if (!player || !resolved || normalizeNameKey(resolved) === normalizeNameKey(player.name)) { renderScoreboard(); return; }
+    var key = normalizeNameKey(resolved);
+    var otherId = getPlayerIdByName(resolved), other = otherId ? getPlayer(otherId) : null;
+    if (other && other.playing) {
+      showToast(T("bench.alreadyPlaying", { name: other.name }), "⇄ ");
+      renderScoreboard();
+      return;
+    }
+    var sp = clubOn() ? clubSpaceNow() : null;
+    var known = !!other || contactSheetAllNames().some(function (n) { return normalizeNameKey(n) === key; }) ||
+      (sp ? clubRosterOf(sp.id).players.some(function (p) { return normalizeNameKey(p.name) === key; }) : false);
+    var placeholder = isPlaceholderName(player.name);
+    if (!known && (placeholder || !boardNameHasRecord(player))) {
+      var oldName = player.name;
+      var error = renamePlayerEverywhere(oldName, resolved);
+      if (error) {
+        showToast(error, "⚠️ ");
+        renderAll();
+        return;
+      }
+      saveState();
+      clubBoardRenamed(oldName, player.name);
+      trackAction("player_renamed_on_board", function () { return { choice: placeholder ? "placeholder" : "regular" }; });
+      renderAll();
+      showBannerNotice(T("board.nameChanged", { old: oldName, name: player.name }));
+      return;
+    }
+    var blocked = !other ? playerNameBlockedReason(resolved) : "";
+    if (blocked) {
+      showToast(blocked, "⚠️ ");
+      renderScoreboard();
+      return;
+    }
+    var drop = placeholder && !boardNameHasRecord(player);
+    var into = other || addPlayerByHand(resolved);
+    if (!into) { renderScoreboard(); return; }
+    swapSeat(player.id, into.id);
+    if (drop) removePlayer(player.id);
+  }
+  // 🏛 renamed on the board in a Club: its roster entry renamed too (a placeholder put on the roster), or the name
+  // put on it
+  function clubBoardRenamed(oldName, newName) {
+    var sp = clubSpaceNow();
+    if (!sp || !clubWrites()) return;
+    var mem = clubRosterOf(sp.id), id = clubRosterFind(mem, oldName);
+    if (!id) { clubPlayerAdded(newName, false); return; }
+    clubApi().updatePlayer(id, { name: newName }, sp.id).then(function (p) {
+      if (p) clubRosterPut(mem, p);
+      clubRosterSave(mem);
+    }, function () {
+      mem.alias[clubKey(newName)] = id;
+      clubRosterSave(mem);
+    });
   }
 
   // One card per player, always the same anatomy: the name (⇄ beside
@@ -6767,7 +6932,12 @@
 
     var name = document.createElement("div");
     name.className = "player-name keypad-select-trigger";
-    name.addEventListener("click", function () {
+    name.addEventListener("click", function (e) {
+      // (✏️ the name itself: a box to type in - unless the camera is asking who's shooting: then it answers that)
+      if (e.target.closest(".player-name-text") && boardNameEditable() && unmatchedShooterBanner.classList.contains("hidden")) {
+        startBoardNameEdit(name, player);
+        return;
+      }
       selectKeypadPlayer(player.id, null, true);
       window.PMCCameraBridge.resolveUnmatchedShooterPrompt(player.id);
     });
@@ -6780,6 +6950,13 @@
     var firstNameNode = name.firstChild;
     if (firstNameNode && firstNameNode.nodeType === Node.TEXT_NODE && firstNameNode.textContent === player.name) {
       firstNameNode.textContent = shortDisplayNameForPlayer(player);
+    }
+    if (firstNameNode && firstNameNode.nodeType === Node.TEXT_NODE) {
+      var nameText = document.createElement("span");
+      nameText.className = "player-name-text";
+      if (boardNameEditable()) nameText.title = T("board.nameTapHint");
+      name.insertBefore(nameText, firstNameNode);
+      nameText.appendChild(firstNameNode);
     }
     name.appendChild(buildPlayerLinkIcon(player.name));
     name.appendChild(buildRatingBadge(player.name));
@@ -7111,7 +7288,15 @@
     plus.textContent = "+";
     plus.setAttribute("aria-label", T("teams.plusAria", { team: name.textContent }));
     plus.disabled = opponentEmpty || networkBlocked;
-    plus.addEventListener("click", function () { teamScore(teamId, 1); });
+    plus.addEventListener("click", function (e) {
+      // (a second real tap within RACK_TAP_GAP_MS: the same finger, one rack - as on a player's card)
+      if (state.currentGame.unit === "rack" && e && e.isTrusted) {
+        var tapNow = Date.now();
+        if (tapNow - lastRackTapAt < RACK_TAP_GAP_MS) return;
+        lastRackTapAt = tapNow;
+      }
+      teamScore(teamId, 1);
+    });
     plusZone.appendChild(plus);
     panel.appendChild(plusZone);
 
@@ -9332,13 +9517,30 @@
         tag.textContent = T("playersSheet.inLine", { n: at + 1 });
         name.appendChild(tag);
       }
+      if (p.away) {
+        var gone = document.createElement("span");
+        gone.className = "players-sheet-where";
+        gone.textContent = T("playersSheet.goneHomeTag");
+        name.appendChild(gone);
+      }
       li.appendChild(name);
+      // (2026-12-08, the UX test: "Standby" read as "out" - with Winner Stays, a waiting player's button says what it
+      // does - ⬆ Next up - and 🏠 Gone home takes them out of the line for the night, results kept; ↩ Back undoes it)
+      var winnerStays = !teams && !quickCounterMode && !!state.currentGame.queueEnabled;
       var playBtn = document.createElement("button");
       playBtn.type = "button";
       playBtn.className = "btn-playing" + (p.playing ? " is-on" : "");
-      playBtn.textContent = T(p.playing ? "players.playing" : "players.standby");
+      playBtn.textContent = p.away ? T("playersSheet.back") : p.playing ? T("players.playing") : winnerStays && at > 0 ? T("playersSheet.nextUp") : T("players.standby");
       playBtn.addEventListener("click", function () { togglePlaying(p.id); });
       li.appendChild(playBtn);
+      if (winnerStays && !p.playing && !p.away) {
+        var homeBtn = document.createElement("button");
+        homeBtn.type = "button";
+        homeBtn.className = "btn-gone-home";
+        homeBtn.textContent = T("playersSheet.goneHome");
+        homeBtn.addEventListener("click", function () { sendHome(p.id); });
+        li.appendChild(homeBtn);
+      }
       // who plays with whom: the team letters, as in the Players section
       if (teams && (p.playing || (p.teamId && effectiveTeamQueue().indexOf(p.teamId) !== -1))) {
         var toggle = document.createElement("div");
@@ -9380,6 +9582,7 @@
     state.players[i] = into;
     state.players[j] = out;
     into.playing = true;
+    into.away = false;
     into.balls = 0;
     into.teamId = out.teamId;
     out.playing = false;
@@ -9546,14 +9749,27 @@
     if (!featureOn("tips")) return false;
     try { return localStorage.getItem(BOARD_TIPS_KEY) !== "1"; } catch (e) { return false; }
   }
+  // One at a time (2026-12-08, the UX test: both tips and the "Saved roster" toast landed on top of each other):
+  // ✏️ a name can be typed over, + scores, ⚙️ holds the rest - Next, Next, Got it
+  var boardTipSteps = [], boardTipAt = 0;
   function showBoardTips() {
     if (!featureOn("tips")) return; // (🧩 Tips hidden)
     try { if (localStorage.getItem(BOARD_TIPS_KEY) === "1") return; } catch (e) {}
     var plus = scoreboard.querySelector(".btn-ball.plus"), quick = document.getElementById("btn-quick-settings");
     if (!plus || !appRoot.classList.contains("focus-mode") || appRoot.classList.contains("hidden")) return;
-    var tips = document.getElementById("board-tips");
-    tips.classList.remove("hidden");
-    // each beside what it points at, kept on the screen
+    var nameText = boardNameEditable() ? scoreboard.querySelector(".player-name-text") : null;
+    boardTipSteps = [nameText ? ["board-tip-name", nameText, false] : null, ["board-tip-plus", plus, true], ["board-tip-quick", quick, false]].filter(Boolean);
+    boardTipAt = 0;
+    document.getElementById("board-tips").classList.remove("hidden");
+    drawBoardTip();
+  }
+  function drawBoardTip() {
+    var step = boardTipSteps[boardTipAt];
+    ["board-tip-name", "board-tip-plus", "board-tip-quick"].forEach(function (id) { document.getElementById(id).classList.toggle("hidden", !step || step[0] !== id); });
+    if (!step) return;
+    var last = boardTipAt === boardTipSteps.length - 1;
+    document.getElementById("btn-board-tips-ok").textContent = T(last ? "tips.ok" : "tips.next");
+    // beside what it points at, kept on the screen
     var place = function (tip, target, above) {
       var r = target.getBoundingClientRect(), t = tip.getBoundingClientRect();
       var left = Math.max(8, Math.min(innerWidth - t.width - 8, r.left + r.width / 2 - t.width / 2));
@@ -9562,8 +9778,12 @@
       tip.style.top = Math.round(Math.max(8, Math.min(innerHeight - t.height - 8, top))) + "px";
       tip.classList.toggle("points-down", !!above);
     };
-    place(document.getElementById("board-tip-plus"), plus, true);
-    place(document.getElementById("board-tip-quick"), quick, false);
+    place(document.getElementById(step[0]), step[1], step[2]);
+  }
+  function nextBoardTip() {
+    boardTipAt += 1;
+    if (boardTipAt >= boardTipSteps.length) closeBoardTips();
+    else drawBoardTip();
   }
   // ⚙️ Quick settings: opened and closed by its own button; a tap on one of
   // its buttons, a tap anywhere else or Escape closes it again.
@@ -9675,10 +9895,11 @@
   // out of the address at once, so a reload or Back never starts it again. ▶ Play is plain "play": the
   // first-launch screen on a new device, the board on one in use (players, games, the first screen seen).
   // - counter: a rack game with no special rules (Custom, counted in racks, open play), Player 1 v Player 2;
-  // - 8ball: the same at 8-Ball. Neither ever asks anything - no first-launch screen, no wizard. On a device
-  //   in use it's a new game the way ▶️ New game starts one: tonight's games filed into the players' stats
-  //   first, nobody removed, Player 1 and Player 2 at the table (added when they're not on the roster) and
-  //   everyone else sitting out;
+  // - 8ball: the same at 8-Ball. Neither ever asks anything - no first-launch screen, no wizard (the names are
+  //   typed over on the board - startBoardNameEdit). On a device in use it's a new game the way ▶️ New game
+  //   starts one: tonight's games filed into the players' stats first, nobody removed, the group going on at the
+  //   table (frontPagePair: the last game's two, or the two seated - Winner Stays kept on with them; since
+  //   2026-12-08, not Player 1 and Player 2 again) and everyone else sitting out;
   // - tournament: the tournament page. Its step-by-step setup is the tournament wizard, there whenever no
   //   bracket is kept - a new device's first sight of it; a device with a bracket (going on, or the last
   //   one finished, kept till the next) opens straight on that;
@@ -9716,9 +9937,27 @@
     if (want === "league" && !LEAGUES.length) leagueWizardAfterCreate = true;
     try { history.replaceState(history.state, "", location.pathname + location.search + "#" + want); } catch (e) {}
   }
+  // The two at the table for a front-page start: on a device in use, the group going on - the last game's two when
+  // they're still on the roster, else the two seated now (2026-12-08, the UX test: coming back next week, "Play
+  // 8-Ball" sat "Player 1" and "Player 2" down again and turned Winner Stays off); a new device: Player 1 and Player 2,
+  // whose names are typed over on the board (startBoardNameEdit). null: no such pair.
+  function frontPagePair() {
+    var onRoster = function (n) {
+      var k = normalizeNameKey(n || "");
+      return k ? state.players.filter(function (p) { return normalizeNameKey(p.name) === k; })[0] || null : null;
+    };
+    var last = state.gameHistory.filter(function (g) { return g && typeof g === "object" && Array.isArray(g.winnerNames) && Array.isArray(g.opponentNames); })[0];
+    if (last && last.winnerNames.length === 1 && last.opponentNames.length === 1) {
+      var w = onRoster(last.winnerNames[0]), l = onRoster(last.opponentNames[0]);
+      if (w && l && w.id !== l.id) return [w, l];
+    }
+    var seated = activePlayers();
+    return seated.length >= 2 && seated[0].id !== seated[1].id ? [seated[0], seated[1]] : null;
+  }
   function startFrontPageGame(gameType) {
+    var pair = frontPagePair();
     exportAllPlayerStats();
-    var a = resolveOrCreateQuickGamePlayer(T("firstRun.player1")), b = resolveOrCreateQuickGamePlayer(T("firstRun.player2"));
+    var a = pair ? pair[0] : resolveOrCreateQuickGamePlayer(T("firstRun.player1")), b = pair ? pair[1] : resolveOrCreateQuickGamePlayer(T("firstRun.player2"));
     if (!a || !b || a.id === b.id) return;
     noStatsMode = false;
     noStatsCheckbox.checked = false;
@@ -9727,7 +9966,7 @@
     try { keptRace = localStorage.getItem(QUICK_GAME_RACE_KEY); } catch (e) {}
     quickGameOpenPlayRadio.checked = true;
     quickGameRaceToRadio.checked = false;
-    finishStartingQuickGame(a, b, false, gameType);
+    finishStartingQuickGame(a, b, !!pair, gameType);
     try {
       if (keptRace === null) localStorage.removeItem(QUICK_GAME_RACE_KEY);
       else localStorage.setItem(QUICK_GAME_RACE_KEY, keptRace);
@@ -9757,7 +9996,7 @@
       expandAndScrollToPanel("backup-panel", "btn-toggle-backup-panel");
       document.getElementById("btn-restore").click();
     });
-    document.getElementById("btn-board-tips-ok").addEventListener("click", closeBoardTips);
+    document.getElementById("btn-board-tips-ok").addEventListener("click", nextBoardTip);
     document.getElementById("board-tips").addEventListener("click", function (e) { if (e.target.id === "board-tips") closeBoardTips(); });
     // 📇 on a player's page: their email and phone, on the Contact Sheet
     document.getElementById("btn-player-page-contact").addEventListener("click", function () {
@@ -9918,6 +10157,11 @@
   }
 
   function renderScoreboard() {
+    // (✏️ a name being typed on the board: drawn once it's kept - see startBoardNameEdit)
+    if (boardNameEditing && document.body.contains(boardNameEditing.input)) {
+      boardRenderWanted = true;
+      return;
+    }
     applyFeatureClasses();
     noteBoardScoreLine();
     renderEventBar();
@@ -10498,9 +10742,36 @@
   // creditWin), and seating a standby player is only allowed when a
   // seat is actually open - there's no well-defined "who do they
   // replace" otherwise.
+  // the team someone sitting down goes to: the one with fewer at the table now, A on a tie
+  function teamForNewcomer() {
+    var count = { A: 0, B: 0 };
+    activePlayers().forEach(function (q) { if (q.teamId === "A" || q.teamId === "B") count[q.teamId] += 1; });
+    return count.B < count.A ? "B" : "A";
+  }
+  // 🏠 gone home for the night: out of the Winner Stays line, on the roster with their results
+  function sendHome(id) {
+    var p = getPlayer(id);
+    if (!p || p.playing) return;
+    p.away = true;
+    saveQueue(effectiveQueue());
+    saveState();
+    renderAll();
+    showToast(T("playersSheet.wentHome", { name: p.name }), "🏠 ");
+  }
   function togglePlaying(id) {
     var p = getPlayer(id);
     if (!p) return;
+    // (↩ back from home: at the back of the line)
+    if (p.away) {
+      p.away = false;
+      var back = effectiveQueue().filter(function (q) { return q.id !== p.id; });
+      back.push(p);
+      saveQueue(back);
+      saveState();
+      renderAll();
+      showToast(T("playersSheet.backInLine", { name: p.name }), "↩ ");
+      return;
+    }
     var queueActive = !quickCounterMode && state.currentGame.mode === "individual" && state.currentGame.queueEnabled;
 
     if (p.playing) {
@@ -10537,9 +10808,13 @@
         showToast(T("toast.queuePlayerBumped", { name: p.name }));
         return;
       }
+      // (teams: to the side with fewer at the table, A on a tie - "one each in turn", as the sheet says; it was always A:
+      // the UX test of 2026-12-08 brought two in and both joined A)
+      // (a team waiting its turn - C, D... - keeps its letter)
+      if (state.currentGame.mode === "teams") { if (!p.teamId || p.teamId === "A" || p.teamId === "B") p.teamId = teamForNewcomer(); }
+      else if (!p.teamId) p.teamId = "A";
       p.playing = true;
       p.balls = 0;
-      if (!p.teamId) p.teamId = "A";
       if (queueActive) saveQueue(effectiveQueue());
       // (someone new mid-race: asked about a 🏁 second race, before Winner
       // Stays can come on by itself - see askAboutNewcomer)
@@ -11518,6 +11793,8 @@
   // celebrateTournamentWin), unless Celebrations is Off.
   var WIN_BANNER_MS = 8000;
   var TAP_GUARD_MS = 600;
+  var RACK_TAP_GAP_MS = 500; // (two real taps on a rack game's + closer than this: one rack - see buildBallControls)
+  var lastRackTapAt = 0;
   var CELEBRATIONS_KEY = "poolMasterCounter.celebrations.v1";
   var lastTap = { at: 0, x: -1, y: -1 };
   document.addEventListener("pointerdown", function (e) {
@@ -12211,6 +12488,8 @@
     // pushRaceToChallonge)
     lastTournamentWinSnapshot.raceNames = names;
     lastTournamentWinSnapshot.raceTarget = target;
+    // the final score, one against one: "Linda 3 – 1 Frank" - on the screen, then left on the board (raceFinalLine)
+    var finalScore = raceFinalScore(lastTournamentWinSnapshot, winnerIds);
 
     // Save this tournament's game history to per-player stats before the
     // reset below wipes state.gameHistory, then start the next one fresh.
@@ -12222,7 +12501,11 @@
     });
     var info = rotationStatusInfo();
 
-    milestoneHeadline.textContent = TP("milestone.headline", count, { names: names, count: count, target: target });
+    // (a race, said as one - "won the tournament with 3 wins! (race-to 3)" read as jargon in the UX test of 2026-12-08)
+    milestoneHeadline.textContent = T("milestone.raceHeadline", { names: names, target: target });
+    milestoneScore.textContent = finalScore || "";
+    milestoneScore.classList.toggle("hidden", !finalScore);
+    raceFinalLine = finalScore ? T("milestone.raceFinal", { score: finalScore }) : T("banner.raceWon", { names: names, target: target });
 
     milestoneDetails.innerHTML = "";
     milestoneDetails.appendChild(playerStatsListRow(T("milestone.players"), playerNames, true));
@@ -12257,27 +12540,34 @@
   }
 
   // A race or tournament won: its full-screen moment - once the finger
-  // that won it has lifted (nothing appears under a tap for TAP_GUARD_MS),
-  // closing itself after MILESTONE_AUTO_CLOSE_MS unless someone's using it
-  // (Undo, Push, Rematch...). Celebrations Off: just a line in the banner.
-  var MILESTONE_AUTO_CLOSE_MS = 6000;
+  // that won it has lifted (nothing appears under a tap for TAP_GUARD_MS).
+  // Celebrations Off: just a line in the banner, kept there.
+  // (2026-12-08, the UX test: the winner never saw it - the rack's banner lay over it and it closed itself after 6 s:
+  // now it waits for Nice! or Rematch, the banner out of its way, and the final score stays on the board after)
   var milestoneAutoCloseTimer = null;
+  var raceFinalLine = null; // "🏆 Linda won the race 3 – 1" - left on the board once the screen closes
   function showMilestoneMoment(bannerText) {
     if (celebrationsLevel() === "off") {
-      showBannerNotice(bannerText);
+      showBannerNotice(raceFinalLine || bannerText, true);
+      raceFinalLine = null;
       playTournamentChampionSound();
       return;
     }
     afterTapGuard(function () {
+      if (winBannerShowsGame()) hideWinBanner(); // (its balls left are on this screen)
       milestoneOverlay.classList.remove("hidden");
       playTournamentChampionSound();
-      if (milestoneAutoCloseTimer) clearTimeout(milestoneAutoCloseTimer);
-      milestoneAutoCloseTimer = setTimeout(function () {
-        milestoneAutoCloseTimer = null;
-        if (milestoneOverlay.classList.contains("hidden") || !confirmModalOverlay.classList.contains("hidden")) return;
-        closeMilestone();
-      }, MILESTONE_AUTO_CLOSE_MS);
     });
+  }
+  // "Linda 3 – 1 Frank": the winner's wins and the one they beat, from the race as it ended (null: not one against one)
+  function raceFinalScore(snapshot, winnerIds) {
+    if (!snapshot || !winnerIds || winnerIds.length !== 1) return null;
+    var seated = (snapshot.seats || []).filter(function (s) { return s.playing; }).map(function (s) { return s.id; });
+    var others = seated.filter(function (id) { return id !== winnerIds[0]; });
+    var winner = getPlayer(winnerIds[0]), loser = others.length === 1 ? getPlayer(others[0]) : null;
+    if (!winner || !loser) return null;
+    var wins = snapshot.playerWins || {};
+    return winner.name + " " + (wins[winner.id] || 0) + " – " + (wins[loser.id] || 0) + " " + loser.name;
   }
   // (someone using the screen: it stays)
   milestoneOverlay.addEventListener("pointerdown", function () {
@@ -12288,7 +12578,11 @@
   function closeMilestone() {
     if (milestoneAutoCloseTimer) clearTimeout(milestoneAutoCloseTimer);
     milestoneAutoCloseTimer = null;
+    var wasOpen = !milestoneOverlay.classList.contains("hidden");
     milestoneOverlay.classList.add("hidden");
+    // (the result left on the board until the next rack)
+    if (wasOpen && raceFinalLine) showBannerNotice(raceFinalLine, true);
+    raceFinalLine = null;
     milestoneBalls.entry = null;
     milestoneBalls.typed = "";
     lastTournamentWinSnapshot = null;
@@ -17887,7 +18181,8 @@
   // something that changes after the field is built (e.g. the Contact
   // Sheet) always reflects the current list, not a stale snapshot taken
   // at page-load.
-  function wireNameAutocomplete(input, list, getCandidates) {
+  // onPick (optional): called with the name picked from the list, once it's in the box
+  function wireNameAutocomplete(input, list, getCandidates, onPick) {
     function closeList() {
       list.classList.add("hidden");
       list.innerHTML = "";
@@ -17928,6 +18223,7 @@
           input.value = name;
           input.dispatchEvent(new Event("input", { bubbles: true }));
           closeList();
+          if (onPick) onPick(name);
         });
         list.appendChild(li);
       });
@@ -17983,7 +18279,7 @@
   // building a new one - wraps it in the positioning wrapper the
   // dropdown needs in place, leaving the input itself (and every
   // existing listener/reference tied to its id) untouched.
-  function attachNameAutocomplete(input, getCandidates) {
+  function attachNameAutocomplete(input, getCandidates, onPick) {
     var wrapper = document.createElement("div");
     wrapper.className = "name-autocomplete";
     input.parentNode.insertBefore(wrapper, input);
@@ -17993,7 +18289,7 @@
     list.className = "name-autocomplete-list hidden";
     wrapper.appendChild(list);
 
-    wireNameAutocomplete(input, list, getCandidates);
+    wireNameAutocomplete(input, list, getCandidates, onPick);
   }
 
   // Email/phone only make sense for someone actually about to be
@@ -26076,6 +26372,8 @@
     if (noStatsMode) return false;
     var names = currentRosterNames();
     if (names.length === 0) return false;
+    // (said only when it says something: not for Player 1 and Player 2, nor over the board's first tips)
+    if (boardTipsPending() || names.every(isPlaceholderName)) silent = true;
     var normalizedNames = names.map(normalizeNameKey).sort();
     var alreadySaved = SAVED_ROSTERS.some(function (r) {
       var rNames = (r.players || []).map(normalizeNameKey).sort();
@@ -27519,6 +27817,7 @@
     var keepWinnerStays = !!sameGroup && !quickCounterMode && !!state.currentGame.queueEnabled;
     state.players.forEach(function (p) {
       p.playing = p.id === p1.id || p.id === p2.id;
+      delete p.away; // (a new game: everyone back from home)
     });
     p1.teamId = null;
     p2.teamId = null;
@@ -34866,9 +35165,14 @@
       entries = rawEntries.filter(function (e) {
         return e.gamesPlayed >= minGames;
       });
+      // (nobody with the period's games yet: everyone who played, on the same formula with a bar of one game, marked
+      // provisional - 2026-12-08, the UX test: "the leaderboard is empty for weeks… the argument can't be settled")
+      var provisional = !entries.length && rawEntries.some(function (e) { return e.gamesPlayed > 0; });
+      if (provisional) entries = rawEntries.filter(function (e) { return e.gamesPlayed > 0; });
       entries.minGames = minGames;
+      entries.provisional = provisional;
       entries.forEach(function (e) {
-        e.scoreBreakdown = computeLeaderboardScoreBreakdown(e, minGames);
+        e.scoreBreakdown = computeLeaderboardScoreBreakdown(e, provisional ? 1 : minGames);
         e.mvpScore = e.scoreBreakdown.total;
       });
       entries.sort(function (a, b) {
@@ -36412,6 +36716,8 @@
         var entries = withLeaderboardAsOf(historyNightEnd(day), method, data.ctx, function () {
           return computeLeaderboardEntries(period);
         });
+        // (a night before anyone had the period's games: no ranks, as before the provisional ranking - 2026-12-08)
+        if (entries.provisional) entries = [];
         data.names.forEach(function (n) {
           ranks[n][i] = null;
           scores[n][i] = null;
@@ -38084,8 +38390,11 @@
       b.setAttribute("aria-pressed", on ? "true" : "false");
     });
     leaderboardMethodHint.textContent = T(LEADERBOARD_METHOD_HINT_KEYS[method]);
-    leaderboardOnboardingNote.classList.toggle("hidden", !entries.waiting.length);
-    leaderboardOnboardingNote.textContent = entries.waiting.length ? leaderboardWaitingText(entries.waiting, mode) : "";
+    var lbNotes = [];
+    if (entries.provisional) lbNotes.push(T("leaderboard.provisionalNote", { minGames: entries.minGames }));
+    if (entries.waiting.length) lbNotes.push(leaderboardWaitingText(entries.waiting, mode));
+    leaderboardOnboardingNote.classList.toggle("hidden", !lbNotes.length);
+    leaderboardOnboardingNote.textContent = lbNotes.join(" ");
     leaderboardFormulaToggle.textContent = T(method === "mvp" ? "leaderboard.formulaToggle" : "leaderboard.howToggle");
     if (method === "mvp") {
       leaderboardFormulaNote.textContent = T("leaderboard.formulaNote", {
@@ -38243,6 +38552,26 @@
     if (!wasShown) trackAction("leaderboard_opened", function () { return { method: analyticsWord(leaderboardMethod()) }; });
   }
 
+  // ▶️ Back to the Game: the board itself, wherever the Leaderboard was opened from - the way back walked as ← does,
+  // then the board (2026-12-08, the UX test: from 🔍 Show all it went back to the full page's menu, not the game);
+  // with nobody at the table, back as ← goes
+  function leaderboardBackToGame() {
+    // (nobody at the table: the game is the full page, as before)
+    if (activePlayers().length < 2) { closeLeaderboardPage(); return; }
+    var toBoard = function () {
+      closeLeaderboardPage(true);
+      setFocusMode(true);
+      window.scrollTo(0, 0);
+    };
+    if (navStarted && navIdx > 0) {
+      var once = function () {
+        window.removeEventListener("popstate", once);
+        setTimeout(toBoard, 0);
+      };
+      window.addEventListener("popstate", once);
+      history.back();
+    } else toBoard();
+  }
   function closeLeaderboardPage(skipHistory) {
     if (!skipHistory) {
       navigateBack(function () { closeLeaderboardPage(true); });
@@ -40307,7 +40636,9 @@
     // Whatever period the page will actually open to (see
     // renderLeaderboardPage), so this gate can't wrongly skip - or
     // wrongly show an empty board for - a period that isn't "all".
-    if (computeLeaderboardEntries(leaderboardPeriod).length === 0) return;
+    // (only a real ranking: a provisional one - nobody with the period's games yet - waits to be asked for)
+    var shown = computeLeaderboardEntries(leaderboardPeriod);
+    if (shown.length === 0 || shown.provisional) return;
     openLeaderboardPage();
     // Showing it is itself the response to the idle stretch - without
     // this, the next 5-minute check (see the setInterval below) would
@@ -50823,12 +51154,8 @@
   btnLeaderboardBack.addEventListener("click", function () {
     closeLeaderboardPage();
   });
-  btnLeaderboardPlay.addEventListener("click", function () {
-    closeLeaderboardPage();
-  });
-  btnLeaderboardPlayTop.addEventListener("click", function () {
-    closeLeaderboardPage();
-  });
+  btnLeaderboardPlay.addEventListener("click", leaderboardBackToGame);
+  btnLeaderboardPlayTop.addEventListener("click", leaderboardBackToGame);
   btnLeaderboardShare.addEventListener("click", shareLeaderboard);
   btnLeaderboardHistory.addEventListener("click", function () {
     openHistoryPage();
@@ -51216,11 +51543,6 @@
   document.addEventListener("visibilitychange", function () {
     if (document.visibilityState === "visible") { renderBackupReminder(); renderCameraAccuracy(); }
   });
-  document.getElementById("btn-home-screen-tip-ok").addEventListener("click", function () {
-    try { localStorage.setItem(HOME_SCREEN_TIP_KEY, "1"); } catch (e) {}
-    document.getElementById("home-screen-tip").classList.add("hidden");
-  });
-  setTimeout(maybeShowHomeScreenTip, 2500);
   // the league's season and week, its season filter, a typed-in result (P23)
   document.getElementById("league-season-select").addEventListener("change", function (e) {
     leagueSeasonFilter = e.target.value;

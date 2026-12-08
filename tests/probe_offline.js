@@ -8,7 +8,7 @@
 // - persistent storage asked for at the first save, the answer shown in Backup & Restore;
 // - "💾 Last backup 9 days ago" under the top bar once games were played since; Later hides it for
 //   a day; Back up now backs up and it goes;
-// - an iPad in Safari: the Add to Home Screen tip once; Got it, and a reload doesn't show it again;
+// - an iPad in Safari: no Add to Home Screen pop-up (2026-12-08: the owner wants none);
 // - no page errors.
 // Its own file server on 4276.
 // usage: node tests/probe_offline.js [screenshot dir]
@@ -152,21 +152,11 @@ const IPAD_UA = "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1
     await seed(page, KIM_JO());
     await page.goto(BASE, { waitUntil: "networkidle2" });
     await sleep(3500);
-    const tip = await page.evaluate(() => ({ shown: !document.getElementById("home-screen-tip").classList.contains("hidden"), text: document.getElementById("home-screen-tip").textContent }));
-    if (OUT) await page.screenshot({ path: path.join(OUT, "home_screen_tip.png") });
-    await page.click("#btn-home-screen-tip-ok");
-    await page.reload({ waitUntil: "networkidle2" });
-    await sleep(3500);
-    const again = await page.evaluate(() => !document.getElementById("home-screen-tip").classList.contains("hidden"));
-    check("an iPad in Safari: the Add to Home Screen tip once; Got it, and a reload doesn't show it again", tip.shown && /Home Screen/.test(tip.text) && !again, { tip, again });
+    // (2026-12-08, the owner: "there should be NO popup "Add to your Home Screen"": gone - nothing about it on the page)
+    const tip = await page.evaluate(() => ({ el: !!document.getElementById("home-screen-tip"), text: /Add .{0,40}Home Screen/.test(document.body.innerText) }));
+    if (OUT) await page.screenshot({ path: path.join(OUT, "ipad_no_home_screen_tip.png") });
+    check("an iPad in Safari: no Add to Home Screen pop-up at all", !tip.el && !tip.text, tip);
     await ctx.close();
-    const desk = await fresh();
-    await seed(desk.page, KIM_JO());
-    await desk.page.goto(BASE, { waitUntil: "networkidle2" });
-    await sleep(3500);
-    const deskTip = await desk.page.evaluate(() => !document.getElementById("home-screen-tip").classList.contains("hidden"));
-    check("...not on a desktop browser", !deskTip);
-    await desk.ctx.close();
   }
 
   check("no page errors", errors.length === 0, errors);

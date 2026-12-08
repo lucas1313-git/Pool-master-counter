@@ -111,7 +111,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const race = [];
   for (let i = 0; i < 3; i++) race.push(await winRack("Kim"));
   check("Race to 3: no milestone after racks 1 and 2", !race[0].milestone && !race[1].milestone, race);
-  check("...the milestone exactly at 3: \"Kim won the tournament with 3 wins! (race-to 3)\", with the fanfare", race[2].milestone && /Kim won the tournament with 3 wins! \(race-to 3\)/.test(race[2].headline) && race[2].osc >= 40, race[2]);
+  check("...the milestone exactly at 3: \"Kim wins the race to 3!\", with the fanfare", race[2].milestone && /Kim wins the race to 3!/.test(race[2].headline) && race[2].osc >= 40, race[2]);
   st = await state();
   await closeMilestone();
   check("...Racing to shows 3 on the scoreboard", await page.evaluate(() => { const i = document.querySelector(".racing-to-input"); return !!i && i.value === "3"; }));

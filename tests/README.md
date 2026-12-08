@@ -551,7 +551,7 @@ Not part of the app - helpers for testing and for running this machine's own cop
   poolMasterCounter.stateDamaged.* (still after the fresh start's first save) and the app says so;
   persistent storage is asked for at the first save and Backup & Restore shows the answer;
   "💾 Last backup 9 days ago - 1 game since" under the top bar, Later hides it for a day, Back up
-  now backs up and it goes; an iPad in Safari gets the Add to Home Screen tip once (not a desktop).
+  now backs up and it goes; an iPad in Safari gets no Add to Home Screen pop-up (removed 2026-12-08).
   `node tests/probe_offline.js [screenshot dir]`.
 - **probe_multi_table.js** — many tables (P22) against server/server.js on 4277 (a throwaway HOME):
   8 players round robin in rounds (7 of 4, everyone once a round); 3 tables fill themselves with six
