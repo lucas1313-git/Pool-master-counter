@@ -656,6 +656,17 @@ const byName = (list, n) => list.find((p) => p.name === n) || {};
     check("✏️ in a Club, a name tapped on the board: the list offers my Clubs' players (Moe of Bill's Club) - " + JSON.stringify(boardList && boardList.items),
       !!boardList && boardList.items.indexOf("Moe") !== -1, boardList);
 
+    // 🍺 Play in a bar, signed in, in Bar Night: the Club played for at the top - my Clubs and this device, Bar Night picked
+    await a1.goto(ORIGIN + "/index.html?start=bar", { waitUntil: "networkidle2" });
+    const barPick = await until(() => a1.evaluate(() => {
+      const sel = document.getElementById("bar-club-pick");
+      return document.body.classList.contains("bar-mode") && !sel.classList.contains("hidden") && sel.options.length >= 3 && { picked: sel.options[sel.selectedIndex].textContent, all: [...sel.options].map((o) => o.textContent) };
+    }), 10000, 300);
+    check("🍺 Play in a bar in a Club: the Club played for, to pick - " + JSON.stringify(barPick),
+      !!barPick && barPick.picked === "🏛 Bar Night · " + fresh.space.serial && barPick.all.includes("🏛 Bill's Club · " + billSerial) && barPick.all.includes("📱 This device only"), barPick);
+    await a1.evaluate(() => document.getElementById("btn-bar-exit").click());
+    await sleep(300);
+
     // 📇 🏛 Show: one of my Clubs' players - Bill's Club: Luc (on this sheet), Bob and Kim (on the board), Moe (only on its roster)
     const navs = [];
     const cdp = await a1.target().createCDPSession();

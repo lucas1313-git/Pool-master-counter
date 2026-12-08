@@ -40,7 +40,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const LANGS = ["english", "french", "spanish", "tagalog", "cantonese"];
 const DICT = {};
 LANGS.forEach((l) => { DICT[l] = JSON.parse(fs.readFileSync(path.join(REPO, "languages", l + ".json"), "utf8")); });
-const BUTTONS = [["welcome-play", "play", "welcome.play"], ["welcome-counter", "play?start=counter", "welcome.counter"], ["welcome-eight-ball", "play?start=8ball", "welcome.eightBall"],
+const BUTTONS = [["welcome-play", "play", "welcome.play"], ["welcome-bar", "play?start=bar", "welcome.bar"], ["welcome-counter", "play?start=counter", "welcome.counter"], ["welcome-eight-ball", "play?start=8ball", "welcome.eightBall"],
   ["welcome-tournament", "play?start=tournament", "welcome.tournament"], ["welcome-league", "play?start=league", "welcome.league"]];
 
 (async () => {
@@ -134,7 +134,7 @@ const BUTTONS = [["welcome-play", "play", "welcome.play"], ["welcome-counter", "
       check("the page: " + p.starts.map((s) => s.text + " (" + s.href + ")").join(", ") + " - in that order, each its own id",
         JSON.stringify(p.starts.map((s) => [s.id, s.href, s.text])) === JSON.stringify(BUTTONS.map((b) => [b[0], b[1], DICT.english[b[2]]])), p.starts);
       check("...big enough to hit at the table: " + p.starts.map((s) => s.h).join(", ") + "px tall", p.starts.every((s) => s.h >= 56), p.starts);
-      check("...then \"" + (p.what && p.what.text) + "\" to " + (p.what && p.what.href) + " (the marketing pages), under the five", p.what && p.what.href === "rack-em/" && p.what.text === DICT.english["welcome.whatIs"] && p.what.t > p.lastStart, p.what);
+      check("...then \"" + (p.what && p.what.text) + "\" to " + (p.what && p.what.href) + " (the marketing pages), under the six", p.what && p.what.href === "rack-em/" && p.what.text === DICT.english["welcome.whatIs"] && p.what.t > p.lastStart, p.what);
       check("...and the About page still a small link (" + (p.about && p.about.href) + ")", p.about && p.about.href === "about", p.about);
       check("Sign in and Create an account at the top right (" + JSON.stringify([p.signin, p.signup]) + "); 👤 Your account not shown",
         p.signin && p.signup && p.signin.text === "Sign in" && p.signin.href === "signin" && p.signup.href === "signup" && p.signin.r > p.width - 40 && p.signin.t < 40 && p.signup.t < 40 && p.signup.l > p.width / 2 && !p.account, p);
@@ -232,6 +232,42 @@ const BUTTONS = [["welcome-play", "play", "welcome.play"], ["welcome-counter", "
       const a = await app(page);
       check("new device, Play 8-Ball: " + a.cards.join(" v ") + ", \"" + a.status + "\" (" + a.game + "), no first-launch screen or wizard",
         a.board && a.cards.join() === "Player 1,Player 2" && a.game === "8ball rack 1 individual 1" && /^8-Ball/.test(a.status) && !a.firstRun && !a.wizard && !a.welcome && a.search === "", a);
+    }
+    // 🍺 Play in a bar (2026-12-08, the owner: "super pure, no text overlap or long lines of text, i just need the score
+    // and the names, and a select to what club we are playing"): 8-Ball on the bare board - on an iPhone held upright,
+    // the two cards one above the other, a one-line name and the score each, only ↩ and ✕ above (signed out: no Club
+    // to pick), no tips, no banner; a tap on a card wins its rack; ✕ the usual board; a reload keeps it
+    {
+      const page = await fresh({ viewport: { width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 } });
+      await go(page, "welcome-bar");
+      const a = await app(page);
+      const bare = () => page.evaluate(() => {
+        const shown = (el) => !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden";
+        const cards = [...document.querySelectorAll("#scoreboard .player-panel")].map((c) => c.getBoundingClientRect());
+        const visibleText = [...document.querySelectorAll("#scoreboard .player-panel *")].filter((el) => shown(el) && el.children.length === 0 && el.textContent.trim()).map((el) => el.textContent.trim());
+        const topbar = [...document.querySelectorAll("#board-topbar button, #board-topbar select, #board-topbar a")].filter(shown).map((b) => b.id);
+        const names = [...document.querySelectorAll("#scoreboard .player-name")].map((n) => ({ h: Math.round(n.getBoundingClientRect().height), lh: parseFloat(getComputedStyle(n).fontSize) }));
+        return { bar: document.body.classList.contains("bar-mode"), stacked: cards.length === 2 && cards[1].top >= cards[0].bottom - 1 && Math.abs(cards[0].left - cards[1].left) < 2, visibleText, topbar,
+          oneLine: names.every((n) => n.h < n.lh * 1.6), tips: shown(document.getElementById("board-tips")), banner: shown(document.getElementById("win-banner")), scroll: document.documentElement.scrollWidth > innerWidth };
+      });
+      let b = await bare();
+      if (OUT) await page.screenshot({ path: path.join(OUT, "bar_board.png") });
+      check("🍺 Play in a bar (an iPhone upright): 8-Ball, the bare board - two cards stacked, only names and scores on them (" + b.visibleText.join(" · ") + "), only ↩ ✕ above, no tips, no banner",
+        a.game === "8ball rack 1 individual 1" && b.bar && b.stacked && b.visibleText.join() === "Player 1,0,Player 2,0" && b.topbar.join() === "btn-bar-undo,btn-bar-exit" && b.oneLine && !b.tips && !b.banner && !b.scroll, { a, b });
+      const pt = await page.evaluate(() => { const r = document.querySelectorAll("#scoreboard .player-panel")[1].getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height * 0.85 }; });
+      await page.touchscreen.tap(pt.x, pt.y);
+      await sleep(800);
+      b = await bare();
+      const games = await page.evaluate(() => JSON.parse(localStorage.getItem("poolMasterCounter.state.v2")).gameHistory.length);
+      check("...a tap on the bottom card: its rack (" + b.visibleText.join(" · ") + "), still no banner", games === 1 && b.visibleText.join() === "Player 1,0,Player 2,1" && !b.banner, { games, b });
+      await page.reload({ waitUntil: "networkidle2" });
+      await sleep(1000);
+      b = await bare();
+      check("...a reload keeps the bar board", b.bar && b.topbar.join() === "btn-bar-undo,btn-bar-exit", b);
+      await page.click("#btn-bar-exit");
+      await sleep(500);
+      b = await bare();
+      check("...✕: the usual board again", !b.bar && b.topbar.indexOf("btn-quick-settings") !== -1, b);
     }
     {
       const page = await fresh();

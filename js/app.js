@@ -6425,13 +6425,7 @@
     plusBtn.setAttribute("aria-label", scoreButtonAria(1, player.name, quickCounterMode ? "points" : state.currentGame.unit, !quickCounterMode && state.currentGame.unit === "rack" && (state.currentGame.target || 1) <= 1));
     plusBtn.disabled = disabled || networkBlocked;
     plusBtn.addEventListener("click", function (e) {
-      // (a rack game: a second real tap on a + within RACK_TAP_GAP_MS of the last is the same finger bouncing, not
-      // another rack - the UX test of 2026-12-08 counted two racks from taps 350 ms apart)
-      if (!quickCounterMode && state.currentGame.unit === "rack" && e && e.isTrusted) {
-        var tapNow = Date.now();
-        if (tapNow - lastRackTapAt < RACK_TAP_GAP_MS) return;
-        lastRackTapAt = tapNow;
-      }
+      if (rackTapBounced(e)) return;
       // A direct tap on a card's own +/- (not the keypad) now also
       // selects that player - same as tapping their name/score - and
       // always speaks the change, per explicit request. Only the
@@ -6911,6 +6905,13 @@
     var panel = document.createElement("div");
     panel.className = "player-panel card-v2";
     panel.dataset.playerId = player.id;
+    // (🍺 the bar board: a tap anywhere on the card under its name wins the rack - the score's own tap does it too)
+    panel.addEventListener("click", function (e) {
+      if (!barMode || state.currentGame.unit !== "rack" || e.target.closest(".player-name, .stat-value, button, input, a")) return;
+      if (rackTapBounced(e)) return;
+      var plus = panel.querySelector(".card-plus-zone .btn-ball.plus");
+      if (plus && !plus.disabled) plus.click();
+    });
 
     // Built once per render, visibility/state toggled live by
     // updateCameraIconsOnScorecard on every camera event rather than
@@ -6935,6 +6936,7 @@
     name.addEventListener("click", function (e) {
       // (✏️ the name itself: a box to type in - unless the camera is asking who's shooting: then it answers that)
       if (e.target.closest(".player-name-text") && boardNameEditable() && unmatchedShooterBanner.classList.contains("hidden")) {
+        e.stopPropagation(); // (the tap stops here - the card under it, on the bar board, would take it for a rack)
         startBoardNameEdit(name, player);
         return;
       }
@@ -7013,9 +7015,10 @@
     value.type = "button";
     value.className = "stat-value keypad-select-trigger";
     value.setAttribute("aria-pressed", keypadSelectedPlayerId === player.id ? "true" : "false");
-    value.addEventListener("click", function () {
-      // (a rack game: the number wins them the rack, as their + - see numberWinsTheRack)
-      if (numberWinsTheRack()) {
+    value.addEventListener("click", function (e) {
+      // (a rack game: the number wins them the rack, as their + - see numberWinsTheRack; 🍺 on the bar board, always)
+      if (numberWinsTheRack() || (barMode && state.currentGame.unit === "rack")) {
+        if (rackTapBounced(e)) return;
         var plus = panel.querySelector(".card-plus-zone .btn-ball.plus");
         var lastGame = state.gameHistory[0];
         if (plus && !plus.disabled) plus.click();
@@ -7289,12 +7292,7 @@
     plus.setAttribute("aria-label", T("teams.plusAria", { team: name.textContent }));
     plus.disabled = opponentEmpty || networkBlocked;
     plus.addEventListener("click", function (e) {
-      // (a second real tap within RACK_TAP_GAP_MS: the same finger, one rack - as on a player's card)
-      if (state.currentGame.unit === "rack" && e && e.isTrusted) {
-        var tapNow = Date.now();
-        if (tapNow - lastRackTapAt < RACK_TAP_GAP_MS) return;
-        lastRackTapAt = tapNow;
-      }
+      if (rackTapBounced(e)) return;
       teamScore(teamId, 1);
     });
     plusZone.appendChild(plus);
@@ -9753,7 +9751,7 @@
   // ✏️ a name can be typed over, + scores, ⚙️ holds the rest - Next, Next, Got it
   var boardTipSteps = [], boardTipAt = 0;
   function showBoardTips() {
-    if (!featureOn("tips")) return; // (🧩 Tips hidden)
+    if (!featureOn("tips") || barMode) return; // (🧩 Tips hidden; 🍺 none on the bar board)
     try { if (localStorage.getItem(BOARD_TIPS_KEY) === "1") return; } catch (e) {}
     var plus = scoreboard.querySelector(".btn-ball.plus"), quick = document.getElementById("btn-quick-settings");
     if (!plus || !appRoot.classList.contains("focus-mode") || appRoot.classList.contains("hidden")) return;
@@ -9907,7 +9905,7 @@
   //   league" form, and the 🧙 Setup Tonight wizard opens as soon as the league is created (the wizard
   //   needs a league to set up).
   // A Tournaments or Leagues hidden in 🧩 Features is switched back on: the button asked to go there.
-  var START_INTENTS = ["counter", "8ball", "tournament", "league"];
+  var START_INTENTS = ["counter", "8ball", "bar", "tournament", "league"];
   var leagueWizardAfterCreate = false;
   function takeStartIntent() {
     var params;
@@ -9924,9 +9922,9 @@
   // Just before navStart: the game started, or the page's address set for navStart to open over the board
   // (Back is the board).
   function runStartIntent(want) {
-    if (want === "counter" || want === "8ball") {
+    if (want === "counter" || want === "8ball" || want === "bar") {
       if (cloudViewOnly()) return; // (a player's device in a Club: the board as it is)
-      startFrontPageGame(want === "counter" ? "custom" : "8ball");
+      startFrontPageGame(want === "counter" ? "custom" : "8ball", want === "bar");
       return;
     }
     var feature = want === "tournament" ? "tournaments" : "leagues";
@@ -9954,7 +9952,8 @@
     var seated = activePlayers();
     return seated.length >= 2 && seated[0].id !== seated[1].id ? [seated[0], seated[1]] : null;
   }
-  function startFrontPageGame(gameType) {
+  function startFrontPageGame(gameType, bar) {
+    setBarMode(!!bar);
     var pair = frontPagePair();
     exportAllPlayerStats();
     var a = pair ? pair[0] : resolveOrCreateQuickGamePlayer(T("firstRun.player1")), b = pair ? pair[1] : resolveOrCreateQuickGamePlayer(T("firstRun.player2"));
@@ -9972,7 +9971,83 @@
       else localStorage.setItem(QUICK_GAME_RACE_KEY, keptRace);
     } catch (e) {}
     markOnboardingSeen();
-    setTimeout(showBoardTips, 450);
+    if (!bar) setTimeout(showBoardTips, 450);
+  }
+
+  // ---- 🍺 Play in a bar: the bare board ----
+  // (2026-12-08, the owner: "I need the UI for iphone vertical on play 8 ball option to be super pure, no text overlap
+  // or long lines of text, i just need the score and the names, and a select to what club we are playing" - "it would
+  // be a special button: play in a bar"). body.bar-mode: the two cards one above the other, each its name (typed over
+  // - startBoardNameEdit) and its score, a tap anywhere under the name wins the rack; no banner, no tips, no labels;
+  // the strip above: the Club played for (🏛 switched as ☁️ Where your data lives does it - cloudUseSpace /
+  // cloudPickLocal), ↩ and ✕ back to the usual board. Kept on this device through a reload (a Club switched).
+  var BAR_MODE_KEY = "poolMasterCounter.barMode.v1";
+  var barMode = false;
+  function setBarMode(on) {
+    barMode = !!on;
+    document.body.classList.toggle("bar-mode", barMode);
+    try {
+      if (barMode) localStorage.setItem(BAR_MODE_KEY, "1");
+      else localStorage.removeItem(BAR_MODE_KEY);
+    } catch (e) {}
+    if (barMode) {
+      setFocusMode(true);
+      renderBarClubPick();
+    }
+    if (scoreboard) scheduleFitScoreDigits();
+  }
+  // the Club played for: my Clubs (signed in), and this device; nothing to pick - no select
+  function renderBarClubPick() {
+    var pick = document.getElementById("bar-club-pick");
+    if (!barMode || !cloudReady()) { pick.classList.add("hidden"); return; }
+    barAccount().then(function (acct) {
+      var spaces = acct && acct.user ? acct.spaces || [] : [];
+      pick.classList.toggle("hidden", !spaces.length);
+      if (!spaces.length) return;
+      var here = cloudIsOnline() ? clubSpaceNow() : null;
+      pick.textContent = "";
+      spaces.forEach(function (sp) {
+        var o = document.createElement("option");
+        o.value = sp.id;
+        o.textContent = "🏛 " + clubNameWithSerial(sp);
+        pick.appendChild(o);
+      });
+      var local = document.createElement("option");
+      local.value = "";
+      local.textContent = T("bar.thisDevice");
+      pick.appendChild(local);
+      pick.value = here ? here.id : "";
+    });
+  }
+  // (the account as ☁️ Where your data lives reads it - kept there too, for its switching)
+  function barAccount() {
+    if (cloudAccount && cloudAccount.user) return Promise.resolve(cloudAccount);
+    return window.PMCCloud.available().then(function (yes) {
+      if (!yes) return null;
+      return window.PMCCloud.me().then(function (user) {
+        if (!user || user.error) return null;
+        var none = function () { return []; };
+        return Promise.all([window.PMCCloud.spaces(), window.PMCCloud.requests().then(null, none), window.PMCCloud.inviteRequests().then(null, none)]).then(function (r) {
+          cloudAccount = { user: user, spaces: r[0].spaces, siteManager: r[0].siteManager || user.siteManager === true, requests: r[1], inviteRequests: r[2] };
+          return cloudAccount;
+        });
+      });
+    }).then(null, function () { return null; });
+  }
+  function wireBarMode() {
+    document.getElementById("btn-bar-undo").addEventListener("click", boardUndo);
+    document.getElementById("btn-bar-exit").addEventListener("click", function () { setBarMode(false); renderAll(); });
+    document.getElementById("bar-club-pick").addEventListener("change", function (e) {
+      var here = cloudIsOnline() ? clubSpaceNow() : null, want = e.target.value;
+      if ((here ? here.id : "") === want) return;
+      if (!want) { cloudPickLocal(); setTimeout(renderBarClubPick, 0); return; }
+      var sp = (cloudAccount && cloudAccount.spaces || []).filter(function (s) { return s.id === want; })[0];
+      if (sp) cloudUseSpace(sp);
+      renderBarClubPick(); // (back to what's true until the switch is done - it reloads the page)
+    });
+    var kept = false;
+    try { kept = localStorage.getItem(BAR_MODE_KEY) === "1"; } catch (e) {}
+    if (kept) setBarMode(true);
   }
 
   function wireBoardHome() {
@@ -10038,6 +10113,7 @@
     });
     wireQuickSettings();
     wireAccountMenu();
+    wireBarMode();
     document.getElementById("btn-back-to-board").addEventListener("click", function () {
       setFocusMode(true);
       window.scrollTo(0, 0);
@@ -11501,6 +11577,7 @@
     var btn = document.getElementById("btn-board-undo");
     if (!btn) return;
     btn.disabled = !undoStack.length && !lastTournamentWinSnapshot;
+    document.getElementById("btn-bar-undo").disabled = btn.disabled; // (🍺 the bar board's ↩)
   }
 
   function boardUndo() {
@@ -11793,8 +11870,18 @@
   // celebrateTournamentWin), unless Celebrations is Off.
   var WIN_BANNER_MS = 8000;
   var TAP_GUARD_MS = 600;
-  var RACK_TAP_GAP_MS = 500; // (two real taps on a rack game's + closer than this: one rack - see buildBallControls)
+  var RACK_TAP_GAP_MS = 500; // (two real taps on a rack game's + closer than this: one rack - see rackTapBounced)
   var lastRackTapAt = 0;
+  // A real tap that wins a rack, coming within RACK_TAP_GAP_MS of the last: the same finger bouncing, not another rack
+  // (the UX test of 2026-12-08 counted two racks from taps 350 ms apart) - true: let it go. A click from the code, or
+  // a points game (taps add up quickly there), is never one.
+  function rackTapBounced(e) {
+    if (quickCounterMode || state.currentGame.unit !== "rack" || !e || !e.isTrusted) return false;
+    var tapNow = Date.now();
+    if (tapNow - lastRackTapAt < RACK_TAP_GAP_MS) return true;
+    lastRackTapAt = tapNow;
+    return false;
+  }
   var CELEBRATIONS_KEY = "poolMasterCounter.celebrations.v1";
   var lastTap = { at: 0, x: -1, y: -1 };
   document.addEventListener("pointerdown", function (e) {
@@ -27601,7 +27688,7 @@
     closeWizard();
     setFocusMode(true);
     trackAction("game_started", function () { return Object.assign({ kind: "wizard", players_count: activePlayers().length, race_target: state.raceToWinsTarget || 1 }, analyticsGameParams()); });
-    if (!boardTipsPending()) showToast(T("toast.letsPlay"));
+    if (!boardTipsPending() && !barMode) showToast(T("toast.letsPlay"));
   }
 
   // Shared by startQuickCounter and startJustACounter - flips on the
@@ -27837,7 +27924,7 @@
     startNewSession(true, "new_game");
     setFocusMode(true);
     trackAction("game_started", function () { return Object.assign({ kind: noStatsMode ? "quick_no_names" : "quick", players_count: activePlayers().length }, analyticsGameParams()); });
-    if (!boardTipsPending()) showToast(T("toast.letsPlay"));
+    if (!boardTipsPending() && !barMode) showToast(T("toast.letsPlay"));
     if (line.length) showBannerNotice(T("winnerStays.autoOn", { game: GAME_TYPES[state.currentGame.gameType].label, a: p1.name, b: p2.name, next: line[0].name }));
   }
 
