@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { applyMigrations, MIGRATIONS_DIR, NodeSqliteDatabase } from '../src/node/sqlite.ts';
 import { cleanupSpaces } from '../src/space-store.ts';
 import { GAME_PLAYER_ROW_BYTES, GAME_ROW_BYTES } from '../src/club-store.ts';
+import { gameWeight, rating } from '../src/rating.ts';
 import type { Harness } from './helpers.ts';
 import { addPlayer, assertRatingsReplay, clubWorld, nextTs, recordGame, recordOk } from './club-helpers.ts';
 import { count, createSpace, expectStatus, handOver, person, roleIn, spaceHarness } from './space-helpers.ts';
@@ -326,11 +327,54 @@ describe('the Club Leaderboard (decision 3): its own games, the one rating', () 
     assert.equal(b.ratingGames, 3, 'the rating counts every Club');
     assert.equal(b.methodGames.length, 2);
     assert.deepEqual(Object.keys(b.methodGames[0]).sort(), ['names', 'opp', 'ts', 'won']);
-    assert.equal(b.methodGames[0].opp, l.rating);
+    // (the methods' opponents at their Club rating - this Club's games alone)
+    assert.equal(b.methodGames[0].opp, l.club.rating);
     const bar = (await w.barOwner.client.get(`/spaces/${w.barId}/leaderboard`)).json.players;
     assert.deepEqual(bar.find((p: any) => p.playerId === luc).games, 1);
     assert.equal(bar.find((p: any) => p.playerId === luc).rating, l.rating);
     assert.equal((await w.outsider.client.get(`/spaces/${w.spaceId}/leaderboard`)).status, 404);
+  });
+
+  it("the Club's own rating: the same rules over that Club's games alone, every one before `to`", async () => {
+    const w = await clubWorld(h);
+    const luc = await addPlayer(w.owner.client, w.spaceId, 'Luc');
+    const bob = await addPlayer(w.owner.client, w.spaceId, 'Bob');
+    const kim = await addPlayer(w.owner.client, w.spaceId, 'Kim');
+    expectStatus(await w.owner.client.post(`/spaces/${w.barId}/players`, { name: 'Luc', playerId: luc }), 200);
+    expectStatus(await w.owner.client.post(`/spaces/${w.barId}/players`, { name: 'Bob', playerId: bob }), 200);
+    // at Joe's, Bob beats Luc twice and Kim once; at the bar, Luc beats Bob three times
+    const day = 24 * 60 * 60 * 1000;
+    const at = (n: number) => new Date(h.now - (10 - n) * day).toISOString();
+    await recordOk(w.manager.client, w.spaceId, { winners: [bob], losers: [luc], ts: at(1) });
+    await recordOk(w.owner.client, w.barId, { winners: [luc], losers: [bob], ts: at(2) });
+    await recordOk(w.manager.client, w.spaceId, { winners: [bob], losers: [luc], ts: at(3) });
+    await recordOk(w.owner.client, w.barId, { winners: [luc], losers: [bob], ts: at(4) });
+    await recordOk(w.owner.client, w.barId, { winners: [luc], losers: [bob], ts: at(5) });
+    await recordOk(w.manager.client, w.spaceId, { winners: [bob], losers: [kim], ts: at(6) });
+    const joe = new Map((await w.owner.client.get(`/spaces/${w.spaceId}/leaderboard`)).json.players.map((p: any) => [p.playerId, p])) as Map<string, any>;
+    const bar = new Map((await w.owner.client.get(`/spaces/${w.barId}/leaderboard`)).json.players.map((p: any) => [p.playerId, p])) as Map<string, any>;
+    // the same games replayed by the app's rules, one Club's alone
+    const own = (games: Array<[string, string]>) => {
+      const book: any = {};
+      games.forEach(([w2, l2], i) => rating.rateGame(book, { ts: at(i), winners: [w2], losers: [l2], team: false, rotating: false, weight: gameWeight('8ball', 1, 'rack') }, { exact: true }));
+      return book;
+    };
+    const joeBook = own([[bob, luc], [bob, luc], [bob, kim]]);
+    const barBook = own([[luc, bob], [luc, bob], [luc, bob]]);
+    assert.deepEqual([joe.get(bob).club.rating, joe.get(bob).club.ratingGames], [joeBook[bob].rating, 3]);
+    assert.deepEqual([joe.get(luc).club.rating, joe.get(luc).club.ratingGames], [joeBook[luc].rating, 2]);
+    assert.deepEqual([bar.get(luc).club.rating, bar.get(luc).club.ratingGames], [barBook[luc].rating, 3]);
+    assert.ok(joe.get(bob).club.rating > 400 && bar.get(bob).club.rating < 400, "Bob: up at Joe's, down at the bar");
+    assert.equal(joe.get(luc).ratingGames, 5, 'the one rating still counts every Club');
+    assert.equal(joe.get(bob).club.provisional, true);
+    assert.equal(joe.get(bob).club.onboarded, false);
+    // (Kim plays only at Joe's - her Club rating still differs from her one rating: there, Bob came with his bar games)
+    assert.deepEqual([joe.get(kim).club.rating, joe.get(kim).club.ratingGames], [joeBook[kim].rating, 1]);
+    assert.notEqual(joe.get(kim).club.rating, joe.get(kim).rating);
+    // ordered by the Club's rating; a period's end leaves out the games after it
+    assert.equal((await w.owner.client.get(`/spaces/${w.spaceId}/leaderboard`)).json.players[0].playerId, bob);
+    const early = (await w.owner.client.get(`/spaces/${w.spaceId}/leaderboard?to=${Date.parse(at(2))}`)).json.players.find((p: any) => p.playerId === bob);
+    assert.deepEqual([early.club.rating, early.club.ratingGames], [own([[bob, luc]])[bob].rating, 1]);
   });
 });
 

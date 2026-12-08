@@ -6904,6 +6904,10 @@ input[type="number"].title-number-input,
 /* 🏛 the Contact sheet in the online database: "Show" one Club's players (js/app.js contactSheetClubRender) */
 .contact-sheet-club-row { align-items: center; }
 .contact-sheet-club-label { font-weight: 700; white-space: nowrap; }
+/* 🏆 the Leaderboard's 🏛 picker: which of my Clubs' Leaderboard (js/app.js renderClubLeaderboardPicker) */
+.leaderboard-club-row { align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.leaderboard-club-label { font-weight: 700; white-space: nowrap; }
+.leaderboard-club-pick { flex: 1 1 200px; min-width: 0; min-height: 44px; font-size: 1rem; }
 /* 📇 ➕ Add a player at the top of the Contact sheet: the name box widest, the rest wrap under on a phone */
 .contact-sheet-add { margin: 0 0 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.12)); }
 .contact-sheet-add-title { margin: 0 0 8px; font-weight: 800; font-size: 1.05rem; }

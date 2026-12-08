@@ -520,3 +520,59 @@ export async function countedGamesForReplay(db: SqlDatabase): Promise<Array<{ id
     };
   });
 }
+
+/** A Club's own ratings: games read a page at a time. */
+const CLUB_ONLY_PAGE = 2_000;
+
+/**
+ * A Club's own ratings (2026-12-07, the owner: "i want to be able to see the leaderboard by Club it should use the
+ * score, events and performances of the players when they were performing in the Club"): the same rules replayed over
+ * this Club's counted games alone - everyone from the start, nothing from other Clubs - before `to`, in (played_at,
+ * ord) order, as the one rating's walk takes them. Worked out when asked (its Leaderboard), nothing stored: what it
+ * reads is the Club's games and their players, a page at a time.
+ */
+export async function clubOnlyRatings(db: SqlDatabase, spaceId: string, to: number): Promise<Map<string, State>> {
+  const states = new Map<string, State>();
+  let after = { at: -1, ord: -1 };
+  for (;;) {
+    const { results } = await db
+      .prepare(
+        `SELECT g.id, g.played_at, g.ord, g.is_team, g.rotating, g.weight, gp.player_id, gp.won
+           FROM (SELECT id, played_at, ord, is_team, rotating, weight FROM games
+                  WHERE space_id = ?1 AND counted = 1 AND played_at < ?2 AND (played_at, ord) > (?3, ?4)
+                  ORDER BY played_at, ord LIMIT ?5) AS g
+           JOIN game_players gp ON gp.game_id = g.id
+          ORDER BY g.played_at, g.ord, gp.player_id`,
+      )
+      .bind(spaceId, to, after.at, after.ord, CLUB_ONLY_PAGE)
+      .all<GameRow & { player_id: string; won: number }>();
+    let i = 0;
+    let games = 0;
+    while (i < results.length) {
+      const g = results[i]!;
+      const players: Array<{ player_id: string; won: number }> = [];
+      while (i < results.length && results[i]!.id === g.id) players.push(results[i++]!);
+      games += 1;
+      after = { at: g.played_at, ord: g.ord };
+      const mini: RatingBook = {};
+      for (const r of players) {
+        const s = states.get(r.player_id) ?? { rating: DEFAULT_RATING, games: 0 };
+        mini[r.player_id] = { name: r.player_id, rating: s.rating, gamesPlayed: s.games, history: [] };
+      }
+      const applied = rateGame(mini, {
+        ts: msToTs(g.played_at),
+        winners: players.filter((r) => r.won === 1).map((r) => r.player_id),
+        losers: players.filter((r) => r.won === 0).map((r) => r.player_id),
+        team: g.is_team === 1,
+        rotating: g.rotating === 1,
+        weight: g.weight,
+      });
+      const moved = new Map(applied.map((c) => [c.key, c]));
+      for (const r of players) {
+        const c = moved.get(r.player_id);
+        if (c) states.set(r.player_id, { rating: c.rating, games: (states.get(r.player_id)?.games ?? 0) + 1 });
+      }
+    }
+    if (games < CLUB_ONLY_PAGE) return states;
+  }
+}

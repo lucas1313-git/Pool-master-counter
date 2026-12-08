@@ -466,8 +466,29 @@ const byName = (list, n) => list.find((p) => p.name === n) || {};
     const luc = byName(lbServer, "Luc"), bob = byName(lbServer, "Bob");
     const rowOf = (n) => lb && lb.rows.find((r) => r.name === n);
     check("🏆 Bar Night's Leaderboard says where its numbers come from: \"" + (lb && lb.note) + "\"", !!lb && lb.note.indexOf("Bar Night · " + fresh.space.serial) !== -1, lb);
-    check("...ranks the server's numbers: Luc " + (rowOf("Luc") || {}).stats + " (server: rating " + Math.round(luc.rating) + " from " + luc.ratingGames + " games in every Club, " + luc.games + " here)",
-      !!rowOf("Luc") && !!rowOf("Bob") && rowOf("Luc").stats.indexOf(Math.round(luc.rating) + " rating") !== -1 && rowOf("Bob").stats.indexOf(Math.round(bob.rating) + " rating") !== -1 && luc.ratingGames === 5 && luc.games === 3, { lb, luc, bob });
+    // (2026-12-07, the owner: "the leaderboard by Club ... should use the score, events and performances of the players
+    // when they were performing in the Club": the rating shown is Bar Night's own - its 3 games alone, not the 5 everywhere)
+    check("...ranks the server's numbers, the rating Bar Night's own: Luc " + (rowOf("Luc") || {}).stats + " (server: Club rating " + Math.round(luc.club.rating) + " from " + luc.club.ratingGames + " games here; " + Math.round(luc.rating) + " from " + luc.ratingGames + " in every Club)",
+      !!rowOf("Luc") && !!rowOf("Bob") && rowOf("Luc").stats.indexOf(Math.round(luc.club.rating) + " rating") !== -1 && rowOf("Bob").stats.indexOf(Math.round(bob.club.rating) + " rating") !== -1 && luc.club.ratingGames === 3 && luc.ratingGames === 5 && luc.games === 3 && Math.round(luc.club.rating) !== Math.round(luc.rating) && /the ratings too/.test(lb.note), { lb, luc, bob });
+    // 🏛 another of my Clubs' Leaderboard from the picker: Bill's Club, its own games and ratings
+    const billLb = (await A("GET", "/spaces/" + bill + "/leaderboard?from=" + weekFrom)).body.players;
+    const lbPicker = await until(() => a1.evaluate(() => {
+      const row = document.getElementById("leaderboard-club-row"), pick = document.getElementById("leaderboard-club-pick");
+      return row && !row.classList.contains("hidden") && pick.options.length >= 2 && { picked: pick.options[pick.selectedIndex].textContent, all: [...pick.options].map((o) => o.textContent) };
+    }), 10000, 300);
+    check("...🏛 Club: my Clubs to pick from, Bar Night picked - " + JSON.stringify(lbPicker),
+      !!lbPicker && lbPicker.picked === "Bar Night · " + fresh.space.serial && lbPicker.all.includes("Bill's Club · " + billSerial), lbPicker);
+    await a1.evaluate((id) => { const s = document.getElementById("leaderboard-club-pick"); s.value = id; s.dispatchEvent(new Event("change")); }, bill);
+    const lbBill = await until(() => a1.evaluate(() => {
+      const note = document.getElementById("leaderboard-club-note").textContent, hint = document.getElementById("leaderboard-empty-hint");
+      const rows = [...document.querySelectorAll("#leaderboard-list .leaderboard-row")].map((r) => ({ name: r.querySelector(".leaderboard-name-btn").firstChild.textContent, stats: r.querySelector(".leaderboard-row-stats").textContent }));
+      return /Bill's Club/.test(note) && /games in the online database/.test(note) && { note, rows, empty: hint && !hint.classList.contains("hidden") ? hint.textContent : null };
+    }), 15000, 400);
+    const lucBill = byName(billLb, "Luc"), lucBillRow = lbBill && lbBill.rows.find((r) => r.name === "Luc");
+    // (⭐ MVP ranks only those with the period's games - Luc's 2 at Bill's may be too few: then the list says so)
+    check("...Bill's Club picked: its own Leaderboard - " + (lucBillRow ? "Luc " + lucBillRow.stats : "“" + (lbBill && lbBill.empty) + "”") + " (server: Luc's Club rating there " + Math.round(lucBill.club.rating) + " from " + lucBill.club.ratingGames + " games)",
+      !!lbBill && lucBill.club.ratingGames === 2 && (lucBillRow ? lucBillRow.stats.indexOf(Math.round(lucBill.club.rating) + " rating") !== -1 : !!lbBill.empty && !lbBill.rows.length), { lbBill, lucBill });
+    await a1.evaluate((id) => { const s = document.getElementById("leaderboard-club-pick"); s.value = id; s.dispatchEvent(new Event("change")); }, barNight);
 
     // ==== 📊 Luc's page: his games in both Clubs ====
     await openApp(a1, "#player/Luc");

@@ -218,11 +218,16 @@ wonRace, raceId, raceTarget, skunk, ballsLeftOnTable, durationMs }` - opponents 
 they beat; a loser's, the winning side.
 
 **Leaderboard player**: `{ playerId, name, active, games, wins, losses, winRate, rating, ratingGames, provisional,
-onboarded, racesWon, skunkWins, avgDominanceRatio, lastPlayedAt, methodGames? }` - `games`... are **this Club's**
+onboarded, club, racesWon, skunkWins, avgDominanceRatio, lastPlayedAt, methodGames? }` - `games`... are **this Club's**
 counted games in the period; `rating` / `ratingGames` the one rating (every Club); `onboarded`: `ratingGames ≥ 20`
-(js/app.js `leaderboardOnboarded`); `avgDominanceRatio`: the average balls left ÷ the game type's rack over wins that
-recorded it (js/app.js `averageDominanceRatio`); `methodGames` (with `games=1`): the player's games as
-js/lib/leaderboard-methods.js reads them, oldest first: `{ ts, won, opp: the opponents' average rating now, names }`.
+(js/app.js `leaderboardOnboarded`); **`club`: `{ rating, ratingGames, provisional, onboarded }` - the Club's own rating**
+(added 2026-12-07, the owner: "the leaderboard by Club ... should use the score, events and performances of the players
+when they were performing in the Club"): the same rules replayed over this Club's counted games alone, all of them before
+`to`, everyone starting at 400 - nothing from other Clubs; worked out when asked, nothing stored
+(src/club-ratings.ts `clubOnlyRatings`). The list is ordered by it. `avgDominanceRatio`: the average balls left ÷ the
+game type's rack over wins that recorded it (js/app.js `averageDominanceRatio`); `methodGames` (with `games=1`): the
+player's games as js/lib/leaderboard-methods.js reads them, oldest first: `{ ts, won, opp: the opponents' average Club
+rating now, names }`.
 The MVP score's own terms (win rate with the period's bar, tournament wins = `racesWon`, rating, dominance, skunks,
 activity) are computed by the app from these, as today.
 
@@ -284,7 +289,7 @@ email_not_verified`, `403 origin_not_allowed`, `413`, `415`, `429` and `500` can
 
 | Method and path | Who | Answers |
 |---|---|---|
-| `GET /spaces/:id/leaderboard?from=&to=&games=1` | members | **`200 { from, to, players: [leaderboard player], methodGamesTruncated? }`** - every player with a counted game here in `[from, to)` plus the active roster (zeros), by rating. `games=1`: each one's games for the other ranking methods (the Club's latest 2,000 games in the period at most; `methodGamesTruncated: true` past that - ask for a shorter period). The app ranks them with its chosen method |
+| `GET /spaces/:id/leaderboard?from=&to=&games=1` | members | **`200 { from, to, players: [leaderboard player], methodGamesTruncated? }`** - every player with a counted game here in `[from, to)` plus the active roster (zeros), by the Club's own rating (`club`). `games=1`: each one's games for the other ranking methods (the Club's latest 2,000 games in the period at most; `methodGamesTruncated: true` past that - ask for a shorter period). The app ranks them with its chosen method |
 
 The period's bounds are the app's (js/lib/pool-day.js `periodStartDate`: today, the last 7 / 30 days... from 5 a.m.
 local time) - the device sends them as `from` / `to`.

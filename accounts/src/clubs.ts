@@ -19,7 +19,7 @@ import { isId, isSpaceId, newId } from './crypto.ts';
 import type { SqlDatabase } from './db.ts';
 import { ApiError, forbidden, invalidInput, notFound } from './errors.ts';
 import { hitRateLimit, RATE_LIMITS, type RateLimitBucket } from './rate-limit.ts';
-import { countedGamesForReplay, settleRatings, storedRatings } from './club-ratings.ts';
+import { clubOnlyRatings, countedGamesForReplay, settleRatings, storedRatings } from './club-ratings.ts';
 import {
   addToRoster,
   candidates,
@@ -877,9 +877,11 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
   // ---- the Leaderboard -----------------------------------------------------------------------
 
   // GET /spaces/:spaceId/leaderboard?from=&to=&games=1 - the Club's players over its own games in [from, to): games,
-  // wins, losses, win rate, the one rating, races won, skunks, how dominant their wins were, and - games=1 - each
-  // one's games as js/lib/leaderboard-methods.js reads them ({ ts, won, opp: the opponents' rating now, names }).
-  // Members. The app ranks them with its chosen method.
+  // wins, losses, win rate, races won, skunks, how dominant their wins were, the one rating, `club`: the Club's own
+  // rating (its games alone, all of them before `to` - clubOnlyRatings; 2026-12-07, the owner: "the leaderboard by
+  // Club ... should use the score, events and performances of the players when they were performing in the Club"), and
+  // - games=1 - each one's games as js/lib/leaderboard-methods.js reads them ({ ts, won, opp: the opponents' Club
+  // rating now, names }). Members. The app ranks them with its chosen method.
   app.get('/spaces/:spaceId/leaderboard', async (c) => {
     const who = await t.signedIn(c);
     await t.readLimits(c, who);
@@ -892,6 +894,7 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     const names = new Map(members.map((m) => [m.player_id, { name: m.name, active: m.active === 1 }]));
     const ids = new Set<string>([...rows.map((r) => r.player_id), ...members.filter((m) => m.active === 1).map((m) => m.player_id)]);
     const ratings = await ratingsOf(db(c), [...ids]);
+    const own = await clubOnlyRatings(db(c), a.space.id, to);
     let methodGames: Map<string, Array<{ ts: string; won: boolean; opp: number | null; names: string[] }>> | null = null;
     let truncated = false;
     const gameNames = new Map<string, string>();
@@ -900,9 +903,7 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
       truncated = games.length === MAX_METHOD_GAMES;
       for (const g of games) for (const p of g.players) if (!gameNames.has(p.player_id)) gameNames.set(p.player_id, p.name);
       if (withGames) {
-        const oppIds = new Set(games.flatMap((g) => g.players.map((p) => p.player_id)));
-        const oppRatings = await ratingsOf(db(c), [...oppIds]);
-        const ratingNow = (id: string) => oppRatings.get(id)?.rating ?? DEFAULT_RATING;
+        const ratingNow = (id: string) => own.get(id)?.rating ?? DEFAULT_RATING;
         methodGames = new Map();
         for (const g of [...games].reverse()) {
           for (const p of g.players) {
@@ -923,6 +924,7 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     const players = [...ids].map((id) => {
       const r = byId.get(id);
       const rt = ratings.get(id);
+      const ownRt = own.get(id);
       const games = r?.games ?? 0;
       const wins = r?.wins ?? 0;
       return {
@@ -935,6 +937,7 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
         winRate: games ? wins / games : 0,
         ...ratingJson(rt?.rating ?? null, rt?.games ?? null),
         onboarded: (rt?.games ?? 0) >= ONBOARDED_GAMES,
+        club: { ...ratingJson(ownRt?.rating ?? null, ownRt?.games ?? null), onboarded: (ownRt?.games ?? 0) >= ONBOARDED_GAMES },
         racesWon: r?.races_won ?? 0,
         skunkWins: r?.skunk_wins ?? 0,
         avgDominanceRatio: r?.dominance ?? 0,
@@ -942,7 +945,7 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
         ...(methodGames ? { methodGames: methodGames.get(id) ?? [] } : {}),
       };
     });
-    players.sort((x, y) => y.rating - x.rating || y.games - x.games || (x.name ?? '').localeCompare(y.name ?? ''));
+    players.sort((x, y) => y.club.rating - x.club.rating || y.games - x.games || (x.name ?? '').localeCompare(y.name ?? ''));
     return c.json({ from, to, players, ...(withGames ? { methodGamesTruncated: truncated } : {}) });
   });
 

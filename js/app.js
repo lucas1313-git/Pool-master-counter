@@ -31028,34 +31028,47 @@
   }
 
   // ---- 🏆 the Leaderboard in a Club: the Club's games from the server ----
+  // (2026-12-07, the owner: "i want to be able to see the leaderboard by Club it should use the score, events and
+  // performances of the players when they were performing in the Club"): 🏛 any of my Clubs, and in each, everything
+  // from that Club's games alone - the rating too (the server's `club`: its games replayed by the same rules; the one
+  // rating, from every Club's games, stays on each player's page)
   var clubLb = { key: null, at: 0, data: null, loading: null, failed: false };
-  var clubLbRobustness = null; // (while a Club's Leaderboard is ranked: each name's rated games, the one rating's)
+  var clubLbRobustness = null; // (while a Club's Leaderboard is ranked: each name's rated games, the Club rating's)
+  var clubLbPick = null; // 🏛 the Club whose Leaderboard shows - null: the one this device works from
+  var clubLbClubs = { at: 0, list: null, loading: false }; // (my Clubs, for the 🏛 picker)
   function leaderboardRobustness(name) {
     if (clubLbRobustness && clubOwn(clubLbRobustness, clubKey(name))) return clubLbRobustness[clubKey(name)];
     return getPlayerRobustness(name);
   }
+  // the Club the Leaderboard shows: the one picked (while it's one of mine), else this device's
+  function clubLeaderboardSpace() {
+    var sp = clubSpaceNow();
+    if (!sp || !clubLbPick || clubLbPick === sp.id) return sp;
+    return (clubLbClubs.list || []).filter(function (s) { return s.id === clubLbPick; })[0] || sp;
+  }
   // the ranked entries from the server's numbers - null while they aren't here (the device's own meanwhile)
   function clubLeaderboardEntries(period) {
-    var sp = clubSpaceNow();
+    var sp = clubLeaderboardSpace();
     if (!sp) return null;
     var key = sp.id + "|" + period;
     if (clubLb.key !== key) { clubLb = { key: key, at: 0, data: null, loading: null, failed: false }; }
-    if (!clubLb.loading && Date.now() - clubLb.at > 30000) clubLeaderboardFetch(key, period);
+    if (!clubLb.loading && Date.now() - clubLb.at > 30000) clubLeaderboardFetch(key, period, sp.id);
     if (!clubLb.data) return null;
     var robust = Object.create(null);
     var raw = clubLb.data.players.map(function (p) {
-      robust[clubKey(p.name)] = p.ratingGames;
-      return { name: p.name, gamesPlayed: p.games, wins: p.wins, winPct: p.winRate, rating: p.rating, tournamentWins: p.racesWon, avgDominanceRatio: p.avgDominanceRatio,
-        skunkWins: p.skunkWins, methodGames: p.methodGames, onboarded: p.onboarded, clubPlayerId: p.playerId };
+      var own = p.club || p; // (the Club rating - from a server before it, the one rating)
+      robust[clubKey(p.name)] = own.ratingGames;
+      return { name: p.name, gamesPlayed: p.games, wins: p.wins, winPct: p.winRate, rating: own.rating, tournamentWins: p.racesWon, avgDominanceRatio: p.avgDominanceRatio,
+        skunkWins: p.skunkWins, methodGames: p.methodGames, onboarded: own.onboarded, clubPlayerId: p.playerId };
     });
     clubLbRobustness = robust;
     var entries = rankLeaderboardEntries(raw, period);
     entries.fromClub = true;
     return entries;
   }
-  function clubLeaderboardFetch(key, period) {
+  function clubLeaderboardFetch(key, period, spaceId) {
     var start = period === "all" ? null : periodStartDate(period);
-    clubLb.loading = clubApi().leaderboard(start ? start.getTime() : 0).then(function (data) {
+    clubLb.loading = clubApi().leaderboard(start ? start.getTime() : 0, undefined, spaceId).then(function (data) {
       if (clubLb.key !== key) return;
       clubLb.data = data;
       clubLb.at = Date.now();
@@ -31070,15 +31083,42 @@
       if (!leaderboardPageView.classList.contains("hidden")) renderLeaderboardPage();
     });
   }
+  // 🏛 the picker: my Clubs (asked once a minute at most), the one shown picked - for the Players view
+  function renderClubLeaderboardPicker(mode) {
+    var row = document.getElementById("leaderboard-club-row"), pick = document.getElementById("leaderboard-club-pick");
+    var sp = clubSpaceNow();
+    if (!row || !pick) return;
+    if (!sp) { row.classList.add("hidden"); return; }
+    if (!clubLbClubs.loading && Date.now() - clubLbClubs.at > 60000) {
+      clubLbClubs.loading = true;
+      window.PMCCloud.spaces().then(function (r) { clubLbClubs.list = r.spaces; }, function () {}).then(function () {
+        clubLbClubs.loading = false;
+        clubLbClubs.at = Date.now();
+        if (!leaderboardPageView.classList.contains("hidden")) renderLeaderboardPage();
+      });
+    }
+    var list = (clubLbClubs.list || []).slice();
+    if (!list.some(function (s) { return s.id === sp.id; })) list.unshift(sp);
+    row.classList.toggle("hidden", list.length < 2 || mode !== "players");
+    var words = list.map(function (s) { return s.id + "\n" + clubNameWithSerial(s); }).join("\n");
+    if (pick.dataset.words !== words) {
+      pick.dataset.words = words;
+      pick.textContent = "";
+      list.forEach(function (s) { var o = document.createElement("option"); o.value = s.id; o.textContent = clubNameWithSerial(s); pick.appendChild(o); });
+    }
+    pick.value = clubLeaderboardSpace().id;
+  }
   function renderClubLeaderboardNote(mode, entries) {
     var note = document.getElementById("leaderboard-club-note");
     if (!note) return;
-    var sp = clubSpaceNow();
+    renderClubLeaderboardPicker(mode);
+    var sp = clubLeaderboardSpace();
     note.classList.toggle("hidden", !sp);
     if (!sp) return;
     var name = clubNameWithSerial(sp);
+    var own = !!(clubLb.data && clubLb.data.players.every(function (p) { return p.club; }));
     if (mode !== "players") note.textContent = T("club.lbLocalView");
-    else if (entries && entries.fromClub) note.textContent = T("club.lbFromClub", { name: name }) + (clubLb.data && clubLb.data.truncated ? " " + T("club.lbTruncated") : "");
+    else if (entries && entries.fromClub) note.textContent = T(own ? "club.lbFromClubOwn" : "club.lbFromClub", { name: name }) + (clubLb.data && clubLb.data.truncated ? " " + T("club.lbTruncated") : "");
     else if (clubLb.failed) note.textContent = T("club.lbOffline");
     else note.textContent = T("club.lbLoading", { name: name });
   }
@@ -31386,6 +31426,12 @@
     // (📇 the Contact sheet: a Club's players, and sharing the selected; the Players panel's box: my Clubs' players)
     document.getElementById("contact-sheet-club-filter").addEventListener("change", function (e) { contactSheetPickClub(e.target.value); });
     document.getElementById("btn-contact-sheet-share-club").addEventListener("click", contactSheetShareToClub);
+    // (🏆 the Leaderboard's 🏛 picker: another of my Clubs' Leaderboard, or back to this one's)
+    document.getElementById("leaderboard-club-pick").addEventListener("change", function (e) {
+      var sp = clubSpaceNow();
+      clubLbPick = sp && e.target.value !== sp.id ? e.target.value : null;
+      renderLeaderboardPage();
+    });
     newPlayerName.addEventListener("focus", clubFillSuggestions);
     // (📋 the Current Session unfolded: its Club session's games counted again)
     document.getElementById("btn-toggle-game-setup-panel").addEventListener("click", function () {

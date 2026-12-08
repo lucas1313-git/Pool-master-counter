@@ -402,10 +402,16 @@ const poolDay = (ms) => new Date(ms - 5 * 3600 * 1000).toISOString().slice(0, 10
     // ---- the Club's Leaderboard: the server's; the game taken back doesn't count ----
     await clickButton(b, block("leaderboard"), "Show the Leaderboard");
     await b.waitForSelector("#spaceCard table.board tbody tr", { timeout: 8000 }).catch(() => {});
-    const board = await b.evaluate(() => ({ head: [...document.querySelectorAll("#spaceCard table.board th")].map((t) => t.textContent), rows: [...document.querySelectorAll("#spaceCard table.board tbody tr")].map((tr) => [...tr.children].map((td) => td.textContent)) }));
+    const board = await b.evaluate(() => ({ help: (document.querySelector("#spaceCard [data-block=leaderboard] p.help") || {}).textContent, head: [...document.querySelectorAll("#spaceCard table.board th")].map((t) => t.textContent), rows: [...document.querySelectorAll("#spaceCard table.board tbody tr")].map((tr) => [...tr.children].map((td) => td.textContent)) }));
     const row = (n) => board.rows.find((r) => r[1] === n);
-    check("Leaderboard: #, Player, Rating, Won, Lost, Win rate - Pete 1-1, Lucas L 1-0, Dana 0-1 (the game taken back not counted), Eve 0-0 “–”",
-      board.head.join() === "#,Player,Rating,Won,Lost,Win rate" && row("Pete") && row("Pete")[3] === "1" && row("Pete")[4] === "1" && row("Lucas L")[3] === "1" && row("Lucas L")[4] === "0" && row("Dana")[3] === "0" && row("Dana")[4] === "1" && row("Eve")[5] === "–", board);
+    check("Leaderboard: #, Player, Rating, Won, Lost, Win rate, All Clubs - Pete 1-1, Lucas L 1-0, Dana 0-1 (the game taken back not counted), Eve 0-0 “–”",
+      board.head.join() === "#,Player,Rating,Won,Lost,Win rate,All Clubs" && row("Pete") && row("Pete")[3] === "1" && row("Pete")[4] === "1" && row("Lucas L")[3] === "1" && row("Lucas L")[4] === "0" && row("Dana")[3] === "0" && row("Dana")[4] === "1" && row("Eve")[5] === "–", board);
+    // (2026-12-07, the owner: "the leaderboard by Club ... should use the score, events and performances of the players
+    // when they were performing in the Club": Rating is the Club's own - its games alone -, All Clubs the one rating)
+    const lbApi = (await call(bill, "GET", "spaces/" + A.id + "/leaderboard")).data.players;
+    const lbOf = (n) => lbApi.find((x) => x.name === n) || {};
+    check("…“" + board.help + "” - Rating the Club's own (Pete " + (row("Pete") || [])[2] + "), All Clubs the one rating (" + (row("Pete") || [])[6] + ")",
+      /this Club's games alone, the rating too/.test(board.help || "") && !!lbOf("Pete").club && row("Pete")[2].replace("*", "") === String(Math.round(lbOf("Pete").club.rating)) && row("Pete")[6] === String(Math.round(lbOf("Pete").rating)), { board, pete: lbOf("Pete") });
     check("…a hostile name in it as text", board.rows.some((r) => r[1] === HOSTILE_PLAYER) && !(await pwned(b)).flag);
     const wideA = await b.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
     await b.setViewport({ width: 390, height: 844 });

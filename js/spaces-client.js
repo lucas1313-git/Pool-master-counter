@@ -1530,12 +1530,17 @@
       label.input.focus();
     }
 
-    // -- the Club's Leaderboard: the server's (this Club's games; the one rating from every Club), read only --
+    // -- the Club's Leaderboard: the server's, read only - this Club's games alone, its rating too (`club`: 2026-12-07,
+    // the owner: "the leaderboard by Club ... should use the score, events and performances of the players when they
+    // were performing in the Club"); All Clubs: the one rating, from every Club's games. A server before `club`: the
+    // one rating, as it was --
     function renderLeaderboard(v, c) {
       var b = B.leaderboard, body = clear(b.body);
       b.sec.hidden = c.dead;
       if (b.sec.hidden) return;
-      body.appendChild(say(el("p", "help"), "manage.leaderboardHelp", "Wins and losses count this Club's games. The rating counts every Club's games."));
+      var own = !board || board.every(function (p) { return p.club && typeof p.club.rating === "number"; });
+      if (own) body.appendChild(say(el("p", "help"), "manage.leaderboardHelpOwn", "Everything here counts this Club's games alone, the rating too. All Clubs: each player's rating from every Club's games."));
+      else body.appendChild(say(el("p", "help"), "manage.leaderboardHelp", "Wins and losses count this Club's games. The rating counts every Club's games."));
       if (!boardOpen) {
         var show = button("small-btn", "manage.showLeaderboard", "Show the Leaderboard");
         show.addEventListener("click", function () { boardOpen = true; loadBoard(show); });
@@ -1547,7 +1552,9 @@
       var wrap = el("div", "table-wrap");
       var table = el("table", "board");
       var head = el("tr");
-      [["manage.colRank", "#"], ["manage.colPlayer", "Player"], ["manage.colRating", "Rating"], ["manage.colWon", "Won"], ["manage.colLost", "Lost"], ["manage.colWinRate", "Win rate"]].forEach(function (h, i) {
+      var cols = [["manage.colRank", "#"], ["manage.colPlayer", "Player"], ["manage.colRating", "Rating"], ["manage.colWon", "Won"], ["manage.colLost", "Lost"], ["manage.colWinRate", "Win rate"]];
+      if (own) cols.push(["manage.colAllClubs", "All Clubs"]);
+      cols.forEach(function (h, i) {
         var th = say(el("th"), h[0], h[1]);
         th.scope = "col";
         if (i !== 1) th.className = "num";
@@ -1555,20 +1562,22 @@
       });
       table.appendChild(add(el("thead"), head));
       var tb = el("tbody");
+      var shown = function (p) { return own ? p.club : p; }; // (the rating in the Rating column, and whether it's settling)
       board.forEach(function (p, i) {
         var tr = el("tr");
-        if (p.provisional === true) tr.className = "provisional";
+        if (shown(p).provisional === true) tr.className = "provisional";
         var games = Number(p.games) || 0;
         add(tr, el("td", "num", String(i + 1)), add(el("td"), el("bdi", "who", typeof p.name === "string" ? p.name : "")),
-          el("td", "num", String(Math.round(Number(p.rating) || 0)) + (p.provisional === true ? "*" : "")),
+          el("td", "num", String(Math.round(Number(shown(p).rating) || 0)) + (shown(p).provisional === true ? "*" : "")),
           el("td", "num", String(Number(p.wins) || 0)), el("td", "num", String(Number(p.losses) || 0)),
           el("td", "num", games ? Math.round((Number(p.winRate) || 0) * 100) + "%" : "–"));
+        if (own) tr.appendChild(el("td", "num", String(Math.round(Number(p.rating) || 0))));
         tb.appendChild(tr);
       });
       table.appendChild(tb);
       wrap.appendChild(table);
       body.appendChild(wrap);
-      if (board.some(function (p) { return p.provisional === true; })) body.appendChild(say(el("p", "hint"), "manage.provisionalNote", "* Still settling: fewer than 20 games."));
+      if (board.some(function (p) { return shown(p).provisional === true; })) body.appendChild(say(el("p", "hint"), "manage.provisionalNote", "* Still settling: fewer than 20 games."));
     }
 
     // -- members: roles, removing, the player name each is on the scoreboard --
