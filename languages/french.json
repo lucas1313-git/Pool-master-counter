@@ -4225,5 +4225,8 @@
   "club.pastHelp": "Les cotes et les historiques ne comptent que les parties de la base de données en ligne. Envoyez une fois les parties passées de {{name}}, puis fusionnez-les dans 🛠 Gérer les clubs - celles déjà là sont ignorées.",
   "club.pastButton": "🏛 Envoyer les parties passées du club",
   "club.pastLabel": "{{name}} - parties passées",
+  "club.recomputeNote": "Dans un club, chaque joueur prend ensuite sa cote dans la base de données en ligne (les parties de tous les clubs) quand elle compte plus de parties.",
+  "club.ratingsTaken": "{{count}} joueurs ont pris leur cote dans la base de données en ligne (les parties de tous les clubs).",
+  "club.ratingsTakenOne": "{{count}} joueur a pris sa cote dans la base de données en ligne (les parties de tous les clubs).",
   "manage.rosterRatingsHint": "Les cotes et les historiques comptent les parties de la base de données en ligne. Pour y mettre les parties passées de ce club : sur le tableau de score, ☁️ Où vivent vos données › 🏛 Envoyer les parties passées du club."
 }

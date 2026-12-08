@@ -21452,7 +21452,8 @@
   }
 
   function recomputeAllRatingsFromGameHistoryFlow() {
-    confirmModal(T("confirm.recomputeAllRatingsExplain"), function () {
+    var sp = clubSpaceNow(), inClub = !!(sp && clubWrites());
+    confirmModal(T("confirm.recomputeAllRatingsExplain") + (inClub ? " " + T("club.recomputeNote") : ""), function () {
       confirmModal(T("confirm.areYouSure"), function () {
         saveResetSnapshot("allRatings", T("resetSnapshot.allRatingsLabel"), {
           ratings: JSON.parse(JSON.stringify(PLAYER_RATINGS))
@@ -21460,6 +21461,11 @@
         var count = recomputeAllRatingsFromGameHistory();
         renderAll();
         showToast(TP("toast.allRatingsRecomputed", count, { count: count }));
+        if (!inClub) return;
+        // (in a Club: then the one rating - every Club's games - for each player it counts more games for)
+        clubRosterRefresh(sp.id, true).then(function (mem) {
+          if (mem.adopted) showToast(TP("club.ratingsTaken", mem.adopted, { count: mem.adopted }), "🏛 ");
+        }, function (e) { showToast(cloudErrorText(e), "⚠️ "); });
       });
     });
   }
@@ -29886,7 +29892,7 @@
   var CLUB_ROSTER_FRESH_MS = 60 * 1000;
   var clubOutboxTimer = null, clubOutboxTimerAt = 0, clubOutboxBusy = false, clubOutboxFailures = 0, clubSettleNow = false;
   var clubAddQueue = [], clubAddBusy = false, clubAskOnAdd = false;
-  var clubRosters = Object.create(null); // space id -> { spaceId, at, players: [{ playerId, name, active }], alias: { name key: player id } }
+  var clubRosters = Object.create(null); // space id -> { spaceId, at, players: [{ playerId, name, active, rating, ratingGames }], alias: { name key: player id } }
   var clubFullSaid = Object.create(null); // space id -> true: "this Club's games are full" said (once a page)
 
   function clubOn() {
@@ -29974,19 +29980,62 @@
     if (hit) return hit.playerId;
     return mem.alias[k] || null;
   }
+  // (a roster entry as kept here: with the one rating - every Club's games - when the server gave it)
+  function clubRosterEntry(p) {
+    var rated = typeof p.rating === "number" && isFinite(p.rating) && typeof p.ratingGames === "number" && isFinite(p.ratingGames);
+    return { playerId: p.playerId, name: p.name, active: p.active !== false, rating: rated ? p.rating : null, ratingGames: rated ? p.ratingGames : 0 };
+  }
   function clubRosterPut(mem, p) {
     mem.players = mem.players.filter(function (x) { return x.playerId !== p.playerId; });
-    mem.players.push({ playerId: p.playerId, name: p.name, active: p.active !== false });
+    mem.players.push(clubRosterEntry(p));
   }
   function clubRosterRefresh(spaceId, force) {
     var mem = clubRosterOf(spaceId);
     if (!force && mem.at && Date.now() - mem.at < CLUB_ROSTER_FRESH_MS) return Promise.resolve(mem);
     return clubApi().roster(spaceId, true).then(function (list) {
-      mem.players = list.map(function (p) { return { playerId: p.playerId, name: p.name, active: p.active }; });
+      mem.players = list.map(clubRosterEntry);
       mem.at = Date.now();
       clubRosterSave(mem);
+      mem.adopted = clubAdoptRatings(mem); // (how many took the one rating just now - Recalculate says so)
       return mem;
     });
+  }
+  // ---- the one rating on this device's board ----
+  // (2026-12-07, the owner: "the q-score of the players is still stuck at 400 ... I cannot lose the history and the
+  // score of these players"): in a Club the board's ratings are the device's copy of the Club's own - a Club started
+  // clean has no games in it, so everyone sat at 400, and Recalculate counted the same nothing. Each roster player
+  // whose one rating (the server's, from every Club's games) stands on more games than this device's takes it: their
+  // rating and games played, with no point added to their history - a game played here later moves it as before,
+  // and an undo takes back only that game's move. Every game with its move: the player's page, 🏛 every Club.
+  // Players' devices get it with the Club's data (they write nothing).
+  function clubAdoptRatings(mem) {
+    if (!clubWrites() || noStatsMode || !mem) return 0;
+    var byId = Object.create(null);
+    mem.players.forEach(function (p) { if (typeof p.rating === "number" && p.ratingGames > 0) byId[p.playerId] = p; });
+    var names = [], seen = Object.create(null);
+    mem.players.map(function (p) { return p.name; })
+      .concat(state.players.map(function (p) { return p && p.name; }), Object.keys(PLAYER_RATINGS))
+      .forEach(function (n) {
+        if (typeof n !== "string" || !n || seen[clubKey(n)]) return;
+        seen[clubKey(n)] = true;
+        names.push(n);
+      });
+    var taken = 0;
+    names.forEach(function (name) {
+      var p = byId[clubRosterFind(mem, name)];
+      if (!p) return;
+      var key = findRatingKey(name), entry = key ? PLAYER_RATINGS[key] : null;
+      if (entry && (entry.gamesPlayed || 0) >= p.ratingGames) return;
+      if (!entry) entry = PLAYER_RATINGS[name] = { name: name, rating: DEFAULT_RATING, gamesPlayed: 0, history: [] };
+      entry.rating = p.rating;
+      entry.gamesPlayed = p.ratingGames;
+      taken++;
+    });
+    if (taken) {
+      saveRatingsToStorage(PLAYER_RATINGS);
+      renderAll();
+    }
+    return taken;
   }
   // what a new player is sent with: their name, and the contact sheet's email and phone when it has them (both:
   // the same player automatically if one has both - decision 1)
@@ -30017,7 +30066,7 @@
         }, keep);
       });
     };
-    return send(body).then(null, function (e) {
+    return send(body).then(function (r) { clubAdoptRatings(mem); return r; }, function (e) {
       // (an email or a phone the server's checks don't take: the player goes on without it)
       if (e && e.code === "invalid_input" && (e.field === "email" || e.field === "phone") && !body.playerId) return send({ name: body.name });
       // (a new name another player here has already: it's them - the roster read again. Never for someone picked:
@@ -31317,6 +31366,7 @@
     clubRosterRefresh(sp.id, false).then(function (mem) {
       var sp2 = clubSpaceNow();
       if (!sp2 || sp2.id !== sp.id) return;
+      clubAdoptRatings(mem); // (the roster kept here: a start that rebuilt the ratings from this Club's games alone)
       state.players.filter(function (p) { return p && typeof p.name === "string" && p.name && !clubRosterFind(mem, p.name); }).slice(0, 30).forEach(function (p) {
         clubPlayerAdded(p.name, false);
       });

@@ -4225,5 +4225,8 @@
   "club.pastHelp": "Ang mga laro lang sa online database ang binibilang ng ratings at history. Ipadala nang isang beses ang mga nakaraang laro ng {{name}}, tapos i-merge sa 🛠 Pamahalaan ang mga club - nilalaktawan ang mga nandoon na.",
   "club.pastButton": "🏛 Ipadala ang mga nakaraang laro ng club",
   "club.pastLabel": "{{name}} - mga nakaraang laro",
+  "club.recomputeNote": "Sa isang club, kukunin ng bawat player ang rating niya sa online database (mga laro ng lahat ng club) kapag mas maraming laro ang bilang nito.",
+  "club.ratingsTaken": "{{count}} player ang kumuha ng rating nila sa online database (mga laro ng lahat ng club).",
+  "club.ratingsTakenOne": "{{count}} player ang kumuha ng rating niya sa online database (mga laro ng lahat ng club).",
   "manage.rosterRatingsHint": "Binibilang ng ratings at history ang mga laro sa online database. Para maidagdag ang mga nakaraang laro ng club na ito: sa scoreboard, ☁️ Kung saan nakatira ang data mo › 🏛 Ipadala ang mga nakaraang laro ng club."
 }

@@ -4225,5 +4225,8 @@
   "club.pastHelp": "Las puntuaciones y los historiales solo cuentan las partidas de la base de datos en línea. Envía una vez las partidas pasadas de {{name}} y luego fusiónalas en 🛠 Gestionar clubes; las que ya están se omiten.",
   "club.pastButton": "🏛 Enviar las partidas pasadas del club",
   "club.pastLabel": "{{name}} - partidas pasadas",
+  "club.recomputeNote": "En un club, cada jugador toma luego su puntuación de la base de datos en línea (las partidas de todos los clubes) cuando cuenta más partidas.",
+  "club.ratingsTaken": "{{count}} jugadores tomaron su puntuación de la base de datos en línea (las partidas de todos los clubes).",
+  "club.ratingsTakenOne": "{{count}} jugador tomó su puntuación de la base de datos en línea (las partidas de todos los clubes).",
   "manage.rosterRatingsHint": "Las puntuaciones y los historiales cuentan las partidas de la base de datos en línea. Para traer las partidas pasadas de este club: en el marcador, ☁️ Dónde viven tus datos › 🏛 Enviar las partidas pasadas del club."
 }

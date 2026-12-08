@@ -662,9 +662,12 @@ function game(min, w, l) {
     const cNow = await c.evaluate(() => ({ viewOnly: document.body.classList.contains("cloud-view-only"), role: window.PMCCloud.status().space.role }));
     check("C, a manager, works from the session and can score (no view-only line)", !cNow.viewOnly && cNow.role === "manager", cNow);
     const cPrivate = await c.evaluate((k) => Promise.all([window.PMCBigStore.load("resetSnapshots", null), window.PMCBigStore.load("cameraEnrollments", null)]).then((v) => ({ contacts: localStorage.getItem(k), snaps: v[0], camera: v[1] })), CONTACTS);
+    // (A's contacts and C's the same once both have synced: the player typed on /manage gets her own entry - a device
+    // id - from whichever manager's board writes it first, and the other device takes it in on its next pull)
+    const contactsOf = (pg) => pg.evaluate((k) => localStorage.getItem(k), CONTACTS);
+    const sameContacts = await until(async () => { const mine = await contactsOf(c); return mine === (await contactsOf(a1)) && mine; }, 30000, 500);
     check("🔒 ...and a manager's device does get the managers-only documents: the contacts, the camera samples, the 7 MB of Recover Data copies (from their parts)",
-      // (A's contacts as they are now: the player typed on /manage got her own entry - a device id - on A's scoreboard)
-      cPrivate.contacts === (await a1.evaluate((k) => localStorage.getItem(k), CONTACTS)) && /Typed Tess/.test(cPrivate.contacts) && JSON.stringify(cPrivate.camera) === JSON.stringify(camLocal) && JSON.stringify(cPrivate.snaps) === JSON.stringify(bigLocal),
+      !!sameContacts && /Typed Tess/.test(sameContacts) && JSON.stringify(cPrivate.camera) === JSON.stringify(camLocal) && JSON.stringify(cPrivate.snaps) === JSON.stringify(bigLocal),
       { contacts: cPrivate.contacts, camera: cPrivate.camera, snaps: cPrivate.snaps && cPrivate.snaps.length });
 
     // ==== two managers at once: the 409 path (C's pull didn't see A's game) ====

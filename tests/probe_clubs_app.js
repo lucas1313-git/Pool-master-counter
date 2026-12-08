@@ -512,6 +512,25 @@ const byName = (list, n) => list.find((p) => p.name === n) || {};
     check("...merged: “" + (merged && merged.s) + "” - " + (merged && merged.result) + " - Bar Night's games " + barGamesBefore + " → " + barGamesAfter + ", Luc's rated games " + lucBefore.ratingGames + " → " + lucAfter.ratingGames,
       !!merged && /Games added: 1 · already recorded: 3/.test(merged.result) && barGamesAfter === barGamesBefore + 1 && lucAfter.ratingGames === lucBefore.ratingGames + 1, { merged, barGamesBefore, barGamesAfter, lucBefore, lucAfter });
 
+    // ==== 🏛 the board's ratings in a Club are the one rating (2026-12-07, the owner: "the q-score of the players is still
+    // stuck at 400, i recalculated the score using the recalculate button, but it is still stuck"): a Club's copy here
+    // with no ratings (a Club started clean) takes each roster player's from the server; Recalculate keeps them ====
+    const RATINGS = "poolMasterCounter.ratings.v1";
+    const lucRated = (pg) => pg.evaluate((k) => { const r = JSON.parse(localStorage.getItem(k) || "{}"); const e = r.Luc || r.luc; return e ? { rating: Math.round(e.rating), games: e.gamesPlayed } : null; }, RATINGS);
+    await a1.evaluate((k) => { localStorage.setItem(k, "{}"); localStorage.removeItem("poolMasterCounter.clubRoster.v1"); }, RATINGS);
+    await openApp(a1);
+    const lucTook = await until(async () => { const e = await lucRated(a1); return e && e.games === lucAfter.ratingGames && e; }, 15000, 300);
+    check("🏛 Bar Night's ratings here emptied (a Club started clean): Luc takes his one rating on the next start - " + JSON.stringify(lucTook) + " (the server: " + Math.round(lucAfter.rating) + ", " + lucAfter.ratingGames + " games)",
+      !!lucTook && lucTook.rating === Math.round(lucAfter.rating), { lucTook, lucAfter });
+    await a1.evaluate(() => document.getElementById("btn-recompute-all-ratings").click());
+    const recomputeSaid = await until(() => a1.evaluate(() => { const o = document.getElementById("confirm-modal-overlay"); return o && !o.classList.contains("hidden") && o.querySelector(".confirm-modal-message").textContent; }), 5000, 100);
+    await confirmOk(a1);
+    await confirmOk(a1);
+    const tookToast = await until(() => a1.evaluate(() => { const t = document.getElementById("page-toast").textContent; return /took their rating from the online database/.test(t) && t; }), 15000, 200);
+    const lucAgain = await lucRated(a1);
+    check("...🔧 Recompute All Ratings in a Club says the one rating comes after, then “" + tookToast + "” - Luc still " + JSON.stringify(lucAgain),
+      /In a Club, each player then takes their rating from the online database/.test(recomputeSaid || "") && !!tookToast && !!lucAgain && lucAgain.rating === Math.round(lucAfter.rating) && lucAgain.games === lucAfter.ratingGames, { recomputeSaid, tookToast, lucAgain });
+
     // ==== 📇 the Contact sheet and the add boxes in the online database (2026-12-07, the owner: "in the contact sheet i
     // want to be able to select people from a club, when i select multiple people i want to be able to send them sms or
     // email, to all of them, right now sms selected only send sms to one player"; "in the contact sheet i want to be able
