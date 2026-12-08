@@ -3,6 +3,7 @@
 // user/session lookups are by random id or token hash only.
 import { newId, newToken, sha256Hex } from './crypto.ts';
 import type { SqlDatabase } from './db.ts';
+import { expiredChallengesStatement } from './passkey-store.ts';
 
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days, sliding
 export const SESSION_REFRESH_MS = 60 * 60 * 1000; // extend at most once an hour (fewer writes)
@@ -285,6 +286,11 @@ export type AuthEventType =
   | 'email_verification_sent'
   | 'email_verified'
   | 'phone_changed'
+  // 🔑 passkeys (src/passkeys.ts; a passkey sign-in is 'login' / 'login_failed' with detail "passkey..."):
+  | 'passkey_added'
+  | 'passkey_add_failed'
+  | 'passkey_renamed'
+  | 'passkey_removed'
   | 'rate_limited';
 
 export interface AuthEvent {
@@ -318,13 +324,14 @@ export async function recordEvent(db: SqlDatabase, event: AuthEvent, now: number
 
 export const AUDIT_RETENTION_MS = 365 * 24 * 60 * 60 * 1000;
 
-/** Deletes expired sessions, old one-time tokens, stale rate-limit rows and year-old audit events. */
+/** Deletes expired sessions, old one-time tokens, passkey challenges past their 5 minutes, stale rate-limit rows and year-old audit events. */
 export async function cleanup(db: SqlDatabase, now: number): Promise<void> {
   const dayAgo = now - 24 * 60 * 60 * 1000;
   await db.batch([
     db.prepare('DELETE FROM sessions WHERE expires_at <= ?1 OR created_at <= ?2').bind(now, now - SESSION_MAX_AGE_MS),
     db.prepare('DELETE FROM password_resets WHERE expires_at <= ?1').bind(dayAgo),
     db.prepare('DELETE FROM email_verifications WHERE expires_at <= ?1').bind(dayAgo),
+    expiredChallengesStatement(db, now),
     db.prepare('DELETE FROM rate_limits WHERE expires_at <= ?1').bind(now),
     db.prepare('DELETE FROM auth_events WHERE created_at <= ?1').bind(now - AUDIT_RETENTION_MS),
   ]);

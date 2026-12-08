@@ -25,7 +25,12 @@ export type ErrorCode =
   | 'limit_reached'
   | 'quota_exceeded'
   | 'storage_full'
-  | 'busy';
+  | 'busy'
+  // passkeys - see docs/passkeys.md
+  | 'passkey_failed'
+  | 'passkey_expired'
+  | 'passkey_unknown'
+  | 'passkey_unavailable';
 
 export type ErrorStatus = 400 | 401 | 403 | 404 | 409 | 413 | 415 | 429 | 500 | 503 | 507;
 

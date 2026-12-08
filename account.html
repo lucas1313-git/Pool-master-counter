@@ -6,12 +6,12 @@
 <meta name="robots" content="noindex">
 <title>Your account - Pool Master Counter</title>
 <link rel="icon" href="icons/favicon-32.png">
-<link rel="stylesheet" href="css/account.css?v=20261207acct3">
+<link rel="stylesheet" href="css/account.css?v=20261208pk1">
 </head>
 <body>
 <!-- 👤 Who's signed in (GET /api/account/me - not signed in: on to the sign-in page): name, email (always
      confirmed - sign-in needs that), phone number (📞 add it if the account has none, or change it), 👥 Manage my
-     Clubs (and 🛡 Site admin for a site manager), change the password, sign out -->
+     Clubs (and 🛡 Site admin for a site manager), change the password, 🔑 passkeys, sign out -->
 <header class="acct-top">
   <p class="brand">🎱 Pool Master Counter</p>
   <a class="btn" href="index.html" data-i18n="acct.backToScoreboard">← Back to the scoreboard</a>
@@ -81,9 +81,37 @@
       <button type="submit" class="primary" data-i18n="acct.changePasswordButton">Change password</button>
     </form>
   </section>
+
+  <!-- 🔑 Passkeys (2026-12-08, the owner: "yes to passkey"): the list (name, added, last used; ✏️ rename, 🗑 remove -
+       asked first, right there), 🔑 Add a passkey (the password first: a passkey outlives a password change, so a
+       session alone mustn't add one - accounts/src/passkeys.ts). GET/POST /api/account/passkeys... Where the browser
+       can't make passkeys, only an account that has some sees this (to rename or remove them) -->
+  <section class="card" id="passkeyCard" aria-labelledby="passkeyTitle" hidden>
+    <h2 id="passkeyTitle" data-i18n="acct.passkeysTitle">🔑 Passkeys</h2>
+    <p class="intro" data-i18n="acct.passkeysIntro">Sign in with Face ID, Touch ID or your device's PIN instead of your password. A passkey saved in iCloud Keychain or Google Password Manager works on all your devices.</p>
+    <p class="status" id="passkeyStatus" role="status" aria-live="polite"></p>
+    <ul class="passkey-list" id="passkeyList"></ul>
+    <p class="hint" id="passkeyNone" data-i18n="acct.passkeysNone" hidden>No passkeys yet.</p>
+    <p class="hint" id="passkeyFull" hidden></p>
+    <p class="actions" id="passkeyAddRow"><button type="button" class="secondary" id="passkeyAddBtn" data-i18n="acct.passkeyAdd">🔑 Add a passkey</button></p>
+    <form id="passkeyForm" method="post" novalidate hidden>
+      <!-- (for password managers: whose password this is) -->
+      <input type="email" id="pkUser" autocomplete="username" hidden readonly tabindex="-1">
+      <div class="field">
+        <label for="pkPassword" data-i18n="acct.passkeyConfirmPassword">Your password, to confirm it's you</label>
+        <div class="pw-wrap">
+          <input id="pkPassword" name="currentPassword" type="password" autocomplete="current-password" required aria-describedby="pkPassword-error">
+          <button type="button" class="pw-toggle" aria-controls="pkPassword" aria-label="Show password"><span>Show</span></button>
+        </div>
+        <p class="field-error" id="pkPassword-error" hidden></p>
+      </div>
+      <button type="submit" class="primary" data-i18n="acct.passkeyContinue">Continue</button>
+      <button type="button" class="secondary" id="passkeyCancel" data-i18n="acct.cancel">Cancel</button>
+    </form>
+  </section>
 </main>
 <script src="js/camera-i18n.js?v=20261206acct"></script>
-<script src="js/account-client.js?v=20261207acct7"></script>
+<script src="js/account-client.js?v=20261208pk1"></script>
 <script>
 (function () {
   var A = window.PMCAccount;
@@ -108,6 +136,7 @@
 
   function render(user) {
     $("loading").hidden = true;
+    $("pkUser").value = user.email || "";
     $("userName").textContent = user.name || "—";
     $("userEmail").textContent = user.email || "";
     drawPhone(user.phone);
@@ -125,6 +154,7 @@
       if (user === null) { toLogin(); return; }
       if (user.error) { $("loading").hidden = true; show("error", A.message(user.error)); return; }
       render(user);
+      loadPasskeys();
       // (🔒 "Password and security" from the scoreboard's 👤 My account - account.html#security: there once it shows)
       if (location.hash === "#security") {
         $("passwordCard").scrollIntoView({ block: "start" });
@@ -178,6 +208,195 @@
       return ph.showError(r.error);
     });
   });
+
+  // ---- 🔑 passkeys ----
+  var PK = A.passkeys, T = A.T;
+  var pk = A.form($("passkeyForm"), $("passkeyStatus"));
+  var keys = { list: [], max: 10, loaded: false };
+  var LOCALES = { english: "en", french: "fr", spanish: "es", tagalog: "fil", cantonese: "zh-HK" };
+  function when(ms, withTime) {
+    var code = window.PMCCameraI18n && window.PMCCameraI18n.code;
+    var o = { day: "numeric", month: "short", year: "numeric" };
+    if (withTime) { o.hour = "numeric"; o.minute = "2-digit"; }
+    try { return new Date(ms).toLocaleString(LOCALES[code] || "en", o); } catch (e) { return new Date(ms).toDateString(); }
+  }
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+  function button(cls, key, english, onClick, type) {
+    var b = el("button", cls, T(key, english));
+    b.type = type || "button";
+    if (onClick) b.addEventListener("click", onClick);
+    return b;
+  }
+  // (a passkey's name was typed by its owner: always as text)
+  function label(p) { return p.name || p.provider || T("acct.passkeyDefaultName", "Passkey"); }
+  function loadPasskeys() {
+    return A.config().then(function (c) {
+      // (a backend without the passkey routes yet: no card)
+      return c.passkeys ? A.api("GET", "passkeys") : { ok: false, status: 0, error: { error: "unavailable" } };
+    }).then(function (r) {
+      if (!r.ok) {
+        if (r.error.error === "not_signed_in" || r.error.error === "email_not_verified") toLogin();
+        return; // (the card stays hidden: the rest of the page works)
+      }
+      keys.list = Array.isArray(r.data.passkeys) ? r.data.passkeys : [];
+      keys.max = Number(r.data.max) > 0 ? Number(r.data.max) : 10;
+      keys.loaded = true;
+      drawPasskeys();
+      PK.signalAccepted(r.data);
+      if (location.hash === "#passkeys") $("passkeyCard").scrollIntoView({ block: "start" });
+    });
+  }
+  function drawPasskeys() {
+    if (!keys.loaded) return;
+    var ul = $("passkeyList");
+    ul.textContent = "";
+    keys.list.forEach(function (p) { ul.appendChild(passkeyItem(p)); });
+    var full = keys.list.length >= keys.max, adding = !$("passkeyForm").hidden;
+    $("passkeyNone").hidden = keys.list.length > 0;
+    $("passkeyFull").hidden = !full || !PK.supported();
+    if (full) A.say($("passkeyFull"), "acct.errPasskeyLimit", "You have {{n}} passkeys already. Remove one first.", { n: keys.max });
+    $("passkeyAddRow").hidden = !PK.supported() || full || adding;
+    $("passkeyCard").hidden = !PK.supported() && keys.list.length === 0;
+  }
+  function passkeyItem(p) {
+    var li = el("li", "passkey");
+    li.setAttribute("data-id", p.id);
+    var name = el("p", "pk-name", "🔑 " + label(p));
+    if (p.synced) { name.appendChild(document.createTextNode(" ")); name.appendChild(el("span", "badge ok", T("acct.passkeySynced", "Synced"))); }
+    var meta = el("p", "pk-meta", T("acct.passkeyAddedOn", "Added {{date}}", { date: when(p.createdAt) }) + " · " +
+      (p.lastUsedAt ? T("acct.passkeyLastUsed", "Last used {{date}}", { date: when(p.lastUsedAt, true) }) : T("acct.passkeyNeverUsed", "Not used yet")));
+    var below = el("div", "pk-actions");
+    li.appendChild(name);
+    li.appendChild(meta);
+    li.appendChild(below);
+    function actions() {
+      below.textContent = "";
+      below.className = "pk-actions";
+      var rename = button("secondary small", "acct.passkeyRename", "✏️ Rename", renameForm);
+      below.appendChild(rename);
+      below.appendChild(button("secondary small danger", "acct.passkeyRemove", "🗑 Remove", askRemove));
+      return rename;
+    }
+    function failed(r) {
+      if (r.error.error === "not_signed_in" || r.error.error === "email_not_verified") { toLogin(); return true; }
+      if (r.status === 404) { loadPasskeys(); return true; } // (removed elsewhere meanwhile)
+      return false;
+    }
+    function renameForm() {
+      below.textContent = "";
+      below.className = "pk-rename";
+      var form = el("form", "pk-rename-form");
+      form.method = "post";
+      form.noValidate = true;
+      var field = el("div", "field");
+      var input = el("input");
+      input.id = "pkName-" + p.id;
+      input.type = "text";
+      input.maxLength = 60;
+      input.autocomplete = "off";
+      input.value = p.name || "";
+      input.placeholder = p.provider || T("acct.passkeyDefaultName", "Passkey");
+      input.setAttribute("aria-describedby", input.id + "-error");
+      var lab = el("label", "", T("acct.passkeyNameLabel", "Name"));
+      lab.htmlFor = input.id;
+      var err = el("p", "field-error");
+      err.id = input.id + "-error";
+      err.hidden = true;
+      field.appendChild(lab);
+      field.appendChild(input);
+      field.appendChild(err);
+      var row = el("div", "pk-actions");
+      var save = button("secondary small", "acct.save", "Save", null, "submit");
+      row.appendChild(save);
+      row.appendChild(button("secondary small", "acct.cancel", "Cancel", function () { actions().focus(); }));
+      form.appendChild(field);
+      form.appendChild(row);
+      below.appendChild(form);
+      form.addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        if (save.disabled) return;
+        save.disabled = true;
+        A.api("POST", "passkeys/" + encodeURIComponent(p.id) + "/rename", { name: input.value }).then(function (r) {
+          save.disabled = false;
+          if (r.ok && r.data.passkey) {
+            keys.list = keys.list.map(function (q) { return q.id === p.id ? r.data.passkey : q; });
+            drawPasskeys();
+            pk.status("ok", ["acct.passkeyRenamed", "The passkey's name is saved."]);
+            return;
+          }
+          if (failed(r)) return;
+          input.setAttribute("aria-invalid", "true");
+          A.say(err, r.error.field === "name" ? ["acct.errPasskeyName", "Use at most {{n}} characters, with no special symbols.", { n: 60 }] : A.message(r.error));
+          err.hidden = false;
+          input.focus();
+        });
+      });
+      input.focus();
+      input.select();
+    }
+    function askRemove() {
+      below.textContent = "";
+      below.className = "pk-confirm";
+      below.appendChild(el("p", "", T("acct.passkeyRemoveConfirm", "Remove this passkey? You can still sign in with your password.")));
+      var row = el("div", "pk-actions");
+      var yes = button("secondary small danger", "acct.passkeyRemoveYes", "Yes, remove it", function () {
+        if (yes.disabled) return;
+        yes.disabled = true;
+        A.api("POST", "passkeys/" + encodeURIComponent(p.id) + "/delete", {}).then(function (r) {
+          if (r.ok) {
+            pk.status("ok", ["acct.passkeyRemoved", "Passkey removed. If your device still offers it, delete it there too."]);
+            loadPasskeys().then(function () { if (!$("passkeyAddRow").hidden) $("passkeyAddBtn").focus(); });
+            return;
+          }
+          yes.disabled = false;
+          if (!failed(r)) pk.status("error", A.message(r.error));
+        });
+      });
+      row.appendChild(yes);
+      row.appendChild(button("secondary small", "acct.passkeyKeep", "Keep it", function () { actions().focus(); }));
+      below.appendChild(row);
+      yes.focus();
+    }
+    actions();
+    return li;
+  }
+  function closeAdd() {
+    $("passkeyForm").hidden = true;
+    pk.field("currentPassword").value = "";
+    drawPasskeys();
+  }
+  $("passkeyAddBtn").addEventListener("click", function () {
+    pk.clear();
+    $("passkeyForm").hidden = false;
+    drawPasskeys();
+    pk.field("currentPassword").focus();
+  });
+  $("passkeyCancel").addEventListener("click", function () { pk.clear(); closeAdd(); $("passkeyAddBtn").focus(); });
+  pk.onSubmit(function () {
+    if (!pk.check([{ name: "currentPassword", required: ["acct.errCurrentRequired", "Enter your current password."] }])) return;
+    return PK.add(pk.values().currentPassword).then(function (r) {
+      if (r.ok) {
+        closeAdd();
+        pk.status("ok", ["acct.passkeyAdded", "Passkey added. Next time, sign in with it - no password."]);
+        return loadPasskeys().then(function () { return $("passkeyAddBtn"); });
+      }
+      var code = r.error.error;
+      if (code === "not_signed_in" || code === "email_not_verified") { toLogin(); return "leave"; }
+      if (code === "invalid_credentials") { pk.error("currentPassword", ["acct.errWrongCurrent", "That isn't your current password."]); return pk.field("currentPassword"); }
+      if (code === "limit_reached") { closeAdd(); pk.status("error", ["acct.errPasskeyLimit", "You have {{n}} passkeys already. Remove one first.", { n: keys.max }]); return; }
+      if (code === "passkey_cancelled") { pk.status("info", ["acct.passkeyAddCancelled", "No passkey was added."]); return; }
+      if (code === "passkey_failed") { pk.status("error", ["acct.errPasskeyAddFailed", "The passkey couldn't be added. Please try again."]); return; }
+      if (code === "passkey_exists" || code === "conflict") { pk.status("error", ["acct.errPasskeyExists", "This device already has a passkey for your account."]); return; }
+      pk.status("error", A.message(r.error));
+    });
+  });
+  // (dates and the words written here, again in the user's language once its file is in)
+  A.onLanguage = drawPasskeys;
 
   $("signOutBtn").addEventListener("click", function () {
     var b = $("signOutBtn");

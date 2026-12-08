@@ -7,6 +7,9 @@ answers `poolmastercounter.com/api/account/*` since 2026-12-06.
 
 - API: `/api/account/*` (signup - with the phone number since 2026-12-07 -, login, logout, me, phone change, password forgot/reset/change, email verify/resend).
   A confirmed email address is required to sign in (see below).
+- 🔑 Passkeys (2026-12-08, the owner: "yes to passkey"): sign in with Face ID, Touch ID, the device's PIN or a security
+  key, no password - `/api/account/passkeys/*`, signin.html's button and email-box offer, account.html's 🔑 Passkeys
+  card. Contract, security review and deploy order: [`docs/passkeys.md`](passkeys.md).
 - Run locally with the pages on the same origin: `cd accounts && npm ci && npm run dev` → http://localhost:4900
 - Everything else (security design, schema, environment variables, deploy steps): [`accounts/README.md`](../accounts/README.md)
 - Shared sessions (the full version's online database mode): `/api/account/spaces/*` and

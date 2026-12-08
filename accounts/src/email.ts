@@ -11,7 +11,7 @@
 import type { Config, EnvVars } from './config.ts';
 
 export interface EmailMessage {
-  kind: 'verify-email' | 'reset-password' | 'manager-request' | 'space-invite' | 'invite-request';
+  kind: 'verify-email' | 'reset-password' | 'manager-request' | 'space-invite' | 'invite-request' | 'passkey-added';
   to: string;
   subject: string;
   text: string;
@@ -312,6 +312,29 @@ export function inviteRequestEmail(to: string, link: string): EmailMessage {
     subject: 'A player asks to join your Club - Pool Master Counter',
     text: `Hi,\n\n${lines.join('\n\n')}\n\n${link}\n\n${after}\n\nPool Master Counter`,
     html: layout(title, 'Hi,', lines, 'See the request', link, after),
+    link,
+  };
+}
+
+/**
+ * 🔑 "A passkey was added to your account" (2026-12-08): a passkey keeps working after a password change or reset, so
+ * one added by someone else - signed in as you, with your password - would be a way back in. This tells the
+ * address's owner at once, and where to remove it. No name (the passkey's name is typed text) and no token: the link
+ * is just the account page, which needs signing in.
+ */
+export function passkeyAddedEmail(to: string, link: string): EmailMessage {
+  const title = 'A passkey was added to your account';
+  const lines = [
+    'A passkey was just added to your Pool Master Counter account. It signs in with Face ID, Touch ID, your device\'s PIN or a security key - no password.',
+    "If you added it, there's nothing to do.",
+  ];
+  const after = "If you didn't add it, someone else may know your password: open your account page, remove the passkey, then change your password.";
+  return {
+    kind: 'passkey-added',
+    to,
+    subject: 'A passkey was added to your Pool Master Counter account',
+    text: `${GREETING}\n\n${lines.join('\n\n')}\n\nYour account page:\n${link}\n\n${after}\n\nPool Master Counter`,
+    html: layout(title, GREETING, lines, 'Open my account page', link, after),
     link,
   };
 }

@@ -11,6 +11,7 @@ import { rateLimitIpSubject, rateLimitNetworkSubject } from './ip.ts';
 import { passwordResetEmail, verificationEmail, type EmailSender, type OutboxSender } from './email.ts';
 import { ApiError, emailNotVerified, invalidCredentials, invalidToken, notSignedIn, rateLimited } from './errors.ts';
 import type { PasswordHasher } from './password.ts';
+import { registerPasskeyRoutes } from './passkeys.ts';
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, passwordProblem } from './password-policy.ts';
 import { clearRateLimit, hitRateLimit, RATE_LIMITS, type RateLimitBucket, type RateLimitRule } from './rate-limit.ts';
 import { bodyLimitFor, joinInvitedSpaces, registerSpaceRoutes } from './spaces.ts';
@@ -317,13 +318,15 @@ export function createAccountsApp(resolve: DepsResolver): Hono<AppEnv> {
 
   app.notFound((c) => c.json({ error: 'not_found', message: 'There is no such account API endpoint.' }, 404));
 
-  // GET /config - what the pages need to know before showing a form.
+  // GET /config - what the pages need to know before showing a form. passkeys: this backend has the 🔑 passkey routes
+  // (2026-12-08) - the pages show their passkey buttons only then, so they can go out before the Worker does.
   app.get('/config', (c) => {
     const { config } = deps(c);
     return c.json({
       minPasswordLength: MIN_PASSWORD_LENGTH,
       maxPasswordLength: MAX_PASSWORD_LENGTH,
       turnstileSiteKey: config.turnstileSecret ? config.turnstileSiteKey : null,
+      passkeys: true,
     });
   });
 
@@ -594,6 +597,21 @@ export function createAccountsApp(resolve: DepsResolver): Hono<AppEnv> {
       .reverse()
       .map(({ kind, to: recipient, subject, link: url, text }) => ({ kind, to: recipient, subject, link: url, text }));
     return c.json({ messages });
+  });
+
+  // 🔑 Passkeys (2026-12-08, the owner: "yes to passkey"): src/passkeys.ts, docs/passkeys.md. A passkey sign-in
+  // ends as POST /login does - startSession, the same audit trail, the per-email counter for this IP cleared.
+  registerPasskeyRoutes(app, {
+    deps,
+    body,
+    requireSession,
+    limit,
+    ipSubject,
+    netSubject,
+    audit,
+    startSession,
+    signedInHere: (c, user) => clearRateLimit(deps(c).db, 'loginEmailIp', emailIpSubject(c, user.email)),
+    afterAnswer,
   });
 
   // The spaces (shared sessions) and the site managers' API: src/spaces.ts, docs/sessions-api.md.

@@ -96,6 +96,17 @@ Not part of the app - helpers for testing and for running this machine's own cop
   CORS; no page errors; no typed password in the server's log; 📞 (2026-12-07) sign-up with a phone number,
   GET /me has it, the account page changes it, a foreign Origin can't. 56 checks, ~50 s.
   `node tests/probe_accounts_e2e.js` (once: `cd accounts && npm ci`; NODE_PATH as above in a worktree).
+- `probe_passkeys.js` - 🔑 passkeys (2026-12-08) on the real pages against the REAL accounts backend (its own Node
+  server on PASSKEY_PORT, 5610 by default - this probe's ports are 5600-5649; a temp SQLite; the dev outbox) with
+  Chrome's virtual authenticator (CDP WebAuthn: a platform authenticator with user verification). The email box is
+  "username webauthn" and the browser's passkey offer waits in it; account.html's 🔑 Passkeys card - Add a passkey
+  asks for the password (a wrong one under its field), the browser makes a discoverable credential for rpId localhost
+  with the account's user handle, the list, the address emailed, the same device again refused, ✏️ Rename; signing in
+  by picking the offered passkey and with the 🔑 button, both on to ?next=; "last used"; 🗑 Remove (asked first) with
+  the browser told which passkeys remain; the removed one says so and asks the browser to forget it (no retry loop);
+  no passkey UI without WebAuthn or with a backend whose GET config doesn't say passkeys; French; no page errors.
+  ~15 s. `node tests/probe_passkeys.js [screenshot dir]` (once: `cd accounts && npm ci`; NODE_PATH as above in a
+  worktree).
 - `test_voice_parser.js` - the voice commands' sentence parser on its own, in Node: every sentence
   on the "Voice commands" sheet and the usual mishearings ("Luke" for Luc, "at one point", "race 2
   7", "Luigi's", "queue score") into the right command and players; unknown and doubled names
