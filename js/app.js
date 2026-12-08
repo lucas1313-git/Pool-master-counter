@@ -6782,8 +6782,10 @@
       (clubMine.spaces || []).forEach(function (s) { (clubMine.rosters[s.id] || []).forEach(function (p) { add(p.name); }); });
       state.players.forEach(function (p) { if (!isPlaceholderName(p.name)) add(p.name); });
     } else {
+      // (signed out, no Club: everyone this device knows - the board's, the Contact Sheet's, anyone with games here)
       state.players.forEach(function (p) { if (!isPlaceholderName(p.name)) add(p.name); });
       contactSheetVisibleNames().forEach(function (n) { if (!isPlaceholderName(n)) add(n); });
+      getAllKnownPlayerNames().forEach(function (n) { if (!isPlaceholderName(n)) add(n); });
     }
     return out.sort(function (a, b) { return a.localeCompare(b); });
   }
@@ -9710,6 +9712,7 @@
     document.getElementById("first-run-p2").value = "";
     document.getElementById("first-run-race").value = 5;
     firstRunOverlay.classList.remove("hidden");
+    fillClubPickers();
   }
   function closeFirstRun() {
     firstRunOverlay.classList.add("hidden");
@@ -9992,37 +9995,105 @@
     } catch (e) {}
     if (barMode) {
       setFocusMode(true);
-      renderBarClubPick();
+      fillClubPickers();
     }
     if (scoreboard) scheduleFitScoreDigits();
   }
-  // the Club played for: my Clubs (signed in), and this device; nothing to pick - no select
-  function renderBarClubPick() {
-    var pick = document.getElementById("bar-club-pick");
-    if (!barMode || !cloudReady()) { pick.classList.add("hidden"); return; }
+  // ---- 🏛 the Club played for: one picker wherever a game is played or starts ----
+  // (2026-12-08, the owner: "i am unable to switch club! ... I need to be able to select what club i am playing very
+  // easily from the main page and from the pool counter also from any wizard start (if user is logged in) ... i should
+  // be able so see the clubs I am in, or in the same droplist, the option just save the data in local, also the option
+  // "No Club""): every select.club-picker - the board's top bar, the bar board's strip, ▶️ New game, the first launch,
+  // the Setup Wizard's first step (and the front page's own, welcome.html) - lists my Clubs and "📱 No Club - this
+  // device only", the Club this device plays for picked; a pick switches (chooseClub). Signed out: none shown - the
+  // bar board's strip has 🔑 Sign in in its place.
+  var CLUB_REOPEN_KEY = "pmcClub.reopen"; // (sessionStorage: the sheet a Club was picked in - open again after the switch)
+  function fillClubPickers() {
+    var pickers = Array.prototype.slice.call(document.querySelectorAll("select.club-picker"));
+    var signin = document.getElementById("bar-signin");
+    var showNone = function () {
+      pickers.forEach(function (pick) { (pick.closest(".club-picker-row") || pick).classList.add("hidden"); });
+      signin.classList.add("hidden");
+    };
+    if (!cloudReady()) { showNone(); return; }
+    signin.setAttribute("href", "/signin?next=" + encodeURIComponent(location.pathname));
     barAccount().then(function (acct) {
       var spaces = acct && acct.user ? acct.spaces || [] : [];
-      pick.classList.toggle("hidden", !spaces.length);
-      if (!spaces.length) return;
+      signin.classList.toggle("hidden", !barMode || !!(acct && acct.user) || !barAccountsHere);
       var here = cloudIsOnline() ? clubSpaceNow() : null;
-      pick.textContent = "";
-      spaces.forEach(function (sp) {
-        var o = document.createElement("option");
-        o.value = sp.id;
-        o.textContent = "🏛 " + clubNameWithSerial(sp);
-        pick.appendChild(o);
+      pickers.forEach(function (pick) {
+        (pick.closest(".club-picker-row") || pick).classList.toggle("hidden", !spaces.length);
+        if (!spaces.length || document.activeElement === pick) return; // (nothing to pick; being picked from)
+        pick.textContent = "";
+        spaces.forEach(function (sp) {
+          var o = document.createElement("option");
+          o.value = sp.id;
+          o.textContent = "🏛 " + clubNameWithSerial(sp);
+          pick.appendChild(o);
+        });
+        var local = document.createElement("option");
+        local.value = "";
+        local.textContent = T("clubPicker.noClub");
+        pick.appendChild(local);
+        pick.value = here ? here.id : "";
       });
-      var local = document.createElement("option");
-      local.value = "";
-      local.textContent = T("bar.thisDevice");
-      pick.appendChild(local);
-      pick.value = here ? here.id : "";
     });
   }
-  // (the account as ☁️ Where your data lives reads it - kept there too, for its switching)
+  // A pick: this device plays for that Club from now on - its data downloaded, the page loaded again (and the sheet it
+  // was picked in, opened again: data-reopen); "" - no Club: back to this device only (cloudPickLocal, asked first)
+  function chooseClub(id, reopen) {
+    var here = cloudIsOnline() ? clubSpaceNow() : null;
+    if ((here ? here.id : "") === id) return;
+    if (!id) {
+      cloudPickLocal();
+      setTimeout(fillClubPickers, 0);
+      return;
+    }
+    var sp = ((cloudAccount && cloudAccount.spaces) || []).filter(function (s) { return s.id === id; })[0];
+    if (!sp) { fillClubPickers(); return; }
+    try { if (reopen) sessionStorage.setItem(CLUB_REOPEN_KEY, reopen); } catch (e) {}
+    showToast(T("clubPicker.switching", { name: sp.name }), "🏛 ");
+    cloudUseSpace(sp);
+    fillClubPickers(); // (what's true until the switch is done - it loads the page again)
+  }
+  // 🏛 The front page's pick (welcome.html keeps it in CLUB_WANTED_KEY - its own select, the same choices): at the
+  // start, this device switched to it when it plays for another. A Club: the start button's game kept for after the
+  // switch's reload (CLUB_START_KEY) - true: wait for it; no Club: back to this device (asked), the game at once.
+  var CLUB_WANTED_KEY = "poolMasterCounter.clubWanted.v1", CLUB_START_KEY = "pmcClub.startAfter";
+  function takeClubWanted(startIntent) {
+    var want = null;
+    try { want = localStorage.getItem(CLUB_WANTED_KEY); localStorage.removeItem(CLUB_WANTED_KEY); } catch (e) {}
+    if (want === null || !cloudReady()) return false;
+    var id = want === "local" ? "" : want;
+    var here = cloudIsOnline() ? clubSpaceNow() : null;
+    if ((here ? here.id : "") === id) return false;
+    if (!id) {
+      cloudPickLocal();
+      return false;
+    }
+    try { if (startIntent) sessionStorage.setItem(CLUB_START_KEY, startIntent); } catch (e) {}
+    barAccount().then(function () { chooseClub(id, ""); });
+    return true;
+  }
+  function takeStartAfterClubSwitch() {
+    var want = null;
+    try { want = sessionStorage.getItem(CLUB_START_KEY); sessionStorage.removeItem(CLUB_START_KEY); } catch (e) {}
+    return START_INTENTS.indexOf(want) !== -1 ? want : null;
+  }
+  // after a switch's reload: the sheet it was picked in, again
+  function reopenAfterClubSwitch() {
+    var reopen = null;
+    try { reopen = sessionStorage.getItem(CLUB_REOPEN_KEY); sessionStorage.removeItem(CLUB_REOPEN_KEY); } catch (e) {}
+    if (reopen === "quick-game") openQuickGameModal();
+    else if (reopen === "wizard") openWizard();
+  }
+  // (the account as ☁️ Where your data lives reads it - kept there too, for its switching; barAccountsHere: this site
+  // has accounts at all - a copy without them shows no Sign in)
+  var barAccountsHere = false;
   function barAccount() {
     if (cloudAccount && cloudAccount.user) return Promise.resolve(cloudAccount);
     return window.PMCCloud.available().then(function (yes) {
+      barAccountsHere = !!yes;
       if (!yes) return null;
       return window.PMCCloud.me().then(function (user) {
         if (!user || user.error) return null;
@@ -10036,14 +10107,13 @@
   }
   function wireBarMode() {
     document.getElementById("btn-bar-undo").addEventListener("click", boardUndo);
+    document.getElementById("btn-bar-show-all").addEventListener("click", function () {
+      setFocusMode(false);
+      window.scrollTo(0, 0);
+    });
     document.getElementById("btn-bar-exit").addEventListener("click", function () { setBarMode(false); renderAll(); });
-    document.getElementById("bar-club-pick").addEventListener("change", function (e) {
-      var here = cloudIsOnline() ? clubSpaceNow() : null, want = e.target.value;
-      if ((here ? here.id : "") === want) return;
-      if (!want) { cloudPickLocal(); setTimeout(renderBarClubPick, 0); return; }
-      var sp = (cloudAccount && cloudAccount.spaces || []).filter(function (s) { return s.id === want; })[0];
-      if (sp) cloudUseSpace(sp);
-      renderBarClubPick(); // (back to what's true until the switch is done - it reloads the page)
+    document.addEventListener("change", function (e) {
+      if (e.target && e.target.matches && e.target.matches("select.club-picker")) chooseClub(e.target.value, e.target.dataset.reopen || "");
     });
     var kept = false;
     try { kept = localStorage.getItem(BAR_MODE_KEY) === "1"; } catch (e) {}
@@ -21858,6 +21928,15 @@
   // (the replay itself: js/lib/rating.js replay - the games in time order, a
   // rating set by hand after a game at the same instant)
   function recomputeAllRatingsFromGameHistory(keepManual) {
+    var replayed = RatingLib.replay(ratingReplayEvents(keepManual));
+    PLAYER_RATINGS = replayed.ratings;
+    RATED_GAMES = replayed.rated;
+    saveRatingsToStorage(PLAYER_RATINGS);
+    return Object.keys(PLAYER_RATINGS).length;
+  }
+  // every game this device has (and the leagues' matches), as js/lib/rating.js replays them - with the ratings set by
+  // hand (keepManual) as events at their own moment
+  function ratingReplayEvents(keepManual) {
     var manual = [];
     Object.keys(PLAYER_RATINGS).forEach(function (key) {
       (PLAYER_RATINGS[key].history || []).forEach(function (h) {
@@ -21879,17 +21958,11 @@
         byTs[m.ts] = { ts: m.ts, winners: [m.winner], losers: [loser], team: false, rotating: false, weight: leagueMatchRatingWeight(league, m) };
       });
     });
-    var replayed = RatingLib.replay(
-      Object.keys(byTs)
-        .map(function (ts) {
-          return byTs[ts];
-        })
-        .concat(manual)
-    );
-    PLAYER_RATINGS = replayed.ratings;
-    RATED_GAMES = replayed.rated;
-    saveRatingsToStorage(PLAYER_RATINGS);
-    return Object.keys(PLAYER_RATINGS).length;
+    return Object.keys(byTs)
+      .map(function (ts) {
+        return byTs[ts];
+      })
+      .concat(manual);
   }
 
   // A saved game (a player's game log entry, the winner's copy) as the rating
@@ -22081,8 +22154,9 @@
   function leagueMatchRatingWeight(league, match) {
     return RatingLib.leagueMatchWeight(league, match);
   }
-  // Both players of a game move by the same amount (each side's speed
-  // averaged), so a game never adds or removes rating points overall.
+  // Both players of a game move at one speed (each side's speed averaged) -
+  // a regular against a newcomer by only their share of it (js/lib/rating.js
+  // moveShare, since 2026-12-08).
   function pairRatingK(nameA, nameB) {
     return RatingLib.pairK(PLAYER_RATINGS, nameA, nameB);
   }
@@ -22092,7 +22166,10 @@
     var myRating = entry ? entry.rating : DEFAULT_RATING;
     var k = (opponentName ? pairRatingK(name, opponentName) : ratingKFor(entry ? entry.gamesPlayed : 0)) * currentGameRatingWeight();
     var expected = eloExpectedScore(myRating, opponentRating);
-    return { win: Math.round(k * (1 - expected)), lose: -Math.round(k * expected) };
+    // (🛡 a regular facing a newcomer: their share of it, as the game will move them)
+    var opponent = opponentName ? getPlayerRatingEntry(opponentName) : null;
+    var share = opponentName ? RatingLib.moveShare(entry ? entry.gamesPlayed : 0, opponent ? opponent.gamesPlayed : 0) : 1;
+    return { win: Math.round(k * (1 - expected) * share), lose: -Math.round(k * expected * share) };
   }
 
   // Small "+X / -Y" preview element (see ratingPronosticVsOpponent above)
@@ -22280,6 +22357,44 @@
     }
     try {
       localStorage.setItem(TEAM_RATING_RULES_KEY, "1");
+    } catch (e) {}
+  }
+
+  // 2026-12-08: 🛡 a regular moves by only a share of a game against a newcomer (js/lib/rating.js moveShare - the
+  // owner: "the establised player should not be penalized to lose to a new person", 20% at first) - every device
+  // with rated games recalculates its ratings once, from all its games, under that rule; the ratings from before stay
+  // in Recover Data, as for the team rule above. (The online database recalculates its own the same way.)
+  var NEWCOMER_RATING_RULES_KEY = "poolMasterCounter.newcomerRatingRules.v1";
+  function recomputeRatingsForNewcomerRulesOnce() {
+    try {
+      if (localStorage.getItem(NEWCOMER_RATING_RULES_KEY) === "1") return;
+    } catch (e) {
+      return;
+    }
+    if (noStatsMode) return; // (practice on - next time)
+    // (only where it changes something: this device's rated games replayed under the rule and as it was - different
+    // only when a regular played a newcomer here. The games it had left unrated - an old team game - stay so)
+    var rated = RATED_GAMES;
+    var events = ratingReplayEvents(true).filter(function (e) { return e.manual || !rated || rated[e.ts]; });
+    var withRule = RatingLib.replay(events);
+    var floor = RatingLib.rules.newcomerFloor;
+    RatingLib.rules.newcomerFloor = 1;
+    var asBefore = RatingLib.replay(events);
+    RatingLib.rules.newcomerFloor = floor;
+    var brief = function (book) {
+      return JSON.stringify(Object.keys(book).sort().map(function (k) { return [k, book[k].rating, book[k].gamesPlayed]; }));
+    };
+    if (brief(withRule.ratings) !== brief(asBefore.ratings)) {
+      saveResetSnapshot("allRatings", T("resetSnapshot.newcomerRulesLabel"), {
+        ratings: JSON.parse(JSON.stringify(PLAYER_RATINGS))
+      });
+      PLAYER_RATINGS = withRule.ratings;
+      RATED_GAMES = withRule.rated;
+      saveRatingsToStorage(PLAYER_RATINGS);
+      showToast(T("toast.newcomerRulesRecomputed"));
+    }
+    try {
+      localStorage.setItem(NEWCOMER_RATING_RULES_KEY, "1");
     } catch (e) {}
   }
 
@@ -27325,6 +27440,7 @@
   }
 
   function openWizard() {
+    fillClubPickers();
     wizardStep = 1;
     wizardFormat = "individual";
     Array.prototype.forEach.call(wizardFormatRadios, function (r) {
@@ -27792,6 +27908,7 @@
   }
 
   function openQuickGameModal() {
+    fillClubPickers(); // (🏛 the Club this game is for)
     var race = loadQuickGameRace();
     quickGameOpenPlayRadio.checked = race === 1;
     quickGameRaceToRadio.checked = race !== 1;
@@ -29722,6 +29839,7 @@
       accountsHere = !!yes;
       document.getElementById("account-menu").classList.toggle("hidden", !accountsHere);
       if (!boardMenuOverlay.classList.contains("hidden")) renderBoardMenu();
+      if (accountsHere) fillClubPickers(); // (🏛 the Club played for, wherever it's picked)
     });
     window.PMCCloud.start();
     renderCloudStatus(window.PMCCloud.status());
@@ -29730,6 +29848,7 @@
     try { flash = sessionStorage.getItem(CLOUD_FLASH_KEY); sessionStorage.removeItem(CLOUD_FLASH_KEY); } catch (e) {}
     if (flash && cloudIsOnline()) showToast(T("cloud.usingToast", { name: window.PMCCloud.status().space.name }), "☁️ ");
     clubStart(); // (🏛 the Club's games, roster and session - a Club's device)
+    reopenAfterClubSwitch(); // (🏛 a Club picked in a sheet: that sheet again)
   }
 
   // ---- the status: ⚙️ Quick settings, the panel, the board's view-only line ----
@@ -30204,10 +30323,27 @@
         renderOnlinePanel(true);
       });
     };
-    tournamentChooser(T("cloud.replaceTitle", { name: sp.name }), [
-      { label: T("cloud.backupThenUse"), primary: true, id: "btn-cloud-backup-then-use", run: function () { go(true); } },
-      { label: T("cloud.useWithoutBackup"), id: "btn-cloud-use-no-backup", run: function () { go(false); } }
-    ]);
+    var askBackup = function () {
+      tournamentChooser(T("cloud.replaceTitle", { name: sp.name }), [
+        { label: T("cloud.backupThenUse"), primary: true, id: "btn-cloud-backup-then-use", run: function () { go(true); } },
+        { label: T("cloud.useWithoutBackup"), id: "btn-cloud-use-no-backup", run: function () { go(false); } }
+      ]);
+    };
+    // (from one Club to another: this device's data is that Club's, online - no backup to ask about, once what's
+    // waiting to go up has gone - sent now, about 10 s at most; still waiting then (offline): asked as ever -
+    // 2026-12-08, the owner: "select what club i am playing very easily")
+    if (cloudIsOnline()) {
+      var tries = 0;
+      var whenSent = function () {
+        if (!(window.PMCCloud.status().pending > 0)) { go(false); return; }
+        if (tries === 0) window.PMCCloud.syncNow();
+        if (++tries > 40) { askBackup(); return; }
+        setTimeout(whenSent, 250);
+      };
+      whenSent();
+      return;
+    }
+    askBackup();
   }
   // 📱 Back to this device: the syncing stops, everything stays here, the
   // session stays online (Leave is in its row, for a manager or a player).
@@ -30463,7 +30599,8 @@
   // (2026-12-07, the owner: "the q-score of the players is still stuck at 400 ... I cannot lose the history and the
   // score of these players"): in a Club the board's ratings are the device's copy of the Club's own - a Club started
   // clean has no games in it, so everyone sat at 400, and Recalculate counted the same nothing. Each roster player
-  // whose one rating (the server's, from every Club's games) stands on more games than this device's takes it: their
+  // whose one rating (the server's, from every Club's games) stands on more games than this device's - or as many, at
+  // another number - takes it: their
   // rating and games played, with no point added to their history - a game played here later moves it as before,
   // and an undo takes back only that game's move. Every game with its move: the player's page, 🏛 every Club.
   // Players' devices get it with the Club's data (they write nothing).
@@ -30484,7 +30621,9 @@
       var p = byId[clubRosterFind(mem, name)];
       if (!p) return;
       var key = findRatingKey(name), entry = key ? PLAYER_RATINGS[key] : null;
-      if (entry && (entry.gamesPlayed || 0) >= p.ratingGames) return;
+      // (more games here: games not sent yet - this device's stands; as many: the server's, every Club's games, when it
+      // says another number - its rules changed since, 2026-12-08's 🛡 newcomer share)
+      if (entry && ((entry.gamesPlayed || 0) > p.ratingGames || ((entry.gamesPlayed || 0) === p.ratingGames && Math.round(entry.rating) === Math.round(p.rating)))) return;
       if (!entry) entry = PLAYER_RATINGS[name] = { name: name, rating: DEFAULT_RATING, gamesPlayed: 0, history: [] };
       entry.rating = p.rating;
       entry.gamesPlayed = p.ratingGames;
@@ -46964,6 +47103,7 @@
   var sameDeviceCameraRunning = false;
   backfillMissingRatingsFromHistory();
   recomputeRatingsForTeamRulesOnce();
+  recomputeRatingsForNewcomerRulesOnce();
   backfillMissingAddedDates();
   fixCorruptedRunRecords();
   resumeSameDeviceCameraIfNeeded();
@@ -51796,6 +51936,10 @@
   // games played on it either; nor when the website's front page sent a
   // button's place - takeStartIntent, run just before navStart below)
   var startIntent = takeStartIntent();
+  // (🏛 the front page's Club pick: this device switched first when it plays for another - the button's game after
+  // the switch's reload)
+  if (!startIntent) startIntent = takeStartAfterClubSwitch();
+  if (takeClubWanted(startIntent)) startIntent = null;
   if (!startIntent && !hasSeenOnboarding() && isFirstTimeUser() && !state.gameHistory.length && location.search.indexOf("join=1") === -1) {
     openFirstRun();
   }

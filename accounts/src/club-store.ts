@@ -273,13 +273,13 @@ export async function roster(db: SqlDatabase, spaceId: string, includeInactive: 
   return results;
 }
 
-/** Several Clubs' rosters at once (🏛 Every Club): each player once - their name on the first roster they joined, active
- * if they are on any of them. */
+/** Several Clubs' rosters at once (🏛 Every Club): each player once - their name on the first roster they joined (two
+ * at the same moment: the one written first - rowid), active if they are on any of them. */
 export async function rosterNamesIn(db: SqlDatabase, spaceIds: string[]): Promise<Map<string, { name: string; active: boolean }>> {
   const { results } = await db
     .prepare(
       `SELECT cp.player_id, cp.name, cp.active FROM club_players cp
-        WHERE cp.space_id IN (SELECT j.value FROM json_each(?1) AS j) ORDER BY cp.added_at, cp.space_id`,
+        WHERE cp.space_id IN (SELECT j.value FROM json_each(?1) AS j) ORDER BY cp.added_at, cp.rowid`,
     )
     .bind(JSON.stringify(spaceIds))
     .all<{ player_id: string; name: string; active: number }>();

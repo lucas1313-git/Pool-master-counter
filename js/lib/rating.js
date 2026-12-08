@@ -9,8 +9,10 @@
 // The scale: an Elo-style rating inspired by FargoRate's published behaviour - about 0-900, a
 // 100-point gap is a 2:1 expected win ratio. New players start at DEFAULT_RATING. A player's first
 // PROVISIONAL_GAMES games move fast (K_PROVISIONAL), then slowly (K_ESTABLISHED). Both players of a
-// game move by the same amount, so a game never adds or removes rating points overall (Rotating
-// Teams, at each player's own speed, is the one exception). A longer game counts more (gameWeight).
+// game move by the same amount, so a game never adds or removes rating points overall - except
+// Rotating Teams (each player at their own speed) and a regular against a newcomer (the regular only
+// a share of it, 20% to 100% by the newcomer's games - moveShare, since 2026-12-08). A longer game
+// counts more (gameWeight).
 //
 // The data, plain JSON - the same shapes js/app.js keeps in localStorage:
 //   book (the ratings) = { [name]: entry } - keyed by a player's name in the app (any case: "bob"
@@ -31,7 +33,8 @@
 //   options = { exact: true (keys are ids: matched exactly, not as names), historyCap }
 //
 // The functions:
-//   expectedScore(a, b), kFactor(gamesPlayed), gameWeight(gameType, target, unit, typeUnit),
+//   expectedScore(a, b), kFactor(gamesPlayed), moveShare(games, opponentGames) (rules: its floor),
+//   gameWeight(gameType, target, unit, typeUnit),
 //   leagueMatchWeight(league, match) - the math;
 //   pairK, pairwise, multiWay, team, rotatingTeams, gameChanges(book, game) - a game's changes,
 //     read from the book (not changed);
@@ -83,6 +86,24 @@
   // shape FargoRate describes, simplified to a two-step K-factor instead of a continuous blend.
   function kFactor(gamesPlayed) {
     return gamesPlayed < PROVISIONAL_GAMES ? K_PROVISIONAL : K_ESTABLISHED;
+  }
+
+  // 🛡 A regular against a newcomer (2026-12-08, the owner: "if there is a new player, the q-score varies a lot to
+  // figure out how good this person is, but should this influence the score of established players? ... i am
+  // thinking that the establised player should not be penalized to lose to a new person" - then "instead of 0% we
+  // could do 20% of what a normal win/loss would be"): a player with PROVISIONAL_GAMES games or more moves by only a
+  // share of what the game would move them while their opponent is still finding their level - rules.newcomerFloor
+  // (20%) against someone with no games yet, rising in a straight line to all of it once the opponent has
+  // PROVISIONAL_GAMES games (10 games: 60%). Wins and losses alike, so nobody farms newcomers either. The newcomer
+  // moves as before - their rating still finds its level fast. A game against a newcomer no longer adds up to zero
+  // (like Rotating Teams). rules is the one knob, read at every game: the tests that compare with the app as it was
+  // before this rule (tests/probe_rating_lib.js, accounts/test/workers-rating.ts) set it to 1.
+  var rules = { newcomerFloor: 0.2 };
+  // the share of a game's move a player gets, by their games and their opponent's (a side's: averaged)
+  function moveShare(gamesPlayed, opponentGames) {
+    if (gamesPlayed < PROVISIONAL_GAMES || opponentGames >= PROVISIONAL_GAMES) return 1;
+    var floor = Math.min(1, Math.max(0, rules.newcomerFloor));
+    return floor + (1 - floor) * Math.max(0, opponentGames) / PROVISIONAL_GAMES;
   }
 
   // How much one result moves ratings: a rack is 1; a longer game - a game of several racks, a
@@ -189,6 +210,13 @@
     return sum / names.length;
   }
 
+  function averageGamesOf(v, names) {
+    if (!names.length) return 0;
+    return names.reduce(function (total, n) {
+      return total + v.games(n);
+    }, 0) / names.length;
+  }
+
   function pairKOf(v, nameA, nameB) {
     return (kFactor(v.games(nameA)) + kFactor(v.games(nameB))) / 2;
   }
@@ -200,11 +228,15 @@
 
   // One pairwise result: winner beat loser. Both ratings update from their pre-game values (the
   // expected score is worked out once, before either moves). weight: see gameWeight (1 = a rack).
+  // (a regular against a newcomer: their share of it - moveShare - the newcomer all of it)
   function pairwise(book, winner, loser, weight, options) {
     var v = view(book, options);
     var expectedWinner = expectedScore(v.rating(winner), v.rating(loser));
-    var delta = Math.round(pairKOf(v, winner, loser) * (weight || 1) * (1 - expectedWinner));
-    return [v.move(winner, delta), v.move(loser, -delta)];
+    var stake = pairKOf(v, winner, loser) * (weight || 1) * (1 - expectedWinner);
+    return [
+      v.move(winner, Math.round(stake * moveShare(v.games(winner), v.games(loser)))),
+      v.move(loser, -Math.round(stake * moveShare(v.games(loser), v.games(winner))))
+    ];
   }
 
   // A 3+-way result (more than one name on a side, not a team game): each person on each side gets
@@ -229,14 +261,17 @@
     var loserK = losers.map(function (n) {
       return pairKOf(v, n, strongestWinner) * (weight || 1);
     });
+    // (a regular's share: by the games of the one they're measured against - moveShare)
+    var strongestLoserGames = v.games(strongestLoser);
+    var strongestWinnerGames = v.games(strongestWinner);
     var changes = [];
     winners.forEach(function (n, i) {
       var expected = expectedScore(v.rating(n), strongestLoserRating);
-      changes.push(v.move(n, Math.round(winnerK[i] * (1 - expected))));
+      changes.push(v.move(n, Math.round(winnerK[i] * (1 - expected) * moveShare(v.games(n), strongestLoserGames))));
     });
     losers.forEach(function (n, i) {
       var expected = expectedScore(v.rating(n), strongestWinnerRating);
-      changes.push(v.move(n, -Math.round(loserK[i] * expected)));
+      changes.push(v.move(n, -Math.round(loserK[i] * expected * moveShare(v.games(n), strongestWinnerGames))));
     });
     return changes;
   }
@@ -252,13 +287,15 @@
       return sum + kFactor(v.games(n));
     }, 0) / everyone.length;
     var expectedWinner = expectedScore(averageOf(v, winners), averageOf(v, losers));
-    var delta = Math.round(k * (weight || 1) * (1 - expectedWinner));
+    var stake = k * (weight || 1) * (1 - expectedWinner);
+    // (a regular's share: by the other side's games, averaged - moveShare)
+    var winnersGames = averageGamesOf(v, winners), losersGames = averageGamesOf(v, losers);
     var changes = [];
     winners.forEach(function (n) {
-      changes.push(v.move(n, delta));
+      changes.push(v.move(n, Math.round(stake * moveShare(v.games(n), losersGames))));
     });
     losers.forEach(function (n) {
-      changes.push(v.move(n, -delta));
+      changes.push(v.move(n, -Math.round(stake * moveShare(v.games(n), winnersGames))));
     });
     return changes;
   }
@@ -279,12 +316,13 @@
     var loserK = losers.map(function (n) {
       return kFactor(v.games(n)) * w;
     });
+    var winnersGames = averageGamesOf(v, winners), losersGames = averageGamesOf(v, losers);
     var changes = [];
     winners.forEach(function (n, i) {
-      changes.push(v.move(n, Math.round(winnerK[i] * (1 - expectedWinner))));
+      changes.push(v.move(n, Math.round(winnerK[i] * (1 - expectedWinner) * moveShare(v.games(n), losersGames))));
     });
     losers.forEach(function (n, i) {
-      changes.push(v.move(n, -Math.round(loserK[i] * (1 - expectedWinner))));
+      changes.push(v.move(n, -Math.round(loserK[i] * (1 - expectedWinner) * moveShare(v.games(n), winnersGames))));
     });
     return changes;
   }
@@ -495,6 +533,8 @@
     capitalizeName: capitalized,
     expectedScore: expectedScore,
     kFactor: kFactor,
+    moveShare: moveShare,
+    rules: rules,
     gameWeight: gameWeight,
     leagueMatchWeight: leagueMatchWeight,
     findKey: findKey,

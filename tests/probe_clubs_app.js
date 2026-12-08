@@ -663,7 +663,7 @@ const byName = (list, n) => list.find((p) => p.name === n) || {};
       return document.body.classList.contains("bar-mode") && !sel.classList.contains("hidden") && sel.options.length >= 3 && { picked: sel.options[sel.selectedIndex].textContent, all: [...sel.options].map((o) => o.textContent) };
     }), 10000, 300);
     check("🍺 Play in a bar in a Club: the Club played for, to pick - " + JSON.stringify(barPick),
-      !!barPick && barPick.picked === "🏛 Bar Night · " + fresh.space.serial && barPick.all.includes("🏛 Bill's Club · " + billSerial) && barPick.all.includes("📱 This device only"), barPick);
+      !!barPick && barPick.picked === "🏛 Bar Night · " + fresh.space.serial && barPick.all.includes("🏛 Bill's Club · " + billSerial) && barPick.all.includes("📱 No Club - this device only"), barPick);
     await a1.evaluate(() => document.getElementById("btn-bar-exit").click());
     await sleep(300);
 
@@ -838,6 +838,43 @@ const byName = (list, n) => list.find((p) => p.name === n) || {};
     const masked = await until(() => b1.evaluate(() => { const li = document.querySelector("#club-history-list .club-history-game"); return li && { text: li.innerText, where: !!li.querySelector(".club-history-where"), rating: !!li.querySelector(".club-history-rating") }; }), 10000);
     check("only what the server returns: a game with no Club (and no rating move) shows neither (\"" + (masked && masked.text.replace(/\n/g, " / ")) + "\")", !!masked && !masked.where && !masked.rating && /Won against Bob/.test(masked.text), masked);
     b1.__hold = null;
+
+    // ==== 🏛 the Club played for, picked anywhere (2026-12-08, the owner: "i am unable to switch club! ... I need to be
+    // able to select what club i am playing very easily from the main page and from the pool counter also from any
+    // wizard start ... the clubs I am in, or in the same droplist, the option just save the data in local, also the
+    // option "No Club"") ====
+    const pickOf = (pg, id) => pg.evaluate((id) => {
+      const s = document.getElementById(id), row = s && (s.closest(".club-picker-row") || s.closest("label") || s);
+      return s && !(row.hidden || row.classList.contains("hidden")) && s.options.length >= 3 && { picked: s.options[s.selectedIndex].textContent, all: [...s.options].map((o) => o.textContent) };
+    }, id);
+    await openApp(a1);
+    const boardPick = await until(() => pickOf(a1, "board-club-pick"), 10000, 300);
+    check("🏛 the board's top bar: the Club played for - " + JSON.stringify(boardPick),
+      !!boardPick && boardPick.picked === "🏛 Bar Night · " + fresh.space.serial && boardPick.all.includes("🏛 Bill's Club · " + billSerial) && boardPick.all[boardPick.all.length - 1] === "📱 No Club - this device only", boardPick);
+    await a1.click("#btn-quick-settings"); await a1.click("#btn-board-menu");
+    await sleep(250);
+    await a1.evaluate(() => { const r = [...document.querySelectorAll("#board-menu-list .board-menu-row")].find((x) => x.dataset.menuKey === "menu.newGame"); if (r) r.click(); });
+    const newGamePick = await until(() => pickOf(a1, "quick-game-club-pick"), 10000, 300);
+    check("...▶️ New game: the same picker at its top - " + JSON.stringify(newGamePick && newGamePick.picked), !!newGamePick && newGamePick.picked === "🏛 Bar Night · " + fresh.space.serial, newGamePick);
+    await a1.keyboard.press("Escape");
+    await sleep(300);
+    // picked on the board: Bill's Club - at once (from a Club: no backup asked), the page again, in Bill's Club
+    await a1.evaluate((id) => { const s = document.getElementById("board-club-pick"); s.value = id; s.dispatchEvent(new Event("change", { bubbles: true })); }, bill);
+    const asked = await a1.evaluate(() => !!document.getElementById("tournament-chooser-overlay")).catch(() => false);
+    const inBill = await until(async () => { const st = await cloud(a1); return st && st.space && st.space.id === bill && st.phase !== "downloading" && st; }, 40000, 500);
+    check("...Bill's Club picked there: switched at once (no backup question - from a Club), the page again, in Bill's Club", !asked && !!inBill, { asked, inBill });
+    // 🏠 the front page: the same choices, the Club this device plays for picked; Bar Night picked there, then Play
+    // 8-Ball: the app switches to Bar Night as it opens and starts the game there
+    await a1.goto(ORIGIN + "/welcome.html", { waitUntil: "networkidle2" });
+    const welcomePick = await until(() => pickOf(a1, "welcome-club"), 10000, 300);
+    check("🏠 the front page, signed in: “🏛 Playing for” - " + JSON.stringify(welcomePick),
+      !!welcomePick && welcomePick.picked === "🏛 Bill's Club · " + billSerial && welcomePick.all.includes("🏛 Bar Night · " + fresh.space.serial) && welcomePick.all[welcomePick.all.length - 1] === "📱 No Club - this device only", welcomePick);
+    await a1.evaluate((id) => { const s = document.getElementById("welcome-club"); s.value = id; s.dispatchEvent(new Event("change")); }, barNight);
+    await a1.goto(ORIGIN + "/index.html?start=8ball", { waitUntil: "networkidle2" });
+    const inBar = await until(async () => { const st = await cloud(a1); return st && st.space && st.space.id === barNight && st.phase !== "downloading" && st; }, 40000, 500);
+    await sleep(2000);
+    const startedThere = await a1.evaluate(() => ({ game: JSON.parse(localStorage.getItem("poolMasterCounter.state.v2")).currentGame.gameType, board: document.getElementById("app").classList.contains("focus-mode") })).catch(() => null);
+    check("...Bar Night picked there, then Play 8-Ball: the app switched to Bar Night as it opened, the 8-Ball game started there - " + JSON.stringify(startedThere), !!inBar && !!startedThere && startedThere.game === "8ball" && startedThere.board, { inBar, startedThere });
 
     check("no page errors", errors.length === 0, errors);
   } catch (e) {

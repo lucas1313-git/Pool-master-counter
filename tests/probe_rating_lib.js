@@ -1,3 +1,5 @@
+// (since 2026-12-08 the app now runs here under the rules as they were - js/lib/rating.js rules.newcomerFloor set to 1:
+// the app before had no 🛡 newcomer share)
 // The rating rules moved out of js/app.js into js/lib/rating.js (2026-12-07, Clubs - so the accounts
 // server rates a game exactly as the app does, docs/clubs-design.md "Ratings"): the same recorded
 // history rated by the app as it was (the commit before js/lib/rating.js, from a copy - git archive)
@@ -33,6 +35,7 @@ const os = require("os");
 const path = require("path");
 const { execFileSync, execSync } = require("child_process");
 const R = require("../js/lib/rating.js");
+R.rules.newcomerFloor = 1; // (🛡 the rules as they were, as the app before had them - see the top)
 const EXE = "/Users/lucmartin/.cache/puppeteer/chrome/mac_arm-154.0.8037.57/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
 const REPO = path.join(__dirname, "..");
 const PORTS = { before: 5050, now: 5051 };
@@ -200,6 +203,14 @@ function normalized(raw, seededTs) {
     const page = await browser.newPage();
     page.on("pageerror", (e) => errors.push(e.message));
     page.on("dialog", (d) => d.dismiss());
+    // (🛡 the app now, under the rules as they were: the app before js/lib/rating.js had no newcomer share - since
+    // 2026-12-08 a regular moves by a share of a game against a newcomer. The rules' one knob set as the library
+    // registers, before the app's first rating - everything else must still be the same, byte for byte)
+    if (which === "now") await page.evaluateOnNewDocument(() => {
+      const lib = {};
+      Object.defineProperty(lib, "rating", { configurable: true, enumerable: true, get() { return this.__rating; }, set(r) { if (r && r.rules) r.rules.newcomerFloor = 1; Object.defineProperty(this, "__rating", { value: r, writable: true, configurable: true }); } });
+      window.PMCLib = lib;
+    });
     const saved = () => page.evaluate((k1, k2) => ({ ratings: localStorage.getItem(k1), rated: localStorage.getItem(k2) }), RATINGS, RATED);
     const boot = async () => { await page.goto(BASE, { waitUntil: "networkidle2" }); await sleep(900); };
     // A fresh app holding these stores

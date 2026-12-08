@@ -252,8 +252,8 @@ const BUTTONS = [["welcome-play", "play", "welcome.play"], ["welcome-bar", "play
       });
       let b = await bare();
       if (OUT) await page.screenshot({ path: path.join(OUT, "bar_board.png") });
-      check("🍺 Play in a bar (an iPhone upright): 8-Ball, the bare board - two cards stacked, only names and scores on them (" + b.visibleText.join(" · ") + "), only ↩ ✕ above, no tips, no banner",
-        a.game === "8ball rack 1 individual 1" && b.bar && b.stacked && b.visibleText.join() === "Player 1,0,Player 2,0" && b.topbar.join() === "btn-bar-undo,btn-bar-exit" && b.oneLine && !b.tips && !b.banner && !b.scroll, { a, b });
+      check("🍺 Play in a bar (an iPhone upright): 8-Ball, the bare board - two cards stacked, only names and scores on them (" + b.visibleText.join(" · ") + "), only 🔍 All ↩ ✕ above, no tips, no banner",
+        a.game === "8ball rack 1 individual 1" && b.bar && b.stacked && b.visibleText.join() === "Player 1,0,Player 2,0" && b.topbar.join() === "btn-bar-show-all,btn-bar-undo,btn-bar-exit" && b.oneLine && !b.tips && !b.banner && !b.scroll, { a, b });
       const pt = await page.evaluate(() => { const r = document.querySelectorAll("#scoreboard .player-panel")[1].getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height * 0.85 }; });
       await page.touchscreen.tap(pt.x, pt.y);
       await sleep(800);
@@ -263,7 +263,7 @@ const BUTTONS = [["welcome-play", "play", "welcome.play"], ["welcome-bar", "play
       await page.reload({ waitUntil: "networkidle2" });
       await sleep(1000);
       b = await bare();
-      check("...a reload keeps the bar board", b.bar && b.topbar.join() === "btn-bar-undo,btn-bar-exit", b);
+      check("...a reload keeps the bar board", b.bar && b.topbar.join() === "btn-bar-show-all,btn-bar-undo,btn-bar-exit", b);
       await page.click("#btn-bar-exit");
       await sleep(500);
       b = await bare();

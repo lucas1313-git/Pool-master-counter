@@ -10,10 +10,18 @@ import { DEFAULT_RATING, gameWeight, leagueMatchWeight, rateGame, rating, replay
 import { differences, eventsById, fixture, idOf, plain } from './rating-helpers.ts';
 
 describe('ratings on the server: js/lib/rating.js through src/rating.ts', () => {
+  // (the fixture was made by the app before 🛡 a regular against a newcomer - 2026-12-08: replayed under the rules as
+  // they were; the share itself: tests/unit/rating.test.js)
   it(`replays the club's games by player id: every rating, games played and history point ${fixture.app} made`, () => {
-    const result = replayRatings(eventsById(fixture.events));
-    assert.deepEqual(differences(result.ratings), []);
-    assert.deepEqual(Object.keys(result.rated), fixture.expected.rated);
+    const was = rating.rules.newcomerFloor;
+    rating.rules.newcomerFloor = 1;
+    try {
+      const result = replayRatings(eventsById(fixture.events));
+      assert.deepEqual(differences(result.ratings), []);
+      assert.deepEqual(Object.keys(result.rated), fixture.expected.rated);
+    } finally {
+      rating.rules.newcomerFloor = was;
+    }
   });
 
   it("works out each game's weight from its own stored fields, as the app did", () => {

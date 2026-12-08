@@ -77,12 +77,54 @@ test("one on one: two newcomers +12 / -12, the book not touched", () => {
   assert.deepEqual(book, {});
 });
 
-test("one on one: both move the same - each side's speed averaged (a regular and a newcomer: 16)", () => {
+// (the rules as they were before 🛡 a regular against a newcomer - for the tests of everything else, and the fixture
+// the app made then)
+function withOldRule(fn) {
+  const was = R.rules.newcomerFloor;
+  R.rules.newcomerFloor = 1;
+  try { return fn(); } finally { R.rules.newcomerFloor = was; }
+}
+
+test("one on one: one speed - each side's averaged (a regular and a newcomer: 16); the regular moves by a share of it, the newcomer all of it", () => {
   const book = { Reg: entry("Reg", 400, 30) };
   assert.equal(R.pairK(book, "Reg", "Newb"), 16);
   const changes = R.pairwise(book, "Reg", "Newb", 1);
-  assert.equal(changes[0].delta, 8);
-  assert.equal(changes[1].delta, -8);
+  assert.equal(changes[0].delta, Math.round(8 * 0.2), "the regular: 20% of 8 against no games");
+  assert.equal(changes[1].delta, -8, "the newcomer: all of it");
+  withOldRule(() => assert.deepEqual(R.pairwise(book, "Reg", "Newb", 1).map((c) => c.delta), [8, -8]));
+});
+
+test("🛡 a regular against a newcomer (2026-12-08): 20% of the move against no games, rising to all of it at 20 games", () => {
+  assert.deepEqual([0, 5, 10, 15, 20, 45].map((g) => Math.round(R.moveShare(30, g) * 100) / 100), [0.2, 0.4, 0.6, 0.8, 1, 1]);
+  assert.equal(R.moveShare(19, 0), 1, "a newcomer moves all of it, whoever they play");
+  assert.equal(R.moveShare(20, 0), 0.2, "20 games: a regular");
+  // a strong newcomer at 400 beats a regular at 600: +13 for the newcomer, -3 for the regular (it was -13)
+  const book = { Reg: entry("Reg", 600, 50) };
+  assert.deepEqual(R.pairwise(book, "Newb", "Reg", 1).map((c) => c.delta), [13, -3]);
+  // ...the regular's win counts as little (no farming newcomers): 16 * (1 - 0.8) = 3.2, then 20% of it
+  assert.deepEqual(R.pairwise(book, "Reg", "Newb", 1).map((c) => c.delta), [1, -3]);
+  // 10 games in: 60%
+  const ten = { Reg: entry("Reg", 600, 50), Mid: entry("Mid", 400, 10) };
+  assert.deepEqual(R.pairwise(ten, "Mid", "Reg", 1).map((c) => c.delta), [13, -Math.round(16 * 0.8 * 0.6)]);
+  // the knob: the tests of the app as it was set it to 1
+  withOldRule(() => assert.equal(R.moveShare(30, 0), 1));
+});
+
+test("🛡 ...in every way a game is rated: a free-for-all by the one they're measured against, teams by the other side's games averaged", () => {
+  const book = { Reg: entry("Reg", 500, 40), Old: entry("Old", 500, 40) };
+  // free-for-all: Reg beats two newcomers - measured against the strongest of them (no games): 20%
+  const ffa = R.multiWay(book, ["Reg"], ["Ned", "Nia"], 1);
+  const full = withOldRule(() => R.multiWay(book, ["Reg"], ["Ned", "Nia"], 1));
+  assert.equal(ffa[0].delta, Math.round(full[0].delta * 0.2 / 1) || Math.round(((8 + 24) / 2) * (1 - R.expectedScore(500, 400)) * 0.2));
+  assert.deepEqual(ffa.slice(1), full.slice(1), "the newcomers: all of it");
+  // a team game: two regulars beat two newcomers - each regular 20% of the stake, the newcomers all of it
+  const stake = ((8 + 8 + 24 + 24) / 4) * (1 - R.expectedScore(500, 400));
+  assert.deepEqual(R.team(book, ["Reg", "Old"], ["Ned", "Nia"], 1).map((c) => c.delta), [Math.round(stake * 0.2), Math.round(stake * 0.2), -Math.round(stake), -Math.round(stake)]);
+  // Rotating Teams: the same share, at each one's own speed
+  const e = R.expectedScore(500, 400);
+  assert.deepEqual(R.rotatingTeams(book, ["Reg", "Old"], ["Ned", "Nia"], 1).map((c) => c.delta), [Math.round(8 * (1 - e) * 0.2), Math.round(8 * (1 - e) * 0.2), -Math.round(24 * (1 - e)), -Math.round(24 * (1 - e))]);
+  // two regulars: nothing changes
+  assert.deepEqual(R.pairwise(book, "Reg", "Old", 1), withOldRule(() => R.pairwise(book, "Reg", "Old", 1)));
 });
 
 test("one on one: the favourite wins less, the underdog more; a longer game more", () => {
@@ -92,7 +134,7 @@ test("one on one: the favourite wins less, the underdog more; a longer game more
   assert.equal(R.pairwise({}, "Mo", "Ned", R.gameWeight("straight", 100, "points"))[0].delta, 32);
 });
 
-test("free-for-all: each player once, against the strongest on the other side", () => {
+test("free-for-all: each player once, against the strongest on the other side", () => withOldRule(() => {
   const book = { Ann: entry("Ann", 450, 25), Ben: entry("Ben", 500, 5), Cal: entry("Cal", 380, 5) };
   const changes = R.multiWay(book, ["Ann"], ["Ben", "Cal"], 1);
   const vsBen = R.expectedScore(450, 500);
@@ -101,7 +143,7 @@ test("free-for-all: each player once, against the strongest on the other side", 
     { name: "Ben", delta: -Math.round(((24 + 8) / 2) * R.expectedScore(500, 450)) },
     { name: "Cal", delta: -Math.round(((24 + 8) / 2) * R.expectedScore(380, 450)) }
   ]);
-});
+}));
 
 test("free-for-all: a name twice sees its first move (as the app's entry moved in place)", () => {
   const changes = R.multiWay({}, ["Kim"], ["Lou", "lou"], 1);
@@ -113,19 +155,19 @@ test("free-for-all: a name twice sees its first move (as the app's entry moved i
   assert.equal(exact[1].delta, exact[2].delta);
 });
 
-test("team game: the team wins and loses together - one stake, one speed, the points add up", () => {
+test("team game: the team wins and loses together - one stake, one speed, the points add up", () => withOldRule(() => {
   const book = { Ola: entry("Ola", 480, 25) };
   const changes = R.team(book, ["Ola", "Pia"], ["Quin", "Rex"], 1);
   const k = (8 + 24 + 24 + 24) / 4;
   const d = Math.round(k * (1 - R.expectedScore((480 + 400) / 2, 400)));
   assert.deepEqual(changes.map((c) => c.delta), [d, d, -d, -d]);
-});
+}));
 
-test("🔁 Rotating Teams: each player's own speed; the losers lose the winners' stake", () => {
+test("🔁 Rotating Teams: each player's own speed; the losers lose the winners' stake", () => withOldRule(() => {
   const book = { Ola: entry("Ola", 400, 25) };
   const changes = R.rotatingTeams(book, ["Ola", "Tam"], ["Uma", "Vic"], 1);
   assert.deepEqual(changes.map((c) => c.delta), [4, 12, -12, -12]);
-});
+}));
 
 test("a game's way: team / rotating / free-for-all / one on one; a side with nobody: not rated", () => {
   const book = { Ola: entry("Ola", 400, 25) };
@@ -237,7 +279,12 @@ test("replay = the same games rated one by one", () => {
   const book = {};
   games.forEach((g) => R.rateGame(book, g));
   assert.deepEqual(json(R.replay(games).ratings), json(book));
-  assert.equal(sum(book), 1600);
+  // (the points add up only while nobody's a regular against a newcomer - the rules as they were)
+  withOldRule(() => {
+    const old = {};
+    games.forEach((g) => R.rateGame(old, g));
+    assert.equal(sum(old), 1600);
+  });
 });
 
 test("replay from a book given (options.ratings): it isn't changed", () => {
@@ -248,7 +295,8 @@ test("replay from a book given (options.ratings): it isn't changed", () => {
   assert.ok(out.ratings.Ann.rating < 600);
 });
 
-test("the club's games replayed give exactly the ratings the app made from them (accounts/test/fixtures/rating-replay.json)", () => {
+// (made by the app before 🛡 a regular against a newcomer: replayed under the rules as they were)
+test("the club's games replayed give exactly the ratings the app made from them (accounts/test/fixtures/rating-replay.json)", () => withOldRule(() => {
   const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "accounts", "test", "fixtures", "rating-replay.json"), "utf8"));
   // the weights as the server will work them out, from each game's own fields
   fixture.events.forEach((e) => {
@@ -266,4 +314,4 @@ test("the club's games replayed give exactly the ratings the app made from them 
     const want = fixture.expected.ratings[n], got = byId.ratings[id(n)];
     assert.deepEqual([got.rating, got.gamesPlayed, json(got.history)], [want.rating, want.gamesPlayed, want.history], n);
   });
-});
+}));

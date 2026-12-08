@@ -14217,10 +14217,6 @@ body.bar-mode .bar-tools {
   font-size: 1.3rem;
   font-weight: 800;
 }
-/* (no Club to pick: ↩ and ✕ on the right) */
-.bar-tools .bar-club-pick.hidden + .bar-tool-btn {
-  margin-left: auto;
-}
 .bar-tools .bar-tool-btn:disabled {
   opacity: 0.35;
 }
@@ -14264,4 +14260,64 @@ body.bar-mode .player-panel.card-v2 {
   border-color: var(--border);
   box-shadow: none;
   outline: none;
+}
+
+/* 🏛 the Club played for (js/app.js fillClubPickers): small in the board's top bar - the Club's name, cut short with …;
+   a full row at the top of ▶️ New game, the first launch and the Setup Wizard */
+.board-club-pick {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 220px;
+  min-height: 44px;
+  padding: 0 8px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text);
+  font-size: 0.95rem;
+  font-weight: 700;
+  text-overflow: ellipsis;
+}
+.club-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+.club-picker-row.hidden {
+  display: none;
+}
+.club-picker-row select {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 48px;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+.club-picker-icon {
+  font-size: 1.3rem;
+}
+.bar-tools .bar-signin {
+  flex: 1 1 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  font-weight: 800;
+  text-decoration: none;
+}
+.bar-tools .bar-signin.hidden {
+  display: none;
+}
+.bar-tools .bar-show-all {
+  font-size: 1rem;
+  padding: 0 10px;
+}
+/* (no Club to pick and no Sign in: the buttons on the right) */
+.bar-tools .bar-club-pick.hidden + .bar-signin.hidden + .bar-tool-btn {
+  margin-left: auto;
 }

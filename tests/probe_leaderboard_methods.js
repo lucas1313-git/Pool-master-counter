@@ -126,6 +126,14 @@ function raceLogs() {
   const browser = await puppeteer.launch({ executablePath: EXE, headless: "new" });
   const errors = [];
   const page = await browser.newPage();
+  // (the climbs' numbers below were worked out under the rating rules as they were before 🛡 a regular against a
+  // newcomer, 2026-12-08 - what's tested here is the climbing, not that rule: js/lib/rating.js rules.newcomerFloor set
+  // to 1 as the library registers)
+  await page.evaluateOnNewDocument(() => {
+    const lib = {};
+    Object.defineProperty(lib, "rating", { configurable: true, enumerable: true, get() { return this.__rating; }, set(r) { if (r && r.rules) r.rules.newcomerFloor = 1; Object.defineProperty(this, "__rating", { value: r, writable: true, configurable: true }); } });
+    window.PMCLib = lib;
+  });
   page.on("pageerror", (e) => errors.push(e.message));
   await page.setViewport({ width: 1180, height: 820 });
   await page.evaluateOnNewDocument(() => {

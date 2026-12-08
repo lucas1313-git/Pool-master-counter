@@ -107,6 +107,11 @@ declare const rating: {
   capitalizeName(name: unknown): string;
   expectedScore(ratingA: number, ratingB: number): number;
   kFactor(gamesPlayed: number): number;
+  /** 🛡 The share of a game's move a player gets: 1, or for a regular facing a newcomer rules.newcomerFloor (0.2)
+   * rising to 1 as the opponent reaches PROVISIONAL_GAMES games (2026-12-08). */
+  moveShare(gamesPlayed: number, opponentGames: number): number;
+  /** The rules' one knob, read at every game - the tests of the app as it was set newcomerFloor to 1. */
+  rules: { newcomerFloor: number };
   gameWeight(gameType: string, target?: number | null, unit?: string | null, typeUnit?: string | null): number;
   leagueMatchWeight(league: rating.LeagueLike | null | undefined, match: rating.LeagueMatchLike): number;
   findKey(book: rating.RatingBook, name: string, options?: rating.RatingOptions): string | null;

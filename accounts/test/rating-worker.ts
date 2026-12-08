@@ -2,7 +2,11 @@
 // a list of rating events, get src/rating.ts's replay back. Bundled by wrangler's esbuild like the
 // accounts Worker, so it proves js/lib/rating.js (plain-JS UMD, CommonJS to a bundler) goes into a
 // Workers bundle and runs on workerd exactly as in Node.
-import { replayRatings, type RatingEvent } from '../src/rating.ts';
+import { rating, replayRatings, type RatingEvent } from '../src/rating.ts';
+
+// (the fixture was made by the app before 🛡 a regular against a newcomer - 2026-12-08: replayed under the rules as they
+// were)
+rating.rules.newcomerFloor = 1;
 
 export default {
   async fetch(request: Request): Promise<Response> {

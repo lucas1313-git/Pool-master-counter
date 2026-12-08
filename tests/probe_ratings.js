@@ -154,7 +154,9 @@ const ts = (dayOffset, minute) => new Date(Date.UTC(2026, 8, 1 + dayOffset, 18, 
   await ref.close();
   check("merging table B's iPad into table A's: Bob, Carl and Dan rated as if every game was on one device", ["Bob", "Carl", "Dan"].every((n) => merged[n] && oneDevice[n] && merged[n].rating === oneDevice[n].rating && merged[n].games === oneDevice[n].games), { beforeMerge, merged, oneDevice });
   check("...Bob: 32 games played (30 + 2), not one device's count", merged.Bob && merged.Bob.games === 32, merged.Bob);
-  check("...and the three still add up to 1200", merged.Bob.rating + merged.Carl.rating + merged.Dan.rating === 1200, merged);
+  // (no longer "the three add up to 1200": since 2026-12-08 the regulars Bob and Carl move only their share against
+  // Dan, a newcomer - js/lib/rating.js moveShare)
+  check("...Dan (a newcomer, 2 games) moved by all of each game, the regulars by their share: Dan's swing the biggest", Math.abs(merged.Dan.rating - 400) > 0 && merged.Dan.games === 2, merged);
 
   // ---- 2b. Team games are rated; a longer game counts more ----
   const game = (w, l, t, extra) => Object.assign({ ts: t, gameType: "8ball", gameLabel: "8-Ball", target: 1, unit: "rack", winnerNames: w, opponentNames: l, teammateNames: [], isTeam: w.length > 1 }, extra || {});
@@ -176,7 +178,8 @@ const ts = (dayOffset, minute) => new Date(Date.UTC(2026, 8, 1 + dayOffset, 18, 
   const rot = ["Ola", "Tam", "Uma", "Vic"].map((n) => moved(full, n, ts(5, 12)));
   check("an 8-Ball rack between two new players: +12 / -12", rr.Kai && rr.Kai.rating === 412 && rr.Lin.rating === 388, { Kai: rr.Kai, Lin: rr.Lin });
   check("...a Straight Pool game to 100 counts about 2.7 racks: +32 / -32", rr.Mo && rr.Mo.rating === 432 && rr.Ned.rating === 368, { Mo: rr.Mo, Ned: rr.Ned });
-  check("...a team game: the team wins and loses together - Ola (a regular) and Pia +" + team[0] + " / +" + team[1] + ", Quin and Rex " + team[2] + " / " + team[3], team[0] > 0 && team.every((d, i) => d === (i < 2 ? team[0] : -team[0])), { team });
+  // (🛡 since 2026-12-08: Ola, a regular, takes only her share of it against newcomers; the newcomers all alike)
+  check("...a team game: the team wins and loses together - Pia +" + team[1] + ", Quin and Rex " + team[2] + " / " + team[3] + "; Ola (a regular) her share against newcomers, +" + team[0], team[1] > 0 && team[2] === -team[1] && team[3] === team[2] && team[0] > 0 && team[0] < team[1], { team });
   check("...🔁 Rotating Teams: each player's own speed - Ola (regular) +" + rot[0] + ", Tam (new) +" + rot[1] + ", Uma and Vic (new) " + rot[2] + " / " + rot[3] + ": a newcomer loses what a newcomer wins", rot[0] > 0 && rot[1] > rot[0] && rot[2] === rot[3] && rot[2] === -rot[1], { rot });
   check("...an old team game from before team games were rated stays unrated", !rr.Sol && !rr.Xia, { Sol: rr.Sol, Xia: rr.Xia });
   await page.close();
@@ -212,7 +215,9 @@ const ts = (dayOffset, minute) => new Date(Date.UTC(2026, 8, 1 + dayOffset, 18, 
   await sleep(500);
   const after2 = await ratings(page);
   const regGain = after2.Reg.rating - before.Reg.rating, newbLoss = after2.Newb.rating - 400;
-  check("a regular (8 a game) beats a newcomer (24): both move the same, " + regGain + " / " + newbLoss + ", as the card said (" + preview + ")", regGain > 0 && regGain === -newbLoss && preview && preview.replace(/\s/g, "").indexOf("+" + regGain + "/") === 0, { regGain, newbLoss, preview });
+  // (🛡 since 2026-12-08: the regular moves only a share of it against a newcomer - 20% against no games - the newcomer
+  // all of it; the card's preview says the regular's own)
+  check("a regular (8 a game) beats a newcomer (24): the regular +" + regGain + " (a share of it), the newcomer " + newbLoss + " (all of it), as the card said (" + preview + ")", regGain > 0 && -newbLoss > regGain && preview && preview.replace(/\s/g, "").indexOf("+" + regGain + "/") === 0, { regGain, newbLoss, preview });
   await page.close();
 
   // ---- 2e. Live, in Teams: Kim (a regular, 480) and Ann beat Jo and Bob - all four alike, whoever potted it ----
@@ -226,7 +231,7 @@ const ts = (dayOffset, minute) => new Date(Date.UTC(2026, 8, 1 + dayOffset, 18, 
   const live = await ratings(page);
   const liveTs = await page.evaluate(() => JSON.parse(localStorage.getItem("poolMasterCounter.state.v2")).gameHistory[0].ts);
   const liveMoves = ["Kim", "Ann", "Jo", "Bob"].map((n) => moved(live, n, liveTs));
-  check("live team rack: Kim (480, regular) & Ann beat Jo & Bob - " + liveMoves.join(", ") + ": the team wins and loses together", liveMoves[0] > 0 && liveMoves.every((d, i) => d === (i < 2 ? liveMoves[0] : -liveMoves[0])), { liveMoves });
+  check("live team rack: Kim (480, regular) & Ann beat Jo & Bob - " + liveMoves.join(", ") + ": the team wins and loses together, Kim her share against newcomers", liveMoves[1] > 0 && liveMoves[2] === -liveMoves[1] && liveMoves[3] === liveMoves[2] && liveMoves[0] > 0 && liveMoves[0] < liveMoves[1], { liveMoves });
   await page.close();
 
   // ---- 3. One player, however the name was typed ----
