@@ -236,6 +236,8 @@ function measureContrast() {
 
   // ---- a toast on the board ----
   await open(null);
+  // (the board's first tips seen: since 2026-12-08 no toast speaks over them - "Saved roster" and "Let's play!" wait)
+  await page.evaluate(() => localStorage.setItem("poolMasterCounter.boardTipsSeen.v1", "1"));
   await page.evaluate(() => document.getElementById("btn-empty-new-game").click());
   await sleep(300);
   await page.type("#quick-game-player1", "Kim");

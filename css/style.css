@@ -11775,10 +11775,38 @@ body.network-guest-mode .now-playing-stop-race {
 .player-panel.card-v2 .player-name-text {
   cursor: text;
 }
-.player-panel.card-v2 .player-name.is-editing {
+/* (#app: over #app.focus-mode .player-panel .player-name's clipping - it hid the list: 2026-12-08, the owner on a phone:
+   "i need to be able to select players from the score board ... the input that also does a drop list") */
+#app .player-panel.card-v2 .player-name.is-editing {
   display: block;
   overflow: visible;
   -webkit-line-clamp: unset;
+}
+/* the list as tall as the screen allows; a box in the lower half (the bottom card - a phone's keyboard comes up under
+   it) opens it upwards (js/app.js startBoardNameEdit) */
+.player-panel.card-v2 .player-name .name-autocomplete-list {
+  max-height: min(45vh, 320px);
+  overflow-y: auto;
+}
+.player-panel.card-v2 .player-name .name-autocomplete.opens-up .name-autocomplete-list {
+  top: auto;
+  bottom: 100%;
+  margin: 0 0 4px;
+}
+/* ▾ after a name that's a drop list: on the bar board and on a phone (a name to tap, players to pick) */
+body.bar-mode .player-panel.card-v2 .player-name-text::after {
+  content: " ▾";
+  font-size: 0.45em;
+  opacity: 0.55;
+  vertical-align: middle;
+}
+@media (max-width: 600px) and (pointer: coarse) {
+  .player-panel.card-v2 .player-name-text::after {
+    content: " ▾";
+    font-size: 0.45em;
+    opacity: 0.55;
+    vertical-align: middle;
+  }
 }
 .player-panel.card-v2.is-editing-name {
   z-index: 40;

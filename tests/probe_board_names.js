@@ -14,6 +14,7 @@
 // - 👥 Teams: two brought in from the Players sheet go one each to A and B (both went to A before);
 // - a double tap on + (two real taps 300 ms apart) wins one rack; a tap a second later, another;
 // - 🔍 Show all › 🏆 Leaderboard › ▶️ Back to the Game: the board, not the full page;
+// - 📱 a phone, 🍺 Play in a bar: a ▾ by each name; the bottom card's list opens upwards, seen; a pick sits them in;
 // - no page errors.
 // Its own file server on 5512 (never 4173/4174).
 // usage: node tests/probe_board_names.js [screenshot dir]
@@ -76,8 +77,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       if (!box) return null;
       const name = box.closest(".player-name"), cs = getComputedStyle(box), ns = getComputedStyle(name);
       const list = name.querySelector(".name-autocomplete-list");
+      // (seen, not only there: what's under the list's first name is the list - 2026-12-08, the board's own clipping hid it)
+      const first = list && !list.classList.contains("hidden") && list.querySelector("li"), fr = first && first.getBoundingClientRect();
+      const under = fr ? document.elementFromPoint(fr.left + fr.width / 2, fr.top + fr.height / 2) : null;
       return { value: box.value, placeholder: box.placeholder, focused: document.activeElement === box, font: [cs.fontFamily, cs.fontSize, cs.fontWeight].join(" | "), nameFont: [ns.fontFamily, ns.fontSize, ns.fontWeight].join(" | "),
-        list: list && !list.classList.contains("hidden") ? [...list.querySelectorAll("li")].map((li) => li.textContent) : [] };
+        list: list && !list.classList.contains("hidden") ? [...list.querySelectorAll("li")].map((li) => li.textContent) : [], seen: !!(under && list.contains(under)) };
     });
     const typeOver = (text) => page.keyboard.type(text);
 
@@ -134,8 +138,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await (await cardSel(1)).click();
     await sleep(400);
     ed = await editing();
-    check("tap “Jordan”: the name list under the box - " + JSON.stringify(ed && ed.list) + " (Maya waiting; not Maia or Jordan, at the table)",
-      !!ed && ed.list.indexOf("Maya") !== -1 && ed.list.indexOf("Maia") === -1 && ed.list.indexOf("Jordan") === -1, ed);
+    check("tap “Jordan”: the name list under the box, seen (not clipped by the card) - " + JSON.stringify(ed && ed.list) + " (Maya waiting; not Maia or Jordan, at the table)",
+      !!ed && ed.seen && ed.list.indexOf("Maya") !== -1 && ed.list.indexOf("Maia") === -1 && ed.list.indexOf("Jordan") === -1, ed);
     await page.evaluate(() => {
       const li = [...document.querySelectorAll("#scoreboard .player-name .name-autocomplete-list li")].find((x) => x.textContent === "Maya");
       li.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
@@ -225,6 +229,42 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await sleep(900);
     const where = await page.evaluate(() => ({ board: document.getElementById("app").classList.contains("focus-mode") && !document.getElementById("app").classList.contains("hidden"), lb: !document.getElementById("view-leaderboard-page").classList.contains("hidden"), hash: location.hash }));
     check("🔍 Show all › 🏆 Leaderboard › ▶️ Back to the Game: the board (not the full page) - " + JSON.stringify(where), where.board && !where.lb, where);
+
+    // ---- 📱 a phone, 🍺 Play in a bar (2026-12-08, the owner: "in the phone and play in the bar, i need to be able to
+    // select players from the score board, best would be the input that also does a drop list of available players"):
+    // a ▾ by each name; the bottom card's list opens upwards (the keyboard comes up under it), seen; a pick sits them in
+    const phone = await browser.newPage();
+    phone.on("pageerror", (e) => errors.push(e.message));
+    await phone.setBypassServiceWorker(true);
+    await phone.setUserAgent("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1");
+    await phone.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+    await phone.goto(BASE + "manifest.json");
+    await phone.evaluate(() => {
+      localStorage.clear();
+      localStorage.setItem("poolMasterCounter.boardTipsSeen.v1", "1");
+      const P = (id, name, playing) => ({ id, name, playing, balls: 0 });
+      localStorage.setItem("poolMasterCounter.state.v2", JSON.stringify({ players: [P("m", "Maya", true), P("j", "Jordan", true), P("k", "Kim", false), P("b", "Bob", false)], playerWins: {}, teamWins: {}, teamMvpWins: {}, gameHistory: [], gamesPlayedCount: 0, currentGame: { gameType: "8ball", target: 1, unit: "rack", mode: "individual" }, raceToWinsTarget: 5, rotation: { enabled: false, order: [], every: 1 } }));
+    });
+    await phone.goto(BASE + "play?start=bar", { waitUntil: "networkidle2" });
+    await sleep(1200);
+    const chevron = await phone.evaluate(() => getComputedStyle(document.querySelector("#scoreboard .player-name-text"), "::after").content);
+    const bottom = (await phone.$$("#scoreboard .player-panel .player-name-text"))[1];
+    await bottom.tap();
+    await sleep(600);
+    const low = await phone.evaluate(() => {
+      const box = document.querySelector("#scoreboard .player-name-input"), list = box && box.parentNode.querySelector(".name-autocomplete-list");
+      const first = list && !list.classList.contains("hidden") && list.querySelector("li"), fr = first && first.getBoundingClientRect();
+      const under = fr ? document.elementFromPoint(fr.left + fr.width / 2, fr.top + fr.height / 2) : null;
+      return box && list && { items: [...list.querySelectorAll("li")].map((li) => li.textContent), seen: !!(under && list.contains(under)), above: list.getBoundingClientRect().bottom <= box.getBoundingClientRect().top + 1 };
+    });
+    if (OUT) await phone.screenshot({ path: path.join(OUT, "phone_bar_names.png") });
+    check("📱 🍺 a ▾ by each name (" + chevron + "); the bottom card's name tapped: its list opens upwards, seen - " + JSON.stringify(low && low.items),
+      /▾/.test(chevron) && !!low && low.seen && low.above && low.items.join() === "Bob,Kim", { chevron, low });
+    await phone.evaluate(() => { const li = [...document.querySelectorAll("#scoreboard .player-name .name-autocomplete-list li")].find((x) => x.textContent === "Kim"); li.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true })); });
+    await sleep(600);
+    const seatedNow = await phone.evaluate(() => [...document.querySelectorAll("#scoreboard .player-name-text")].map((t) => t.textContent));
+    check("...Kim picked from it: she sits in for Jordan - " + seatedNow.join(" v "), seatedNow.join() === "Maya,Kim", seatedNow);
+    await phone.close();
   } catch (e) {
     check("the probe stopped: " + (e && e.stack || e), false);
   }

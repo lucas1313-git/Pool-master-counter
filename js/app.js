@@ -6816,6 +6816,8 @@
       else renderScoreboard();
     };
     attachNameAutocomplete(input, function () { return boardNameCandidates(player); }, function () { finish(true); });
+    // (a box in the lower half - the bottom card, where a phone's keyboard comes up: the list opens upwards)
+    if (input.getBoundingClientRect().top > window.innerHeight * 0.45) input.parentNode.classList.add("opens-up");
     input.addEventListener("keydown", function (e) {
       if (e.key === "Enter") { e.preventDefault(); finish(true); }
       else if (e.key === "Escape") { e.preventDefault(); finish(false); }
@@ -26574,8 +26576,9 @@
     if (noStatsMode) return false;
     var names = currentRosterNames();
     if (names.length === 0) return false;
-    // (said only when it says something: not for Player 1 and Player 2, nor over the board's first tips)
-    if (boardTipsPending() || names.every(isPlaceholderName)) silent = true;
+    // (said only when it says something: not for Player 1 and Player 2, nor over the board's first tips, nor on the
+    // 🍺 bar board - no long lines there)
+    if (boardTipsPending() || barMode || names.every(isPlaceholderName)) silent = true;
     var normalizedNames = names.map(normalizeNameKey).sort();
     var alreadySaved = SAVED_ROSTERS.some(function (r) {
       var rNames = (r.players || []).map(normalizeNameKey).sort();
