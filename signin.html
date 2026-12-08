@@ -5,12 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sign in - Pool Master Counter</title>
 <link rel="icon" href="icons/favicon-32.png">
-<link rel="stylesheet" href="css/account.css?v=20261207acct3">
+<link rel="stylesheet" href="css/account.css?v=20261208pk1">
 </head>
 <body>
 <!-- 👤 Sign in (js/account-client.js): POST /api/account/login, then the scoreboard or ?next=; the right
      password for an address not confirmed yet (403 email_not_verified): "confirm your email first" with
-     📧 Send the link again (POST email/resend) -->
+     📧 Send the link again (POST email/resend). 🔑 Sign in with a passkey (2026-12-08, the owner: "yes to passkey"):
+     the button - and, where the browser can, its passkey offered in the email box ("username webauthn", a waiting
+     conditional request, renewed before its 5-minute challenge runs out); either way on to ?next= as a password
+     sign-in goes. No passkey button where the browser has no passkeys (PublicKeyCredential) -->
 <header class="acct-top">
   <p class="brand">🎱 Pool Master Counter</p>
   <a class="btn" href="index.html" data-i18n="acct.backToScoreboard">← Back to the scoreboard</a>
@@ -26,7 +29,7 @@
     <form id="form" method="post" novalidate>
       <div class="field">
         <label for="email" data-i18n="acct.email">Email</label>
-        <input id="email" name="email" type="email" autocomplete="username" required maxlength="254" spellcheck="false" autocapitalize="none" autocorrect="off" aria-describedby="email-error">
+        <input id="email" name="email" type="email" autocomplete="username webauthn" required maxlength="254" spellcheck="false" autocapitalize="none" autocorrect="off" aria-describedby="email-error">
         <p class="field-error" id="email-error" hidden></p>
       </div>
       <div class="field">
@@ -40,13 +43,17 @@
       <p class="under"><a data-page="forgot-password" data-keep-next href="forgot-password.html" data-i18n="acct.forgotLink">Forgot your password?</a></p>
       <button type="submit" class="primary" data-i18n="acct.signIn">Sign in</button>
     </form>
+    <div class="passkey-row" id="passkeyRow" hidden>
+      <p class="or" data-i18n="acct.or">or</p>
+      <button type="button" class="secondary passkey-btn" id="passkeyBtn" data-i18n="acct.passkeySignIn">🔑 Sign in with a passkey</button>
+    </div>
     <div class="links">
       <p><span data-i18n="acct.noAccount">New here?</span> <a data-page="signup" data-keep-next href="signup.html" data-i18n="acct.createAccountLink">Create an account</a></p>
     </div>
   </section>
 </main>
 <script src="js/camera-i18n.js?v=20261206acct"></script>
-<script src="js/account-client.js?v=20261207acct7"></script>
+<script src="js/account-client.js?v=20261208pk1"></script>
 <script>
 (function () {
   var A = window.PMCAccount;
@@ -87,6 +94,62 @@
   });
   // (another address typed: the button was for the one before)
   f.field("email").addEventListener("input", function () { if (pending) noResend(); });
+  // 🔑 passkeys: the button (the browser's passkey sheet), and the offer in the email box while the page waits - one
+  // request at a time: the offer is stopped before the button's, and starts again after it (or after a refusal)
+  var PK = A.passkeys, pkBtn = document.getElementById("passkeyBtn");
+  var offering = null, renew = null, round = 0;
+  function stopOffer() {
+    round++;
+    if (renew) { clearTimeout(renew); renew = null; }
+    if (offering) { offering.abort(); offering = null; }
+  }
+  function offer() {
+    stopOffer();
+    var mine = round;
+    PK.conditional().then(function (yes) {
+      if (!yes || mine !== round) return;
+      var ctl = new AbortController();
+      offering = ctl;
+      // (its challenge lives 5 minutes: a new one before then, so a passkey picked later still works)
+      renew = setTimeout(offer, 4 * 60 * 1000);
+      PK.signIn({ conditional: true, signal: ctl.signal }).then(function (r) {
+        if (mine !== round) return; // (stopped meanwhile: the button, or renewed)
+        offering = null;
+        if (renew) { clearTimeout(renew); renew = null; }
+        passkeyAnswer(r, true);
+      });
+    });
+  }
+  // (answers that come after someone picked a passkey: said, then the offer again)
+  var PICKED = { passkey_failed: 1, passkey_expired: 1, passkey_unknown: 1, email_not_verified: 1 };
+  // → "leave" when signed in; else says why and offers again. quiet (the offer in the email box): an offer that
+  // couldn't start or was refused - no backend, too many tries, the browser said no - says nothing and isn't tried
+  // again by itself (never a loop of requests); the button and the password form are still there
+  function passkeyAnswer(r, quiet) {
+    if (r.ok) { A.goSignedIn(); return "leave"; }
+    var code = r.error.error;
+    if (code === "passkey_aborted" || (quiet && !PICKED[code])) return;
+    f.status(code === "passkey_cancelled" ? "info" : "error", A.message(r.error));
+    offer();
+  }
+  // (only where the browser has passkeys, and the backend has their routes - GET config says passkeys: true)
+  if (PK.supported()) A.config().then(function (c) {
+    if (!c.passkeys) return;
+    document.getElementById("passkeyRow").hidden = false;
+    offer();
+  });
+  if (PK.supported()) {
+    pkBtn.addEventListener("click", function () {
+      if (pkBtn.disabled) return;
+      stopOffer();
+      noResend();
+      f.clear();
+      pkBtn.disabled = true;
+      PK.signIn({}).then(function (r) {
+        if (passkeyAnswer(r, false) !== "leave") { pkBtn.disabled = false; pkBtn.focus(); }
+      });
+    });
+  }
   resendBtn.addEventListener("click", function () {
     if (resendBtn.disabled || !pending) return;
     resendBtn.disabled = true;

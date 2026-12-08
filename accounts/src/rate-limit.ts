@@ -79,6 +79,16 @@ export const RATE_LIMITS = {
   importMatchUser: { limit: 2000, windowMs: DAY },
   importMatchIp: { limit: 6000, windowMs: DAY },
   superManagerNameUser: { limit: 20, windowMs: DAY },
+  // 🔑 Passkeys (src/passkeys.ts, 2026-12-08). A challenge for anyone (the sign-in page asks for one as it opens, and
+  // again every 4 minutes while it waits, for Safari's passkey offer in the email box) and a sign-in tried; per user,
+  // "Add a passkey" (its password check included) and renames / removals. A passkey can't be guessed - these keep the
+  // challenge table and the CPU small.
+  passkeyChallengeIp: { limit: 120, windowMs: 15 * MIN },
+  passkeyChallengeNet: { limit: 480, windowMs: 15 * MIN },
+  passkeyLoginIp: { limit: 50, windowMs: 15 * MIN },
+  passkeyLoginNet: { limit: 200, windowMs: 15 * MIN },
+  passkeyRegisterUser: { limit: 20, windowMs: HOUR },
+  passkeyManageUser: { limit: 60, windowMs: 15 * MIN },
   // Emails these send. Over the limit the email is skipped and the answer stays the same.
   managerNoticeSpace: { limit: 10, windowMs: DAY }, // "someone asked to be a manager", per space
   managerNoticeUser: { limit: 5, windowMs: DAY }, // ...and per person asking

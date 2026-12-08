@@ -25,7 +25,7 @@
 // window.PMCAccount: {
 //   api(method, path, body) → Promise<{ ok, status, data } | { ok: false, status, error: { error, message?, field?, retryAfter? } }>
 //     (error "network": no answer; "unavailable": no accounts backend here - an HTML page, a 404/502...)
-//   config() → Promise<{ minPasswordLength, turnstileSiteKey }> (once), me() → Promise<user|null|error> (user.phone:
+//   config() → Promise<{ minPasswordLength, turnstileSiteKey, passkeys }> (once), me() → Promise<user|null|error> (user.phone:
 //     the person's own number, or null for an account made before sign-up asked for it)
 //     (null: not signed in - or a session for an address not confirmed, which the backend refuses)
 //   message(error) → [key, english, vars], say(el, key|[...], english, vars)
@@ -36,13 +36,16 @@
 //     required, email, minLength, phone)
 //   passwordToggles(root), turnstile(container, siteKey, onLoadError) → { token(), reset(), failed() }
 //   resender(turnstileBox, onLoadError) → { start(), send(email) → Promise<api answer> } (📧 the link again)
+//   passkeys: { supported(), conditional() → Promise<bool>, signIn({ conditional?, signal? }) → Promise<api answer>,
+//     add(currentPassword) → Promise<api answer>, signalAccepted(GET passkeys' answer) } (🔑 2026-12-08; a refusal by the
+//     browser answers { ok: false, error: { error: "passkey_cancelled" | "passkey_aborted" | "passkey_exists" | ... } })
 // }
 (function () {
   "use strict";
   var API = "/api/account/";
   var BRAND = "Pool Master Counter";
   var FLASH_KEY = "pmcAccount.flash";
-  var cfg = { minPasswordLength: 8, turnstileSiteKey: null };
+  var cfg = { minPasswordLength: 8, turnstileSiteKey: null, passkeys: false };
   var cfgPromise = null;
   var spoken = []; // elements say() wrote, written again in the user's language once it's in
 
@@ -67,7 +70,7 @@
   // scoreboard may be in another. The note is only which it was and when - never the address, a name or
   // the account.
   var ANALYTICS_PENDING_KEY = "poolMasterCounter.analyticsPending.v1";
-  var ANALYTICS_EVENTS = { signup: "sign_up", login: "login", "email/verify": "email_confirmed" };
+  var ANALYTICS_EVENTS = { signup: "sign_up", login: "login", "passkeys/login/verify": "login", "email/verify": "email_confirmed" };
   function noteForAnalytics(path) {
     var name = ANALYTICS_EVENTS[path];
     if (!name) return;
@@ -124,6 +127,7 @@
           var n = Number(r.data.minPasswordLength);
           if (n > 0 && n < 1000) cfg.minPasswordLength = Math.round(n);
           cfg.turnstileSiteKey = typeof r.data.turnstileSiteKey === "string" && r.data.turnstileSiteKey ? r.data.turnstileSiteKey : null;
+          cfg.passkeys = r.data.passkeys === true; // (🔑 a backend with the passkey routes)
         } else {
           cfgPromise = null; // (asked again next time)
         }
@@ -158,7 +162,15 @@
     server_error: ["acct.errServer", "Something went wrong on our side. Please try again in a moment."],
     // (these pages' own, not the backend's: Turnstile not passed yet, or its script didn't load)
     turnstile_wait: ["acct.errTurnstileWait", "Please finish the security check first."],
-    turnstile_load: ["acct.errTurnstileLoad", "The security check couldn't load. Check your connection (or a content blocker), then reload the page."]
+    turnstile_load: ["acct.errTurnstileLoad", "The security check couldn't load. Check your connection (or a content blocker), then reload the page."],
+    // 🔑 passkeys: the backend's (accounts/src/passkeys.ts), then the browser's refusals as passkeys.* below names them
+    passkey_failed: ["acct.errPasskeyFailed", "That passkey didn't work. Try again, or sign in with your password."],
+    passkey_expired: ["acct.errPasskeyExpired", "That took too long. Please try again."],
+    passkey_unknown: ["acct.errPasskeyUnknown", "This passkey isn't on your account any more. Sign in with your password, then delete the passkey from your device."],
+    passkey_unavailable: ["acct.errPasskeyUnavailable", "Passkeys don't work on this address of the site. Open it at its usual address."],
+    passkey_cancelled: ["acct.passkeyNotUsed", "No passkey was used. Try again, or sign in with your password."],
+    passkey_exists: ["acct.errPasskeyExists", "This device already has a passkey for your account."],
+    passkey_browser: ["acct.errPasskeyBrowser", "This browser couldn't use a passkey. Sign in with your password."]
   };
   function message(err) {
     var code = err && err.error;
@@ -480,11 +492,115 @@
     return { start: start, send: send };
   }
 
+  // ---- 🔑 passkeys (2026-12-08, the owner: "yes to passkey"): sign in with Face ID, Touch ID, the device's PIN or a
+  // security key - accounts/src/passkeys.ts, docs/passkeys.md. WebAuthn's binary fields travel as base64url both ways;
+  // the browser's own JSON helpers (parseCreationOptionsFromJSON, toJSON) aren't in every Safari yet, so it's done
+  // here. Nothing about a passkey goes into an address, a log or analytics (a passkey sign-in counts as "login") ----
+  function passkeysSupported() {
+    return !!(window.isSecureContext && window.PublicKeyCredential && navigator.credentials &&
+      typeof navigator.credentials.create === "function" && typeof navigator.credentials.get === "function");
+  }
+  // the browser can offer a passkey in the email box (autocomplete="username webauthn" + mediation "conditional")
+  function passkeyConditional() {
+    if (!passkeysSupported() || typeof PublicKeyCredential.isConditionalMediationAvailable !== "function") return Promise.resolve(false);
+    return PublicKeyCredential.isConditionalMediationAvailable().then(function (v) { return v === true; }, function () { return false; });
+  }
+  function fromB64(s) {
+    s = String(s || "").replace(/-/g, "+").replace(/_/g, "/");
+    var bin = atob(s + "====".slice(0, (4 - s.length % 4) % 4)), out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out.buffer;
+  }
+  function toB64(buf) {
+    var bytes = new Uint8Array(buf), bin = "";
+    for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+  function withIds(list) {
+    return (list || []).map(function (c) { return Object.assign({}, c, { id: fromB64(c.id) }); });
+  }
+  // the browser's answer as the backend reads it (only what it reads: no extension results)
+  function credentialJSON(cred) {
+    var r = cred.response, id = toB64(cred.rawId);
+    var out = { id: id, rawId: id, type: cred.type, clientExtensionResults: {}, response: { clientDataJSON: toB64(r.clientDataJSON) } };
+    if (cred.authenticatorAttachment) out.authenticatorAttachment = cred.authenticatorAttachment;
+    if (r.attestationObject) {
+      out.response.attestationObject = toB64(r.attestationObject);
+      if (typeof r.getTransports === "function") { try { out.response.transports = r.getTransports(); } catch (e) {} }
+    } else {
+      out.response.authenticatorData = toB64(r.authenticatorData);
+      out.response.signature = toB64(r.signature);
+      if (r.userHandle && r.userHandle.byteLength) out.response.userHandle = toB64(r.userHandle);
+    }
+    return out;
+  }
+  // a refusal by the browser, as these pages say it (NotAllowedError: cancelled, timed out - or no passkey here)
+  function passkeyRefusal(e) {
+    var name = e && e.name;
+    var code = name === "AbortError" ? "passkey_aborted" : name === "NotAllowedError" ? "passkey_cancelled"
+      : name === "InvalidStateError" ? "passkey_exists" : name === "SecurityError" ? "passkey_unavailable" : "passkey_browser";
+    return { ok: false, status: 0, error: { error: code } };
+  }
+  // (the browser's passkey list kept to what the site has - Safari 26, Chrome 132 - so a removed one isn't offered again)
+  function signal(method, arg) {
+    try {
+      if (window.PublicKeyCredential && typeof PublicKeyCredential[method] === "function") {
+        var p = PublicKeyCredential[method](arg);
+        if (p && p.catch) p.catch(function () {});
+      }
+    } catch (e) {}
+  }
+  // 🔑 Sign in with a passkey: a challenge, the browser's passkey sheet - or, { conditional: true }, its offer in the
+  // email box while the page waits (signal: to stop that) - then the check, which starts the session as POST login does
+  function passkeySignIn(opts) {
+    opts = opts || {};
+    return api("POST", "passkeys/login/options", {}).then(function (r) {
+      if (!r.ok) return r;
+      var o = r.data.options || {};
+      var req = { publicKey: Object.assign({}, o, { challenge: fromB64(o.challenge), allowCredentials: withIds(o.allowCredentials) }) };
+      if (opts.conditional) req.mediation = "conditional";
+      if (opts.signal) req.signal = opts.signal;
+      return navigator.credentials.get(req).then(function (cred) {
+        if (!cred) return passkeyRefusal({ name: "NotAllowedError" });
+        var credential = credentialJSON(cred);
+        return api("POST", "passkeys/login/verify", { credential: credential }).then(function (v) {
+          if (!v.ok && v.error.error === "passkey_unknown") signal("signalUnknownCredential", { rpId: o.rpId, credentialId: credential.id });
+          return v;
+        });
+      }, passkeyRefusal);
+    });
+  }
+  // 🔑 Add a passkey (the account page): the password checked first, the browser's "save a passkey" sheet, the check
+  function passkeyAdd(currentPassword) {
+    return api("POST", "passkeys/register/options", { currentPassword: currentPassword }).then(function (r) {
+      if (!r.ok) return r;
+      var o = r.data.options || {};
+      var publicKey = Object.assign({}, o, {
+        challenge: fromB64(o.challenge),
+        user: Object.assign({}, o.user, { id: fromB64(o.user && o.user.id) }),
+        excludeCredentials: withIds(o.excludeCredentials)
+      });
+      return navigator.credentials.create({ publicKey: publicKey }).then(function (cred) {
+        if (!cred) return passkeyRefusal({ name: "NotAllowedError" });
+        return api("POST", "passkeys/register/verify", { credential: credentialJSON(cred) });
+      }, passkeyRefusal);
+    });
+  }
+  // after GET passkeys: these are all of this account's passkeys (the browser may hide or delete the others)
+  function passkeySignalAccepted(data) {
+    if (!data || !data.rpId || !data.userHandle || !Array.isArray(data.passkeys)) return;
+    signal("signalAllAcceptedCredentials", {
+      rpId: data.rpId, userId: data.userHandle,
+      allAcceptedCredentialIds: data.passkeys.map(function (p) { return p.credentialId; })
+    });
+  }
+
   window.PMCAccount = {
     api: api, config: config, me: me, message: message, say: say, T: T,
     page: page, linkPages: linkPages, next: next, goSignedIn: goSignedIn, flash: flash, takeFlash: takeFlash,
     linkToken: linkToken, dropLinkToken: dropLinkToken, passwordToggles: passwordToggles,
-    form: form, turnstile: turnstile, resender: resender, onLanguage: null
+    form: form, turnstile: turnstile, resender: resender, onLanguage: null,
+    passkeys: { supported: passkeysSupported, conditional: passkeyConditional, signIn: passkeySignIn, add: passkeyAdd, signalAccepted: passkeySignalAccepted }
   };
 
   // every account page: its links, its Show buttons, its title in the user's language

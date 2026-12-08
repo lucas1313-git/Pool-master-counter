@@ -523,7 +523,8 @@ const FAKE_TURNSTILE = `
     // ---- sign in ----
     await go(pg, "signin");
     const loginAuto = await pg.evaluate(() => ["email", "password"].map((id) => document.getElementById(id).getAttribute("autocomplete")).join());
-    check("sign in: autocomplete username (the email) / current-password", loginAuto === "username,current-password", loginAuto);
+    // (2026-12-08: "username webauthn" - the browser offers a passkey in the email box too, tests/probe_passkeys.js)
+    check("sign in: autocomplete username webauthn (the email) / current-password", loginAuto === "username webauthn,current-password", loginAuto);
     await type(pg, "#email", NEW_EMAIL);
     await type(pg, "#password", NEW_PASS); // (the old one)
     await submit(pg);

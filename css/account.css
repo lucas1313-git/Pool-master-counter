@@ -137,6 +137,27 @@ a.cta:hover { background: #ffd34d; color: #1a0a0a; }
 .actions { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin: 0; }
 .card-foot { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; }
 
+/* 🔑 passkeys (2026-12-08): sign-in's "or" and its button; the account page's list - each passkey's name, when it
+   was added and last used, ✏️ Rename and 🗑 Remove (asked first, in its place) */
+.passkey-row { margin-top: 4px; }
+.or { display: flex; align-items: center; gap: 12px; margin: 20px 0 14px; color: var(--text-dim); font-size: 0.95rem; }
+.or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
+button.passkey-btn { width: 100%; min-height: 56px; font-size: 1.1rem; }
+.passkey-list { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 12px; }
+.passkey-list:empty { display: none; }
+.passkey-list > li { display: grid; gap: 8px; min-width: 0; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: rgba(0, 0, 0, 0.18); }
+.pk-name { margin: 0; font-size: 1.12rem; font-weight: 750; overflow-wrap: anywhere; }
+.pk-name .badge { margin-top: 0; vertical-align: 2px; }
+.pk-meta { margin: 0; color: var(--text-dim); font-size: 0.95rem; }
+.pk-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.pk-confirm, .pk-rename, .pk-rename-form { display: grid; gap: 10px; }
+.pk-confirm > p { margin: 0; font-weight: 650; }
+button.small { min-height: 44px; padding: 8px 14px; font-size: 0.95rem; }
+button.danger { border-color: rgba(255, 143, 135, 0.6); color: #ffd9d5; }
+button.danger:hover { border-color: var(--error); }
+#passkeyCard .hint { margin: 0 0 14px; }
+#passkeyForm { margin-top: 4px; }
+
 @media (max-width: 480px) {
   main { padding: 18px 12px 40px; }
   .card { padding: 20px 16px 18px; border-radius: 14px; }

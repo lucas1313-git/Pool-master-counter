@@ -7,7 +7,8 @@ players, synced document by document; contract: [`docs/sessions-api.md`](../docs
 part 2**: serial numbers, one player across Clubs, rosters, sessions, structured games, one rating everywhere, the
 Club Leaderboard, histories across Clubs, imports of local backups and super managers (contract:
 [`docs/clubs-api.md`](../docs/clubs-api.md); design: [`docs/clubs-design.md`](../docs/clubs-design.md)). No payments
-yet. A confirmed email address is required to sign in.
+yet. A confirmed email address is required to sign in. **Passkeys** (2026-12-08): sign in with Face ID, Touch ID, the
+device's PIN or a security key, no password (contract and security review: [`docs/passkeys.md`](../docs/passkeys.md)).
 
 It is a separate system from the scoreboard: its own folder, package, Worker and database. The
 public site build (`tests/publicbuild/build-public.js`) does not copy this folder. The Worker answers
@@ -17,7 +18,8 @@ public site build (`tests/publicbuild/build-public.js`) does not copy this folde
   - **Cloudflare Workers + D1** in production (`src/worker.ts`, `wrangler.jsonc`);
   - **plain Node.js + SQLite** (`node:sqlite`) for local runs and tests (`src/node/`).
 - **SQL migrations** in `migrations/`, applied by `wrangler d1 migrations` and by the Node runner.
-- Dependencies: `hono`, `@hono/node-server`; for development `typescript`, `@types/node`, `wrangler`.
+- Dependencies: `hono`, `@hono/node-server`, `@simplewebauthn/server` (passkeys' WebAuthn checks - why a library:
+  docs/passkeys.md); for development `typescript`, `@types/node`, `wrangler`.
   Tests use Node's built-in `node:test`.
 
 ## Run it on Node, with the pages on the same origin
@@ -149,8 +151,18 @@ one, duplicates, retries, limits, expiry, the automatic-match allowance, super m
 - the permission matrix of every new endpoint, other Clubs' ids (IDOR), cross-Club scopes, the ground rules. The
 smoke test's Clubs part 2 steps run the same on workerd + D1 (and check the ratings with `/admin/ratings/check`).
 
+Passkeys (2026-12-08): `test/passkeys.test.ts` with the software authenticator of `test/passkey-helpers.ts` (node:crypto
+keys, attestation "none" and assertions built by hand, ES256 and RS256) - registering (the password first, the options,
+the address emailed, excludeCredentials, the cap of 10 also against a racing verify), signing in exactly like a password
+sign-in (the cookie, the old session dropped, the audit entry), refusals for a wrong origin or rpId, another type, a
+frame, no user verification or presence, a bad signature, another user handle, an unknown passkey, a counter going back
+(synced passkeys' 0 allowed), a used, expired, retired or other-kind challenge, an unconfirmed address, a disabled
+account, rename / remove and another user's passkey (the same 404), JSON-only and unexpected fields, the rate limits, the
+clean-up. The smoke test's passkey steps run on workerd + D1.
+
 The pages against this backend, in a real browser: `node tests/probe_accounts_e2e.js` from the repo
-root (it starts and stops `npm run dev`'s server itself, on port 4911; see tests/README.md).
+root (it starts and stops `npm run dev`'s server itself, on port 4911; see tests/README.md); passkeys with Chrome's
+virtual authenticator: `node tests/probe_passkeys.js` (port 5610).
 
 ## API
 
@@ -164,7 +176,7 @@ User object: `{ id, email, name, emailVerified, accountId, role }` - `name` is `
 
 | Method and path | Body | Success | Errors |
 |---|---|---|---|
-| `GET /config` | | `200 { minPasswordLength, maxPasswordLength, turnstileSiteKey }` (`turnstileSiteKey` is `null` unless Turnstile is on) | |
+| `GET /config` | | `200 { minPasswordLength, maxPasswordLength, turnstileSiteKey, passkeys: true }` (`turnstileSiteKey` is `null` unless Turnstile is on; `passkeys`: this backend has the passkey routes - the pages show their passkey buttons only then) | |
 | `POST /signup` | `{ email, phone, password, name?, turnstileToken? }` - `phone`: a `+` first if typed, then digits with spaces, dashes, dots or brackets between them, 7-15 digits; stored normalised (`+1 (555) 010-0000` → `+15550100000`); never unique | `201 { user, confirmationSent: true }`, emails the confirmation link. **No session, no cookie** (the browser's existing session, if any, is left alone) | `400 invalid_input` (`field: "phone"` for a missing or bad number) `/ weak_password / turnstile_failed`, `409 email_taken`, `429` |
 | `POST /login` | `{ email, password }` | `200 { user }`, sets the cookie - only for a confirmed address | `400 invalid_input`, `401 invalid_credentials` (wrong password, unknown email, disabled user), `403 email_not_verified` (the right password, the address not confirmed yet; no session), `429` |
 | `POST /logout` | | `204`, deletes the session, clears the cookie | |
@@ -176,6 +188,10 @@ User object: `{ id, email, name, emailVerified, accountId, role }` - `name` is `
 | `POST /email/verify` | `{ token }` | `200 { user }`: the address the link was sent to is confirmed. **Signs nobody in** (no cookie); no sign-in needed | `400 invalid_token`, `429` |
 | `POST /email/resend` | `{ email, turnstileToken? }` (no session needed; a session is not used) | `202 { ok: true }` whatever the address - unknown, unconfirmed, confirmed or disabled; a new link goes out only to an existing, enabled, unconfirmed account (looked up after the answer) | `400 invalid_input / turnstile_failed`, `429` - none depends on the account |
 | `GET /dev/outbox` (development only) | | `200 { messages: [{ kind, to, subject, link, text }] }`, newest first | `404` in production |
+
+**Passkeys** (2026-12-08; `/passkeys`, `/passkeys/register/options|verify`, `/passkeys/:id/rename|delete` signed in;
+`/passkeys/login/options|verify` for anyone - a session exactly as `/login` gives one): the contract, the relying party
+(rpId = `APP_ORIGIN`'s host), the limits and the security review are in [`docs/passkeys.md`](../docs/passkeys.md).
 
 Other errors any endpoint can give: `413 payload_too_large` (body over 16 KB), `404 not_found`,
 `500 server_error`.
@@ -411,6 +427,13 @@ set through an emailed reset link. A site manager needs it (security review 2026
 | `space_handovers` | a hand-over waiting for the new owner (one per Club, 14 days) |
 | `space_events.target_player_id` | (new column) the player an audit event is about |
 
+`migrations/0007_passkeys.sql` (2026-12-08, passkeys - docs/passkeys.md):
+
+| Table | What |
+|---|---|
+| `passkeys` | `id` (UUID), `credential_id` (base64url, unique), `user_id`, `public_key` (COSE, base64url), `sign_count`, `transports`, `name`, `aaguid`, `backed_up` (synced), `created_at`, `last_used_at`; at most 10 per user (counted by the INSERT) |
+| `passkey_challenges` | `challenge_hash` (SHA-256), `kind` (`register` / `login`), `user_id` (registration only), `created_at`, `expires_at` (+5 min); taken with `DELETE ... RETURNING` (single use); expired ones go as new ones are made and in the daily clean-up |
+
 Isolation: everything a customer owns hangs off `accounts(id)` with `ON DELETE CASCADE`.
 `account_data` has the account id as the first part of its primary key, and `src/account-data.ts`
 (the only code that touches it) takes the account id as a required first argument and filters every
@@ -526,6 +549,9 @@ src/club-ratings.ts        the one rating: the incremental replay (= replaying e
 src/club-import.ts         local backups: parsing, staging, suggestions, the merge's SQL
 src/club-validate.ts       the game record and the other Clubs part 2 inputs
 src/super-managers.ts      super managers (ADMIN_EMAILS bootstrap with the reset proof, named ones)
+migrations/0007_passkeys.sql  passkeys and their challenges
+src/passkeys.ts            🔑 passkey routes (/passkeys...) around @simplewebauthn/server - docs/passkeys.md
+src/passkey-store.ts       their SQL: credentials (the cap, the counter's compare-and-set), single-use challenges
 src/account-data.ts        account-scoped access to account_data (not routed yet)
 src/password.ts            scrypt hashing   src/password-policy.ts  password rules
 src/rate-limit.ts          D1 counters      src/email.ts            senders and messages
@@ -535,6 +561,6 @@ src/rating.ts              the app's rating rules (../js/lib/rating.js), by play
 src/validate.ts, errors.ts, crypto.ts, db.ts
 src/worker.ts              Cloudflare Workers entry (D1 binding DB, cron cleanup)
 src/node/                  Node entry: cli.ts, server.ts, sqlite.ts (adapter + migrations), static.ts
-test/                      node:test suites, helpers.ts, space-helpers.ts, workers-smoke.ts,
+test/                      node:test suites, helpers.ts, space-helpers.ts, passkey-helpers.ts (a software authenticator), workers-smoke.ts,
                            workers-rating.ts + rating-worker.ts (the rating rules on workerd), fixtures/
 ```

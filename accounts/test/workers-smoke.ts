@@ -12,13 +12,16 @@
 // (migration 0006): serial numbers, players on rosters (the automatic same-person match), games recorded and one in
 // the past, the stored ratings checked against replaying every game with js/lib/rating.js on workerd, the
 // Leaderboard, a void, the player's own history, a backup imported as a new Club, super managers named and
-// removed, a hand-over accepted, a Club with games deleted.
+// removed, a hand-over accepted, a Club with games deleted. And passkeys (migration 0007, 2026-12-08): added (ES256 and
+// RS256, with the software authenticator of test/passkey-helpers.ts), signing in, a replay refused, renamed, removed -
+// @simplewebauthn/server bundled by wrangler and running on workerd, DELETE ... RETURNING on D1.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SoftAuthenticator } from './passkey-helpers.ts';
 
 const ACCOUNTS_DIR = fileURLToPath(new URL('../', import.meta.url));
 const PORT = Number(process.env.WORKERS_SMOKE_PORT) || 4932; // this project's range is 4900-4949 (WORKERS_SMOKE_PORT=<port> for another, the inspector on the next one)
@@ -209,6 +212,54 @@ try {
   assert.equal((await call('GET', '/me')).json.user.phone, '+442079460958');
   assert.equal((await call('POST', '/phone/change', { phone: 'call me' })).json.field, 'phone');
   step('GET /me has the phone; POST /phone/change saves a new one (a bad one -> 400 under phone)');
+
+  // ---- 🔑 passkeys (migration 0007): @simplewebauthn/server on workerd, the challenges on D1 ----
+  const phone = new SoftAuthenticator({ synced: true });
+  const securityKey = new SoftAuthenticator({ alg: 'RS256', counter: 7 });
+  r = await call('POST', '/passkeys/register/options', { currentPassword: 'not the password!' });
+  assert.equal(r.json.error, 'invalid_credentials');
+  r = await call('POST', '/passkeys/register/options', { currentPassword: 'cue ball in hand now' });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(r.json.options.rp.id, 'localhost');
+  r = await call('POST', '/passkeys/register/verify', { credential: phone.register(r.json.options, BASE) });
+  assert.equal(r.status, 201, JSON.stringify(r.json));
+  const passkeyId = r.json.passkey.id as string;
+  r = await call('POST', '/passkeys/register/options', { currentPassword: 'cue ball in hand now' });
+  assert.equal(r.json.options.excludeCredentials.length, 1);
+  r = await call('POST', '/passkeys/register/verify', { credential: securityKey.register(r.json.options, BASE), name: 'Key' });
+  assert.equal(r.status, 201, JSON.stringify(r.json));
+  assert.equal((await latestLink('worker@example.com', 'passkey-added')).pathname, '/account');
+  step('🔑 Add a passkey (ES256, then RS256): the password first, checked by @simplewebauthn/server on workerd, kept in D1, the address emailed');
+
+  cookie = '';
+  r = await call('POST', '/passkeys/login/options', {});
+  assert.equal(r.json.options.rpId, 'localhost');
+  const assertion = phone.assert(r.json.options, BASE);
+  r = await call('POST', '/passkeys/login/verify', { credential: assertion });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.ok(cookie);
+  assert.equal((await call('GET', '/me')).json.user.email, 'worker@example.com');
+  r = await call('POST', '/passkeys/login/verify', { credential: assertion });
+  assert.equal(r.json.error, 'passkey_failed');
+  r = await call('POST', '/passkeys/login/options', {});
+  assert.equal((await call('POST', '/passkeys/login/verify', { credential: securityKey.assert(r.json.options, BASE) })).status, 200);
+  r = await call('POST', '/passkeys/login/options', {});
+  r = await call('POST', '/passkeys/login/verify', { credential: securityKey.assert(r.json.options, BASE, { counter: 7 }) });
+  assert.equal(r.json.error, 'passkey_failed');
+  step('🔑 Sign in with a passkey -> a session (/me); the same answer again -> passkey_failed (its challenge used up: DELETE ... RETURNING on D1); RS256; a counter that stays -> refused');
+
+  r = await call('POST', `/passkeys/${passkeyId}/rename`, { name: 'iPhone' });
+  assert.equal(r.json.passkey.name, 'iPhone');
+  r = await call('GET', '/passkeys');
+  assert.deepEqual(r.json.passkeys.map((p: { name: string }) => p.name), ['iPhone', 'Key']);
+  assert.ok(r.json.passkeys.every((p: { lastUsedAt: number | null }) => typeof p.lastUsedAt === 'number'));
+  assert.equal((await call('POST', `/passkeys/${passkeyId}/delete`, {})).status, 204);
+  const signedIn = cookie;
+  r = await call('POST', '/passkeys/login/options', {});
+  r = await call('POST', '/passkeys/login/verify', { credential: phone.assert(r.json.options, BASE) });
+  assert.equal(r.json.error, 'passkey_unknown');
+  cookie = signedIn;
+  step('🔑 list, rename (RETURNING on D1), remove - the removed passkey is unknown');
 
   // ---- spaces (shared sessions) ----
   r = await call('GET', '/me');
