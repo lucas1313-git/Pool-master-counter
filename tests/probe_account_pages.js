@@ -317,7 +317,8 @@ const FAKE_TURNSTILE = `
       analytics: window.PMCAnalytics && window.PMCAnalytics.id()
     }));
     check("sign up: the password hint from the config (at least 10 characters)", /At least 10 characters/.test(form.hint), form);
-    check("sign up: autocomplete name / email / tel / new-password, every field labelled, the status line aria-live", form.auto.join() === "name,email,tel,new-password" && form.labelled && form.live === "polite", form);
+    // (the email box "username" since 2026-12-08: iCloud Keychain files the new password under it - the account's name)
+    check("sign up: autocomplete name / username (the email) / tel / new-password, every field labelled, the status line aria-live", form.auto.join() === "name,username,tel,new-password" && form.labelled && form.live === "polite", form);
     check("sign up: a phone number field (type tel, inputmode tel, required) - and, above the button, “We'll use your email and phone number to send you game results and invitations.”",
       form.phoneType.join() === "tel,tel,true" && form.notice === "We'll use your email and phone number to send you game results and invitations." && form.noticeBeforeButton, form);
     check("sign up: no Turnstile without a site key; ← Back to the scoreboard; links as the page is addressed (signin)", form.turnstile && /Back to the scoreboard/.test(form.back) && form.links.includes("signin"), form);
