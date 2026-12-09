@@ -17077,6 +17077,11 @@
   // organizer changes it - before Create League is even clicked, so
   // what they see matches what they're about to get.
   function updateLeagueNewFormatLabels() {
+    if (leagueNewHandicapSystemSelect.value === "none") {
+      leagueNewFormat8BallLabel.textContent = T("league.noHandicap8");
+      leagueNewFormat9BallLabel.textContent = T("league.noHandicap9");
+      return;
+    }
     var label = handicapSystemLabel(leagueNewHandicapSystemSelect.value);
     leagueNewFormat8BallLabel.textContent = T("league.format8Ball", { system: label });
     leagueNewFormat9BallLabel.textContent = T("league.format9Ball", { system: label });
@@ -17595,6 +17600,29 @@
   function leaguePointsForResult() { return PMCLib.handicaps.leaguePointsForResult.apply(null, arguments); } // (js/lib/handicaps.js)
 
   function apa9BallLoserMatchPoints() { return PMCLib.handicaps.apa9BallLoserMatchPoints.apply(null, arguments); } // (js/lib/handicaps.js)
+
+  // The league's points rule in words, under the standings
+  function leaguePointsRuleText(league) {
+    var rule = league.pointsRule;
+    if (rule && rule.kind === "win") return T("league.points.ruleWin");
+    if (rule && rule.kind === "racks") return T("league.points.ruleRacks");
+    if (rule && rule.kind === "custom") return T("league.points.ruleCustom", { win: rule.win, loss: rule.loss, bonus: rule.shutoutBonus || 0 });
+    return T(leaguePointsRuleKey(league));
+  }
+  // A new points rule: every match's points worked out again from its score
+  // (a forfeit or no-show: the loser still gets nothing)
+  function recountLeaguePoints(league) {
+    (league.matches || []).forEach(function (m) {
+      var aWon = m.winner === m.playerA;
+      var pts = aWon
+        ? leaguePointsForResult(league, m.scoreA, m.targetA, m.scoreB, m.targetB, m.skillLevelB)
+        : leaguePointsForResult(league, m.scoreB, m.targetB, m.scoreA, m.targetA, m.skillLevelA);
+      if (m.kind) pts = { winnerPoints: pts.winnerPoints, loserPoints: 0 };
+      m.leaguePointsA = aWon ? pts.winnerPoints : pts.loserPoints;
+      m.leaguePointsB = aWon ? pts.loserPoints : pts.winnerPoints;
+    });
+    recomputeLeagueStandings(league);
+  }
 
   // The rule above in words, for the chart viewer.
   function leaguePointsRuleKey(league) {
@@ -18663,6 +18691,8 @@
       if (!isFocused) setLeagueFocusMode(true);
       renderLeagueTablesGrid(league);
       renderLeagueActiveMatches();
+      // (the big board up top, filling the screen)
+      if (!isFocused) leagueCurrentMatchPanel.scrollIntoView({ behavior: smoothOrInstant(), block: "start" });
     });
     headerRow.appendChild(focusBtn);
     cardWrap.appendChild(headerRow);
@@ -18755,7 +18785,7 @@
             return a.table === league.focusedTable;
           });
     var stack = document.createElement("div");
-    stack.className = "tournament-live-boards-stack" + (toShow.length > 1 ? " is-stacked" : "");
+    stack.className = "tournament-live-boards-stack" + (toShow.length > 1 ? " is-stacked" : "") + (league.focusedTable !== "all" ? " is-single-table" : "");
     toShow.forEach(function (active, idx) {
       stack.appendChild(buildLeagueFloatingBoard(active, league, idx));
     });
@@ -19577,8 +19607,10 @@
     if (!league) return;
     normalizeLeagueDefaults(league);
 
-    leagueDetailName.textContent =
-      league.name + " — " + T(league.format === "apa9ball" ? "league.format9Ball" : "league.format8Ball", { system: handicapSystemLabel(league.handicapSystem) });
+    // (with the handicap off: no system's name - "8-Ball · no handicap")
+    leagueDetailName.textContent = league.name + " — " + (league.useHandicap
+      ? T(league.format === "apa9ball" ? "league.format9Ball" : "league.format8Ball", { system: handicapSystemLabel(league.handicapSystem) })
+      : T(league.format === "apa9ball" ? "league.noHandicap9" : "league.noHandicap8"));
     // Viewing this (unlike editing it) isn't organizer-only - an imported
     // read-only copy still races real matches, so whoever's watching
     // standings there has the same reason to want to see it. Every
@@ -19589,7 +19621,7 @@
     // lookup - see leagueBcaMatchTargets/leagueHandicapUsesRating).
     // VNBA/TAP keep the full editable chart.
     var handicapChartIsReadOnly = league.handicapSystem === "apa" || league.handicapSystem === "bca";
-    btnLeagueHandicapChartOpen.classList.remove("hidden");
+    btnLeagueHandicapChartOpen.classList.toggle("hidden", !league.useHandicap);
     btnLeagueHandicapChartOpen.textContent = T(handicapChartIsReadOnly ? "league.handicapChartOpenButtonViewOnly" : "league.handicapChartOpenButton", {
       system: handicapSystemLabel(league.handicapSystem)
     });
@@ -19645,9 +19677,11 @@
     // other system keeps showing league points as always. Either way
     // the name badge (see buildRatingBadge above) keeps showing Rating
     // too, so it's never hidden just because a league isn't on BCA.
-    var pointsColShowsRating = leagueHandicapUsesRating(league.handicapSystem);
+    var pointsColShowsRating = league.useHandicap && leagueHandicapUsesRating(league.handicapSystem);
     leagueColPointsHeader.textContent = T(pointsColShowsRating ? "common.rating" : "league.colPoints");
     leagueStandingsBody.innerHTML = "";
+    document.getElementById("league-points-explain").textContent = T("league.points.explain", { rule: leaguePointsRuleText(league) });
+    document.getElementById("league-standings-table").classList.toggle("is-no-handicap", !league.useHandicap);
     var filterParts = leagueFilterParts();
     var seasonRows = filterParts.season ? leagueSeasonRows(league, filterParts.season, filterParts.week) : null;
     var sorted = leagueStandingsSorted(league, seasonRows);
@@ -19773,6 +19807,16 @@
       leagueUseHandicapCheckbox.checked = league.useHandicap;
       leagueHandicapSystemSelect.value = league.handicapSystem;
       leagueHandicapBaseInput.value = league.handicapBaseGames;
+      // points per match
+      var rule = league.pointsRule && league.pointsRule.kind ? league.pointsRule : null;
+      document.getElementById("league-points-rule-select").value = rule ? rule.kind : "default";
+      document.getElementById("league-points-custom-row").classList.toggle("hidden", !rule || rule.kind !== "custom");
+      if (rule && rule.kind === "custom") {
+        document.getElementById("league-points-win").value = rule.win;
+        document.getElementById("league-points-loss").value = rule.loss;
+        document.getElementById("league-points-bonus").value = rule.shutoutBonus || 0;
+      }
+      document.getElementById("league-points-rule-text").textContent = leaguePointsRuleText(league);
       // A convenience mirror of the top-of-page Open League toggle, right
       // where it matters most (it changes how every table card below
       // renders) - only worth showing before any team exists, since once
@@ -51838,7 +51882,14 @@
     Array.prototype.forEach.call(leagueNewFormatRadios, function (r) {
       if (r.checked) format = r.value;
     });
-    createLeague(name, format, leagueNewOpenModeInput.checked, leagueNewHandicapSystemSelect.value);
+    var newSystem = leagueNewHandicapSystemSelect.value;
+    createLeague(name, format, leagueNewOpenModeInput.checked, newSystem === "none" ? "apa" : newSystem);
+    // "No handicap": everyone races to the same number (Base Games to Win)
+    var created = findLeagueById(activeLeagueId);
+    if (newSystem === "none" && created) {
+      created.useHandicap = false;
+      saveLeaguesToStorage(LEAGUES);
+    }
     leagueNewNameInput.value = "";
     leagueNewOpenModeInput.checked = false;
     leagueNewHandicapSystemSelect.value = "apa";
@@ -52058,6 +52109,24 @@
     league.handicapSystem = leagueHandicapSystemSelect.value;
     saveLeaguesToStorage(LEAGUES);
     renderLeaguePage();
+  });
+  // points per match: every match's points recounted under the new rule
+  var setLeaguePointsRule = function () {
+    var league = findLeagueById(activeLeagueId);
+    if (!league) return;
+    var kind = document.getElementById("league-points-rule-select").value;
+    if (kind === "default") delete league.pointsRule;
+    else if (kind === "custom") {
+      var num = function (id, d) { var v = parseInt(document.getElementById(id).value, 10); return v >= 0 && v <= 99 ? v : d; };
+      var was = league.pointsRule && league.pointsRule.kind === "custom" ? league.pointsRule : { win: 2, loss: 0, shutoutBonus: 1 };
+      league.pointsRule = { kind: "custom", win: num("league-points-win", was.win), loss: num("league-points-loss", was.loss), shutoutBonus: num("league-points-bonus", was.shutoutBonus) };
+    } else league.pointsRule = { kind: kind };
+    recountLeaguePoints(league);
+    saveLeaguesToStorage(LEAGUES);
+    renderLeaguePage();
+  };
+  ["league-points-rule-select", "league-points-win", "league-points-loss", "league-points-bonus"].forEach(function (id) {
+    document.getElementById(id).addEventListener("change", setLeaguePointsRule);
   });
   leagueHandicapBaseInput.addEventListener("change", function () {
     var league = findLeagueById(activeLeagueId);

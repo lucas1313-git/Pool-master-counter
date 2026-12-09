@@ -51,6 +51,13 @@ const LKEY = "poolMasterCounter.leagues.v1";
     if (!r) throw new Error("no " + sel);
     await page.touchscreen.tap(r.x, r.y); await sleep(350);
   };
+  // (a navigation can be cut short by the page's own location change - tried again)
+  const goto0 = page.goto.bind(page);
+  page.goto = async (url, opts) => {
+    for (let i = 0; ; i++) {
+      try { return await goto0(url, opts); } catch (e) { if (i >= 2 || !/ERR_ABORTED/.test(e.message)) throw e; await sleep(500); }
+    }
+  };
   const confirmShown = () => page.evaluate(() => { const b = document.getElementById("btn-confirm-modal-ok"); return !!b && b.getBoundingClientRect().width > 0 ? b.closest(".confirm-modal-card").innerText : null; });
 
   // 1. A real first launch: the popup, with its ✕
@@ -329,6 +336,52 @@ const LKEY = "poolMasterCounter.leagues.v1";
   const rep2 = await page.evaluate(() => document.getElementById("league-report-body").innerText);
   check("the night report ends with week 2's meetings", /WEEK 2\s+\S+ vs \S+ · \S+ vs \S+ · \S+ vs \S+/.test(rep2), rep2.slice(-300));
   await tapEl("#btn-league-report-done");
+
+  // 9. A league with no handicap and its own points; 🔎 Focus This Table: a big board
+  await page.goto(BASE + "manifest.json");
+  await page.evaluate(() => { localStorage.clear(); localStorage.setItem("poolMasterCounter.onboardingSeen.v1", "1"); });
+  await page.goto(BASE + "#league", { waitUntil: "networkidle2" });
+  await sleep(900);
+  await page.evaluate(() => { const s = document.getElementById("league-new-handicap-system"); s.value = "none"; s.dispatchEvent(new Event("change")); });
+  await sleep(200);
+  const labels = await page.evaluate(() => [...document.querySelectorAll('input[name="league-new-format"], #league-new-format-8ball, #league-new-format-9ball')].length ? [...document.querySelectorAll("label")].filter((l) => /8-Ball|9-Ball/.test(l.textContent) && l.offsetParent).map((l) => l.textContent.trim()).slice(0, 2) : []);
+  check("create form, No handicap: '8-Ball · no handicap', no APA in sight", labels.length && labels.every((l) => /no handicap/.test(l) && !/APA/.test(l)), labels);
+  await page.evaluate(() => { document.getElementById("league-new-name").value = "Mercredi"; document.getElementById("btn-league-create").click(); });
+  await sleep(600);
+  await page.evaluate(() => { const c = document.getElementById("btn-league-wizard-cancel"); if (c && c.offsetParent) c.click(); });
+  await sleep(300);
+  let nh = await page.evaluate((k) => JSON.parse(localStorage.getItem(k))[0], LKEY);
+  const head = await page.evaluate(() => ({ name: document.getElementById("league-detail-name").textContent, chart: !document.getElementById("btn-league-handicap-chart-open").classList.contains("hidden") }));
+  check("created with the handicap off; the heading says so, no 📊 APA table", nh.useHandicap === false && /8-Ball · no handicap/.test(head.name) && !head.chart, { useHandicap: nh.useHandicap, head });
+  // members, a match 2-0 typed in, then "our own" points: 2 a win, 1 a loss, +1 a shutout
+  await tapEl("#league-add-member-wrap input");
+  await page.keyboard.type("Marc, Ben"); await page.keyboard.press("Enter"); await sleep(400);
+  await page.evaluate(() => { const set = (id, v) => { const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event("change")); }; set("league-result-kind", "played"); set("league-result-a", "Marc"); set("league-result-b", "Ben"); document.getElementById("league-result-score-a").value = "5"; document.getElementById("league-result-score-b").value = "0"; document.getElementById("btn-league-result-save").click(); });
+  await sleep(500);
+  const slHidden = await page.evaluate(() => getComputedStyle(document.querySelector("#league-standings-table th:nth-child(2)")).display === "none");
+  check("no SL column in the standings with the handicap off", slHidden);
+  await page.evaluate(() => { const s = document.getElementById("league-points-rule-select"); s.value = "custom"; s.dispatchEvent(new Event("change")); });
+  await sleep(300);
+  await page.evaluate(() => { const set = (id, v) => { const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event("change")); }; set("league-points-win", "2"); set("league-points-loss", "1"); set("league-points-bonus", "1"); });
+  await sleep(400);
+  nh = await page.evaluate((k) => JSON.parse(localStorage.getItem(k))[0], LKEY);
+  const marc = nh.members.find((m) => m.name === "Marc"), ben = nh.members.find((m) => m.name === "Ben");
+  check("our own points: the match recounted - Marc 3 (2 + shutout), Ben 1", marc.leaguePoints === 3 && ben.leaguePoints === 1, { marc: marc.leaguePoints, ben: ben.leaguePoints, rule: nh.pointsRule });
+  const explain = await page.evaluate(() => document.getElementById("league-points-explain").textContent);
+  check("the standings say how points work", /2 for a win, 1 for a loss, \+1 for a shutout/.test(explain), explain);
+  await page.evaluate(() => { const s = document.getElementById("league-points-rule-select"); s.value = "win"; s.dispatchEvent(new Event("change")); });
+  await sleep(300);
+  nh = await page.evaluate((k) => JSON.parse(localStorage.getItem(k))[0], LKEY);
+  check("'1 for a win': recounted to 1 and 0", nh.members.find((m) => m.name === "Marc").leaguePoints === 1 && nh.members.find((m) => m.name === "Ben").leaguePoints === 0);
+  // 🔎 a big board: start a match on table 1 (manual), Focus This Table
+  await page.evaluate(() => { const card = document.querySelector(".league-table-slot"); const sels = card.querySelectorAll("select"); sels[0].value = "Marc"; sels[0].dispatchEvent(new Event("change")); sels[1].value = "Ben"; sels[1].dispatchEvent(new Event("change")); [...card.querySelectorAll("button")].find((b) => b.classList.contains("btn-primary")).click(); });
+  await sleep(500);
+  const before = await page.evaluate(() => ({ name: parseFloat(getComputedStyle(document.querySelector("#league-current-match-panel .player-name")).fontSize), score: parseFloat(getComputedStyle(document.querySelector("#league-current-match-panel .stat-value")).fontSize) }));
+  await page.evaluate(() => document.querySelector("#league-current-match-panel .league-board-focus-btn").click());
+  await sleep(500);
+  const after = await page.evaluate(() => ({ name: parseFloat(getComputedStyle(document.querySelector("#league-current-match-panel .player-name")).fontSize), score: parseFloat(getComputedStyle(document.querySelector("#league-current-match-panel .stat-value")).fontSize) }));
+  check("🔎 Focus This Table: the names and score bigger, never smaller", after.name > before.name && after.score > before.score * 1.4, { before, after });
+  await shot("cap-11-big-board", "#league-current-match-panel");
 
   check("no page errors", errors.length === 0, errors);
   await browser.close();

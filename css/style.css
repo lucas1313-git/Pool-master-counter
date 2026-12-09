@@ -10358,17 +10358,37 @@ body.network-guest-mode #header-group-start {
    with a fixed bump rather than that system's container-query sizing,
    since League's board stack (one-to-several boards, not a fixed grid)
    doesn't have the same fully-known layout to size off of. */
+/* (bigger than the page's own board, never smaller - it was 1.3rem, which
+   shrank the names below the normal view's) */
 #view-league-page.league-focus-mode .player-name {
-  font-size: 1.3rem;
+  font-size: clamp(2rem, 18cqw, 4.6rem);
 }
 
 #view-league-page.league-focus-mode .stat-value {
-  font-size: 3rem;
+  font-size: clamp(3.4rem, 8vw, 6rem);
 }
 
 #view-league-page.league-focus-mode .btn-ball {
   min-height: 64px;
   font-size: 1.4rem;
+}
+
+/* 🔎 Focus This Table: one table's board, read from across the room */
+#view-league-page .tournament-live-boards-stack.is-single-table .player-name {
+  font-size: clamp(2.6rem, 20cqw, 6rem);
+}
+#view-league-page .tournament-live-boards-stack.is-single-table .stat-value {
+  font-size: clamp(5rem, 13vw, 10rem);
+}
+#view-league-page .tournament-live-boards-stack.is-single-table .btn-ball {
+  min-height: 84px;
+  font-size: 2rem;
+}
+#view-league-page .tournament-live-boards-stack.is-single-table .league-board-team-score {
+  font-size: clamp(1.6rem, 4vw, 2.8rem);
+}
+#view-league-page .tournament-live-boards-stack.is-single-table .tournament-now-playing {
+  font-size: clamp(1.1rem, 2.4vw, 1.6rem);
 }
 
 /* ---------------------------------------------------------------------
@@ -13361,6 +13381,22 @@ body.network-guest-mode #league-add-member-contact-fields {
 }
 .end-night-league-score {
   font-weight: 800;
+}
+
+/* the standings' SL column only with the handicap on */
+.league-standings-table.is-no-handicap th:nth-child(2),
+.league-standings-table.is-no-handicap td:nth-child(2) {
+  display: none;
+}
+.league-points-explain {
+  margin: 6px 0 10px;
+}
+.league-points-custom-row {
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+.league-points-custom-row input {
+  width: 5em;
 }
 
 /* 🏆 Teams first: the team standings table above the players' */

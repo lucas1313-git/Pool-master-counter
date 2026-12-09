@@ -103,7 +103,18 @@
   //   loser's Skill Level and points made (APA_9BALL_LOSER_POINT_STEPS);
   // - BCA/VNBA/TAP (each league its own rules): 2 to the winner, 1 to a
   //   loser who reached half their race.
+  // league.pointsRule (the organizer's own, else the system's):
+  // { kind: "win" } 1 a win; { kind: "racks" } each side's racks won;
+  // { kind: "custom", win, loss, shutoutBonus } - a shutout: the loser won
+  // no rack
   function leaguePointsForResult(league, winnerScore, winnerTarget, loserScore, loserTarget, loserSkillLevel) {
+    var rule = league && league.pointsRule;
+    if (rule && rule.kind === "win") return { winnerPoints: 1, loserPoints: 0 };
+    if (rule && rule.kind === "racks") return { winnerPoints: winnerScore || 0, loserPoints: loserScore || 0 };
+    if (rule && rule.kind === "custom") {
+      var n = function (v, d) { v = Number(v); return isFinite(v) && v >= 0 ? v : d; };
+      return { winnerPoints: n(rule.win, 2) + (loserScore <= 0 ? n(rule.shutoutBonus, 0) : 0), loserPoints: n(rule.loss, 0) };
+    }
     if (league && league.handicapSystem === "apa") {
       if (league.format === "apa9ball") {
         var loserPoints = apa9BallLoserMatchPoints(loserScore, loserTarget, loserSkillLevel);

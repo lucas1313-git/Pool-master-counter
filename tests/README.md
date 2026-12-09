@@ -586,6 +586,14 @@ Not part of the app - helpers for testing and for running this machine's own cop
   end with identical standings, the matches kept on the host only; the forfeit is unrated; a
   deleted match updates both; ➕ Next week shows Week 2 on both and the next result is week 2.
   `node tests/probe_league_relay.js [screenshot dir]`.
+- **probe_league_captain.js** — a league captain's night on a tablet (2026-12-09 review), its own file
+  server on 4781: a reloaded League page without the "Let's play" popup (which has a ✕); a team's
+  add-a-player field (one tap on Add adds, a tapped suggestion adds, ↵, "Ann, Bob", an unknown name
+  asked first); a team match (score on the card and the board, "🏆 … win the team match 2–1", no next
+  pair, the teams' table first, Show by week, ↑ in a lineup, ➕ Next week asked); 📤 Night report,
+  🌙 End night and its Share with a league night; 📅 the schedule (5 weeks for 6 teams, ▶ Set up
+  week 1 on 2 tables, again when one frees up); a no-handicap league with its own points (recounted)
+  and 🔎 Focus This Table's big board. `node tests/probe_league_captain.js [screenshot dir]`.
 - **test_events.js** — breaks, fouls, safeties and innings (P24), no browser: a run ends on a Miss
   and on a Safety (A runs 10, misses; B safe; A runs 5: high run 10, not 15), innings and
   safeties counted; 14.1 fouls −1 / break foul −2, three on three turns in a row −16 and a re-rack,

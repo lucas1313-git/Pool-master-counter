@@ -80,7 +80,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
-<link rel="stylesheet" href="css/style.css?v=20261209i">
+<link rel="stylesheet" href="css/style.css?v=20261209j">
 <script>
   // Applied synchronously, before the stylesheet paints, so a saved theme
   // never flashes the default look first.
@@ -2535,6 +2535,10 @@
         <li data-i18n-html="help.league.tables"><strong>Tables</strong> — set how many physical tables are running; each shows up as its own slot in the Tables grid, and a match scored to its target there finishes and updates standings automatically, on its own board, without affecting any other table's live game.</li>
         <li data-i18n-html="help.league.queue"><strong>Queue Mode</strong> — Manual leaves every table's next pairing to the organizer. Per-Table Queue gives each table its own line; Per-Room Queue shares one line across every table. Either way, both players from a finished match rotate to the back of the line rather than dropping out, and a confirm dialog (with a sound) proposes the next pairing the moment a table frees up.</li>
         <li data-i18n-html="help.league.teams"><strong>Teams</strong> — group league members into teams, then assign a team to a table (Per-Table Queue mode) to seed that table's queue with the whole roster in order — a one-tap way to keep a team's players rotating through their table on their own.</li>
+        <li data-i18n-html="help.league.teamMatches"><strong>Team matches</strong> — Two teams on a table play a team match. Each player plays once in rotating lines, or every pairing in a round robin. Change the number with − / + on the table's card. The card and the board show the team score. After the last match, the app names the winner.</li>
+        <li data-i18n-html="help.league.schedule"><strong>📅 Schedule</strong> — Make the schedule: every team meets every other, once or home and away. One meeting a week, a bye with an odd number of teams. ▶ Set up week N puts this week's meetings on the free tables.</li>
+        <li data-i18n-html="help.league.report"><strong>📤 Night report</strong> — A week's team matches, every match, the standings and the best players. Share it, copy it or print it. 🌙 End night and the Day Report include league nights too.</li>
+        <li data-i18n-html="help.league.points"><strong>Points</strong> — Points per match: the standard rule, 1 for a win, racks won, or your own. A new rule recounts every match.</li>
       </ul>
       <p data-i18n="help.league.exportNote">Export League/Import League share a league file between devices — an imported copy is always read-only, even re-imported back onto the organizer's own device.</p>
     </section>
@@ -3381,6 +3385,7 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
           <option value="bca" data-i18n="league.handicapSystemBca">BCA</option>
           <option value="vnba" data-i18n="league.handicapSystemVnba">VNBA</option>
           <option value="tap" data-i18n="league.handicapSystemTap">TAP</option>
+          <option value="none" data-i18n="league.noHandicapOption">No handicap (everyone races to the same number)</option>
         </select>
         <button type="button" id="btn-league-new-handicap-system-info" class="format-info-btn" data-i18n-aria-label="league.handicapSystemInfoAria" aria-label="What's the difference?">❓</button>
       </div>
@@ -3470,6 +3475,7 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
           <tbody id="league-standings-body"></tbody>
         </table>
       </div>
+      <p class="player-stats-note league-points-explain" id="league-points-explain"></p>
     </div>
 
     <!-- ➕ a result typed in (P23): played, a forfeit or a no-show -->
@@ -3573,6 +3579,22 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
             <input type="number" id="league-handicap-base-input" min="1" max="200" value="5">
           </div>
           <p class="player-stats-note league-max-games-help" id="league-handicap-help" data-i18n="league.handicapHelp">With handicap on, the selected system's chart sets each match's race — APA 8-Ball from both players' Skill Levels together, APA 9-Ball (and VNBA/TAP as you enter them) from each player's own. Anyone the chart doesn't cover (or every player, for BCA/VNBA/TAP until you add your own league's numbers) uses the base number instead. With handicap off, everyone races to the base number, unhandicapped.</p>
+          <!-- points per match: the system's, 1 a win, racks won, or the league's own -->
+          <div class="row league-settings-row" id="league-points-rule-row">
+            <label for="league-points-rule-select" data-i18n="league.points.label">Points per match</label>
+            <select id="league-points-rule-select">
+              <option value="default" data-i18n="league.points.optDefault">Standard (below)</option>
+              <option value="win" data-i18n="league.points.optWin">1 for a win</option>
+              <option value="racks" data-i18n="league.points.optRacks">Racks won</option>
+              <option value="custom" data-i18n="league.points.optCustom">Our own…</option>
+            </select>
+          </div>
+          <div class="row league-settings-row league-points-custom-row hidden" id="league-points-custom-row">
+            <label><span data-i18n="league.points.win">A win</span> <input type="number" id="league-points-win" min="0" max="99" inputmode="numeric"></label>
+            <label><span data-i18n="league.points.loss">A loss</span> <input type="number" id="league-points-loss" min="0" max="99" inputmode="numeric"></label>
+            <label><span data-i18n="league.points.bonus">Shutout bonus</span> <input type="number" id="league-points-bonus" min="0" max="99" inputmode="numeric"></label>
+          </div>
+          <p class="player-stats-note league-max-games-help" id="league-points-rule-text"></p>
           <div class="row league-settings-row">
             <button type="button" id="btn-league-reset-session-counts" class="btn btn-ghost" data-i18n="league.resetSessionCountsButton">↺ Reset Session Counts</button>
           </div>
@@ -3745,39 +3767,39 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
 
 <div id="day-report-print-view" class="hidden"></div>
 
-<script src="js/analytics.js?v=20261209i"></script>
-<script src="js/pairing.js?v=20261209i"></script>
-<script src="js/big-store.js?v=20261209i"></script>
+<script src="js/analytics.js?v=20261209j"></script>
+<script src="js/pairing.js?v=20261209j"></script>
+<script src="js/big-store.js?v=20261209j"></script>
 <script src="js/cloud-sync.js?v=20261208roles1"></script>
-<script src="js/mp4-clip.js?v=20261209i"></script>
-<script src="js/recording-consent.js?v=20261209i"></script>
-<script src="js/local-recorder.js?v=20261209i"></script>
-<script src="js/lib/pool-day.js?v=20261209i"></script>
-<script src="js/lib/race-math.js?v=20261209i"></script>
-<script src="js/lib/leaderboard-methods.js?v=20261209i"></script>
-<script src="js/lib/pdf-images.js?v=20261209i"></script>
-<script src="js/lib/history-charts.js?v=20261209i"></script>
-<script src="js/lib/handicaps.js?v=20261209i"></script>
-<script src="js/lib/brackets.js?v=20261209i"></script>
-<script src="js/lib/league.js?v=20261209i"></script>
-<script src="js/lib/events.js?v=20261209i"></script>
-<script src="js/lib/chips.js?v=20261209i"></script>
-<script src="js/lib/highlights.js?v=20261209i"></script>
-<script src="js/lib/score-bug.js?v=20261209i"></script>
-<script src="js/lib/payouts.js?v=20261209i"></script>
-<script src="js/lib/night-timeline.js?v=20261209i"></script>
-<script src="js/lib/day-races.js?v=20261209i"></script>
-<script src="js/night-map.js?v=20261209i"></script>
-<script src="js/night-braid.js?v=20261209i"></script>
-<script src="js/night-play.js?v=20261209i"></script>
+<script src="js/mp4-clip.js?v=20261209j"></script>
+<script src="js/recording-consent.js?v=20261209j"></script>
+<script src="js/local-recorder.js?v=20261209j"></script>
+<script src="js/lib/pool-day.js?v=20261209j"></script>
+<script src="js/lib/race-math.js?v=20261209j"></script>
+<script src="js/lib/leaderboard-methods.js?v=20261209j"></script>
+<script src="js/lib/pdf-images.js?v=20261209j"></script>
+<script src="js/lib/history-charts.js?v=20261209j"></script>
+<script src="js/lib/handicaps.js?v=20261209j"></script>
+<script src="js/lib/brackets.js?v=20261209j"></script>
+<script src="js/lib/league.js?v=20261209j"></script>
+<script src="js/lib/events.js?v=20261209j"></script>
+<script src="js/lib/chips.js?v=20261209j"></script>
+<script src="js/lib/highlights.js?v=20261209j"></script>
+<script src="js/lib/score-bug.js?v=20261209j"></script>
+<script src="js/lib/payouts.js?v=20261209j"></script>
+<script src="js/lib/night-timeline.js?v=20261209j"></script>
+<script src="js/lib/day-races.js?v=20261209j"></script>
+<script src="js/night-map.js?v=20261209j"></script>
+<script src="js/night-braid.js?v=20261209j"></script>
+<script src="js/night-play.js?v=20261209j"></script>
 <script src="js/lib/rating.js?v=20261207rating1"></script>
-<script src="js/app.js?v=20261209i"></script>
-<script src="js/camera-client.js?v=20261209i"></script>
-<script src="js/voice.js?v=20261209i"></script>
+<script src="js/app.js?v=20261209j"></script>
+<script src="js/camera-client.js?v=20261209j"></script>
+<script src="js/voice.js?v=20261209j"></script>
 <script>
   // The app opens with no network (sw.js, P21) - on http(s) only, not in the iOS app
   if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol) && !(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) {
-    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261209i").catch(function () {}); });
+    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261209j").catch(function () {}); });
   }
 </script>
 </body>

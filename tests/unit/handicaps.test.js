@@ -53,3 +53,19 @@ test("BCA-style leagues: 2 to the winner, 1 to a loser who reached half their ra
   assert.deepEqual(H.leaguePointsForResult(bca, 5, 5, 3, 5), { winnerPoints: 2, loserPoints: 1 });
   assert.deepEqual(H.leaguePointsForResult(bca, 5, 5, 2, 5), { winnerPoints: 2, loserPoints: 0 });
 });
+
+// ---- a league's own points rule (league.pointsRule) ----
+test("points rule: 1 for a win", () => {
+  assert.deepEqual(H.leaguePointsForResult({ handicapSystem: "apa", format: "apa8ball", pointsRule: { kind: "win" } }, 3, 3, 0, 3, 4), { winnerPoints: 1, loserPoints: 0 });
+});
+test("points rule: racks won", () => {
+  assert.deepEqual(H.leaguePointsForResult({ handicapSystem: "apa", pointsRule: { kind: "racks" } }, 3, 3, 2, 3, 4), { winnerPoints: 3, loserPoints: 2 });
+});
+test("points rule: our own - a shutout gets the bonus, a close loss doesn't", () => {
+  const league = { handicapSystem: "bca", pointsRule: { kind: "custom", win: 2, loss: 1, shutoutBonus: 1 } };
+  assert.deepEqual(H.leaguePointsForResult(league, 3, 3, 0, 3, 4), { winnerPoints: 3, loserPoints: 1 });
+  assert.deepEqual(H.leaguePointsForResult(league, 3, 3, 2, 3, 4), { winnerPoints: 2, loserPoints: 1 });
+});
+test("no points rule: the system's, as before", () => {
+  assert.deepEqual(H.leaguePointsForResult({ handicapSystem: "apa", format: "apa8ball" }, 2, 2, 0, 2, 4), { winnerPoints: 3, loserPoints: 0 });
+});
