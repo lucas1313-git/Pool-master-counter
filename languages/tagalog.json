@@ -4875,6 +4875,8 @@
   "contactSheet.shareHelp": "Mapupunta sila sa roster ng club na iyon kasama ang email at phone nila, at susunod sa kanila ang history nila.",
   "contactSheet.shareNoClubs": "Wala ka pang hinahawakang club na mapagbabahagian.",
   "contactSheet.sharedToast": "Ibinahagi sa {{club}}: {{added}} naidagdag, {{already}} nandoon na.",
+  "contactSheet.sharedAsked": "Hiniling kay {{names}} na tanggapin muna ang {{club}}.",
+  "contactSheet.sharedWaiting": "Hindi naibahagi si {{names}}: hinihintay pa ang pagtanggap niya sa puwesto sa club mo.",
   "club.addedToClub": "Nasa roster na ng {{club}} si {{name}}.",
   "contactSheet.managersOnly": "Ang mga manager lang ng club ang makakakita ng contact sheet nito.",
   "contactSheet.addTitle": "➕ Magdagdag ng manlalaro",

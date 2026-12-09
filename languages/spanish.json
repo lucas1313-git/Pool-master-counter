@@ -4875,6 +4875,8 @@
   "contactSheet.shareHelp": "Entran en la lista de jugadores de ese club con su correo y su teléfono, y su historial los sigue.",
   "contactSheet.shareNoClubs": "Aún no administras ningún club con el que compartir.",
   "contactSheet.sharedToast": "Compartido con {{club}}: {{added}} añadidos, {{already}} ya estaban.",
+  "contactSheet.sharedAsked": "Se pidió a {{names}} que acepte {{club}} primero.",
+  "contactSheet.sharedWaiting": "{{names}} sin compartir: todavía falta que acepte su lugar en tu club.",
   "club.addedToClub": "{{name}} ya está en la lista de jugadores de {{club}}.",
   "contactSheet.managersOnly": "Solo los administradores del club pueden ver su lista de contactos.",
   "contactSheet.addTitle": "➕ Añadir un jugador",

@@ -2047,7 +2047,9 @@
   function rosterEntry(p) {
     if (!isPlain(p) || !idOf(p.playerId) || typeof p.name !== "string") return null;
     var out = { playerId: p.playerId, name: p.name.slice(0, 120), active: p.active !== false, rating: numOr(p.rating, null), ratingGames: numOr(p.ratingGames, 0),
-      provisional: p.provisional !== false, member: p.member === true };
+      provisional: p.provisional !== false, member: p.member === true,
+      // (⏳ a player of another Club, waiting for their Accept here - A6, 2026-12-09)
+      pending: p.pending === true };
     if (isPlain(p.contact)) out.contact = { email: txt(p.contact.email, 254), phone: txt(p.contact.phone, 40) };
     return out;
   }
@@ -2127,7 +2129,7 @@
       return call("POST", clubPath(spaceId, "/players"), body).then(function (d) {
         var p = rosterEntry(d.player);
         if (!p) throw apiError(-1, { error: "unavailable" });
-        return { player: p, matched: ["new", "auto", "existing"].indexOf(d.matched) !== -1 ? d.matched : "new" };
+        return { player: p, matched: ["new", "auto", "existing", "asked"].indexOf(d.matched) !== -1 ? d.matched : "new", pending: d.pending === true };
       });
     },
     updatePlayer: function (playerId, body, spaceId) {

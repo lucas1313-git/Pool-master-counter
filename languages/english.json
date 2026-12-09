@@ -4875,6 +4875,8 @@
   "contactSheet.shareHelp": "They go on that Club's roster with their email and phone, and their history follows them.",
   "contactSheet.shareNoClubs": "You don't manage a Club to share with yet.",
   "contactSheet.sharedToast": "Shared with {{club}}: {{added}} added, {{already}} already there.",
+  "contactSheet.sharedAsked": "Asked {{names}} to accept {{club}} first.",
+  "contactSheet.sharedWaiting": "{{names}} not shared: still waiting to accept their place in your Club.",
   "club.addedToClub": "{{name}} is on {{club}}'s roster now.",
   "contactSheet.managersOnly": "Only the Club's managers can see its contact sheet.",
   "contactSheet.addTitle": "➕ Add a player",
