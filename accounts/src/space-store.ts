@@ -12,7 +12,7 @@
 import { Buffer } from 'node:buffer';
 import { newId, newInviteCode, newSpaceId, sha256Hex } from './crypto.ts';
 import type { SqlDatabase, SqlStatement } from './db.ts';
-import { clubCountedStatements } from './club-store.ts';
+import { CLUB_SCOPE, clubCountedStatements, purgeGraveyardOrphans, recountStatements } from './club-store.ts';
 import { importCleanupStatements } from './club-import.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -65,10 +65,12 @@ export interface SpaceRow {
   serial: number | null;
   game_count: number;
   games_bytes: number;
+  /** ⏳ / ✅ / 🚫 its games and ratings (migration 0009): 'counted', 'pending' (waiting for approval), 'excluded' */
+  ratings_mode: 'counted' | 'pending' | 'excluded';
 }
 
 const SPACE_COLUMNS =
-  's.id, s.name, s.invite_code, s.seq, s.purged_seq, s.size_bytes, s.doc_count, s.created_by, s.created_at, s.updated_at, s.deleted_at, s.deleted_by, s.serial, s.game_count, s.games_bytes';
+  's.id, s.name, s.invite_code, s.seq, s.purged_seq, s.size_bytes, s.doc_count, s.created_by, s.created_at, s.updated_at, s.deleted_at, s.deleted_by, s.serial, s.game_count, s.games_bytes, s.ratings_mode';
 
 /**
  * SQL for how many Clubs count against a user's allowance (SPACES_PER_USER), the user bound at ?<user>: the live
@@ -144,17 +146,18 @@ export async function findSpaceWithRole(
  */
 export async function createSpace(
   db: SqlDatabase,
-  input: { name: string; userId: string; now: number; maxOwned: number },
+  /** ⏳ 'pending': its games count for ratings once a super manager approves the Club (NEW_CLUB_RATINGS) */
+  input: { name: string; userId: string; now: number; maxOwned: number; ratingsMode?: 'counted' | 'pending' },
 ): Promise<string | null> {
   const id = newSpaceId();
   const [made] = await db.batch([
     db
       .prepare(
-        `INSERT INTO spaces (id, name, invite_code, seq, purged_seq, size_bytes, doc_count, created_by, created_at, updated_at, serial)
-         SELECT ?1, ?2, ?3, 0, 0, 0, 0, ?4, ?5, ?5, (SELECT value + 1 FROM counters WHERE name = 'space_serial')
+        `INSERT INTO spaces (id, name, invite_code, seq, purged_seq, size_bytes, doc_count, created_by, created_at, updated_at, serial, ratings_mode)
+         SELECT ?1, ?2, ?3, 0, 0, 0, 0, ?4, ?5, ?5, (SELECT value + 1 FROM counters WHERE name = 'space_serial'), ?7
          WHERE ${allowanceUsed(4)} < ?6`,
       )
-      .bind(id, input.name, newInviteCode(), input.userId, input.now, input.maxOwned),
+      .bind(id, input.name, newInviteCode(), input.userId, input.now, input.maxOwned, input.ratingsMode ?? 'counted'),
     db
       .prepare("UPDATE counters SET value = value + 1 WHERE name = 'space_serial' AND EXISTS (SELECT 1 FROM spaces WHERE id = ?1)")
       .bind(id),
@@ -270,26 +273,58 @@ export async function regenerateInviteCode(db: SqlDatabase, spaceId: string, act
  * Soft-deletes a Club (the owner or a super manager). Its games stop counting at once - ratings, histories,
  * Leaderboards (src/club-store.ts clubCountedStatements) - and a hand-over waiting there goes.
  */
-export async function softDeleteSpace(db: SqlDatabase, spaceId: string, actor: Actor, now: number): Promise<boolean> {
+export async function softDeleteSpace(db: SqlDatabase, spaceId: string, actor: Actor, now: number, reason: string | null = null): Promise<boolean> {
   const [r] = await db.batch([
     db
       .prepare(
-        `UPDATE spaces SET deleted_at = ?2, deleted_by = ?3, updated_at = ?2 WHERE id = ?1 AND deleted_at IS NULL AND ${authority(1, 3, 4, ['owner'])}`,
+        `UPDATE spaces SET deleted_at = ?2, deleted_by = ?3, updated_at = ?2, deleted_reason = ?5 WHERE id = ?1 AND deleted_at IS NULL AND ${authority(1, 3, 4, ['owner'])}`,
       )
-      .bind(spaceId, now, actor.userId, sm(actor)),
+      .bind(spaceId, now, actor.userId, sm(actor), reason),
     ...clubCountedStatements(db, spaceId, 0, 'EXISTS (SELECT 1 FROM spaces dl WHERE dl.id = ?1 AND dl.deleted_at = ?2)', [now]),
     db.prepare('DELETE FROM space_handovers WHERE space_id = ?1 AND EXISTS (SELECT 1 FROM spaces dl WHERE dl.id = ?1 AND dl.deleted_at = ?2)').bind(spaceId, now),
   ]);
   return changes(r) === 1;
 }
 
-/** Site managers only (the route checks): brings a soft-deleted space back before its purge - its games count again. */
+/**
+ * Site managers only (the route checks): brings a soft-deleted space back before its purge - its games count again,
+ * as the rule says (src/club-store.ts gameCountsSql: ⏳ / 🚫 Clubs' and 🪦 Graveyard players' don't).
+ */
 export async function restoreSpace(db: SqlDatabase, spaceId: string, now: number): Promise<boolean> {
   const [r] = await db.batch([
-    db.prepare('UPDATE spaces SET deleted_at = NULL, deleted_by = NULL, updated_at = ?2 WHERE id = ?1 AND deleted_at IS NOT NULL').bind(spaceId, now),
-    ...clubCountedStatements(db, spaceId, 1, 'EXISTS (SELECT 1 FROM spaces rs WHERE rs.id = ?1 AND rs.deleted_at IS NULL AND rs.updated_at = ?2)', [now]),
+    db
+      .prepare('UPDATE spaces SET deleted_at = NULL, deleted_by = NULL, deleted_reason = NULL, updated_at = ?2 WHERE id = ?1 AND deleted_at IS NOT NULL')
+      .bind(spaceId, now),
+    ...recountStatements(db, CLUB_SCOPE, [spaceId]),
   ]);
   return changes(r) === 1;
+}
+
+/**
+ * ⏳ / ✅ / 🚫 A live Club's ratings (a super manager - the route checks): 'counted' (its games move ratings),
+ * 'pending' (waiting for approval) or 'excluded' (left out) - its games counted again or not at once. False when the
+ * Club is deleted or gone.
+ */
+export async function setRatingsMode(db: SqlDatabase, spaceId: string, mode: 'counted' | 'pending' | 'excluded', now: number): Promise<boolean> {
+  const [r] = await db.batch([
+    db.prepare('UPDATE spaces SET ratings_mode = ?2, updated_at = ?3 WHERE id = ?1 AND deleted_at IS NULL').bind(spaceId, mode, now),
+    ...recountStatements(db, CLUB_SCOPE, [spaceId]),
+  ]);
+  return changes(r) === 1;
+}
+
+/**
+ * 🪦 Delete now (a super manager, from the Graveyard): a deleted Club's 30 days cut short - purged at once by the nightly
+ * purge's own steps (cleanupSpaces), what a very large one leaves done tonight. 'gone', 'partly', or 'not_deleted'.
+ */
+export async function purgeSpaceNow(db: SqlDatabase, spaceId: string, now: number): Promise<'gone' | 'partly' | 'not_deleted'> {
+  const r = await db
+    .prepare('UPDATE spaces SET deleted_at = ?2 WHERE id = ?1 AND deleted_at IS NOT NULL')
+    .bind(spaceId, now - PURGE_AFTER_MS - 1)
+    .run();
+  if (changes(r) !== 1) return 'not_deleted';
+  await cleanupSpaces(db, now);
+  return (await db.prepare('SELECT 1 AS x FROM spaces WHERE id = ?1').bind(spaceId).first()) ? 'partly' : 'gone';
 }
 
 // ---- hand-overs that wait for the new owner ---------------------------------------------------
@@ -1612,7 +1647,13 @@ export type SpaceEventType =
   | 'import_discarded'
   /** super managers named and removed (no space; target: the account) */
   | 'super_manager_named'
-  | 'super_manager_removed';
+  | 'super_manager_removed'
+  /** 🛡 2026-12-09: a Club's ratings ⏳ / ✅ / 🚫 (detail: the mode), players sent to / back from the 🪦 Graveyard with
+   * their Club (detail: how many), a deleted Club purged at once */
+  | 'space_ratings_changed'
+  | 'players_graveyarded'
+  | 'players_restored'
+  | 'space_purged_now';
 
 export interface SpaceEvent {
   type: SpaceEventType;
@@ -1686,6 +1727,9 @@ export async function listSpaceEvents(
 export interface AdminSpaceRow {
   id: string;
   name: string;
+  ratings_mode: 'counted' | 'pending' | 'excluded';
+  deleted_reason: string | null;
+  graveyard_count: number;
   seq: number;
   size_bytes: number;
   doc_count: number;
@@ -1702,6 +1746,7 @@ export interface AdminSpaceRow {
 }
 
 const ADMIN_SPACE_SELECT = `SELECT s.id, s.name, s.serial, s.game_count, s.seq, s.size_bytes, s.doc_count, s.created_at, s.updated_at, s.deleted_at,
+    s.ratings_mode, s.deleted_reason, (SELECT COUNT(*) FROM player_graveyard pg WHERE pg.space_id = s.id) AS graveyard_count,
     o.user_id AS owner_user_id, ou.email AS owner_email, ou.name AS owner_name,
     (SELECT COUNT(*) FROM space_members c WHERE c.space_id = s.id) AS member_count,
     (SELECT COUNT(*) FROM space_members c WHERE c.space_id = s.id AND c.role = 'manager') AS manager_count
@@ -1945,4 +1990,6 @@ export async function cleanupSpaces(db: SqlDatabase, now: number): Promise<void>
       .bind(now - PURGE_AFTER_MS),
     db.prepare('DELETE FROM space_events WHERE created_at <= ?1').bind(now - SPACE_EVENT_RETENTION_MS),
   ]);
+  // (🪦 Graveyard players their Club's purge left with nothing: removed for good)
+  await purgeGraveyardOrphans(db);
 }

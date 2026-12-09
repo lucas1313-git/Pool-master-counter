@@ -39,7 +39,7 @@
 <title>Your Clubs - Pool Master Counter</title>
 <link rel="icon" href="icons/favicon-32.png">
 <link rel="stylesheet" href="css/account.css?v=20261207acct3">
-<link rel="stylesheet" href="css/manage.css?v=20261208roles1">
+<link rel="stylesheet" href="css/manage.css?v=20261209guard1">
 </head>
 <body>
 <!-- 👥 My shared sessions (js/spaces-client.js; the backend's "spaces", docs/sessions-api.md): the sessions I'm
@@ -96,6 +96,7 @@
       <div class="all-tabs" role="tablist">
         <button type="button" class="secondary" id="allClubsTab" role="tab" aria-selected="true" aria-controls="allList" data-i18n="manage.allClubsTab">🏛 Every Club</button>
         <button type="button" class="secondary" id="allPlayersTab" role="tab" aria-selected="false" aria-controls="allList" data-i18n="manage.allPlayersTab">👥 Every player</button>
+        <button type="button" class="secondary" id="allGraveTab" role="tab" aria-selected="false" aria-controls="allList" data-i18n="manage.allGraveTab">🪦 Graveyard</button>
       </div>
       <div class="field">
         <label for="allFind" data-i18n="manage.allFind">🔎 Find</label>
@@ -219,7 +220,7 @@
 </main>
 <script src="js/camera-i18n.js?v=20261206acct"></script>
 <script src="js/account-client.js?v=20261207acct7"></script>
-<script src="js/spaces-client.js?v=20261208roles1"></script>
+<script src="js/spaces-client.js?v=20261209guard1"></script>
 <script>
 (function () {
   var A = window.PMCAccount, S = window.PMCSpaces, el = S.el, add = S.add;
@@ -360,12 +361,13 @@
     all.tab = t;
     $("allClubsTab").setAttribute("aria-selected", t === "clubs" ? "true" : "false");
     $("allPlayersTab").setAttribute("aria-selected", t === "players" ? "true" : "false");
+    $("allGraveTab").setAttribute("aria-selected", t === "grave" ? "true" : "false");
     $("allTools").hidden = t !== "players";
     allLoad(false);
   }
   function allLoad(more, keepNote) {
     var n = ++all.seq, q = $("allFind").value.trim().slice(0, 80);
-    var p = (all.tab === "clubs" ? "admin/spaces?deleted=none&limit=50" : "admin/players?limit=100") + (q ? "&q=" + encodeURIComponent(q) : "");
+    var p = (all.tab === "clubs" ? "admin/spaces?deleted=none&limit=50" : all.tab === "grave" ? "admin/spaces?deleted=only&limit=50" : "admin/players?limit=100") + (q ? "&q=" + encodeURIComponent(q) : "");
     if (more && all.cursor) p += "&cursor=" + encodeURIComponent(all.cursor);
     S.busy($("allMore"), true);
     return A.api("GET", p).then(function (r) {
@@ -377,19 +379,37 @@
         return;
       }
       if (!keepNote) S.note($("allStatus"), "", null);
-      var list = all.tab === "clubs" ? r.data.spaces : r.data.players;
+      var list = all.tab === "players" ? r.data.players : r.data.spaces;
       if (!Array.isArray(list)) list = [];
       if (!more) { all.rows = []; S.clear($("allList")); }
       all.rows = all.rows.concat(list);
       all.cursor = typeof r.data.cursor === "string" ? r.data.cursor : null;
       $("allMore").hidden = !all.cursor;
-      list.forEach(function (x) { $("allList").appendChild(all.tab === "clubs" ? allClubRow(x) : allPlayerRow(x)); });
-      if (!all.rows.length) $("allList").appendChild(add(el("li", "plain"), S.say(el("p", "empty"), "manage.allNone", "Nothing matches.")));
+      list.forEach(function (x) { $("allList").appendChild(all.tab === "clubs" ? allClubRow(x) : all.tab === "grave" ? allGraveRow(x) : allPlayerRow(x)); });
+      if (!all.rows.length) {
+        $("allList").appendChild(add(el("li", "plain"), all.tab === "grave"
+          ? S.say(el("p", "empty"), "manage.allGraveEmpty", "No Club in the Graveyard.")
+          : S.say(el("p", "empty"), "manage.allNone", "Nothing matches.")));
+      }
+      // (⏳ how many Clubs wait for approval - said above the Clubs)
+      if (all.tab === "clubs" && !more) {
+        var waiting = list.filter(function (x) { return x && x.ratingsMode === "pending"; }).length;
+        if (waiting && !keepNote) S.note($("allStatus"), "info", [waiting === 1 ? "manage.allWaitingOne" : "manage.allWaiting", waiting === 1 ? "⏳ 1 Club waits for your approval: its games don't count for ratings yet." : "⏳ {{n}} Clubs wait for your approval: their games don't count for ratings yet.", { n: waiting }]);
+      }
       allCount();
     });
   }
+  // 🚩 what makes a Club look made up (GET /admin/spaces flags - accounts/src/club-store.ts clubFlags)
+  var ALL_FLAGS = {
+    no_contacts: ["manage.flagNoContacts", "🚩 No contact details"],
+    burst: ["manage.flagBurst", "🚩 Many games in one hour"],
+    one_winner: ["manage.flagOneWinner", "🚩 One player wins almost everything"],
+    isolated: ["manage.flagIsolated", "🚩 Nobody plays anywhere else"],
+    new_busy: ["manage.flagNewBusy", "🚩 New and very busy"]
+  };
+  var ALL_MODES = [["counted", "manage.allModeCounted", "✅ Counted for ratings"], ["pending", "manage.allModePending", "⏳ Waiting for approval"], ["excluded", "manage.allModeExcluded", "🚫 Not counted for ratings"]];
   function allClubRow(sp) {
-    var id = sp && S.spaceId(sp.id), li = el("li", "plain");
+    var id = sp && S.spaceId(sp.id), li = el("li");
     if (!id) return li;
     var b = el("button", "open-row");
     b.type = "button";
@@ -400,7 +420,193 @@
     if (S.serial(sp.serial)) add(sub, document.createTextNode(" · "), S.say(el("span", "serial"), "manage.serialShort", "№ {{serial}}", { serial: sp.serial }));
     add(b, add(el("span", "row-main"), el("bdi", "row-title", sp.name)), sub);
     b.addEventListener("click", function () { open(id, true); });
-    return add(li, b);
+    li.appendChild(b);
+    // ⏳ / 🚫 and 🚩
+    var marks = el("div", "row-sub all-marks");
+    if (sp.ratingsMode === "pending") marks.appendChild(S.say(el("span", "badge state-pending"), "manage.allPendingBadge", "⏳ Waiting for approval"));
+    if (sp.ratingsMode === "excluded") marks.appendChild(S.say(el("span", "badge state-denied"), "manage.allExcludedBadge", "🚫 Not counted for ratings"));
+    (Array.isArray(sp.flags) ? sp.flags : []).forEach(function (f) {
+      if (ALL_FLAGS[f]) marks.appendChild(S.say(el("span", "badge all-flag"), ALL_FLAGS[f][0], ALL_FLAGS[f][1]));
+    });
+    if (marks.firstChild) li.appendChild(marks);
+    var row = el("div", "row-actions");
+    // (✅ / ⏳ / 🚫 its ratings - its games counted again or not at once)
+    var mode = el("select", "role-pick");
+    S.sayAttr(mode, "aria-label", "manage.allRatingsFor", "{{club}}: its games and ratings", { club: sp.name });
+    ALL_MODES.forEach(function (m) {
+      var o = el("option");
+      o.value = m[0];
+      S.say(o, m[1], m[2]);
+      mode.appendChild(o);
+    });
+    mode.value = sp.ratingsMode || "counted";
+    mode.addEventListener("change", function () {
+      var to = mode.value;
+      S.busy(mode, true);
+      A.api("POST", S.path("admin", "spaces", id, "ratings"), { mode: to }).then(function (r) {
+        S.busy(mode, false);
+        if (r.ok) {
+          S.note($("allStatus"), "ok", to === "counted" ? ["manage.allNowCounted", "✅ {{club}}'s games count for ratings now - every rating worked out again.", { club: S.who(sp.name) }]
+            : to === "pending" ? ["manage.allNowPending", "⏳ {{club}} waits for approval: its games don't count for ratings.", { club: S.who(sp.name) }]
+            : ["manage.allNowExcluded", "🚫 {{club}}'s games are left out of every rating now.", { club: S.who(sp.name) }]);
+          return allLoad(false, true);
+        }
+        mode.value = sp.ratingsMode || "counted";
+        if (S.signedOut(r)) return S.toSignIn();
+        S.note($("allStatus"), "error", S.words(r.error));
+      });
+    });
+    var del = S.button("small-btn danger", "manage.allDelete", "🗑 Delete…");
+    del.addEventListener("click", function () { allDeleteForm(li, row, sp); });
+    add(row, mode, del);
+    li.appendChild(row);
+    return li;
+  }
+  // 🗑 A Club to the 🪦 Graveyard: why, and which of its players go with it - those only in this Club ticked, those who
+  // also play elsewhere not (2026-12-09, the owner's choice); its games out of every rating at once
+  function allDeleteForm(li, row, sp) {
+    if (li.querySelector(".all-delete")) return;
+    var id = sp.id, f = el("form", "all-delete");
+    f.noValidate = true;
+    f.appendChild(S.sentence(el("h3"), "manage.allDeleteTitle", "🗑 Delete {{club}}", { club: S.who(sp.name) }));
+    f.appendChild(S.say(el("p", "help"), "manage.allDeleteHelp", "It goes to the 🪦 Graveyard for 30 days - you can restore it - and its games stop counting for ratings at once."));
+    var field = el("div", "field"), lab = el("label"), reason = el("input");
+    reason.type = "text";
+    reason.id = "all-reason-" + id;
+    reason.maxLength = 300;
+    reason.autocomplete = "off";
+    lab.htmlFor = reason.id;
+    S.say(lab, "manage.allReasonLabel", "Why? (kept with it in the Graveyard)");
+    add(f, add(field, lab, reason));
+    var people = el("div", "all-people");
+    people.appendChild(S.say(el("p", "muted"), "acct.loading", "Loading…"));
+    f.appendChild(people);
+    var go = S.say(el("button", "danger-solid"), "manage.allDeleteGo", "🗑 Delete the Club");
+    go.type = "submit";
+    go.disabled = true;
+    var cancel = S.button("small-btn", "manage.allCancel", "Cancel");
+    cancel.addEventListener("click", function () { li.removeChild(f); });
+    add(f, add(el("div", "row-actions"), go, cancel));
+    li.insertBefore(f, row.nextSibling);
+    reason.focus();
+    var boxes = [];
+    A.api("GET", S.path("admin", "spaces", id, "players")).then(function (r) {
+      S.clear(people);
+      if (!r.ok) { people.appendChild(S.sentence(el("p", "field-error"), S.words(r.error))); return; }
+      var list = (Array.isArray(r.data.players) ? r.data.players : []).filter(function (p) { return p && S.isId(p.playerId) && !p.inGraveyard; });
+      var only = list.filter(function (p) { return !p.gamesElsewhere && !(p.otherClubs || []).length; });
+      var also = list.filter(function (p) { return only.indexOf(p) === -1; });
+      var group = function (rows, key, english, ticked) {
+        if (!rows.length) return;
+        people.appendChild(S.say(el("h4"), key, english, { n: rows.length }));
+        var ul = el("ul", "rows all-people-list");
+        rows.forEach(function (p) {
+          var item = el("li"), label = el("label", "check-line"), box = el("input");
+          box.type = "checkbox";
+          box.checked = ticked;
+          box.value = p.playerId;
+          boxes.push(box);
+          var sub = el("span", "row-sub");
+          add(sub, S.say(el("span"), p.gamesHere === 1 ? "manage.allGameHereOne" : "manage.allGamesHere", p.gamesHere === 1 ? "1 game here" : "{{n}} games here", { n: p.gamesHere }));
+          if ((p.otherClubs || []).length) add(sub, document.createTextNode(" · "), S.sentence(el("span"), "manage.allAlsoIn", "also in {{clubs}}", { clubs: S.who(p.otherClubs.map(function (k) { return k.name; }).join(", ")) }));
+          if (p.hasAccount) add(sub, document.createTextNode(" · "), S.say(el("span"), "manage.allHasAccount", "👤 has an account"));
+          if (!p.hasContact && !p.hasAccount) add(sub, document.createTextNode(" · "), S.say(el("span"), "manage.allNoContact", "no email or phone"));
+          add(label, box, el("bdi", "row-title", p.name));
+          add(item, label, sub);
+          ul.appendChild(item);
+        });
+        people.appendChild(ul);
+      };
+      group(only, "manage.allOnlyHere", "Only in this Club ({{n}}) - ticked: to the 🪦 Graveyard with it", true);
+      group(also, "manage.allAlsoElsewhere", "Also in other Clubs ({{n}}) - kept unless you tick them", false);
+      if (!list.length) people.appendChild(S.say(el("p", "muted"), "manage.allNoPlayers", "No players on its roster."));
+      go.disabled = false;
+    });
+    f.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      var why = reason.value.trim();
+      if (!why) { reason.setAttribute("aria-invalid", "true"); reason.focus(); S.note($("allStatus"), "error", ["manage.allReasonNeeded", "Say why the Club is deleted."]); return; }
+      var picked = boxes.filter(function (b) { return b.checked; }).map(function (b) { return b.value; });
+      S.confirm(go.parentNode, {
+        words: ["manage.allDeleteConfirm", "Delete {{club}} and send {{n}} of its players to the Graveyard? Its games stop counting for ratings at once.", { club: S.who(sp.name), n: picked.length }],
+        yes: ["manage.allDeleteYes", "Delete it"],
+        onYes: function () {
+          return A.api("POST", S.path("admin", "spaces", id, "delete"), { reason: why, deletePlayers: picked }).then(function (r) {
+            if (r.ok) {
+              S.note($("allStatus"), "ok", ["manage.allDeleted", "{{club}} is in the 🪦 Graveyard, {{n}} players with it. Every rating is worked out again without its games.", { club: S.who(sp.name), n: r.data.playersGraveyarded || 0 }]);
+              return allLoad(false, true);
+            }
+            if (S.signedOut(r)) return S.toSignIn();
+            S.note($("allStatus"), "error", S.words(r.error));
+          });
+        }
+      });
+    });
+  }
+  // 🪦 A deleted Club: why, when, its players with it - ↺ Restore (all of it back) or Delete now (for good, its name typed)
+  function allGraveRow(sp) {
+    var id = sp && S.spaceId(sp.id), li = el("li");
+    if (!id) return li;
+    var main = add(el("div", "row-main"), el("bdi", "row-title", sp.name));
+    var sub = el("div", "row-sub");
+    if (typeof sp.deletedAt === "number") sub.appendChild(S.say(el("span"), "manage.allDeletedOn", "deleted {{date}}", { date: S.day(sp.deletedAt) }));
+    if (typeof sp.purgeAt === "number") add(sub, document.createTextNode(" · "), S.say(el("span"), "manage.allPurgeOn", "removed for good {{date}}", { date: S.day(sp.purgeAt) }));
+    var n = Number(sp.graveyardCount) || 0;
+    if (n) add(sub, document.createTextNode(" · "), S.say(el("span"), n === 1 ? "manage.allGravePlayersOne" : "manage.allGravePlayers", n === 1 ? "🪦 1 player with it" : "🪦 {{n}} players with it", { n: n }));
+    add(li, main, sub);
+    if (sp.deletedReason) li.appendChild(S.sentence(el("p", "muted all-reason"), "manage.allReasonShown", "Why: {{reason}}", { reason: S.who(sp.deletedReason) }));
+    var row = el("div", "row-actions");
+    if (n) {
+      var who = S.button("small-btn", "manage.allGraveWho", "🪦 Who?");
+      who.addEventListener("click", function () {
+        S.busy(who, true);
+        A.api("GET", S.path("admin", "spaces", id, "graveyard")).then(function (r) {
+          S.busy(who, false);
+          if (!r.ok) { S.note($("allStatus"), "error", S.words(r.error)); return; }
+          var names = (r.data.players || []).map(function (p) { return p.name; }).filter(Boolean);
+          var old = li.querySelector(".all-grave-names");
+          if (old) old.remove();
+          li.insertBefore(el("p", "row-sub all-grave-names", names.join(", ")), row);
+        });
+      });
+      row.appendChild(who);
+    }
+    var back = S.button("small-btn go", "manage.allRestore", "↺ Restore");
+    back.addEventListener("click", function () {
+      S.busy(back, true);
+      A.api("POST", S.path("admin", "spaces", id, "restore"), {}).then(function (r) {
+        S.busy(back, false);
+        if (r.ok) {
+          S.note($("allStatus"), "ok", ["manage.allRestored", "{{club}} is back, {{n}} players with it - their games count for ratings again.", { club: S.who(sp.name), n: r.data.playersRestored || 0 }]);
+          return allLoad(false, true);
+        }
+        if (S.signedOut(r)) return S.toSignIn();
+        S.note($("allStatus"), "error", S.words(r.error));
+      });
+    });
+    var now = S.button("small-btn danger", "manage.allPurge", "Delete now…");
+    now.addEventListener("click", function () {
+      S.confirm(row, {
+        words: ["manage.allPurgeConfirm", "Remove {{club}} for good now? Its games, its data and its Graveyard players go - there's no way back.", { club: S.who(sp.name) }],
+        typeName: sp.name,
+        yes: ["manage.allPurgeYes", "Remove it for good"],
+        onYes: function () {
+          return A.api("POST", S.path("admin", "spaces", id, "purge"), {}).then(function (r) {
+            if (r.ok) {
+              S.note($("allStatus"), "ok", r.data.purged === "gone"
+                ? ["manage.allPurged", "{{club}} is removed for good.", { club: S.who(sp.name) }]
+                : ["manage.allPurgedPartly", "{{club}} is being removed: the rest goes tonight.", { club: S.who(sp.name) }]);
+              return allLoad(false, true);
+            }
+            if (S.signedOut(r)) return S.toSignIn();
+            S.note($("allStatus"), "error", S.words(r.error));
+          });
+        }
+      });
+    });
+    add(row, back, now);
+    li.appendChild(row);
+    return li;
   }
   function allPlayerRow(p) {
     var li = el("li"), id = p && S.isId(p.playerId) ? p.playerId : null;
@@ -485,6 +691,7 @@
   function allPickedList() { return Object.keys(all.picked).map(function (k) { return all.picked[k]; }); }
   $("allClubsTab").addEventListener("click", function () { allTab("clubs"); });
   $("allPlayersTab").addEventListener("click", function () { allTab("players"); });
+  $("allGraveTab").addEventListener("click", function () { allTab("grave"); });
   $("allFind").addEventListener("input", function () {
     clearTimeout(all.timer);
     all.timer = setTimeout(function () { allLoad(false); }, 250);

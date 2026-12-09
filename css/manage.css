@@ -270,3 +270,14 @@ select.role-pick:hover, select.role-pick:focus { border-color: var(--accent); }
 .all-pick { width: 22px; height: 22px; margin-inline-end: 8px; vertical-align: middle; accent-color: var(--accent); }
 form.all-edit { display: grid; gap: 10px; margin-top: 10px; }
 form.all-edit input { font-size: 1rem; }
+
+/* 🛡 🌐 All Clubs: a Club's ⏳ / 🚫 and 🚩 marks, 🗑 its deletion with its players, 🪦 the Graveyard (2026-12-09) */
+.all-marks { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.badge.all-flag { background: rgba(255, 90, 80, 0.14); color: var(--error); }
+form.all-delete { display: grid; gap: 10px; margin-top: 12px; padding: 12px; border: 2px solid rgba(255, 143, 135, 0.5); border-radius: 12px; }
+form.all-delete h3 { margin: 0; }
+form.all-delete h4 { margin: 8px 0 4px; font-size: 1rem; }
+.all-people-list > li { padding: 8px 10px; }
+.all-people-list .check-line { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.all-people-list .check-line input { width: 22px; height: 22px; accent-color: var(--accent); }
+.all-reason, .all-grave-names { margin: 6px 0 0; overflow-wrap: anywhere; }

@@ -24,7 +24,9 @@ import { formatInviteCode, isId, isSpaceId, isWellFormedToken, newToken, normali
 import { inviteRequestEmail, managerRequestEmail, spaceInviteEmail } from './email.ts';
 import { ApiError, forbidden, invalidInput, notFound, rateLimited } from './errors.ts';
 import { hitRateLimit, RATE_LIMITS, type RateLimitBucket } from './rate-limit.ts';
-import { formatSerial, parseSerial } from './club-store.ts';
+import { clubFlags, clubPlayersImpact, clubSignals, formatSerial, graveyardOfClub, graveyardStatements, parseSerial, restoreGraveyardOfClub } from './club-store.ts';
+import { settleRatings } from './club-ratings.ts';
+import { optionalText } from './club-validate.ts';
 import { registerClubRoutes } from './clubs.ts';
 import { MAX_IMPORT_BATCH_BODY_BYTES, MAX_IMPORT_MERGE_BODY_BYTES } from './club-import.ts';
 import { activeSuperManagerEmails, isSuperManager, superManagerSetupNeeded } from './super-managers.ts';
@@ -101,6 +103,8 @@ import {
   removePlayerLink,
   renameSpace,
   restoreSpace,
+  setRatingsMode,
+  purgeSpaceNow,
   revokeInvite,
   setMemberRole,
   setPlayerLink,
@@ -265,6 +269,11 @@ function viaSiteManager(a: Access, perm: Perm): boolean {
 async function mayCreateClub(c: Ctx, who: Who): Promise<boolean> {
   const d = c.get('deps');
   return d.config.clubCreation === 'anyone' || who.actor.siteManager || (await adminOfAClub(d.db, who.user.id));
+}
+
+/** ⏳ A new Club's ratings (NEW_CLUB_RATINGS "approval"): waiting for a super manager's approval - a super manager's own count at once. */
+function newClubRatingsMode(config: Config, who: Who): 'counted' | 'pending' {
+  return config.newClubRatings === 'counted' || who.actor.siteManager ? 'counted' : 'pending';
 }
 
 function cannotCreateClub(): ApiError {
@@ -525,6 +534,8 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
       gameCount: s.game_count,
       // (what its games take, against quotaBytes - a Club's games have that much room besides its documents)
       gamesBytes: s.games_bytes,
+      // (⏳ waiting for a super manager's approval / ✅ counted / 🚫 left out of ratings - 2026-12-09)
+      ratingsMode: s.ratings_mode,
       me: {
         userId: a.user.id,
         role: a.role,
@@ -588,7 +599,7 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     if ((await countMemberships(d.db, who.user.id)) >= MAX_MEMBERSHIPS_PER_USER) {
       throw limitReached(`You are in ${MAX_MEMBERSHIPS_PER_USER} Clubs already. Leave one first.`);
     }
-    const id = await createSpace(d.db, { name, userId: who.user.id, now: d.now(), maxOwned: d.config.maxSpacesPerUser });
+    const id = await createSpace(d.db, { name, userId: who.user.id, now: d.now(), maxOwned: d.config.maxSpacesPerUser, ratingsMode: newClubRatingsMode(d.config, who) });
     if (!id) {
       throw limitReached(
         `You can own at most ${d.config.maxSpacesPerUser} Clubs (deleted ones count until they are purged, 30 days after). Delete or hand one over first.`,
@@ -1447,12 +1458,18 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     const after = decodeCursor(c, 'ns') as [number, string] | null;
     const rows = await adminListSpaces(db(c), { q, serial: q ? parseSerial(q) : null, deleted, after, limit });
     const last = rows[rows.length - 1];
+    // (🚩 what makes a Club look made up - src/club-store.ts clubFlags)
+    const signals = new Map((await clubSignals(db(c), rows.map((s) => s.id))).map((g) => [g.space_id, g]));
     return c.json({
       spaces: rows.map((s) => ({
         id: s.id,
         name: s.name,
         serial: formatSerial(s.serial),
         gameCount: s.game_count,
+        ratingsMode: s.ratings_mode,
+        deletedReason: s.deleted_reason,
+        graveyardCount: s.graveyard_count,
+        flags: signals.has(s.id) ? clubFlags(signals.get(s.id)!, s.created_at, now(c)) : [],
         owner: s.owner_user_id ? { userId: s.owner_user_id, email: s.owner_email, name: s.owner_name } : null,
         memberCount: s.member_count,
         managerCount: s.manager_count,
@@ -1491,7 +1508,110 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     if (a.space.deleted_at === null) throw new ApiError(409, 'conflict', 'This Club is not deleted.');
     if (!(await restoreSpace(db(c), a.space.id, now(c)))) throw raced();
     await audit(c, { type: 'space_restored', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: true });
-    return c.json({ space: await freshView(c, who) });
+    // (🪦 the players its deletion sent to the Graveyard come back with it, their games counted again)
+    const back = await restoreGraveyardOfClub(db(c), a.space.id, now(c));
+    if (back) await audit(c, { type: 'players_restored', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: true, detail: String(back) });
+    const settled = await settleRatings(db(c), now(c));
+    return c.json({ space: await freshView(c, who), playersRestored: back, ratingsPending: !settled.done });
+  });
+
+  // ---- 🛡 made-up Clubs kept out of the ratings (2026-12-09, the owner: "i need as a super admin to be able to delete a
+  // club. this club should go in the graveyard till completely deleted. when i do so, i want to be able to keep or delete
+  // the players of these clubs. if I delete them, they are to go to the graveyard, i need to be able to delete all the
+  // ratings related to these players, this is in case some admin creates a fake club and use fake players to hack the
+  // system") - super managers only. Ratings aren't deleted: the games stop counting, and every rating is worked out
+  // again without them (src/club-store.ts gameCountsSql / recountStatements) - so a real player who beat made-up ones
+  // loses what they gave, too. ----
+
+  // POST /admin/spaces/:spaceId/ratings { mode: 'counted' | 'pending' | 'excluded' } - ✅ approve, ⏳ wait, 🚫 leave out.
+  app.post('/admin/spaces/:spaceId/ratings', async (c) => {
+    const who = await siteManager(c);
+    const a = await access(c, who);
+    const body = await input(c, ['mode']);
+    const mode = readChoice(body, 'mode', ['counted', 'pending', 'excluded'] as const);
+    if (a.space.ratings_mode !== mode) {
+      if (!(await setRatingsMode(db(c), a.space.id, mode, now(c)))) throw raced();
+      await audit(c, { type: 'space_ratings_changed', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: true, detail: `${a.space.ratings_mode}->${mode}` });
+    }
+    const settled = await settleRatings(db(c), now(c));
+    return c.json({ ratingsMode: mode, ratingsPending: !settled.done });
+  });
+
+  // GET /admin/spaces/:spaceId/players - a Club's players as its deletion would touch them: their games there and in
+  // other live Clubs (with those Clubs), an account, contact details, already in the 🪦 Graveyard.
+  app.get('/admin/spaces/:spaceId/players', async (c) => {
+    const who = await siteManager(c);
+    const a = await access(c, who, { allowDeleted: true });
+    const rows = await clubPlayersImpact(db(c), a.space.id);
+    return c.json({
+      players: rows.map((r) => {
+        let others: Array<{ id: string; name: string }> = [];
+        try {
+          others = (JSON.parse(r.other_clubs || '[]') as Array<[string, string]>).filter((x) => Array.isArray(x) && x[0]).map(([id, name]) => ({ id, name }));
+        } catch {
+          others = [];
+        }
+        return {
+          playerId: r.player_id,
+          name: r.name,
+          active: r.active === 1,
+          hasAccount: r.has_account === 1,
+          hasContact: r.has_contact === 1,
+          gamesHere: r.games_here,
+          gamesElsewhere: r.games_elsewhere,
+          otherClubs: others,
+          inGraveyard: r.in_graveyard === 1,
+        };
+      }),
+    });
+  });
+
+  // GET /admin/spaces/:spaceId/graveyard - the players its deletion sent to the 🪦 Graveyard.
+  app.get('/admin/spaces/:spaceId/graveyard', async (c) => {
+    const who = await siteManager(c);
+    const a = await access(c, who, { allowDeleted: true });
+    const rows = await graveyardOfClub(db(c), a.space.id);
+    return c.json({ players: rows.map((r) => ({ playerId: r.player_id, name: r.name, deletedAt: r.deleted_at })) });
+  });
+
+  // POST /admin/spaces/:spaceId/delete { reason, deletePlayers: [playerId] } - 🗑 the Club to the 🪦 Graveyard (30 days,
+  // restorable), its games out of every rating at once; the players chosen (on its roster) to the Graveyard with it:
+  // off every roster, every game of theirs out of the ratings, anywhere.
+  app.post('/admin/spaces/:spaceId/delete', async (c) => {
+    const who = await siteManager(c);
+    const a = await access(c, who);
+    const body = await input(c, ['reason', 'deletePlayers']);
+    const reason = optionalText(body, 'reason', 300);
+    if (!reason) throw invalidInput('reason', 'Say why the Club is deleted (it stays with it in the Graveyard).');
+    const raw = body.deletePlayers === undefined ? [] : body.deletePlayers;
+    if (!Array.isArray(raw) || raw.length > 500 || !raw.every((x) => typeof x === 'string' && isId(x))) {
+      throw invalidInput('deletePlayers', 'deletePlayers is a list of the Club\'s player ids.');
+    }
+    const ids = [...new Set(raw as string[])];
+    if (!(await softDeleteSpace(db(c), a.space.id, a.actor, now(c), reason))) throw raced();
+    await audit(c, { type: 'space_deleted', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: true });
+    let graveyarded = 0;
+    if (ids.length) {
+      const t = now(c);
+      await db(c).batch(graveyardStatements(db(c), { spaceId: a.space.id, playerIds: ids, reason, actorId: who.user.id, now: t }));
+      graveyarded = (await graveyardOfClub(db(c), a.space.id)).length;
+      if (graveyarded) await audit(c, { type: 'players_graveyarded', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: true, detail: String(graveyarded) });
+    }
+    const settled = await settleRatings(db(c), now(c));
+    return c.json({ deleted: true, playersGraveyarded: graveyarded, ratingsPending: !settled.done });
+  });
+
+  // POST /admin/spaces/:spaceId/purge - 🪦 Delete now: a deleted Club removed for good at once (no way back), its
+  // Graveyard players with it when nothing else holds them.
+  app.post('/admin/spaces/:spaceId/purge', async (c) => {
+    const who = await siteManager(c);
+    const a = await access(c, who, { allowDeleted: true });
+    await input(c, []);
+    if (a.space.deleted_at === null) throw new ApiError(409, 'conflict', 'Delete the Club first: only a Club in the Graveyard can be removed for good.');
+    const out = await purgeSpaceNow(db(c), a.space.id, now(c));
+    if (out === 'not_deleted') throw raced();
+    await audit(c, { type: 'space_purged_now', spaceId: null, actorUserId: who.user.id, viaSiteManager: true, detail: out });
+    return c.json({ purged: out });
   });
 
   // GET /admin/requests?cursor=&limit= - every pending manager request.
@@ -1621,6 +1741,7 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     need,
     viaSiteManager,
     superManager: siteManager,
+    newClubRatingsMode,
     mayCreateClub,
     cannotCreateClub,
     readLimits,

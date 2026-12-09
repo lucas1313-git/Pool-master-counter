@@ -118,6 +118,7 @@ import { DEFAULT_RATING, gameWeight, leagueMatchWeight, replayRatings } from './
 import { createSpace, countMemberships, listMySpaces, MAX_MEMBERSHIPS_PER_USER, storageUsed, type SpaceEvent } from './space-store.ts';
 import type { Access, Perm, RouteHelpers, Who } from './spaces.ts';
 import { listSuperManagers, nameSuperManager, removeSuperManager, superManagerActive } from './super-managers.ts';
+import type { Config } from './config.ts';
 import { allowOnly, jsonShapeProblem, parseJsonObject, readEmail, readPlayerName, readSpaceName, type JsonObject } from './validate.ts';
 
 /** What spaces.ts lends these routes. */
@@ -132,6 +133,8 @@ export interface ClubTools {
   viaSiteManager(a: Access, perm: Perm): boolean;
   /** A super manager, or 403 (the /admin rule). */
   superManager(c: Ctx): Promise<Who>;
+  /** ⏳ A new Club's ratings: waiting for a super manager's approval, or counted (NEW_CLUB_RATINGS). */
+  newClubRatingsMode(config: Config, who: Who): 'counted' | 'pending';
   /** May this account create a Club (CLUB_CREATION) - and the 403 when not. */
   mayCreateClub(c: Ctx, who: Who): Promise<boolean>;
   cannotCreateClub(): ApiError;
@@ -1202,7 +1205,7 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
         if (!(await t.mayCreateClub(c, who))) throw t.cannotCreateClub();
         if ((await countMemberships(d.db, who.user.id)) >= MAX_MEMBERSHIPS_PER_USER) throw t.limitReached(`You are in ${MAX_MEMBERSHIPS_PER_USER} Clubs already. Leave one first.`);
         await h.limit(c, ['spaceCreateIp', h.ipSubject(c)], ['spaceCreateUser', who.user.id]);
-        const id = await createSpace(d.db, { name: clubName, userId: who.user.id, now: d.now(), maxOwned: d.config.maxSpacesPerUser });
+        const id = await createSpace(d.db, { name: clubName, userId: who.user.id, now: d.now(), maxOwned: d.config.maxSpacesPerUser, ratingsMode: t.newClubRatingsMode(d.config, who) });
         if (!id) throw t.limitReached(`You can own at most ${d.config.maxSpacesPerUser} Clubs (deleted ones you made count until they are purged). Delete or hand one over first.`);
         await setImportTarget(d.db, imp.id, who.user.id, id);
         await t.audit(c, { type: 'space_created', spaceId: id, actorUserId: who.user.id, detail: `import:${imp.id}` });

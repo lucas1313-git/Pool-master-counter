@@ -29,6 +29,12 @@ export interface Config {
    */
   clubCreation: 'admins' | 'anyone';
   /**
+   * A new Club's games and ratings (NEW_CLUB_RATINGS): "approval", the default - ⏳ they count once a super manager
+   * approves the Club (2026-12-09, the owner's protection against made-up Clubs); a super manager's own Clubs count at
+   * once - or "counted" from the start (the tests, a server of one's own).
+   */
+  newClubRatings: 'approval' | 'counted';
+  /**
    * Most bytes all spaces together may take (SPACES_TOTAL_BYTES, default 8 GiB): a D1 database stops at
    * 10 GB, and a full database would stop sign-in for everyone too.
    */
@@ -95,6 +101,7 @@ export function loadConfig(env: EnvVars, defaults: { dev?: boolean } = {}): Conf
     spaceQuotaBytes: positiveInt(env, 'SPACE_QUOTA_BYTES', 50 * 1024 * 1024),
     maxSpacesPerUser: positiveInt(env, 'SPACES_PER_USER', 20),
     clubCreation: str(env, 'CLUB_CREATION') === 'anyone' ? 'anyone' : 'admins',
+    newClubRatings: str(env, 'NEW_CLUB_RATINGS') === 'counted' ? 'counted' : 'approval',
     spacesTotalBytes: positiveInt(env, 'SPACES_TOTAL_BYTES', 8 * 1024 * 1024 * 1024),
   };
 }

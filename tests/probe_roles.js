@@ -212,6 +212,8 @@ async function resetPassword(c, email) {
     const members = (await olive("GET", "/spaces/" + club.id)).body.space.members;
     check("...picked 🎱 Game starter: saved (the server says starter), the badge “🎱 Game starter”, “Stella Starter is a game starter now…”",
       members.find((m) => m.userId === stellaId).role === "starter" && after.badge === "🎱 Game starter" && /Stella Starter is a game starter now/.test(said), { after, said });
+    check("...⏳ her new Club's page: “Waiting for approval: games don't count for ratings yet” (a manager's new Club, NEW_CLUB_RATINGS approval)",
+      /⏳ Waiting for approval: games don't count for ratings yet/.test(await op.evaluate(() => document.getElementById("spaceCard").textContent)));
     const ownerRow = await memberRow(op, "Olive Owner");
     check("...her own row (the owner): no drop list", ownerRow && ownerRow.options === null, ownerRow);
     const inviteAs = await op.evaluate(() => Array.from(document.querySelectorAll("#spaceCard fieldset.choice label")).map((l) => l.textContent.trim()));
@@ -293,6 +295,72 @@ async function resetPassword(c, email) {
     const bossOpen = await bp.evaluate(() => ({ selects: document.querySelectorAll("#spaceCard select.role-pick").length, title: document.getElementById("spaceCard").textContent.includes("Olive's Thursday") }));
     check("...a Club's button opens it here, with full rights (the role drop lists)", bossOpen.title && bossOpen.selects >= 3, bossOpen);
     if (OUT) { fs.mkdirSync(OUT, { recursive: true }); await bp.screenshot({ path: path.join(OUT, "roles-boss.png"), fullPage: true }); }
+
+    // ---- 🛡 the guard: ⏳ approval, 🗑 a Club deleted with its made-up players, the 🪦 Graveyard ----
+    const anaId = roster.find((p) => p.name === "Ana").playerId;
+    const fakeClub = (await olive("POST", "/spaces", { name: "Fake Club" })).body.space;
+    await olive("POST", "/spaces/" + fakeClub.id + "/players", { name: "Ana", playerId: anaId });
+    await olive("POST", "/spaces/" + fakeClub.id + "/players", { name: "Fake One" });
+    await olive("POST", "/spaces/" + fakeClub.id + "/players", { name: "Fake Two" });
+    await bp.goto(ORIGIN + "/manage", { waitUntil: "networkidle2" });
+    await until(() => bp.evaluate(() => !document.getElementById("allCard").hidden && document.querySelectorAll("#allList > li").length >= 3));
+    const clubRowOf = (name) => bp.evaluate((name) => {
+      const li = [...document.querySelectorAll("#allList > li")].find((x) => (x.querySelector(".row-title") || {}).textContent === name);
+      return li ? { text: li.textContent, mode: (li.querySelector("select.role-pick") || {}).value } : null;
+    }, name);
+    const waitingRow = await clubRowOf("Olive's Thursday");
+    check("🛡 🏛 Every Club: Olive's Thursday “⏳ Waiting for approval” (its ratings drop list on it), the line “⏳ 2 Clubs wait for your approval…”",
+      waitingRow && /⏳ Waiting for approval/.test(waitingRow.text) && waitingRow.mode === "pending" && /2 Clubs wait for your approval/.test(await bp.evaluate(() => document.getElementById("allStatus").textContent)), { waitingRow, status: await bp.evaluate(() => document.getElementById("allStatus").textContent) });
+    await bp.evaluate(() => {
+      const li = [...document.querySelectorAll("#allList > li")].find((x) => (x.querySelector(".row-title") || {}).textContent === "Olive's Thursday");
+      const sel = li.querySelector("select.role-pick");
+      sel.value = "counted";
+      sel.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await until(() => bp.evaluate(() => /count for ratings now/.test(document.getElementById("allStatus").textContent)));
+    check("...✅ picked: “Olive's Thursday's games count for ratings now…” - the server says counted",
+      (await boss("GET", "/spaces/" + club.id)).body.space.ratingsMode === "counted" && /Olive's Thursday's games count for ratings now/.test(await bp.evaluate(() => document.getElementById("allStatus").textContent)));
+    await bp.evaluate(() => [...document.querySelectorAll("#allList > li")].find((x) => (x.querySelector(".row-title") || {}).textContent === "Fake Club").querySelector("button.danger").click());
+    await until(() => bp.evaluate(() => document.querySelectorAll("#allList form.all-delete input[type=checkbox]").length === 3));
+    const groups = await bp.evaluate(() => {
+      const f = document.querySelector("#allList form.all-delete");
+      return [...f.querySelectorAll("h4")].map((h) => h.textContent + " = " + [...h.nextElementSibling.querySelectorAll("li")].map((li) => li.querySelector(".row-title").textContent + (li.querySelector("input").checked ? "☑" : "☐")).join(", "));
+    });
+    check("...🗑 Delete… on Fake Club: its players - “Only in this Club (2)” ticked, Ana “Also in other Clubs (1)” not",
+      groups.length === 2 && /^Only in this Club \(2\).*= Fake One☑, Fake Two☑$/.test(groups[0]) && /^Also in other Clubs \(1\).*= Ana☐$/.test(groups[1]), groups);
+    await bp.type("#allList form.all-delete input[type=text]", "Made-up players");
+    await bp.evaluate(() => document.querySelector("#allList form.all-delete button[type=submit]").click());
+    await bp.waitForSelector("#allList form.confirm button[type=submit]");
+    const confirmWords = await bp.evaluate(() => document.querySelector("#allList form.confirm").textContent);
+    await bp.evaluate(() => document.querySelector("#allList form.confirm button[type=submit]").click());
+    await until(() => bp.evaluate(() => /is in the 🪦 Graveyard/.test(document.getElementById("allStatus").textContent)));
+    const afterDel = await boss("GET", "/admin/spaces?deleted=only");
+    const inGrave = afterDel.body.spaces.find((x) => x.id === fakeClub.id);
+    check("...asked “Delete Fake Club and send 2 of its players to the Graveyard?…”, then “Fake Club is in the 🪦 Graveyard, 2 players with it…” - deleted, its reason kept",
+      /Delete Fake Club and send 2 of its players to the Graveyard/.test(confirmWords) && inGrave && inGrave.graveyardCount === 2 && inGrave.deletedReason === "Made-up players", { confirmWords, inGrave });
+    await bp.click("#allGraveTab");
+    await until(() => bp.evaluate(() => [...document.querySelectorAll("#allList > li")].some((li) => /Fake Club/.test(li.textContent))));
+    await bp.evaluate(() => [...document.querySelectorAll("#allList button")].find((b) => /Who\?/.test(b.textContent)).click());
+    await until(() => bp.evaluate(() => !!document.querySelector("#allList .all-grave-names")));
+    const graveRow = await bp.evaluate(() => [...document.querySelectorAll("#allList > li")].find((li) => /Fake Club/.test(li.textContent)).textContent);
+    check("...🪦 Graveyard: Fake Club - “Why: Made-up players”, “🪦 2 players with it”, Who? “Fake One, Fake Two”", /Why: Made-up players/.test(graveRow) && /🪦 2 players with it/.test(graveRow) && /Fake One, Fake Two/.test(graveRow), graveRow);
+    await bp.evaluate(() => [...document.querySelectorAll("#allList button")].find((b) => /Restore/.test(b.textContent)).click());
+    await until(() => bp.evaluate(() => /is back/.test(document.getElementById("allStatus").textContent)));
+    check("...↺ Restore: “Fake Club is back, 2 players with it…” - live again, nobody in its Graveyard",
+      !(await boss("GET", "/admin/spaces?deleted=only")).body.spaces.some((x) => x.id === fakeClub.id) && (await boss("GET", "/admin/spaces/" + fakeClub.id + "/graveyard")).body.players.length === 0);
+    await boss("POST", "/admin/spaces/" + fakeClub.id + "/delete", { reason: "Again", deletePlayers: [] });
+    await bp.click("#allClubsTab");
+    await sleep(300);
+    await bp.click("#allGraveTab");
+    await until(() => bp.evaluate(() => [...document.querySelectorAll("#allList > li")].some((li) => /Fake Club/.test(li.textContent))));
+    await bp.evaluate(() => [...document.querySelectorAll("#allList button")].find((b) => /Delete now/.test(b.textContent)).click());
+    await bp.waitForSelector("#allList form.confirm input[type=text]");
+    const purgeBtnOff = await bp.evaluate(() => document.querySelector("#allList form.confirm button[type=submit]").disabled);
+    await bp.type("#allList form.confirm input[type=text]", "Fake Club");
+    await bp.evaluate(() => document.querySelector("#allList form.confirm button[type=submit]").click());
+    await until(() => bp.evaluate(() => /removed for good/.test(document.getElementById("allStatus").textContent)));
+    check("...Delete now…: the Club's name to type first (the button off until then), then “Fake Club is removed for good.” - gone",
+      purgeBtnOff && (await boss("GET", "/admin/spaces?deleted=any&q=Fake")).body.spaces.length === 0);
     check("no page errors", errors.length === 0, errors);
   } catch (e) {
     console.log("FAIL the probe stopped: " + (e && e.stack || e));

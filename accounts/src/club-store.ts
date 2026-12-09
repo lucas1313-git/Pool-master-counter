@@ -114,11 +114,11 @@ export async function fullContactMatch(db: SqlDatabase, email: string, phone: st
     .prepare(
       `SELECT p.id AS id, p.email_norm AS email_norm, p.phone_norm AS phone_norm, p.created_at AS created_at, u.email AS account_email, u.phone AS account_phone
        FROM players p LEFT JOIN users u ON u.id = p.user_id AND u.email_verified_at IS NOT NULL
-       WHERE p.merged_into IS NULL AND p.email_norm = ?1
+       WHERE p.merged_into IS NULL AND p.email_norm = ?1 AND NOT EXISTS (SELECT 1 FROM player_graveyard pg WHERE pg.player_id = p.id)
        UNION
        SELECT p.id AS id, p.email_norm AS email_norm, p.phone_norm AS phone_norm, p.created_at AS created_at, u.email AS account_email, u.phone AS account_phone
        FROM users u JOIN players p ON p.user_id = u.id
-       WHERE u.email = ?1 AND u.email_verified_at IS NOT NULL AND p.merged_into IS NULL
+       WHERE u.email = ?1 AND u.email_verified_at IS NOT NULL AND p.merged_into IS NULL AND NOT EXISTS (SELECT 1 FROM player_graveyard pg WHERE pg.player_id = p.id)
        ORDER BY created_at, id LIMIT 50`,
     )
     .bind(email)
@@ -189,7 +189,7 @@ export async function canSeePlayer(db: SqlDatabase, actor: Actor, playerId: stri
       `SELECT 1 AS ok FROM club_players cp
        JOIN space_members m ON m.space_id = cp.space_id AND m.user_id = ?2 AND m.role IN ('owner', 'manager')
        JOIN spaces s ON s.id = cp.space_id AND s.deleted_at IS NULL
-       WHERE cp.player_id = ?1 LIMIT 1`,
+       WHERE cp.player_id = ?1 AND NOT EXISTS (SELECT 1 FROM player_graveyard pg WHERE pg.player_id = cp.player_id) LIMIT 1`,
     )
     .bind(playerId, actor.userId)
     .first<{ ok: number }>();
@@ -293,7 +293,11 @@ export async function rosterNamesIn(db: SqlDatabase, spaceIds: string[]): Promis
 }
 
 export async function rosterEntry(db: SqlDatabase, spaceId: string, playerId: string): Promise<RosterRow | null> {
-  return db.prepare(`${ROSTER_SELECT} WHERE cp.space_id = ?1 AND cp.player_id = ?2`).bind(spaceId, playerId).first<RosterRow>();
+  // (🪦 a player in the Graveyard is on no roster any more)
+  return db
+    .prepare(`${ROSTER_SELECT} WHERE cp.space_id = ?1 AND cp.player_id = ?2 AND NOT EXISTS (SELECT 1 FROM player_graveyard pg WHERE pg.player_id = cp.player_id)`)
+    .bind(spaceId, playerId)
+    .first<RosterRow>();
 }
 
 export const countRoster = async (db: SqlDatabase, spaceId: string): Promise<number> =>
@@ -523,7 +527,7 @@ export async function createSession(
 export async function findSession(db: SqlDatabase, spaceId: string, sessionId: string): Promise<SessionRow | null> {
   return db
     .prepare(
-      `SELECT ${SESSION_COLUMNS}, (SELECT COUNT(*) FROM games g WHERE g.session_id = cs.id AND g.counted = 1) AS game_count
+      `SELECT ${SESSION_COLUMNS}, (SELECT COUNT(*) FROM games g WHERE g.session_id = cs.id AND ${gameShownSql('g')}) AS game_count
        FROM club_sessions cs WHERE cs.id = ?1 AND cs.space_id = ?2`,
     )
     .bind(sessionId, spaceId)
@@ -535,7 +539,7 @@ export async function listSessions(db: SqlDatabase, spaceId: string, after: [num
   const [at, id] = after ?? [Number.MAX_SAFE_INTEGER, ''];
   const { results } = await db
     .prepare(
-      `SELECT ${SESSION_COLUMNS}, (SELECT COUNT(*) FROM games g WHERE g.session_id = cs.id AND g.counted = 1) AS game_count
+      `SELECT ${SESSION_COLUMNS}, (SELECT COUNT(*) FROM games g WHERE g.session_id = cs.id AND ${gameShownSql('g')}) AS game_count
        FROM club_sessions cs WHERE cs.space_id = ?1 AND (cs.started_at < ?2 OR (cs.started_at = ?2 AND (?3 = '' OR cs.id < ?3)))
        ORDER BY cs.started_at DESC, cs.id DESC LIMIT ?4`,
     )
@@ -719,7 +723,8 @@ export async function insertGames(
            json_extract(j.value, '$.team'), json_extract(j.value, '$.rot'), json_extract(j.value, '$.race'), json_extract(j.value, '$.rt'),
            json_extract(j.value, '$.wr'), json_extract(j.value, '$.rc'), json_extract(j.value, '$.mvp'), json_extract(j.value, '$.dur'),
            json_extract(j.value, '$.bl'), json_extract(j.value, '$.pg'), json_extract(j.value, '$.sk'), json_extract(j.value, '$.w'),
-           ?4, ?5, json_extract(j.value, '$.det'), json_extract(j.value, '$.size'), 1, ?6, ?7
+           ?4, ?5, json_extract(j.value, '$.det'), json_extract(j.value, '$.size'),
+           (SELECT CASE WHEN cs.ratings_mode = 'counted' THEN 1 ELSE 0 END FROM spaces cs WHERE cs.id = ?2), ?6, ?7
          FROM json_each(?1) AS j
          WHERE ${live(2)} AND ${authority(2, 6, 8, recorders)}
            AND (SELECT game_count FROM spaces WHERE id = ?2) + ?3 <= ?9
@@ -743,7 +748,7 @@ export async function insertGames(
       .prepare(
         `INSERT INTO game_players (game_id, player_id, won, name, score, played_at, ord, counted)
          SELECT g.id, json_extract(j.value, '$.p'), json_extract(j.value, '$.w'), json_extract(j.value, '$.n'), json_extract(j.value, '$.s'),
-           g.played_at, g.ord, 1
+           g.played_at, g.ord, g.counted
          FROM json_each(?1) AS j JOIN games g ON g.id = json_extract(j.value, '$.g')
          WHERE g.space_id = ?2 AND g.recorded_at = ?3`,
       )
@@ -955,6 +960,231 @@ export function clubCountedStatements(db: SqlDatabase, spaceId: string, counted:
   ];
 }
 
+// ---- 🛡 what counts (2026-12-09: made-up Clubs kept out of the ratings - migration 0009) ----------
+
+/**
+ * SQL true when the game `g` counts for ratings: not taken back; its Club live and its ratings counted (not ⏳ waiting
+ * for a super manager's approval, not 🚫 left out); nobody in it in the players' 🪦 Graveyard.
+ */
+export function gameCountsSql(g: string): string {
+  return `(${g}.voided_at IS NULL
+    AND EXISTS (SELECT 1 FROM spaces gcs WHERE gcs.id = ${g}.space_id AND gcs.deleted_at IS NULL AND gcs.ratings_mode = 'counted')
+    AND NOT EXISTS (SELECT 1 FROM game_players gcx JOIN player_graveyard gcg ON gcg.player_id = gcx.player_id WHERE gcx.game_id = ${g}.id))`;
+}
+
+/** ...shown on a Club's Leaderboard and in its sessions: not taken back, nobody in it in the 🪦 Graveyard (a ⏳ or 🚫 Club's own Leaderboard still works). */
+export function gameShownSql(g: string): string {
+  return `(${g}.voided_at IS NULL
+    AND NOT EXISTS (SELECT 1 FROM game_players gsx JOIN player_graveyard gsg ON gsg.player_id = gsx.player_id WHERE gsx.game_id = ${g}.id))`;
+}
+
+/**
+ * Every game in `scope` (SQL over `g`, bound from `values`) set to what gameCountsSql says: one counted that shouldn't
+ * be stops counting (its players dirty from there, their moves cleared - uncountStatements); one that should and isn't
+ * counts again (its moves worked out afresh by settleRatings). After the change that called for it, in the same batch.
+ */
+export function recountStatements(db: SqlDatabase, scope: string, values: Array<string | number>): SqlStatement[] {
+  const off = `SELECT g.id FROM games g WHERE ${scope} AND g.counted = 1 AND NOT ${gameCountsSql('g')}`;
+  const on = `SELECT g.id FROM games g WHERE ${scope} AND g.counted = 0 AND ${gameCountsSql('g')}`;
+  return [
+    // (those going off: their players dirty and moves cleared while the games still say counted - then the games)
+    ...uncountStatements(db, off, values),
+    db.prepare(`UPDATE games SET counted = 0 WHERE id IN (${off})`).bind(...values),
+    db.prepare(`UPDATE games SET counted = 1 WHERE id IN (${on})`).bind(...values),
+    db
+      .prepare(
+        `UPDATE game_players SET counted = 1, rating_before = NULL, rating_after = NULL, games_before = NULL, delta = NULL
+         WHERE counted = 0 AND game_id IN (SELECT g.id FROM games g WHERE ${scope} AND g.counted = 1)`,
+      )
+      .bind(...values),
+    bumpRatingsEpoch(db),
+  ];
+}
+
+/** The scope of a Club's games (recountStatements): ?1 is its id. */
+export const CLUB_SCOPE = 'g.space_id = ?1';
+/** The scope of some players' games, anywhere (recountStatements): ?1 is a JSON array of their ids. */
+export const PLAYERS_SCOPE = 'g.id IN (SELECT gpx.game_id FROM game_players gpx WHERE gpx.player_id IN (SELECT j.value FROM json_each(?1) AS j))';
+
+// ---- 🪦 the players' Graveyard ------------------------------------------------------------------
+
+export interface ClubPlayerImpactRow {
+  player_id: string;
+  name: string;
+  active: number;
+  has_account: number;
+  has_contact: number;
+  games_here: number;
+  games_elsewhere: number;
+  other_clubs: string | null;
+  in_graveyard: number;
+}
+
+/**
+ * A Club's players as a super manager deleting it sees them: each one's games there and in other live Clubs, those
+ * Clubs' names (JSON [[id, name], ...]), an account, contact details - to tell the players only there from the others.
+ */
+export async function clubPlayersImpact(db: SqlDatabase, spaceId: string): Promise<ClubPlayerImpactRow[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT cp.player_id, cp.name, cp.active,
+         (p.user_id IS NOT NULL) AS has_account,
+         (p.email_norm IS NOT NULL OR p.phone_norm IS NOT NULL) AS has_contact,
+         (SELECT COUNT(*) FROM game_players gp JOIN games g ON g.id = gp.game_id WHERE gp.player_id = cp.player_id AND g.space_id = ?1 AND g.voided_at IS NULL) AS games_here,
+         (SELECT COUNT(*) FROM game_players gp JOIN games g ON g.id = gp.game_id JOIN spaces os ON os.id = g.space_id AND os.deleted_at IS NULL
+           WHERE gp.player_id = cp.player_id AND g.space_id <> ?1 AND g.voided_at IS NULL) AS games_elsewhere,
+         (SELECT json_group_array(json_array(os.id, os.name)) FROM club_players ocp JOIN spaces os ON os.id = ocp.space_id AND os.deleted_at IS NULL
+           WHERE ocp.player_id = cp.player_id AND ocp.space_id <> ?1) AS other_clubs,
+         EXISTS (SELECT 1 FROM player_graveyard pg WHERE pg.player_id = cp.player_id) AS in_graveyard
+       FROM club_players cp JOIN players p ON p.id = cp.player_id
+       WHERE cp.space_id = ?1
+       ORDER BY cp.name_key, cp.player_id`,
+    )
+    .bind(spaceId)
+    .all<ClubPlayerImpactRow>();
+  return results;
+}
+
+/**
+ * Sends players of the Club `spaceId` (being deleted) to the 🪦 Graveyard: each taken off the live Clubs' rosters they
+ * were on (kept, to put back on a restore), every game they played stops counting, anywhere. Players already there,
+ * or not on that Club's roster, are left alone. Statements for one batch, after the Club's deletion.
+ */
+export function graveyardStatements(
+  db: SqlDatabase,
+  input: { spaceId: string; playerIds: string[]; reason: string | null; actorId: string; now: number },
+): SqlStatement[] {
+  const ids = JSON.stringify(input.playerIds);
+  return [
+    db
+      .prepare(
+        `INSERT INTO player_graveyard (player_id, space_id, reason, rosters, deleted_by, deleted_at)
+         SELECT j.value, ?2, ?3,
+           (SELECT json_group_array(ocp.space_id) FROM club_players ocp JOIN spaces os ON os.id = ocp.space_id AND os.deleted_at IS NULL
+             WHERE ocp.player_id = j.value AND ocp.space_id <> ?2 AND ocp.active = 1),
+           ?4, ?5
+         FROM json_each(?1) AS j
+         WHERE EXISTS (SELECT 1 FROM club_players cp WHERE cp.space_id = ?2 AND cp.player_id = j.value)
+         ON CONFLICT (player_id) DO NOTHING`,
+      )
+      .bind(ids, input.spaceId, input.reason, input.actorId, input.now),
+    db
+      .prepare(
+        `UPDATE club_players SET active = 0, updated_at = ?3
+         WHERE active = 1 AND space_id <> ?2
+           AND player_id IN (SELECT pg.player_id FROM player_graveyard pg WHERE pg.space_id = ?2 AND pg.deleted_at = ?3 AND pg.player_id IN (SELECT j.value FROM json_each(?1) AS j))`,
+      )
+      .bind(ids, input.spaceId, input.now),
+    ...recountStatements(db, PLAYERS_SCOPE, [ids]),
+  ];
+}
+
+/** The 🪦 Graveyard's players a Club's deletion sent there (its restore brings them back). */
+export async function graveyardOfClub(db: SqlDatabase, spaceId: string): Promise<Array<{ player_id: string; name: string; rosters: string; deleted_at: number }>> {
+  const { results } = await db
+    .prepare(
+      `SELECT pg.player_id, COALESCE((SELECT cp.name FROM club_players cp WHERE cp.space_id = pg.space_id AND cp.player_id = pg.player_id), p.display_name) AS name,
+         pg.rosters, pg.deleted_at
+       FROM player_graveyard pg JOIN players p ON p.id = pg.player_id WHERE pg.space_id = ?1 ORDER BY name COLLATE NOCASE`,
+    )
+    .bind(spaceId)
+    .all<{ player_id: string; name: string; rosters: string; deleted_at: number }>();
+  return results;
+}
+
+/** Brings a Club's 🪦 Graveyard players back: on the rosters they were taken off, out of the Graveyard, their games counted again. */
+export async function restoreGraveyardOfClub(db: SqlDatabase, spaceId: string, now: number): Promise<number> {
+  const rows = await graveyardOfClub(db, spaceId);
+  if (!rows.length) return 0;
+  const ids = JSON.stringify(rows.map((r) => r.player_id));
+  await db.batch([
+    db
+      .prepare(
+        `UPDATE club_players SET active = 1, updated_at = ?2
+         WHERE active = 0 AND EXISTS (SELECT 1 FROM player_graveyard pg, json_each(pg.rosters) AS r
+           WHERE pg.space_id = ?1 AND pg.player_id = club_players.player_id AND r.value = club_players.space_id)`,
+      )
+      .bind(spaceId, now),
+    db.prepare('DELETE FROM player_graveyard WHERE space_id = ?1').bind(spaceId),
+    ...recountStatements(db, PLAYERS_SCOPE, [ids]),
+  ]);
+  return rows.length;
+}
+
+/**
+ * 🪦 Graveyard players nothing holds any more (their Club purged: no roster, no game, no import, no merge) removed for
+ * good; the others stay in the Graveyard, hidden. One by one: a reference this doesn't know of keeps that one.
+ */
+export async function purgeGraveyardOrphans(db: SqlDatabase): Promise<number> {
+  const { results } = await db
+    .prepare(
+      `SELECT pg.player_id FROM player_graveyard pg
+       WHERE NOT EXISTS (SELECT 1 FROM club_players cp WHERE cp.player_id = pg.player_id)
+         AND NOT EXISTS (SELECT 1 FROM game_players gp WHERE gp.player_id = pg.player_id)
+         AND NOT EXISTS (SELECT 1 FROM players m WHERE m.merged_into = pg.player_id)
+       LIMIT 200`,
+    )
+    .all<{ player_id: string }>();
+  let gone = 0;
+  for (const r of results) {
+    try {
+      const d = await db.prepare('DELETE FROM players WHERE id = ?1').bind(r.player_id).run();
+      gone += d.meta.changes >= 1 ? 1 : 0;
+    } catch {
+      // (still held somewhere - an import's choice: it stays in the Graveyard)
+    }
+  }
+  return gone;
+}
+
+// ---- 🚩 Clubs that look made up ----------------------------------------------------------------
+
+export interface ClubSignalsRow {
+  space_id: string;
+  roster: number;
+  bare: number;
+  max_hour: number;
+  top_wins: number;
+  games: number;
+  shared: number;
+}
+
+/**
+ * What 🚩 flags a Club on 🌐 All Clubs: its roster, the players with no account and no contact details, the most games
+ * in one hour, the most games won by one player, its games, and its players who play in another live Club.
+ */
+export async function clubSignals(db: SqlDatabase, spaceIds: string[]): Promise<ClubSignalsRow[]> {
+  if (!spaceIds.length) return [];
+  const { results } = await db
+    .prepare(
+      `SELECT s.id AS space_id,
+         (SELECT COUNT(*) FROM club_players cp WHERE cp.space_id = s.id) AS roster,
+         (SELECT COUNT(*) FROM club_players cp JOIN players p ON p.id = cp.player_id
+           WHERE cp.space_id = s.id AND p.user_id IS NULL AND p.email_norm IS NULL AND p.phone_norm IS NULL) AS bare,
+         COALESCE((SELECT MAX(n) FROM (SELECT COUNT(*) AS n FROM games g WHERE g.space_id = s.id AND g.voided_at IS NULL GROUP BY g.played_at / 3600000)), 0) AS max_hour,
+         COALESCE((SELECT MAX(n) FROM (SELECT COUNT(*) AS n FROM game_players gp JOIN games g ON g.id = gp.game_id
+           WHERE g.space_id = s.id AND g.voided_at IS NULL AND gp.won = 1 GROUP BY gp.player_id)), 0) AS top_wins,
+         (SELECT COUNT(*) FROM games g WHERE g.space_id = s.id AND g.voided_at IS NULL) AS games,
+         (SELECT COUNT(DISTINCT cp.player_id) FROM club_players cp JOIN club_players ocp ON ocp.player_id = cp.player_id AND ocp.space_id <> cp.space_id
+           JOIN spaces os ON os.id = ocp.space_id AND os.deleted_at IS NULL WHERE cp.space_id = s.id) AS shared
+       FROM spaces s WHERE s.id IN (SELECT j.value FROM json_each(?1) AS j)`,
+    )
+    .bind(JSON.stringify(spaceIds))
+    .all<ClubSignalsRow>();
+  return results;
+}
+
+/** The 🚩 flags from a Club's signals (clubSignals) and its age. */
+export function clubFlags(sig: ClubSignalsRow, createdAt: number, now: number): string[] {
+  const flags: string[] = [];
+  if (sig.roster >= 4 && sig.bare / sig.roster >= 0.8) flags.push('no_contacts');
+  if (sig.max_hour >= 25) flags.push('burst');
+  if (sig.games >= 15 && sig.top_wins / sig.games >= 0.85) flags.push('one_winner');
+  if (sig.roster >= 4 && sig.shared === 0) flags.push('isolated');
+  if (now - createdAt < 7 * 86_400_000 && sig.games >= 30) flags.push('new_busy');
+  return flags;
+}
+
 // ---- the Leaderboard -------------------------------------------------------------------------
 
 /** js/app.js LEADERBOARD_BALLS_LEFT_MAX_BY_GAME_TYPE: a win's balls left as a share of the game's rack. */
@@ -994,7 +1224,7 @@ export async function leaderboardRows(db: SqlDatabase, spaceIds: string[], from:
                   THEN min(1.0, g.balls_left * 1.0 / ${BALLS_LEFT_MAX_SQL}) END) AS dominance,
          MAX(g.played_at) AS last_played
        FROM games g JOIN game_players gp ON gp.game_id = g.id
-       WHERE g.space_id IN (SELECT j.value FROM json_each(?1) AS j) AND g.counted = 1 AND g.played_at >= ?2 AND g.played_at < ?3
+       WHERE g.space_id IN (SELECT j.value FROM json_each(?1) AS j) AND ${gameShownSql('g')} AND g.played_at >= ?2 AND g.played_at < ?3
        GROUP BY gp.player_id`,
     )
     .bind(JSON.stringify(spaceIds), from, to)
@@ -1012,7 +1242,7 @@ export async function clubGamesWithPlayers(
 ): Promise<Array<{ id: string; played_at: number; players: Array<{ player_id: string; won: number; name: string }> }>> {
   const { results: games } = await db
     .prepare(
-      `SELECT g.id, g.played_at FROM games g WHERE g.space_id IN (SELECT j.value FROM json_each(?1) AS j) AND g.counted = 1
+      `SELECT g.id, g.played_at FROM games g WHERE g.space_id IN (SELECT j.value FROM json_each(?1) AS j) AND ${gameShownSql('g')}
          AND g.played_at >= ?2 AND g.played_at < ?3
        ORDER BY g.played_at DESC, g.ord DESC LIMIT ?4`,
     )
@@ -1291,7 +1521,7 @@ export async function adminListPlayers(
     .prepare(
       `SELECT p.id, p.display_name, p.name_key, p.email_norm, p.phone_norm, p.user_id, pr.rating, pr.games
        FROM players p LEFT JOIN player_ratings pr ON pr.player_id = p.id
-       WHERE p.merged_into IS NULL
+       WHERE p.merged_into IS NULL AND NOT EXISTS (SELECT 1 FROM player_graveyard pg WHERE pg.player_id = p.id)
          AND EXISTS (SELECT 1 FROM club_players cp JOIN spaces s ON s.id = cp.space_id AND s.deleted_at IS NULL WHERE cp.player_id = p.id)
          AND (?1 = '' OR instr(p.name_key, ?1) > 0 OR instr(COALESCE(p.email_norm, ''), ?2) > 0
               OR (length(?3) >= 3 AND instr(COALESCE(p.phone_norm, ''), ?3) > 0)

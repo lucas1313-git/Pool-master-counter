@@ -773,6 +773,9 @@
         add(facts, say(el("span"), g === 1 ? "manage.gameCountOne" : "manage.gameCount", g === 1 ? "1 game" : "{{n}} games", { n: g }));
       }
       if (typeof v.createdAt === "number") add(facts, say(el("span"), "manage.createdOn", "Started {{date}}", { date: day(v.createdAt) }));
+      // (⏳ / 🚫 its games and ratings - 2026-12-09: a new Club counts once a super manager approves it)
+      if (v.ratingsMode === "pending") add(facts, say(el("span", "badge state-pending"), "manage.ratingsPending", "⏳ Waiting for approval: games don't count for ratings yet"));
+      else if (v.ratingsMode === "excluded") add(facts, say(el("span", "badge state-denied"), "manage.ratingsExcluded", "🚫 Not counted for ratings"));
       renderYou(v, c);
       renderRequests(v, c);
       renderRoster(v, c);
