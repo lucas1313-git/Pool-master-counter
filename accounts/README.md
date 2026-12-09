@@ -156,6 +156,16 @@ Activity line in every live Club with both names and counts; the journal and ↺
 contact details and the account link back; the ratings exactly as before the merge; games since staying put; the
 refusals; 30 days and the nightly clean-up; the Graveyard's purge not held up); "merged from"; the scoreboards'
 aliases and removed names, 409 merged_name; the guards inside the transactions.
+Games a Club can trust (2026-12-09): `test/game-trust.test.ts` - a game dated before its Club existed refused (for
+everyone), 10 minutes of clock slack; ⏳ held for the owner - late (over 12 hours), a burst (past 60 an hour), a backup
+merged by someone else or the owner's second of the day - counted for nothing until the owner counts them (ratings
+move only then) or takes them back; a backup's games dated after the upload dropped, its new players in the Activity;
+take-backs with a reason and a role, ↺ put back with the ratings exactly as before; a manager's or a game starter's own
+game of the day taken back at once, anything else a request (approved, declined); bulk take-backs and their criteria;
+what a real game holds (A14.2); "Changes to my record"; the 🚩 backdated and held_games flags; who may call each new
+route. The test fixtures' Clubs began 66 days before "now" (`test/space-helpers.ts` createSpace), their games are
+recent (`test/club-helpers.ts` nextTs), and the tests that need old or many games record them as an owner or a super
+manager.
 
 Passkeys (2026-12-08): `test/passkeys.test.ts` with the software authenticator of `test/passkey-helpers.ts` (node:crypto
 keys, attestation "none" and assertions built by hand, ES256 and RS256) - registering (the password first, the options,
@@ -454,6 +464,14 @@ set through an emailed reset link. A site manager needs it (security review 2026
 | `player_merges` | a merge's journal, 30 days (the daily clean-up deletes older rows): both players, their names and counted games then, the Clubs involved, the moved games, MVP marks and staged imports' choices, both players' roster rows, their account links and contact details as they were (read back by ↺ Un-merge only - never answered), `merged_by/at`, `undone_by/at`. Goes with either player (`ON DELETE CASCADE`) |
 | `player_aliases` | `(space_id, player_id)` → a merged player's name on that roster, its merge, when - as long as the Club, for the scoreboards (`aliases`, `409 merged_name`); gone with an un-merge |
 
+`migrations/0011_game_trust.sql` (2026-12-09, games a Club can trust - A2, A3, A4, A10.4 - docs/clubs-api.md):
+
+| Table | What |
+|---|---|
+| `games.held`, `void_reason`, `void_role`, `time_zone` | (new columns) ⏳ `late` / `burst` / `import` while a game waits for the Club's owner (counted for nothing - `gameCountsSql`, `gameShownSql`); a take-back's reason (1-200 characters, or a code: `board:undo`...) and the role of whoever did it; the recording device's time zone (its pool day, for a take-back the same day) |
+| `game_void_requests` | a take-back waiting for someone allowed to decide it (a game starter's: a manager; a manager's: the owner): the game, who asked, in what role, why, `needs`, `status` (`pending` / `approved` / `declined` / `closed`); one open per game |
+| `record_changes` | "Changes to my record" (D4): one row per player of a game taken back or put back - the Club, the game, who, in what role, why, when (GET /players/me/changes: the last 60 days) |
+
 Isolation: everything a customer owns hangs off `accounts(id)` with `ON DELETE CASCADE`.
 `account_data` has the account id as the first part of its primary key, and `src/account-data.ts`
 (the only code that touches it) takes the account id as a required first argument and filters every
@@ -570,6 +588,8 @@ src/player-merges.ts       a merge read back: "merged from" on a roster, aliases
 src/merge-events.ts        players_merged / players_unmerged in words for the Activity (event-extras.ts ENRICHERS)
 src/event-extras.ts, event-detail.ts  what an Activity line needs beyond its row (each feature's enricher)
 migrations/0010_merge_journal.sql  the merges' journal (30 days) and aliases
+src/game-events.ts         a game recorded, taken back, put back, a take-back asked for, in words (event-extras.ts ENRICHERS)
+migrations/0011_game_trust.sql  games held for the owner, take-backs' reasons and roles, take-back requests, record changes
 src/club-ratings.ts        the one rating: the incremental replay (= replaying every game with js/lib/rating.js)
 src/club-import.ts         local backups: parsing, staging, suggestions, the merge's SQL
 src/club-validate.ts       the game record and the other Clubs part 2 inputs
