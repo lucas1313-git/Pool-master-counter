@@ -11,7 +11,7 @@
 import type { Config, EnvVars } from './config.ts';
 
 export interface EmailMessage {
-  kind: 'verify-email' | 'reset-password' | 'manager-request' | 'space-invite' | 'invite-request' | 'passkey-added';
+  kind: 'verify-email' | 'reset-password' | 'manager-request' | 'space-invite' | 'invite-request' | 'passkey-added' | 'player-email-confirm' | 'player-email-notice';
   to: string;
   subject: string;
   text: string;
@@ -335,6 +335,51 @@ export function passkeyAddedEmail(to: string, link: string): EmailMessage {
     subject: 'A passkey was added to your Pool Master Counter account',
     text: `${GREETING}\n\n${lines.join('\n\n')}\n\nYour account page:\n${link}\n\n${after}\n\nPool Master Counter`,
     html: layout(title, GREETING, lines, 'Open my account page', link, after),
+    link,
+  };
+}
+
+/**
+ * 🔐 "Confirm this email for a player" (2026-12-09, the signed-in night test: a manager changed a player's email to his
+ * own sock puppet's address and took over her history): a player's new email counts only once its owner opens this
+ * link and confirms (verify-email?for=player). No text a user typed - no player name, no Club name, no manager -
+ * only the Club's number (a serial the server makes): anyone can type any address as a player's.
+ */
+export function playerEmailConfirmEmail(to: string, link: string, serial: string | null): EmailMessage {
+  const title = 'Confirm this email for a player';
+  const lines = [
+    `A manager of a Pool Master Counter Club${serial ? ` (№ ${serial})` : ''} entered this address as a player's email.`,
+    "If it's yours and you play there, confirm it: the Club then reaches you at this address. Nothing changes until you confirm.",
+  ];
+  const after = "This link works for 3 days and only once. If you don't play in that Club, ignore this email: the address won't be used.";
+  return {
+    kind: 'player-email-confirm',
+    to,
+    subject: 'Confirm your email for a Pool Master Counter Club',
+    text: `${GREETING}\n\n${lines.join('\n\n')}\n\nConfirm this email:\n${link}\n\n${after}\n\nPool Master Counter`,
+    html: layout(title, GREETING, lines, 'Confirm this email', link, after),
+    link,
+  };
+}
+
+/**
+ * 🔐 "Your player's email is being changed" - to the address a player had, when a manager changes or removes it
+ * (2026-12-09): someone moving a player's email to an address of their own is told to its rightful owner first. No
+ * token and no typed text (not the new address either): the Club's number only. `removed`: the email was taken away.
+ */
+export function playerEmailNoticeEmail(to: string, link: string, serial: string | null, removed: boolean): EmailMessage {
+  const title = removed ? 'Your email was removed from a player' : "Your player's email is being changed";
+  const club = `a Pool Master Counter Club${serial ? ` (№ ${serial})` : ''}`;
+  const lines = removed
+    ? [`A manager of ${club} removed this address from your player there.`]
+    : [`A manager of ${club} asked to change your player's email from this address to another one.`, 'The new address counts only once its owner confirms it.'];
+  const after = "If this isn't right, tell the Club's owner. If you don't play in that Club, ignore this email.";
+  return {
+    kind: 'player-email-notice',
+    to,
+    subject: removed ? 'Your email was removed from a player - Pool Master Counter' : "Your player's email is being changed - Pool Master Counter",
+    text: `${GREETING}\n\n${lines.join('\n\n')}\n\nPool Master Counter:\n${link}\n\n${after}\n\nPool Master Counter`,
+    html: layout(title, GREETING, lines, 'Open Pool Master Counter', link, after),
     link,
   };
 }

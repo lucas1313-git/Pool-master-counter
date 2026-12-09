@@ -90,15 +90,18 @@ const CASES: Case[] = [
   {
     name: 'POST /players/:pid/unlink',
     prep: async (w, x) => {
-      await w.owner.client.post(`${S(w)}/players/${x.p1}/update`, { email: w.player.user.email, phone: null });
-      await w.player.client.get('/players/me');
+      // (2026-12-09: a typed address never links - the account asks, a manager confirms)
+      await h.db.prepare('UPDATE players SET email_norm = ?1, phone_norm = NULL WHERE id = ?2').bind(w.player.user.email, x.p1).run();
+      expectStatus(await w.player.client.post(`/players/${x.p1}/claim`, {}), 202);
+      expectStatus(await w.owner.client.post(`${S(w)}/players/${x.p1}/link-requests/${w.player.user.id}/confirm`, {}), 200);
       return {};
     },
     req: (_w, x) => ['POST', `/players/${x.p1}/unlink`, {}],
     expect: SUPER_ONLY,
   },
   // imports: only the person who uploaded one sees it
-  { name: 'POST /imports', req: () => ['POST', '/imports', { timeZone: 'Europe/Paris' }], expect: { owner: 201, manager: 201, player: 201, outsider: 201, admin: 201 } },
+  // (2026-12-09, A6.3: owners and managers of a Club, and super managers, only)
+  { name: 'POST /imports', req: () => ['POST', '/imports', { timeZone: 'Europe/Paris' }], expect: { owner: 201, manager: 201, player: 403, outsider: 403, admin: 201 } },
   { name: 'GET /imports', req: () => ['GET', '/imports'], expect: ALL_SIGNED_IN },
   {
     name: 'GET /imports/:id (the owner\'s)',

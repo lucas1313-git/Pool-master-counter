@@ -648,8 +648,9 @@ async function signIn(u) {
     await clickButton(o, "#spaceCard [data-block=contacts]", "Show the contacts");
     await o.waitForFunction(() => document.querySelectorAll("#spaceCard ul.contact-list li").length > 0, { timeout: 8000 }).catch(() => {});
     const listed = await o.$$eval("#spaceCard ul.contact-list li", (lis) => lis.map((li) => li.textContent));
-    check("From your contacts: everyone not on the roster or not invited yet - Cora (her email), Pete (his), No Mail (the phone), Just a name and Bad (“name only”), the hostile name (as text)",
-      listed.length === 6 && listed.some((t) => t.includes("Cora Contact") && t.includes("cora.e2e@example.com")) && listed.some((t) => /^Pete/.test(t) && t.includes(pete.email)) && listed.some((t) => t.includes("No Mail") && t.includes("514 555 0123")) &&
+    // (Pete is on the roster already: his "Player name…" put the name there, linked to him - B5.2, 2026-12-09)
+    check("From your contacts: everyone not on the roster or not invited yet - Cora (her email), No Mail (the phone), Just a name and Bad (“name only”), the hostile name (as text) - not Pete, on the roster since his Player name…",
+      listed.length === 5 && listed.some((t) => t.includes("Cora Contact") && t.includes("cora.e2e@example.com")) && !listed.some((t) => /^Pete/.test(t)) && listed.some((t) => t.includes("No Mail") && t.includes("514 555 0123")) &&
       listed.some((t) => t.includes("just a name") && t.includes("name only")) && listed.some((t) => t.startsWith("Bad") && t.includes("name only") && !t.includes("javascript") && !t.includes("<b>")) &&
       listed.some((t) => t.includes(HOSTILE_CONTACT)) && !(await pwned(o)).flag && !(await pwned(o)).img, listed);
     await o.click("#sp-contacts-all");
@@ -660,8 +661,8 @@ async function signIn(u) {
     const boardNames = rosterAfter.filter((x) => x && typeof x.name === "string").map((x) => x.name);
     await o.waitForFunction(() => [...document.querySelectorAll("#spaceCard [data-block=roster] ul.roster .row-title")].some((t) => t.textContent === "Just A Name"), { timeout: 8000 }).catch(() => {});
     const onRoster = await rosterNamesNow();
-    check("…Select all, Add selected: “On the roster: 5. Invited by email: 2 - …” - Cora, Pete, No Mail, Just A Name and Bad on the Club's roster with no email asked of them (the hostile name, too long for a player's, is only invited)",
-      s === "On the roster: 5. Invited by email: 2 - each is a member as soon as they sign in with that address." && ["Cora Contact", "Pete", "No Mail", "Just A Name", "Bad"].every((n) => onRoster.includes(n)) && !onRoster.some((n) => /img/i.test(n)), { s, onRoster });
+    check("…Select all, Add selected: “On the roster: 4. Invited by email: 2 - …” - Cora, No Mail, Just A Name and Bad on the Club's roster with no email asked of them, Pete there already (the hostile name, too long for a player's, is only invited)",
+      s === "On the roster: 4. Invited by email: 2 - each is a member as soon as they sign in with that address." && ["Cora Contact", "Pete", "No Mail", "Just A Name", "Bad"].every((n) => onRoster.includes(n)) && !onRoster.some((n) => /contact/i.test(n) && /img/i.test(n)), { s, onRoster });
     check("…and on its scoreboard (Pete there already, once)", ["Cora Contact", "No Mail", "Just A Name", "Bad"].every((n) => boardNames.includes(n)) && boardNames.filter((n) => n === "Pete").length === 1 && !boardNames.some((n) => /contact/i.test(n) && /img/i.test(n)), boardNames);
     const coraRow = await o.evaluate(() => { const li = [...document.querySelectorAll("#spaceCard [data-block=roster] ul.roster > li")].find((x) => x.querySelector(".row-title").textContent === "Cora Contact"); return li && li.textContent; });
     check("…Cora on the roster with her email (the phone the server wouldn't take left out)", !!coraRow && coraRow.includes("cora.e2e@example.com") && !/555\b/.test(coraRow.replace(/rating.*$/i, "")), coraRow);

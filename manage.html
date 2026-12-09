@@ -125,6 +125,15 @@
       <ul class="rows" id="handoverList"></ul>
     </section>
 
+    <!-- ⏳ players other Clubs ask for (2026-12-09, the signed-in night test: a manager pulled players of other Clubs
+         into his own): "Raf wants to add Kayla to Le Bar du Coin" - Accept or Decline, as the owner of a Club she plays
+         in (or her own request, if she's linked: also on her account page). GET /api/account/players/requests -->
+    <section class="card" id="rosterRequestsCard" aria-labelledby="rosterRequestsTitle" hidden>
+      <h2 id="rosterRequestsTitle" data-i18n="manage.rosterRequestsTitle">⏳ Players other Clubs ask for</h2>
+      <p class="status" id="rosterRequestsStatus" role="status" aria-live="polite"></p>
+      <ul class="rows" id="rosterRequestList"></ul>
+    </section>
+
     <!-- 💾 my backups staged as imports: open one to merge it, or discard it -->
     <section class="card" id="importsCard" aria-labelledby="importsTitle" hidden>
       <h2 id="importsTitle" data-i18n="manage.importsTitle">Your backup imports</h2>
@@ -305,6 +314,7 @@
       drawImports(rs[5].ok && Array.isArray(rs[5].data.imports) ? rs[5].data.imports : []);
       drawRequests(rs[1].ok && Array.isArray(rs[1].data.requests) ? rs[1].data.requests : []);
       drawAsked(rs[3].ok && Array.isArray(rs[3].data.inviteRequests) ? rs[3].data.inviteRequests : []);
+      loadRosterRequests();
       $("joinCard").hidden = false;
       $("askCard").hidden = false;
       $("createCard").hidden = false;
@@ -792,6 +802,60 @@
       });
       look.addEventListener("click", function () { open(h.spaceId, true); });
       add(row, yes, no, look);
+      ul.appendChild(add(li, row));
+    });
+  }
+
+  // ⏳ players other Clubs ask for: the owner of a Club where an unlinked player plays answers (a linked player answers
+  // her own - here too, and on her account page). Accepted: she's on that roster, her games there count; declined:
+  // she's off it for good (asked first).
+  function loadRosterRequests() {
+    return A.api("GET", "players/requests").then(function (r) {
+      if (!r.ok) { if (S.signedOut(r)) return S.toSignIn(); S.note($("rosterRequestsStatus"), "error", S.words(r.error)); return; }
+      drawRosterRequests(Array.isArray(r.data.rosterRequests) ? r.data.rosterRequests : []);
+    });
+  }
+  function drawRosterRequests(list) {
+    var ul = S.clear($("rosterRequestList"));
+    list = list.filter(function (q) { return q && S.isId(q.playerId) && S.spaceId(q.spaceId) && typeof q.clubName === "string"; });
+    $("rosterRequestsCard").hidden = !list.length && !$("rosterRequestsStatus").textContent;
+    list.forEach(function (q) {
+      var li = el("li");
+      var asker = q.requestedBy && typeof q.requestedBy.name === "string" && q.requestedBy.name ? S.who(q.requestedBy.name) : { t: ["manage.someone", "Someone"] };
+      var line = q.as === "player" || !q.playerName
+        ? S.sentence(el("p", "row-title"), "manage.rosterRequestYou", "{{who}} wants to add you to {{club}}", { who: asker, club: S.who(q.clubName) })
+        : S.sentence(el("p", "row-title"), "manage.rosterRequestLine", "{{who}} wants to add {{player}} to {{club}}", { who: asker, player: S.who(q.playerName), club: S.who(q.clubName) });
+      add(li, line, add(el("div", "row-sub"), S.serial(q.serial) ? S.say(el("span", "serial"), "manage.serialShort", "№ {{serial}}", { serial: q.serial }) : null,
+        S.say(el("span"), "manage.rosterRequestHelp", " · Until it's accepted, games with them there don't count.")));
+      var row = el("div", "row-actions");
+      var yes = S.button("small-btn go", "manage.rosterRequestAccept", "Accept");
+      var no = S.button("small-btn danger", "manage.decline", "Decline…");
+      var base = S.path("players", q.playerId, "roster-requests", q.spaceId);
+      yes.addEventListener("click", function () {
+        S.busy(yes, true);
+        A.api("POST", base + "/accept", {}).then(function (r) {
+          S.busy(yes, false);
+          if (r.ok) { S.note($("rosterRequestsStatus"), "ok", ["manage.rosterRequestAccepted", "Accepted: on {{club}}'s roster now.", { club: S.who(q.clubName) }]); return loadRosterRequests(); }
+          if (S.signedOut(r)) return S.toSignIn();
+          S.note($("rosterRequestsStatus"), "error", S.words(r.error));
+          return loadRosterRequests();
+        });
+      });
+      no.addEventListener("click", function () {
+        S.confirm(row, {
+          words: ["manage.rosterRequestDeclineAsk", "Decline? They stay off {{club}}'s roster, and its games with them never count.", { club: S.who(q.clubName) }],
+          yes: ["manage.declineYes", "Decline"],
+          onYes: function () {
+            return A.api("POST", base + "/decline", {}).then(function (r) {
+              if (r.ok) { S.note($("rosterRequestsStatus"), "ok", ["manage.rosterRequestDeclined", "Declined."]); return loadRosterRequests(); }
+              if (S.signedOut(r)) return S.toSignIn();
+              S.note($("rosterRequestsStatus"), "error", S.words(r.error));
+              return loadRosterRequests();
+            });
+          }
+        });
+      });
+      add(row, yes, no);
       ul.appendChild(add(li, row));
     });
   }

@@ -181,7 +181,7 @@ async function resetPassword(c, email) {
       await sleep(400);
     }
     const memberRow = (pg, who) => pg.evaluate((who) => {
-      const li = Array.from(document.querySelectorAll("#spaceCard li")).find((x) => x.querySelector(".row-title") && x.querySelector(".row-title").textContent.trim() === who);
+      const li = Array.from(document.querySelectorAll("#spaceCard [data-block=members] li")).find((x) => x.querySelector(".row-title") && x.querySelector(".row-title").textContent.trim() === who);
       if (!li) return null;
       const sel = li.querySelector("select.role-pick");
       return { badge: (li.querySelector(".badge") || {}).textContent || "", options: sel ? Array.from(sel.options).map((o) => o.value + ":" + o.textContent) : null, value: sel ? sel.value : null };
@@ -201,7 +201,7 @@ async function resetPassword(c, email) {
     check("...a player's row: a role drop list Manager / 🎱 Game starter / Player, on Player",
       sRow && JSON.stringify(sRow.options) === JSON.stringify(["manager:Manager", "starter:🎱 Game starter", "player:Player"]) && sRow.value === "player", sRow);
     await op.evaluate(() => {
-      const li = Array.from(document.querySelectorAll("#spaceCard li")).find((x) => x.querySelector(".row-title") && x.querySelector(".row-title").textContent.trim() === "Stella Starter");
+      const li = Array.from(document.querySelectorAll("#spaceCard [data-block=members] li")).find((x) => x.querySelector(".row-title") && x.querySelector(".row-title").textContent.trim() === "Stella Starter");
       const sel = li.querySelector("select.role-pick");
       sel.value = "starter";
       sel.dispatchEvent(new Event("change", { bubbles: true }));
@@ -234,7 +234,7 @@ async function resetPassword(c, email) {
     const mInvite = await mp.evaluate(() => Array.from(document.querySelectorAll("#spaceCard fieldset.choice label")).map((l) => l.textContent.trim()));
     check("...✉️ Invite as: a player / a 🎱 game starter (a manager: the owner's)", JSON.stringify(mInvite) === JSON.stringify(["a player", "a 🎱 game starter"]), mInvite);
     await mp.evaluate(() => {
-      const li = Array.from(document.querySelectorAll("#spaceCard li")).find((x) => x.querySelector(".row-title") && x.querySelector(".row-title").textContent.trim() === "Pat Player");
+      const li = Array.from(document.querySelectorAll("#spaceCard [data-block=members] li")).find((x) => x.querySelector(".row-title") && x.querySelector(".row-title").textContent.trim() === "Pat Player");
       const sel = li.querySelector("select.role-pick");
       sel.value = "starter";
       sel.dispatchEvent(new Event("change", { bubbles: true }));
@@ -299,7 +299,12 @@ async function resetPassword(c, email) {
     // ---- 🛡 the guard: ⏳ approval, 🗑 a Club deleted with its made-up players, the 🪦 Graveyard ----
     const anaId = roster.find((p) => p.name === "Ana").playerId;
     const fakeClub = (await olive("POST", "/spaces", { name: "Fake Club" })).body.space;
+    // (2026-12-09, A6.2: a ⏳ Club waiting for approval takes no player of another Club - the super manager approves it first)
+    const pulled = await olive("POST", "/spaces/" + fakeClub.id + "/players", { name: "Ana", playerId: anaId });
+    check("🛡 a ⏳ Club can't pull in a player of another Club: 403 club_pending_approval", pulled.status === 403 && pulled.body.error === "club_pending_approval", pulled);
+    await boss("POST", "/admin/spaces/" + fakeClub.id + "/ratings", { mode: "counted" });
     await olive("POST", "/spaces/" + fakeClub.id + "/players", { name: "Ana", playerId: anaId });
+    await boss("POST", "/admin/spaces/" + fakeClub.id + "/ratings", { mode: "pending" }); // (and back to waiting, as the checks below have it)
     await olive("POST", "/spaces/" + fakeClub.id + "/players", { name: "Fake One" });
     await olive("POST", "/spaces/" + fakeClub.id + "/players", { name: "Fake Two" });
     await bp.goto(ORIGIN + "/manage", { waitUntil: "networkidle2" });

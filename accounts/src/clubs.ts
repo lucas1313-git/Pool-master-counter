@@ -42,11 +42,13 @@ import {
   historyScope,
   insertGames,
   leaderboardRows,
-  linkMyPlayer,
+  linkSuggestion,
   listGames,
   listSessions,
   managesAllClubsOf,
   MAX_ROSTER_PER_CLUB,
+  myPlayer,
+  ownsAllClubsOf,
   mergePlayers,
   NameTakenError,
   onRoster,
@@ -114,8 +116,23 @@ import {
   readGame,
   type GameInput,
 } from './club-validate.ts';
+import { playerEmailConfirmEmail, playerEmailNoticeEmail } from './email.ts';
+import { registerIdentityRoutes } from './identity-routes.ts';
+import {
+  applyContactNow,
+  askablePlayer,
+  clubsNotManagedBy,
+  hasGames,
+  linkNewPlayerToMember,
+  linkRequestsIn,
+  maskEmail,
+  otherClubsOf,
+  requestEmailChange,
+  unseenMatches,
+  waitingEmailsOf,
+} from './player-identity.ts';
 import { DEFAULT_RATING, gameWeight, leagueMatchWeight, replayRatings } from './rating.ts';
-import { createSpace, countMemberships, listMySpaces, MAX_MEMBERSHIPS_PER_USER, storageUsed, type SpaceEvent } from './space-store.ts';
+import { adminOfAClub, createSpace, countMemberships, listMySpaces, MAX_MEMBERSHIPS_PER_USER, storageUsed, type SpaceEvent } from './space-store.ts';
 import type { Access, Perm, RouteHelpers, Who } from './spaces.ts';
 import { listSuperManagers, nameSuperManager, removeSuperManager, superManagerActive } from './super-managers.ts';
 import type { Config } from './config.ts';
@@ -174,17 +191,38 @@ function ratingJson(rating: number | null, games: number | null) {
   return { rating: r, ratingGames: g, provisional: g < ONBOARDED_GAMES };
 }
 
-/** A roster entry. `contact` only for the Club's owner, managers and super managers. */
-function rosterJson(r: RosterRow, withContact: boolean) {
+/** What the Club's owner, managers and super managers see more of a roster entry (src/player-identity.ts). */
+interface RosterExtras {
+  superManager: boolean;
+  emailPending?: { to: string | null; expiresAt: number } | null;
+  linkRequests?: Array<{ userId: string; name: string | null; email: string; requestedAt: number }>;
+}
+
+/**
+ * A roster entry. `contact` only for the Club's owner, managers and super managers (`extras`). A place ⏳ waiting for
+ * approval, or one the player took herself off, shows neither her contact details nor her rating (a super manager
+ * excepted): the Club isn't one of hers (2026-12-09, the signed-in night test - an automatic match showed a player
+ * of another Club with her rating).
+ */
+function rosterJson(r: RosterRow, extras: RosterExtras | null) {
+  const held = r.pending_since === null && r.left_at === null;
+  const open = held || extras?.superManager === true;
   return {
     playerId: r.player_id,
     name: r.name,
     active: r.active === 1,
     addedAt: r.added_at,
-    ...ratingJson(r.rating, r.rating_games),
+    ...(open ? ratingJson(r.rating, r.rating_games) : { rating: null, ratingGames: null, provisional: null }),
     // (an account linked to this player who is a member of this Club - nothing about accounts elsewhere)
     member: r.account_member === 1,
-    ...(withContact ? { contact: { email: r.email_norm, phone: r.phone_norm } } : {}),
+    // (⏳ waiting for the player's - or her other Club's owner's - Accept; she took herself off this roster)
+    pending: r.pending_since !== null,
+    ...(r.left_at !== null && r.pending_since === null ? { left: true } : {}),
+    ...(extras && open ? { contact: { email: r.email_norm, phone: r.phone_norm } } : {}),
+    // (/manage's one Players list - the member's role here, B5.3; a new email waiting for its link; 🔗 accounts asking)
+    ...(extras && r.member_role ? { memberRole: r.member_role, memberUserId: r.member_user_id } : {}),
+    ...(extras && extras.emailPending ? { emailPending: extras.emailPending } : {}),
+    ...(extras && extras.linkRequests?.length ? { linkRequests: extras.linkRequests } : {}),
   };
 }
 
@@ -318,6 +356,8 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
   const { h } = t;
   const db = (c: Ctx) => h.deps(c).db;
   const now = (c: Ctx) => h.deps(c).now();
+  // (🔐 a player's identity - its static paths, /players/requests and the like, before /players/:playerId)
+  registerIdentityRoutes(app, t);
 
   async function cursorOf(c: Ctx, shape: 'nn' | 'ns'): Promise<Array<string | number> | null> {
     return t.decodeCursor(c, shape);
@@ -370,19 +410,28 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
   // ---- a Club's roster -----------------------------------------------------------------------
 
   // GET /spaces/:spaceId/players?inactive=1 - the Club's players (only its own). Members; contact details for the
-  // owner, managers and super managers only.
+  // owner, managers and super managers only - with, for them, a new email waiting for its link and the accounts asking
+  // to be linked (🔗 "Is this you?" - 2026-12-09).
   app.get('/spaces/:spaceId/players', async (c) => {
     const who = await t.signedIn(c);
     await t.readLimits(c, who);
     const a = await t.access(c, who);
     t.need(a, 'read');
     const rows = await roster(db(c), a.space.id, c.req.query('inactive') === '1');
-    const withContact = t.can(a, 'members');
-    return c.json({ players: rows.map((r) => rosterJson(r, withContact)) });
+    if (!t.can(a, 'members')) return c.json({ players: rows.map((r) => rosterJson(r, null)) });
+    const waiting = await waitingEmailsOf(db(c), rows.map((r) => r.player_id), now(c));
+    const asking = new Map<string, Array<{ userId: string; name: string | null; email: string; requestedAt: number }>>();
+    for (const q of await linkRequestsIn(db(c), a.space.id)) {
+      asking.set(q.player_id, [...(asking.get(q.player_id) ?? []), { userId: q.user_id, name: q.name, email: q.email, requestedAt: q.requested_at }]);
+    }
+    const superManager = a.actor.siteManager;
+    return c.json({ players: rows.map((r) => rosterJson(r, { superManager, emailPending: waiting.get(r.player_id) ?? null, linkRequests: asking.get(r.player_id) })) });
   });
 
   // POST /spaces/:spaceId/players/candidates { name?, email?, phone? } - who this might be (decision 1), among the
-  // players the caller may see: those on the rosters of the Clubs they own or manage (super managers: everyone).
+  // players the caller may see: those on the rosters of the Clubs they own or manage (super managers: everyone). A
+  // player elsewhere with this email or phone: only that one exists - "ask to add them?" (A6.3, 2026-12-09: never
+  // another Club's name, their rating or contact details; asking makes a place that waits for their Accept).
   app.post('/spaces/:spaceId/players/candidates', async (c) => {
     const who = await t.signedIn(c);
     await h.limit(c, ['clubCandidatesUser', who.user.id]);
@@ -396,7 +445,7 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     const rows = await candidates(db(c), { actor: a.actor, name, email, phone });
     const here = await onRoster(db(c), a.space.id, rows.map((r) => r.id));
     const ratings = await ratingsOf(db(c), rows.map((r) => r.id));
-    const out = [];
+    const out: Array<Record<string, unknown>> = [];
     for (const r of rows) {
       const clubs = await clubsOfPlayer(db(c), r.id);
       const mine = [];
@@ -417,6 +466,18 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
         ...ratingJson(rt?.rating ?? null, rt?.games ?? null),
       });
     }
+    // (someone the caller can't see has this email or phone: that's all that's said - no id, name, Club or rating)
+    if (!a.actor.siteManager && (email || phone)) {
+      const seen = rows.map((r) => r.id);
+      const unseen = await unseenMatches(db(c), rows.some((r) => r.by_email === 1) ? null : email, rows.some((r) => r.by_phone === 1) ? null : phone, seen);
+      // (automatic: adding with this email and phone would be that player - the match POST players makes, a linked
+      // account's phone included; it never shows the phone itself)
+      const auto = email && phone ? await fullContactMatch(db(c), email, phone) : null;
+      const automatic = auto !== null && !seen.includes(auto);
+      if (unseen.email || unseen.phone || automatic) {
+        out.push({ playerId: null, exists: true, match: [...(unseen.email || automatic ? ['email'] : []), ...(unseen.phone || automatic ? ['phone'] : [])], automatic, askToAdd: true });
+      }
+    }
     return c.json({ candidates: out });
   });
 
@@ -428,45 +489,75 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     return row !== null;
   }
 
-  // POST /spaces/:spaceId/players { name, email?, phone?, playerId? } - puts a player on the Club's roster: an
+  /**
+   * Whether putting this existing player on the Club's roster has to wait for an Accept (A6.1, 2026-12-09, the signed-in
+   * night test: a manager pulled players from other Clubs into his own): they hold a place in a live Club the caller
+   * doesn't manage - the player decides if she has an account, else that Club's owner. Not for a super manager. And a
+   * ⏳ Club still waiting for a super manager's approval may not take a player of another Club at all (A6.2).
+   */
+  async function rosterApproval(c: Ctx, a: Access, playerId: string): Promise<{ pending: boolean; others: string[] }> {
+    if (a.actor.siteManager) return { pending: false, others: [] };
+    const d = h.deps(c);
+    const others = await otherClubsOf(d.db, playerId, a.space.id);
+    if (others.length && a.space.ratings_mode === 'pending') {
+      throw new ApiError(403, 'club_pending_approval', "This Club waits for a super manager's approval: until then it can't add players who play in other Clubs.");
+    }
+    const unmanaged = others.length ? await clubsNotManagedBy(d.db, a.actor.userId, playerId, a.space.id) : [];
+    return { pending: unmanaged.length > 0, others };
+  }
+
+  // POST /spaces/:spaceId/players { name, email?, phone?, playerId?, ask? } - puts a player on the Club's roster: an
   // existing one (playerId: one the caller may see - a candidate), the same person automatically when the email AND
-  // the phone match a player anywhere (nothing contradicting), or a new player. Owner, managers, super managers.
+  // the phone match a player anywhere (nothing contradicting), the player "a player with this email exists" meant
+  // (ask: true - A6.3), or a new player. Owner, managers, super managers. A player of a Club the caller doesn't manage
+  // goes on ⏳ waiting for their Accept (pending: true - A6.1); a new player made with the confirmed address of an
+  // account already in this Club is linked to it at once (B5.1).
   app.post('/spaces/:spaceId/players', async (c) => {
     const who = await t.signedIn(c);
     // (every attempt counts - matched or not: an address-and-number pair can't be tried at will)
     await h.limit(c, ['clubPlayerAddIp', h.ipSubject(c)], ['clubPlayerAddUser', who.user.id]);
     const a = await t.access(c, who);
-    const body = await t.input(c, ['name', 'email', 'phone', 'playerId']);
+    const body = await t.input(c, ['name', 'email', 'phone', 'playerId', 'ask']);
     // (🎱 a game starter puts a new name on the roster to play it - no contact details, nobody from another Club:
     // those, an admin's - 2026-12-08)
-    const nameOnly = body.email === undefined && body.phone === undefined && body.playerId === undefined;
+    const nameOnly = body.email === undefined && body.phone === undefined && body.playerId === undefined && body.ask === undefined;
     const perm = nameOnly && !t.can(a, 'members') ? 'games' : 'members';
     t.need(a, perm);
     const name = readPlayerName(body, 'name');
+    if (body.ask !== undefined && body.ask !== true) throw invalidInput('ask', 'ask is true or left out.');
     const d = h.deps(c);
     if ((await countRoster(d.db, a.space.id)) >= MAX_ROSTER_PER_CLUB) throw t.limitReached(`A Club's roster holds at most ${MAX_ROSTER_PER_CLUB} players.`);
     let playerId: string | null = null;
-    let how: 'new' | 'existing' | 'auto';
+    let how: 'new' | 'existing' | 'auto' | 'asked';
+    let approval: { pending: boolean; others: string[] } = { pending: false, others: [] };
+    let linkedTo: string | null = null;
     try {
       if (body.playerId !== undefined) {
-        if (body.email !== undefined || body.phone !== undefined) throw invalidInput('playerId', 'Add an existing player by their id alone (change their contact details with update).');
+        if (body.email !== undefined || body.phone !== undefined || body.ask !== undefined) throw invalidInput('playerId', 'Add an existing player by their id alone (change their contact details with update).');
         const existing = isId(body.playerId) ? await currentPlayer(d.db, body.playerId) : null;
         if (!existing || !(await canSeePlayer(d.db, a.actor, existing.id))) throw notFound('player');
         playerId = existing.id;
         how = 'existing';
-        if (!(await addToRoster(d.db, { spaceId: a.space.id, playerId, name, actor: a.actor, now: d.now() }))) throw t.raced();
+        approval = await rosterApproval(c, a, playerId);
+        if (!(await addToRoster(d.db, { spaceId: a.space.id, playerId, name, actor: a.actor, now: d.now(), pending: approval.pending }))) throw t.raced();
       } else {
         const email = optionalEmail(body, 'email');
         const phone = optionalPhone(body, 'phone');
-        const match = email && phone ? await fullContactMatch(d.db, email, phone) : null;
+        const match = body.ask === true ? await askablePlayer(d.db, email, phone) : email && phone ? await fullContactMatch(d.db, email, phone) : null;
+        if (body.ask === true && !email && !phone) throw invalidInput('email', 'Give the email or the phone number of the player to ask for.');
+        if (body.ask === true && !match) throw notFound('player');
         if (match) {
           playerId = match;
-          how = 'auto';
-          if (!(await addToRoster(d.db, { spaceId: a.space.id, playerId, name, actor: a.actor, now: d.now() }))) throw t.raced();
+          how = body.ask === true ? 'asked' : 'auto';
+          approval = await rosterApproval(c, a, playerId);
+          if (!(await addToRoster(d.db, { spaceId: a.space.id, playerId, name, actor: a.actor, now: d.now(), pending: approval.pending }))) throw t.raced();
         } else {
           how = 'new';
           playerId = await createRosterPlayer(d.db, { spaceId: a.space.id, name, email, phone, actor: a.actor, now: d.now(), roles: perm === 'games' ? ['owner', 'manager', 'starter'] : undefined });
           if (!playerId) throw t.raced();
+          // (B5.1, the owner: "link to the member's account at once when the email matches a confirmed member of this
+          // Club" - a new player only: no history to take over)
+          if (email) linkedTo = await linkNewPlayerToMember(d.db, { playerId, spaceId: a.space.id, email, phone, now: d.now() });
         }
       }
     } catch (err) {
@@ -476,15 +567,30 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
       }
       throw err;
     }
-    await t.audit(c, { type: 'club_player_added', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: t.viaSiteManager(a, 'members'), targetPlayerId: playerId, detail: how });
     const entry = await rosterEntry(d.db, a.space.id, playerId);
     if (!entry) throw t.raced();
-    return c.json({ player: rosterJson(entry, true), matched: how }, how === 'new' ? 201 : 200);
+    const via = t.viaSiteManager(a, 'members');
+    if (entry.pending_since !== null) {
+      // ⏳ written into both Clubs' Activity: the asking one (how), each of the player's own (which Club asks)
+      await t.audit(c, { type: 'roster_request_created', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: via, targetPlayerId: playerId, detail: how });
+      for (const other of approval.others) {
+        await t.audit(c, { type: 'roster_request_created', spaceId: other, actorUserId: who.user.id, targetPlayerId: playerId, detail: `from:${a.space.id}` });
+      }
+    } else {
+      await t.audit(c, { type: 'club_player_added', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: via, targetPlayerId: playerId, detail: how === 'asked' ? 'existing' : how });
+    }
+    if (linkedTo) await t.audit(c, { type: 'player_account_linked', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: via, targetUserId: linkedTo, targetPlayerId: playerId });
+    const pending = entry.pending_since !== null;
+    return c.json({ player: rosterJson(entry, { superManager: a.actor.siteManager }), matched: how, ...(pending ? { pending: true } : {}) }, how === 'new' ? 201 : 200);
   });
 
   // POST /spaces/:spaceId/players/:playerId/update { name?, active?, email?, phone? } - renames them in this Club,
   // takes them off (active: false) or puts them back on its roster - games stay either way. Contact details: only
-  // someone who manages every Club the player is in, or a super manager (the player is one person everywhere).
+  // someone who manages every Club the player is in, or a super manager (the player is one person everywhere) - and,
+  // once the player has games or an account, only the OWNER of every one of those Clubs (A5.1, 2026-12-09, the signed-in
+  // night test: a manager moved a player's email to his sock puppet's address). A new email counts once the link sent
+  // to it is opened (the old address is told - A5.2); a phone, or an email removed, at once. Each change is its own
+  // Activity line ("contact:<change id>": who, and the masked values - A5.4).
   app.post('/spaces/:spaceId/players/:playerId/update', async (c) => {
     const who = await t.signedIn(c);
     await t.manageLimits(c, who);
@@ -498,8 +604,14 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     const email = body.email === undefined ? undefined : optionalEmail(body, 'email');
     const phone = body.phone === undefined ? undefined : optionalPhone(body, 'phone');
     const d = h.deps(c);
-    if (contactChange && !a.actor.siteManager && !(await managesAllClubsOf(d.db, who.user.id, target.player_id))) {
-      throw forbidden("This player also plays in Clubs you don't manage: a super manager can change their contact details.");
+    if (contactChange && !a.actor.siteManager) {
+      const guarded = target.user_id !== null || (await hasGames(d.db, target.player_id));
+      if (guarded && !(await ownsAllClubsOf(d.db, who.user.id, target.player_id))) {
+        throw new ApiError(403, 'contact_owner_only', 'This player has games or an account: only the owner of every Club they play in (or a super manager) can change their email or phone. Ask the owner.');
+      }
+      if (!guarded && !(await managesAllClubsOf(d.db, who.user.id, target.player_id))) {
+        throw forbidden("This player also plays in Clubs you don't manage: a super manager can change their contact details.");
+      }
     }
     const details: string[] = [];
     if (name !== null || active !== null) {
@@ -512,29 +624,63 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
       if (name !== null) details.push('name');
       if (active !== null) details.push(active ? 'active' : 'inactive');
     }
+    let emailPending: { to: string | null; expiresAt: number } | null = null;
     if (contactChange) {
-      await setContacts(d.db, target.player_id, email, phone, d.now());
-      details.push('contact');
+      const before = await currentPlayer(d.db, target.player_id);
+      if (!before) throw t.raced();
+      const base = { playerId: before.id, spaceId: a.space.id, actorId: who.user.id, now: d.now() };
+      const serial = formatSerial(a.space.serial);
+      if (phone !== undefined && phone !== before.phone_norm) {
+        details.push(`contact:${await applyContactNow(d.db, { ...base, kind: 'phone', oldValue: before.phone_norm, newValue: phone })}`);
+      }
+      if (email === null && before.email_norm !== null) {
+        details.push(`contact:${await applyContactNow(d.db, { ...base, kind: 'email', oldValue: before.email_norm, newValue: null })}`);
+        const old = before.email_norm;
+        h.afterAnswer(c, 'sending email', () => d.email.send(playerEmailNoticeEmail(old, d.config.appOrigin, serial, true)));
+      } else if (email && email !== before.email_norm) {
+        const asked = await requestEmailChange(d.db, { ...base, oldEmail: before.email_norm, newEmail: email });
+        details.push(`contact:${asked.id}`);
+        emailPending = { to: maskEmail(email), expiresAt: asked.expiresAt };
+        const link = `${d.config.appOrigin}/verify-email?for=player&token=${asked.token}`;
+        const old = before.email_norm;
+        h.afterAnswer(c, 'sending email', async () => {
+          await d.email.send(playerEmailConfirmEmail(email, link, serial));
+          if (old) await d.email.send(playerEmailNoticeEmail(old, d.config.appOrigin, serial, false));
+        });
+      }
     }
     for (const detail of details) {
       await t.audit(c, { type: 'club_player_updated', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: t.viaSiteManager(a, 'members'), targetPlayerId: target.player_id, detail });
     }
     const entry = await rosterEntry(d.db, a.space.id, target.player_id);
     if (!entry) throw t.raced();
-    return c.json({ player: rosterJson(entry, true) });
+    emailPending = emailPending ?? (await waitingEmailsOf(d.db, [target.player_id], d.now())).get(target.player_id) ?? null;
+    return c.json({ player: rosterJson(entry, { superManager: a.actor.siteManager, emailPending }), ...(emailPending ? { emailPending } : {}) });
   });
 
   // ---- one person across Clubs ---------------------------------------------------------------
 
-  // GET /players/me - the player linked to my account (linking one first, from my side, when a player's address is
-  // my confirmed one and nothing contradicts), with my Clubs and my rating. { player: null } when there is none.
+  // GET /players/me - the player linked to my account, with my Clubs (each: `member` - am I in that Club; the Clubs I'm
+  // not in offer "Remove me from this roster" - A6.4) and my rating. Nothing links by itself any more (A5.3, 2026-12-09,
+  // the signed-in night test: a sock puppet whose address a manager typed in linked itself to a player's history):
+  // with no player yet, `suggestion` - 🔗 "Is this you?" (their name in a Club, that Club) - which I ask a manager of
+  // that Club to confirm (POST /players/:id/claim). { player: null, suggestion: null } when there's neither.
   app.get('/players/me', async (c) => {
     const who = await t.signedIn(c);
     await t.readLimits(c, who);
-    const { player, linked } = await linkMyPlayer(db(c), who.user, now(c));
-    if (linked && player) await t.audit(c, { type: 'player_account_linked', spaceId: null, actorUserId: who.user.id, targetUserId: who.user.id, targetPlayerId: player.id });
-    if (!player) return c.json({ player: null });
-    return c.json({ player: await playerSummary(c, who, player, 'all') });
+    const player = await myPlayer(db(c), who.user.id);
+    if (!player) {
+      const s = await linkSuggestion(db(c), who.user);
+      return c.json({
+        player: null,
+        suggestion: s
+          ? { playerId: s.player_id, name: s.name, club: { id: s.space_id, name: s.space_name, serial: formatSerial(s.serial) }, requested: s.request === 'pending' }
+          : null,
+      });
+    }
+    const summary = await playerSummary(c, who, player, 'all');
+    const mine = new Set((await listMySpaces(db(c), who.user.id)).map((s) => s.id));
+    return c.json({ player: { ...summary, clubs: summary.clubs.map((x) => ({ ...x, member: mine.has(x.id) })) }, suggestion: null });
   });
 
   // GET /players/:playerId - one player as the caller may see them (decision 4, narrowed: their own Clubs only,
@@ -996,9 +1142,13 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
   }
 
   // POST /imports { label?, timeZone? } - starts staging a local backup (a temporary Club nobody sees as a Club):
-  // 201 { import }. At most 3 staged at once per person.
+  // 201 { import }. At most 3 staged at once per person. Owners and managers of a Club, and super managers, only (A6.3,
+  // 2026-12-09: anyone signed in could, and an import's automatic matches look players up by email and phone).
   app.post('/imports', async (c) => {
     const who = await t.signedIn(c);
+    if (!who.actor.siteManager && !(await adminOfAClub(db(c), who.user.id))) {
+      throw forbidden('Only the owner or a manager of a Club can import a backup.');
+    }
     await h.limit(c, ['importCreateUser', who.user.id]);
     const body = await t.input(c, ['label', 'timeZone']);
     const label = optionalText(body, 'label', 80);
@@ -1091,6 +1241,12 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     };
     const clubs = new Map<string, { id: string; name: string; serial: string | null; matched: Set<string> }>();
     for (const r of rosters) if (!clubs.has(r.space_id)) clubs.set(r.space_id, { id: r.space_id, name: r.space_name, serial: formatSerial(r.serial), matched: new Set() });
+    // (an automatic match who plays in a Club the uploader doesn't manage: "a player with this email exists - ask to add
+    // them?" - merged, their place waits for their Accept; nothing else about them - A6.3, 2026-12-09)
+    const askToAdd = new Set<string>();
+    if (!who.actor.siteManager) {
+      for (const id of new Set(auto.values())) if ((await clubsNotManagedBy(d.db, who.user.id, id, '')).length) askToAdd.add(id);
+    }
     const out = players.map((p) => {
       const found = candidatesOf(p);
       const autoId = auto.get(p.name_key) ?? null;
@@ -1104,7 +1260,7 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
         games: p.games,
         contact: { email: p.email_norm, phone: p.phone_norm },
         mappedPlayerId: p.mapped_player_id,
-        automatic: autoId ? { playerId: autoId, visible: visibleIds.has(autoId) } : null,
+        automatic: autoId ? { playerId: autoId, visible: visibleIds.has(autoId), askToAdd: askToAdd.has(autoId) } : null,
         candidates: [...found].map(([id, how]) => {
           const places = byPlayer.get(id) ?? [];
           return {
@@ -1221,8 +1377,11 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     const takenBy = new Map(current.filter((r) => r.active === 1).map((r) => [nameKey(r.name), r.player_id]));
     const created: Array<{ key: string; id: string; name: string; email: string | null; phone: string | null }> = [];
     const mapped: Array<{ key: string; id: string }> = [];
-    const rosterRows: Array<{ id: string; name: string; nameKey: string }> = [];
+    const rosterRows: Array<{ id: string; name: string; nameKey: string; pending?: boolean }> = [];
     const map = new Map<string, { id: string; name: string }>();
+    // (⏳ players of Clubs the uploader doesn't manage - their automatic match: on the roster once they accept, as when
+    // added one by one; a ⏳ Club waiting for approval takes none of them - A6, 2026-12-09)
+    const waiting: Array<{ id: string; others: string[]; auto: boolean }> = [];
     for (const [key, choice] of plan) {
       const p = byKey.get(key)!;
       // A retry reuses the player an earlier attempt made for a "new" one - only while it's still one this uploader
@@ -1243,7 +1402,16 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
           throw new ApiError(409, 'conflict', `"${rosterName}" is another player's name in that Club: map them to that player, or give a name.`, { field: `players[${i}].name` });
         }
         takenBy.set(nameKey(rosterName), id);
-        rosterRows.push({ id, name: rosterName, nameKey: nameKey(rosterName) });
+        let pending = false;
+        if (choice.kind === 'existing' && !there && !a.actor.siteManager) {
+          const others = await otherClubsOf(d.db, id, spaceId);
+          if (others.length && a.space.ratings_mode === 'pending') {
+            throw new ApiError(403, 'club_pending_approval', "That Club waits for a super manager's approval: until then it can't take players who play in other Clubs - map them as new players.");
+          }
+          pending = others.length > 0 && (await clubsNotManagedBy(d.db, who.user.id, id, spaceId)).length > 0;
+          if (pending) waiting.push({ id, others, auto: auto.get(key) === id });
+        }
+        rosterRows.push({ id, name: rosterName, nameKey: nameKey(rosterName), pending });
       }
       if (choice.kind === 'new' && !reused) created.push({ key, id, name: choice.name, email: p.email_norm, phone: p.phone_norm });
       else mapped.push({ key, id });
@@ -1252,6 +1420,10 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     if (!(await applyPlayerMapping(d.db, { importId: imp.id, spaceId, actor: a.actor, now: d.now(), created, mapped, roster: rosterRows }))) {
       t.need(await t.access(c, who, { spaceId }), 'write');
       throw t.raced();
+    }
+    for (const w of waiting) {
+      await t.audit(c, { type: 'roster_request_created', spaceId, actorUserId: who.user.id, targetPlayerId: w.id, detail: w.auto ? 'auto' : 'existing' });
+      for (const other of w.others) await t.audit(c, { type: 'roster_request_created', spaceId: other, actorUserId: who.user.id, targetPlayerId: w.id, detail: `from:${spaceId}` });
     }
     // The games, a page at a time (oldest first): their day sessions, duplicates skipped.
     let added = 0;

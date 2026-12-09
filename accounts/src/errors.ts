@@ -27,6 +27,10 @@ export type ErrorCode =
   | 'quota_exceeded'
   | 'storage_full'
   | 'busy'
+  // 🔐 a player's identity (2026-12-09 - docs/clubs-api.md): a played or linked player's email/phone is the owner's to
+  // change; a ⏳ Club waiting for approval takes no player of another Club
+  | 'contact_owner_only'
+  | 'club_pending_approval'
   // passkeys - see docs/passkeys.md
   | 'passkey_failed'
   | 'passkey_expired'

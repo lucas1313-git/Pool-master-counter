@@ -1167,3 +1167,12 @@ Not part of the app - helpers for testing and for running this machine's own cop
   Leaderboard from the server's numbers; a player's history across two Clubs with head-to-head, and only what
   the server returns; 💾 Restore → an import → /manage?import=<id>; a player's device posting nothing; no page
   errors. ~4 min. `node tests/probe_clubs_app.js`.
+- **probe_player_identity.js** — 🔐 a player's identity on the pages (2026-12-09, the signed-in night test: a
+  manager took over a player by moving her email to his sock puppet's address, and pulled players of other Clubs
+  into his own), against the real accounts backend (port 5840 or IDENTITY_PORT; ports 5840-5859): a manager's change
+  of a played player's email refused ("…Ask the owner."); the owner's change "waiting for confirmation at
+  d***@example.com", confirmed from the link on verify-email?for=player, the Activity line naming the player with
+  both addresses masked; "🔗 Is this you?" on the account page and a manager's "Yes, link them"; a player of another
+  Club added by email and phone "⏳ Waiting for their Accept", accepted on her account page; "a player with this
+  email exists - ask to add them?" accepted by that Club's owner on /manage; "Remove me from this roster"; 390px; no
+  page errors. ~1 min. `node tests/probe_player_identity.js [shots]` (once: `cd accounts && npm ci`).

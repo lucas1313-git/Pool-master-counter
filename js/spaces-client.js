@@ -198,7 +198,11 @@
     busy: ["manage.errBusy", "Busy right now. Please try again in a moment."],
     storage_full: ["manage.errStorageFull", "The online database is full. Please tell a super manager."],
     // (2026-12-07, the security review: a Club's games have their own room - 413 quota_exceeded past it)
-    quota_exceeded: ["manage.errQuota", "This Club has no room for more games. Nothing was added: a super manager can raise its limit."]
+    quota_exceeded: ["manage.errQuota", "This Club has no room for more games. Nothing was added: a super manager can raise its limit."],
+    // (🔐 2026-12-09, the signed-in night test: a played or linked player's email and phone are the owner's; a ⏳ Club
+    // takes no player of another Club)
+    contact_owner_only: ["manage.errContactOwnerOnly", "This player has games or an account: only the owner of every Club they play in can change their email or phone. Ask the owner."],
+    club_pending_approval: ["manage.errClubPendingApproval", "This Club waits for a super manager's approval: until then it can't add players who play in other Clubs."]
   };
   function words(err, ctx) {
     var code = err && err.error, field = err && typeof err.field === "string" ? err.field : "";
@@ -356,7 +360,14 @@
     player_account_linked: ["manage.evAccountLinked", "{{target}}'s account was linked to their player"],
     player_account_unlinked: ["manage.evAccountUnlinked", "{{actor}} unlinked {{target}}'s account from a player"],
     super_manager_named: ["admin.evSuperNamed", "{{actor}} named {{target}} a super manager"],
-    super_manager_removed: ["admin.evSuperRemoved", "{{actor}} removed {{target}} as a super manager"]
+    super_manager_removed: ["admin.evSuperRemoved", "{{actor}} removed {{target}} as a super manager"],
+    // (🔐 2026-12-09: a player of another Club asked for, and answered; a player who took herself off; "Is this you?")
+    roster_request_created: ["manage.evRosterAsked", "{{actor}} asked to add a player who plays in another Club"],
+    roster_request_accepted: ["manage.evRosterAccepted", "{{actor}} accepted a player's place on a roster"],
+    roster_request_declined: ["manage.evRosterDeclined", "{{actor}} turned down a player's place on a roster"],
+    club_player_left: ["manage.evPlayerLeftRoster", "{{actor}} took their player off the roster"],
+    player_link_requested: ["manage.evLinkAsked", "{{actor}} asked to be linked to a player"],
+    player_link_declined: ["manage.evLinkDeclined", "{{actor}} turned down {{target}}'s request to be linked to a player"]
   };
   var BY_DETAIL = {
     // (🎱 game starters since 2026-12-08 - said in words, never the bare "member_role_changed" / "invite_created" the
@@ -374,12 +385,64 @@
   // (details that carry an id after their kind - "previous:<user>", "import:<id>" - by their kind)
   var BY_PREFIX = {
     owner_transferred: { previous: ["manage.evHandoverAccepted", "{{actor}} accepted the hand-over and owns the Club now"] },
+    // (🔐 since 2026-12-09 one line per email or phone changed: "contact:<change id>")
+    club_player_updated: { contact: ["manage.evPlayerContact", "{{actor}} changed a player's contact details"] },
     space_created: { "import": ["manage.evCreatedFromImport", "{{actor}} created the Club from a backup"] }
   };
   // (2026-12-09: events the server says more about - ev.info, accounts/src/event-extras.ts: whose game, which players,
   // who was merged into whom - in their own words. Each entry: function (ev, someone) → [key, fallback, vars] or null
   // to fall back to the plain line. One entry per kind; add yours here.)
-  var EVENT_INFO = {};
+  var EVENT_INFO = {
+    // 🔐 a player's email or phone changed - who, and both values masked ("k***@example.com", "•••• 1234"): the
+    // 'contact' detail only (accounts/src/player-identity.ts identityEvents)
+    club_player_updated: function (ev, someone) {
+      var i = ev.info || {}, kind = String(ev.detail || "").split(":")[0];
+      if (kind !== "contact" || (i.field !== "email" && i.field !== "phone") || !i.playerName) return null;
+      var vars = { actor: someone(ev.actor), player: who(i.playerName), from: who(i.from || ""), to: who(i.to || "") }, email = i.field === "email";
+      if (!i.to) return email ? ["manage.evEmailRemoved", "{{actor}} removed {{player}}'s email ({{from}})", vars] : ["manage.evPhoneRemoved", "{{actor}} removed {{player}}'s phone ({{from}})", vars];
+      if (!i.from) return email ? ["manage.evEmailSet", "{{actor}} gave {{player}} the email {{to}}", vars] : ["manage.evPhoneSet", "{{actor}} gave {{player}} the phone {{to}}", vars];
+      if (!email) return ["manage.evPhoneChanged", "{{actor}} changed {{player}}'s phone from {{from}} to {{to}}", vars];
+      if (i.state === "waiting" && !(typeof i.expiresAt === "number" && i.expiresAt <= Date.now())) return ["manage.evEmailWaiting", "{{actor}} changed {{player}}'s email from {{from}} to {{to}} - waiting for its confirmation", vars];
+      if (i.state === "confirmed") return ["manage.evEmailConfirmed", "{{actor}} changed {{player}}'s email from {{from}} to {{to}} - confirmed", vars];
+      if (i.state === "waiting" || i.state === "replaced") return ["manage.evEmailNotConfirmed", "{{actor}} asked to change {{player}}'s email from {{from}} to {{to}} - never confirmed", vars];
+      return ["manage.evEmailChanged", "{{actor}} changed {{player}}'s email from {{from}} to {{to}}", vars];
+    },
+    // ⏳ a player of another Club asked for: in the asking Club, waiting; in her own Clubs, which Club asks
+    roster_request_created: function (ev, someone) {
+      var i = ev.info || {};
+      if (!i.playerName) return null;
+      if (i.club && typeof i.club.name === "string") return ["manage.evRosterAskedFrom", "{{actor}} asked to add {{player}} to {{club}}", { actor: someone(ev.actor), player: who(i.playerName), club: who(i.club.name) }];
+      return ["manage.evRosterAskedHere", "{{actor}} asked to add {{player}} - waiting for their Accept", { actor: someone(ev.actor), player: who(i.playerName) }];
+    },
+    roster_request_accepted: function (ev, someone) {
+      var i = ev.info || {};
+      if (!i.playerName) return null;
+      if (i.club && typeof i.club.name === "string") return ["manage.evRosterAcceptedFrom", "{{actor}} let {{player}} join {{club}}", { actor: someone(ev.actor), player: who(i.playerName), club: who(i.club.name) }];
+      return ["manage.evRosterAcceptedHere", "{{actor}} said yes: {{player}} is on the roster now", { actor: someone(ev.actor), player: who(i.playerName) }];
+    },
+    roster_request_declined: function (ev, someone) {
+      var i = ev.info || {};
+      if (!i.playerName) return null;
+      if (i.club && typeof i.club.name === "string") return ["manage.evRosterDeclinedFrom", "{{actor}} turned down adding {{player}} to {{club}}", { actor: someone(ev.actor), player: who(i.playerName), club: who(i.club.name) }];
+      return ["manage.evRosterDeclinedHere", "{{actor}} said no: {{player}} isn't on the roster", { actor: someone(ev.actor), player: who(i.playerName) }];
+    },
+    club_player_left: function (ev, someone) {
+      var i = ev.info || {};
+      return i.playerName ? ["manage.evPlayerLeftNamed", "{{actor}} took their player {{player}} off the roster", { actor: someone(ev.actor), player: who(i.playerName) }] : null;
+    },
+    player_link_requested: function (ev, someone) {
+      var i = ev.info || {};
+      return i.playerName ? ["manage.evLinkAskedNamed", "{{actor}} asked to be linked to {{player}}", { actor: someone(ev.actor), player: who(i.playerName) }] : null;
+    },
+    player_link_declined: function (ev, someone) {
+      var i = ev.info || {};
+      return i.playerName ? ["manage.evLinkDeclinedNamed", "{{actor}} turned down {{target}}'s request to be linked to {{player}}", { actor: someone(ev.actor), target: someone(ev.target), player: who(i.playerName) }] : null;
+    },
+    // (B5.4: someone who joined, linked to their own player's name here by itself)
+    player_linked: function (ev, someone) {
+      return ev.info && ev.info.own === true ? ["manage.evLinkedOwn", "{{target}} was linked to their own player's name here", { target: someone(ev.target) }] : null;
+    }
+  };
   function eventWords(type, detail) {
     var has = Object.prototype.hasOwnProperty, kind = detail.split(":")[0];
     if (detail.indexOf(":") > 0 && has.call(BY_PREFIX, type) && has.call(BY_PREFIX[type], kind)) return BY_PREFIX[type][kind];
@@ -1051,8 +1114,19 @@
         var hint = say(el("p", "hint roster-ratings-hint"), "manage.rosterRatingsHint", "Ratings and histories count the games in the online database. To bring in this Club's earlier games: on the scoreboard, ☁️ Where your data lives › 🏛 Send this Club's past games.");
         body.appendChild(hint);
       }
-      if (!on.length) body.appendChild(say(el("p", "empty"), "manage.rosterEmpty", "No players on this roster yet."));
-      else body.appendChild(rosterList(on, c));
+      // (B5.3, 2026-12-09, the owner: "show members inside the Players list with their role badge, so a manager sees one
+      // list" - a member is their roster row when linked to it (their account, or their scoreboard name); the others
+      // are rows of their own, at the end)
+      var members = c.members && Array.isArray(v.members) ? v.members.filter(function (m) { return m && isId(m.userId); }) : [];
+      var memberOf = function (p) {
+        return members.filter(function (m) { return m.userId === p.memberUserId; })[0] ||
+          members.filter(function (m) { return m.playerName && nameKey(m.playerName) === nameKey(p.name); })[0] || null;
+      };
+      var placed = {};
+      players.forEach(function (p) { var m = memberOf(p); if (m) placed[m.userId] = true; });
+      var loose = members.filter(function (m) { return !placed[m.userId]; });
+      if (!on.length && !loose.length) body.appendChild(say(el("p", "empty"), "manage.rosterEmpty", "No players on this roster yet."));
+      else body.appendChild(rosterList(on, c, memberOf, loose));
       if (off.length) {
         var more = el("details", "more off-roster");
         more.appendChild(say(el("summary"), "manage.rosterOffList", "Taken off the roster ({{n}})", { n: off.length }));
@@ -1060,16 +1134,24 @@
         body.appendChild(more);
       }
     }
-    function rosterList(list, c) {
+    function rosterList(list, c, memberOf, loose) {
       var ul = el("ul", "rows roster");
       list.forEach(function (p) {
         var li = el("li");
         li.setAttribute("data-player", p.playerId);
+        var m = memberOf ? memberOf(p) : null;
         add(li, add(el("div", "row-main"), el("bdi", "row-title", p.name),
-          p.member === true ? say(el("span", "badge state-approved"), "manage.rosterMember", "Has an account here") : null,
-          !p.active ? say(el("span", "badge state-other"), "manage.rosterOff", "Off the roster") : null),
-          add(el("div", "row-sub"), ratingLine(p)));
+          m ? roleBadge(m.role) : p.member === true ? say(el("span", "badge state-approved"), "manage.rosterMember", "Has an account here") : null,
+          // (⏳ a player of another Club, waiting for their - or their Club owner's - Accept; one who took herself off)
+          p.pending === true ? say(el("span", "badge state-pending"), "manage.rosterWaiting", "⏳ Waiting for their Accept") : null,
+          p.left === true ? say(el("span", "badge state-other"), "manage.rosterLeft", "Took themselves off") : null,
+          !p.active && p.left !== true ? say(el("span", "badge state-other"), "manage.rosterOff", "Off the roster") : null),
+          p.pending === true ? say(el("div", "row-sub"), "manage.rosterWaitingHelp", "They play in another Club: they join this roster once they - or that Club's owner - accept. Their games here don't count until then.")
+            : add(el("div", "row-sub"), ratingLine(p)));
         if (p.contact && typeof p.contact === "object") li.appendChild(contactLine(p.contact));
+        // (🔐 a new email waits for the link sent to it - 2026-12-09)
+        if (p.emailPending && typeof p.emailPending.to === "string") li.appendChild(sentence(el("div", "row-sub"), "manage.emailWaiting", "Waiting for confirmation at {{to}}", { to: who(p.emailPending.to) }));
+        if (c.members && Array.isArray(p.linkRequests)) p.linkRequests.forEach(function (q) { if (q && isId(q.userId)) li.appendChild(linkRequestRow(p, q)); });
         if (c.members) {
           var row = el("div", "row-actions");
           var edit = button("small-btn", "manage.playerEdit", "Edit…");
@@ -1084,7 +1166,45 @@
         }
         ul.appendChild(li);
       });
+      // (members with no player here: their role, and their scoreboard name if they have one)
+      (loose || []).forEach(function (m) {
+        var li = el("li", "member-row");
+        li.setAttribute("data-member", m.userId);
+        add(li, add(el("div", "row-main"), el("bdi", "row-title", personName(m)), roleBadge(m.role)),
+          m.playerName ? sentence(el("div", "row-sub"), "manage.linkedAs", "on the scoreboard: {{player}}", { player: who(m.playerName) })
+            : say(el("div", "row-sub"), "manage.memberNoPlayer", "no player name yet"));
+        ul.appendChild(li);
+      });
       return ul;
+    }
+    // 🔗 "Is this you?" - an account says it's this player (A5.3): a manager confirms (it's linked) or declines
+    function linkRequestRow(p, q) {
+      var box = el("div", "row-sub link-request");
+      box.appendChild(sentence(el("p"), "manage.linkAsks", "🔗 {{account}} says they are {{name}}", { account: who(personName(q)), name: who(p.name) }));
+      if (q.name && q.email) box.appendChild(el("bdi", "muted small", q.email));
+      var row = el("div", "row-actions");
+      var yes = button("small-btn go", "manage.linkConfirm", "Yes, link them");
+      var no = button("small-btn danger", "manage.linkDecline", "No");
+      var answer = function (btn, how, w) {
+        busy(btn, true);
+        A.api("POST", path("spaces", id, "players", p.playerId, "link-requests", q.userId, how), {}).then(function (r) {
+          busy(btn, false);
+          if (r.ok) return loadPlayers().then(function () { notes("roster", "ok", w); });
+          if (signedOut(r)) return toSignIn();
+          return loadPlayers().then(function () { notes("roster", "error", words(r.error)); });
+        });
+      };
+      yes.addEventListener("click", function () { answer(yes, "confirm", ["manage.linkConfirmed", "{{name}} is linked to their account now.", { name: who(p.name) }]); });
+      no.addEventListener("click", function () {
+        confirmBox(box, {
+          words: ["manage.linkDeclineAsk", "Turn down {{account}}'s request? They won't be offered {{name}} again.", { account: who(personName(q)), name: who(p.name) }],
+          yes: ["manage.linkDecline", "No"],
+          onYes: function () { answer(no, "decline", ["manage.linkDeclined", "Turned down."]); }
+        });
+      });
+      add(row, yes, no);
+      box.appendChild(row);
+      return box;
     }
     // ➕ add a player (2026-12-07, the owner: "i need to be able to add players to a club without having their email or
     // phone numbers"): a name is enough. The candidates first (decision 1 - among the players this manager may see);
@@ -1127,11 +1247,13 @@
           busy(go, false);
           if (!r.ok) return addFailed(r);
           var list = (Array.isArray(r.data.candidates) ? r.data.candidates : []).filter(function (x) { return x && isId(x.playerId); });
+          // (someone in a Club this manager doesn't manage has this email or phone: only that - 2026-12-09, A6.3)
+          var unseen = (Array.isArray(r.data.candidates) ? r.data.candidates : []).filter(function (x) { return x && x.askToAdd === true && x.playerId === null; })[0] || null;
           var auto = list.filter(function (x) { return x.automatic === true; })[0];
           if (auto && auto.onThisRoster) return notes("contacts", "info", ["manage.addAlreadyHere", "{{name}} is already on this roster (the same email and phone).", { name: who(auto.name) }]);
-          if (auto) return addNow(q, go);
-          if (!list.some(function (x) { return !x.onThisRoster; })) return addNow(q, go);
-          showPicker(n, q, list);
+          if (auto || (unseen && unseen.automatic === true)) return addNow(q, go);
+          if (!unseen && !list.some(function (x) { return !x.onThisRoster; })) return addNow(q, go);
+          showPicker(n, q, list, unseen);
         });
       });
       return box;
@@ -1158,6 +1280,13 @@
         var p = r.data.player || {}, pname = typeof p.name === "string" ? p.name : body.name;
         if (addForm.typed) [addForm.name, addForm.email, addForm.phone].forEach(function (x) { x.input.value = ""; x.clear(); });
         clear(addForm.picker);
+        // (⏳ a player of another Club: on the roster once they - or that Club's owner - accept; not on the scoreboard yet)
+        if (r.data.pending === true) {
+          return loadPlayers().then(function () {
+            notes("contacts", "info", ["manage.addedWaiting", "{{name}} plays in another Club: asked. They join this roster once they - or that Club's owner - accept.", { name: who(pname) }]);
+            decideNext();
+          });
+        }
         var w = r.data.matched === "auto" ? ["manage.addedAuto", "{{name}} is on the roster now: the same email and phone as a player already known, so their history comes along.", { name: who(pname) }]
           : r.data.matched === "existing" ? ["manage.addedExisting", "{{name}} is on the roster now, with their history.", { name: who(pname) }]
           : ["manage.addedNew", "{{name}} is on the roster now, as a new player.", { name: who(pname) }];
@@ -1183,7 +1312,7 @@
       if (x) showPicker(x.name, x.q, x.list);
     }
     // the candidates: pick one ("This one") or a new player
-    function showPicker(name, q, list) {
+    function showPicker(name, q, list, unseen) {
       var pk = clear(addForm.picker);
       closeConfirm();
       var box = el("div", "confirm calm picker");
@@ -1214,6 +1343,18 @@
         }
         ul.appendChild(add(li, row));
       });
+      if (unseen) {
+        // ("a player with this email exists - ask to add them?": their place waits for their Accept - nothing else shown)
+        var uli = el("li", "unseen");
+        var byPhone = Array.isArray(unseen.match) && unseen.match.indexOf("email") === -1;
+        uli.appendChild(byPhone ? say(el("p"), "manage.candidateExistsPhone", "A player with this phone number already exists in another Club.")
+          : say(el("p"), "manage.candidateExistsEmail", "A player with this email already exists in another Club."));
+        var urow = el("div", "row-actions");
+        var askBtn = button("small-btn go", "manage.candidateAskToAdd", "Ask to add them");
+        askBtn.addEventListener("click", function () { addNow(Object.assign({}, q, { ask: true }), askBtn); });
+        urow.appendChild(askBtn);
+        ul.appendChild(add(uli, urow));
+      }
       box.appendChild(ul);
       var actions = el("div", "row-actions");
       var fresh = button("small-btn", "manage.candidateNew", "No - a new player");
@@ -1241,7 +1382,7 @@
       var email = hasContact ? field("edit", "email", "manage.playerEmail", "Email", { type: "email", max: 254, value: p.contact.email || "" }) : null;
       var phone = hasContact ? field("edit", "phone", "manage.playerPhone", "Phone", { type: "tel", max: 40, value: p.contact.phone || "" }) : null;
       add(f, add(el("div", "fields"), name.box, email && email.box, phone && phone.box));
-      if (hasContact) f.appendChild(say(el("p", "hint"), "manage.playerContactHint", "The contact details are the player's in every Club: you can change them if you manage all of their Clubs."));
+      if (hasContact) f.appendChild(say(el("p", "hint"), "manage.playerContactHint", "The contact details are the player's in every Club. Once they have games or an account, only the owner of all their Clubs changes them; a new email counts once its owner confirms it."));
       var st = el("p", "status");
       st.setAttribute("role", "status");
       f.appendChild(st);
@@ -1259,6 +1400,9 @@
         busy(btn, true);
         return A.api("POST", path("spaces", id, "players", p.playerId, "update"), body).then(function (r) {
           busy(btn, false);
+          if (r.ok && r.data.emailPending && typeof r.data.emailPending.to === "string") {
+            return done(["manage.playerSavedWaiting", "{{name}}: saved. The new email counts once it's confirmed: waiting for confirmation at {{to}}.", { name: w[2].name, to: who(r.data.emailPending.to) }]);
+          }
           if (r.ok) return done(w);
           if (signedOut(r)) return toSignIn();
           var fld = r.error && r.error.field;
@@ -1295,7 +1439,7 @@
       if (unlink) unlink.addEventListener("click", function () {
         if (!unlink.__asked) {
           unlink.__asked = true;
-          return note(st, "info", ["manage.playerUnlinkAsk", "Unlink the account from {{name}}? It links again by itself while its address is the player's. Press again to confirm.", { name: who(p.name) }]);
+          return note(st, "info", ["manage.playerUnlinkAsk", "Unlink the account from {{name}}? It can ask again, and a manager confirms. Press again to confirm.", { name: who(p.name) }]);
         }
         note(st, "", null);
         busy(unlink, true);
@@ -2285,6 +2429,8 @@
       };
       var send = function (body) {
         return A.api("POST", path("spaces", id, "players"), body).then(function (a) {
+          // (⏳ asked - a player of another Club: not on the scoreboard until accepted)
+          if (a.ok && a.data.pending === true) return { dropped: dropped.length ? dropped : null };
           if (a.ok) return { added: a.data.player && typeof a.data.player.name === "string" ? a.data.player.name : body.name, dropped: dropped.length ? dropped : null };
           var next = without(a, body);
           if (next) return send(next);
