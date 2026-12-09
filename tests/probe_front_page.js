@@ -268,7 +268,7 @@ const BUTTONS = [["welcome-play", "play", "welcome.play"], ["welcome-bar", "play
       b = await bare();
       const games = await page.evaluate(() => JSON.parse(localStorage.getItem("poolMasterCounter.state.v2")).gameHistory.length);
       check("...a quick tap on the bottom card: nothing (a pocket's brush)", tapped === 0, tapped);
-      check("...a finger held half a second on the bottom card: its rack (" + b.visibleText.join(" · ") + "), still no banner", games === 1 && b.visibleText.join() === "Player 1,0,Player 2,1" && !b.banner, { games, b });
+      check("...a finger held half a second on the bottom card: its rack (" + b.visibleText.join(" · ") + "), still no banner", games === 1 && b.visibleText.join() === "Player 1,0,Player 2,1,−" && !b.banner, { games, b });
       await page.reload({ waitUntil: "networkidle2" });
       await sleep(1000);
       b = await bare();

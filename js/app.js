@@ -7073,6 +7073,24 @@
     plusZone.appendChild(ballControls.lastElementChild);
     panel.appendChild(plusZone);
 
+    // 🍺 the bar board's − (2026-12-09, the owner: "I need to be able to remove score in bar play"): shown there only
+    // (css), on a card with a rack to its name - this player's last rack taken back, asked first, as ✏️ Fix a
+    // score's − does it (fixScoreTakeBack: the game, its rating change and stats go with it). Unlike ↩, which only
+    // knows the taps since the page opened, it works after a reload, a Club switched, the phone back from a pocket.
+    if (state.currentGame.unit === "rack" && (state.playerWins[player.id] || 0) > 0 && !cloudViewOnly() && !(networkMode === "guest" && !networkHostConnected)) {
+      var barMinus = document.createElement("button");
+      barMinus.type = "button";
+      barMinus.className = "bar-minus";
+      barMinus.textContent = "−";
+      barMinus.setAttribute("aria-label", T("fix.minusAria", { name: player.name }));
+      barMinus.addEventListener("click", function (e) {
+        e.stopPropagation();
+        fixScoreTakeBack(player);
+      });
+      panel.appendChild(barMinus);
+      panel.classList.add("has-bar-minus");
+    }
+
     var runBadge = buildRunStreakBadge(player);
     if (runBadge) panel.appendChild(runBadge);
 

@@ -14381,3 +14381,37 @@ body.bar-mode .player-panel.card-v2 {
   -webkit-user-select: text;
   user-select: text;
 }
+
+/* 🍺 the bar board's − (js/app.js buildIndividualPanel): a round − in the card's top corner, on the bar board only -
+   this player's last rack taken back (asked first) */
+.bar-minus {
+  display: none;
+}
+body.bar-mode .player-panel.card-v2 .bar-minus {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  position: absolute;
+  inset-inline-end: 10px;
+  top: 10px;
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  background: rgba(0, 0, 0, 0.35);
+  color: var(--text-dim);
+  font-size: 2rem;
+  line-height: 1;
+  cursor: pointer;
+  z-index: 3;
+  -webkit-tap-highlight-color: transparent;
+}
+/* (the name keeps clear of it, and stays centred) */
+body.bar-mode .player-panel.card-v2.has-bar-minus .player-name:not(.is-editing) {
+  padding: 0 66px;
+}
+body.bar-mode .player-panel.card-v2 .bar-minus:active {
+  color: var(--text);
+  border-color: var(--accent);
+}

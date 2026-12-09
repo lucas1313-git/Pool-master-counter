@@ -6,6 +6,8 @@
 //   keyboard (Enter) still scores;
 // - a points game on the phone keeps its quick taps;
 // - 🍺 the bar board on the phone: a quick tap on a card: nothing; held on the card: its rack; held on the number: its rack;
+// - 🍺 the bar board's − (2026-12-09, "I need to be able to remove score in bar play"): on a card with a rack only; after
+//   a reload (↩ off) it asks first, then the rack, the game and the − are gone; none on the usual board;
 // - a tablet-size screen with a mouse on the usual board: a click scores as before; on the bar board there too: a click
 //   doesn't, the mouse held half a second does;
 // - no page errors.
@@ -142,6 +144,31 @@ function board(game) {
     await sleep(700);
     check("...held half a second on the card: Bob's rack, once", barHeld === 1 && (await games(bar)) === 1 && (await lastWinner(bar)) === "Bob", { barHeld, games: await games(bar) });
     await calm(bar);
+    // ---- 🍺 the bar board's − ("I need to be able to remove score in bar play"): on the card with a rack, the last rack
+    // taken back after a yes - after a reload too, when ↩ knows nothing any more ----
+    const minusOn = (page) => page.evaluate(() => [...document.querySelectorAll("#scoreboard .player-panel.card-v2")].filter((c) => { const m = c.querySelector(".bar-minus"); return !!m && m.getClientRects().length > 0; }).map((c) => c.querySelector(".player-name").textContent.trim()));
+    const confirmText = (page) => page.evaluate(() => { const o = document.getElementById("confirm-modal-overlay"); return o && !o.classList.contains("hidden") ? o.textContent.replace(/\s+/g, " ").trim() : ""; });
+    const wins = (page, name) => page.evaluate((k, name) => { const st = JSON.parse(localStorage.getItem(k)); const p = st.players.find((x) => x.name === name); return (st.playerWins || {})[p.id] || 0; }, STATE, name);
+    let withMinus = await minusOn(bar);
+    check("🍺 a − on Bob's card (he has a rack), none on Ann's", withMinus.length === 1 && /Bob/.test(withMinus[0]), withMinus);
+    await bar.reload({ waitUntil: "networkidle2" });
+    await sleep(1200);
+    const undoOff = await bar.evaluate(() => document.getElementById("btn-bar-undo").disabled);
+    await bar.tap("#scoreboard .player-panel.card-v2 .bar-minus");
+    await sleep(500);
+    const asked = await confirmText(bar);
+    const beforeYes = await games(bar);
+    await bar.evaluate(() => document.getElementById("btn-confirm-modal-ok").click());
+    await sleep(700);
+    check("...after a reload (↩ has nothing to undo): − asks “Take back Bob's win over Ann…?” - nothing gone before the yes", undoOff && /Take back Bob's win over Ann/.test(asked) && beforeYes === 1, { undoOff, asked, beforeYes });
+    check("...yes: the rack is gone - no game, Bob back to 0, no − left", (await games(bar)) === 0 && (await wins(bar, "Bob")) === 0 && (await minusOn(bar)).length === 0, { games: await games(bar), bob: await wins(bar, "Bob") });
+    at = await spot(bar, "Bob", "card");
+    await bar.touchscreen.touchStart(at.x, at.y);
+    await sleep(750);
+    await bar.touchscreen.touchEnd();
+    await sleep(700);
+    await calm(bar);
+    check("(Bob's rack scored again, for what follows)", (await games(bar)) === 1 && (await wins(bar, "Bob")) === 1, await games(bar));
     at = await spot(bar, "Ann", "number");
     await bar.touchscreen.tap(at.x, at.y);
     await sleep(600);
@@ -160,6 +187,7 @@ function board(game) {
     await desk.mouse.click(at.x, at.y);
     await sleep(700);
     check("a tablet-size screen, the usual board: a click on + scores as before", (await games(desk)) === 1 && (await lastWinner(desk)) === "Ann", await games(desk));
+    check("...and no − on the usual board's cards", (await desk.evaluate(() => [...document.querySelectorAll("#scoreboard .bar-minus")].filter((m) => m.getClientRects().length > 0).length)) === 0);
     const deskBar = await device(DESK, null, true);
     at = await spot(deskBar, "Bob", "card");
     await deskBar.mouse.click(at.x, at.y);
