@@ -423,6 +423,7 @@
       var main = add(el("div", "row-main"), el("bdi", "row-title", a.email),
         a.emailVerified ? S.say(el("span", "badge ok"), "acct.verified", "✓ Confirmed") : S.say(el("span", "badge warn"), "acct.notVerified", "Not confirmed yet"),
         a.disabled ? S.say(el("span", "badge state-deleted"), "admin.disabled", "Disabled") : null,
+        a.noNewClubs === true ? S.say(el("span", "badge state-other"), "admin.noNewClubs", "No new Clubs") : null,
         a.superManager === true ? S.say(el("span", "badge role-owner"), "manage.siteManagerBadge", "Super manager") : null);
       var sub = el("div", "row-sub");
       if (a.name) add(sub, el("bdi", null, a.name), document.createTextNode(" · "));
@@ -459,7 +460,52 @@
           box.appendChild(ul);
         });
       });
-      add(li, add(row, show), box);
+      add(row, show);
+      // 🚫 the brakes (2026-12-09, the signed-in night test: "accounts couldn't be disabled"): Disable (signed out
+      // everywhere, no sign-in, their counted Clubs ⏳) / Enable (their Clubs stay ⏳ - approved one by one on All Clubs),
+      // and No new Clubs. Never on a super manager's row (the server refuses it too) nor my own.
+      var who = typeof a.name === "string" && a.name ? a.name : a.email;
+      var accountChange = function (btn, rest, body, okWords) {
+        S.busy(btn, true);
+        return A.api("POST", S.path("admin", "accounts", a.userId, rest), body).then(function (r) {
+          S.busy(btn, false);
+          if (r.ok) return lists.accounts.load(false).then(function () { S.note($("accountsStatus"), "ok", okWords); });
+          failed(r, $("accountsStatus")); // (a super manager's account: "can't be disabled", said there)
+        });
+      };
+      if (a.superManager !== true && a.userId !== myId) {
+        if (a.disabled === true) {
+          var enable = S.button("small-btn", "admin.enable", "Enable");
+          enable.addEventListener("click", function () {
+            accountChange(enable, "enable", {}, ["admin.enabledDone", "{{name}} can sign in again. Their Clubs stay ⏳ until you approve each one under All Clubs.", { name: S.who(who) }]);
+          });
+          row.appendChild(enable);
+        } else {
+          var disable = S.button("small-btn danger", "admin.disable", "🚫 Disable account…");
+          disable.addEventListener("click", function () {
+            var n = Number(a.countedClubs) || 0;
+            S.confirm(row, {
+              words: n === 0 ? ["admin.disableConfirmNone", "Disable {{name}}? They're signed out everywhere and can't sign in.", { name: S.who(who) }]
+                : n === 1 ? ["admin.disableConfirmOne", "Disable {{name}}? They're signed out everywhere and their Club stops counting.", { name: S.who(who) }]
+                : ["admin.disableConfirm", "Disable {{name}}? They're signed out everywhere and their {{n}} Clubs stop counting.", { name: S.who(who), n: n }],
+              yes: ["admin.disableYes", "Disable"],
+              onYes: function () {
+                return accountChange(disable, "disable", {}, ["admin.disabledDone", "{{name}} is disabled: signed out everywhere, and their Clubs wait for approval.", { name: S.who(who) }]);
+              }
+            });
+          });
+          row.appendChild(disable);
+        }
+        var clubsBrake = S.button("small-btn", a.noNewClubs === true ? "admin.allowNewClubs" : "admin.noNewClubs", a.noNewClubs === true ? "Allow new Clubs" : "No new Clubs");
+        clubsBrake.addEventListener("click", function () {
+          var on = a.noNewClubs !== true;
+          accountChange(clubsBrake, "no-new-clubs", { on: on }, on
+            ? ["admin.noNewClubsDone", "{{name}} can't create Clubs now.", { name: S.who(who) }]
+            : ["admin.newClubsDone", "{{name}} can create Clubs again, as the rules allow.", { name: S.who(who) }]);
+        });
+        row.appendChild(clubsBrake);
+      }
+      add(li, row, box);
       return li;
     }
   });

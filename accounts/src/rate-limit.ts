@@ -94,6 +94,8 @@ export const RATE_LIMITS = {
   managerNoticeUser: { limit: 5, windowMs: DAY }, // ...and per person asking
   managerNoticeAdmin: { limit: 30, windowMs: DAY }, // ...and per site manager, all spaces together
   inviteEmailAddress: { limit: 3, windowMs: DAY }, // invitations to one address
+  starterNoticeSpace: { limit: 20, windowMs: DAY }, // 🎱 "a manager named a game starter", to the Club's owner, per Club
+  clubWaitingNoticeAdmin: { limit: 30, windowMs: DAY }, // ⏳ "a new Club waits for your approval", per super manager
 } satisfies Record<string, RateLimitRule>;
 
 export type RateLimitBucket = keyof typeof RATE_LIMITS;

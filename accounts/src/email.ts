@@ -11,7 +11,7 @@
 import type { Config, EnvVars } from './config.ts';
 
 export interface EmailMessage {
-  kind: 'verify-email' | 'reset-password' | 'manager-request' | 'space-invite' | 'invite-request' | 'passkey-added' | 'club-flags' | 'player-email-confirm' | 'player-email-notice';
+  kind: 'verify-email' | 'reset-password' | 'manager-request' | 'space-invite' | 'invite-request' | 'passkey-added' | 'club-flags' | 'player-email-confirm' | 'player-email-notice' | 'starter-named' | 'club-waiting';
   to: string;
   subject: string;
   text: string;
@@ -422,6 +422,54 @@ export function clubFlagsEmail(to: string, link: string, clubs: Array<{ serial: 
     subject: 'New 🚩 flags on Pool Master Counter Clubs',
     text: `${GREETING}\n\n${lines.join('\n\n')}\n\n${link}\n\n${after}\n\nPool Master Counter`,
     html: layout(title, GREETING, lines, 'Open 🛡 Site admin', link, after),
+    link,
+  };
+}
+
+/**
+ * 🎱 "A manager named a game starter in your Club" (2026-12-09, the signed-in night test: a manager could invite
+ * sock-puppet game starters - who score the Club's games). To the Club's owner, each time a manager (not the owner, not
+ * a super manager) invites someone as a game starter, makes a player one, or lets someone in as one. Only what we made:
+ * the Club's number (C-000123, never its name - anyone can name a Club anything), the role and the management page;
+ * who it is shows there, after signing in.
+ */
+export function starterNamedEmail(to: string, link: string, serial: string | null): EmailMessage {
+  const title = 'A game starter was named in your Club';
+  const club = serial ? `your Pool Master Counter Club № ${serial}` : 'one of your Pool Master Counter Clubs';
+  const lines = [
+    `A manager of ${club} named a 🎱 game starter: someone who starts and scores its games.`,
+    'Sign in and open the management page to see who it is. As the owner, you can change their role or remove them there.',
+  ];
+  const after = "If you didn't expect it, check the Club's members and its activity on the management page.";
+  return {
+    kind: 'starter-named',
+    to,
+    subject: 'A game starter was named in your Club - Pool Master Counter',
+    text: `${GREETING}\n\n${lines.join('\n\n')}\n\n${link}\n\n${after}\n\nPool Master Counter`,
+    html: layout(title, GREETING, lines, 'Open the management page', link, after),
+    link,
+  };
+}
+
+/**
+ * ⏳ "A new Club is waiting for your approval" (2026-12-09, the signed-in night test: nobody alerted the super admin). To
+ * every super manager whose rights are on, once, when a Club is created whose games wait for approval
+ * (NEW_CLUB_RATINGS "approval"). Its number only (never its name or its owner's - typed text), and the way to 🌐 All
+ * Clubs on the management page, where it's approved or left out.
+ */
+export function clubWaitingEmail(to: string, link: string, serial: string | null): EmailMessage {
+  const title = 'A new Club is waiting for your approval';
+  const lines = [
+    `A new Club${serial ? ` (№ ${serial})` : ''} was created on Pool Master Counter. Its games don't count for ratings until a super manager approves it.`,
+    'Sign in and open All Clubs on the management page to see it, then approve it or leave it out of the ratings.',
+  ];
+  const after = 'Nothing counts for ratings until someone approves it.';
+  return {
+    kind: 'club-waiting',
+    to,
+    subject: 'A new Club is waiting for your approval - Pool Master Counter',
+    text: `${GREETING}\n\n${lines.join('\n\n')}\n\n${link}\n\n${after}\n\nPool Master Counter`,
+    html: layout(title, GREETING, lines, 'Open All Clubs', link, after),
     link,
   };
 }

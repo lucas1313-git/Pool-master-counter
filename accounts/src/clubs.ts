@@ -138,7 +138,7 @@ import {
 import { aliasesOf, liveClubsOf, mergedIntoRoster, mergedName, removedOf, type MergedFromRow } from './player-merges.ts';
 import { DEFAULT_RATING, gameWeight, leagueMatchWeight, replayRatings } from './rating.ts';
 import { hasGamesHere, nameReserved, renameStatement, wasNames } from './activity.ts';
-import { adminOfAClub, createSpace, countMemberships, listMySpaces, MAX_MEMBERSHIPS_PER_USER, storageUsed, type SpaceEvent } from './space-store.ts';
+import { managesAnyClub, createSpace, countMemberships, listMySpaces, MAX_MEMBERSHIPS_PER_USER, storageUsed, type SpaceEvent } from './space-store.ts';
 import type { Access, Perm, RouteHelpers, Who } from './spaces.ts';
 import { listSuperManagers, nameSuperManager, removeSuperManager, superManagerActive } from './super-managers.ts';
 import type { Config } from './config.ts';
@@ -1275,7 +1275,7 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
   // 2026-12-09: anyone signed in could, and an import's automatic matches look players up by email and phone).
   app.post('/imports', async (c) => {
     const who = await t.signedIn(c);
-    if (!who.actor.siteManager && !(await adminOfAClub(db(c), who.user.id))) {
+    if (!who.actor.siteManager && !(await managesAnyClub(db(c), who.user.id))) {
       throw forbidden('Only the owner or a manager of a Club can import a backup.');
     }
     await h.limit(c, ['importCreateUser', who.user.id]);
