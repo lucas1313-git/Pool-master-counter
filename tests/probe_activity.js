@@ -166,9 +166,10 @@ async function resetPassword(u, password) {
     await call(olive, "POST", "spaces/" + sid + "/members/" + manny.id + "/role", { role: "manager" });
     const ids = {};
     for (const n of ["Ann", "Bo", "Cy", "Denis", "Zoe"]) ids[n] = (await call(olive, "POST", "spaces/" + sid + "/players", { name: n })).data.player.playerId;
-    let t = Date.now() - 50 * 60000;
+    // (dated after the Club was made - 2026-12-09, A2: a game from before it exists is refused)
+    let t = Date.now();
     for (const [w, l] of [["Zoe", "Denis"], ["Denis", "Zoe"], ["Zoe", "Denis"]]) {
-      t += 60000;
+      t += 1000;
       const g = await call(olive, "POST", "spaces/" + sid + "/games", { gameType: "8ball", unit: "rack", target: 1, ts: new Date(t).toISOString(), winners: [ids[w]], losers: [ids[l]] });
       if (g.status !== 201) throw new Error("game: " + g.status + " " + JSON.stringify(g.data));
     }

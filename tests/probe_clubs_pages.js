@@ -229,6 +229,9 @@ const poolDay = (ms) => new Date(ms - 5 * 3600 * 1000).toISOString().slice(0, 10
     const EMAILS = [bill, bob, mona, pete, admin, sue].map((u) => u.email).concat(["luc@example.com", "dana@example.com", "dana.new@example.com", "nobody.clubs@example.com"]);
     const mk = async (u, name) => { const r = await call(u, "POST", "spaces", { name }); if (r.status !== 201) throw new Error("space " + name + ": " + r.status); return r.data.space; };
     const A = await mk(bill, "Bill's Club"), B = await mk(bob, "Bar Club"), A2 = await mk(bill, "Bill's Thursday");
+    // (the Clubs made three days ago, straight in the probe's own database - 2026-12-09, A2: a game dated before its
+    // Club existed is refused, and the games below are yesterday's and today's)
+    { const { DatabaseSync } = require("node:sqlite"); const sq = new DatabaseSync(path.join(tmp, "accounts.sqlite")); sq.prepare("UPDATE spaces SET created_at = created_at - ?").run(3 * 86400000); sq.close(); }
     check("(three Clubs made through the API, each with its serial number: C-000001, C-000002, C-000003)", A.serial === "C-000001" && B.serial === "C-000002" && A2.serial === "C-000003", [A.serial, B.serial, A2.serial]);
     await call(pete, "POST", "spaces/join", { inviteCode: A.inviteCode });
     const add = async (u, space, body) => { const r = await call(u, "POST", "spaces/" + space + "/players", body); if (r.status !== 201 && r.status !== 200) throw new Error("add " + body.name + ": " + r.status + " " + JSON.stringify(r.data)); return r.data.player.playerId; };
@@ -387,7 +390,7 @@ const poolDay = (ms) => new Date(ms - 5 * 3600 * 1000).toISOString().slice(0, 10
     await refreshPanel(b);
     await b.waitForFunction(() => document.querySelectorAll("#spaceCard ul.sessions > li").length >= 2, { timeout: 8000 }).catch(() => {});
     const sessions = await b.evaluate(() => [...document.querySelectorAll("#spaceCard ul.sessions > li")].map((li) => ({ id: li.getAttribute("data-session"), text: li.textContent, buttons: [...li.querySelectorAll(":scope > .row-actions button")].map((x) => x.textContent) })));
-    check("Sessions and games: the two day sessions, newest first - its date, “Day”, “2 games”; Show the games / Label…", sessions.length === 2 && /Day/.test(sessions[0].text) && /2 games/.test(sessions[0].text) && /1 game/.test(sessions[1].text) && sessions[0].buttons.join() === "Show the games,Label…", sessions);
+    check("Sessions and games: the two day sessions, newest first - its date, “Day”, “2 games”; Show the games / Label…", sessions.length === 2 && /Day/.test(sessions[0].text) && /2 games/.test(sessions[0].text) && /1 game/.test(sessions[1].text) && sessions[0].buttons.slice(0, 2).join() === "Show the games,Label…", sessions); // (and 🗑 Take back all N games… since 2026-12-09, A12.3)
     const facts = await b.$eval("#spaceCard .facts", (e) => e.textContent);
     check("…the Club's facts count its games (“3 games”)", /3 games/.test(facts), facts);
     await clickButton(b, "#spaceCard ul.sessions > li:first-child > .row-actions", "Show the games");
@@ -398,18 +401,23 @@ const poolDay = (ms) => new Date(ms - 5 * 3600 * 1000).toISOString().slice(0, 10
       gl.length === 2 && gl[0].line === "Pete beat Dana" && gl[1].line === "Dana beat Lucas L3–1" && /9-Ball · /.test(gl[1].sub) && gl.every((x) => x.buttons.join() === "Take back…"), gl);
     await b.evaluate((gid) => [...document.querySelector("#spaceCard li[data-game='" + gid + "']").querySelectorAll("button")].find((x) => x.textContent === "Take back…").click(), g2.id);
     const voidQ = await confirmText(b);
+    // (a reason asked since 2026-12-09, A3 - the players of the game see it)
+    await b.type("form.confirm input[type=text]", "Wrong winner");
     await confirmYes(b);
     s = await blockNote(b, "sessions", /taken back/);
     await b.waitForFunction((gid) => { const li = document.querySelector("#spaceCard li[data-game='" + gid + "']"); return li && li.classList.contains("voided"); }, { timeout: 8000 }, g2.id).catch(() => {});
     gl = await games();
-    check("…Take back…: asks first (“Take back this game - Dana beat Lucas L? It stops counting for the Leaderboard and the ratings.”) - “Game taken back: it doesn't count any more.”, the game marked “Taken back”, no button on it",
-      voidQ === "Take back this game - Dana beat Lucas L? It stops counting for the Leaderboard and the ratings." && s === "Game taken back: it doesn't count any more." && gl.find((x) => x.id === g2.id).voided && /Taken back/.test(gl.find((x) => x.id === g2.id).line) && !gl.find((x) => x.id === g2.id).buttons.length, { voidQ, s, gl });
+    check("…Take back…: asks first (“Take back this game - Dana beat Lucas L? It stops counting for the Leaderboard and the ratings.”) - “Game taken back: it doesn't count any more.”, the game marked “Taken back”, its only button “↺ Put it back” (the owner's - 2026-12-09, A3)",
+      voidQ === "Take back this game - Dana beat Lucas L? It stops counting for the Leaderboard and the ratings." && s === "Game taken back: it doesn't count any more." && gl.find((x) => x.id === g2.id).voided && /Taken back/.test(gl.find((x) => x.id === g2.id).line) && gl.find((x) => x.id === g2.id).buttons.join() === "↺ Put it back", { voidQ, s, gl });
     check("…voided on the server", (await call(bill, "GET", "spaces/" + A.id + "/games/" + g2.id)).data.game.voided === true);
     // a new session and its label
     await b.select("#sp-session-kind", "tournament");
     await type(b, "#sp-session-label", "Friday cup");
     await b.click("#spaceCard form.add-session button[type=submit]");
     s = await blockNote(b, "sessions", /Session added/);
+    // (a session with no game that counts is tucked away since 2026-12-09, A12.3: "Show the empty session")
+    await b.waitForFunction(() => [...document.querySelectorAll("#spaceCard [data-block=sessions] button")].some((x) => /^Show (the )?empty session/.test(x.textContent)), { timeout: 8000 }).catch(() => {});
+    await b.evaluate(() => { const x = [...document.querySelectorAll("#spaceCard [data-block=sessions] button")].find((y) => /^Show (the )?empty session/.test(y.textContent)); if (x) x.click(); });
     await b.waitForFunction(() => [...document.querySelectorAll("#spaceCard ul.sessions .row-title")].some((t) => t.textContent === "Friday cup"), { timeout: 8000 }).catch(() => {});
     const cup = await b.evaluate(() => { const li = [...document.querySelectorAll("#spaceCard ul.sessions > li")].find((x) => x.querySelector(".row-title").textContent === "Friday cup"); return li && li.textContent; });
     check("＋ New session (Tournament, “Friday cup”): “Session added.” - listed under its label, “Tournament”, 0 games", s === "Session added." && cup && /Tournament/.test(cup) && /0 games/.test(cup), { s, cup });

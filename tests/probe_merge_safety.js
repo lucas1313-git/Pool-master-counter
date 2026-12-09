@@ -123,8 +123,9 @@ async function signUpConfirmed(name, email) {
     const P = "/spaces/" + club.id;
     const add = async (name) => (await olive("POST", P + "/players", { name })).body.player.playerId;
     const sam = await add("Sam"), raf = await add("Raf"), bo = await add("Bo"), cy = await add("Cy");
-    let minute = 60;
-    const play = (w, l) => olive("POST", P + "/games", { ts: new Date(Date.now() - (minute--) * 60000).toISOString(), gameType: "8ball", unit: "rack", target: 1, winners: [w], losers: [l] });
+    // (dated after the Club was made - 2026-12-09, A2: a game from before it exists is refused - a second apart)
+    let second = 0;
+    const play = (w, l) => olive("POST", P + "/games", { ts: new Date(Date.now() + (second++) * 1000).toISOString(), gameType: "8ball", unit: "rack", target: 1, winners: [w], losers: [l] });
     for (let i = 0; i < 2; i++) await play(sam, bo);
     for (let i = 0; i < 3; i++) await play(raf, cy);
     const roster = async () => (await olive("GET", P + "/players?inactive=1")).body;

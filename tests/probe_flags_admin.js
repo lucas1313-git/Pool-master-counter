@@ -136,8 +136,8 @@ async function resetPassword(c, email) {
     const manny = await signUpConfirmed("Manny Manager", "manny.flags@example.com");
     const kim = await signUpConfirmed("Kim Starter", "kim.flags@example.com");
     const idOf = async (c) => (await c("GET", "/me")).body.user.id;
-    const mannyId = await idOf(manny), kimId = await idOf(kim);
-    // Raf Practice Room: Olive's - ⏳ waiting (NEW_CLUB_RATINGS approval); Manny, a manager there, takes back 3 of her games
+    const mannyId = await idOf(manny), kimId = await idOf(kim), oliveId = await idOf(olive);
+    // Raf Practice Room: Olive's - ⏳ waiting (NEW_CLUB_RATINGS approval); Manny, a manager there, records 6 games and Olive takes back 3 of them (2026-12-09, A3: a manager taking back someone else's game only asks the owner)
     const raf = (await olive("POST", "/spaces", { name: "Raf Practice Room" })).body.space;
     await manny("POST", "/spaces/join", { inviteCode: raf.inviteCode });
     await olive("POST", "/spaces/" + raf.id + "/members/" + mannyId + "/role", { role: "manager" });
@@ -145,18 +145,18 @@ async function resetPassword(c, email) {
     const bo = (await olive("POST", "/spaces/" + raf.id + "/players", { name: "Bo" })).body.player.playerId;
     const games = [];
     for (let i = 0; i < 6; i++) {
-      const g = await olive("POST", "/spaces/" + raf.id + "/games", { clientId: "probe:" + i, ts: new Date(Date.now() - (60 - i) * 60000).toISOString(), gameType: "8ball", unit: "rack", target: 1, winners: [i % 2 ? ana : bo], losers: [i % 2 ? bo : ana] });
+      const g = await manny("POST", "/spaces/" + raf.id + "/games", { clientId: "probe:" + i, ts: new Date(Date.now() + i * 1000).toISOString(), gameType: "8ball", unit: "rack", target: 1, winners: [i % 2 ? ana : bo], losers: [i % 2 ? bo : ana] });
       if (g.status !== 201) throw new Error("record: " + JSON.stringify(g));
       games.push(g.body.game.id);
     }
-    for (const id of games.slice(0, 3)) await manny("POST", "/spaces/" + raf.id + "/games/" + id + "/void", {});
+    for (const id of games.slice(0, 3)) await olive("POST", "/spaces/" + raf.id + "/games/" + id + "/void", { reason: "probe" });
     // Le Bar du Coin: the Boss's own (counted), Kim a player there
     const bar = (await boss("POST", "/spaces", { name: "Le Bar du Coin" })).body.space;
     await kim("POST", "/spaces/join", { inviteCode: bar.inviteCode });
     const rafRow = async () => (await boss("GET", "/admin/spaces?deleted=none")).body.spaces.find((s) => s.id === raf.id);
     const before = await rafRow();
-    check("(the server: Raf Practice Room ⏳ pending, 🚩 voids_of_others pointing at Manny Manager - 3)",
-      before.ratingsMode === "pending" && before.flags.includes("voids_of_others") && before.flagDetails.voids_of_others.people[0].name === "Manny Manager" && before.flagDetails.voids_of_others.count === 3, before);
+    check("(the server: Raf Practice Room ⏳ pending, 🚩 voids_of_others pointing at Olive Owner - 3)",
+      before.ratingsMode === "pending" && before.flags.includes("voids_of_others") && before.flagDetails.voids_of_others.people[0].name === "Olive Owner" && before.flagDetails.voids_of_others.count === 3, before);
     const n = before.gameCount;
 
     browser = await puppeteer.launch({ executablePath: EXE, headless: "new", defaultViewport: { width: 1200, height: 900 } });
@@ -191,8 +191,8 @@ async function resetPassword(c, email) {
     const ap = await page("boss-admin", boss, "/admin");
     await until(() => ap.evaluate(() => !document.getElementById("adminUi").hidden && document.querySelectorAll("#sessionList > li").length >= 2));
     let row = await until(() => rowState(ap));
-    check("🛡 /admin › Clubs: Raf Practice Room “⏳ Waiting for approval”, “🚩 Manny Manager took back 3 games they didn't record”, the drop list on ⏳ (3 choices), “✅ Approve” and “🗑 Delete…”",
-      row && row.badges.join() === "⏳ Waiting for approval" && row.flags.length === 1 && row.flags[0].text === "🚩 Manny Manager took back 3 games they didn't record"
+    check("🛡 /admin › Clubs: Raf Practice Room “⏳ Waiting for approval”, “🚩 Olive Owner took back 3 games they didn't record”, the drop list on ⏳ (3 choices), “✅ Approve” and “🗑 Delete…”",
+      row && row.badges.join() === "⏳ Waiting for approval" && row.flags.length === 1 && row.flags[0].text === "🚩 Olive Owner took back 3 games they didn't record"
         && row.mode === "pending" && row.options === 3 && row.buttons.join() === "✅ Approve,🗑 Delete…", row);
     if (OUT) { fs.mkdirSync(OUT, { recursive: true }); await ap.screenshot({ path: path.join(OUT, "flags-admin-waiting.png"), fullPage: true }); }
     const links = await ap.evaluate((ROW) => {
@@ -200,9 +200,9 @@ async function resetPassword(c, email) {
       const who = li.querySelector(".all-flag-words a.who"), see = li.querySelector("a.flag-see");
       return { who: who && new URL(who.href).pathname + new URL(who.href).search, whoText: who && who.textContent, see: see && new URL(see.href).pathname + new URL(see.href).search, seeText: see && see.textContent };
     }, ROW.toString());
-    const want = "/manage?club=" + raf.id + "&show=activity&kind=voids&actor=" + mannyId;
-    check("...“Manny Manager” is a link to the Club's Activity filtered to his take-backs (" + want + "), and so is “🔎 See it in Activity”",
-      links.who === want && links.whoText === "Manny Manager" && links.see === want && links.seeText === "🔎 See it in Activity", links);
+    const want = "/manage?club=" + raf.id + "&show=activity&kind=voids&actor=" + oliveId;
+    check("...“Olive Owner” is a link to the Club's Activity filtered to her take-backs (" + want + "), and so is “🔎 See it in Activity”",
+      links.who === want && links.whoText === "Olive Owner" && links.see === want && links.seeText === "🔎 See it in Activity", links);
 
     // 🚫 picked: asked first - Cancel changes nothing
     await ap.evaluate((ROW) => {
