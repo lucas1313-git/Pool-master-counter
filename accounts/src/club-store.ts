@@ -31,9 +31,11 @@ export const MAX_SESSIONS_LISTED = 100;
  * once more (its index), each player's name one and a half times. (Security review 2026-12-07: the names weren't
  * counted and the rest by UTF-16 units - 16 against 16 with long emoji names took 2.1 times what was counted, a game
  * with 2 KB of details 1.5 times: the 8 GiB cap no longer kept D1 under 10 GB.)
- * test/clubs.test.ts "storage" checks the count stays above what the pages grow by.
+ * test/clubs.test.ts "storage" checks the count stays above what the pages grow by. (2026-12-09, migration 0011: 800,
+ * up 160 - the who-recorded-it index, a ⏳ held game's index entry, and the game_recorded row each game now leaves in its
+ * Club's Activity: 400 one-on-one games, most of them held past 60 an hour, grew the pages ~1,410 bytes each.)
  */
-export const GAME_ROW_BYTES = 640;
+export const GAME_ROW_BYTES = 800;
 export const GAME_PLAYER_ROW_BYTES = 320;
 
 export function formatSerial(serial: number | null): string | null {
@@ -679,6 +681,8 @@ export interface PreparedGame {
   weight: number;
   details: string | null;
   players: Array<{ id: string; won: boolean; name: string; score: number | null }>;
+  /** The recording device's IANA time zone (a take-back's "today's pool day"); imports leave it out. */
+  timeZone?: string | null;
 }
 
 /** The same game, whoever stores it: its time and both sides' players. */
@@ -726,6 +730,12 @@ export async function insertGames(
     maxGames?: number;
     /** What a Club's games may take in all (counted as gameSize counts them): SPACE_QUOTA_BYTES, besides its documents. */
     maxBytes: number;
+    /**
+     * ⏳ The games wait for the Club's owner (2026-12-09 - the routes decide): 'late' (sent more than 12 hours after
+     * they were played), 'burst' (past 60 an hour from one member), 'import' (a backup the owner didn't merge). Stored
+     * counted = 0 whatever the Club's ratings.
+     */
+    held?: HeldKind | null;
   },
 ): Promise<InsertOutcome> {
   const { spaceId, actor, games, now } = input;
@@ -763,6 +773,7 @@ export async function insertGames(
     w: g.weight,
     det: g.details,
     size: gameSize(g),
+    tz: g.timeZone ?? null,
   }));
   const playerRows = games.flatMap((g) => g.players.map((p) => ({ g: g.id, p: p.id, w: p.won ? 1 : 0, n: p.name, s: p.score })));
   const adding = gameRows.reduce((sum, g) => sum + g.size, 0);
@@ -790,7 +801,7 @@ export async function insertGames(
       .prepare(
         `INSERT INTO games (id, space_id, session_id, client_id, dedup_key, played_at, ord, game_type, game_label, unit, target,
            is_team, rotating, race_id, race_target, won_race, race_count, mvp_player_id, duration_ms, balls_left, points_gap, skunk,
-           weight, source, import_id, details, size, counted, recorded_by, recorded_at)
+           weight, source, import_id, details, size, counted, recorded_by, recorded_at, held, time_zone)
          SELECT json_extract(j.value, '$.id'), ?2,
            COALESCE((SELECT s.id FROM club_sessions s WHERE s.space_id = ?2 AND s.id = json_extract(j.value, '$.session')),
                     (SELECT s.id FROM club_sessions s WHERE s.space_id = ?2 AND s.kind = 'day' AND s.day = json_extract(j.value, '$.day'))),
@@ -801,7 +812,8 @@ export async function insertGames(
            json_extract(j.value, '$.wr'), json_extract(j.value, '$.rc'), json_extract(j.value, '$.mvp'), json_extract(j.value, '$.dur'),
            json_extract(j.value, '$.bl'), json_extract(j.value, '$.pg'), json_extract(j.value, '$.sk'), json_extract(j.value, '$.w'),
            ?4, ?5, json_extract(j.value, '$.det'), json_extract(j.value, '$.size'),
-           (SELECT CASE WHEN cs.ratings_mode = 'counted' THEN 1 ELSE 0 END FROM spaces cs WHERE cs.id = ?2), ?6, ?7
+           (SELECT CASE WHEN cs.ratings_mode = 'counted' AND ?12 IS NULL THEN 1 ELSE 0 END FROM spaces cs WHERE cs.id = ?2), ?6, ?7,
+           ?12, json_extract(j.value, '$.tz')
          FROM json_each(?1) AS j
          WHERE ${live(2)} AND ${authority(2, 6, 8, recorders)}
            AND (SELECT game_count FROM spaces WHERE id = ?2) + ?3 <= ?9
@@ -820,6 +832,7 @@ export async function insertGames(
         input.maxGames ?? MAX_GAMES_PER_CLUB,
         adding,
         input.maxBytes,
+        input.held ?? null,
       ),
     db
       .prepare(
@@ -892,11 +905,23 @@ export interface GameRow {
   counted: number;
   recorded_at: number;
   voided_at: number | null;
+  // (2026-12-09, migration 0011: who recorded it, who took it back and why, ⏳ held for the owner, the device's zone)
+  recorded_by: string | null;
+  voided_by: string | null;
+  void_reason: string | null;
+  void_role: VoidRole | null;
+  held: HeldKind | null;
+  import_id: string | null;
+  time_zone: string | null;
+  /** Its session's day (a 'day' session's pool day), when it has one. */
+  session_day: string | null;
 }
 
 const GAME_COLUMNS = `g.id, g.space_id, g.session_id, g.client_id, g.played_at, g.ord, g.game_type, g.game_label, g.unit, g.target,
   g.is_team, g.rotating, g.race_id, g.race_target, g.won_race, g.race_count, g.mvp_player_id, g.duration_ms, g.balls_left,
-  g.points_gap, g.skunk, g.weight, g.source, g.details, g.counted, g.recorded_at, g.voided_at`;
+  g.points_gap, g.skunk, g.weight, g.source, g.details, g.counted, g.recorded_at, g.voided_at,
+  g.recorded_by, g.voided_by, g.void_reason, g.void_role, g.held, g.import_id, g.time_zone,
+  (SELECT gss.day FROM club_sessions gss WHERE gss.id = g.session_id) AS session_day`;
 
 export async function findGame(db: SqlDatabase, spaceId: string, gameId: string): Promise<GameRow | null> {
   return db.prepare(`SELECT ${GAME_COLUMNS} FROM games g WHERE g.id = ?1 AND g.space_id = ?2`).bind(gameId, spaceId).first<GameRow>();
@@ -944,7 +969,17 @@ export async function playersOfGames(db: SqlDatabase, gameIds: string[]): Promis
 /** A Club's games, newest first, keyset-paged by (played_at, ord); voided ones only when asked. */
 export async function listGames(
   db: SqlDatabase,
-  input: { spaceId: string; sessionId: string | null; from: number; to: number; after: [number, number] | null; limit: number; includeVoided: boolean },
+  input: {
+    spaceId: string;
+    sessionId: string | null;
+    from: number;
+    to: number;
+    after: [number, number] | null;
+    limit: number;
+    includeVoided: boolean;
+    /** ⏳ games held for the owner too (whoever records games sees them; players don't, until they count) */
+    includeHeld: boolean;
+  },
 ): Promise<GameRow[]> {
   const [at, ord] = input.after ?? [Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER];
   const { results } = await db
@@ -953,33 +988,461 @@ export async function listGames(
        WHERE g.space_id = ?1 AND (?2 IS NULL OR g.session_id = ?2) AND g.played_at >= ?3 AND g.played_at < ?4
          AND (g.played_at < ?5 OR (g.played_at = ?5 AND g.ord < ?6))
          AND (?8 = 1 OR g.voided_at IS NULL)
+         AND (?9 = 1 OR g.held IS NULL)
        ORDER BY g.played_at DESC, g.ord DESC LIMIT ?7`,
     )
-    .bind(input.spaceId, input.sessionId, input.from, input.to, at, ord, input.limit, input.includeVoided ? 1 : 0)
+    .bind(input.spaceId, input.sessionId, input.from, input.to, at, ord, input.limit, input.includeVoided ? 1 : 0, input.includeHeld ? 1 : 0)
     .all<GameRow>();
   return results;
 }
 
+// ---- ↩ take-backs, ↺ put-backs, ⏳ games held for the owner (2026-12-09, the signed-in night test: a cheating
+// manager took back a rival's real losses with no trace of whose, why or how to undo it, and inflated ratings with
+// back-dated games and a fake backup; a game starter's own take-backs never reached the Club - migration 0011) ----
+
+/** ⏳ Why a game waits for the Club's owner: sent > 12 h late, past 60 an hour from one member, a backup not the owner's. */
+export type HeldKind = 'late' | 'burst' | 'import';
+/** Who took a game back: the Club's owner, a manager, a 🎱 game starter (their own games), a super manager. */
+export type VoidRole = 'owner' | 'manager' | 'starter' | 'super';
+/** Games taken back in one go, at most (POST .../games/void-many, an import's games taken back: chunked in one batch). */
+const VOID_CHUNK = 400;
+
+/** The games of `ids` that this take-back (at `now`, by `actor`) voided - a SELECT for later statements of its batch. */
+function voidedNow(idsParam: number, nowParam: number, actorParam: number): string {
+  return `SELECT id FROM games WHERE id IN (SELECT j.value FROM json_each(?${idsParam}) AS j) AND voided_at = ?${nowParam} AND voided_by = ?${actorParam}`;
+}
+
 /**
- * Takes a game back (an owner's or manager's act, checked here): it stops counting at once - ratings, the
- * Leaderboard, histories - and its players' ratings are worked out again from it on (rating_dirty). Kept, marked
- * voided. False when not allowed, not in this Club, or voided already.
+ * Takes games back, in one transaction: they stop counting at once - ratings, the Leaderboard, histories - their
+ * players' ratings are worked out again from them on (rating_dirty), and they're kept, marked voided, with why
+ * (`reason`; null: "held:<why it waited>", the owner's ⏳ Take them back) and in what role. Checked in the statements:
+ * a live Club, someone holding one of `roles` there (or a super manager), and - `ownOnly` - only games they recorded
+ * themselves (a manager's or a game starter's own take-back). Each player gets a line in "Changes to my record"
+ * (`record`), and an open request to take the game back is settled (`requestStatus`: 'approved' when this is its
+ * answer, else 'closed'). The ids voided.
  */
-export async function voidGame(db: SqlDatabase, input: { spaceId: string; gameId: string; actor: Actor; now: number }): Promise<boolean> {
+export async function voidGames(
+  db: SqlDatabase,
+  input: {
+    spaceId: string;
+    gameIds: string[];
+    actor: Actor;
+    now: number;
+    reason: string | null;
+    role: VoidRole;
+    roles: readonly SpaceRole[];
+    ownOnly: boolean;
+    record: boolean;
+    requestStatus?: 'approved' | 'closed';
+  },
+): Promise<string[]> {
+  const { spaceId, actor, now } = input;
+  const ids = [...new Set(input.gameIds)];
+  if (ids.length === 0) return [];
+  const statements: SqlStatement[] = [];
+  for (let i = 0; i < ids.length; i += VOID_CHUNK) {
+    const chunk = JSON.stringify(ids.slice(i, i + VOID_CHUNK));
+    statements.push(
+      db
+        .prepare(
+          `UPDATE games SET voided_at = ?3, voided_by = ?4, counted = 0,
+             void_reason = CASE WHEN ?6 IS NULL THEN 'held:' || COALESCE(held, '') ELSE ?6 END, void_role = ?7
+           WHERE space_id = ?1 AND id IN (SELECT j.value FROM json_each(?2) AS j) AND voided_at IS NULL
+             AND ${live(1)} AND ${authority(1, 4, 5, input.roles)} AND (?8 = 0 OR recorded_by = ?4)`,
+        )
+        .bind(spaceId, chunk, now, actor.userId, sm(actor), input.reason, input.role, input.ownOnly ? 1 : 0),
+      ...uncountStatements(db, voidedNow(1, 2, 3), [chunk, now, actor.userId]),
+    );
+    if (input.record) {
+      statements.push(
+        db
+          .prepare(
+            `INSERT INTO record_changes (player_id, space_id, game_id, kind, actor_user_id, role, reason, created_at)
+             SELECT gp.player_id, ?4, gp.game_id, 'voided', ?3, ?5, g.void_reason, ?2
+             FROM game_players gp JOIN games g ON g.id = gp.game_id WHERE gp.game_id IN (${voidedNow(1, 2, 3)})`,
+          )
+          .bind(chunk, now, actor.userId, spaceId, input.role),
+      );
+    }
+    statements.push(
+      db
+        .prepare(
+          `UPDATE game_void_requests SET status = ?4, decided_by = ?3, decided_at = ?2
+           WHERE status = 'pending' AND game_id IN (${voidedNow(1, 2, 3)})`,
+        )
+        .bind(chunk, now, actor.userId, input.requestStatus ?? 'closed'),
+    );
+  }
+  // (counted again from the rows: games taken back no longer take a place under MAX_GAMES_PER_CLUB)
+  statements.push(
+    db.prepare('UPDATE spaces SET game_count = (SELECT COUNT(*) FROM games g WHERE g.space_id = ?1 AND g.voided_at IS NULL) WHERE id = ?1').bind(spaceId),
+  );
+  await db.batch(statements);
+  const voided: string[] = [];
+  for (let i = 0; i < ids.length; i += VOID_CHUNK) {
+    const { results } = await db.prepare(voidedNow(1, 2, 3)).bind(JSON.stringify(ids.slice(i, i + VOID_CHUNK)), now, actor.userId).all<{ id: string }>();
+    voided.push(...results.map((r) => r.id));
+  }
+  return voided;
+}
+
+/**
+ * One game taken back by its Club's owner or a manager (the shape the tests and older callers use): voidGames with no
+ * reason given. False when not allowed, not in this Club, or voided already.
+ */
+export async function voidGame(
+  db: SqlDatabase,
+  input: { spaceId: string; gameId: string; actor: Actor; now: number; reason?: string; role?: VoidRole },
+): Promise<boolean> {
+  const done = await voidGames(db, {
+    spaceId: input.spaceId,
+    gameIds: [input.gameId],
+    actor: input.actor,
+    now: input.now,
+    reason: input.reason ?? 'test',
+    role: input.role ?? (input.actor.siteManager ? 'super' : 'owner'),
+    roles: ['owner', 'manager'],
+    ownOnly: false,
+    record: true,
+  });
+  return done.length === 1;
+}
+
+/**
+ * ↺ Puts a game taken back back (the Club's owner or a super manager - checked here): not voided any more, counted again
+ * when the rules say so (gameCountsSql: in a ⏳ Club, or ⏳ held, it still doesn't), its players' moves worked out
+ * afresh by settleRatings; each player gets a "Changes to my record" line. False when not allowed or not voided.
+ */
+export async function restoreGame(db: SqlDatabase, input: { spaceId: string; gameId: string; actor: Actor; now: number; role: VoidRole }): Promise<boolean> {
   const { spaceId, gameId, actor, now } = input;
-  const [voided] = await db.batch([
+  const allowed = `EXISTS (SELECT 1 FROM games rg WHERE rg.id = ?2 AND rg.space_id = ?1 AND rg.voided_at IS NOT NULL) AND ${live(1)} AND ${authority(1, 3, 4, ['owner'])}`;
+  const results = await db.batch([
+    // (the lines first, while the game still says voided - the same condition as the update right after)
     db
       .prepare(
-        `UPDATE games SET voided_at = ?3, voided_by = ?4, counted = 0
-         WHERE id = ?2 AND space_id = ?1 AND voided_at IS NULL AND ${live(1)} AND ${authority(1, 4, 5, ['owner', 'manager'])}`,
+        `INSERT INTO record_changes (player_id, space_id, game_id, kind, actor_user_id, role, reason, created_at)
+         SELECT gp.player_id, ?1, ?2, 'restored', ?3, ?6, NULL, ?5 FROM game_players gp WHERE gp.game_id = ?2 AND ${allowed}`,
       )
-      .bind(spaceId, gameId, now, actor.userId, sm(actor)),
-    ...uncountStatements(db, `SELECT id FROM games WHERE id = ?1 AND voided_at = ?2`, [gameId, now]),
+      .bind(spaceId, gameId, actor.userId, sm(actor), now, input.role),
     db
-      .prepare('UPDATE spaces SET game_count = max(0, game_count - 1) WHERE id = ?1 AND EXISTS (SELECT 1 FROM games WHERE id = ?2 AND voided_at = ?3)')
-      .bind(spaceId, gameId, now),
+      .prepare(`UPDATE games SET voided_at = NULL, voided_by = NULL, void_reason = NULL, void_role = NULL WHERE id = ?2 AND space_id = ?1 AND ${allowed}`)
+      .bind(spaceId, gameId, actor.userId, sm(actor)),
+    ...recountStatements(db, 'g.id = ?1', [gameId]),
+    db.prepare('UPDATE spaces SET game_count = (SELECT COUNT(*) FROM games g WHERE g.space_id = ?1 AND g.voided_at IS NULL) WHERE id = ?1').bind(spaceId),
   ]);
-  return changes(voided) >= 1;
+  return changes(results[1]) >= 1;
+}
+
+/** A Club's games ⏳ held for its owner, the late and burst ones (oldest sent first), not taken back. */
+export async function heldGames(db: SqlDatabase, spaceId: string, limit: number): Promise<GameRow[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT ${GAME_COLUMNS} FROM games g WHERE g.space_id = ?1 AND g.held IN ('late', 'burst') AND g.voided_at IS NULL
+       ORDER BY g.recorded_at, g.ord LIMIT ?2`,
+    )
+    .bind(spaceId, limit)
+    .all<GameRow>();
+  return results;
+}
+
+export interface HeldImportRow {
+  import_id: string;
+  recorded_by: string | null;
+  games: number;
+  held: number;
+  first_at: number;
+  last_at: number;
+  sent_at: number;
+}
+
+/**
+ * The backups merged into a Club, one row per import (its games not taken back): who sent it, its games' dates, how
+ * many, how many ⏳ wait for the owner - `onlyHeld`: the ones waiting (the owner's "Imports to approve").
+ */
+export async function clubImports(db: SqlDatabase, spaceId: string, onlyHeld: boolean): Promise<HeldImportRow[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT g.import_id, MIN(g.recorded_by) AS recorded_by, COUNT(*) AS games, SUM(CASE WHEN g.held = 'import' THEN 1 ELSE 0 END) AS held,
+         MIN(g.played_at) AS first_at, MAX(g.played_at) AS last_at, MIN(g.recorded_at) AS sent_at
+       FROM games g WHERE g.space_id = ?1 AND g.voided_at IS NULL AND g.import_id IS NOT NULL AND (?2 = 0 OR g.held = 'import')
+       GROUP BY g.import_id ORDER BY sent_at LIMIT 100`,
+    )
+    .bind(spaceId, onlyHeld ? 1 : 0)
+    .all<HeldImportRow>();
+  return results;
+}
+
+/** Which held games: these ids (the owner's ⏳ Late games as listed), or one backup's. As SQL over `g` (?1 the Club, ?2 the value). */
+export type HeldPick = { gameIds: string[] } | { importId: string };
+function heldScope(pick: HeldPick): { sql: string; value: string } {
+  return 'importId' in pick
+    ? { sql: `g.space_id = ?1 AND g.import_id = ?2 AND g.held = 'import'`, value: pick.importId }
+    : { sql: `g.space_id = ?1 AND g.id IN (SELECT j.value FROM json_each(?2) AS j) AND g.held IN ('late', 'burst')`, value: JSON.stringify(pick.gameIds) };
+}
+
+/**
+ * ⏳ Count them: held games of a Club stop waiting (the owner or a super manager - checked here) and count from now on
+ * as the rules say (recountStatements; their moves worked out by settleRatings). How many.
+ */
+export async function countHeldGames(db: SqlDatabase, input: { spaceId: string; pick: HeldPick; actor: Actor }): Promise<number> {
+  const { sql, value } = heldScope(input.pick);
+  const results = await db.batch([
+    db
+      .prepare(`UPDATE games AS g SET held = NULL WHERE ${sql} AND g.voided_at IS NULL AND ${live(1)} AND ${authority(1, 3, 4, ['owner'])}`)
+      .bind(input.spaceId, value, input.actor.userId, sm(input.actor)),
+    // (just those games: the import's, or the ids listed - the held ones among them stay held)
+    ...recountStatements(db, 'importId' in input.pick ? 'g.space_id = ?1 AND g.import_id = ?2' : 'g.space_id = ?1 AND g.id IN (SELECT j.value FROM json_each(?2) AS j)', [input.spaceId, value]),
+  ]);
+  return changes(results[0]);
+}
+
+/** The ids of the held games a pick names (still held, not taken back) - what ⏳ Take them back voids. */
+export async function heldGameIds(db: SqlDatabase, spaceId: string, pick: HeldPick): Promise<string[]> {
+  const { sql, value } = heldScope(pick);
+  const { results } = await db.prepare(`SELECT g.id FROM games g WHERE ${sql} AND g.voided_at IS NULL LIMIT 60000`).bind(spaceId, value).all<{ id: string }>();
+  return results.map((r) => r.id);
+}
+
+/** A bulk take-back's criteria (POST .../games/void-many): every one given must match. */
+export interface GamePick {
+  gameIds?: string[];
+  sessionId?: string;
+  recordedBy?: string;
+  importId?: string;
+  /** played before this time (the Club's creation) */
+  playedBefore?: number;
+  /** sent (recorded_at) at or after / before */
+  sentAfter?: number;
+  sentBefore?: number;
+}
+
+/** A Club's games not taken back that match a pick, oldest first, at most `limit` - what a take-back needs of each. */
+export async function gamesMatching(
+  db: SqlDatabase,
+  spaceId: string,
+  pick: GamePick,
+  limit: number,
+): Promise<Array<Pick<GameRow, 'id' | 'recorded_by' | 'played_at' | 'time_zone' | 'session_day'>>> {
+  const { results } = await db
+    .prepare(
+      `SELECT g.id, g.recorded_by, g.played_at, g.time_zone, (SELECT gss.day FROM club_sessions gss WHERE gss.id = g.session_id) AS session_day
+       FROM games g
+       WHERE g.space_id = ?1 AND g.voided_at IS NULL
+         AND (?2 IS NULL OR g.id IN (SELECT j.value FROM json_each(?2) AS j))
+         AND (?3 IS NULL OR g.session_id = ?3)
+         AND (?4 IS NULL OR g.recorded_by = ?4)
+         AND (?5 IS NULL OR g.import_id = ?5)
+         AND (?6 IS NULL OR g.played_at < ?6)
+         AND (?7 IS NULL OR g.recorded_at >= ?7)
+         AND (?8 IS NULL OR g.recorded_at < ?8)
+       ORDER BY g.played_at, g.ord LIMIT ?9`,
+    )
+    .bind(
+      spaceId,
+      pick.gameIds ? JSON.stringify(pick.gameIds) : null,
+      pick.sessionId ?? null,
+      pick.recordedBy ?? null,
+      pick.importId ?? null,
+      pick.playedBefore ?? null,
+      pick.sentAfter ?? null,
+      pick.sentBefore ?? null,
+      limit,
+    )
+    .all<Pick<GameRow, 'id' | 'recorded_by' | 'played_at' | 'time_zone' | 'session_day'>>();
+  return results;
+}
+
+/** How many games a member recorded in a Club since `since` (the burst limit: 60 an hour - every game they sent counts). */
+export async function gamesRecordedSince(db: SqlDatabase, spaceId: string, userId: string, since: number): Promise<number> {
+  const row = await db
+    .prepare('SELECT COUNT(*) AS n FROM games WHERE space_id = ?1 AND recorded_by = ?2 AND recorded_at > ?3')
+    .bind(spaceId, userId, since)
+    .first<{ n: number }>();
+  return row?.n ?? 0;
+}
+
+// ---- take-backs that wait for someone allowed to decide them ----
+
+export interface VoidRequestRow {
+  id: string;
+  space_id: string;
+  game_id: string;
+  requested_by: string | null;
+  requester_role: 'manager' | 'starter';
+  needs: 'manager' | 'owner';
+  reason: string;
+  status: 'pending' | 'approved' | 'declined' | 'closed';
+  created_at: number;
+  decided_by: string | null;
+  decided_at: number | null;
+}
+
+const REQUEST_COLUMNS = 'r.id, r.space_id, r.game_id, r.requested_by, r.requester_role, r.needs, r.reason, r.status, r.created_at, r.decided_by, r.decided_at';
+
+/**
+ * Asks for take-backs someone else has to allow (a manager's of a game not his own or not today's: the owner's; a game
+ * starter's: a manager's), in one transaction. One open request per game: a game already asked about keeps the request
+ * waiting for it. The requester's role is checked here. The ids of the games asked about now (not those already waiting).
+ */
+export async function requestVoids(
+  db: SqlDatabase,
+  input: { spaceId: string; gameIds: string[]; actor: Actor; role: 'manager' | 'starter'; needs: 'manager' | 'owner'; reason: string; now: number },
+): Promise<string[]> {
+  const rows = [...new Set(input.gameIds)].map((g) => ({ id: newId(), g }));
+  if (!rows.length) return [];
+  const statements: SqlStatement[] = [];
+  for (let i = 0; i < rows.length; i += VOID_CHUNK) {
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO game_void_requests (id, space_id, game_id, requested_by, requester_role, needs, reason, status, created_at)
+           SELECT json_extract(j.value, '$.id'), ?2, json_extract(j.value, '$.g'), ?3, ?4, ?5, ?6, 'pending', ?7
+           FROM json_each(?1) AS j
+           WHERE EXISTS (SELECT 1 FROM games g WHERE g.id = json_extract(j.value, '$.g') AND g.space_id = ?2 AND g.voided_at IS NULL)
+             AND ${live(2)} AND ${authority(2, 3, 8, [input.role])}
+           ON CONFLICT DO NOTHING`,
+        )
+        .bind(JSON.stringify(rows.slice(i, i + VOID_CHUNK)), input.spaceId, input.actor.userId, input.role, input.needs, input.reason, input.now, sm(input.actor)),
+    );
+  }
+  await db.batch(statements);
+  const made: string[] = [];
+  for (let i = 0; i < rows.length; i += VOID_CHUNK) {
+    const { results } = await db
+      .prepare('SELECT game_id FROM game_void_requests WHERE id IN (SELECT json_extract(j.value, \'$.id\') FROM json_each(?1) AS j)')
+      .bind(JSON.stringify(rows.slice(i, i + VOID_CHUNK)))
+      .all<{ game_id: string }>();
+    made.push(...results.map((r) => r.game_id));
+  }
+  return made;
+}
+
+/** The take-back waiting for a game, if any. */
+export async function openVoidRequest(db: SqlDatabase, spaceId: string, gameId: string): Promise<VoidRequestRow | null> {
+  return db
+    .prepare(`SELECT ${REQUEST_COLUMNS} FROM game_void_requests r WHERE r.space_id = ?1 AND r.game_id = ?2 AND r.status = 'pending'`)
+    .bind(spaceId, gameId)
+    .first<VoidRequestRow>();
+}
+
+/** One of a Club's take-back requests by its id (any status). */
+export async function findVoidRequest(db: SqlDatabase, spaceId: string, requestId: string): Promise<VoidRequestRow | null> {
+  return db.prepare(`SELECT ${REQUEST_COLUMNS} FROM game_void_requests r WHERE r.id = ?1 AND r.space_id = ?2`).bind(requestId, spaceId).first<VoidRequestRow>();
+}
+
+/** A Club's take-backs waiting, oldest first - those needing one of `needs` (a manager sees the game starters'; the owner, all). */
+export async function openVoidRequests(db: SqlDatabase, spaceId: string, needs: ReadonlyArray<'manager' | 'owner'>): Promise<VoidRequestRow[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT ${REQUEST_COLUMNS} FROM game_void_requests r
+       WHERE r.space_id = ?1 AND r.status = 'pending' AND r.needs IN (SELECT j.value FROM json_each(?2) AS j)
+       ORDER BY r.created_at, r.id LIMIT 200`,
+    )
+    .bind(spaceId, JSON.stringify(needs))
+    .all<VoidRequestRow>();
+  return results;
+}
+
+/** Keep it: a waiting take-back turned down by someone holding one of `roles` (checked here). False when not allowed or not waiting. */
+export async function declineVoidRequest(db: SqlDatabase, input: { spaceId: string; requestId: string; actor: Actor; roles: readonly SpaceRole[]; now: number }): Promise<boolean> {
+  const r = await db
+    .prepare(
+      `UPDATE game_void_requests SET status = 'declined', decided_by = ?3, decided_at = ?4
+       WHERE id = ?2 AND space_id = ?1 AND status = 'pending' AND ${live(1)} AND ${authority(1, 3, 5, input.roles)}`,
+    )
+    .bind(input.spaceId, input.requestId, input.actor.userId, input.now, sm(input.actor))
+    .run();
+  return changes(r) >= 1;
+}
+
+// ---- "Changes to my record" (finding D4) ----
+
+export interface RecordChangeRow {
+  id: number;
+  kind: 'voided' | 'restored';
+  created_at: number;
+  role: string | null;
+  reason: string | null;
+  game_id: string;
+  played_at: number;
+  space_id: string;
+  club_name: string;
+  serial: number | null;
+  actor_user_id: string | null;
+  actor_name: string | null;
+  actor_email: string | null;
+}
+
+/** A player's lines since `since` (theirs, and those of players merged into them), newest first, in live Clubs. */
+export async function recordChanges(db: SqlDatabase, playerId: string, since: number, limit: number): Promise<RecordChangeRow[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT rc.id, rc.kind, rc.created_at, rc.role, rc.reason, rc.game_id, g.played_at, rc.space_id, s.name AS club_name, s.serial,
+         rc.actor_user_id, u.name AS actor_name, u.email AS actor_email
+       FROM record_changes rc JOIN games g ON g.id = rc.game_id JOIN spaces s ON s.id = rc.space_id AND s.deleted_at IS NULL
+       LEFT JOIN users u ON u.id = rc.actor_user_id
+       WHERE (rc.player_id = ?1 OR rc.player_id IN (SELECT m.id FROM players m WHERE m.merged_into = ?1)) AND rc.created_at >= ?2
+       ORDER BY rc.created_at DESC, rc.id DESC LIMIT ?3`,
+    )
+    .bind(playerId, since, limit)
+    .all<RecordChangeRow>();
+  return results;
+}
+
+/** What a take-back or a put-back left on a game, per (game, kind, time) - the Activity's words for game_voided / game_restored. */
+export async function gameChanges(db: SqlDatabase, gameIds: string[]): Promise<Array<{ game_id: string; kind: string; created_at: number; role: string | null; reason: string | null }>> {
+  if (!gameIds.length) return [];
+  const { results } = await db
+    .prepare(
+      `SELECT game_id, kind, created_at, MIN(role) AS role, MIN(reason) AS reason FROM record_changes
+       WHERE game_id IN (SELECT j.value FROM json_each(?1) AS j) GROUP BY game_id, kind, created_at ORDER BY created_at`,
+    )
+    .bind(JSON.stringify(gameIds))
+    .all<{ game_id: string; kind: string; created_at: number; role: string | null; reason: string | null }>();
+  return results;
+}
+
+/** Take-back requests about these games (every status) - the Activity's words for a request asked, allowed, turned down. */
+export async function voidRequestsOf(db: SqlDatabase, gameIds: string[]): Promise<VoidRequestRow[]> {
+  if (!gameIds.length) return [];
+  const { results } = await db
+    .prepare(`SELECT ${REQUEST_COLUMNS} FROM game_void_requests r WHERE r.game_id IN (SELECT j.value FROM json_each(?1) AS j) ORDER BY r.created_at`)
+    .bind(JSON.stringify(gameIds))
+    .all<VoidRequestRow>();
+  return results;
+}
+
+/** Games by id, in whatever Club (the Activity's enricher: each event's own Club is already the reader's). */
+export async function gamesByIds(db: SqlDatabase, gameIds: string[]): Promise<GameRow[]> {
+  const out: GameRow[] = [];
+  for (let i = 0; i < gameIds.length; i += 500) {
+    const { results } = await db.prepare(`SELECT ${GAME_COLUMNS} FROM games g WHERE g.id IN (SELECT j.value FROM json_each(?1) AS j)`).bind(JSON.stringify(gameIds.slice(i, i + 500))).all<GameRow>();
+    out.push(...results);
+  }
+  return out;
+}
+
+/**
+ * Accounts as a Club's pages name them (who recorded a game, who took it back): their name, else the part of their
+ * email before the @ - never the whole address.
+ */
+export async function userNames(db: SqlDatabase, ids: Array<string | null>): Promise<Map<string, string>> {
+  const wanted = [...new Set(ids.filter((x): x is string => typeof x === 'string'))];
+  const out = new Map<string, string>();
+  for (let i = 0; i < wanted.length; i += 500) {
+    const { results } = await db
+      .prepare('SELECT id, name, email FROM users WHERE id IN (SELECT j.value FROM json_each(?1) AS j)')
+      .bind(JSON.stringify(wanted.slice(i, i + 500)))
+      .all<{ id: string; name: string | null; email: string }>();
+    for (const r of results) out.set(r.id, shortName(r.name, r.email));
+  }
+  return out;
+}
+
+export function shortName(name: string | null, email: string | null): string {
+  if (name && name.trim()) return name;
+  const at = (email ?? '').indexOf('@');
+  return at > 0 ? (email ?? '').slice(0, at) : '';
 }
 
 /**
@@ -1026,7 +1489,7 @@ export function clubCountedStatements(db: SqlDatabase, spaceId: string, counted:
     ];
   }
   return [
-    db.prepare(`UPDATE games SET counted = 1 WHERE space_id = ?1 AND counted = 0 AND voided_at IS NULL AND ${cond}`).bind(spaceId, ...condValues),
+    db.prepare(`UPDATE games SET counted = 1 WHERE space_id = ?1 AND counted = 0 AND voided_at IS NULL AND held IS NULL AND ${cond}`).bind(spaceId, ...condValues),
     db
       .prepare(
         `UPDATE game_players SET counted = 1, rating_before = NULL, rating_after = NULL, games_before = NULL, delta = NULL
@@ -1044,19 +1507,25 @@ export function clubCountedStatements(db: SqlDatabase, spaceId: string, counted:
  * for a super manager's approval, not 🚫 left out); nobody in it in the players' 🪦 Graveyard; nobody in it whose place
  * on that Club's roster ⏳ waited for approval (or was declined) when it was recorded - a Club that pulled in a player
  * of another Club can't move her rating until she (or that Club's owner) says yes (2026-12-09, migration 0012; a game
- * recorded then is stored uncounted by the migration's trigger, and counts once she accepts).
+ * recorded then is stored uncounted by the migration's trigger, and counts once she accepts); not ⏳ held for the
+ * Club's owner (late, a burst, a backup - migration 0011).
  */
 export function gameCountsSql(g: string): string {
   return `(${g}.voided_at IS NULL
+    AND ${g}.held IS NULL
     AND EXISTS (SELECT 1 FROM spaces gcs WHERE gcs.id = ${g}.space_id AND gcs.deleted_at IS NULL AND gcs.ratings_mode = 'counted')
     AND NOT EXISTS (SELECT 1 FROM game_players gcx JOIN player_graveyard gcg ON gcg.player_id = gcx.player_id WHERE gcx.game_id = ${g}.id)
     AND NOT EXISTS (SELECT 1 FROM game_players gcw JOIN club_players gcr ON gcr.space_id = ${g}.space_id AND gcr.player_id = gcw.player_id
       WHERE gcw.game_id = ${g}.id AND gcr.pending_since IS NOT NULL AND gcr.pending_since <= ${g}.recorded_at))`;
 }
 
-/** ...shown on a Club's Leaderboard and in its sessions: not taken back, nobody in it in the 🪦 Graveyard (a ⏳ or 🚫 Club's own Leaderboard still works). */
+/**
+ * ...shown on a Club's Leaderboard and in its sessions: not taken back, not ⏳ held for the owner, nobody in it in the
+ * 🪦 Graveyard (a ⏳ or 🚫 Club's own Leaderboard still works).
+ */
 export function gameShownSql(g: string): string {
   return `(${g}.voided_at IS NULL
+    AND ${g}.held IS NULL
     AND NOT EXISTS (SELECT 1 FROM game_players gsx JOIN player_graveyard gsg ON gsg.player_id = gsx.player_id WHERE gsx.game_id = ${g}.id))`;
 }
 

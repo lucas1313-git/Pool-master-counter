@@ -36,7 +36,7 @@ export interface Reply {
 }
 
 export class Client {
-  private readonly harness: Harness;
+  readonly harness: Harness;
   ip: string;
   origin: string | null;
   cookie: string | null = null;

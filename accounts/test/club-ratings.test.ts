@@ -110,7 +110,8 @@ describe('one rating everywhere = replaying every game with js/lib/rating.js', (
     let n = 0;
     for (const i of order) {
       const g = games[i]!;
-      const by = g.space === w.barId ? w.owner.client : w.manager.client;
+      // (each Club's owner: a manager's games sent this late wait for the owner - 2026-12-09)
+      const by = g.space === w.barId ? w.barOwner.client : w.owner.client;
       expectStatus(await recordGame(by, g.space, g.game), 201, `game ${i}`);
       n += 1;
       if (n % 30 === 0) await assertRatingsReplay(h, `after ${n} games`);
@@ -118,8 +119,8 @@ describe('one rating everywhere = replaying every game with js/lib/rating.js', (
     await assertRatingsReplay(h, 'all 120');
     // two games at the very same moment: the order the server stored them in decides, and the replay agrees
     const same = new Date(base + 5 * 3_600_000).toISOString();
-    expectStatus(await recordGame(w.manager.client, w.spaceId, { ts: same, winners: [joe[6]!], losers: [joe[7]!] }), 201);
-    expectStatus(await recordGame(w.owner.client, w.barId, { ts: same, winners: [bar[1]!], losers: [bar[2]!] }), 201);
+    expectStatus(await recordGame(w.owner.client, w.spaceId, { ts: same, winners: [joe[6]!], losers: [joe[7]!] }), 201);
+    expectStatus(await recordGame(w.barOwner.client, w.barId, { ts: same, winners: [bar[1]!], losers: [bar[2]!] }), 201);
     await assertRatingsReplay(h, 'two games at one moment');
   });
 
@@ -135,7 +136,7 @@ describe('one rating everywhere = replaying every game with js/lib/rating.js', (
     }
     // void the third game (an early one: everything after it moves)
     const third = recorded[2]!;
-    const voided = await (third.space === w.barId ? w.owner.client : w.manager.client).post(`/spaces/${third.space}/games/${third.id}/void`, {});
+    const voided = await (third.space === w.barId ? w.owner.client : w.manager.client).post(`/spaces/${third.space}/games/${third.id}/void`, { reason: 'wrong winner' });
     expectStatus(voided, 200, 'void');
     assert.equal(voided.json.game.counted, false);
     assert.deepEqual([...voided.json.game.winners, ...voided.json.game.losers].map((p: any) => p.ratingAfter), voided.json.game.winners.concat(voided.json.game.losers).map(() => null));
@@ -151,7 +152,8 @@ describe('one rating everywhere = replaying every game with js/lib/rating.js', (
     await assertRatingsReplay(h, 'bar restored');
     // a second record of Luc (who only ever played Hal, at an early date) found to be Luc: one person, one rating
     const extra = await addPlayer(w.owner.client, w.spaceId, 'Luc Again');
-    await recordOk(w.manager.client, w.spaceId, { ts: nextTs(Date.UTC(2026, 10, 7, 20, 0, 0)), winners: [extra], losers: [joe[9]!] });
+    // (by the owner: a manager's game sent this late waits for the owner - 2026-12-09)
+    await recordOk(w.owner.client, w.spaceId, { ts: nextTs(Date.UTC(2026, 10, 7, 20, 0, 0)), winners: [extra], losers: [joe[9]!] });
     await assertRatingsReplay(h, 'before the merge');
     // (Luc also plays at the bar, which Joe's owner only manages: a super manager merges - 2026-12-09, safe merges)
     expectStatus(await w.admin.client.post('/players/merge', { fromPlayerId: extra, intoPlayerId: joe[0] }), 200, 'merge');
@@ -166,8 +168,9 @@ describe('one rating everywhere = replaying every game with js/lib/rating.js', (
     for (const n of ['A', 'B', 'C', 'D', 'E', 'F']) ids.push(await addPlayer(w.owner.client, w.spaceId, n));
     const r = rng(99);
     let first: string | null = null;
+    // (by a super manager: past 60 an hour, anyone else's games wait for the owner - 2026-12-09, A10)
     for (let i = 0; i < 1300; i++) {
-      const g = await recordOk(w.manager.client, w.spaceId, randomGame(r, ids, nextTs()));
+      const g = await recordOk(w.admin.client, w.spaceId, randomGame(r, ids, nextTs()));
       first ??= g.id;
     }
     await assertRatingsReplay(h, 'before');
@@ -193,8 +196,9 @@ describe('one rating everywhere = replaying every game with js/lib/rating.js', (
     const ids: string[] = [];
     for (const n of ['A', 'B', 'C', 'D', 'E', 'F']) ids.push(await addPlayer(w.owner.client, w.spaceId, n));
     const r = rng(11);
-    // a busy month at Joe's: 1,500 games over the last 28 days
-    for (let i = 0; i < 1500; i++) await recordOk(w.manager.client, w.spaceId, randomGame(r, ids, nextTs(h.now - 28 * 86_400_000 + i * 1_600_000)));
+    // a busy month at Joe's: 1,500 games over the last 28 days (sent by a super manager: anyone else's, this late and
+    // this many an hour, would wait for the owner - 2026-12-09)
+    for (let i = 0; i < 1500; i++) await recordOk(w.admin.client, w.spaceId, randomGame(r, ids, nextTs(h.now - 28 * 86_400_000 + i * 1_600_000)));
     // someone's free Club: two players of their own, and a game 29 days old - then one more of theirs, a week later
     const eve = await person(h);
     const evesClub = await createSpace(eve.client, 'Eve');
@@ -229,8 +233,9 @@ describe('one rating everywhere = replaying every game with js/lib/rating.js', (
     for (const n of ['A', 'B', 'C', 'D', 'E', 'F']) ids.push(await addPlayer(w.owner.client, w.spaceId, n));
     const r = rng(7);
     let first: string | null = null;
+    // (by a super manager: past 60 an hour, anyone else's games wait for the owner - 2026-12-09, A10)
     for (let i = 0; i < 1300; i++) {
-      const g = await recordOk(w.manager.client, w.spaceId, randomGame(r, ids, nextTs()));
+      const g = await recordOk(w.admin.client, w.spaceId, randomGame(r, ids, nextTs()));
       first ??= g.id;
     }
     assert.equal(await voidGame(h.db, { spaceId: w.spaceId, gameId: first!, actor: { userId: w.owner.user.id, siteManager: false }, now: h.now }), true);

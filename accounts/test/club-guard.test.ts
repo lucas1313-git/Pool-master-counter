@@ -176,6 +176,8 @@ describe('🛡 the guard (super managers)', () => {
     await createSpace(boss.client, 'Other Club 1');
     await createSpace(boss.client, 'Other Club 2');
     const fake = await createSpace(xavier.client, 'Burst Club');
+    // (made now - 'new and busy': test/space-helpers.ts CLUBS_BEGAN_EARLIER_MS)
+    await h.db.prepare('UPDATE spaces SET created_at = ?2 WHERE id = ?1').bind(fake.id, h.now).run();
     const ids = [];
     for (const n of ['A', 'B', 'C', 'D']) ids.push(await addPlayer(xavier.client, fake.id, n));
     h.advance(3 * 3_600_000);

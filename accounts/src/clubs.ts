@@ -68,7 +68,29 @@ import {
   unlinkPlayer,
   updateRoster,
   updateSession,
-  voidGame,
+  countHeldGames,
+  declineVoidRequest,
+  findVoidRequest,
+  gamesByIds,
+  gamesMatching,
+  gamesRecordedSince,
+  type GamePick,
+  heldGameIds,
+  heldGames,
+  clubImports,
+  type HeldImportRow,
+  openVoidRequest,
+  openVoidRequests,
+  recordChanges,
+  requestVoids,
+  restoreGame,
+  shortName,
+  userNames,
+  voidGames,
+  type HeldKind,
+  type HeldPick,
+  type VoidRequestRow,
+  type VoidRole,
   ADMIN_SESSION_KINDS,
   SESSION_KINDS,
   type GameRow,
@@ -88,6 +110,7 @@ import {
   discardImport,
   finishImport,
   importCounts,
+  ownMergesSince,
   importPlayers,
   managedRosters,
   MAX_IMPORT_BATCH_CONTAINERS,
@@ -113,6 +136,7 @@ import {
   optionalBool,
   optionalDay,
   optionalEmail,
+  optionalId,
   optionalPhone,
   optionalText,
   own,
@@ -138,7 +162,7 @@ import {
 import { aliasesOf, liveClubsOf, mergedIntoRoster, mergedName, removedOf, type MergedFromRow } from './player-merges.ts';
 import { DEFAULT_RATING, gameWeight, leagueMatchWeight, replayRatings } from './rating.ts';
 import { hasGamesHere, nameReserved, renameStatement, wasNames } from './activity.ts';
-import { managesAnyClub, createSpace, countMemberships, listMySpaces, MAX_MEMBERSHIPS_PER_USER, storageUsed, type SpaceEvent } from './space-store.ts';
+import { managesAnyClub, createSpace, countMemberships, listMySpaces, MAX_MEMBERSHIPS_PER_USER, recordSpaceEvents, storageUsed, type SpaceEvent, type SpaceRole } from './space-store.ts';
 import type { Access, Perm, RouteHelpers, Who } from './spaces.ts';
 import { listSuperManagers, nameSuperManager, removeSuperManager, superManagerActive } from './super-managers.ts';
 import type { Config } from './config.ts';
@@ -181,6 +205,24 @@ const SETTLE_ON_RECORD = 5_000;
  * every Club: one by one, at the game-recording rate, that would be a cheap way to keep the replay busy.
  */
 export const MAX_LIVE_GAME_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+/**
+ * A game sent more than this after it was played goes in ⏳ held ('late'): it waits for the Club's owner (2026-12-09,
+ * the signed-in night test: Raf sent a week of games at 3:33 AM). The owner's and a super manager's own count at once -
+ * they are who would count them.
+ */
+export const LATE_GAME_MS = 12 * 60 * 60 * 1000;
+/** A member's games in one Club in an hour (by when they were sent); past that they go in ⏳ held ('burst' - A10). */
+export const BURST_GAMES_PER_HOUR = 60;
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+/** A take-back's reason: 1-200 characters, cleaned like other text (or one of the board's codes, "board:undo"...). */
+const MAX_REASON = 200;
+/** Games one bulk take-back (POST .../games/void-many) may touch. */
+const MAX_VOID_MANY = 5_000;
+/** The ⏳ late and burst games listed for the owner at once (Count them / Take them back go by these ids). */
+const MAX_HELD_LISTED = 200;
+/** "Changes to my record": the last 60 days. */
+const RECORD_CHANGES_MS = 60 * DAY_MS;
 /** The Leaderboard's per-player games for the app's other ranking methods (js/lib/leaderboard-methods.js). */
 const MAX_METHOD_GAMES = 2_000;
 const ALL_TIME_TO = 8_640_000_000_000_000; // (the largest Date)
@@ -272,8 +314,15 @@ function parseDetails(text: string | null): Record<string, unknown> | null {
   }
 }
 
-async function gamesJson(db: SqlDatabase, rows: GameRow[]) {
+/**
+ * Games as answered. Who recorded a game and who took it back (2026-12-09, the signed-in night test: "recorded by Raf
+ * · sent 3:33 AM") go to those who see the Club's members - its owner, managers, super managers -, and to the person
+ * themselves; a player sees neither (an account's name, or the start of its email, is not theirs to read).
+ */
+async function gamesJson(db: SqlDatabase, rows: GameRow[], view: { seesPeople: boolean; me: string }) {
   const players = await playersOfGames(db, rows.map((g) => g.id));
+  const names = await userNames(db, rows.flatMap((g) => [g.recorded_by, g.voided_by]));
+  const person = (id: string | null) => (id && (view.seesPeople || id === view.me) ? { userId: id, name: names.get(id) ?? '' } : null);
   return rows.map((g) => {
     const list = players.get(g.id) ?? [];
     const side = (won: number) =>
@@ -311,6 +360,14 @@ async function gamesJson(db: SqlDatabase, rows: GameRow[]) {
       counted: g.counted === 1,
       voided: g.voided_at !== null,
       recordedAt: g.recorded_at,
+      recordedBy: person(g.recorded_by),
+      // (⏳ waiting for the Club's owner: 'late' | 'burst' | 'import' - null once it counts, or when it never waited)
+      held: g.held,
+      importId: g.import_id,
+      voidedAt: g.voided_at,
+      voidedBy: g.voided_at === null ? null : person(g.voided_by),
+      voidReason: g.voided_at === null ? null : g.void_reason,
+      voidRole: g.voided_at === null ? null : g.void_role,
       details: details && Object.keys(details).length ? details : null,
       winners: side(1),
       losers: side(0),
@@ -762,6 +819,33 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     return c.json({ player: { ...summary, clubs: summary.clubs.map((x) => ({ ...x, member: mine.has(x.id) })) }, suggestion: null });
   });
 
+  // GET /players/me/changes - "Changes to my record" (finding D4; 2026-12-09, the signed-in night test: a rival's real
+  // losses taken back with nobody told): the games of my player's taken back or put back in the last 60 days, newest
+  // first - which Club, who did it (their name), why, the game's players and date. { player: null, changes: [] } when
+  // no player is linked to my account (GET /players/me links one).
+  app.get('/players/me/changes', async (c) => {
+    const who = await t.signedIn(c);
+    await t.readLimits(c, who);
+    const mine = await db(c).prepare('SELECT id FROM players WHERE user_id = ?1 AND merged_into IS NULL ORDER BY created_at, id LIMIT 1').bind(who.user.id).first<{ id: string }>();
+    if (!mine) return c.json({ player: null, changes: [] });
+    const rows = await recordChanges(db(c), mine.id, now(c) - RECORD_CHANGES_MS, 200);
+    const players = await playersOfGames(db(c), [...new Set(rows.map((r) => r.game_id))]);
+    const side = (gameId: string, won: number) => (players.get(gameId) ?? []).filter((p) => p.won === won).map((p) => ({ playerId: p.player_id, name: p.name }));
+    return c.json({
+      player: { playerId: mine.id },
+      changes: rows.map((r) => ({
+        id: r.id,
+        kind: r.kind,
+        at: r.created_at,
+        club: { id: r.space_id, name: r.club_name, serial: formatSerial(r.serial) },
+        actor: r.actor_user_id ? { userId: r.actor_user_id, name: shortName(r.actor_name, r.actor_email) } : null,
+        role: r.role,
+        reason: r.reason,
+        game: { id: r.game_id, ts: msToTs(r.played_at), playedAt: r.played_at, winners: side(r.game_id, 1), losers: side(r.game_id, 0) },
+      })),
+    });
+  });
+
   // GET /players/:playerId - one player as the caller may see them (decision 4, narrowed: their own Clubs only,
   // unless they're the player or a super manager).
   app.get('/players/:playerId', async (c) => {
@@ -963,11 +1047,11 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     if (!s) throw notFound('session');
     const limit = t.queryInt(c, 'limit', 100, 1, MAX_GAMES_PAGE);
     const after = (await cursorOf(c, 'nn')) as [number, number] | null;
-    const rows = await listGames(db(c), { spaceId: a.space.id, sessionId: s.id, from: 0, to: ALL_TIME_TO, after, limit, includeVoided: false });
+    const rows = await listGames(db(c), { spaceId: a.space.id, sessionId: s.id, from: 0, to: ALL_TIME_TO, after, limit, includeVoided: false, includeHeld: t.can(a, 'games') });
     const last = rows[rows.length - 1];
     return c.json({
       session: sessionJson(s),
-      games: await gamesJson(db(c), rows),
+      games: await gamesJson(db(c), rows, gameView(a)),
       cursor: rows.length === limit && last ? t.encodeCursor([last.played_at, last.ord]) : null,
     });
   });
@@ -1032,6 +1116,7 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
         ...g.winners.map((id) => ({ id, won: true, name: names.get(id)!, score: own(scores, id) })),
         ...g.losers.map((id) => ({ id, won: false, name: names.get(id)!, score: own(scores, id) })),
       ],
+      timeZone: g.timeZone,
     };
   }
 
@@ -1045,13 +1130,91 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     });
   }
 
-  async function oneGame(c: Ctx, row: GameRow) {
-    return (await gamesJson(db(c), [row]))[0]!;
+  /** Who sees what of a game (gamesJson): the Club's owner, managers and super managers see who recorded it. */
+  function gameView(a: Access): { seesPeople: boolean; me: string } {
+    return { seesPeople: t.can(a, 'members'), me: a.user.id };
+  }
+
+  async function oneGame(c: Ctx, row: GameRow, a: Access) {
+    return (await gamesJson(db(c), [row], gameView(a)))[0]!;
+  }
+
+  /** Audit rows for many games at once (a bulk take-back): one batch - a lost audit write never fails the change. */
+  async function auditMany(c: Ctx, events: Array<Omit<SpaceEvent, 'ip'>>): Promise<void> {
+    if (!events.length) return;
+    const d = h.deps(c);
+    try {
+      await recordSpaceEvents(d.db, events.map((e) => ({ ...e, ip: d.clientIp })), d.now());
+    } catch (err) {
+      console.error('[accounts] space audit write failed:', err instanceof Error ? err.message : 'unknown error');
+    }
+  }
+
+  // ---- ↩ who takes a game back (2026-12-09, the signed-in night test: Raf took back a rival's real losses; Gus, a 🎱
+  // game starter, couldn't take back the rack he'd just scored by mistake) ----
+
+  /** A take-back's reason from a body: required, 1-200 characters of plain text (the board sends a code: "board:undo"). */
+  function readReason(body: JsonObject): string {
+    if (body.reason === undefined || body.reason === null || body.reason === '') throw invalidInput('reason', `Say why the game is taken back (1-${MAX_REASON} characters).`);
+    return optionalText(body, 'reason', MAX_REASON)!;
+  }
+
+  /**
+   * Is the game from today's pool day: played under 12 hours ago, or - its device's time zone known - on the pool day
+   * (5 a.m. to 5 a.m. there) it is now there, its session's day.
+   */
+  function fromToday(g: Pick<GameRow, 'played_at' | 'time_zone' | 'session_day'>, now: number): boolean {
+    if (now - g.played_at < LATE_GAME_MS) return true;
+    if (!g.time_zone) return false;
+    return poolDay(now, g.time_zone) === (g.session_day ?? poolDay(g.played_at, g.time_zone));
+  }
+
+  type VoidPlan =
+    | { kind: 'direct'; role: VoidRole; roles: readonly SpaceRole[]; ownOnly: boolean }
+    | { kind: 'request'; role: 'manager' | 'starter'; needs: 'manager' | 'owner' };
+
+  /**
+   * How this caller's take-back of a game goes: done at once by the Club's owner or a super manager, whatever the game;
+   * by a manager or a 🎱 game starter for a game they recorded themselves on today's pool day; anything else waits as a
+   * request - a manager's for the owner, a game starter's for a manager. Null: not theirs at all (a player).
+   */
+  function voidPlan(a: Access, g: Pick<GameRow, 'recorded_by' | 'played_at' | 'time_zone' | 'session_day'>, now: number): VoidPlan | null {
+    if (a.role === 'owner') return { kind: 'direct', role: 'owner', roles: ['owner'], ownOnly: false };
+    if (a.actor.siteManager) return { kind: 'direct', role: 'super', roles: ['owner'], ownOnly: false };
+    if (a.role === 'manager' || a.role === 'starter') {
+      if (g.recorded_by === a.user.id && fromToday(g, now)) return { kind: 'direct', role: a.role, roles: [a.role], ownOnly: true };
+      return { kind: 'request', role: a.role, needs: a.role === 'manager' ? 'owner' : 'manager' };
+    }
+    return null;
+  }
+
+  /** The requests this caller decides: the owner and super managers, all; a manager, the game starters'. */
+  function decides(a: Access): Array<'manager' | 'owner'> {
+    if (a.role === 'owner' || a.actor.siteManager) return ['manager', 'owner'];
+    if (a.role === 'manager') return ['manager'];
+    return [];
+  }
+
+  async function requestsJson(c: Ctx, a: Access, rows: VoidRequestRow[]) {
+    const games = new Map((await gamesJson(db(c), await gamesByIds(db(c), rows.map((r) => r.game_id)), gameView(a))).map((g) => [g.id, g]));
+    const names = await userNames(db(c), rows.map((r) => r.requested_by));
+    return rows.map((r) => ({
+      id: r.id,
+      gameId: r.game_id,
+      needs: r.needs,
+      reason: r.reason,
+      requesterRole: r.requester_role,
+      requestedBy: r.requested_by ? { userId: r.requested_by, name: names.get(r.requested_by) ?? '' } : null,
+      requestedAt: r.created_at,
+      game: games.get(r.game_id) ?? null,
+    }));
   }
 
   // POST /spaces/:spaceId/games (a game record - docs/clubs-api.md) - a finished game, recorded by a manager's
   // device: 201 { game, ratingsPending }. The same game again - its clientId in this Club, or the same time and
   // players anywhere - is never stored twice: 200 { game, duplicate: true } (game: null when it's another Club's).
+  // ⏳ Held for the Club's owner (game.held, 2026-12-09): one sent more than 12 hours after it was played ('late' - the
+  // owner's and super managers' own aside), and a member's 61st of the hour ('burst' - super managers aside).
   app.post('/spaces/:spaceId/games', async (c) => {
     const who = await t.signedIn(c);
     await h.limit(c, ['clubGameIp', h.ipSubject(c)], ['clubGameUser', who.user.id]);
@@ -1059,12 +1222,17 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     t.need(a, 'games');
     const d = h.deps(c);
     const g = readGame(await h.body(c), d.now());
+    // (2026-12-09, the signed-in night test: Raf's games dated weeks before the Club was made - for everyone; a backup's
+    // old games go in with an import, which the owner approves)
+    if (g.playedAt < a.space.created_at) {
+      throw invalidInput('ts', `A game can't be dated before its Club existed (${msToTs(a.space.created_at)}): older games go in with an import of a backup.`);
+    }
     if (g.playedAt < d.now() - MAX_LIVE_GAME_AGE_MS) {
       throw invalidInput('ts', 'A game more than 30 days old goes in with an import of the backup, not one by one.');
     }
     if (g.clientId) {
       const again = await findGameByClientId(d.db, a.space.id, g.clientId);
-      if (again) return c.json({ game: await oneGame(c, again), duplicate: true }, 200);
+      if (again) return c.json({ game: await oneGame(c, again, a), duplicate: true }, 200);
     }
     const ids = [...g.winners, ...g.losers];
     const entries = new Map<string, string>();
@@ -1088,7 +1256,13 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     if ((await storageUsed(d.db, d.now())) + gameSize(prepared) > d.config.spacesTotalBytes) {
       throw new ApiError(507, 'storage_full', 'The online database is full. Nothing was written; please tell the site manager.');
     }
-    const outcome = await insertGames(d.db, { spaceId: a.space.id, actor: a.actor, games: [prepared], source: 'live', importId: null, now: d.now(), maxBytes: d.config.spaceQuotaBytes });
+    // ⏳ (in a Club whose games count for ratings: a ⏳ or 🚫 Club's count for nothing anyway)
+    let held: HeldKind | null = null;
+    if (a.space.ratings_mode === 'counted' && !a.actor.siteManager) {
+      if (a.role !== 'owner' && g.playedAt < d.now() - LATE_GAME_MS) held = 'late';
+      else if ((await gamesRecordedSince(d.db, a.space.id, who.user.id, d.now() - HOUR_MS)) >= BURST_GAMES_PER_HOUR) held = 'burst';
+    }
+    const outcome = await insertGames(d.db, { spaceId: a.space.id, actor: a.actor, games: [prepared], source: 'live', importId: null, now: d.now(), maxBytes: d.config.spaceQuotaBytes, held });
     if (outcome.kind === 'not_on_roster') throw invalidInput('winners', "A player isn't on this Club's roster any more.");
     if (outcome.kind === 'full') throw t.limitReached('This Club has as many games as it can hold.');
     if (outcome.kind === 'quota') throw gamesQuota(c, outcome, 'This Club has no room for more games.');
@@ -1098,12 +1272,15 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     }
     if (outcome.inserted.length === 0) {
       const same = (g.clientId ? await findGameByClientId(d.db, a.space.id, g.clientId) : null) ?? (await findGameByDedup(d.db, a.space.id, dedupKey(g.playedAt, g.winners, g.losers)));
-      return c.json({ game: same ? await oneGame(c, same) : null, duplicate: true }, 200);
+      return c.json({ game: same ? await oneGame(c, same, a) : null, duplicate: true }, 200);
     }
+    // (who recorded which game, and when it reached the server, in the Club's Activity - its players and date come from
+    // the games row when the trail is read: src/game-events.ts)
+    await t.audit(c, { type: 'game_recorded', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: t.viaSiteManager(a, 'games'), detail: `game:${prepared.id}` });
     const settled = await settleRatings(d.db, d.now(), SETTLE_ON_RECORD);
     const row = await findGame(d.db, a.space.id, prepared.id);
     if (!row) throw t.raced();
-    return c.json({ game: await oneGame(c, row), ratingsPending: !settled.done }, 201);
+    return c.json({ game: await oneGame(c, row, a), ratingsPending: !settled.done }, 201);
   });
 
   // GET /spaces/:spaceId/games?sessionId=&from=&to=&clientId=&voided=1&cursor=&limit= - the Club's games, newest
@@ -1117,8 +1294,8 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     if (clientId !== undefined) {
       if (!/^[A-Za-z0-9._:-]{1,64}$/.test(clientId)) throw invalidInput('clientId', 'Not a client id.');
       const row = await findGameByClientId(db(c), a.space.id, clientId);
-      const visible = row && (row.voided_at === null || t.can(a, 'write'));
-      return c.json({ games: visible ? await gamesJson(db(c), [row]) : [], cursor: null });
+      const visible = row && (row.voided_at === null || t.can(a, 'write')) && (row.held === null || t.can(a, 'games'));
+      return c.json({ games: visible ? await gamesJson(db(c), [row], gameView(a)) : [], cursor: null });
     }
     const sessionId = c.req.query('sessionId');
     if (sessionId !== undefined && !isId(sessionId)) throw invalidInput('sessionId', 'Not a session id.');
@@ -1126,12 +1303,14 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     const limit = t.queryInt(c, 'limit', 100, 1, MAX_GAMES_PAGE);
     const after = (await cursorOf(c, 'nn')) as [number, number] | null;
     const includeVoided = c.req.query('voided') === '1' && t.can(a, 'write');
-    const rows = await listGames(db(c), { spaceId: a.space.id, sessionId: sessionId ?? null, from, to, after, limit, includeVoided });
+    // (⏳ held games: for those who record the Club's games - a player sees them once they count)
+    const rows = await listGames(db(c), { spaceId: a.space.id, sessionId: sessionId ?? null, from, to, after, limit, includeVoided, includeHeld: t.can(a, 'games') });
     const last = rows[rows.length - 1];
-    return c.json({ games: await gamesJson(db(c), rows), cursor: rows.length === limit && last ? t.encodeCursor([last.played_at, last.ord]) : null });
+    return c.json({ games: await gamesJson(db(c), rows, gameView(a)), cursor: rows.length === limit && last ? t.encodeCursor([last.played_at, last.ord]) : null });
   });
 
-  // GET /spaces/:spaceId/games/:gameId - one game. Members (a voided one: the owner, managers, super managers).
+  // GET /spaces/:spaceId/games/:gameId - one game. Members (a voided one: the owner, managers, super managers; a ⏳ held
+  // one: those who record games).
   app.get('/spaces/:spaceId/games/:gameId', async (c) => {
     const who = await t.signedIn(c);
     await t.readLimits(c, who);
@@ -1139,30 +1318,303 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     t.need(a, 'read');
     const id = param(c, 'gameId');
     const row = isId(id) ? await findGame(db(c), a.space.id, id) : null;
-    if (!row || (row.voided_at !== null && !t.can(a, 'write'))) throw notFound('game');
-    return c.json({ game: await oneGame(c, row) });
+    if (!row || (row.voided_at !== null && !t.can(a, 'write')) || (row.held !== null && !t.can(a, 'games'))) throw notFound('game');
+    return c.json({ game: await oneGame(c, row, a) });
   });
 
-  // POST /spaces/:spaceId/games/:gameId/void - takes a game back (the app's "take back a win"): it stops counting at
-  // once and ratings are worked out again. Owner, managers, super managers.
+  // POST /spaces/:spaceId/games/:gameId/void { reason } - takes a game back (the app's "take back a win"): it stops
+  // counting at once and ratings are worked out again; kept, marked voided, with why and the role of whoever did it.
+  // At once for the Club's owner and super managers (any game), and for a manager or a 🎱 game starter taking back a
+  // game they recorded themselves on today's pool day (A4); anything else of theirs waits as a request: 202 { requested:
+  // true, needs: 'owner' (a manager's) | 'manager' (a game starter's) }. Players: 403.
   app.post('/spaces/:spaceId/games/:gameId/void', async (c) => {
     const who = await t.signedIn(c);
     await t.manageLimits(c, who);
     const a = await t.access(c, who);
-    t.need(a, 'write');
-    await t.input(c, []);
+    t.need(a, 'games');
+    const body = await t.input(c, ['reason']);
+    const reason = readReason(body);
     const id = param(c, 'gameId');
     const row = isId(id) ? await findGame(db(c), a.space.id, id) : null;
     if (!row) throw notFound('game');
     if (row.voided_at !== null) throw new ApiError(409, 'conflict', 'This game was already taken back.');
     const d = h.deps(c);
-    if (!(await voidGame(d.db, { spaceId: a.space.id, gameId: row.id, actor: a.actor, now: d.now() }))) {
-      t.need(await t.access(c, who), 'write');
+    const plan = voidPlan(a, row, d.now());
+    if (!plan) throw forbidden();
+    if (plan.kind === 'request') {
+      const asked = await requestVoids(d.db, { spaceId: a.space.id, gameIds: [row.id], actor: a.actor, role: plan.role, needs: plan.needs, reason, now: d.now() });
+      const open = await openVoidRequest(d.db, a.space.id, row.id);
+      if (!open) {
+        t.need(await t.access(c, who), 'games');
+        throw t.raced();
+      }
+      if (asked.length) await t.audit(c, { type: 'game_void_requested', spaceId: a.space.id, actorUserId: who.user.id, detail: `game:${row.id}` });
+      return c.json({ requested: true, needs: open.needs }, 202);
+    }
+    const done = await voidGames(d.db, { spaceId: a.space.id, gameIds: [row.id], actor: a.actor, now: d.now(), reason, role: plan.role, roles: plan.roles, ownOnly: plan.ownOnly, record: true });
+    if (!done.length) {
+      t.need(await t.access(c, who), 'games');
       throw t.raced();
     }
-    await t.audit(c, { type: 'game_voided', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: t.viaSiteManager(a, 'write'), detail: `game:${row.id}` });
+    await t.audit(c, { type: 'game_voided', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: plan.role === 'super', detail: `game:${row.id}` });
     const settled = await settleRatings(d.db, d.now());
-    return c.json({ game: await oneGame(c, (await findGame(d.db, a.space.id, row.id))!), ratingsPending: !settled.done });
+    return c.json({ game: await oneGame(c, (await findGame(d.db, a.space.id, row.id))!, a), ratingsPending: !settled.done });
+  });
+
+  // POST /spaces/:spaceId/games/void-many { reason, dryRun?, gameIds?, sessionId?, recordedBy?, importId?,
+  // beforeClubExisted?, sentAfter?, sentBefore? } - 🗑 a bulk take-back (A12.3: "Take back all N games" of a session;
+  // 🧹 Clean up: by who recorded them, by backup, dated before the Club existed, sent between two times). The games
+  // still counted that match every criterion given, at most 5,000. The owner and super managers take them all back; a
+  // manager those he could take back alone (his own, today's), the rest become requests for the owner. One batch, one
+  // ratings recompute. dryRun: the counts, nothing written. 200 { voided, requested, skipped, ratingsPending }.
+  app.post('/spaces/:spaceId/games/void-many', async (c) => {
+    const who = await t.signedIn(c);
+    await t.manageLimits(c, who);
+    const a = await t.access(c, who);
+    t.need(a, 'write');
+    const body = await t.input(c, ['reason', 'dryRun', 'gameIds', 'sessionId', 'recordedBy', 'importId', 'beforeClubExisted', 'sentAfter', 'sentBefore']);
+    const dryRun = optionalBool(body, 'dryRun') ?? false;
+    const pick = readGamePick(body, a.space.created_at);
+    const reason = dryRun ? null : readReason(body);
+    const d = h.deps(c);
+    const rows = await gamesMatching(d.db, a.space.id, pick, MAX_VOID_MANY + 1);
+    if (rows.length > MAX_VOID_MANY) throw invalidInput('gameIds', `That's more than ${MAX_VOID_MANY.toLocaleString('en')} games at once: narrow it down.`);
+    const direct: string[] = [];
+    const asks: string[] = [];
+    let directPlan: Extract<VoidPlan, { kind: 'direct' }> | null = null;
+    let askPlan: Extract<VoidPlan, { kind: 'request' }> | null = null;
+    for (const g of rows) {
+      const plan = voidPlan(a, g, d.now());
+      if (!plan) continue;
+      if (plan.kind === 'direct') {
+        directPlan = plan;
+        direct.push(g.id);
+      } else {
+        askPlan = plan;
+        asks.push(g.id);
+      }
+    }
+    if (dryRun) return c.json({ dryRun: true, games: rows.length, voided: direct.length, requested: asks.length, skipped: rows.length - direct.length - asks.length });
+    const voided = directPlan
+      ? await voidGames(d.db, { spaceId: a.space.id, gameIds: direct, actor: a.actor, now: d.now(), reason, role: directPlan.role, roles: directPlan.roles, ownOnly: directPlan.ownOnly, record: true })
+      : [];
+    const asked = askPlan ? await requestVoids(d.db, { spaceId: a.space.id, gameIds: asks, actor: a.actor, role: askPlan.role, needs: askPlan.needs, reason: reason!, now: d.now() }) : [];
+    if (rows.length && !voided.length && !asked.length) t.need(await t.access(c, who), 'write');
+    // (one game_voided per game - the Activity groups a run of them)
+    await auditMany(c, [
+      ...voided.map((id) => ({ type: 'game_voided' as const, spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: directPlan?.role === 'super', detail: `game:${id}` })),
+      ...asked.map((id) => ({ type: 'game_void_requested' as const, spaceId: a.space.id, actorUserId: who.user.id, detail: `game:${id}` })),
+    ]);
+    const settled = voided.length ? await settleRatings(d.db, d.now()) : { done: true };
+    return c.json({ voided: voided.length, requested: asked.length, skipped: rows.length - voided.length - asked.length, ratingsPending: !settled.done });
+  });
+
+  /** void-many's criteria: at least one; each checked (a session or an import of this Club, an account id, times). */
+  function readGamePick(body: JsonObject, clubCreatedAt: number): GamePick {
+    const pick: GamePick = {};
+    if (body.gameIds !== undefined) {
+      if (!Array.isArray(body.gameIds) || body.gameIds.length === 0 || body.gameIds.length > MAX_VOID_MANY || !body.gameIds.every((x) => isId(x))) {
+        throw invalidInput('gameIds', `gameIds lists 1 to ${MAX_VOID_MANY} game ids.`);
+      }
+      pick.gameIds = body.gameIds as string[];
+    }
+    if (body.sessionId !== undefined) pick.sessionId = optionalId(body, 'sessionId') ?? undefined;
+    if (body.recordedBy !== undefined) pick.recordedBy = optionalId(body, 'recordedBy') ?? undefined;
+    if (body.importId !== undefined) pick.importId = optionalId(body, 'importId') ?? undefined;
+    const before = optionalBool(body, 'beforeClubExisted');
+    if (before) pick.playedBefore = clubCreatedAt;
+    const time = (field: 'sentAfter' | 'sentBefore') => {
+      const v = body[field];
+      if (v === undefined || v === null) return undefined;
+      if (!Number.isSafeInteger(v) || (v as number) < 0) throw invalidInput(field, `${field} is a time (Unix ms).`);
+      return v as number;
+    };
+    pick.sentAfter = time('sentAfter');
+    pick.sentBefore = time('sentBefore');
+    if (pick.sentAfter !== undefined && pick.sentBefore !== undefined && pick.sentBefore <= pick.sentAfter) throw invalidInput('sentBefore', 'sentBefore must be after sentAfter.');
+    if (Object.values(pick).every((v) => v === undefined)) throw invalidInput('gameIds', 'Say which games: a session, who recorded them, a backup, before the Club existed, or when they were sent.');
+    return pick;
+  }
+
+  // POST /spaces/:spaceId/games/:gameId/restore - ↺ puts a game taken back back: not voided any more, counted again as
+  // the rules say (a ⏳ Club's or a ⏳ held game still doesn't), ratings worked out again. The owner and super managers.
+  app.post('/spaces/:spaceId/games/:gameId/restore', async (c) => {
+    const who = await t.signedIn(c);
+    await t.manageLimits(c, who);
+    const a = await t.access(c, who);
+    if (!t.can(a, 'owner')) throw forbidden("Only the Club's owner or a super manager puts a game back.");
+    await t.input(c, []);
+    const id = param(c, 'gameId');
+    const row = isId(id) ? await findGame(db(c), a.space.id, id) : null;
+    if (!row) throw notFound('game');
+    if (row.voided_at === null) throw new ApiError(409, 'conflict', "This game wasn't taken back.");
+    const d = h.deps(c);
+    if (!(await restoreGame(d.db, { spaceId: a.space.id, gameId: row.id, actor: a.actor, now: d.now(), role: a.role === 'owner' ? 'owner' : 'super' }))) {
+      t.need(await t.access(c, who), 'owner');
+      throw t.raced();
+    }
+    await t.audit(c, { type: 'game_restored', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: t.viaSiteManager(a, 'owner'), detail: `game:${row.id}` });
+    const settled = await settleRatings(d.db, d.now());
+    return c.json({ game: await oneGame(c, (await findGame(d.db, a.space.id, row.id))!, a), ratingsPending: !settled.done });
+  });
+
+  // ---- take-backs waiting for an answer ----
+
+  // GET /spaces/:spaceId/void-requests - the take-backs this caller decides, oldest first: the owner and super managers
+  // every one, a manager the game starters'. 200 { requests: [{ id, gameId, needs, reason, requesterRole, requestedBy,
+  // requestedAt, game }] }. Game starters and players: 403.
+  app.get('/spaces/:spaceId/void-requests', async (c) => {
+    const who = await t.signedIn(c);
+    await t.readLimits(c, who);
+    const a = await t.access(c, who);
+    t.need(a, 'write');
+    return c.json({ requests: await requestsJson(c, a, await openVoidRequests(db(c), a.space.id, decides(a))) });
+  });
+
+  /** The waiting request in the path, as this caller may decide it - 404 when it isn't waiting (or isn't this Club's), 403 when it's the owner's. */
+  async function requestToDecide(c: Ctx, a: Access): Promise<VoidRequestRow> {
+    const id = param(c, 'requestId');
+    const r = isId(id) ? await findVoidRequest(db(c), a.space.id, id) : null;
+    if (!r || r.status !== 'pending') throw notFound('request');
+    if (!decides(a).includes(r.needs)) throw forbidden("Only the Club's owner or a super manager answers a manager's request.");
+    return r;
+  }
+
+  // POST /spaces/:spaceId/void-requests/:requestId/approve - "Take back": the game is taken back, with the requester's
+  // reason. 200 { game, ratingsPending }. 404 (answered already, or the game was taken back meanwhile), 403.
+  app.post('/spaces/:spaceId/void-requests/:requestId/approve', async (c) => {
+    const who = await t.signedIn(c);
+    await t.manageLimits(c, who);
+    const a = await t.access(c, who);
+    t.need(a, 'write');
+    await t.input(c, []);
+    const r = await requestToDecide(c, a);
+    const d = h.deps(c);
+    const role: VoidRole = a.role === 'owner' ? 'owner' : a.actor.siteManager ? 'super' : 'manager';
+    const done = await voidGames(d.db, {
+      spaceId: a.space.id,
+      gameIds: [r.game_id],
+      actor: a.actor,
+      now: d.now(),
+      reason: r.reason,
+      role,
+      roles: r.needs === 'owner' ? ['owner'] : ['owner', 'manager'],
+      ownOnly: false,
+      record: true,
+      requestStatus: 'approved',
+    });
+    if (!done.length) {
+      t.need(await t.access(c, who), 'write');
+      if (!(await openVoidRequest(d.db, a.space.id, r.game_id))) throw notFound('request');
+      throw t.raced();
+    }
+    await t.audit(c, { type: 'game_void_approved', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: role === 'super', detail: `game:${r.game_id}` });
+    const settled = await settleRatings(d.db, d.now());
+    return c.json({ game: await oneGame(c, (await findGame(d.db, a.space.id, r.game_id))!, a), ratingsPending: !settled.done });
+  });
+
+  // POST /spaces/:spaceId/void-requests/:requestId/decline - "Keep it": the game stays as it is. 200 { ok: true }.
+  app.post('/spaces/:spaceId/void-requests/:requestId/decline', async (c) => {
+    const who = await t.signedIn(c);
+    await t.manageLimits(c, who);
+    const a = await t.access(c, who);
+    t.need(a, 'write');
+    await t.input(c, []);
+    const r = await requestToDecide(c, a);
+    const d = h.deps(c);
+    if (!(await declineVoidRequest(d.db, { spaceId: a.space.id, requestId: r.id, actor: a.actor, roles: r.needs === 'owner' ? ['owner'] : ['owner', 'manager'], now: d.now() }))) {
+      t.need(await t.access(c, who), 'write');
+      throw notFound('request');
+    }
+    await t.audit(c, { type: 'game_void_declined', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: t.viaSiteManager(a, 'write'), detail: `game:${r.game_id}` });
+    return c.json({ ok: true });
+  });
+
+  // ---- ⏳ games held for the Club's owner (late, a burst, a backup - 2026-12-09) ----
+
+  /** Which held games a body names: gameIds (the late and burst ones as listed, ≤ 200) or importId (one backup's) - one of them. */
+  function readHeldPick(body: JsonObject): HeldPick {
+    if ((body.gameIds === undefined) === (body.importId === undefined)) throw invalidInput('gameIds', 'Give gameIds (the late games listed) or importId (one backup) - one of them.');
+    if (body.importId !== undefined) {
+      if (!isId(body.importId)) throw invalidInput('importId', 'Not an import id.');
+      return { importId: body.importId };
+    }
+    if (!Array.isArray(body.gameIds) || body.gameIds.length === 0 || body.gameIds.length > MAX_HELD_LISTED || !body.gameIds.every((x) => isId(x))) {
+      throw invalidInput('gameIds', `gameIds lists 1 to ${MAX_HELD_LISTED} game ids.`);
+    }
+    return { gameIds: body.gameIds as string[] };
+  }
+
+  function heldOwner(a: Access): void {
+    if (!t.can(a, 'owner')) throw forbidden("Only the Club's owner or a super manager decides on games waiting for them.");
+  }
+
+  async function importsJson(c: Ctx, rows: HeldImportRow[]) {
+    const names = await userNames(db(c), rows.map((i) => i.recorded_by));
+    return rows.map((i) => ({
+      importId: i.import_id,
+      uploadedBy: i.recorded_by ? { userId: i.recorded_by, name: names.get(i.recorded_by) ?? '' } : null,
+      games: i.games,
+      held: i.held,
+      firstPlayedAt: i.first_at,
+      lastPlayedAt: i.last_at,
+      sentAt: i.sent_at,
+    }));
+  }
+
+  // GET /spaces/:spaceId/held-games - ⏳ what waits for the owner: { late: [game] (late and burst ones, oldest sent
+  // first, ≤ 200), imports: [{ importId, uploadedBy, games, held, firstPlayedAt, lastPlayedAt, sentAt }] }. The owner
+  // and super managers (403 for the others).
+  app.get('/spaces/:spaceId/held-games', async (c) => {
+    const who = await t.signedIn(c);
+    await t.readLimits(c, who);
+    const a = await t.access(c, who);
+    heldOwner(a);
+    const late = await heldGames(db(c), a.space.id, MAX_HELD_LISTED);
+    return c.json({ late: await gamesJson(db(c), late, gameView(a)), imports: await importsJson(c, await clubImports(db(c), a.space.id, true)) });
+  });
+
+  // GET /spaces/:spaceId/game-imports - the backups merged into the Club (games not taken back), for 🧹 Clean up's
+  // "from a backup": { imports: [{ importId, uploadedBy, games, held, firstPlayedAt, lastPlayedAt, sentAt }] }. The
+  // owner, managers and super managers.
+  app.get('/spaces/:spaceId/game-imports', async (c) => {
+    const who = await t.signedIn(c);
+    await t.readLimits(c, who);
+    const a = await t.access(c, who);
+    t.need(a, 'write');
+    return c.json({ imports: await importsJson(c, await clubImports(db(c), a.space.id, false)) });
+  });
+
+  // POST /spaces/:spaceId/held-games/count { gameIds } | { importId } - ⏳ Count them: they count from now on (as the
+  // rules say), ratings worked out again. 200 { counted, ratingsPending }.
+  app.post('/spaces/:spaceId/held-games/count', async (c) => {
+    const who = await t.signedIn(c);
+    await t.manageLimits(c, who);
+    const a = await t.access(c, who);
+    heldOwner(a);
+    const pick = readHeldPick(await t.input(c, ['gameIds', 'importId']));
+    const d = h.deps(c);
+    const counted = await countHeldGames(d.db, { spaceId: a.space.id, pick, actor: a.actor });
+    if (counted) await t.audit(c, { type: 'held_games_counted', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: t.viaSiteManager(a, 'owner'), detail: 'importId' in pick ? `import:${pick.importId}` : `games:${counted}` });
+    const settled = await settleRatings(d.db, d.now());
+    return c.json({ counted, ratingsPending: !settled.done });
+  });
+
+  // POST /spaces/:spaceId/held-games/take-back { gameIds } | { importId } - ⏳ Take them back: voided, with the reason
+  // "held:late" / "held:burst" / "held:import". 200 { takenBack, ratingsPending }.
+  app.post('/spaces/:spaceId/held-games/take-back', async (c) => {
+    const who = await t.signedIn(c);
+    await t.manageLimits(c, who);
+    const a = await t.access(c, who);
+    heldOwner(a);
+    const pick = readHeldPick(await t.input(c, ['gameIds', 'importId']));
+    const d = h.deps(c);
+    const ids = await heldGameIds(d.db, a.space.id, pick);
+    // (no "Changes to my record" lines: a game that waited never counted on anyone's record)
+    const done = await voidGames(d.db, { spaceId: a.space.id, gameIds: ids, actor: a.actor, now: d.now(), reason: null, role: a.role === 'owner' ? 'owner' : 'super', roles: ['owner'], ownOnly: false, record: false });
+    if (done.length) await t.audit(c, { type: 'held_games_taken_back', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: t.viaSiteManager(a, 'owner'), detail: 'importId' in pick ? `import:${pick.importId}` : `games:${done.length}` });
+    const settled = await settleRatings(d.db, d.now());
+    return c.json({ takenBack: done.length, ratingsPending: !settled.done });
   });
 
   // ---- the Leaderboard -----------------------------------------------------------------------
@@ -1554,10 +2006,24 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
       await t.audit(c, { type: 'roster_request_created', spaceId, actorUserId: who.user.id, targetPlayerId: w.id, detail: w.auto ? 'auto' : 'existing' });
       for (const other of w.others) await t.audit(c, { type: 'roster_request_created', spaceId: other, actorUserId: who.user.id, targetPlayerId: w.id, detail: `from:${spaceId}` });
     }
-    // The games, a page at a time (oldest first): their day sessions, duplicates skipped.
+    // (each player the backup made, in the Club's Activity - 2026-12-09, the signed-in night test: Raf's backup brought
+    // in made-up players nobody saw arrive)
+    await auditMany(c, created.map((p) => ({ type: 'club_player_added' as const, spaceId, actorUserId: who.user.id, viaSiteManager: t.viaSiteManager(a, 'write'), targetPlayerId: p.id, detail: 'import' })));
+    // ⏳ A backup merged into a Club whose games count waits for its owner (2026-12-09, the signed-in night test: Raf's
+    // fake backup moved real players' ratings) - unless the owner or a super manager merges it, and only their first of
+    // the day there (A10: "1 backup merge a day into a counted Club without owner review"). A Club the import made is
+    // the uploader's own.
+    let held: HeldKind | null = null;
+    if (!createdClub && a.space.ratings_mode === 'counted') {
+      if (a.role !== 'owner' && !a.actor.siteManager) held = 'import';
+      else if ((await ownMergesSince(d.db, spaceId, d.now() - DAY_MS, imp.id)) > 0) held = 'import';
+    }
+    // The games, a page at a time (oldest first): their day sessions, duplicates skipped - and none dated after the
+    // upload began (a backup is of games already played: one "from the future" is made up).
     let added = 0;
     let duplicates = 0;
     let skipped = 0;
+    let afterUpload = 0;
     let after = -1;
     for (;;) {
       const page = await stagedGames(d.db, imp.id, after, 1000);
@@ -1565,6 +2031,10 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
       after = page[page.length - 1]!.ts;
       const games: PreparedGame[] = [];
       for (const s of page) {
+        if (s.ts > imp.created_at) {
+          afterUpload += 1;
+          continue;
+        }
         const g = preparedFromStaged(s, map);
         if (typeof g === 'string') skipped += 1;
         else games.push(g);
@@ -1573,7 +2043,7 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
       if ((await storageUsed(d.db, d.now())) + bytes > d.config.spacesTotalBytes) {
         throw new ApiError(507, 'storage_full', 'The online database is full; the import stopped part way (merging again carries on). Please tell the site manager.');
       }
-      const outcome = await insertGames(d.db, { spaceId, actor: a.actor, games, source: 'import', importId: imp.id, now: d.now(), maxBytes: d.config.spaceQuotaBytes });
+      const outcome = await insertGames(d.db, { spaceId, actor: a.actor, games, source: 'import', importId: imp.id, now: d.now(), maxBytes: d.config.spaceQuotaBytes, held });
       if (outcome.kind === 'full') throw t.limitReached('That Club has as many games as it can hold; the import stopped part way.');
       if (outcome.kind === 'quota') throw gamesQuota(c, outcome, 'That Club has no room for more games; the import stopped part way.');
       if (outcome.kind === 'not_allowed') {
@@ -1584,7 +2054,18 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
       added += outcome.inserted.length;
       duplicates += games.length - outcome.inserted.length;
     }
-    const result = { spaceId, gamesAdded: added, duplicatesSkipped: duplicates, gamesSkipped: skipped, playersNew: created.length, playersMatched: mapped.length, newClub: createdClub };
+    // (heldForOwner: ⏳ the games wait in the owner's "Imports to approve"; gamesAfterUpload: dated after the upload began - dropped)
+    const result = {
+      spaceId,
+      gamesAdded: added,
+      duplicatesSkipped: duplicates,
+      gamesSkipped: skipped,
+      gamesAfterUpload: afterUpload,
+      playersNew: created.length,
+      playersMatched: mapped.length,
+      newClub: createdClub,
+      heldForOwner: held !== null,
+    };
     await finishImport(d.db, { importId: imp.id, userId: who.user.id, spaceId, result, now: d.now() });
     await t.audit(c, { type: 'import_merged', spaceId, actorUserId: who.user.id, viaSiteManager: t.viaSiteManager(a, 'write'), detail: `import:${imp.id}` });
     const settled = await settleRatings(d.db, d.now());

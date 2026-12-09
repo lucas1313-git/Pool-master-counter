@@ -17,7 +17,9 @@ import { nameKey } from './club-validate.ts';
 /** What the page offers to filter by - each kind a fixed piece of SQL over `e` (nothing typed goes into it). */
 export const ACTIVITY_KINDS = {
   recorded: `e.type = 'game_recorded'`,
-  voids: `(e.type IN ('game_voided', 'game_restored') OR e.type LIKE 'game\\_void%' ESCAPE '\\' OR e.type LIKE 'games\\_%' ESCAPE '\\')`,
+  // (held_games_counted / held_games_taken_back: ⏳ the games that waited for the owner, decided - src/clubs.ts)
+  voids: `(e.type IN ('game_voided', 'game_restored') OR e.type LIKE 'game\\_void%' ESCAPE '\\' OR e.type LIKE 'games\\_%' ESCAPE '\\'
+     OR e.type LIKE 'held\\_games\\_%' ESCAPE '\\')`,
   merges: `e.type IN ('players_merged', 'players_unmerged')`,
   renames: `(e.type = 'club_player_updated' AND (e.detail = 'name' OR e.detail LIKE 'name;%'))`,
   contacts: `((e.type = 'club_player_updated' AND (e.detail = 'contact' OR e.detail LIKE 'contact;%' OR e.detail LIKE 'contact:%')) OR e.type LIKE 'player\\_contact%' ESCAPE '\\'

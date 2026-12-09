@@ -53,6 +53,32 @@ the code.
 >
 > Schema: `accounts/migrations/0010_merge_journal.sql` (`player_merges`, `player_aliases`) - **migrate before deploying**.
 
+> **Changed 2026-12-09 - games a Club can trust** (the signed-in night test: a cheating manager inflated ratings with
+> back-dated games and a fake backup, and took back a rival's real losses - no trace of whose, why, or how to undo it;
+> a 🎱 game starter's take-backs never reached the Club - the owner's A2, A3, A4, A10 part 4, A12.3, A14.2):
+>
+> 1. **`POST /spaces/:id/games` refuses a game dated before the Club existed** (`400`, `field: "ts"` - for everyone;
+>    an import's old games are what imports are for) and one **more than 10 minutes ahead** (it was a day).
+> 2. **⏳ Games held for the Club's owner** - in a Club whose games count for ratings: one sent more than **12 hours**
+>    after it was played (`held: "late"` - the owner's and super managers' own count), a member's **61st game in an
+>    hour** (`"burst"` - the owner's too; super managers' never), and a **backup merged by anyone but the owner** (or a
+>    super manager), or **the owner's second that day** (`"import"`). A held game is stored and listed (`held`) but
+>    counts for nothing - ratings, the Leaderboard, session counts - until the owner or a super manager **counts it**
+>    or **takes it back** (`/spaces/:id/held-games`).
+> 3. **A take-back says why** (`reason`, required) and keeps the role of whoever did it; **taken-back games stay
+>    listed** with who, when and why, and **the owner can put one back** (`POST .../games/:id/restore`). The owner and
+>    super managers take back any game at once; **a manager or a 🎱 game starter takes back his own game of today's
+>    pool day** (or under 12 hours old) at once; anything else is a **request** (`202 { requested: true, needs }`) for
+>    the owner (a manager's) or a manager (a game starter's) - `/spaces/:id/void-requests`.
+> 4. **🗑 Bulk take-backs** (`POST .../games/void-many`), **"Changes to my record"** (`GET /players/me/changes`), who
+>    recorded each game (`recordedBy`) and every game recorded in the Activity (`game_recorded`), the **🚩 `backdated`**
+>    and **⏳ `held_games`** flags, and what a real game can hold (balls left within the rack, scores within the target,
+>    targets and league matches of a real size).
+>
+> Schema: `accounts/migrations/0011_game_trust.sql` (`games.held`, `void_reason`, `void_role`, `time_zone`;
+> `game_void_requests`; `record_changes`) - **migrate before deploying**. The app sends a take-back's reason (an older
+> server refusing the field is asked again without it) and its time zone with each game.
+
 > **Changed by the signed-in night test, 2026-12-09 (A5, A6, B5 - [A player's identity](#a-players-identity-2026-12-09))**:
 > a cheating manager took over a player by changing her email to his sock puppet's address, and pulled players of
 > other Clubs into his own without asking them. Now:
@@ -72,13 +98,14 @@ the code.
 
 Code: `accounts/src/clubs.ts` (routes), `club-store.ts` (players, rosters, sessions, games, queries, merges and
 un-merges), `player-merges.ts` (a merge's journal and aliases read back), `merge-events.ts` (its Activity lines),
-`club-ratings.ts` (the rating replay), `club-import.ts` (backups), `club-validate.ts` (input checks),
-`super-managers.ts`; hand-overs and serials in `space-store.ts` / `spaces.ts`; a player's identity (contact changes,
-link requests, roster requests - 2026-12-09) in `player-identity.ts` and `identity-routes.ts`. Schema:
-`accounts/migrations/0006_clubs.sql` (`0010_merge_journal.sql`: the merges' journal and aliases;
-`0012_player_identity.sql`: a player's identity). Tests: `accounts/test/clubs.test.ts`, `club-ratings.test.ts`,
-`club-imports.test.ts`, `club-permissions.test.ts`, `merge-safety.test.ts`, `contact-safety.test.ts`,
-`cross-club-adds.test.ts`, and the Clubs part 2 steps of `test/workers-smoke.ts` (D1).
+`game-events.ts` (a game's Activity lines), `club-ratings.ts` (the rating replay), `club-import.ts` (backups),
+`club-validate.ts` (input checks), `super-managers.ts`; hand-overs and serials in `space-store.ts` / `spaces.ts`; a
+player's identity (contact changes, link requests, roster requests - 2026-12-09) in `player-identity.ts` and
+`identity-routes.ts`. Schema: `accounts/migrations/0006_clubs.sql` (`0010_merge_journal.sql`: the merges' journal and
+aliases; `0011_game_trust.sql`: held games, take-backs' reasons, requests, record changes; `0012_player_identity.sql`:
+a player's identity). Tests: `accounts/test/clubs.test.ts`, `club-ratings.test.ts`, `club-imports.test.ts`,
+`club-permissions.test.ts`, `merge-safety.test.ts`, `contact-safety.test.ts`, `cross-club-adds.test.ts`,
+`game-trust.test.ts`, and the Clubs part 2 steps of `test/workers-smoke.ts` (D1).
 
 ## To deploy (the owner)
 
@@ -109,7 +136,7 @@ link requests, roster requests - 2026-12-09) in `player-identity.ts` and `identi
 | **super manager** | manages every Club; names and removes other super managers | `super_managers` (the code's older word: site manager) |
 
 A **counted** game is one not voided, in a Club that isn't deleted: it counts toward ratings, Leaderboards and
-histories.
+histories. (Since 2026-12-09, also not ⏳ **held** for the Club's owner - `games.held`: late, a burst, a backup.)
 
 ## Who may do what
 
@@ -129,8 +156,12 @@ email_not_verified` everywhere.
 | Confirm / decline an account's link request (🔗) | ✅ | ✅ | ❌ | 🚫 | ✅ |
 | Sessions: list, one with its games | ✅ | ✅ | ✅ | 🚫 | ✅ |
 | Sessions: create, rename / end | ✅ | ✅ | ❌ | 🚫 | ✅ |
-| Games: list, one game | ✅ (voided too) | ✅ (voided too) | ✅ (not voided) | 🚫 | ✅ |
-| Games: record, void | ✅ | ✅ | ❌ | 🚫 | ✅ |
+| Games: list, one game | ✅ (voided and held too) | ✅ (voided and held too) | ✅ (not voided, not held) | 🚫 | ✅ |
+| Games: record | ✅ | ✅ | ❌ | 🚫 | ✅ |
+| Games: take back (void) - 2026-12-09 | ✅ any | ✅ his own of today's pool day; else a request for the owner (`202`) | ❌ | 🚫 | ✅ any |
+| Games: put back (restore), ⏳ held games (list, count, take back) | ✅ | ❌ | ❌ | 🚫 | ✅ |
+| Take-back requests: list, approve, decline | ✅ all | ✅ the game starters' | ❌ | 🚫 | ✅ all |
+| 🗑 Bulk take-back (`void-many`), the Club's backups (`game-imports`) | ✅ | ✅ (his own of the day at once, the rest asked of the owner) | ❌ | 🚫 | ✅ |
 | Club Leaderboard | ✅ | ✅ | ✅ | 🚫 | ✅ |
 | A player's summary / history / head-to-head | their own Clubs' games ¹ | their own Clubs' games ¹ | their own Clubs' games ¹ | 🚫 ³ | every Club ² |
 | Merge two players | ✅ if they own every Club of both (a deleted one waiting for its purge too), neither of them linked ⁴ | ❌ `owner_only` | 🚫 | 🚫 | ✅ |
@@ -153,6 +184,11 @@ email_not_verified` everywhere.
 2. The player themselves (the account linked to them) and every super manager see every Club (`scope: "all"`).
 3. Someone with no Club in common with the player (and not them, not a super manager): `404`, the same body as an
    unknown player id.
+
+🎱 **A game starter** (role `starter`, 2026-12-08) records games and sees the held ones; since 2026-12-09 (A4) he takes
+back **his own game of today's pool day** (or under 12 hours old) at once - anything else he asks to take back waits for
+a manager (`202 { requested: true, needs: "manager" }`). The take-back lists, put-backs, held games and bulk take-backs
+aren't his (`403`).
 4. 2026-12-09 (the signed-in night test): it was "manages every Club of both". **Linked**: the player is linked to an
    account (`players.user_id`), or their name on one of their Clubs' rosters is a member's scoreboard name there
    (`space_player_links`, any case) - `403 player_linked`; only a super manager merges such a player.
@@ -275,20 +311,21 @@ entries (js/app.js `gameHistory.unshift`):
 | Field | Type | Notes |
 |---|---|---|
 | `clientId` | string, 1-64 of `A-Z a-z 0-9 . _ : -` | the device's own id for this game (e.g. `<device id>:<ts>`). The same `clientId` again in this Club answers the stored game - **send it, and retry freely** |
-| `ts` | ISO 8601 UTC (`toISOString()`) | when the game ended; after 2000, at most a day ahead, **at most 30 days old** (older games come with an import) |
+| `ts` | ISO 8601 UTC (`toISOString()`) | when the game ended; after 2000, **at most 10 minutes ahead** of the server's clock (it was a day - 2026-12-09), **at most 30 days old** (older games come with an import), **not before the Club existed** (`400` for everyone - 2026-12-09). Sent more than 12 hours after it: ⏳ held for the owner (`held: "late"`) unless the owner or a super manager sends it |
 | `gameType` | code, ≤ 40 | the app's id (`8ball`, `9ball38`, `straight`, ...); custom types are fine |
 | `gameLabel` | text, ≤ 80 | optional |
 | `unit` | `rack` \| `points` \| `balls` | optional (the type's usual unit is used for the weight when absent) |
-| `target` | int 1-100000 | optional |
+| `target` | int, **at most 50 racks or 500 points / balls** (by `unit`, else the type's usual one - 2026-12-09, A14.2) | optional |
 | `winners`, `losers` | arrays of 1-16 **player ids on this Club's roster** (active or not) | the winning side, and everyone it beat (a free-for-all: several losers). A player once |
 | `isTeam`, `rotatingTeams` | booleans | rotating only with isTeam |
 | `raceId` (code ≤ 64), `raceTarget` (int), `wonRace` (bool), `raceCount` (int) | | as the app has them |
 | `mvpId` | player id in the game | |
-| `durationMs` (0-7 days), `ballsLeftOnTable` (0-99), `pointsGapAtWin` (number), `skunk` (bool) | | |
-| `league` | `{ format: "apa9ball" \| "apa8ball" \| "races" \| "other", scoreA, scoreB }` | a league match (one on one): rated by its racks (`leagueMatchWeight`) |
+| `durationMs` (0-7 days), `ballsLeftOnTable` (0 to the rack: 9-ball 9, 10-ball 10, the rest 15 - A14.2), `pointsGapAtWin` (number), `skunk` (bool) | | |
+| `league` | `{ format: "apa9ball" \| "apa8ball" \| "races" \| "other", scoreA, scoreB }` | a league match (one on one): rated by its racks (`leagueMatchWeight`); `scoreA + scoreB` ≤ 200 (A14.2) |
+| `timeZone` | IANA name, optional (2026-12-09) | the device's time zone: its pool day, for a take-back on the same day. One this server doesn't know is left out; a value that isn't a zone's shape is `400` |
 | `sessionId` | a session id **of this Club** | optional; else the game goes into its `day` session |
 | `day` | `YYYY-MM-DD` | the pool day as the device sees it (`localDateStrFromTs`); default: the session's day, else the UTC date of `ts` - 5 h. **Send it** |
-| `details` | object, ≤ 4 KB | only: `scores` and `raceTally` (player id → number, players of this game), `turns` `{ innings, best, safeties, fouls }`, `tags` (≤ 10 × ≤ 40 chars), `teamCredit` (text ≤ 80), `timedSession`, `fixedAfter`, `raceInterrupted` (booleans), `timedMinutes` (1-1440), `breakerId` (a player of the game), `tournamentId` (code ≤ 64). Kept and given back as they are; the server never reads them |
+| `details` | object, ≤ 4 KB | only: `scores` and `raceTally` (player id → number, players of this game), `turns` `{ innings, best, safeties, fouls }`, `tags` (≤ 10 × ≤ 40 chars), `teamCredit` (text ≤ 80), `timedSession`, `fixedAfter`, `raceInterrupted` (booleans), `timedMinutes` (1-1440), `breakerId` (a player of the game), `tournamentId` (code ≤ 64). Kept and given back as they are; the server never reads them. **`scores`: from 0 to the target** (a rack's balls at least when the target is racks - a one-rack game's score is its balls -, a rack's balls more in points or balls: the last shot can pass it; 1000 with no target - A14.2; the app sends a fouled-below-0 score as 0) |
 
 Names are **not** sent: each player's name in the game is their name on this Club's roster when it is recorded. The
 **weight** is worked out by the server (`gameWeight(gameType, target, unit, typeUnit)` / `leagueMatchWeight`), never
@@ -302,12 +339,20 @@ taken from the device.
   "raceId": null, "raceTarget": 5, "wonRace": false, "raceCount": null, "mvpId": null, "durationMs": 1200000,
   "ballsLeftOnTable": 4, "pointsGapAtWin": null, "skunk": false, "league": null, "weight": 1.7320508075688772,
   "source": "live", "counted": true, "voided": false, "recordedAt": 1795204801000,
+  "recordedBy": { "userId": "…", "name": "Raf" }, "held": null, "importId": null,
+  "voidedAt": null, "voidedBy": null, "voidReason": null, "voidRole": null,
   "details": { "scores": { "…": 3, "…": 1 } },
   "winners": [ { "playerId": "…", "name": "Luc", "score": 3, "ratingBefore": 400, "ratingAfter": 421, "delta": 21 } ],
   "losers":  [ { "playerId": "…", "name": "Bob", "score": 1, "ratingBefore": 400, "ratingAfter": 379, "delta": -21 } ] }
 ```
-`ratingBefore/After/delta` are `null` while not counted (voided, its Club deleted) or not worked out yet
-(`ratingsPending` - see Ratings).
+`ratingBefore/After/delta` are `null` while not counted (voided, held, its Club deleted) or not worked out yet
+(`ratingsPending` - see Ratings). Since 2026-12-09: **`recordedBy`** `{ userId, name }` - who sent it (their account's
+name, else their address before the @) - to the Club's owner, managers and super managers, and to that person; `null`
+to anyone else. **`recordedAt`**: when it reached the server. **`held`**: `"late"` \| `"burst"` \| `"import"` while it
+waits for the owner, else `null`. **`importId`**: the backup it came with. A taken-back game: **`voidedAt`**,
+**`voidedBy`** (as `recordedBy`), **`voidReason`** (1-200 characters typed, or one of the scoreboard's codes -
+`board:undo`, `board:fix`, `board:winner`, `board:reset` - or the owner's `held:late` / `held:burst` / `held:import`),
+**`voidRole`** (`owner` \| `manager` \| `starter` \| `super`).
 
 **Session**: `{ id, kind: "day" | "race" | "tournament" | "league" | "practice" | "import", label, day, startedAt,
 endedAt, fromImport, gameCount }` (`label`: text a manager typed, or null).
@@ -364,6 +409,7 @@ email_not_verified`, `403 origin_not_allowed`, `413`, `415`, `429` and `500` can
 | Method and path | Who | Answers |
 |---|---|---|
 | `GET /players/me` | anyone signed in | **`200 { player: summary \| null, suggestion }`** - my player (its `clubs[].member`: am I in that Club). No player: `suggestion: { playerId, name, club: { id, name, serial }, requested } \| null` - 🔗 "Is this you?" (2026-12-09: nothing links by itself) |
+| `GET /players/me/changes` | anyone signed in | **`200 { player: { playerId } \| null, changes: [ { id, kind: "voided" \| "restored", at, club: { id, name, serial }, actor: { userId, name } \| null, role, reason, game: { id, ts, playedAt, winners: [{ playerId, name }], losers: [...] } } ] }`** - **"Changes to my record"** (2026-12-09, finding D4's server base): the games of my linked player (and of players merged into them) taken back or put back in the last 60 days, newest first (≤ 200), in live Clubs. `{ player: null, changes: [] }` with no linked player. A game the owner's ⏳ Take them back voided never counted, and isn't listed |
 | `GET /players/:playerId` | see the matrix | **`200 { player: summary, scope: "all" \| "clubs" }`**. `404` |
 | `GET /players/:playerId/history?cursor=&limit=` | see the matrix | **`200 { player, scope, games: [history game], cursor }`** - newest first, `limit` 1-100 (50); pass `cursor` back (null at the end). `404` |
 | `GET /players/:playerId/head-to-head/:otherId?cursor=&limit=` | see the matrix (on the first player) | **`200 { player: { playerId, name }, other: { playerId, name }, totals: { games, wins, losses, together, togetherWins }, games, cursor }`** - `games/wins/losses`: against each other (from the first player's side); `together`: on one side. Only within the caller's scope of the first player's history - for anyone but the player and super managers, the caller's own Clubs (2026-12-07); `player.name` as in the summary |
@@ -404,10 +450,29 @@ name there (B5.4: `player_linked`, detail `own`).
 
 | Method and path | Who | Body | Answers |
 |---|---|---|---|
-| `POST /spaces/:id/games` | owner, managers | a game record | **`201 { game, ratingsPending }`** · **`200 { game, duplicate: true }`** (the same `clientId` in this Club, or the same game - time and players - already here) · **`200 { game: null, duplicate: true }`** (the same game is stored in another Club: never twice, and never which). `400` (`field`: a player not on the roster, a bad time, ...), `409 limit_reached` (100,000 games in the Club), `413 quota_exceeded` (the Club's games are as big as they may be: `{ quotaBytes, gamesBytes, adding }` - 2026-12-07), `507 storage_full` |
-| `GET /spaces/:id/games?sessionId=&from=&to=&clientId=&voided=1&cursor=&limit=` | members | | **`200 { games, cursor }`** - newest first, `limit` ≤ 200; `from`/`to` Unix ms (`to` exclusive); `clientId`: that one game (or none); `voided=1`: voided ones too (owner, managers, super managers) |
-| `GET /spaces/:id/games/:gameId` | members | | **`200 { game }`**. `404` (another Club's; a voided one for a player) |
-| `POST /spaces/:id/games/:gameId/void` | owner, managers | `{}` | **`200 { game, ratingsPending }`** - it stops counting at once (the app's "take back a win"); kept, marked `voided`. `409 conflict` (already) |
+| `POST /spaces/:id/games` | owner, managers, game starters | a game record | **`201 { game, ratingsPending }`** (`game.held`: ⏳ `"late"` - sent more than 12 hours after it was played, the owner's and super managers' aside - or `"burst"` - the sender's 61st in an hour in this Club, by `recordedAt`, super managers aside - in a Club whose games count for ratings: counted for nothing until the owner counts it - 2026-12-09) · **`200 { game, duplicate: true }`** (the same `clientId` in this Club, or the same game - time and players - already here) · **`200 { game: null, duplicate: true }`** (the same game is stored in another Club: never twice, and never which). `400` (`field`: a player not on the roster, a bad time - `ts` before the Club existed, more than 10 minutes ahead -, a value past what a real game holds, ...), `409 limit_reached` (100,000 games in the Club), `413 quota_exceeded` (the Club's games are as big as they may be: `{ quotaBytes, gamesBytes, adding }` - 2026-12-07), `507 storage_full`. Each game recorded leaves a `game_recorded` in the Club's Activity |
+| `GET /spaces/:id/games?sessionId=&from=&to=&clientId=&voided=1&cursor=&limit=` | members | | **`200 { games, cursor }`** - newest first, `limit` ≤ 200; `from`/`to` Unix ms (`to` exclusive); `clientId`: that one game (or none); `voided=1`: voided ones too (owner, managers, super managers); ⏳ held ones for those who record games (owner, managers, game starters, super managers) - never for players |
+| `GET /spaces/:id/games/:gameId` | members | | **`200 { game }`**. `404` (another Club's; a voided or held one for a player) |
+| `POST /spaces/:id/games/:gameId/void` | owner, managers, game starters | `{ reason }` (1-200 characters of plain text - the app sends `board:undo`, `board:fix`, `board:winner` or `board:reset`) | **`200 { game, ratingsPending }`** - it stops counting at once (the app's "take back a win"); kept, marked `voided`, with `voidReason`, `voidRole`, `voidedBy`; each player gets a "Changes to my record" line. At once for the owner and super managers (any game), and for a manager or a game starter taking back **a game he recorded himself on today's pool day** - the pool day of now in the time zone the game was sent with, against its session's day - **or under 12 hours old**. Anything else: **`202 { requested: true, needs: "owner" \| "manager" }`** - a request (a manager's waits for the owner or a super manager, a game starter's for any manager); asking again answers the request already waiting. `400 invalid_input` (`field: "reason"`), `403` (a player), `409 conflict` (already taken back) |
+| `POST /spaces/:id/games/:gameId/restore` | owner, super managers | `{}` | **`200 { game, ratingsPending }`** - ↺ put back: not voided any more (its reason and role cleared), counted again as the rules say (a ⏳ Club's, or a held game, still doesn't count), ratings worked out again - exactly as before it was taken back; each player gets a "Changes to my record" line; `game_restored`. `403` (a manager, a game starter, a player), `409 conflict` (not taken back) |
+| `POST /spaces/:id/games/void-many` | owner, managers, super managers | `{ reason, dryRun?, gameIds?, sessionId?, recordedBy?, importId?, beforeClubExisted?, sentAfter?, sentBefore? }` - at least one criterion; every one given must match | **`200 { voided, requested, skipped, ratingsPending }`** · with `dryRun: true` (no `reason` needed): **`200 { dryRun: true, games, voided, requested, skipped }`** - 🗑 a bulk take-back (A12.3): the Club's games not taken back that match (`gameIds` ≤ 5,000; `recordedBy` an account id; `importId` a backup's; `beforeClubExisted`: played before the Club's creation; `sentAfter` / `sentBefore`: `recordedAt` in `[sentAfter, sentBefore)`), at most 5,000 (`400`, `field: "gameIds"`, past that). The owner and super managers take them all back; a manager those he could take back alone, the others become requests for the owner. One transaction, one ratings recompute, one `game_voided` (or `game_void_requested`) per game. `403` (game starters, players) |
+| `GET /spaces/:id/game-imports` | owner, managers, super managers | | **`200 { imports: [ { importId, uploadedBy: { userId, name } \| null, games, held, firstPlayedAt, lastPlayedAt, sentAt } ] }`** - the backups merged into the Club (their games not taken back; 🧹 Clean up's "from a backup") |
+
+**Take-backs waiting for an answer** (2026-12-09, A3/A4):
+
+| Method and path | Who | Answers |
+|---|---|---|
+| `GET /spaces/:id/void-requests` | owner, managers, super managers | **`200 { requests: [ { id, gameId, needs, reason, requesterRole: "manager" \| "starter", requestedBy: { userId, name } \| null, requestedAt, game } ] }`** - oldest first: the owner and super managers see every one, a manager the game starters'. `403` (game starters, players) |
+| `POST /spaces/:id/void-requests/:requestId/approve` `{}` | whoever may decide it | **`200 { game, ratingsPending }`** - "Take back": the game is taken back with the requester's reason (`voidedBy` and `voidRole` the decider's); `game_void_approved`. `403` (a manager deciding a manager's), `404` (answered already, or the game was taken back meanwhile) |
+| `POST /spaces/:id/void-requests/:requestId/decline` `{}` | whoever may decide it | **`200 { ok: true }`** - "Keep it"; `game_void_declined`. `403`, `404` |
+
+**⏳ Games held for the owner** (2026-12-09, A2, A10 part 4) - the owner and super managers (`403` for anyone else):
+
+| Method and path | Body | Answers |
+|---|---|---|
+| `GET /spaces/:id/held-games` | | **`200 { late: [game], imports: [ { importId, uploadedBy, games, held, firstPlayedAt, lastPlayedAt, sentAt } ] }`** - the late and burst games (oldest sent first, ≤ 200), and the backups waiting, one per import |
+| `POST /spaces/:id/held-games/count` | `{ gameIds }` (the late ones listed, ≤ 200) \| `{ importId }` | **`200 { counted, ratingsPending }`** - "Count them": they count from now on as the rules say; ratings worked out again; `held_games_counted` (`detail: "games:<n>"` or `"import:<id>"`) |
+| `POST /spaces/:id/held-games/take-back` | the same | **`200 { takenBack, ratingsPending }`** - "Take them back": voided with the reason `held:late` / `held:burst` / `held:import` (no "Changes to my record" lines - they never counted); `held_games_taken_back` |
 
 ### The Club Leaderboard
 
@@ -427,7 +492,7 @@ local time) - the device sends them as `from` / `to`.
 | `GET /imports` | anyone signed in | | **`200 { imports: [import] }`** - mine, newest first (50) |
 | `POST /imports/:id/batches` | its uploader | `{ contacts?, gameHistory?, playerStats?, leagues?, roster? }` - **1 MiB** at most; nesting ≤ 16, ≤ 200,000 objects and arrays (checked before parsing) | **`200 { import, added: { games, players }, skipped }`**. `409 conflict` (merged, discarded or expired), `409 limit_reached` (2,000 players, 50,000 games, 400 batches), `413 payload_too_large` (25 MiB staged), `507 storage_full` (the import is discarded) |
 | `GET /imports/:id` | its uploader | | **`200 { import, players: [import player], clubs: [ { id, name, serial, matched, of } ] }`** - `clubs`: the uploader's own Clubs (owner or manager) where imported players already play, most first ("5 of these 6 are in Bill's Club": `matched: 5, of: 6`) |
-| `POST /imports/:id/merge` | its uploader | `{ spaceId \| newClubName, players: [ { key, playerId } \| { key, new: true }, ...with optional name ] }` - **256 KB** | **`200 { spaceId, serial, gamesAdded, duplicatesSkipped, gamesSkipped, playersNew, playersMatched, newClub, ratingsPending }`**. `400` (a player not mapped, a `playerId` the uploader can't choose), `403`/`404` (a Club that isn't theirs to manage), `409 conflict` (`field: players[i].name`: a name another player has in that Club; or the import is finished), `409 limit_reached`, `413 quota_exceeded` (that Club's games are full: it stopped part way), `507`. A new Club (`newClubName`) follows `POST /spaces`' rules (2026-12-09): `403 cannot_create_club` (not an admin of a counted Club someone else made, or 🚫 No new Clubs), `409 club_waiting` (one of theirs still ⏳ waits for approval); made waiting, every super manager is emailed |
+| `POST /imports/:id/merge` | its uploader | `{ spaceId \| newClubName, players: [ { key, playerId } \| { key, new: true }, ...with optional name ] }` - **256 KB** | **`200 { spaceId, serial, gamesAdded, duplicatesSkipped, gamesSkipped, gamesAfterUpload, playersNew, playersMatched, newClub, heldForOwner, ratingsPending }`** (2026-12-09: `gamesAfterUpload` - games dated after the upload began, dropped; `heldForOwner` - ⏳ merged into an existing Club whose games count, by anyone but its owner or a super manager, or their second merge there in 24 hours: the games wait in the owner's "Imports to approve"; each player the merge makes is a `club_player_added` with `detail: "import"`). `400` (a player not mapped, a `playerId` the uploader can't choose), `403`/`404` (a Club that isn't theirs to manage), `409 conflict` (`field: players[i].name`: a name another player has in that Club; or the import is finished), `409 limit_reached`, `413 quota_exceeded` (that Club's games are full: it stopped part way), `507`. A new Club (`newClubName`) follows `POST /spaces`' rules (2026-12-09): `403 cannot_create_club` (not an admin of a counted Club someone else made, or 🚫 No new Clubs), `409 club_waiting` (one of theirs still ⏳ waits for approval); made waiting, every super manager is emailed |
 | `POST /imports/:id/discard` | its uploader | `{}` | **`200 { ok: true }`** - the staged rows go |
 
 ### Super managers
@@ -482,7 +547,10 @@ Summaries (`GET /spaces`) have `serial`; `GET /spaces` also says `superManager`.
 - A game **recorded** now: worked out before the answer (`ratingsPending: false` normally). A game recorded **late**
   (≤ 30 days old) or **imported** with its old date: every later game of its players - and of theirs - is worked out
   again, in every Club.
-- **Voided**: it stops counting at once; its players' ratings are worked out again from it on.
+- **Voided**: it stops counting at once; its players' ratings are worked out again from it on. **Put back** (2026-12-09):
+  it counts again from its own place - the ratings exactly as before it was taken back.
+- **⏳ Held** (2026-12-09): stored with `counted = 0`, it moves nobody until the owner counts it - then like a game
+  recorded late, every later game of its players is worked out again.
 - A Club **deleted**: its games stop counting at once (they don't weigh on anyone's rating while it waits for its
   purge; a manager's made-up games stop counting the moment the Club is deleted). **Restored**: they count again.
   **Purged** (30 days later): its games are deleted with it.
@@ -593,6 +661,8 @@ the evidence is no more than it was then.
 | `voids_of_others` | one person took back ≥ 3 games in 30 days that someone else recorded ("Raf took back N games he didn't record") - not a super manager | `count` (games); `people`: who took them back | `voids` | the newest take-back |
 | `identity_changes` | players merged, or contact details changed, in the Club in 30 days ("Player merged / contact changed by Raf") - not as a super manager | `count`, `merges`, `contacts`; `people` with their own `group` (`merges` or `contacts`: what they did most) | `merges` | the newest event |
 | `starter_new_names` | a member whose role is 🎱 game starter put more than 5 players on the roster in one night - within 12 hours (the server doesn't know a Club's time zone, so a pool day's 5 a.m. can't be placed), in 30 days | `count` (the most names in one night), `at` (ms: that night's last); `people`: the starters | `roster` | the newest name that made a night go over |
+| `backdated` | games not taken back dated before the Club existed - a backup its creator or owner merged aside ("Games dated before the Club existed: N, recorded by Raf" - 2026-12-09, A2) | `count` (games); `people`: who recorded them | `recorded` | the newest of them sent |
+| `held_games` | ⏳ games waiting for the owner (2026-12-09, A2, A10) | `count`, `late`, `burst`, `import`; `people`: who sent them | `recorded` | the newest of them sent |
 
 A code added elsewhere in the server shows up the same way: its details' `evidence`, else their `count`, is its
 evidence; the pages show a code whose words they don't know by its code.
@@ -617,8 +687,10 @@ new code reads `club_flag_state` on every `GET /admin/spaces` and writes it from
 | A Club's roster | 2,000 players |
 | A Club's games | 100,000 (voided ones excluded), and `SPACE_QUOTA_BYTES` of them (50 MiB, ~40,000 typical games) besides its documents (2026-12-07) |
 | A game: players per side; `details` | 16; 4 KB |
-| A game recorded one by one | at most 30 days old, at most a day ahead |
-| Storage | every Club's games count with its documents against `SPACES_TOTAL_BYTES`, at an estimate of what their rows take on disk: 640 bytes + 320 per player, plus the UTF-8 bytes of each player's name × 1.5, of the label, details, client id, race id and game type × 2, and the client id once more (measured in SQLite and on local D1: ~1,070 real for a one-on-one game, counted ~1,300; 16 against 16 with long emoji names and details ~24,000 real, counted ~29,000 - security review 2026-12-07: the names weren't counted and the rest by UTF-16 units, so the worst games counted half their size); staged imports count too while staged, in UTF-8 bytes |
+| A game recorded one by one | at most 30 days old, at most 10 minutes ahead (2026-12-09), not before its Club existed; ⏳ held past 12 hours late or past 60 an hour from one member |
+| A game's values (2026-12-09, A14.2) | balls left ≤ the rack (9-ball 9, 10-ball 10, else 15); target ≤ 50 racks or 500 points; scores 0 to the target (a rack more in points); a league match ≤ 200 racks. A backup's odd value is left out (target, balls left, a score), a league match past 200 racks skipped - never the whole backup |
+| A bulk take-back | 5,000 games |
+| Storage | every Club's games count with its documents against `SPACES_TOTAL_BYTES`, at an estimate of what their rows take on disk: 800 bytes (640 before 2026-12-09: the who-recorded-it index, a held game's index entry and the game_recorded Activity row added) + 320 per player, plus the UTF-8 bytes of each player's name × 1.5, of the label, details, client id, race id and game type × 2, and the client id once more (measured in SQLite and on local D1: ~1,070 real for a one-on-one game, counted ~1,300; 16 against 16 with long emoji names and details ~24,000 real, counted ~29,000 - security review 2026-12-07: the names weren't counted and the rest by UTF-16 units, so the worst games counted half their size); staged imports count too while staged, in UTF-8 bytes |
 | Pages | history, sessions, head-to-head: 100; games: 200; Leaderboard method games: 2,000 |
 | Imports | 3 staged per person; a batch 1 MiB, nesting 16, 200,000 objects; 400 batches, 2,000 players, 50,000 games, 25 MiB staged per import; 14 days; the merge's body 256 KB |
 | Hand-over offer | 14 days, one per Club |
@@ -652,8 +724,16 @@ the player back, `detail: "merge:<id>"`), `player_account_linked`, `player_accou
 `accounts/src/event-extras.ts`): what a feature adds when the trail is read - for `players_merged` / `players_unmerged`,
 while the merge's journal is there (30 days), `{ mergeId, fromName, intoName, fromGames, intoGames, undoneAt }`: each
 name the player's on that event's Club roster when merged (else their first name), the counted games each had then,
-when it was undone (or `null`) - "Raf merged Sam (2 games) into Raf (14 games)". Names stay out of `space_events`. Recorded games aren't audit
-events (each keeps who recorded it, `recorded_by`).
+when it was undone (or `null`) - "Raf merged Sam (2 games) into Raf (14 games)". Names stay out of `space_events`.
+
+**Games** (2026-12-09, `accounts/src/game-events.ts` - each `detail: "game:<id>"`; names, scores, reasons and roles read
+from the game's own rows when the trail is shown): `game_recorded` (each game recorded live - before, recorded games
+weren't audit events), `game_voided`, `game_restored`, `game_void_requested`, `game_void_approved`,
+`game_void_declined`; and `held_games_counted` / `held_games_taken_back` (`detail: "games:<n>"` or `"import:<id>"`).
+Their `info`: every one `{ gameId, players: [ { name, won, score } ], playedAt }`, plus - `game_recorded`: `recordedAt`,
+`recorder: { userId, name }`, `recorderUserId`, `held` (while it still waits); `game_voided`: `role`, `reason`;
+`game_restored`: `role`; the requests: `reason`, `needs`, `requesterRole`, `requester: { userId, name }`, `requestedAt`.
+`club_player_added` also has `detail: "import"` (a player an import's merge made).
 
 2026-12-09 (a player's identity): `club_player_updated` for contact details is one event per email or phone changed,
 `detail: "contact:<change id>"`, and the trail answers it with `info: { playerName, field: "email" | "phone", from,
@@ -672,7 +752,8 @@ written into each of the player's Clubs (actor: the manager who confirmed); `pla
   (offer the candidates first when there's an email or phone), then send games by id.
 - A finished game: `clientId` = something unique per game on the device (e.g. a device id + the game's `ts`), `day` =
   `localDateStrFromTs(ts)`, the rest from the `gameHistory` entry; queue it while offline and retry until `201`/`200`.
-  "Take back a win": `POST .../games/:id/void` (find it by `clientId` if the id wasn't kept).
+  "Take back a win": `POST .../games/:id/void` (find it by `clientId` if the id wasn't kept) with `{ reason }` - the
+  board action's code; a `202` means a manager (or the owner) was asked: nothing more to send (2026-12-09).
 - The Leaderboard in a Club: `GET /spaces/:id/leaderboard?from=&to=&games=1` (🏛 another of my Clubs: its id; 🏛 Every Club: `GET /leaderboard`), then the app's own ranking.
 - A player's page: `GET /players/:id/history` (paged), `GET /players/:id/head-to-head/:other`.
 - 💾 Restore while online → the import flow, then `/manage` for the mapping and the merge.

@@ -4,9 +4,10 @@
 // TAKEBACK_PORT, this probe's ports 5770-5779, never 4173/4174):
 // - the owner's device makes the Club "Gus Bar" with Luc and Bob seated; Stella joins and is made a 🎱 game starter;
 // - Stella's empty device picks the Club (no backup question: nothing to lose) and wins a rack for Luc - it reaches it;
-// - she wins the next for Bob and at once takes Luc's back with the card's − (asked, OK): the take-back is refused (403)
-//   and said - "That rack still counts in Gus Bar…: a manager has to take it back there." - and Bob's rack, waiting
-//   beside it, still reaches the Club (2 games, none voided);
+// - she wins the next for Bob and at once takes Luc's back with the card's − (asked, OK): since A4 (2026-12-09) her own
+//   rack of the day is hers to take back - it's voided in the Club (her role, the board's reason) - and Bob's rack,
+//   waiting beside it, still reaches the Club, counted (the refusal and its toast: an older server's 403, and a
+//   rack that isn't hers - tests/probe_starter_void.js);
 // - no page errors.
 // usage: node tests/probe_club_takeback.js   (needs `cd accounts && npm ci` once)
 const puppeteer = require("puppeteer-core");
@@ -151,7 +152,7 @@ async function signUpConfirmed(email) {
       await pg.keyboard.press(String(n)); await sleep(250);
       await pg.keyboard.press("NumpadAdd"); await sleep(600);
     }
-    const games = async (spaceId) => (await O("GET", "/spaces/" + spaceId + "/games?limit=200")).body.games || [];
+    const games = async (spaceId) => (await O("GET", "/spaces/" + spaceId + "/games?voided=1&limit=200")).body.games || [];
 
     // the owner's device makes the Club, Luc and Bob seated
     const o1 = await device("owner");
@@ -200,19 +201,20 @@ async function signUpConfirmed(email) {
     await s1.evaluate(() => { const x = document.querySelector("#win-banner .win-banner-close, #rack-toast .rack-toast-close"); if (x) x.click(); });
     await sleep(400);
 
-    // Bob's rack, then Luc's taken back at once - the take-back refused, Bob's rack still goes
+    // Bob's rack, then Luc's taken back at once - her own rack of the day: voided in the Club (A4); Bob's rack still goes
     await winRack(s1, 2);
     await s1.evaluate(() => {
       const card = [...document.querySelectorAll("#scoreboard .player-panel.card-v2")].find((c) => /Luc/.test(c.querySelector(".player-name").textContent));
       card.querySelector(".card-win-minus").click();
     });
     await confirmOk(s1);
-    const said = await until(() => s1.evaluate(() => { const t = document.getElementById("page-toast"); return t && /still counts/.test(t.textContent) && t.textContent; }), 15000, 200);
-    check("Luc's rack taken back on Stella's device: refused by the Club (a game starter), said - “" + (said || "").trim() + "”", !!said && /That rack still counts in Gus Bar.*a manager has to take it back there/.test(said), said);
-    const g2 = await until(async () => { const g = await games(club); return g.length === 2 && g; }, 30000, 500);
-    const box = await s1.evaluate((k) => JSON.parse(localStorage.getItem(k) || "{}"), OUTBOX);
-    check("...and Bob's rack, waiting beside it, still reaches the Club - " + (g2 ? g2.length : 0) + " games, none voided, nothing waiting",
-      !!g2 && g2.every((g) => !g.voided) && (box.games || []).filter((e) => !e.void).length === 0, { g2, box });
+    const g2 = await until(async () => { const g = await games(club); return g.length === 2 && g.some((x) => x.voided) && g.some((x) => !x.voided) && g; }, 30000, 500);
+    const lucs = g2 && g2.find((x) => x.voided), bobs = g2 && g2.find((x) => !x.voided);
+    check("Luc's rack taken back on Stella's device: voided in the Club - her own rack of the day (" + (lucs ? lucs.voidRole + ", " + lucs.voidReason : "-") + ")",
+      !!lucs && lucs.winners[0].name === "Luc" && lucs.voidRole === "starter" && /^board:/.test(lucs.voidReason), g2);
+    const box = await until(async () => { const b = await s1.evaluate((k) => JSON.parse(localStorage.getItem(k) || "{}"), OUTBOX); return !(b.games || []).length && b; }, 10000, 300);
+    check("...and Bob's rack, waiting beside it, still reaches the Club, counted - nothing waiting",
+      !!bobs && bobs.winners[0].name === "Bob" && bobs.counted && !!box, { g2, box });
 
     check("no page errors", errors.length === 0, errors);
   } catch (e) {

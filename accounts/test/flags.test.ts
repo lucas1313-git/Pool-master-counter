@@ -120,19 +120,21 @@ describe('🚩 flags that point at a person', () => {
     const manny = await person(h, undefined, 'Manny Manager');
     const club = await clubWith(olive, 'Le Bar du Coin', 2);
     await joinVia(olive.client, manny.client, club.id, club.inviteCode, 'manager');
+    // (since 2026-12-09, A3, a manager's take-back of a game he didn't record waits for the owner: the owner takes back
+    // the manager's games here)
     const games = [];
-    for (let i = 0; i < 5; i++) games.push(await recordOk(olive.client, club.id, { winners: [club.players[0]!], losers: [club.players[1]!] }));
-    const own = await recordOk(manny.client, club.id, { winners: [club.players[1]!], losers: [club.players[0]!] });
-    expectStatus(await manny.client.post(`/spaces/${club.id}/games/${own.id}/void`, {}), 200);
-    for (const g of games.slice(0, 2)) expectStatus(await manny.client.post(`/spaces/${club.id}/games/${g.id}/void`, {}), 200);
-    assert.ok(!(await rowOf(boss, club.id)).flags.includes('voids_of_others'), "two of Olive's and his own: not yet");
-    expectStatus(await boss.client.post(`/spaces/${club.id}/games/${games[3].id}/void`, {}), 200);
+    for (let i = 0; i < 5; i++) games.push(await recordOk(manny.client, club.id, { winners: [club.players[0]!], losers: [club.players[1]!] }));
+    const own = await recordOk(olive.client, club.id, { winners: [club.players[1]!], losers: [club.players[0]!] });
+    expectStatus(await olive.client.post(`/spaces/${club.id}/games/${own.id}/void`, { reason: 'x' }), 200);
+    for (const g of games.slice(0, 2)) expectStatus(await olive.client.post(`/spaces/${club.id}/games/${g.id}/void`, { reason: 'x' }), 200);
+    assert.ok(!(await rowOf(boss, club.id)).flags.includes('voids_of_others'), "two of Manny's and her own: not yet");
+    expectStatus(await boss.client.post(`/spaces/${club.id}/games/${games[3].id}/void`, { reason: 'x' }), 200);
     assert.ok(!(await rowOf(boss, club.id)).flags.includes('voids_of_others'), "a super manager's take-back doesn't count");
-    expectStatus(await manny.client.post(`/spaces/${club.id}/games/${games[2].id}/void`, {}), 200);
+    expectStatus(await olive.client.post(`/spaces/${club.id}/games/${games[2].id}/void`, { reason: 'x' }), 200);
     const row = await rowOf(boss, club.id);
     assert.ok(row.flags.includes('voids_of_others'));
     assert.deepEqual([row.flagDetails.voids_of_others.count, row.flagDetails.voids_of_others.group], [3, 'voids']);
-    assert.deepEqual(row.flagDetails.voids_of_others.people, [{ userId: manny.user.id, name: 'Manny Manager', count: 3 }]);
+    assert.deepEqual(row.flagDetails.voids_of_others.people, [{ userId: olive.user.id, name: 'Olive Owner', count: 3 }]);
     await daysLater(boss, 31);
     assert.ok(!(await rowOf(boss, club.id)).flags.includes('voids_of_others'), 'gone after 30 days');
   });
@@ -185,7 +187,7 @@ describe('🚩 ✓ Looked at it, and the daily email', () => {
     h = spaceHarness();
   });
 
-  /** A Club where Manny took back Olive's games (voids_of_others); the void count goes up with voidMore(). */
+  /** A Club where Olive, its owner, took back Manny's games (voids_of_others); the void count goes up with voidMore(). */
   async function voidsClub(boss: Person) {
     const olive = await person(h, undefined, 'Olive Owner');
     const manny = await person(h, undefined, 'Manny Manager');
@@ -193,8 +195,8 @@ describe('🚩 ✓ Looked at it, and the daily email', () => {
     await joinVia(olive.client, manny.client, club.id, club.inviteCode, 'manager');
     const voidMore = async (n: number) => {
       for (let i = 0; i < n; i++) {
-        const g = await recordOk(olive.client, club.id, { winners: [club.players[0]!], losers: [club.players[1]!] });
-        expectStatus(await manny.client.post(`/spaces/${club.id}/games/${g.id}/void`, {}), 200);
+        const g = await recordOk(manny.client, club.id, { winners: [club.players[0]!], losers: [club.players[1]!] });
+        expectStatus(await olive.client.post(`/spaces/${club.id}/games/${g.id}/void`, { reason: 'x' }), 200);
       }
     };
     await voidMore(3);

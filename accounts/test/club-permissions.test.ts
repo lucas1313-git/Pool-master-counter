@@ -84,7 +84,12 @@ const CASES: Case[] = [
   },
   { name: 'GET /spaces/:id/games', req: (w) => ['GET', `${S(w)}/games`], expect: MEMBERS_READ },
   { name: 'GET /spaces/:id/games/:gid', req: (w, x) => ['GET', `${S(w)}/games/${x.gameId}`], expect: MEMBERS_READ },
-  { name: 'POST /spaces/:id/games/:gid/void', req: (w, x) => ['POST', `${S(w)}/games/${x.gameId}/void`, {}], expect: MANAGERS },
+  // (2026-12-09: a take-back says why; a manager's of a game the owner recorded waits for the owner - 202)
+  {
+    name: 'POST /spaces/:id/games/:gid/void',
+    req: (w, x) => ['POST', `${S(w)}/games/${x.gameId}/void`, { reason: 'wrong winner' }],
+    expect: { owner: 200, manager: 202, player: 403, outsider: 404, admin: 200 },
+  },
   { name: 'GET /spaces/:id/leaderboard', req: (w) => ['GET', `${S(w)}/leaderboard?games=1`], expect: MEMBERS_READ },
   // players across Clubs (the player role: their own Club's games - still 200)
   { name: 'GET /players/:pid', req: (_w, x) => ['GET', `/players/${x.p1}`], expect: MEMBERS_READ },
@@ -203,7 +208,7 @@ describe("other Clubs' ids through my own Club (IDOR / BOLA)", () => {
       ['GET', `${M}/sessions/${b.sessionId}`],
       ['POST', `${M}/sessions/${b.sessionId}/update`, { label: 'x' }],
       ['GET', `${M}/games/${b.gameId}`],
-      ['POST', `${M}/games/${b.gameId}/void`, {}],
+      ['POST', `${M}/games/${b.gameId}/void`, { reason: 'x' }],
     ];
     for (const [method, path, body] of pairs) {
       const real = await other.client.call(method, path, body);

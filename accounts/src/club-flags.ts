@@ -9,7 +9,9 @@
 //   backup_merged      a backup's games merged into the Club in the last 30 days - who uploaded it;
 //   voids_of_others    3 or more games taken back in 30 days by someone who didn't record them - who took them back;
 //   identity_changes   players merged, contact details changed in the Club in 30 days - who did it;
-//   starter_new_names  a 🎱 game starter who put more than 5 new names on the roster in one night - who.
+//   starter_new_names  a 🎱 game starter who put more than 5 new names on the roster in one night - who;
+//   backdated          games dated before the Club existed (a backup of its creator's or owner's aside) - who recorded them;
+//   held_games         ⏳ games waiting for the owner (late, past 60 an hour, a backup) - who sent them.
 // Each comes with its details (`flagDetails[code]`: count, people [{ userId, name, count }], the Activity group that
 // shows it, and its own numbers) and its evidence: a number that grows only when something new is behind it (the
 // newest event or game behind it, or a count). "✓ Looked at it" keeps the evidence then (club_flag_state, migration
@@ -218,6 +220,48 @@ async function starterNewNames(db: SqlDatabase, ids: string[], now: number): Pro
   return [...bySpace.values()];
 }
 
+/**
+ * 'backdated' (A2 - the signed-in night test: Raf's games dated weeks before the Club was made): the Club's games not
+ * taken back dated before it existed, by who recorded them - a backup its creator or owner merged in aside (old dates
+ * are a backup's point; anyone else's is held for the owner). Its evidence: the newest of them sent.
+ */
+async function backdatedGames(db: SqlDatabase, ids: string[]): Promise<PersonFlag[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT g.space_id, g.recorded_by AS user_id, ${NAME_SQL('u')} AS name, COUNT(*) AS n, MAX(g.recorded_at) AS newest
+       FROM games g JOIN spaces s ON s.id = g.space_id LEFT JOIN users u ON u.id = g.recorded_by
+       WHERE g.space_id IN (${IDS}) AND g.voided_at IS NULL AND g.played_at < s.created_at
+         AND NOT (g.source = 'import' AND (g.recorded_by = s.created_by
+           OR g.recorded_by IN (SELECT om.user_id FROM space_members om WHERE om.space_id = s.id AND om.role = 'owner')))
+       GROUP BY g.space_id, g.recorded_by`,
+    )
+    .bind(JSON.stringify(ids))
+    .all<{ space_id: string; user_id: string | null; name: string | null; n: number; newest: number }>();
+  return collect(results, 'backdated', () => ({}));
+}
+
+/**
+ * 'held_games' (A2, A10): ⏳ games waiting for the Club's owner - sent late, past 60 an hour, a backup - by who sent them,
+ * with how many of each. Its evidence: the newest of them sent.
+ */
+async function heldGamesWaiting(db: SqlDatabase, ids: string[]): Promise<PersonFlag[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT g.space_id, g.recorded_by AS user_id, ${NAME_SQL('u')} AS name, COUNT(*) AS n, MAX(g.recorded_at) AS newest,
+         SUM(g.held = 'late') AS late, SUM(g.held = 'burst') AS burst, SUM(g.held = 'import') AS imp
+       FROM games g LEFT JOIN users u ON u.id = g.recorded_by
+       WHERE g.space_id IN (${IDS}) AND g.held IS NOT NULL AND g.voided_at IS NULL
+       GROUP BY g.space_id, g.recorded_by`,
+    )
+    .bind(JSON.stringify(ids))
+    .all<{ space_id: string; user_id: string | null; name: string | null; n: number; newest: number; late: number; burst: number; imp: number }>();
+  return collect(results, 'held_games', (rows) => ({
+    late: rows.reduce((s, r) => s + r.late, 0),
+    burst: rows.reduce((s, r) => s + r.burst, 0),
+    import: rows.reduce((s, r) => s + r.imp, 0),
+  }));
+}
+
 /** Rows of (Club, person, n, newest) → one flag per Club: its count, its people, its evidence (the newest). */
 function collect<R extends { space_id: string; user_id: string | null; name: string | null; n: number; newest: number }>(
   rows: R[],
@@ -324,6 +368,8 @@ async function rawFlags(db: SqlDatabase, spaces: Array<{ id: string; createdAt: 
     ...(await voidsOfOthers(db, ids, now)),
     ...(await identityChanges(db, ids, now)),
     ...(await starterNewNames(db, ids, now)),
+    ...(await backdatedGames(db, ids)),
+    ...(await heldGamesWaiting(db, ids)),
   ];
   for (const f of people) {
     const raw = out.get(f.spaceId);

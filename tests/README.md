@@ -933,8 +933,14 @@ Not part of the app - helpers for testing and for running this machine's own cop
 - **probe_club_takeback.js** — ⚠️ a game starter's take-back in a Club (2026-12-09, the signed-in night test: a refused
   void threw away every game still waiting), against the real accounts backend on 5772 (TAKEBACK_PORT, 5770-5779): the
   owner's device makes "Gus Bar", a 🎱 game starter's device scores Luc's rack (sent), then Bob's, and takes Luc's back
-  with the card's − - refused and said ("That rack still counts in Gus Bar…: a manager has to take it back there"), and
-  Bob's rack still reaches the Club. `node tests/probe_club_takeback.js`.
+  with the card's − - since A4 her own rack of the day: voided in the Club (her role, the board's reason) - and Bob's
+  rack still reaches the Club, counted. `node tests/probe_club_takeback.js`.
+- **probe_starter_void.js** — 🎱 a game starter takes back his own rack (2026-12-09, A4), against the real accounts
+  backend on 5820 (STARTER_VOID_PORT, 5820-5839): Stella's device scores a rack, waits 8 s for the outbox, presses
+  ↩ Undo - the Club's game ends up voided (role starter, reason board:undo, nothing left waiting, the Activity says
+  whose game and why); the owner's rack, synced to her board, taken back with the card's − is a request for a manager
+  ("A manager of Gus Bar was asked…", the game still counted), listed on the owner's /manage under "↩ Take-backs asked
+  for" - one tap on Take back voids it; no page errors. `node tests/probe_starter_void.js`.
 - **probe_merge_safety.js** — 🔀 safe player merges on 🛠 Manage Clubs (2026-12-09, the signed-in night test: a manager
   merged the owner's player into his own), against the real accounts backend on 5800 (MERGE_PORT, 5800-5819): the
   owner's Merge… starts with no player picked, shows both players' games, rating and Clubs, asks a second time naming

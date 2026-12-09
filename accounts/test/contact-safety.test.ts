@@ -42,7 +42,7 @@ describe('A5.1 a played or linked player\'s email and phone: the owner of every 
     expectStatus(await w.manager.client.post(`/spaces/${w.spaceId}/players/${kayla}/update`, { phone: '+1 514 555 0102' }), 200);
     const g = await recordOk(w.manager.client, w.spaceId, { winners: [kayla], losers: [bo] });
     // a game taken back still counts as "has games"
-    expectStatus(await w.owner.client.post(`/spaces/${w.spaceId}/games/${g.id}/void`, {}), 200);
+    expectStatus(await w.owner.client.post(`/spaces/${w.spaceId}/games/${g.id}/void`, { reason: 'x' }), 200);
     for (const body of [{ email: 'raf.sock@example.test' }, { phone: '+1 514 555 0199' }, { email: null }]) {
       const r = await w.manager.client.post(`/spaces/${w.spaceId}/players/${kayla}/update`, body);
       expectStatus(r, 403, JSON.stringify(body));

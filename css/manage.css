@@ -233,6 +233,14 @@ ul.games > li:first-child { border-top: 0; }
 .game-line .score { font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; }
 ul.games > li.voided .game-line > span:first-child, ul.games > li.voided .score { text-decoration: line-through; opacity: 0.7; }
 ul.games .row-actions button { min-height: 40px; }
+/* ↩ take-backs asked for, ⏳ games waiting for the owner, 🧹 Clean up (2026-12-09) */
+.trust-box { display: grid; gap: 8px; padding: 12px 14px; margin: 0 0 16px; border-radius: 12px; border: 1px solid var(--accent); background: rgba(232, 185, 35, 0.07); min-width: 0; }
+.trust-box h4 { margin: 0; }
+.trust-box .help { margin: 0; }
+.trust-item { display: grid; gap: 4px; padding: 10px 0; border-top: 1px solid var(--border); min-width: 0; overflow-wrap: anywhere; }
+.trust-item p { margin: 0; }
+.clean-up { margin: 0 0 16px; }
+.clean-up-form { margin-top: 10px; }
 /* the Club's Leaderboard: a small table, scrolled inside its box on a narrow screen (never the page) */
 .table-wrap { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; border-radius: 10px; border: 1px solid var(--border); }
 table.board { width: 100%; border-collapse: collapse; font-size: 0.98rem; }
