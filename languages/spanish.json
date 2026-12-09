@@ -4560,5 +4560,12 @@
   "club.ratingsTaken": "{{count}} jugadores tomaron su puntuación de la base de datos en línea (las partidas de todos los clubes).",
   "club.ratingsTakenOne": "{{count}} jugador tomó su puntuación de la base de datos en línea (las partidas de todos los clubes).",
   "manage.rosterRatingsHint": "Las puntuaciones y los historiales cuentan las partidas de la base de datos en línea. Para traer las partidas pasadas de este club: en el marcador, ☁️ Dónde viven tus datos › 🏛 Enviar las partidas pasadas del club.",
-  "toast.holdToScore": "Mantén pulsado medio segundo para anotar"
+  "toast.holdToScore": "Mantén pulsado medio segundo para anotar",
+  "dayNotes.previewTitle": "👁 Vista previa del mensaje",
+  "dayNotes.previewTabsAria": "Qué mensaje ver",
+  "dayNotes.previewCopy": "📋 Copiar",
+  "dayNotes.previewSend": "📧 Correo · 📱 SMS · 📤 Compartir",
+  "dayNotes.previewNoteCopy": "Lo que copia 📋 Copiar informe. Sus columnas se alinean donde todas las letras tienen el mismo ancho.",
+  "dayNotes.previewNoteSend": "Lo que envían Correo, SMS y Compartir. Las columnas de una tabla no se alinean en un mensaje, así que este formato sale como una lista simple; elige Detallado para enviar su propio diseño.",
+  "dayNotes.previewNoteSame": "Lo que envían Copiar, Correo, SMS y Compartir."
 }

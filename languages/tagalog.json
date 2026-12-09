@@ -4560,5 +4560,12 @@
   "club.ratingsTaken": "{{count}} player ang kumuha ng rating nila sa online database (mga laro ng lahat ng club).",
   "club.ratingsTakenOne": "{{count}} player ang kumuha ng rating niya sa online database (mga laro ng lahat ng club).",
   "manage.rosterRatingsHint": "Binibilang ng ratings at history ang mga laro sa online database. Para maidagdag ang mga nakaraang laro ng club na ito: sa scoreboard, ☁️ Kung saan nakatira ang data mo › 🏛 Ipadala ang mga nakaraang laro ng club.",
-  "toast.holdToScore": "Pindutin nang kalahating segundo para mag-iskor"
+  "toast.holdToScore": "Pindutin nang kalahating segundo para mag-iskor",
+  "dayNotes.previewTitle": "👁 Preview ng mensahe",
+  "dayNotes.previewTabsAria": "Aling mensahe ang ipi-preview",
+  "dayNotes.previewCopy": "📋 Kopya",
+  "dayNotes.previewSend": "📧 Email · 📱 Text · 📤 I-share",
+  "dayNotes.previewNoteCopy": "Ito ang kinokopya ng 📋 I-copy ang Report. Nagpapantay ang mga column nito kung saan pare-pareho ang lapad ng mga letra.",
+  "dayNotes.previewNoteSend": "Ito ang ipinapadala ng Email, Text at I-share. Hindi nagpapantay ang mga column ng table sa isang mensahe, kaya simpleng listahan ang lumalabas sa format na ito - piliin ang Detalyado para ipadala ang sarili nitong ayos.",
+  "dayNotes.previewNoteSame": "Ito ang ipinapadala ng Kopya, Email, Text at I-share."
 }

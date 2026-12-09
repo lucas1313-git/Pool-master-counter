@@ -5310,6 +5310,7 @@
     renderWizardIfOpen();
     renderWhenShown(document.getElementById("day-notes-panel"), "dayNotes", updateDayNotesSummary);
     renderWhenShown(reportCalendarGrid, "reportCalendar", renderReportCalendar);
+    renderWhenShown(document.getElementById("day-report-preview"), "dayReportPreview", renderDayReportPreview);
     updateRunRecordsSummary();
     updateDayReportRecipientsLine();
     renderWhenShown(recoverDataList, "recoverData", renderRecoverDataList);
@@ -16206,6 +16207,31 @@
     return withLeagueNights(dateStr, buildDayReportTextPlain(dateStr));
   }
 
+  // ---- 👁 Preview of the message (2026-12-09, the owner: "In the daily record section, I would like to be able to
+  // preview the message while I'll select compact table or detailed. Give me a little preview window on that section
+  // that appears. Actually, what will be the message depending on my selection"): under Report format, the very text
+  // the buttons send for the format and the day chosen - 📋 Copy Report's (buildDayReportText: the format's own
+  // layout, in the fixed-width letters its columns need) or Email / Text / Share's (buildDayReportTextForSharing:
+  // Table and Compact go as the plain layout, shown as a message shows it). Detailed is one message for all: no
+  // choice shown. Drawn again when the format, the day, the notes or the games change - only while the panel shows. ----
+  var dayReportPreviewWhich = "copy";
+  function renderDayReportPreview() {
+    var box = document.getElementById("day-report-preview");
+    if (!box) return;
+    var day = reportDayChosen();
+    var same = dayReportFormat === "detailed";
+    var which = same ? "copy" : dayReportPreviewWhich;
+    var text = "";
+    try { text = which === "send" ? buildDayReportTextForSharing(day) : buildDayReportText(day); } catch (e) { console.warn("Could not build the report's preview.", e); }
+    document.getElementById("day-report-preview-tabs").classList.toggle("hidden", same);
+    document.getElementById("btn-day-report-preview-copy").setAttribute("aria-pressed", which === "copy" ? "true" : "false");
+    document.getElementById("btn-day-report-preview-send").setAttribute("aria-pressed", which === "send" ? "true" : "false");
+    document.getElementById("day-report-preview-note").textContent = T(same ? "dayNotes.previewNoteSame" : which === "send" ? "dayNotes.previewNoteSend" : "dayNotes.previewNoteCopy");
+    var pre = document.getElementById("day-report-preview-text");
+    pre.classList.toggle("is-message", which === "send" || same);
+    if (pre.textContent !== text) pre.textContent = text;
+  }
+
   // The Player Stats page and the All Players page filter by the same
   // period codes but label them with two different i18n key sets (the
   // former's buttons say "This Week"/"This Year", the latter's dropdown
@@ -16600,6 +16626,7 @@
     reportCalendarMonth = reportDayChosen().slice(0, 7);
     showDayNotesFor(reportDayChosen());
     renderReportCalendar();
+    renderDayReportPreview();
   }
   // ---- 🏁 Races on this day ----
   // The report's day's races (2026-11-16, the user: "i need to be able to
@@ -53068,7 +53095,8 @@
 
   dayNotesTextarea.addEventListener("input", function () {
     clearTimeout(dayNotesSaveTimer);
-    dayNotesSaveTimer = setTimeout(saveDayNotesNow, 500);
+    // (👁 the note is in the message: the preview follows it, once it's saved)
+    dayNotesSaveTimer = setTimeout(function () { saveDayNotesNow(); renderDayReportPreview(); }, 500);
   });
   reportCalendarGrid.addEventListener("click", function (e) {
     var day = e.target.closest(".report-calendar-day");
@@ -53109,6 +53137,14 @@
   dayReportFormatSelect.addEventListener("change", function () {
     dayReportFormat = dayReportFormatSelect.value;
     saveDayReportFormat(dayReportFormat);
+    renderDayReportPreview();
+  });
+  // (👁 which message the preview shows: Copy Report's, or the one Email / Text / Share send)
+  [["btn-day-report-preview-copy", "copy"], ["btn-day-report-preview-send", "send"]].forEach(function (pair) {
+    document.getElementById(pair[0]).addEventListener("click", function () {
+      dayReportPreviewWhich = pair[1];
+      renderDayReportPreview();
+    });
   });
 
   // (📊 day_report_shared: how it went out - never to whom)
