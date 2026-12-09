@@ -156,7 +156,8 @@ const ONLY_ON = { tournament: ["tournaments", "fixScore", "backup"], league: ["l
 
   check("Basic, the board: no 🔍 Show all", (await shown(["btn-board-show-all"])).length === 0);
   const basicMenu = await menuKeys();
-  check("Basic, ☰ Menu: New game, End night, Features, Backup, Help", JSON.stringify(basicMenu) === JSON.stringify(["menu.newGame", "menu.endNight", "menu.features", "menu.backup", "menu.help"]), basicMenu);
+  // (since 2026-12-09 ✨ Show everything while something's hidden, and 🌐 Language and 🔠 Text size always)
+  check("Basic, ☰ Menu: New game, End night, ✨ Show everything, Features, 🌐 Language, 🔠 Text size, Backup, Help", JSON.stringify(basicMenu) === JSON.stringify(["menu.newGame", "menu.endNight", "menu.showEverything", "menu.features", "menu-language-select", "menu.textSize", "menu.backup", "menu.help"]), basicMenu);
   const basicQuick = await quickItems();
   check("Basic, ⚙️ Quick settings: ☰ Menu, ↩ Undo, ✏️ Fix a score, ▶️ New game, 🌙 Tonight, 👥 Players, 🍺 Bar mode - no 📋 / 🎱 / 🎤", JSON.stringify(basicQuick.filter((id) => id !== "btn-board-stop-race")) === '["btn-board-menu","btn-board-undo","btn-board-fix-score","btn-board-new-game","btn-board-end-night","btn-board-players","btn-board-bar-mode"]', basicQuick);
   // (the game sheet has no button in Basic - opened from code, its extras are gone)

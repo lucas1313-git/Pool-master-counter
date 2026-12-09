@@ -9095,6 +9095,7 @@
       li.className = "board-menu-select-item board-menu-text-size-item";
       var sizeRow = document.createElement("div");
       sizeRow.className = "board-menu-row board-menu-select-row board-menu-text-size-row";
+      sizeRow.dataset.menuKey = it.key;
       var sizeText = document.createElement("span");
       sizeText.textContent = it.icon + " " + T(it.key);
       sizeRow.appendChild(sizeText);

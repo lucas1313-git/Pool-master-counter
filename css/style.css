@@ -13213,9 +13213,14 @@ body.bar-mode .player-panel.card-v2 .player-name-text::after {
   font-size: 1.05rem;
   font-weight: 600;
 }
-/* (how the night's winner is picked, said under them - nightWinner) */
+/* (how the night's winner is picked, said under them - nightWinner; on the cards' colour, readable on every
+   theme's sheet) */
 .end-night-rule {
   margin: 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--bg-card);
+  color: var(--text);
   font-size: 0.92rem;
   line-height: 1.35;
 }
