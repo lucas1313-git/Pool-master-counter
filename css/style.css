@@ -11382,27 +11382,35 @@ body.has-not-saved-banner #app {
   font-size: 0.85rem;
 }
 
-/* Each rack's win and every notice (js/app.js showWinBanner): at the top,
-   never covering the board's buttons for long, nothing to dismiss */
+/* Each rack's win and every notice (js/app.js showWinBanner): a toast at the foot of the screen - its line, then
+   ↩ Undo · More · ✕ - gone after 6 s or the next score, never over the names (2026-12-09, the review: the old panel
+   at the top covered both names and ⇄ Switch Player for 15 s and more). On a phone's board it lies over the bottom
+   bar (.over-foot: its place set by js/app.js revealWinBanner); More opens upwards, the line staying put. */
 .win-banner {
   position: fixed;
-  top: 10px;
   left: 50%;
+  bottom: calc(10px + env(safe-area-inset-bottom, 0px));
   transform: translateX(-50%);
   /* over the board, under any sheet or dialog (they're 1200 and up) */
   z-index: 1150;
-  width: min(640px, calc(100vw - 24px));
+  width: min(640px, calc(100vw - 16px));
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
   box-sizing: border-box;
   background: var(--modal-surface);
   color: var(--text);
   border: 2px solid var(--accent);
   border-radius: 14px;
-  padding: 10px 46px 10px 14px;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  padding: 6px 6px 6px 14px;
+  box-shadow: 0 -6px 26px rgba(0, 0, 0, 0.5);
   display: flex;
   flex-direction: column;
+  justify-content: center;
   gap: 6px;
-  text-align: center;
+  text-align: start;
+}
+.win-banner.over-foot {
+  width: calc(100vw - 16px);
 }
 /* (laid out, not yet shown: it would land under the finger that tapped) */
 .win-banner.win-banner-pending {
@@ -11413,12 +11421,80 @@ body.has-not-saved-banner #app {
 .win-banner {
   pointer-events: none;
 }
-.win-banner button {
+.win-banner button,
+.win-banner label,
+.win-banner input {
   pointer-events: auto;
 }
+.win-banner-row {
+  order: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
 .win-banner-main {
-  font-size: clamp(1.1rem, 3.6vw, 1.6rem);
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: clamp(1rem, 3.8vw, 1.35rem);
   font-weight: 800;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.win-banner-quick {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+/* ↩ Undo and More: plain to see (2026-12-09, the review: "Undo and Change winner look disabled") */
+.win-banner-quick .btn {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 2px solid var(--accent);
+  background: transparent;
+  color: var(--accent);
+  font-size: 1rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.win-banner-quick .btn.win-banner-undo {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.win-banner-quick .btn:disabled {
+  opacity: 0.4;
+}
+.win-banner-close {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  font-size: 1.05rem;
+  cursor: pointer;
+}
+.win-banner-notice {
+  order: 2;
+  font-weight: 700;
+  font-size: 0.98rem;
+  color: var(--accent);
+}
+.win-banner-row .win-banner-notice {
+  font-size: clamp(1rem, 3.8vw, 1.25rem);
+}
+/* More, open: over the line - Change winner, Balls left, the club team, the rack's tags */
+.win-banner-more-body {
+  order: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 8px 8px 0;
+  border-bottom: 1px solid var(--border);
 }
 .win-banner-actions,
 .win-banner-balls-row {
@@ -11427,6 +11503,32 @@ body.has-not-saved-banner #app {
   gap: 8px;
   justify-content: center;
   align-items: center;
+}
+.win-banner .balls-left-btn {
+  width: 44px;
+  height: 44px;
+  font-size: 1.4rem;
+}
+/* (Change winner, Balls left: buttons that look like they can be pressed) */
+.win-banner-more-body .btn-ghost {
+  border: 2px solid var(--accent);
+  background: rgba(0, 0, 0, 0.25);
+  color: var(--text);
+  font-weight: 800;
+}
+.win-banner-more-body .btn-ghost.is-on {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+/* (the stepper's words on their own line, − n + ✔ OK together under them) */
+.win-banner-balls-row > span:first-child {
+  flex-basis: 100%;
+  text-align: center;
+  font-weight: 700;
+}
+.win-banner-tag,
+.win-banner-winner {
+  min-height: 44px;
 }
 /* the race-won screen's own balls-left row */
 .milestone-balls-row {
@@ -11457,41 +11559,33 @@ body.has-not-saved-banner #app {
   font-size: 0.85rem;
   opacity: 0.75;
 }
+/* (a phone has no number pad to type it with - 2026-12-09, the review: "a keyboard hint on the phone") */
+@media (max-width: 600px) and (pointer: coarse) {
+  .win-banner-balls-hint {
+    display: none;
+  }
+}
 .win-banner-actions .btn {
-  min-height: 40px;
-}
-.win-banner-notice {
-  font-weight: 700;
-  color: var(--accent);
-}
-.win-banner-close {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  width: 32px;
-  height: 32px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: transparent;
-  color: var(--text);
-  cursor: pointer;
+  min-height: 44px;
 }
 .win-banner-balls-value {
   min-width: 3ch;
+  text-align: center;
   font-size: 1.4rem;
   font-weight: 800;
 }
 .win-banner-team {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
+  min-height: 44px;
+}
+.win-banner-team input {
+  width: 22px;
+  height: 22px;
 }
 .win-banner-skunk {
   font-weight: 800;
-}
-/* (a toast while the banner is up goes just under it, not over it) */
-body.win-banner-up .page-toast {
-  top: calc(var(--win-banner-bottom, 120px) + 8px);
 }
 
 /* ↩ Undo on the board: a round-ended outline, unlike the filled +/−
@@ -12071,6 +12165,33 @@ body.bar-mode .player-panel.card-v2 .player-name-text::after {
   left: auto;
   right: 64px;
   transform: none;
+}
+/* ⛰️ on the hill: a brass ribbon across the card's top edge, notched at both ends, as big as the card allows (js/app.js
+   buildHillRibbon - 2026-12-09, the review: "ON THE HILL as a brass ribbon on the card, never a popup") */
+.card-hill-tag.card-hill-ribbon {
+  /* (most of it over the card's edge: clear of the seat badge and the name under it) */
+  top: -22px;
+  max-width: calc(100% - 12px);
+  box-sizing: border-box;
+  padding: 3px 22px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 70%, #fff) 0%, var(--accent) 55%, var(--accent-dark) 100%);
+  color: var(--on-accent);
+  font-size: clamp(0.9rem, 6cqw, 1.3rem);
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 50%, 100% 100%, 0 100%, 12px 50%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .card-hill-tag.card-hill-ribbon {
+    animation: hill-ribbon-in 0.35s ease-out;
+  }
+  @keyframes hill-ribbon-in {
+    from { opacity: 0; translate: 0 -8px; }
+    to { opacity: 1; translate: 0 0; }
+  }
 }
 
 /* ↕ Arrange: the drag handles take the card's top band */

@@ -1,14 +1,12 @@
-// ⛰️🔥 The "On the hill" popup, back (2026-11-19, the user: "i want the popup "on the hill" to be back
-// in the app" - gone since every win became one tap with a banner, 3225d933), at 1180x900:
-// - a race to 3, Kim and Jo: Kim's first rack - no popup; his second (on the hill) - the popup,
-//   once the finger has lifted (not within 600 ms) - not waiting for the banner's balls left -
-//   "Kim is ON THE HILL — one more win takes the race to 3! Better step up. 👀", the banner's line
-//   too; gone by itself after 5 s;
-// - Jo on the hill too: the popup; a real tap on Kim's + (outside the popup's card) goes through -
-//   the popup gone AND Kim's rack in (he wins the race);
-// - the keypad: on the hill, the popup up - "1" then "+" put it away and score;
-// - "Watch out!" closes it;
-// - Celebrations Off: no popup, the banner's line only;
+// ⛰️🔥 "On the hill" - a ribbon on the card since the review of 2026-12-09, approved by the owner ("On the hill as
+// a ribbon on the player's card, never as a stacked popup"; the popup, back by request on 2026-11-19, had opened under
+// the rack's banner: "only 'up. 👀' showed"), at 1180x900:
+// - a race to 3, Kim and Jo: Kim's first rack - no ribbon; his second (on the hill) - "🔥 On the hill" on his card
+//   alone, no popup at all (not at 150 ms, not later), the banner not saying it again;
+// - Jo on the hill too: both cards have it; a real tap on Kim's + scores - he wins the race (its screen);
+// - the keypad: on the hill, "1" then "+" score - Kim wins the race;
+// - ↩ Undo of the rack that put him there: the ribbon gone;
+// - Celebrations Off: the same ribbon, no popup;
 // - no page errors.
 // Its own file server on 4327.
 // usage: node tests/probe_on_hill.js [screenshot dir]
@@ -61,8 +59,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const p = await plus(name);
       await page.mouse.click(p.x, p.y);
     };
-    const popup = () => page.evaluate(() => ({ up: !document.getElementById("onhill-overlay").classList.contains("hidden"), text: document.getElementById("onhill-message").textContent, banner: (document.getElementById("win-banner") || {}).textContent || "" }));
-    const wins = () => page.evaluate(() => { const s = JSON.parse(localStorage.getItem("poolMasterCounter.state.v2")); return { kim: s.playerWins.p0 || 0, jo: s.playerWins.p1 || 0, games: (s.gameHistory || []).length }; });
+    const popup = () => page.evaluate(() => ({ up: !document.getElementById("onhill-overlay").classList.contains("hidden"), banner: (document.getElementById("win-banner") || {}).textContent || "",
+      ribbons: [...document.querySelectorAll("#scoreboard .player-panel")].filter((c) => c.querySelector(".card-hill-ribbon")).map((c) => (c.querySelector(".player-name-text") || c.querySelector(".player-name")).textContent.trim() + ":" + c.querySelector(".card-hill-ribbon").textContent).join() }));
 
     // ---- Kim's first rack: nothing; his second: on the hill ----
     await fresh("on");
@@ -72,32 +70,25 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await tap("Kim");
     await sleep(150);
     const early = await popup();
-    await sleep(900);
+    await sleep(1800);
     const hill = await popup();
     if (OUT) await page.screenshot({ path: path.join(OUT, "on_hill.png") });
-    check("Kim's first rack: no popup; his second: \"" + hill.text + "\" - after the finger lifted (not at 150 ms), the banner's line too",
-      !first.up && !early.up && hill.up && hill.text === "Kim is ON THE HILL — one more win takes the race to 3! Better step up. 👀" && /Kim is on the hill/.test(hill.banner), { first, early, hill });
-    await sleep(5200);
-    check("...gone by itself after 5 s", !(await popup()).up);
+    check("Kim's first rack: no ribbon; his second: \"🔥 On the hill\" on his card alone - no popup at 150 ms nor after, the banner not saying it",
+      !first.ribbons && !first.up && !early.up && !hill.up && hill.ribbons === "Kim:🔥 On the hill" && !/on the hill/i.test(hill.banner), { first, early, hill });
 
-    // ---- Jo on the hill too; a real tap on Kim's + goes through ----
+    // ---- Jo on the hill too; a real tap on Kim's + ----
     await tap("Jo");
     await sleep(900);
     await tap("Jo");
     await sleep(1000);
     const joHill = await popup();
-    const before = await wins();
     await tap("Kim");
-    await sleep(500);
-    const after = await wins();
-    const through = await popup();
-    const raceWon = await page.evaluate(() => !document.getElementById("milestone-overlay").classList.contains("hidden") || /won the race/.test((document.getElementById("win-banner") || {}).textContent || ""));
-    await sleep(1200);
+    await sleep(1500);
     const milestone = await page.evaluate(() => ({ up: !document.getElementById("milestone-overlay").classList.contains("hidden"), head: document.getElementById("milestone-headline").textContent }));
-    check("Jo on the hill: the popup (\"" + joHill.text.slice(0, 40) + "…\"); a real tap on Kim's + goes through it - gone, and Kim's rack in: he wins the race (" + milestone.head + ")",
-      joHill.up && /^Jo is ON THE HILL/.test(joHill.text) && !through.up && milestone.up && /Kim/.test(milestone.head), { joHill, before, after, through, raceWon, milestone });
+    check("Jo on the hill too: both cards have the ribbon, no popup; a real tap on Kim's +: he wins the race (" + milestone.head + ")",
+      joHill.ribbons === "Kim:🔥 On the hill,Jo:🔥 On the hill" && !joHill.up && milestone.up && /Kim/.test(milestone.head), { joHill, milestone });
 
-    // ---- the keypad: "1" then "+" put it away and score ----
+    // ---- the keypad: "1" then "+" score ----
     await fresh("on");
     await tap("Kim");
     await sleep(900);
@@ -109,27 +100,27 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await page.keyboard.press("+");
     await sleep(1500);
     const kAfter = await page.evaluate(() => ({ up: !document.getElementById("onhill-overlay").classList.contains("hidden"), milestone: !document.getElementById("milestone-overlay").classList.contains("hidden"), head: document.getElementById("milestone-headline").textContent }));
-    check("the keypad, the popup up: \"1\" then \"+\" put it away and score - Kim wins the race (" + kAfter.head + ")", kHill.up && !kAfter.up && kAfter.milestone && /Kim/.test(kAfter.head), { kHill, kAfter });
+    check("the keypad, Kim on the hill: \"1\" then \"+\" score - Kim wins the race (" + kAfter.head + ")", kHill.ribbons === "Kim:🔥 On the hill" && !kAfter.up && kAfter.milestone && /Kim/.test(kAfter.head), { kHill, kAfter });
 
-    // ---- "Watch out!" closes it ----
+    // ---- ↩ Undo: the ribbon goes with the rack ----
     await fresh("on");
     await tap("Jo");
     await sleep(900);
     await tap("Jo");
     await sleep(1000);
     const wHill = await popup();
-    await page.evaluate(() => document.getElementById("btn-onhill-close").click());
-    await sleep(200);
-    check("\"Watch out!\" (" + (await page.evaluate(() => document.getElementById("btn-onhill-close").textContent)) + ") closes it", wHill.up && !(await popup()).up);
+    await page.evaluate(() => document.getElementById("btn-win-banner-undo").click());
+    await sleep(400);
+    check("↩ Undo of Jo's second rack: his ribbon gone with it", wHill.ribbons === "Jo:🔥 On the hill" && !(await popup()).ribbons, { wHill, after: await popup() });
 
-    // ---- Celebrations Off: the banner's line only ----
+    // ---- Celebrations Off: the same ribbon ----
     await fresh("off");
     await tap("Kim");
     await sleep(900);
     await tap("Kim");
     await sleep(1300);
     const off = await popup();
-    check("Celebrations Off: no popup, the banner's line only", !off.up && /Kim is on the hill/.test(off.banner), off);
+    check("Celebrations Off: the same ribbon, no popup", !off.up && off.ribbons === "Kim:🔥 On the hill", off);
   } finally {
     check("no page errors", errors.length === 0, errors);
     await browser.close();

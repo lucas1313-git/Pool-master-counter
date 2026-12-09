@@ -4275,6 +4275,8 @@
   "clubPicker.aria": "Le club pour lequel on joue",
   "clubPicker.noClub": "📱 Aucun club - cet appareil seulement",
   "clubPicker.switching": "Passage à {{name}}…",
+  "banner.more": "Plus",
+  "banner.less": "Moins",
   "bar.showAll": "🔍 Tout",
   "bar.guestTag": "Invité ce soir : dans la liste du Club après {{n}} parties contre des habitués",
   "bar.guestRegular": "{{name}} a joué {{n}} parties contre des habitués : dans la liste du Club maintenant.",

@@ -201,7 +201,8 @@ const ONLY_ON = { tournament: ["tournaments", "fixScore", "backup"], league: ["l
   const afterRack = await st();
   const kim = afterRack.players.find((p) => p.name === "Kim");
   check("...the rack is Kim's: 1 win, on record", afterRack.playerWins[kim.id] === 1 && afterRack.gameHistory.length === 1, { wins: afterRack.playerWins, games: afterRack.gameHistory.length });
-  const banner = await page.evaluate(() => ({ undo: !!document.getElementById("btn-win-banner-undo"), change: !!document.getElementById("btn-win-banner-change"), balls: !!document.getElementById("btn-win-banner-balls"), ballsRow: !!document.querySelector("#win-banner .win-banner-balls-row") }));
+  // (🔄 Change winner in the toast's More since 2026-12-09)
+  const banner = await page.evaluate(() => { const more = document.getElementById("btn-win-banner-more"); if (more) more.click(); return { undo: !!document.getElementById("btn-win-banner-undo"), change: !!document.getElementById("btn-win-banner-change"), balls: !!document.getElementById("btn-win-banner-balls"), ballsRow: !!document.querySelector("#win-banner .win-banner-balls-row") }; });
   check("...the win banner: ↩ Undo and 🔄 Change winner - no balls-left question", banner.undo && banner.change && !banner.balls && !banner.ballsRow, banner);
   check("...no popup over the board", (await overlaysUp()).length === 0, await overlaysUp());
   if (OUT) await page.screenshot({ path: path.join(OUT, "features_basic_board_1368.png") });

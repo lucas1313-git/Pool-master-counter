@@ -1,11 +1,11 @@
 // At the table (2026-10-29 requests), on the board, by the number pad and by tapping:
-// - 🎱 Balls left: a rack of 8-Ball won (keypad "1" then "+") - the balls-left row opens by
-//   itself; the number pad types it ("1" "2" = 12), Enter keeps it and closes the banner, and
+// - 🎱 Balls left: a rack of 8-Ball won (keypad "1" then "+") - the toast at the foot (2026-12-09), its row not open
+//   yet; the number pad types it ("1" "2" = 12 - the row opens), Enter keeps it and closes the banner, and
 //   the pad selects players again after; another rack: "3", then the ✔ OK button;
 // - the rack that wins a race (to 2): the race-won screen covers the board - it has the row too, the
 //   number pad types into it ("6"), Enter closes it; the archived race keeps 6;
 // - 9-Ball: no balls-left row - "2" selects player 2 as always;
-// - a points game (Straight Pool to 5): won - the row opens, "7" + Enter keeps 7;
+// - a points game (Straight Pool to 5): won - "7" opens the row, Enter keeps 7;
 // - 🔄 the game rotation (8-Ball, 9-Ball, every game): a rack won - no popup while the balls left
 //   are typed; Enter - then a big "9-Ball" popup, the rotation with 9-Ball lit; Enter closes it;
 //   a 9-Ball rack won (no balls left): the "8-Ball" popup at once;
@@ -76,12 +76,12 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
     await sleep(400);
     let b = await banner();
     if (OUT) await page.screenshot({ path: path.join(OUT, "balls_left_keypad.png") });
-    check("a rack of 8-Ball won from the number pad: the balls-left row opens by itself, with ✔ OK", b.shown && b.balls !== null && b.ok, b);
+    check("a rack of 8-Ball won from the number pad: its toast, the balls-left row not open yet (2026-12-09: More opens it)", b.shown && b.balls === null, b);
     await key("1");
     await key("2");
     b = await banner();
     let saved = (await st()).gameHistory[0].ballsLeftOnTable;
-    check("...the number pad types it: \"1\" \"2\" = " + b.balls + " (saved " + saved + ")", b.balls === "12" && saved === 12, { b, saved });
+    check("...the number pad types it: \"1\" \"2\" = " + b.balls + " (saved " + saved + "), the row open with ✔ OK", b.balls === "12" && saved === 12 && b.ok, { b, saved });
     await key("Enter");
     b = await banner();
     check("...Enter keeps it and closes the banner", !b.shown && (await st()).gameHistory[0].ballsLeftOnTable === 12, b);
@@ -143,12 +143,12 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
     await key("1");
     for (let i = 0; i < 5; i++) await key("NumpadAdd");
     await sleep(400);
-    b = await banner();
-    const opened = b.balls !== null;
     await key("7");
+    b = await banner();
+    const opened = b.balls === "7";
     await key("Enter");
     const sp = await st();
-    check("a points game won (Straight Pool to 5): the row opens; \"7\" + Enter keeps 7", opened && sp.gameHistory[0] && sp.gameHistory[0].ballsLeftOnTable === 7 && !(await banner()).shown, { opened, game: sp.gameHistory[0] });
+    check("a points game won (Straight Pool to 5): \"7\" opens the row; Enter keeps 7", opened && sp.gameHistory[0] && sp.gameHistory[0].ballsLeftOnTable === 7 && !(await banner()).shown, { opened, game: sp.gameHistory[0] });
 
     // ---- 🔄 the game rotation: 8-Ball, 9-Ball, every game ----
     await load(["Kim", "Jo"], { gameType: "8ball", target: 1, unit: "rack" }, { rotation: { enabled: true, every: 1, order: [{ gameType: "8ball", target: 1, unit: "rack" }, { gameType: "9ball", target: 1, unit: "rack" }] } });
@@ -156,7 +156,7 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
     await key("NumpadAdd");
     await sleep(500);
     b = await banner();
-    check("the rotation moves to 9-Ball on a rack won: no popup while the balls left are typed", b.shown && b.balls !== null && !b.popup, b);
+    check("the rotation moves to 9-Ball on a rack won: no popup while the balls left are typed", b.shown && !b.popup, b);
     await key("4");
     await key("Enter");
     await sleep(300);

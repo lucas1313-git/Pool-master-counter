@@ -4275,6 +4275,8 @@
   "clubPicker.aria": "打緊嘅球會",
   "clubPicker.noClub": "📱 冇球會 - 淨係呢部裝置",
   "clubPicker.switching": "轉去 {{name}}…",
+  "banner.more": "更多",
+  "banner.less": "收起",
   "bar.showAll": "🔍 全部",
   "bar.guestTag": "今晚嘅客人：同熟客打完 {{n}} 局之後會加入 Club 名單",
   "bar.guestRegular": "{{name}} 已經同熟客打咗 {{n}} 局：而家喺 Club 名單。",

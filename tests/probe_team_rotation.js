@@ -186,8 +186,9 @@ function board(names, extra) {
   await page.evaluate(() => document.getElementById("btn-game-sheet-apply").click());
   await sleep(900);
   const said1 = await teamWin("A");
-  const r1 = Object.assign(await look(), { wins: (await st()).teamWins });
-  check("race to 2, three teams: A wins a rack - B out, C in (" + r1.cards.join(" v ") + "), A 1, \"on the hill\"", r1.cards.join() === "A,C" && r1.wins.A === 1 && /on the hill/i.test(said1), { r1, said1 });
+  const r1 = Object.assign(await look(), { wins: (await st()).teamWins, ribbon: await page.evaluate(() => [...document.querySelectorAll("#scoreboard .team-card")].filter((c) => c.querySelector(".card-hill-ribbon")).map((c) => c.dataset.teamId).join()) });
+  // (on the hill: a ribbon on the team's card since the review of 2026-12-09)
+  check("race to 2, three teams: A wins a rack - B out, C in (" + r1.cards.join(" v ") + "), A 1, \"on the hill\" on A's card", r1.cards.join() === "A,C" && r1.wins.A === 1 && r1.ribbon === "A", { r1, said1 });
   await page.evaluate((id) => document.querySelector('#scoreboard .team-card[data-team-id="' + id + '"] .btn-ball.plus').click(), "A");
   await sleep(1200);
   const raceWon = await page.evaluate(() => document.getElementById("milestone-overlay").classList.contains("hidden") ? "" : document.getElementById("milestone-overlay").textContent.replace(/\s+/g, " ").trim().slice(0, 90));

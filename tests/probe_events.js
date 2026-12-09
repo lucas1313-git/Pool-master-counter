@@ -100,6 +100,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check("9-Ball: no chips (a rack game), \"🎱 Kim breaks\" on the board", b.shown && !b.chips.length && /Kim breaks/.test(await page.evaluate(() => document.getElementById("board-status").textContent)), b);
   await page.evaluate(() => [...document.querySelectorAll("#scoreboard .btn-ball.plus")].find((x) => x.getAttribute("aria-label").endsWith(" Kim")).click());
   await sleep(900);
+  await page.evaluate(() => document.getElementById("btn-win-banner-more").click()); // (the rack's tags in the toast's More - 2026-12-09)
+  await sleep(200);
   const tags = await page.evaluate(() => [...document.querySelectorAll("#win-banner .win-banner-tag")].map((t) => t.dataset.tag));
   if (OUT) await page.screenshot({ path: path.join(OUT, "event_tags_banner.png") });
   await page.evaluate(() => document.querySelector('#win-banner .win-banner-tag[data-tag="breakAndRun"]').click());

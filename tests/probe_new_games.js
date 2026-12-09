@@ -90,8 +90,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check("Reversed 8-Ball: " + filled.target + " " + filled.unit + " filled in; the board: \"" + top.slice(0, 60) + "\"; Kim's + wins the rack (\"" + banner.slice(0, 40) + "\"), saved as " + game.gameType,
       filled.target === "1" && filled.unit === "rack" && /Reversed 8-Ball/.test(top) && /Kim won/.test(banner) && game.gameType === "8ballreversed" && game.result !== "lost", { filled, top, banner, game });
     // the 8-Ball family's balls left: 7 = a skunk
-    // (the stepper opens by itself after a rack of the 8-Ball family; its first + is 0)
+    // (the stepper in the toast's More after a rack of the 8-Ball family - 2026-12-09; its first + is 0)
     const skunk = await page.evaluate(async () => {
+      const more = document.getElementById("btn-win-banner-more");
+      if (more) { more.click(); await new Promise((r) => setTimeout(r, 100)); }
       const plusB = document.querySelector("#win-banner .balls-left-btn.plus");
       if (!plusB) return { button: false };
       for (let i = 0; i < 8; i++) {

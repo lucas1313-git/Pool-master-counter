@@ -4275,6 +4275,8 @@
   "clubPicker.aria": "Ang club na pinaglalaruan",
   "clubPicker.noClub": "📱 Walang club - sa device na ito lang",
   "clubPicker.switching": "Lumilipat sa {{name}}…",
+  "banner.more": "Iba pa",
+  "banner.less": "Itago",
   "bar.showAll": "🔍 Lahat",
   "bar.guestTag": "Bisita ngayong gabi: nasa listahan ng Club pagkatapos ng {{n}} laro laban sa regulars",
   "bar.guestRegular": "Nakalaro na si {{name}} ng {{n}} laro laban sa regulars: nasa listahan na ng Club.",

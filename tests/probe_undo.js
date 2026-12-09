@@ -140,6 +140,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await quickGame(5, "Kim", "Jo");
   const r0 = await ratings();
   await plus("Kim");
+  await page.click("#btn-win-banner-more"); // (the toast's More: 🔄 Change winner in it - 2026-12-09)
+  await sleep(200);
   await page.click("#btn-win-banner-change");
   await sleep(300);
   if (OUT) await page.screenshot({ path: path.join(OUT, "change_winner.png") });

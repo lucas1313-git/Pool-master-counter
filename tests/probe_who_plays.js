@@ -140,8 +140,9 @@ function board(opts) {
   const w1 = { seated: await seated(), values: await values(), line: await line() };
   check("Winner Stays + Race to 3, one race for everyone (said in the sheet: \"" + note + "\"): Kim beats Jo - Jo to the back, Ann in, Kim 1 / 3", /race is everyone's/.test(note) && w1.seated.join() === "Kim,Ann" && w1.values === "Kim 1 / 3, Ann 0 / 3" && /Next up: Bob \(then Jo\)/.test(w1.line), w1);
   await plusFor("Kim"); // Kim beats Ann - Bob comes in, Kim on the hill
-  const w2 = { seated: await seated(), values: await values(), banner: await banner(), hill: await page.evaluate(() => !!document.querySelector("#scoreboard .player-panel.is-on-hill")) };
-  check("...Kim beats Ann: 2 / 3 - \"on the hill\" in the banner and on the card, Bob in (the wins add up, not 0 - 0)", w2.seated.join() === "Kim,Bob" && w2.values === "Kim 2 / 3, Bob 0 / 3" && /on the hill/i.test(w2.banner) && w2.hill, w2);
+  const w2 = { seated: await seated(), values: await values(), banner: await banner(), hill: await page.evaluate(() => !!document.querySelector("#scoreboard .player-panel.is-on-hill .card-hill-ribbon")) };
+  // (on the hill: the card's ribbon since the review of 2026-12-09 - not the banner, never a popup)
+  check("...Kim beats Ann: 2 / 3 - \"on the hill\" the ribbon on his card, Bob in (the wins add up, not 0 - 0)", w2.seated.join() === "Kim,Bob" && w2.values === "Kim 2 / 3, Bob 0 / 3" && w2.hill, w2);
   await plusFor("Kim"); // Kim beats Bob - 3 of 3
   const w3 = { milestone: await page.evaluate(() => document.getElementById("milestone-overlay").classList.contains("hidden") ? "" : document.getElementById("milestone-overlay").textContent.replace(/\s+/g, " ").trim().slice(0, 80)) };
   check("...Kim beats Bob: 3 of 3 - the race is won (the race-won screen), not left open", /Kim/.test(w3.milestone) && /Congratulations|won/i.test(w3.milestone), w3);

@@ -1,17 +1,17 @@
 // One tap per rack: the win goes in at once and a banner says so - no popup to dismiss. On the
 // scoreboard (Quick Game, Race to 5, Kim v Jo):
-// - the race takes exactly 5 taps on Kim's + and nothing else: after each rack the banner
-//   ("Kim won rack 3 · 3–0"), no dialog but ⛰️ on the hill at rack 4 (back by request 2026-11-19,
-//   taps go through it), no toast saying the same thing again; one race-won
+// - the race takes exactly 5 taps on Kim's + and nothing else: after each rack the banner - a toast at the
+//   foot since 2026-12-09 - ("Kim won rack 3 · 3–0"), no dialog at all (⛰️ on the hill is a ribbon on
+//   Kim's card at rack 4 since the review of 2026-12-09), no toast saying the same thing again; one race-won
 //   screen at the end, which offers 🔁 Rematch / 👥 New players and stays until it's closed (the final score on it,
 //   then left on the board);
 // - nothing appears under the + tap point for 600 ms (looked at 50-550 ms after the tap) - the
 //   race-won screen too comes only after;
 // - ↩ Undo in the banner takes the last rack back (2–0 again);
-// - 🎱 Balls left: a small stepper opens by itself after a rack of 8-Ball (nothing takes the
-//   keyboard focus - the number pad types into it, see probe_table_requests), + sets 0;
-// - one banner announces both "on the hill" and the game changing (Race to 3, the rotation
-//   switching game every game);
+// - 🎱 Balls left: the toast's More opens its stepper (nothing takes the keyboard focus - the number
+//   pad types into it, see probe_table_requests), + sets 0;
+// - the game changing in the toast and "on the hill" on the card's ribbon at once (Race to 3, the
+//   rotation switching game every game);
 // - Celebrations Off: the race won is a line in the banner, no full screen;
 // - no page errors.
 // Its own file server on 4258.
@@ -76,6 +76,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     dialogs: [...document.querySelectorAll("[id$='-overlay']")].filter((o) => !o.classList.contains("hidden") && o.getClientRects().length > 0).map((o) => o.id),
     toast: document.getElementById("page-toast").classList.contains("hidden") ? "" : document.getElementById("page-toast").textContent,
     milestone: !document.getElementById("milestone-overlay").classList.contains("hidden"),
+    ribbon: [...document.querySelectorAll("#scoreboard .player-panel")].filter((c) => c.querySelector(".card-hill-ribbon")).map((c) => (c.querySelector(".player-name-text") || c.querySelector(".player-name")).textContent.trim()).join(),
     focus: document.activeElement ? document.activeElement.tagName : ""
   }));
   // a tap on +, and what's under that point 50-550 ms later
@@ -102,14 +103,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     if (i === 3 && OUT) await page.screenshot({ path: path.join(OUT, "banner_rack3.png") });
     if (i < 5) await sleep(500);
   }
-  // (the one popup a rack brings: ⛰️ on the hill, rack 4 - back by request, 2026-11-19, taps go
-  // through it)
-  check("Race to 5: racks 1-4 - the banner each time (\"Kim won rack 3 · 3–0\"), no dialog but ⛰️ on the hill at rack 4",
-    racks.slice(0, 4).every((r, i) => r.banner && r.banner.indexOf("Kim won rack " + (i + 1) + " · " + (i + 1) + "–0") !== -1 && r.dialogs.join() === (i === 3 ? "onhill-overlay" : "")), racks.map((r) => ({ b: r.banner && r.banner.slice(0, 60), d: r.dialogs })));
+  // (no popup with a rack: ⛰️ on the hill is the card's ribbon since the review of 2026-12-09 - the popup came back by
+  // request 2026-11-19, then stacked on the rack's banner)
+  check("Race to 5: racks 1-4 - the banner each time (\"Kim won rack 3 · 3–0\"), no dialog",
+    racks.slice(0, 4).every((r, i) => r.banner && r.banner.indexOf("Kim won rack " + (i + 1) + " · " + (i + 1) + "–0") !== -1 && r.dialogs.join() === ""), racks.map((r) => ({ b: r.banner && r.banner.slice(0, 60), d: r.dialogs })));
   check("...no toast saying the same again, nothing put in the keyboard's way (no field focused)", racks.every((r) => !/won rack|Kim won/.test(r.toast) && r.focus !== "INPUT"), racks.map((r) => ({ t: r.toast, f: r.focus })));
   check("...nothing new under the + for 600 ms after each tap (the + itself every time it's looked at)", racks.every((r) => r.underPlus.every((u) => / for Kim$/.test(u))), racks.map((r) => r.underPlus));
   const after4 = racks[3].banner || "";
-  check("...rack 4 says Kim is on the hill", /Kim is on the hill/.test(after4), after4);
+  check("...rack 4: Kim on the hill - the ribbon on his card, not the banner", !/on the hill/.test(after4) && racks[3].ribbon === "Kim", { after4, ribbon: racks[3].ribbon });
   check("...the 5th tap: the race-won screen (full screen) comes only after 600 ms - till 550 ms the + is still what's under the finger, at 800 ms it's up",
     racks[4].underPlus.every((u) => / for Kim$/.test(u)) && racks[4].milestone, racks[4]);
   await sleep(500);
@@ -145,10 +146,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await tapPlus("Kim");
   await sleep(700);
   const before = await page.evaluate(() => !!document.getElementById("win-banner-balls-value"));
+  await page.click("#btn-win-banner-more");
+  await sleep(200);
+  const opened = await page.evaluate(() => !!document.getElementById("win-banner-balls-value"));
   await page.evaluate(() => document.querySelector("#win-banner .balls-left-btn.plus").click());
   await sleep(300);
   const balls = await page.evaluate(() => ({ value: document.getElementById("win-banner-balls-value").textContent, focus: document.activeElement.tagName, saved: JSON.parse(localStorage.getItem("poolMasterCounter.state.v2")).gameHistory[0].ballsLeftOnTable }));
-  check("🎱 Balls left: the stepper opens by itself (no field focused); + sets 0, saved on the game", before && balls.value === "0" && balls.saved === 0 && balls.focus !== "INPUT", { before, balls });
+  check("🎱 Balls left: the toast's More opens the stepper (not open before; no field focused); + sets 0, saved on the game", !before && opened && balls.value === "0" && balls.saved === 0 && balls.focus !== "INPUT", { before, opened, balls });
 
   // ---- on the hill AND a game change, in one banner ----
   await fresh({});
@@ -167,8 +171,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await sleep(700);
   await tapPlus("Kim");
   await sleep(400);
-  const both = (await shown()).banner || "";
-  check("one banner announces both: Kim on the hill and the game changing", /Kim is on the hill/.test(both) && /Now playing/.test(both), both);
+  const bothShown = await shown();
+  const both = bothShown.banner || "";
+  check("the game changing in the banner, Kim on the hill on his card's ribbon - at once", /Now playing/.test(both) && bothShown.ribbon === "Kim", { both, ribbon: bothShown.ribbon });
   if (OUT) await page.screenshot({ path: path.join(OUT, "banner_both.png") });
 
   // ---- Celebrations Off ----

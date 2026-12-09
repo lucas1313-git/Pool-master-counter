@@ -4275,6 +4275,8 @@
   "clubPicker.aria": "The Club played for",
   "clubPicker.noClub": "📱 No Club - this device only",
   "clubPicker.switching": "Switching to {{name}}…",
+  "banner.more": "More",
+  "banner.less": "Less",
   "bar.showAll": "🔍 All",
   "bar.guestTag": "Guest tonight: on the Club's list after {{n}} games against regulars",
   "bar.guestRegular": "{{name}} has played {{n}} games against regulars: on the Club's list now.",

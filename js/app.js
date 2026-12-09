@@ -7190,10 +7190,7 @@
     var streak = winnerStaysOn() && state.currentGame.queueStreak;
     if (cardOnHill(player)) {
       panel.classList.add("is-on-hill");
-      var hill = document.createElement("span");
-      hill.className = "card-hill-tag";
-      hill.textContent = T("board.onHillTag");
-      panel.appendChild(hill);
+      panel.appendChild(buildHillRibbon());
     } else if (streak && streak.id === player.id && streak.count > 1) {
       var run = document.createElement("span");
       run.className = "card-hill-tag card-streak-tag";
@@ -7342,6 +7339,10 @@
     }
     block.appendChild(value);
     panel.appendChild(block);
+    if (teamCardOnHill(teamId)) {
+      panel.classList.add("is-on-hill");
+      panel.appendChild(buildHillRibbon());
+    }
     // (the team's run - see bumpRunForPlayer)
     if (runTrackingApplies() && currentRunTeamId === teamId && currentRunCount >= 1) {
       var runBadge = document.createElement("div");
@@ -9796,6 +9797,20 @@
     if (isRacing() && (state.playerWins[player.id] || 0) === effectiveRaceTarget(player.id) - 1) return true;
     return keypadPlayerIsOnHill(player);
   }
+  // a team the same: one more rack takes its race
+  function teamCardOnHill(teamId) {
+    if (quickCounterMode || !isRacing()) return false;
+    var target = effectiveRaceTarget(teamId);
+    return target > 1 && (state.teamWins[teamId] || 0) === target - 1;
+  }
+  // ⛰️ "On the hill" as a ribbon across the top of the card - there as long as it's true, never a popup (2026-12-09,
+  // the review approved by the owner: "On the hill as a ribbon on the player's card, never as a stacked popup")
+  function buildHillRibbon() {
+    var hill = document.createElement("span");
+    hill.className = "card-hill-tag card-hill-ribbon";
+    hill.textContent = T("board.onHillTag");
+    return hill;
+  }
 
   // On the board the score is as big as its card allows: whatever height
   // the name, label and + leave, and the card's width for however many
@@ -10625,6 +10640,7 @@
       return;
     }
     applyFeatureClasses();
+    dropWinBannerIfGone();
     noteBoardScoreLine();
     renderEventBar();
     postRecorderContext(); // (the recording page names its cues from what's shown)
@@ -11817,7 +11833,10 @@
     var fresh = state.gameHistory.filter(function (g) { return g && g.ts === ts; })[0];
     var gameNumber = state.gamesPlayedCount;
     var notices = [];
-    if (onHillNames) notices.push({ text: T("banner.onHill", { names: onHillNames, target: target }) });
+    // (⛰️ on the hill: the card's ribbon says it - buildIndividualPanel / buildTeamPanel - not the toast nor a popup
+    // over it; 2026-12-09, the review: "On the Hill" opened under the rack banner, "only 'up. 👀' showed" - read out
+    // for a screen reader all the same)
+    if (onHillNames) announceOnBoard(T("banner.onHill", { names: onHillNames, target: target }));
     if (gameTypeChanged) {
       notices.push({ text: T("gamechange.nowPlaying", { label: GAME_TYPES[state.currentGame.gameType].label + " (" + state.currentGame.target + " " + unitLabel(state.currentGame.unit) + ")" }) });
     }
@@ -11826,11 +11845,14 @@
     if (onHillNames) playOnHillSound();
     else if (gameTypeChanged || queueSwapInfo) playPositiveSound(null);
     if (fresh) fresh.gameNumber = gameNumber;
+    // (a race won: its full-screen moment instead of the rack's toast - never one on the other; its balls left and
+    // ↩ are on that screen. Celebrations Off: the toast, the race said in it)
+    raceScreenComing = !!milestoneNames && celebrationsLevel() !== "off";
     showWinBanner(fresh || null, notices);
+    raceScreenComing = false;
     if (raceSaid && previousUnit !== "points" && previousUnit !== "balls") speakRackWin(raceSaid, !!milestoneNames, onHillNames);
     // (and a clear popup for it - once the balls left are in)
     if (gameTypeChanged) queueGameChangePopup();
-    if (onHillNames && !milestoneNames) queueOnHillPopup(onHillNames, target);
     // A race won closes at once (archived, a new session - nothing more
     // can be scored into it); only its big moment waits for the finger to
     // lift (see celebrateTournamentWin). Same for a timed session's end.
@@ -11892,6 +11914,8 @@
     if (undoStack.length > UNDO_MAX) undoStack.shift();
     saveUndoSoon();
     renderBoardUndo();
+    // (the next score puts the last rack's toast away - its ↩ would be this one's now; a new win shows its own)
+    if (kind !== "event" && winBannerShowsGame()) hideWinBanner();
   }
 
   // ↩ kept through a reload (2026-12-09, the review: Undo died on every reload - iOS reloads a tab left in the
@@ -12192,6 +12216,8 @@
   // taps and keys go through); gone after 5 s, with "Watch out!", or as soon as the board is played
   // on (a tap outside its card goes through to the board, a key still counts - see the keypad). Not
   // if that rack was undone, or another played, meanwhile. Celebrations Off: the banner's line only.
+  // (2026-12-09: not from the board any more - the review approved by the owner: "On the hill" as a ribbon on the
+  // player's card, never a popup stacked on the rack's toast; see creditWin. Kept for whatever still closes it.)
   var ONHILL_SHOW_MS = 5000;
   var pendingOnHill = null;
   function queueOnHillPopup(names, target) {
@@ -12355,15 +12381,21 @@
     queueSwapOverlay.classList.add("hidden");
   }
 
-  // ---------- The win banner ----------
-  // Each rack's win, at the top of the screen for about 8 s and never in
-  // the way: "Sam won rack 3 · 3–1", ↩ Undo, 🎱 Balls left (a small
-  // stepper, only once tapped - nothing takes the keyboard), the club-team
-  // toggle, and every notice the win brings (on the hill, the next player,
-  // the game changing, time up), so none is lost behind another popup. A
-  // race or tournament won still gets its full-screen moment (see
-  // celebrateTournamentWin), unless Celebrations is Off.
-  var WIN_BANNER_MS = 8000;
+  // ---------- The win banner: a toast at the foot of the screen ----------
+  // Each rack's win, one line at the bottom for 6 s - or until the next
+  // score - and never over the names: "Sam won rack 3 · 3–1 · ↩ Undo ·
+  // More", and every notice the win brings (the next player, the game
+  // changing, time up) under it, so none is lost behind another popup.
+  // More opens the rest of what a rack can be given: 🔄 Change winner, 🎱
+  // Balls left (the number pad types it straight away, as before), the
+  // club-team toggle, the rack's tags. On the hill is the card's ribbon (see
+  // buildIndividualPanel). A race or tournament won still gets its
+  // full-screen moment (see celebrateTournamentWin) instead - never both -
+  // unless Celebrations is Off. (2026-12-09, the review: the old panel took
+  // the top half of a phone's board for 15 s and more, over both names and
+  // ⇄ Switch Player - "a bottom snackbar ("Luc won rack 4 · 3–1 · Undo ·
+  // More"), 6 s or until the next score, every target at least 44 px".)
+  var WIN_BANNER_MS = 6000;
   var TAP_GUARD_MS = 600;
   var RACK_TAP_GAP_MS = 500; // (two real taps on a rack game's + closer than this: one rack - see rackTapBounced)
   var lastRackTapAt = 0;
@@ -12491,10 +12523,13 @@
   }, true);
   var winBannerEl = document.getElementById("win-banner");
   // entry: the game shown (the same object as in the session's history);
-  // notices: [{ text, sticky }]; ballsOpen: the stepper shown
-  var winBanner = { entry: null, notices: [], ballsOpen: false, ballsTyped: "", hideTimer: null, revealTimer: null, undone: null };
-  // (the balls-left row open: longer to type it in)
+  // notices: [{ text, sticky }]; ballsOpen: the stepper wanted (and the
+  // number pad typing into it); more: the toast's More part open
+  var winBanner = { entry: null, notices: [], ballsOpen: false, ballsTyped: "", hideTimer: null, revealTimer: null, undone: null, more: false };
+  // (More open - the balls left, the winner changed, a tag: longer to do it in)
   var WIN_BANNER_BALLS_MS = 20000;
+  // (a race won with its full-screen moment coming: the rack's toast isn't shown under it - see creditWin)
+  var raceScreenComing = false;
 
   // Full: every sound; Quiet (the default): each rack's win sound and a
   // race won's big moment; Off: silent, a race won shown in the banner too.
@@ -12543,9 +12578,15 @@
   // "3–1" (the two at the table), or "Sam 3 · Bob 1 · Kim 0", or the teams'.
   function winBannerScore(entry) {
     if (entry.isTeam) {
-      return TEAM_IDS.filter(function (k) {
+      var sides = TEAM_IDS.filter(function (k) {
         return (state.teamWins[k] || 0) > 0 || teamMembersLive(k).length > 0;
-      })
+      });
+      // (two teams, the winner named in front: "4–1", as one against one - the toast is one line)
+      if (sides.length === 2 && entry.teamId && sides.indexOf(entry.teamId) !== -1) {
+        var otherTeam = sides[0] === entry.teamId ? sides[1] : sides[0];
+        return (state.teamWins[entry.teamId] || 0) + "–" + (state.teamWins[otherTeam] || 0);
+      }
+      return sides
         .map(function (k) {
           return teamLabelLive(k) + " " + (state.teamWins[k] || 0);
         })
@@ -12580,6 +12621,8 @@
     var typed = winBanner.ballsTyped + d;
     if (parseInt(typed, 10) > 15) typed = d;
     winBanner.ballsTyped = typed;
+    // (the toast's More part opens on the first digit: the number typed shows in its stepper)
+    winBanner.more = true;
     setWinBannerBallsLeft(parseInt(typed, 10));
   }
   // The race-won screen's own row (the rack that won the race - the screen
@@ -12626,6 +12669,7 @@
   function renderWinBanner() {
     var entry = winBanner.entry;
     winBannerEl.innerHTML = "";
+    winBannerEl.classList.toggle("is-more", !!(entry && winBanner.more));
     if (winBanner.undone) {
       var u = document.createElement("div");
       u.className = "win-banner-main";
@@ -12633,6 +12677,11 @@
       winBannerEl.appendChild(u);
       return;
     }
+    // the toast's line: what happened, then ↩ Undo · More · ✕ (each at least 44 px - the review's measure)
+    var row = document.createElement("div");
+    row.className = "win-banner-row";
+    var quick = document.createElement("div");
+    quick.className = "win-banner-quick";
     if (entry) {
       var main = document.createElement("div");
       main.className = "win-banner-main";
@@ -12642,18 +12691,64 @@
       var streakHere = (winnerStaysOn() || teamWinnerStaysOn()) && !isRacing() && lastWinStreak && lastWinStreak.ts === entry.ts ? lastWinStreak.count : 0;
       main.textContent = T(entry.target > 1 && entry.unit === "rack" ? "banner.wonGame" : "banner.wonRack", { name: (entry.winnerNames || []).join(" & "), n: n }) +
         ((winnerStaysOn() || teamWinnerStaysOn()) && !isRacing() ? (streakHere > 1 ? " · " + T("winnerStays.streakTag", { count: streakHere }) : "") : winBannerScore(entry) ? " · " + winBannerScore(entry) : "");
-      winBannerEl.appendChild(main);
-      var actions = document.createElement("div");
-      actions.className = "win-banner-actions";
+      row.appendChild(main);
       var undo = document.createElement("button");
       undo.type = "button";
-      undo.className = "btn btn-ghost win-banner-undo";
+      undo.className = "btn win-banner-undo";
       undo.id = "btn-win-banner-undo";
       undo.textContent = T("banner.undo");
       undo.disabled = !winBannerUndoable(entry);
       undo.addEventListener("click", undoFromWinBanner);
-      actions.appendChild(undo);
-      var others = winBannerOtherWinners(entry);
+      quick.appendChild(undo);
+    } else if (winBanner.notices.length) {
+      // (a notice of its own - no win: its first line is the toast's line)
+      var lead = document.createElement("div");
+      lead.className = "win-banner-main win-banner-notice";
+      lead.textContent = winBanner.notices[0].text;
+      row.appendChild(lead);
+    }
+    // More: what else a rack can be given - shown open, or only its button
+    var others = entry ? winBannerOtherWinners(entry) : [];
+    var team = entry && !entry.isTeam && entry.winnerNames && entry.winnerNames.length === 1 ? getPlayerContact(entry.winnerNames[0]).clubTeam || null : null;
+    var tagsHere = !!(entry && eventsOn() && entry.unit === "rack" && entry.ts === (state.gameHistory[0] || {}).ts);
+    var hasMore = !!entry && (others.length > 0 || ballsLeftApplies(entry) || !!team || !!entry.skunk || tagsHere);
+    if (hasMore) {
+      var moreBtn = document.createElement("button");
+      moreBtn.type = "button";
+      moreBtn.className = "btn win-banner-more";
+      moreBtn.id = "btn-win-banner-more";
+      moreBtn.setAttribute("aria-expanded", winBanner.more ? "true" : "false");
+      moreBtn.textContent = T(winBanner.more ? "banner.less" : "banner.more");
+      moreBtn.addEventListener("click", function () {
+        winBanner.more = !winBanner.more;
+        renderWinBanner();
+        restartWinBannerTimer();
+      });
+      quick.appendChild(moreBtn);
+    }
+    var close = document.createElement("button");
+    close.type = "button";
+    close.className = "win-banner-close";
+    close.setAttribute("aria-label", T("common.close"));
+    close.textContent = "✕";
+    close.addEventListener("click", hideWinBanner);
+    quick.appendChild(close);
+    row.appendChild(quick);
+    winBannerEl.appendChild(row);
+    // every other notice, a line each under it
+    winBanner.notices.forEach(function (notice, i) {
+      if (!entry && i === 0) return;
+      var line = document.createElement("div");
+      line.className = "win-banner-notice";
+      line.textContent = notice.text;
+      winBannerEl.appendChild(line);
+    });
+    if (hasMore && winBanner.more) {
+      // (shown above the line - the toast grows upwards, its line stays under the thumb: see .win-banner-more-body)
+      var body = document.createElement("div");
+      body.className = "win-banner-more-body";
+      var actions = document.createElement("div");
+      actions.className = "win-banner-actions";
       if (others.length) {
         var change = document.createElement("button");
         change.type = "button";
@@ -12680,7 +12775,6 @@
         });
         actions.appendChild(balls);
       }
-      var team = entry && !entry.isTeam && entry.winnerNames && entry.winnerNames.length === 1 ? getPlayerContact(entry.winnerNames[0]).clubTeam || null : null;
       if (team) {
         var chip = document.createElement("label");
         chip.className = "win-banner-team";
@@ -12701,9 +12795,9 @@
         skunk.textContent = T("skunk.indicator");
         actions.appendChild(skunk);
       }
-      winBannerEl.appendChild(actions);
+      if (actions.childNodes.length) body.appendChild(actions);
       // the rack's tags, when breaks and fouls are tracked (P24)
-      if (eventsOn() && entry && entry.unit === "rack" && entry.ts === (state.gameHistory[0] || {}).ts) {
+      if (tagsHere) {
         var tagRow = document.createElement("div");
         tagRow.className = "win-banner-tags";
         rackTagsFor(entry.gameType).forEach(function (tag) {
@@ -12722,43 +12816,27 @@
           });
           tagRow.appendChild(t);
         });
-        winBannerEl.appendChild(tagRow);
+        body.appendChild(tagRow);
       }
       if (winBanner.changing && others.length) {
         // "Who really won?" - tap the right name
-        var row = document.createElement("div");
-        row.className = "win-banner-change-row";
+        var changeRow = document.createElement("div");
+        changeRow.className = "win-banner-change-row";
         var ask = document.createElement("span");
         ask.textContent = T("banner.whoWon");
-        row.appendChild(ask);
+        changeRow.appendChild(ask);
         others.forEach(function (o) {
           var b = document.createElement("button");
           b.type = "button";
           b.className = "btn btn-primary win-banner-winner";
           b.textContent = o.label;
           b.addEventListener("click", function () { changeLastWinner(entry, o); });
-          row.appendChild(b);
+          changeRow.appendChild(b);
         });
-        winBannerEl.appendChild(row);
+        body.appendChild(changeRow);
       }
-      if (winBanner.ballsOpen && ballsLeftApplies(entry)) winBannerEl.appendChild(buildWinBannerBallsStepper(entry));
-    }
-    winBanner.notices.forEach(function (notice) {
-      var line = document.createElement("div");
-      line.className = "win-banner-notice";
-      line.textContent = notice.text;
-      winBannerEl.appendChild(line);
-    });
-    var close = document.createElement("button");
-    close.type = "button";
-    close.className = "win-banner-close";
-    close.setAttribute("aria-label", T("common.close"));
-    close.textContent = "✕";
-    close.addEventListener("click", hideWinBanner);
-    winBannerEl.appendChild(close);
-    // (a toast keeps just under it, however tall it grows)
-    if (!winBannerEl.classList.contains("hidden")) {
-      document.body.style.setProperty("--win-banner-bottom", Math.round(winBannerEl.getBoundingClientRect().bottom) + "px");
+      if (winBanner.ballsOpen && ballsLeftApplies(entry)) body.appendChild(buildWinBannerBallsStepper(entry));
+      winBannerEl.appendChild(body);
     }
   }
 
@@ -12808,6 +12886,9 @@
   function setWinBannerBallsLeft(n) {
     var entry = winBanner.entry;
     if (!entry) return false;
+    // (put in - by the stepper, the number pad, the voice: the toast's More open, the number in its stepper)
+    winBanner.more = true;
+    winBanner.ballsOpen = true;
     var fields = { ballsLeftOnTable: n };
     if (SKUNK_RACK_GAME_TYPES.indexOf(entry.gameType) !== -1) fields.skunk = n === 7;
     Object.assign(entry, fields);
@@ -12828,25 +12909,35 @@
     if (winBanner.hideTimer) clearTimeout(winBanner.hideTimer);
     winBanner.hideTimer = null;
     var sticky = winBanner.notices.some(function (n) { return n.sticky; });
-    if (!sticky) winBanner.hideTimer = setTimeout(hideWinBanner, winBallsEntryOpen() ? WIN_BANNER_BALLS_MS : WIN_BANNER_MS);
+    // (6 s; More open - something being put in - 20 s from the last touch)
+    if (!sticky) winBanner.hideTimer = setTimeout(hideWinBanner, winBanner.more && winBannerShowsGame() ? WIN_BANNER_BALLS_MS : WIN_BANNER_MS);
   }
 
   // Shown at once - unless it would land under a finger that tapped less
-  // than TAP_GUARD_MS ago: then a moment later.
+  // than TAP_GUARD_MS ago: then a moment later. At the foot of the screen: on
+  // a phone's board right over its bottom bar (↩ Undo · 👥 Players · ☰ Menu -
+  // the toast has its own ↩), so the cards' + stay clear; elsewhere just off
+  // the bottom edge. Never on the 🍺 bar board (the owner: "no banner" -
+  // its words still read out) nor under a race's full-screen moment.
   function revealWinBanner() {
     if (winBanner.revealTimer) clearTimeout(winBanner.revealTimer);
-    // (on the board: just under its top bar, which stays usable)
-    var bar = document.getElementById("board-topbar");
-    var barBottom = bar && appRoot.classList.contains("focus-mode") && !appRoot.classList.contains("hidden") ? bar.getBoundingClientRect().bottom : 0;
-    winBannerEl.style.top = barBottom > 0 ? Math.round(barBottom + 6) + "px" : "";
+    if (barMode || raceScreenComing || !milestoneOverlay.classList.contains("hidden")) {
+      winBannerEl.classList.add("hidden");
+      return;
+    }
+    var foot = document.getElementById("board-bottom-bar");
+    var fr = foot && foot.getClientRects().length ? foot.getBoundingClientRect() : null;
+    var overFoot = !!(fr && fr.height && fr.bottom <= window.innerHeight + 1 && fr.top < window.innerHeight);
+    winBannerEl.style.top = "";
+    winBannerEl.style.bottom = overFoot ? Math.max(0, Math.round(window.innerHeight - fr.bottom)) + "px" : "";
+    winBannerEl.style.minHeight = overFoot ? Math.round(fr.height) + "px" : "";
+    winBannerEl.classList.toggle("over-foot", overFoot);
     winBannerEl.classList.remove("hidden");
     winBannerEl.classList.add("win-banner-pending");
     var r = winBannerEl.getBoundingClientRect();
     var since = Date.now() - lastTap.at;
     var under = lastTap.x >= r.left && lastTap.x <= r.right && lastTap.y >= r.top && lastTap.y <= r.bottom;
-    // (a toast meanwhile goes under it - see body.win-banner-up)
     document.body.classList.add("win-banner-up");
-    document.body.style.setProperty("--win-banner-bottom", Math.round(r.bottom) + "px");
     var show = function () { winBannerEl.classList.remove("win-banner-pending"); };
     if (under && since < TAP_GUARD_MS) winBanner.revealTimer = setTimeout(show, TAP_GUARD_MS - since);
     else show();
@@ -12859,6 +12950,7 @@
     winBanner.ballsOpen = ballsLeftOpensOnWin(entry);
     winBanner.ballsTyped = "";
     winBanner.changing = false;
+    winBanner.more = false;
     winBanner.notices = notices || [];
     renderWinBanner();
     revealWinBanner();
@@ -12947,12 +13039,20 @@
     winBanner.undone = null;
     winBanner.ballsOpen = false;
     winBanner.ballsTyped = "";
+    winBanner.more = false;
     // (a game change waiting for the balls-left entry to be done)
     if (pendingGameChange) setTimeout(flushGameChangePopup, 0);
   }
 
   function winBannerShowsGame() {
     return !winBannerEl.classList.contains("hidden") && !!winBanner.entry;
+  }
+  // The rack the toast shows, taken back meanwhile some other way (− on a card, ✏️ Fix a score, ↩ in ⚙️): the toast
+  // goes - its ↩ and More would act on a game that isn't there (a race's last rack is kept with the race's snapshot)
+  function dropWinBannerIfGone() {
+    var entry = winBanner.entry;
+    if (!entry || winBannerEl.classList.contains("hidden") || winBannerRaceSnapshotFor(entry)) return;
+    if (!state.gameHistory.some(function (g) { return g && g.ts === entry.ts; })) hideWinBanner();
   }
 
   // The rack shown can still be taken back: the session's last game, or
@@ -13010,25 +13110,26 @@
   function undoFromWinBanner() {
     var entry = winBanner.entry;
     if (!entry) return;
-    if (winBannerRaceSnapshotFor(entry)) {
+    var how = winBannerRaceSnapshotFor(entry) ? "race" : winBannerIsLastAction(entry) ? "action" : state.gameHistory[0] && state.gameHistory[0].ts === entry.ts ? "game" : null;
+    if (!how) return;
+    // (let go first: the board drawn again below would put a toast whose rack is gone away - this one says it's undone)
+    winBanner.entry = null;
+    if (how === "race") {
       restoreTournamentWinSnapshot();
       winBanner.undone = entry.summary;
       trackAction("game_undone", { kind: "race", via: "banner" });
-    } else if (winBannerIsLastAction(entry)) {
+    } else if (how === "action") {
       // (the whole board as it was before this rack: scores, seats, ratings)
       undoLastAction();
       winBanner.undone = entry.summary;
       trackAction("game_undone", { kind: "game", via: "banner" });
-    } else if (state.gameHistory[0] && state.gameHistory[0].ts === entry.ts) {
+    } else {
       var undone = retrogradeLastGame();
       saveState();
       renderAll();
       winBanner.undone = undone ? undone.summary : entry.summary;
       trackAction("game_undone", { kind: "game", via: "banner" });
-    } else {
-      return;
     }
-    winBanner.entry = null;
     winBanner.notices = [];
     renderWinBanner();
     if (winBanner.hideTimer) clearTimeout(winBanner.hideTimer);
