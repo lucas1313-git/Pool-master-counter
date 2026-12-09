@@ -41,6 +41,9 @@
 //   follow its writes through the "storage" event and a BroadcastChannel.
 // - A player of a session (read-only): the device downloads and follows the session but never pushes;
 //   a save of a synced key is refused before it reaches storage and app.js puts the screen back.
+// - 🎱 A game starter's device (2026-12-09): pushes only the board's state and the days players were added
+//   (STARTER_DOCS - the server takes nothing else from it); its other saves stay on the device, unsent and unrefused,
+//   until the Club's own value comes over them.
 // - 🔐 Another manager's device wrote what comes in (security review 2026-12-06,
 //   docs/security-review-2026-12-06-client.md): a part manifest whose parts can't be had is left out like
 //   any value of the wrong shape (it no longer stops every later change, nor a device switching to the
@@ -625,9 +628,22 @@
   function isPrivateDoc(k) {
     return typeof k === "string" && k.indexOf(PRIVATE_PREFIX) === 0;
   }
-  // a document this device may not change: every one on a player's device, the managers-only ones on a game starter's
+  // a document this device may not change: every one on a player's device (put back at once - "view only"). A game
+  // starter's device changes the rest of its documents here, only never sends them (keptHere)
   function locked(k) {
-    return readOnly() || (isPrivateDoc(k) && !privateOk());
+    return readOnly();
+  }
+  // 🎱 What a game starter's device sends (2026-12-09, the signed-in night test: a game starter overwrote the Club's
+  // shared stats, ratings and history): the board's state and the days players were added - all the server takes from
+  // them (accounts/src/space-store.ts STARTER_DOC_KEYS). Every other document - the managers-only ones too - stays on
+  // the device as the app saves it: never sent (no 403s to loop on), never refused (no "admins only" notice), and the
+  // Club's own value comes over it whenever the Club's changes.
+  var STARTER_DOCS = { "poolMasterCounter.state.v2": true, "poolMasterCounter.playerAdded.v1": true };
+  function starterOnly() {
+    return online() && rec.space.role === "starter" && !rec.space.siteManager;
+  }
+  function keptHere(k) {
+    return starterOnly() && STARTER_DOCS[k] !== true;
   }
   function watching() {
     return started && online() && rec.phase !== "downloading";
@@ -716,7 +732,7 @@
       var k = docOf(BIG_PREFIX + name);
       return Promise.resolve(p).then(function (r) {
         if (locked(k)) {
-          // (a player's device - or a game starter's, a managers-only one: back to the session's value)
+          // (a player's device: back to the session's value)
           baseGet(k).then(function (b) { if (b !== undefined) writeLocal(k, b).then(function () { blocked([k]); }); });
         } else localWrite([k]);
         return r;
@@ -736,7 +752,8 @@
   }
   function addPending(keys) {
     var before = rec.pending.length;
-    rec.pending = uniq(rec.pending.concat(keys.filter(isSyncedKey)));
+    // (🎱 a game starter's device: only the board's two documents ever wait to go up - keptHere)
+    rec.pending = uniq(rec.pending.concat(keys.filter(function (k) { return isSyncedKey(k) && !keptHere(k); })));
     if (rec.pending.length !== before) saveRecord();
   }
 
@@ -996,11 +1013,12 @@
       emit();
     });
   }
-  // 🎱 A manager made a game starter: their unsent changes to the managers-only documents are kept as copies (☁️), and
-  // those documents leave this device (the server won't send or take them any more); the rest goes on syncing.
+  // 🎱 A manager made a game starter: their unsent changes to the managers-only documents - and, since 2026-12-09, to
+  // every document but the board's two (keptHere) - are kept as copies (☁️), and the managers-only documents leave this
+  // device (the server won't send or take them any more); the board goes on syncing.
   function lostPrivate() {
-    var keys = rec.pending.filter(isPrivateDoc);
-    rec.pending = rec.pending.filter(function (k) { return !isPrivateDoc(k); });
+    var keys = rec.pending.filter(function (k) { return isPrivateDoc(k) || keptHere(k); });
+    rec.pending = rec.pending.filter(function (k) { return keys.indexOf(k) === -1; });
     saveRecord();
     return Promise.all(keys.map(function (k) {
       return readLocal(k).then(function (local) { if (local.present) keepCopy(k, local.text, ["(role)"]); });
@@ -1249,7 +1267,8 @@
       // (changed here since it was last synced? a key never synced counts as changed when it's here)
       var localHash = local.present ? hash(local.text) : "";
       var synced = has(rec.hashes, k) ? rec.hashes[k] : null;
-      var dirty = !locked(k) && (synced === null ? local.present : localHash !== synced);
+      // (🎱 a game starter's device: what it keeps here is never "changed here" - the Club's value comes over it)
+      var dirty = !locked(k) && !keptHere(k) && (synced === null ? local.present : localHash !== synced);
       if (!dirty || local.failed) {
         if (local.text === remoteText && local.present === (v.value !== undefined)) {
           rec.versions[k] = version;
@@ -1399,8 +1418,8 @@
     }
     // (the app didn't come up on the session's data - 🛟 below: nothing of this device's goes up meanwhile)
     if (rescueMode) return Promise.resolve();
-    // (a game starter's device: never a managers-only one)
-    if (rec.pending.some(locked)) { rec.pending = rec.pending.filter(function (k) { return !locked(k); }); saveRecord(); }
+    // (🎱 a game starter's device: the board's two documents only - what waited from before a role change stays here)
+    if (rec.pending.some(keptHere)) { rec.pending = rec.pending.filter(function (k) { return !keptHere(k); }); saveRecord(); }
     var keys = rec.pending.filter(isSyncedKey);
     if (!keys.length) return Promise.resolve();
     var sentStamps = {};

@@ -183,6 +183,14 @@ new names in one night), "✓ Looked at it" hiding a flag until new evidence arr
 flags (by Club number, nothing typed), "Approved by" after ✅; the smoke test reviews a flag on workerd + D1, and its
 cron runs the sweep. The pages: `node tests/probe_flags_admin.js` (port 5880).
 
+🚫 The super admin's brakes (2026-12-09, the signed-in night test): `test/starter-docs.test.ts` - a 🎱 game starter writes
+only the board and the days players were added (playerStats, ratings, the graveyard, the report archive, histories: 403;
+the shape and size checks; the role checked again in the write's SQL), and the owner emailed when a manager names one;
+`test/admin-brakes.test.ts` - only counted Clubs someone else made give the right to create Clubs, one waiting per
+account (an import's new Club too), every super manager emailed when one waits, Disable / Enable (sessions gone, sign-in
+answered as a wrong password, Clubs ⏳), No new Clubs, "New members by code need approval" and the managers' notice of
+who came in by the code. The pages: `node tests/probe_admin_brakes.js` (port 5860).
+
 The pages against this backend, in a real browser: `node tests/probe_accounts_e2e.js` from the repo
 root (it starts and stops `npm run dev`'s server itself, on port 4911; see tests/README.md); passkeys with Chrome's
 virtual authenticator: `node tests/probe_passkeys.js` (port 5610).
@@ -471,6 +479,12 @@ set through an emailed reset link. A site manager needs it (security review 2026
 | `games.held`, `void_reason`, `void_role`, `time_zone` | (new columns) ⏳ `late` / `burst` / `import` while a game waits for the Club's owner (counted for nothing - `gameCountsSql`, `gameShownSql`); a take-back's reason (1-200 characters, or a code: `board:undo`...) and the role of whoever did it; the recording device's time zone (its pool day, for a take-back the same day) |
 | `game_void_requests` | a take-back waiting for someone allowed to decide it (a game starter's: a manager; a manager's: the owner): the game, who asked, in what role, why, `needs`, `status` (`pending` / `approved` / `declined` / `closed`); one open per game |
 | `record_changes` | "Changes to my record" (D4): one row per player of a game taken back or put back - the Club, the game, who, in what role, why, when (GET /players/me/changes: the last 60 days) |
+
+`migrations/0014_admin_brakes.sql` (2026-12-09, the super admin's brakes and the Club's door - docs/sessions-api.md):
+`users.no_new_clubs_at` (🚫 "No new Clubs": `POST /spaces` answers `403 cannot_create_club`); `spaces.join_approval`
+(0/1, 🚪 "New members by code need approval": the code makes a join request); `space_members.joins_seen_at` (🔔 when
+an owner or manager last marked "who came in by the code" seen). "🚫 Disable account" is the existing
+`users.disabled_at`. Only adds defaulted or nullable columns: the code live before it keeps working on it.
 
 Isolation: everything a customer owns hangs off `accounts(id)` with `ON DELETE CASCADE`.
 `account_data` has the account id as the first part of its primary key, and `src/account-data.ts`

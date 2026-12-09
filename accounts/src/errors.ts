@@ -37,6 +37,9 @@ export type ErrorCode =
   // 🔐 a player's identity (2026-12-09 - docs/clubs-api.md): a ⏳ Club waiting for approval takes no player of another
   // Club (a played or linked player's email and phone: owner_only, above)
   | 'club_pending_approval'
+  // 🚫 the super admin's brakes (2026-12-09): one Club waiting for approval per account; super managers aren't disabled
+  | 'club_waiting'
+  | 'cannot_disable'
   // passkeys - see docs/passkeys.md
   | 'passkey_failed'
   | 'passkey_expired'

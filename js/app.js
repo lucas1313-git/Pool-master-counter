@@ -29570,15 +29570,46 @@
     else btnOnboardingGo.disabled = false;
   }
 
+  // 👋 In a Club, a 🎱 game starter's device asks for the name alone: the starting rating, the email, the phone and the
+  // day's report are the Club's admins' to keep - its owner's, a manager's, a super manager's (2026-12-09, the signed-in
+  // night test: a starter's Welcome New Player set a rating and contact details for the whole Club).
+  function onboardingClubStarter() {
+    return clubOn() && !clubAdminHere();
+  }
+  function showOnboardingClubFields() {
+    var starter = onboardingClubStarter();
+    [onboardingRatingInput, document.getElementById("onboarding-email-form"), document.getElementById("onboarding-phone-form"), onboardingReportOptInCheckbox.parentNode].forEach(function (el) {
+      if (el) el.classList.toggle("hidden", starter);
+    });
+    var explain = document.querySelector("#onboarding-step-2 .wizard-step-explain");
+    if (explain) {
+      var key = starter ? "onboarding.step2ExplainClub" : "onboarding.step2Explain";
+      explain.setAttribute("data-i18n", key);
+      explain.textContent = T(key);
+    }
+  }
+  // The "Starting rating" box (2026-12-09, the signed-in night test: it started at 400, so a 900 typed after it became
+  // 400900): empty means the default rating (null); otherwise a whole number from 100 to 1000 - NaN for anything else.
+  function onboardingStartingRating() {
+    if (onboardingRatingInput.validity && onboardingRatingInput.validity.badInput) return NaN;
+    var raw = onboardingRatingInput.value.trim();
+    if (!raw) return null;
+    if (!/^\d{1,4}$/.test(raw)) return NaN;
+    var n = Number(raw);
+    return n >= 100 && n <= 1000 ? n : NaN;
+  }
+
   function openOnboarding() {
     onboardingStep = 1;
     onboardingNameInput.value = "";
-    onboardingRatingInput.value = String(DEFAULT_RATING);
+    onboardingRatingInput.value = "";
     onboardingEmailInput.value = "";
     onboardingPhoneInput.value = "";
     onboardingReportOptInCheckbox.checked = false;
     onboardingReportOptInCheckbox.disabled = true;
     onboardingNotifyMethodRow.classList.add("hidden");
+    onboardingContactRequirement.classList.add("hidden");
+    showOnboardingClubFields();
     Array.prototype.forEach.call(onboardingNotifyMethodRadios, function (r) {
       r.checked = r.value === "email";
     });
@@ -29601,6 +29632,7 @@
   function advanceOnboarding() {
     if (onboardingStep === 1) {
       onboardingStep = 2;
+      showOnboardingClubFields(); // (the Club's role as it is now)
       renderOnboardingStep();
       onboardingNameInput.focus({ preventScroll: true });
       return;
@@ -29611,21 +29643,29 @@
         validateOnboardingNameInput();
         return;
       }
-      var emailOk = checkOnboardingEmailValidity();
-      var phoneOk = checkOnboardingPhoneValidity();
+      // (a Club's game starter: the name alone - the other boxes are hidden, and nothing in them counts)
+      var starter = onboardingClubStarter();
+      var starting = starter ? null : onboardingStartingRating();
+      if (starting !== null && isNaN(starting)) {
+        onboardingContactRequirement.textContent = T("onboarding.ratingRange");
+        onboardingContactRequirement.classList.remove("hidden");
+        onboardingRatingInput.focus({ preventScroll: true });
+        return;
+      }
+      var emailOk = starter || checkOnboardingEmailValidity();
+      var phoneOk = starter || checkOnboardingPhoneValidity();
       if (!emailOk || !phoneOk) {
         onboardingContactRequirement.textContent = T(!emailOk ? "contactSheet.invalidEmail" : "contactSheet.invalidPhone");
         onboardingContactRequirement.classList.remove("hidden");
         return;
       }
       onboardingContactRequirement.classList.add("hidden");
-      var starting = parseStartingRatingInput(onboardingRatingInput);
       var player = addPlayer(onboardingNameInput.value, starting === null ? undefined : starting);
       if (player) {
         player.playing = true;
         saveState();
-        var email = onboardingEmailInput.value.trim();
-        var phone = onboardingPhoneInput.value.trim();
+        var email = starter ? "" : onboardingEmailInput.value.trim();
+        var phone = starter ? "" : onboardingPhoneInput.value.trim();
         if (email || phone) {
           setPlayerContact(player.name, {
             email: email,

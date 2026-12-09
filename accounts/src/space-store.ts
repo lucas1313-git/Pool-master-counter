@@ -69,10 +69,12 @@ export interface SpaceRow {
   games_bytes: number;
   /** ⏳ / ✅ / 🚫 its games and ratings (migration 0009): 'counted', 'pending' (waiting for approval), 'excluded' */
   ratings_mode: 'counted' | 'pending' | 'excluded';
+  /** 🚪 "New members by code need approval" (migration 0014): 1 - a code makes a join request; 0 - in at once */
+  join_approval: number;
 }
 
 const SPACE_COLUMNS =
-  's.id, s.name, s.invite_code, s.seq, s.purged_seq, s.size_bytes, s.doc_count, s.created_by, s.created_at, s.updated_at, s.deleted_at, s.deleted_by, s.serial, s.game_count, s.games_bytes, s.ratings_mode';
+  's.id, s.name, s.invite_code, s.seq, s.purged_seq, s.size_bytes, s.doc_count, s.created_by, s.created_at, s.updated_at, s.deleted_at, s.deleted_by, s.serial, s.game_count, s.games_bytes, s.ratings_mode, s.join_approval';
 
 /**
  * SQL for how many Clubs count against a user's allowance (SPACES_PER_USER), the user bound at ?<user>: the live
@@ -142,9 +144,19 @@ export async function findSpaceWithRole(
 }
 
 /**
+ * SQL that is true when the user bound at ?<user> owns a live Club still ⏳ waiting for a super manager's approval
+ * (2026-12-09, the signed-in night test: "each account may have at most 1 Club waiting for approval").
+ */
+function ownsWaitingClub(user: number): string {
+  return `EXISTS (SELECT 1 FROM space_members wm JOIN spaces ws ON ws.id = wm.space_id
+                  WHERE wm.user_id = ?${user} AND wm.role = 'owner' AND ws.deleted_at IS NULL AND ws.ratings_mode = 'pending')`;
+}
+
+/**
  * Creates a space with its creator as owner - unless their allowance is used up (`maxOwned`: the live Clubs they
- * own, plus the deleted ones they created until purged). Checked in the same statement as the insert, so parallel
- * requests can't pass it. It takes the next serial number (C-000001...), never one used before.
+ * own, plus the deleted ones they created until purged), or - a ⏳ 'pending' one - they own a Club still waiting for
+ * approval (ownsWaitingClub). Checked in the same statement as the insert, so parallel requests can't pass it. It
+ * takes the next serial number (C-000001...), never one used before.
  */
 export async function createSpace(
   db: SqlDatabase,
@@ -157,7 +169,7 @@ export async function createSpace(
       .prepare(
         `INSERT INTO spaces (id, name, invite_code, seq, purged_seq, size_bytes, doc_count, created_by, created_at, updated_at, serial, ratings_mode)
          SELECT ?1, ?2, ?3, 0, 0, 0, 0, ?4, ?5, ?5, (SELECT value + 1 FROM counters WHERE name = 'space_serial'), ?7
-         WHERE ${allowanceUsed(4)} < ?6`,
+         WHERE ${allowanceUsed(4)} < ?6 AND (?7 <> 'pending' OR NOT ${ownsWaitingClub(4)})`,
       )
       .bind(id, input.name, newInviteCode(), input.userId, input.now, input.maxOwned, input.ratingsMode ?? 'counted'),
     db
@@ -221,9 +233,29 @@ export const countMembers = (db: SqlDatabase, spaceId: string) =>
   countRow(db, 'SELECT COUNT(*) AS n FROM space_members WHERE space_id = ?1', spaceId);
 /**
  * The owner or a manager of a live Club - CLUB_CREATION "admins": who may create one (2026-12-08, the owner: "admins
- * can admin their clubs, they can also create clubs"; super managers too, decided by the caller).
+ * can admin their clubs, they can also create clubs"; super managers too, decided by the caller). Only a Club whose
+ * games ✅ count for ratings, and that someone else created (2026-12-09, the signed-in night test: owning an
+ * unapproved Club - one of your own making - gave Club-creation rights forever): a Club made by the person themselves,
+ * or one ⏳ waiting or 🚫 left out, gives nothing. (A Club made before created_by was kept counts as someone else's.)
  */
 export async function adminOfAClub(db: SqlDatabase, userId: string): Promise<boolean> {
+  const row = await db
+    .prepare(
+      `SELECT 1 AS ok FROM space_members m JOIN spaces s ON s.id = m.space_id AND s.deleted_at IS NULL
+       WHERE m.user_id = ?1 AND m.role IN ('owner', 'manager') AND s.ratings_mode = 'counted' AND COALESCE(s.created_by, '') <> ?1
+       LIMIT 1`,
+    )
+    .bind(userId)
+    .first<{ ok: number }>();
+  return row !== null;
+}
+
+/**
+ * The owner or a manager of any live Club - who may import a backup (A6.3, 2026-12-09: anyone signed in could, and an
+ * import's automatic matches look players up by email and phone). Not adminOfAClub's narrower rule: a backup merged
+ * into a Club of one's own making still waits for approval there (⏳ Club or held import).
+ */
+export async function managesAnyClub(db: SqlDatabase, userId: string): Promise<boolean> {
   const row = await db
     .prepare(
       `SELECT 1 AS ok FROM space_members m JOIN spaces s ON s.id = m.space_id AND s.deleted_at IS NULL
@@ -232,6 +264,17 @@ export async function adminOfAClub(db: SqlDatabase, userId: string): Promise<boo
     .bind(userId)
     .first<{ ok: number }>();
   return row !== null;
+}
+
+/** ⏳ Whether the user owns a live Club still waiting for a super manager's approval (see ownsWaitingClub). */
+export async function ownsPendingClub(db: SqlDatabase, userId: string): Promise<boolean> {
+  return (await db.prepare(`SELECT ${ownsWaitingClub(1)} AS ok`).bind(userId).first<{ ok: number }>())?.ok === 1;
+}
+
+/** 🚫 "No new Clubs" (migration 0014): a super manager's brake on this account's Club creation. */
+export async function noNewClubs(db: SqlDatabase, userId: string): Promise<boolean> {
+  const row = await db.prepare('SELECT no_new_clubs_at FROM users WHERE id = ?1').bind(userId).first<{ no_new_clubs_at: number | null }>();
+  return row !== null && row.no_new_clubs_at !== null;
 }
 
 export const countMemberships = (db: SqlDatabase, userId: string) =>
@@ -269,6 +312,18 @@ export async function regenerateInviteCode(db: SqlDatabase, spaceId: string, act
     .bind(spaceId, code, now, actor.userId, sm(actor))
     .run();
   return r.meta.changes === 1 ? code : null;
+}
+
+/**
+ * 🚪 "New members by code need approval" on or off (2026-12-09, the signed-in night test: a posted invite code let anyone
+ * in) - the owner, a manager or a super manager; false if the actor may not (or the Club went).
+ */
+export async function setJoinApproval(db: SqlDatabase, spaceId: string, on: boolean, actor: Actor, now: number): Promise<boolean> {
+  const r = await db
+    .prepare(`UPDATE spaces SET join_approval = ?2, updated_at = ?3 WHERE id = ?1 AND deleted_at IS NULL AND ${authority(1, 4, 5, ['owner', 'manager'])}`)
+    .bind(spaceId, on ? 1 : 0, now, actor.userId, sm(actor))
+    .run();
+  return r.meta.changes === 1;
 }
 
 /**
@@ -602,17 +657,38 @@ export interface RequestRow {
   decided_at: number | null;
 }
 
-export async function findSpaceByInviteCode(db: SqlDatabase, code: string): Promise<{ id: string; name: string } | null> {
+export async function findSpaceByInviteCode(db: SqlDatabase, code: string): Promise<{ id: string; name: string; join_approval: number } | null> {
   return db
-    .prepare('SELECT id, name FROM spaces WHERE invite_code = ?1 AND deleted_at IS NULL')
+    .prepare('SELECT id, name, join_approval FROM spaces WHERE invite_code = ?1 AND deleted_at IS NULL')
     .bind(code)
-    .first<{ id: string; name: string }>();
+    .first<{ id: string; name: string; join_approval: number }>();
+}
+
+/**
+ * SQL that is true when the user bound at ?<user> was removed from the space bound at ?<space> since its code was last
+ * made, and not let back in since (security review 2026-12-07, finding 1 - see joinWithCode). Read from the audit
+ * trail by event order (`id`).
+ */
+function removedSinceCode(space: number, user: number): string {
+  return `EXISTS (
+             SELECT 1 FROM space_events r
+             WHERE r.space_id = ?${space} AND r.target_user_id = ?${user} AND r.type = 'member_removed'
+               AND r.id > COALESCE((SELECT MAX(g.id) FROM space_events g WHERE g.space_id = ?${space} AND g.type = 'invite_code_regenerated'), 0)
+               AND NOT EXISTS (SELECT 1 FROM space_events b
+                               WHERE b.space_id = ?${space} AND b.target_user_id = ?${user} AND b.id > r.id
+                                 AND b.type IN ('invite_accepted', 'invite_request_accepted', 'request_approved')))`;
+}
+
+/** The same, asked on its own: 🚪 a Club whose code makes a join request answers someone removed as a wrong code does. */
+export async function wasRemovedSinceCode(db: SqlDatabase, spaceId: string, userId: string): Promise<boolean> {
+  return (await db.prepare(`SELECT ${removedSinceCode(1, 2)} AS gone`).bind(spaceId, userId).first<{ gone: number }>())?.gone === 1;
 }
 
 /**
  * Joining with the invite code (2026-12-07, the owner: "with an invite code, someone should be able to join right
  * away"): the user is a player at once - only while the code is still the space's (a code regenerated a moment
- * ago lets nobody in), the space is live and not full; checked in the insert itself. Their own pending join
+ * ago lets nobody in), the space is live and not full, and 🚪 its new members by code don't need approval (2026-12-09,
+ * join_approval: then the route makes a join request instead); checked in the insert itself. Their own pending join
  * requests there (made before joining was immediate) are closed. True when they weren't a member before.
  *
  * Not someone removed from the space since its code was last made (security review 2026-12-07, finding 1): they
@@ -630,15 +706,9 @@ export async function joinWithCode(
       .prepare(
         `INSERT INTO space_members (space_id, user_id, role, added_by, created_at, updated_at)
          SELECT ?1, ?2, 'player', ?2, ?3, ?3
-         WHERE EXISTS (SELECT 1 FROM spaces s WHERE s.id = ?1 AND s.invite_code = ?4 AND s.deleted_at IS NULL)
+         WHERE EXISTS (SELECT 1 FROM spaces s WHERE s.id = ?1 AND s.invite_code = ?4 AND s.deleted_at IS NULL AND s.join_approval = 0)
            AND (SELECT COUNT(*) FROM space_members c WHERE c.space_id = ?1) < ?5
-           AND NOT EXISTS (
-             SELECT 1 FROM space_events r
-             WHERE r.space_id = ?1 AND r.target_user_id = ?2 AND r.type = 'member_removed'
-               AND r.id > COALESCE((SELECT MAX(g.id) FROM space_events g WHERE g.space_id = ?1 AND g.type = 'invite_code_regenerated'), 0)
-               AND NOT EXISTS (SELECT 1 FROM space_events b
-                               WHERE b.space_id = ?1 AND b.target_user_id = ?2 AND b.id > r.id
-                                 AND b.type IN ('invite_accepted', 'invite_request_accepted', 'request_approved')))
+           AND NOT ${removedSinceCode(1, 2)}
          ON CONFLICT (space_id, user_id) DO NOTHING`,
       )
       .bind(input.spaceId, input.userId, input.now, input.code, MAX_MEMBERS_PER_SPACE),
@@ -802,6 +872,64 @@ export async function listMyRequests(db: SqlDatabase, userId: string): Promise<M
     .bind(userId)
     .all<MyRequestRow>();
   return results;
+}
+
+// ---- 🔔 who came in by the code: the managers' notice ------------------------------------------
+// (2026-12-09, the signed-in night test: "always notify managers in-app when someone joins with the code") - read from
+// the Club's trail: member_joined "code" (in at once) and request_created "join" (asked, the Club's code needing
+// approval). In the app's pages only, no email; each owner or manager marks it seen (space_members.joins_seen_at).
+
+/** How far back the notice looks. */
+export const JOIN_NOTICE_MS = 7 * DAY;
+
+const JOIN_NOTICE_EVENTS = `((e.type = 'member_joined' AND e.detail = 'code') OR (e.type = 'request_created' AND e.detail = 'join'))`;
+
+export interface JoinNoticeRow {
+  id: number;
+  created_at: number;
+  type: 'member_joined' | 'request_created';
+  user_id: string | null;
+  email: string | null;
+  name: string | null;
+}
+
+/** The ones this member hasn't marked seen, from the last 7 days, newest first (at most 50). */
+export async function joinNotices(db: SqlDatabase, spaceId: string, userId: string, now: number): Promise<JoinNoticeRow[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT e.id, e.created_at, e.type, e.actor_user_id AS user_id, u.email, u.name
+       FROM space_events e LEFT JOIN users u ON u.id = e.actor_user_id
+       WHERE e.space_id = ?1 AND ${JOIN_NOTICE_EVENTS} AND COALESCE(e.actor_user_id, '') <> ?2
+         AND e.created_at > MAX(?3, COALESCE((SELECT m.joins_seen_at FROM space_members m WHERE m.space_id = ?1 AND m.user_id = ?2), 0))
+       ORDER BY e.id DESC LIMIT 50`,
+    )
+    .bind(spaceId, userId, now - JOIN_NOTICE_MS)
+    .all<JoinNoticeRow>();
+  return results;
+}
+
+/** How many each Club this user owns or manages has waiting for them (GET /spaces: a 🆕 on the Club's row). */
+export async function joinNoticeCounts(db: SqlDatabase, userId: string, now: number): Promise<Map<string, number>> {
+  const { results } = await db
+    .prepare(
+      `SELECT m.space_id, COUNT(e.id) AS n FROM space_members m
+       JOIN space_events e ON e.space_id = m.space_id AND ${JOIN_NOTICE_EVENTS} AND COALESCE(e.actor_user_id, '') <> m.user_id
+         AND e.created_at > MAX(?2, COALESCE(m.joins_seen_at, 0))
+       WHERE m.user_id = ?1 AND m.role IN ('owner', 'manager')
+       GROUP BY m.space_id`,
+    )
+    .bind(userId, now - JOIN_NOTICE_MS)
+    .all<{ space_id: string; n: number }>();
+  return new Map(results.map((r) => [r.space_id, r.n]));
+}
+
+/** ✓ Seen: the notice starts again after now, for this owner or manager. */
+export async function markJoinsSeen(db: SqlDatabase, spaceId: string, userId: string, now: number): Promise<boolean> {
+  const r = await db
+    .prepare("UPDATE space_members SET joins_seen_at = ?3 WHERE space_id = ?1 AND user_id = ?2 AND role IN ('owner', 'manager')")
+    .bind(spaceId, userId, now)
+    .run();
+  return r.meta.changes === 1;
 }
 
 // ---- email invitations -----------------------------------------------------------------------
@@ -1412,6 +1540,25 @@ export function isPrivateDocKey(key: string): boolean {
 }
 
 /**
+ * 🎱 What a game starter may write (2026-12-09, the signed-in night test: a starter overwrote the Club's shared stats,
+ * ratings and history documents): the scoreboard's state and the day each player was first added - what their board
+ * saves while it runs a night (racks, players added, games ended). The Club's stats, ratings, 🪦 graveyard, report
+ * archive and history documents - everything else - are its owner's and managers'. The checks of their shape and
+ * size: src/spaces.ts starterOpProblem; a game starter's device sends nothing else (js/cloud-sync.js STARTER_DOCS).
+ */
+export const STARTER_DOC_KEYS: readonly string[] = ['poolMasterCounter.state.v2', 'poolMasterCounter.playerAdded.v1'];
+
+export function isStarterDocKey(key: string): boolean {
+  return STARTER_DOC_KEYS.includes(key);
+}
+
+/** A big value's part (`<key>:part:<gen>:<i>`) of one of the game starters' documents - theirs to delete, never to write. */
+export function isStarterDocPart(key: string): boolean {
+  const m = /^(.+):part:[A-Za-z0-9]{8,32}:\d{1,4}$/.exec(key);
+  return m !== null && isStarterDocKey(m[1]!);
+}
+
+/**
  * The documents written after change number `since`, oldest change first (metadata only). Without
  * `includePrivate` (a player), managers-only documents are left out in SQL - so a page is still `limit`
  * visible documents, and the change numbers simply have gaps where they were (as the contract allows).
@@ -1492,9 +1639,11 @@ export async function writeDocs(
 ): Promise<WriteOutcome> {
   const { spaceId, actor, ops, now } = input;
   const keys = ops.map((o) => o.key);
-  // (🔒 a managers-only document among them: the owner's, a manager's or a site manager's to write - a game
-  // starter writes the rest, the Club's games and board)
-  const writers: SpaceRole[] = keys.some(isPrivateDocKey) ? ['owner', 'manager'] : ['owner', 'manager', 'starter'];
+  // (🔒 a managers-only document among them, or any but the 🎱 game starters' own two - the board and the days players
+  // were added (isStarterDocKey; their parts, to delete): the owner's, a manager's or a site manager's to write - checked
+  // again here, so a manager made a game starter while the batch was on its way can't land the Club's stats)
+  const starterMay = (k: string) => !isPrivateDocKey(k) && (isStarterDocKey(k) || isStarterDocPart(k));
+  const writers: SpaceRole[] = keys.every(starterMay) ? ['owner', 'manager', 'starter'] : ['owner', 'manager'];
   for (let attempt = 0; attempt < 3; attempt++) {
     const space = await db
       .prepare('SELECT seq, size_bytes, doc_count, deleted_at FROM spaces WHERE id = ?1')
@@ -1503,7 +1652,7 @@ export async function writeDocs(
     if (!space || space.deleted_at !== null) return { kind: 'gone' };
     if (attempt > 0 && !actor.siteManager) {
       const role = await memberRole(db, spaceId, actor.userId);
-      if (role !== 'owner' && role !== 'manager') return { kind: 'gone' };
+      if (role === null || !writers.includes(role)) return { kind: 'gone' };
     }
     const current = await docMeta(db, spaceId, keys);
 
@@ -1683,7 +1832,16 @@ export type SpaceEventType =
   | 'club_player_left'
   /** 🔗 "Is this you?" - an account asked to be linked to its player (in each of the player's Clubs), a manager turned it down */
   | 'player_link_requested'
-  | 'player_link_declined';
+  | 'player_link_declined'
+  /** 🚪 2026-12-09: "New members by code need approval" switched (detail "on" | "off") */
+  | 'join_approval_changed'
+  /** 🚫 2026-12-09, a super manager's brakes on an account (no space; target: the account): disabled (detail: how many of
+   * its Clubs went ⏳ - each one also has its own space_ratings_changed "counted->pending"), enabled again, "No new
+   * Clubs" on / off */
+  | 'account_disabled'
+  | 'account_enabled'
+  | 'account_no_new_clubs'
+  | 'account_new_clubs_allowed';
 
 export interface SpaceEvent {
   type: SpaceEventType;
@@ -1918,6 +2076,10 @@ export interface AdminAccountRow {
   memberships: number;
   /** The account's super_managers row (migration 0006), if any. */
   super_source: 'env' | 'named' | null;
+  /** 🚫 "No new Clubs" (migration 0014) */
+  no_new_clubs_at: number | null;
+  /** the live Clubs it owns whose games ✅ count - what "🚫 Disable account" sets ⏳ */
+  owned_counted: number;
 }
 
 /** Accounts whose email contains `q`, by email, keyset-paged. Never a hash or a token. */
@@ -1930,7 +2092,9 @@ export async function adminFindAccounts(
       `SELECT u.id, u.email, u.name, u.email_verified_at, u.disabled_at, u.password_reset_at, u.created_at,
          (SELECT COUNT(*) FROM space_members m WHERE m.user_id = u.id AND m.role = 'owner') AS owned,
          (SELECT COUNT(*) FROM space_members m WHERE m.user_id = u.id) AS memberships,
-         (SELECT sm.source FROM super_managers sm WHERE sm.user_id = u.id) AS super_source
+         (SELECT sm.source FROM super_managers sm WHERE sm.user_id = u.id) AS super_source, u.no_new_clubs_at,
+         (SELECT COUNT(*) FROM space_members m JOIN spaces os ON os.id = m.space_id
+          WHERE m.user_id = u.id AND m.role = 'owner' AND os.deleted_at IS NULL AND os.ratings_mode = 'counted') AS owned_counted
        FROM users u
        WHERE (?1 = '' OR instr(lower(u.email), lower(?1)) > 0) AND lower(u.email) > ?2
        ORDER BY lower(u.email) LIMIT ?3`,
@@ -1957,6 +2121,47 @@ export async function adminUserSpaces(db: SqlDatabase, userId: string): Promise<
     .bind(userId, MAX_MEMBERSHIPS_PER_USER + 50)
     .all<AdminUserSpaceRow>();
   return results;
+}
+
+// ---- 🚫 a super manager's brakes on an account (2026-12-09, the signed-in night test: accounts couldn't be disabled) ----
+// The routes (src/spaces.ts, /admin/accounts/:id/...) check who may; the sessions go with store.ts deleteUserSessions.
+
+/** 🚫 Disabled (`at`) or enabled again (null). False when there's no such account or nothing changed. */
+export async function setAccountDisabled(db: SqlDatabase, userId: string, at: number | null, now: number): Promise<boolean> {
+  const r = await db
+    .prepare(
+      at === null
+        ? 'UPDATE users SET disabled_at = NULL, updated_at = ?2 WHERE id = ?1 AND disabled_at IS NOT NULL'
+        : 'UPDATE users SET disabled_at = ?2, updated_at = ?2 WHERE id = ?1 AND disabled_at IS NULL',
+    )
+    .bind(userId, at ?? now)
+    .run();
+  return r.meta.changes === 1;
+}
+
+/** 🚫 "No new Clubs" on (`at`) or off (null). False when there's no such account or nothing changed. */
+export async function setNoNewClubs(db: SqlDatabase, userId: string, at: number | null, now: number): Promise<boolean> {
+  const r = await db
+    .prepare(
+      at === null
+        ? 'UPDATE users SET no_new_clubs_at = NULL, updated_at = ?2 WHERE id = ?1 AND no_new_clubs_at IS NOT NULL'
+        : 'UPDATE users SET no_new_clubs_at = ?2, updated_at = ?2 WHERE id = ?1 AND no_new_clubs_at IS NULL',
+    )
+    .bind(userId, at ?? now)
+    .run();
+  return r.meta.changes === 1;
+}
+
+/** The live Clubs this account owns whose games ✅ count (a disabled account's go ⏳ - 🚫 left-out ones stay as they are). */
+export async function ownedCountedClubs(db: SqlDatabase, userId: string): Promise<string[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT s.id FROM space_members m JOIN spaces s ON s.id = m.space_id
+       WHERE m.user_id = ?1 AND m.role = 'owner' AND s.deleted_at IS NULL AND s.ratings_mode = 'counted' ORDER BY s.created_at, s.id LIMIT ?2`,
+    )
+    .bind(userId, MAX_MEMBERSHIPS_PER_USER + 50)
+    .all<{ id: string }>();
+  return results.map((r) => r.id);
 }
 
 // ---- housekeeping ----------------------------------------------------------------------------
