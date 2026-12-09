@@ -10,8 +10,9 @@
 //    seat - the usual board, the 🍺 bar board and the Teams board; ↩ puts everyone back in their seat;
 // 4. 🍺 the bar board says "Next: Cy, then Dee" (+1 for the rest) in one short line, only while someone waits;
 // 5. 📱 a phone's usual board has a bottom bar ↩ Undo · 👥 Players · ☰ Menu (not on a tablet, a desktop or the bar
-//    board); signed out, no 👤 My account on the board, and the bar board's 🔑 Sign in is a small icon (a fake accounts
-//    backend: /api/account/config, /me 401); signed in, 👤 My account shows;
+//    board); the board's upper-right corner (the owner, 2026-12-09): 🔑 Sign in signed out, 👤 My account signed in,
+//    at every size, an icon alone on a phone (a fake accounts backend: /api/account/config, /me 401 or a user); the bar
+//    board's 🔑 Sign in a small icon;
 // 6. ❔ a tap on the 🕐 0/3 guest tag says what it means (nothing else happens), a tap on a rating number in ⇄ Switch
 //    Player says what it is (nobody sits in); nothing said until tapped;
 // and no page errors. Screenshots of each, when a folder is given.
@@ -339,24 +340,50 @@ function board(o) {
       await barPhone.ctx.close();
     }
     accounts = "out";
-    {
-      const page = await open("phone", KIMJO);
+    // the board's upper-right corner: 🔑 Sign in signed out, 👤 My account signed in - every size, compact (2026-12-09, the owner)
+    const corner = (page) => page.evaluate(() => {
+      const box = (el) => { if (!el || el.classList.contains("hidden") || !el.getClientRects().length) return null; const r = el.getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), text: el.innerText.replace(/\s+/g, " ").trim(), label: el.getAttribute("aria-label"), href: el.getAttribute("href") }; };
+      const qs = document.getElementById("btn-quick-settings").getBoundingClientRect(), sa = document.getElementById("btn-board-show-all").getBoundingClientRect();
+      return { signin: box(document.getElementById("board-signin")), account: box(document.getElementById("btn-board-account")), iw: innerWidth, qsTop: Math.round(qs.top), qsRight: Math.round(Math.max(qs.right, sa.right)),
+        fits: document.documentElement.scrollHeight <= innerHeight + 1, sideways: document.documentElement.scrollWidth > innerWidth };
+    });
+    for (const size of ["phone", "tablet", "desktop"]) {
+      const page = await open(size, KIMJO);
       await sleep(800);
-      check("[phone] signed out (a site with accounts): no 👤 My account on the board", !(await visible(page, "#account-menu")));
+      const c = await corner(page);
+      check(`[${size}] signed out: 🔑 Sign in in the board's upper-right corner (the first row, the right edge, clear of ⚙️ and 🔍), 44 px tall` + (size === "phone" ? ", its icon alone" : "") + " - no 👤 My account; the board still fits",
+        !!c.signin && !c.account && c.signin.right >= c.iw - 40 && Math.abs(c.signin.top - c.qsTop) < 12 && c.signin.left > c.qsRight && c.signin.h >= 44 && c.signin.label === "Sign in" && /^\/signin\?next=/.test(c.signin.href || "") &&
+        (size === "phone" ? c.signin.text === "🔑" && c.signin.w <= 60 : /Sign in/.test(c.signin.text)) && c.fits && !c.sideways, c);
+      await shot(page, `corner_signin_${size}`);
       await page.ctx.close();
+    }
+    {
       const bar = await open("phone", KIMJO, { "poolMasterCounter.barMode.v1": "1" });
       await sleep(800);
       const key = await bar.evaluate(() => { const a = document.getElementById("bar-signin"); const r = a.getBoundingClientRect(); return { shown: !a.classList.contains("hidden") && r.width > 0, w: Math.round(r.width), h: Math.round(r.height), text: a.textContent.trim(), label: a.getAttribute("aria-label"),
+        corner: !!document.querySelector("#board-signin:not(.hidden)") && document.getElementById("board-signin").getClientRects().length > 0,
         widest: Math.max(...[...document.querySelectorAll("#bar-tools > *")].filter((x) => x.getClientRects().length && x.id !== "bar-next").map((x) => Math.round(x.getBoundingClientRect().width))) }; });
-      check("[phone 🍺] ...the bar board's 🔑 Sign in: a small icon (44 px tall, no wider than the other buttons), \"Sign in\" for a screen reader", key.shown && key.text === "🔑" && key.label === "Sign in" && key.h >= 44 && key.w <= 60 && key.w < key.widest + 1, key);
+      check("[phone 🍺] the bar board's 🔑 Sign in: a small icon (44 px tall, no wider than the other buttons), \"Sign in\" for a screen reader - the usual board's corner not shown there",
+        key.shown && key.text === "🔑" && key.label === "Sign in" && key.h >= 44 && key.w <= 60 && key.w < key.widest + 1 && !key.corner, key);
       await shot(bar, "signin_icon_bar_phone");
       await bar.ctx.close();
     }
     accounts = "in";
-    {
-      const page = await open("phone", KIMJO);
+    for (const size of ["phone", "tablet", "desktop"]) {
+      const page = await open(size, KIMJO);
       await sleep(800);
-      check("[phone] signed in: 👤 My account on the board", await visible(page, "#account-menu"));
+      const c = await corner(page);
+      check(`[${size}] signed in: 👤 My account in the same corner` + (size === "phone" ? " (its icon alone, \"My account\" for a screen reader)" : "") + ", no 🔑; the board still fits",
+        !!c.account && !c.signin && c.account.right >= c.iw - 40 && Math.abs(c.account.top - c.qsTop) < 12 && c.account.left > c.qsRight && c.account.label === "My account" &&
+        (size === "phone" ? c.account.w <= 60 : /My account/.test(c.account.text)) && c.fits && !c.sideways, c);
+      if (size === "phone") {
+        await click(page, "#btn-board-account");
+        await sleep(300);
+        const panel = await page.evaluate(() => { const p = document.getElementById("account-menu-panel"); const r = p.getBoundingClientRect(); return { open: !p.classList.contains("hidden"), left: Math.round(r.left), right: Math.round(r.right), iw: innerWidth }; });
+        check("[phone] ...its drop-down opens on the screen", panel.open && panel.left >= 0 && panel.right <= panel.iw, panel);
+        await shot(page, "corner_account_open_phone");
+      }
+      await shot(page, `corner_account_${size}`);
       await page.ctx.close();
     }
     accounts = "none";

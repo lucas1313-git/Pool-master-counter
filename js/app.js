@@ -8418,6 +8418,12 @@
   function fitBoardTopbar() {
     var bar = document.getElementById("board-topbar");
     if (!bar || !bar.getClientRects().length) return;
+    // (👤 / 🔑 in the upper-right corner pushed to the next row - longer words, French "Réglages rapides": 🔍 Show all
+    // its icon alone, so the corner stays on the first row)
+    bar.classList.remove("corner-tight");
+    var corner = ["account-menu", "board-signin"].map(function (id) { return document.getElementById(id); }).filter(function (el) { return el && el.getClientRects().length; })[0];
+    var qs = document.getElementById("btn-quick-settings");
+    if (corner && qs && qs.getClientRects().length && Math.abs(corner.getBoundingClientRect().top - qs.getBoundingClientRect().top) > 10) bar.classList.add("corner-tight");
     // (where the bar ends: the giant shot clock starts under it - ⚙️ Quick settings stays usable)
     document.documentElement.style.setProperty("--board-topbar-bottom", Math.round(bar.getBoundingClientRect().bottom) + "px");
   }
@@ -10060,6 +10066,15 @@
   }
   // who is signed in, as the backend last said (undefined: not asked yet, or no answer - neither Sign in nor Sign out)
   var accountMenuUser;
+  // The board's upper-right corner (where this site has accounts): 👤 My account signed in (true) or not known yet
+  // (undefined), 🔑 Sign in - straight to the page, back here after - signed out (false); null: no accounts, nothing
+  function showAccountCorner(signedIn) {
+    var here = accountsHere && signedIn !== null;
+    var signin = document.getElementById("board-signin");
+    document.getElementById("account-menu").classList.toggle("hidden", !here || signedIn === false);
+    signin.classList.toggle("hidden", !here || signedIn !== false);
+    signin.setAttribute("href", "/signin?next=" + encodeURIComponent(location.pathname));
+  }
   function drawAccountMenuUser() {
     var user = accountMenuUser, line = document.getElementById("account-menu-who");
     line.classList.toggle("hidden", !user);
@@ -10076,7 +10091,7 @@
         if (!r.ok && r.status !== 401) { showToast(cloudErrorText(r.error), "⚠️ "); return; }
         accountMenuUser = null;
         cloudAccount = null;
-        document.getElementById("account-menu").classList.add("hidden"); // (signed out: no 👤 My account on the board)
+        showAccountCorner(false); // (signed out: 🔑 Sign in in the corner)
         showToast(T("acctMenu.signedOut"), "🚪 ");
         renderOnlinePanel(true);
       }, function (e) { showToast(cloudErrorText(e), "⚠️ "); });
@@ -31556,13 +31571,14 @@
     wireOnlinePanel();
     if (featureShown("onlineData")) window.PMCCloud.available().then(function (yes) {
       accountsHere = !!yes;
-      // (👤 My account only for someone signed in - 2026-12-09, the review: "My account sits on a no-account app's
-      // board"; signed out, ☰ Menu's 👤 Account and the front page's Sign in are the way in)
-      document.getElementById("account-menu").classList.add("hidden");
+      // (the board's upper-right corner: 👤 My account for someone signed in, 🔑 Sign in for nobody - 2026-12-09, the
+      // owner: "i want to see my login/account access in the main page upper right corner"; not knowing yet: My
+      // account, its menu says which)
+      showAccountCorner(accountsHere ? undefined : false);
       if (accountsHere) window.PMCCloud.me().then(function (user) {
         if (user && user.error) return;
         accountMenuUser = user;
-        document.getElementById("account-menu").classList.toggle("hidden", !user);
+        showAccountCorner(!!user);
       }, function () {});
       if (!boardMenuOverlay.classList.contains("hidden")) renderBoardMenu();
       if (accountsHere) fillClubPickers(); // (🏛 the Club played for, wherever it's picked)

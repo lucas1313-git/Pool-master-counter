@@ -11754,6 +11754,54 @@ a.board-topbar-btn {
   display: flex;
   align-items: center;
 }
+/* 👤 My account / 🔑 Sign in in the board's upper-right corner (js/app.js showAccountCorner - 2026-12-09, the owner: "i
+   want to see my login/account access in the main page upper right corner"): after the line on a wide board; on a
+   phone the end of the first row, its icon alone (its words for a screen reader), ⚙️ and 🔍 a little tighter */
+.board-topbar > .board-status {
+  order: 10;
+}
+.board-topbar > .arrange-done-btn {
+  order: 15;
+}
+.board-topbar > .account-menu,
+.board-topbar > .board-signin {
+  order: 20;
+  margin-left: auto;
+}
+.board-topbar > .board-signin {
+  min-height: 44px;
+  padding: 4px 14px;
+  font-size: 1rem;
+}
+.board-topbar > .account-menu > .account-menu-panel {
+  left: auto;
+  right: 0;
+}
+@media (max-width: 600px) {
+  .board-topbar {
+    column-gap: 8px;
+  }
+  .board-topbar > .account-menu,
+  .board-topbar > .board-signin {
+    order: 5;
+  }
+  .board-topbar > .quick-settings > .quick-settings-btn,
+  .board-topbar > .board-show-all-btn {
+    gap: 6px;
+    padding: 4px 10px;
+  }
+  .board-topbar > .account-menu > .board-account-btn,
+  .board-topbar > .board-signin {
+    min-width: 44px;
+    padding: 4px 8px;
+  }
+  .board-topbar > .account-menu .board-topbar-label,
+  .board-topbar > .account-menu .quick-settings-caret,
+  .board-topbar > .board-signin .board-topbar-label,
+  .board-topbar.corner-tight > .board-show-all-btn .board-topbar-label {
+    display: none;
+  }
+}
 .account-menu-panel .account-menu-storage {
   flex-direction: column;
   align-items: flex-start;

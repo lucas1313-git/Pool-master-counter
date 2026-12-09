@@ -80,7 +80,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
-<link rel="stylesheet" href="css/style.css?v=20261209b4">
+<link rel="stylesheet" href="css/style.css?v=20261209b5">
 <script>
   // Applied synchronously, before the stylesheet paints, so a saved theme
   // never flashes the default look first.
@@ -508,7 +508,7 @@
            security 5- switch storage (actually database/actually local storage)", "the menu should be a drop down"):
            a drop-down like ⚙️ Quick settings - js/app.js wireAccountMenu -->
       <div class="account-menu hidden" id="account-menu" data-feature="onlineData">
-        <button type="button" id="btn-board-account" class="board-topbar-btn board-account-btn" aria-expanded="false" aria-controls="account-menu-panel" aria-haspopup="true"><span aria-hidden="true">👤</span><span class="board-topbar-label" data-i18n="board.myAccount">My account</span><span class="quick-settings-caret" aria-hidden="true">▾</span></button>
+        <button type="button" id="btn-board-account" class="board-topbar-btn board-account-btn" data-i18n-aria-label="board.myAccount" aria-label="My account" aria-expanded="false" aria-controls="account-menu-panel" aria-haspopup="true"><span aria-hidden="true">👤</span><span class="board-topbar-label" data-i18n="board.myAccount">My account</span><span class="quick-settings-caret" aria-hidden="true">▾</span></button>
         <div class="quick-settings-panel account-menu-panel hidden" id="account-menu-panel">
           <!-- who is signed in; 🔑 Sign in first while nobody is, 🚪 Sign out last while someone is (2026-12-07, the owner:
                "i also want a logout et un login in it") -->
@@ -522,6 +522,9 @@
           <button type="button" class="board-topbar-btn hidden" id="account-menu-signout" data-i18n="acctMenu.signOut">🚪 Sign out</button>
         </div>
       </div>
+      <!-- 🔑 Sign in in 👤 My account's place while nobody is signed in - the board's upper-right corner either way
+           (2026-12-09, the owner: "i want to see my login/account access in the main page upper right corner") -->
+      <a class="board-topbar-btn board-signin hidden" id="board-signin" href="/signin" data-feature="onlineData" data-i18n-aria-label="acct.signIn" aria-label="Sign in"><span aria-hidden="true">🔑</span><span class="board-topbar-label" data-i18n="acct.signIn">Sign in</span></a>
       <!-- 🍺 Play in a bar (2026-12-08, the owner: "I need the UI for iphone vertical on play 8 ball option to be super pure,
            no text overlap or long lines of text, i just need the score and the names, and a select to what club we are
            playing" - "it would be a special button: play in a bar"): on the bar board only this strip shows - the Club
@@ -3784,39 +3787,39 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
 
 <div id="day-report-print-view" class="hidden"></div>
 
-<script src="js/analytics.js?v=20261209b4"></script>
-<script src="js/pairing.js?v=20261209b4"></script>
-<script src="js/big-store.js?v=20261209b4"></script>
+<script src="js/analytics.js?v=20261209b5"></script>
+<script src="js/pairing.js?v=20261209b5"></script>
+<script src="js/big-store.js?v=20261209b5"></script>
 <script src="js/cloud-sync.js?v=20261208roles1"></script>
-<script src="js/mp4-clip.js?v=20261209b4"></script>
-<script src="js/recording-consent.js?v=20261209b4"></script>
-<script src="js/local-recorder.js?v=20261209b4"></script>
-<script src="js/lib/pool-day.js?v=20261209b4"></script>
-<script src="js/lib/race-math.js?v=20261209b4"></script>
-<script src="js/lib/leaderboard-methods.js?v=20261209b4"></script>
-<script src="js/lib/pdf-images.js?v=20261209b4"></script>
-<script src="js/lib/history-charts.js?v=20261209b4"></script>
-<script src="js/lib/handicaps.js?v=20261209b4"></script>
-<script src="js/lib/brackets.js?v=20261209b4"></script>
-<script src="js/lib/league.js?v=20261209b4"></script>
-<script src="js/lib/events.js?v=20261209b4"></script>
-<script src="js/lib/chips.js?v=20261209b4"></script>
-<script src="js/lib/highlights.js?v=20261209b4"></script>
-<script src="js/lib/score-bug.js?v=20261209b4"></script>
-<script src="js/lib/payouts.js?v=20261209b4"></script>
-<script src="js/lib/night-timeline.js?v=20261209b4"></script>
-<script src="js/lib/day-races.js?v=20261209b4"></script>
-<script src="js/night-map.js?v=20261209b4"></script>
-<script src="js/night-braid.js?v=20261209b4"></script>
-<script src="js/night-play.js?v=20261209b4"></script>
+<script src="js/mp4-clip.js?v=20261209b5"></script>
+<script src="js/recording-consent.js?v=20261209b5"></script>
+<script src="js/local-recorder.js?v=20261209b5"></script>
+<script src="js/lib/pool-day.js?v=20261209b5"></script>
+<script src="js/lib/race-math.js?v=20261209b5"></script>
+<script src="js/lib/leaderboard-methods.js?v=20261209b5"></script>
+<script src="js/lib/pdf-images.js?v=20261209b5"></script>
+<script src="js/lib/history-charts.js?v=20261209b5"></script>
+<script src="js/lib/handicaps.js?v=20261209b5"></script>
+<script src="js/lib/brackets.js?v=20261209b5"></script>
+<script src="js/lib/league.js?v=20261209b5"></script>
+<script src="js/lib/events.js?v=20261209b5"></script>
+<script src="js/lib/chips.js?v=20261209b5"></script>
+<script src="js/lib/highlights.js?v=20261209b5"></script>
+<script src="js/lib/score-bug.js?v=20261209b5"></script>
+<script src="js/lib/payouts.js?v=20261209b5"></script>
+<script src="js/lib/night-timeline.js?v=20261209b5"></script>
+<script src="js/lib/day-races.js?v=20261209b5"></script>
+<script src="js/night-map.js?v=20261209b5"></script>
+<script src="js/night-braid.js?v=20261209b5"></script>
+<script src="js/night-play.js?v=20261209b5"></script>
 <script src="js/lib/rating.js?v=20261207rating1"></script>
-<script src="js/app.js?v=20261209b4"></script>
-<script src="js/camera-client.js?v=20261209b4"></script>
-<script src="js/voice.js?v=20261209b4"></script>
+<script src="js/app.js?v=20261209b5"></script>
+<script src="js/camera-client.js?v=20261209b5"></script>
+<script src="js/voice.js?v=20261209b5"></script>
 <script>
   // The app opens with no network (sw.js, P21) - on http(s) only, not in the iOS app
   if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol) && !(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) {
-    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261209b4").catch(function () {}); });
+    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261209b5").catch(function () {}); });
   }
 </script>
 </body>

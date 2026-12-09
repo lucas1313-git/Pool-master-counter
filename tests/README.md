@@ -442,8 +442,8 @@ Not part of the app - helpers for testing and for running this machine's own cop
   the rack back; gone after 6 s or at the next score; a typed digit opens More, Enter keeps it; a race won: its
   screen, never the toast too (Celebrations Off: the toast says it); ⛰️ on the hill a ribbon on the card (a team's
   too), no popup; Winner Stays keeps seats (usual, 🍺 bar and Teams boards; ↩ puts them back); 🍺 "Next: Cy, then
-  Dee +1"; a phone's bottom bar ↩ Undo · 👥 Players · ☰ Menu (not tablet, desktop, bar board); signed out no 👤 My
-  account, the bar board's 🔑 a small icon (a fake accounts backend); a tap on 🕐 0/3 or a rating number says what
+  Dee +1"; a phone's bottom bar ↩ Undo · 👥 Players · ☰ Menu (not tablet, desktop, bar board); the board's upper-right
+  corner 🔑 Sign in signed out / 👤 My account signed in (an icon on a phone), the bar board's 🔑 small (a fake backend); a tap on 🕐 0/3 or a rating number says what
   it is. `node tests/probe_board_tier2.js [screenshot dir]`.
 - `probe_fix_score.js` - ✏️ Fix a score (4353), Kim v Jo at the table, Ann and Bob waiting (Winner
   Stays, race to 5): ☰ Menu opens the sheet, everyone with their race score; + asks who they beat
