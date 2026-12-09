@@ -10,13 +10,18 @@
 // (💾 a backup the app just staged - /manage?import=<id> (its 💾 Restore, online, sends the manager here): the same -
 // out of the address at once, kept for this tab until it's merged or discarded)
 // (✉️ the scoreboard's 👤 My account › Invite a player - /manage?club=<id>&show=invite: that Club opened at its
-// invitations - out of the address too, kept for this tab until it's opened, through signing in)
+// invitations - out of the address too, kept for this tab until it's opened, through signing in; 🚩 a flag's
+// show=activity&kind=&actor=: its Activity, filtered)
 (function () {
   try {
     var u = new URL(location.href), t = u.searchParams.get("request"), i = u.searchParams.get("import"), c = u.searchParams.get("club");
     if (!t && i === null && c === null) return;
     if (c !== null && /^[A-Za-z0-9_-]{8,64}$/.test(c)) {
-      try { sessionStorage.setItem("pmcSpaces.openClub", JSON.stringify({ id: c, show: u.searchParams.get("show") === "invite" ? "invite" : null })); } catch (e) {}
+      // (🚩 a flag's link - show=activity&kind=<kind>&actor=<account id>: that Club's Activity, filtered to it)
+      var sh = u.searchParams.get("show"), kind = u.searchParams.get("kind") || "", actor = u.searchParams.get("actor") || "";
+      var show = sh === "invite" ? "invite"
+        : sh === "activity" ? { block: "activity", kind: /^[a-z]{1,20}$/.test(kind) ? kind : "", actor: /^[0-9a-f-]{36}$/.test(actor) ? actor : "" } : null;
+      try { sessionStorage.setItem("pmcSpaces.openClub", JSON.stringify({ id: c, show: show })); } catch (e) {}
     }
     if (t) {
       window.PMCInviteRequestToken = t;
@@ -30,6 +35,8 @@
     u.searchParams.delete("import");
     u.searchParams.delete("club");
     u.searchParams.delete("show");
+    u.searchParams.delete("kind");
+    u.searchParams.delete("actor");
     history.replaceState(null, "", u.pathname + u.search + u.hash);
   } catch (e) {}
 })();

@@ -1167,3 +1167,10 @@ Not part of the app - helpers for testing and for running this machine's own cop
   Leaderboard from the server's numbers; a player's history across two Clubs with head-to-head, and only what
   the server returns; 💾 Restore → an import → /manage?import=<id>; a player's device posting nothing; no page
   errors. ~4 min. `node tests/probe_clubs_app.js`.
+- **probe_activity.js** — 🔎 Activity that can be used to hunt, and renames that leave a trace (2026-12-09, the
+  signed-in night test, findings A7 and A13), on /manage against the real accounts backend (port 5915 or
+  ACTIVITY_PORT; 5900-5919): "Dennis (was Denis)" on the roster and the Club's Leaderboard after the owner's rename;
+  Members' "3 games recorded"; lines that name their target ("Olive Owner renamed Denis → Dennis"); repeats grouped
+  ("Manny Manager took 3 players off the roster" · show → each line names the player); filters by kind and by person;
+  a 🚩 flag's link (/manage?club=&show=activity&kind=&actor=) opening the Activity filtered, the address cleaned; a
+  manager renaming a played player told to ask the owner; no page errors. ~30 s. `node tests/probe_activity.js`.

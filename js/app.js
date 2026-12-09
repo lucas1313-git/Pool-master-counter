@@ -33775,7 +33775,9 @@
       var name = hit ? hit.name : p.name;
       robust[clubKey(name)] = own.ratingGames;
       return { name: name, gamesPlayed: p.games, wins: p.wins, winPct: p.winRate, rating: own.rating, tournamentWins: p.racesWon, avgDominanceRatio: p.avgDominanceRatio,
-        skunkWins: p.skunkWins, methodGames: p.methodGames, onboarded: own.onboarded, clubPlayerId: p.playerId };
+        skunkWins: p.skunkWins, methodGames: p.methodGames, onboarded: own.onboarded, clubPlayerId: p.playerId,
+        // (✏️ "(was Denis)" for a week after a rename in this Club - finding A13; not on 🏛 Every Club, whose names differ)
+        wasName: hit || sp.id === CLUB_LB_EVERY ? null : p.wasName };
     });
     clubLbRobustness = robust;
     var entries = rankLeaderboardEntries(raw, period);
@@ -40665,6 +40667,13 @@
       });
     }
     nameRow.appendChild(nameEl);
+    // ✏️ the name a Club's player had until a rename this week (finding A13, 2026-12-09: the old name kept in sight)
+    if (entry.wasName) {
+      var wasEl = document.createElement("span");
+      wasEl.className = "leaderboard-was-name";
+      wasEl.textContent = T("leaderboard.wasName", { name: entry.wasName });
+      nameRow.appendChild(wasEl);
+    }
 
     // Rank 1 explains itself against rank 2 (the concrete "why did #1
     // beat #2" case); everyone else explains themselves against whoever

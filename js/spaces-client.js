@@ -176,6 +176,10 @@
     var w = Object.prototype.hasOwnProperty.call(STATES, status) ? STATES[status] : null;
     return w ? say(el("span", "badge state-" + w[2]), w[0], w[1]) : null;
   }
+  // ✏️ "(was Denis)" next to a name for a week after a rename (finding A13: the old name kept, not lost)
+  function wasLine(p) {
+    return p && typeof p.wasName === "string" && p.wasName ? sentence(el("span", "muted small was-name"), "manage.wasName", "(was {{name}})", { name: who(p.wasName) }) : null;
+  }
   // a person as the backend has them ({ name, email }): their name, else their email
   function personName(p) {
     if (!p || typeof p !== "object") return "";
@@ -185,6 +189,9 @@
   // ---- the backend's answers in words ----
   var WORDS = {
     forbidden: ["manage.errForbidden", "Your role in this Club doesn't allow that."],
+    // (2026-12-09, the night test's fixes: a played or shared player's changes are the owner's; a name kept from reuse)
+    owner_only: ["manage.errOwnerOnly", "Only the Club's owner can do that here. Ask the owner."],
+    name_reserved: ["manage.errNameReserved", "That name can't be used here: it's a member's scoreboard name, or a player taken off or merged in the last 30 days had it."],
     cannot_decide_own_request: ["manage.errOwnRequest", "Someone else has to answer your own request."],
     // (2026-12-08: Club admins and super managers create Clubs)
     cannot_create_club: ["manage.createAdminsOnly", "Only Club admins create Clubs. Join a Club with its invite code; its owner can make you a manager."],
@@ -379,8 +386,52 @@
   // (2026-12-09: events the server says more about - ev.info, accounts/src/event-extras.ts: whose game, which players,
   // who was merged into whom - in their own words. Each entry: function (ev, someone) → [key, fallback, vars] or null
   // to fall back to the plain line. One entry per kind; add yours here.)
-  var EVENT_INFO = {};
+  var EVENT_INFO = {
+    // (🔎 finding A7: the player by their name in this Club, a rename old → new, an invitation's masked address and role)
+    club_player_added: function (ev, someone) {
+      var n = infoName(ev), w = n ? {
+        "new": ["manage.evAddedNamed", "{{actor}} added {{player}} to the roster"],
+        existing: ["manage.evAddedKnownNamed", "{{actor}} added {{player}}, a player known from another Club"],
+        auto: ["manage.evAddedAutoNamed", "{{actor}} added {{player}}, matched by email and phone"],
+        "import": ["manage.evAddedImportNamed", "{{actor}} added {{player}} from a backup"]
+      }[detailKind(ev)] : null;
+      return w ? [w[0], w[1], { actor: someone(ev.actor), player: who(n) }] : null;
+    },
+    club_player_updated: function (ev, someone) {
+      var i = ev.info, kind = detailKind(ev);
+      if (kind === "name" && typeof i.oldName === "string" && typeof i.newName === "string") {
+        return ["manage.evRenamedNamed", "{{actor}} renamed {{old}} → {{new}}", { actor: someone(ev.actor), old: who(i.oldName), "new": who(i.newName) }];
+      }
+      var n = infoName(ev), w = n ? {
+        name: ["manage.evRenamedOne", "{{actor}} renamed {{player}}"],
+        active: ["manage.evBackNamed", "{{actor}} put {{player}} back on the roster"],
+        inactive: ["manage.evOffNamed", "{{actor}} took {{player}} off the roster"],
+        contact: ["manage.evContactNamed", "{{actor}} changed {{player}}'s contact details"]
+      }[kind] : null;
+      return w ? [w[0], w[1], { actor: someone(ev.actor), player: who(n) }] : null;
+    },
+    invite_created: function (ev, someone) {
+      var i = ev.info, w = typeof i.emailHint === "string" ? {
+        player: ["manage.evInvitedPlayerAt", "{{actor}} invited {{email}} as a player"],
+        manager: ["manage.evInvitedManagerAt", "{{actor}} invited {{email}} as a manager"],
+        starter: ["manage.evInvitedStarterAt", "{{actor}} invited {{email}} as a 🎱 game starter"]
+      }[i.role] : null;
+      return w ? [w[0], w[1], { actor: someone(ev.actor), email: who(i.emailHint) }] : null;
+    },
+    player_account_linked: function (ev, someone) {
+      var n = infoName(ev);
+      return n ? ["manage.evAccountLinkedNamed", "{{target}}'s account was linked to {{player}}", { target: someone(ev.target), player: who(n) }] : null;
+    },
+    player_account_unlinked: function (ev, someone) {
+      var n = infoName(ev);
+      return n ? ["manage.evAccountUnlinkedNamed", "{{actor}} unlinked {{target}}'s account from {{player}}", { actor: someone(ev.actor), target: someone(ev.target), player: who(n) }] : null;
+    }
+  };
+  function infoName(ev) { return ev.info && typeof ev.info.playerName === "string" && ev.info.playerName ? ev.info.playerName : null; }
+  // (a detail's kind: "name;rename:<id>" → "name", "game:<id>" → "game")
+  function detailKind(ev) { return (ev && typeof ev.detail === "string" ? ev.detail : "").split(";")[0].split(":")[0]; }
   function eventWords(type, detail) {
+    detail = detail.split(";")[0]; // (what follows ";" points at the feature's own row - src/event-extras.ts)
     var has = Object.prototype.hasOwnProperty, kind = detail.split(":")[0];
     if (detail.indexOf(":") > 0 && has.call(BY_PREFIX, type) && has.call(BY_PREFIX[type], kind)) return BY_PREFIX[type][kind];
     if (has.call(EVENTS, type)) return EVENTS[type];
@@ -404,6 +455,110 @@
     if (ev && typeof ev.at === "number") t.dateTime = new Date(ev.at).toISOString();
     li.appendChild(t);
     return li;
+  }
+
+  // 🔎 repeats grouped (finding A7: "Sam took back 79 games · show" - not 79 lines): a run of at least 3 lines in a row by
+  // the same person, of the same kind, is one line with its count and its time span; "show" opens the lines themselves
+  var GROUP_WORDS = {
+    game_voided: ["manage.grpVoided", "{{actor}} took back {{n}} games"],
+    game_restored: ["manage.grpRestored", "{{actor}} put back {{n}} games"],
+    game_recorded: ["manage.grpRecorded", "{{actor}} recorded {{n}} games"],
+    club_player_added: ["manage.grpAdded", "{{actor}} added {{n}} players to the roster"],
+    "club_player_updated:inactive": ["manage.grpOff", "{{actor}} took {{n}} players off the roster"],
+    "club_player_updated:active": ["manage.grpBack", "{{actor}} put {{n}} players back on the roster"],
+    "club_player_updated:name": ["manage.grpRenamed", "{{actor}} renamed {{n}} players"],
+    "club_player_updated:contact": ["manage.grpContact", "{{actor}} changed the contact details of {{n}} players"],
+    players_merged: ["manage.grpMerged", "{{actor}} merged {{n}} players into others"],
+    invite_created: ["manage.grpInvited", "{{actor}} sent {{n}} invitations"]
+  };
+  var GROUP_MIN = 3;
+  function groupKey(ev) {
+    var actor = ev && ev.actor && typeof ev.actor.userId === "string" ? ev.actor.userId : "";
+    return (ev && ev.type) + "|" + detailKind(ev) + "|" + actor + "|" + (ev && ev.spaceId);
+  }
+  // the lines in runs: [ev] alone, or [ev, ev, ev…] for a group
+  function groupEvents(list) {
+    var out = [];
+    (Array.isArray(list) ? list : []).forEach(function (ev) {
+      var last = out[out.length - 1];
+      if (last && groupKey(last[0]) === groupKey(ev)) last.push(ev);
+      else out.push([ev]);
+    });
+    // (short runs stay as they were: one line each)
+    return out.reduce(function (acc, run) { return run.length >= GROUP_MIN ? acc.concat([run]) : acc.concat(run.map(function (ev) { return [ev]; })); }, []);
+  }
+  function eventGroupLine(run) {
+    var first = run[0], li = el("li", "event-group");
+    li.setAttribute("data-count", String(run.length));
+    var kind = first.type + ":" + detailKind(first), w = GROUP_WORDS[kind] || GROUP_WORDS[first.type];
+    var someone = personName(first.actor) ? who(personName(first.actor)) : words_("manage.someone", "Someone");
+    var line = el("span");
+    if (w) sentence(line, w[0], w[1], { actor: someone, n: run.length });
+    else { line.appendChild(eventLine(first).firstChild); line.appendChild(sentence(el("span", "muted small"), "manage.grpTimes", " (×{{n}})", { n: run.length })); }
+    li.appendChild(line);
+    // (newest first: the span from the oldest of the run to the newest)
+    var span = el("time", null, moment(run[run.length - 1].at) + " – " + moment(first.at));
+    li.appendChild(span);
+    var open = button("link-btn", "manage.grpShow", "show");
+    var inner = el("ul", "events event-group-lines");
+    inner.hidden = true;
+    open.setAttribute("aria-expanded", "false");
+    open.addEventListener("click", function () {
+      if (!inner.firstChild) run.forEach(function (ev) { inner.appendChild(eventLine(ev)); });
+      inner.hidden = !inner.hidden;
+      open.setAttribute("aria-expanded", inner.hidden ? "false" : "true");
+      say(open, inner.hidden ? "manage.grpShow" : "manage.grpHide", inner.hidden ? "show" : "hide");
+    });
+    add(li, document.createTextNode(" · "), open, inner);
+    return li;
+  }
+  // a trail drawn into `ul`, its repeats grouped (decorate: what a page adds to each single line - /admin's Club)
+  function eventItems(ul, list, decorate) {
+    groupEvents(list).forEach(function (run) {
+      var li = run.length > 1 ? eventGroupLine(run) : eventLine(run[0]);
+      ul.appendChild(decorate ? decorate(li, run[0]) || li : li);
+    });
+    return ul;
+  }
+
+  // 🔎 the trail's filters (finding A7): a kind (src/activity.ts ACTIVITY_KINDS), a person - and on /admin, a Club.
+  // filter: { kind, actor, club? }; people: [[userId, name]]; clubs: [[spaceId, name]] or null; onChange(filter).
+  var ACTIVITY_KINDS = [
+    ["", "manage.actAllKinds", "Everything"], ["recorded", "manage.actRecorded", "Games recorded"], ["voids", "manage.actVoids", "Games taken back"],
+    ["merges", "manage.actMerges", "Merges"], ["renames", "manage.actRenames", "Renames"], ["contacts", "manage.actContacts", "Contact details and accounts"],
+    ["roster", "manage.actRoster", "Roster changes"], ["imports", "manage.actImports", "Backups"], ["members", "manage.actMembers", "Members and invitations"],
+    ["club", "manage.actClub", "The Club itself"]
+  ];
+  function activityFilters(filter, people, clubs, onChange) {
+    var row = el("div", "row-actions activity-filters");
+    var pick = function (labelKey, labelEnglish, options, value, field) {
+      var lab = el("label", "small");
+      lab.appendChild(say(el("span"), labelKey, labelEnglish));
+      var sel = el("select");
+      options.forEach(function (o) {
+        var opt = el("option");
+        opt.value = o[0];
+        if (o.length === 3) say(opt, o[1], o[2]); else opt.textContent = o[1];
+        sel.appendChild(opt);
+      });
+      sel.value = value || "";
+      sel.addEventListener("change", function () { var f = { kind: filter.kind, actor: filter.actor, club: filter.club }; f[field] = sel.value; onChange(f); });
+      add(lab, document.createTextNode(" "), sel);
+      return lab;
+    };
+    row.appendChild(pick("manage.actKind", "Show", ACTIVITY_KINDS, filter.kind, "kind"));
+    var everyone = [["", "manage.actEveryone", "Everyone"]].concat(people || []);
+    if (filter.actor && !(people || []).some(function (p) { return p[0] === filter.actor; })) everyone.push([filter.actor, "manage.actSomeone", "One person"]);
+    row.appendChild(pick("manage.actBy", "By", everyone, filter.actor, "actor"));
+    if (clubs) row.appendChild(pick("manage.actIn", "In", [["", "manage.actEveryClub", "Every Club"]].concat(clubs), filter.club, "club"));
+    return row;
+  }
+  // the filter as the events route's query ("&kind=voids&actor=<id>")
+  function activityQuery(filter) {
+    var out = "";
+    if (filter && filter.kind && ACTIVITY_KINDS.some(function (k) { return k[0] === filter.kind; })) out += "&kind=" + encodeURIComponent(filter.kind);
+    if (filter && filter.actor && isId(filter.actor)) out += "&actor=" + encodeURIComponent(filter.actor);
+    return out;
   }
 
   // ---- what a session's players are called on its scoreboard: the "players" of its state document ----
@@ -624,7 +779,7 @@
   //   onBack(), onGone(), onLeft(name), onDeleted(name) }
   function panel(card, opts) {
     var view = null, id = null, roster = null, rosterId = null;
-    var events = [], eventsBefore = null, eventsOpen = false;
+    var events = [], eventsBefore = null, eventsOpen = false, eventsFilter = { kind: "", actor: "" };
     var contacts = null, contactsOpen = false;
     // 🏛 the Club's players (GET players?inactive=1), its sessions (page by page) and each one opened with its games,
     // its Leaderboard (read when asked for); the add-player and new-session forms kept while the Club is open
@@ -722,6 +877,10 @@
     // ✉️ the invitations in view (the invite code first, Invite by email under it), the email box focused - false when
     // this Club doesn't show them to this account
     function showBlock(name) {
+      if (name && typeof name === "object" && name.block === "activity" && B.activity && !B.activity.sec.hidden) {
+        B.activity.sec.scrollIntoView({ block: "start" });
+        return true;
+      }
       if (name !== "invite" || !B.invite || B.invite.sec.hidden) return false;
       (B.code && !B.code.sec.hidden ? B.code : B.invite).sec.scrollIntoView({ block: "start" });
       var box = B.invite.body.querySelector("input[type=email]");
@@ -1065,7 +1224,7 @@
       list.forEach(function (p) {
         var li = el("li");
         li.setAttribute("data-player", p.playerId);
-        add(li, add(el("div", "row-main"), el("bdi", "row-title", p.name),
+        add(li, add(el("div", "row-main"), el("bdi", "row-title", p.name), wasLine(p),
           p.member === true ? say(el("span", "badge state-approved"), "manage.rosterMember", "Has an account here") : null,
           !p.active ? say(el("span", "badge state-other"), "manage.rosterOff", "Off the roster") : null),
           add(el("div", "row-sub"), ratingLine(p)));
@@ -1604,7 +1763,7 @@
         var tr = el("tr");
         if (shown(p).provisional === true) tr.className = "provisional";
         var games = Number(p.games) || 0;
-        add(tr, el("td", "num", String(i + 1)), add(el("td"), el("bdi", "who", typeof p.name === "string" ? p.name : "")),
+        add(tr, el("td", "num", String(i + 1)), add(el("td"), el("bdi", "who", typeof p.name === "string" ? p.name : ""), wasLine(p)),
           el("td", "num", String(Math.round(Number(shown(p).rating) || 0)) + (shown(p).provisional === true ? "*" : "")),
           el("td", "num", String(Number(p.wins) || 0)), el("td", "num", String(Number(p.losses) || 0)),
           el("td", "num", games ? Math.round((Number(p.winRate) || 0) * 100) + "%" : "–"));
@@ -1637,6 +1796,12 @@
         if (m.name && m.email) add(sub, el("bdi", null, m.email), document.createTextNode(" · "));
         if (m.playerName) sub.appendChild(sentence(el("span"), "manage.linkedAs", "on the scoreboard: {{player}}", { player: who(m.playerName) }));
         else sub.appendChild(say(el("span"), "manage.notLinked", "not linked to a player yet"));
+        // (🔎 who sent what - finding A7)
+        if (typeof m.gamesRecorded === "number") {
+          sub.appendChild(document.createTextNode(" · "));
+          sub.appendChild(m.gamesRecorded === 1 ? say(el("span"), "manage.gamesRecordedOne", "1 game recorded")
+            : sentence(el("span"), "manage.gamesRecorded", "{{n}} games recorded", { n: m.gamesRecorded }));
+        }
         add(li, main, sub);
         if (!c.dead) {
           var row = el("div", "row-actions");
@@ -2483,10 +2648,12 @@
     }
     function drawEvents() {
       var body = clear(B.activity.body);
+      // (🔎 by kind and by person - the members, by name; finding A7)
+      var people = (view && Array.isArray(view.members) ? view.members : []).filter(function (m) { return m && isId(m.userId); })
+        .map(function (m) { return [m.userId, personName(m)]; });
+      body.appendChild(activityFilters(eventsFilter, people, null, function (f) { eventsFilter = { kind: f.kind, actor: f.actor }; loadEvents(null, false); }));
       if (!events.length) { body.appendChild(say(el("p", "empty"), "manage.noActivity", "Nothing yet.")); return; }
-      var ul = el("ul", "events");
-      events.forEach(function (ev) { ul.appendChild(eventLine(ev)); });
-      body.appendChild(ul);
+      body.appendChild(eventItems(el("ul", "events"), events));
       if (eventsBefore) {
         var more = button("small-btn", "manage.showMore", "Show more");
         more.addEventListener("click", function () { loadEvents(more, true); });
@@ -2496,7 +2663,7 @@
     function loadEvents(btn, more) {
       var mine = ++eventsTicket;
       busy(btn, true);
-      return A.api("GET", opts.eventsPath(id, more ? eventsBefore : null)).then(function (r) {
+      return A.api("GET", opts.eventsPath(id, more ? eventsBefore : null) + activityQuery(eventsFilter)).then(function (r) {
         busy(btn, false);
         if (mine !== eventsTicket) return;
         if (!r.ok) return failed("activity", r);
@@ -2516,7 +2683,9 @@
         view = null;
         events = [];
         eventsBefore = null;
-        eventsOpen = false;
+        // (a flag's link - /manage?club=<id>&show=activity&kind=voids&actor=<id> - opens the trail filtered to it)
+        eventsFilter = show && typeof show === "object" && show.block === "activity" ? { kind: show.kind || "", actor: show.actor || "" } : { kind: "", actor: "" };
+        eventsOpen = !!(show && typeof show === "object" && show.block === "activity");
         contacts = null;
         contactsOpen = false;
         players = null;
@@ -2560,7 +2729,8 @@
     el: el, add: add, clear: clear, button: button, who: who, say: say, sentence: sentence, sayAttr: sayAttr,
     words: words, note: note, busy: busy, day: day, moment: moment, poolDay: poolDay, serial: serial, copyText: copyText,
     roleBadge: roleBadge, stateBadge: stateBadge,
-    personName: personName, eventLine: eventLine, confirm: confirmBox, closeConfirm: closeConfirm,
+    personName: personName, eventLine: eventLine, eventItems: eventItems, activityFilters: activityFilters, activityQuery: activityQuery,
+    confirm: confirmBox, closeConfirm: closeConfirm,
     toSignIn: toSignIn, signedOut: signedOut, spaceId: spaceId, isId: isId, path: path, norm: norm, chars: chars,
     panel: panel, onLanguage: null
   };

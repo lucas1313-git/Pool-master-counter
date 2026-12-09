@@ -402,7 +402,7 @@ const poolDay = (ms) => new Date(ms - 5 * 3600 * 1000).toISOString().slice(0, 10
     // ---- the Club's Leaderboard: the server's; the game taken back doesn't count ----
     await clickButton(b, block("leaderboard"), "Show the Leaderboard");
     await b.waitForSelector("#spaceCard table.board tbody tr", { timeout: 8000 }).catch(() => {});
-    const board = await b.evaluate(() => ({ help: (document.querySelector("#spaceCard [data-block=leaderboard] p.help") || {}).textContent, head: [...document.querySelectorAll("#spaceCard table.board th")].map((t) => t.textContent), rows: [...document.querySelectorAll("#spaceCard table.board tbody tr")].map((tr) => [...tr.children].map((td) => td.textContent)) }));
+    const board = await b.evaluate(() => ({ help: (document.querySelector("#spaceCard [data-block=leaderboard] p.help") || {}).textContent, head: [...document.querySelectorAll("#spaceCard table.board th")].map((t) => t.textContent), rows: [...document.querySelectorAll("#spaceCard table.board tbody tr")].map((tr) => [...tr.children].map((td) => (td.querySelector("bdi.who") || td).textContent)) }));
     const row = (n) => board.rows.find((r) => r[1] === n);
     check("Leaderboard: #, Player, Rating, Won, Lost, Win rate, All Clubs - Pete 1-1, Lucas L 1-0, Dana 0-1 (the game taken back not counted), Eve 0-0 “–”",
       board.head.join() === "#,Player,Rating,Won,Lost,Win rate,All Clubs" && row("Pete") && row("Pete")[3] === "1" && row("Pete")[4] === "1" && row("Lucas L")[3] === "1" && row("Lucas L")[4] === "0" && row("Dana")[3] === "0" && row("Dana")[4] === "1" && row("Eve")[5] === "–", board);

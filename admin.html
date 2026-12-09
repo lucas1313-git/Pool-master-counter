@@ -113,6 +113,7 @@
 
       <section id="tab-activity" role="tabpanel" aria-labelledby="tabBtn-activity" hidden>
         <p class="help" data-i18n="admin.activityHelp">What happened in every Club, newest first.</p>
+        <div id="activityFilters"></div>
         <p class="status" id="activityStatus" role="status" aria-live="polite"></p>
         <ul class="events" id="eventList"></ul>
         <div class="row-actions" style="margin-top:12px"><button type="button" class="small-btn" id="activityMore" data-i18n="manage.showMore" hidden>Show more</button></div>
@@ -274,7 +275,8 @@
         state.loaded = true;
         var rows = Array.isArray(r.data[o.field]) ? r.data[o.field] : [];
         if (!append) S.clear(ul);
-        rows.forEach(function (row) { var li = o.row(row); if (li) ul.appendChild(li); });
+        if (o.rows) o.rows(ul, rows);
+        else rows.forEach(function (row) { var li = o.row(row); if (li) ul.appendChild(li); });
         if (!ul.firstChild) ul.appendChild(add(el("li", "plain"), S.say(el("p", "empty"), o.empty[0], o.empty[1])));
         cursor = o.cursor(r.data);
         more.hidden = !cursor;
@@ -451,21 +453,36 @@
   });
   $("accountSearch").addEventListener("submit", function (ev) { ev.preventDefault(); lists.accounts.load(false); });
 
-  // what happened in every session
+  // what happened in every session - 🔎 filtered by kind, by person and by Club, its repeats grouped (finding A7)
+  var activityFilter = { kind: "", actor: "", club: "" }, actorsSeen = {};
+  function activityDecorate(li, ev) {
+    var sid = ev ? S.spaceId(ev.spaceId) : null;
+    if (!sid) return li;
+    var time = li.querySelector(":scope > time");
+    if (names[sid]) li.insertBefore(S.sentence(el("span", "muted small"), "admin.inSession", "in {{session}}", { session: S.who(names[sid]) }), time);
+    // (its time and the way to the session on one line - a single line's; a group keeps its "show" after them)
+    if (time && time === li.lastChild) li.appendChild(add(el("div", "event-meta"), time, openButton(sid, "link-btn")));
+    else if (time) li.insertBefore(openButton(sid, "link-btn"), time.nextSibling);
+    return li;
+  }
+  function drawActivityFilters() {
+    var box = S.clear($("activityFilters"));
+    var people = Object.keys(actorsSeen).map(function (uid) { return [uid, actorsSeen[uid]]; });
+    var clubs = Object.keys(names).filter(function (sid) { return S.spaceId(sid); }).map(function (sid) { return [sid, names[sid]]; });
+    box.appendChild(S.activityFilters(activityFilter, people, clubs, function (f) { activityFilter = f; lists.activity.load(false); }));
+  }
   lists.activity = pagedList({
     list: "eventList", more: "activityMore", status: "activityStatus", field: "events",
     empty: ["manage.noActivity", "Nothing yet."],
-    path: function (before) { return "admin/events" + query({ limit: 50, before: before }); },
+    path: function (before) {
+      return "admin/events" + query({ limit: 50, before: before, spaceId: S.spaceId(activityFilter.club) ? activityFilter.club : null }) + S.activityQuery(activityFilter);
+    },
     cursor: function (d) { return typeof d.before === "number" || typeof d.before === "string" ? d.before : null; },
-    row: function (ev) {
-      if (!ev) return null;
-      var li = S.eventLine(ev), sid = S.spaceId(ev.spaceId);
-      if (sid) {
-        if (names[sid]) li.insertBefore(S.sentence(el("span", "muted small"), "admin.inSession", "in {{session}}", { session: S.who(names[sid]) }), li.lastChild);
-        // (its time and the way to the session on one line)
-        li.appendChild(add(el("div", "event-meta"), li.lastChild, openButton(sid, "link-btn")));
-      }
-      return li;
+    rows: function (ul, rows) {
+      rows = rows.filter(Boolean);
+      rows.forEach(function (ev) { if (ev.actor && S.isId(ev.actor.userId) && S.personName(ev.actor)) actorsSeen[ev.actor.userId] = S.personName(ev.actor); });
+      S.eventItems(ul, rows, activityDecorate);
+      drawActivityFilters();
     }
   });
 

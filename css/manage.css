@@ -166,6 +166,15 @@ ul.events li:last-child { border-bottom: 0; }
 ul.events time { font-size: 0.88rem; color: var(--text-dim); }
 ul.events .event-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; }
 ul.events .event-meta .link-btn { min-height: 36px; padding: 4px 0; font-size: 0.92rem; }
+/* 🔎 a run of repeats as one line ("Sam took back 79 games · show"), its lines inside, indented (finding A7) */
+ul.events li.event-group { display: block; }
+ul.events li.event-group > time { display: block; }
+ul.events li.event-group > .link-btn { min-height: 36px; padding: 4px 0; font-size: 0.92rem; }
+ul.events .event-group-lines { margin: 6px 0 0 14px; padding-left: 10px; border-left: 2px solid var(--border); }
+.activity-filters { gap: 8px 14px; margin-bottom: 10px; }
+.activity-filters label { display: inline-flex; align-items: center; gap: 6px; }
+.activity-filters select { min-height: 40px; max-width: 100%; }
+.was-name { margin-inline-start: 6px; }
 details.more > summary { cursor: pointer; font-weight: 800; color: var(--accent); min-height: 44px; display: flex; align-items: center; }
 details.more > summary::marker { color: var(--accent); }
 
