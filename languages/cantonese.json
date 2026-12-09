@@ -4370,5 +4370,6 @@
   "club.recomputeNote": "喺球會入面，之後每個球員如果網上資料庫（所有球會嘅波）計到更多場，就會用返嗰度嘅評分。",
   "club.ratingsTaken": "{{count}} 個球員用咗網上資料庫嘅評分（所有球會嘅波）。",
   "club.ratingsTakenOne": "{{count}} 個球員用咗網上資料庫嘅評分（所有球會嘅波）。",
-  "manage.rosterRatingsHint": "評分同紀錄計網上資料庫入面嘅波。要加入呢個球會以前嘅波：喺計分板，☁️ 你啲資料放喺邊 › 🏛 送呢個球會以前嘅波。"
+  "manage.rosterRatingsHint": "評分同紀錄計網上資料庫入面嘅波。要加入呢個球會以前嘅波：喺計分板，☁️ 你啲資料放喺邊 › 🏛 送呢個球會以前嘅波。",
+  "toast.holdToScore": "撳住半秒先計分"
 }

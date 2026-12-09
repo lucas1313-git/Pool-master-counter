@@ -6,7 +6,7 @@ Some are English on purpose - the app's Taglish keeps a few pool and app words a
 practice, Winner stays, bracket). Keep those where they read naturally; translate the rest.
 Written by `node tests/tagalog_review.js` - run it again after changes.
 
-## Identical to English (286)
+## Identical to English (302)
 
 | Key | English (= Tagalog now) |
 |---|---|
@@ -217,10 +217,24 @@ Written by `node tests/tagalog_review.js` - run it again after changes.
 | `admin.title` | 🛡 Site admin |
 | `manage.codeLabel` | Invite code |
 | `manage.codeTitle` | Invite code |
+| `manage.colRating` | Rating |
+| `manage.colWinRate` | Win rate |
+| `manage.importClubLabel` | Club |
+| `manage.kindImport` | Import |
+| `manage.kindLeague` | League |
+| `manage.kindPractice` | Practice |
+| `manage.kindRace` | Race |
+| `manage.kindTournament` | Tournament |
+| `manage.leaderboardTitle` | Leaderboard |
+| `manage.playerEmail` | Email |
+| `manage.playerPhone` | Phone |
 | `manage.roleManager` | Manager |
-| `manage.siteManagerBadge` | Site manager |
+| `manage.serialLabel` | Club № |
+| `manage.sessionLabelEdit` | Label… |
+| `manage.siteManagerBadge` | Super manager |
 | `acct.email` | Email |
 | `acct.password` | Password |
+| `acct.passkeyDefaultName` | Passkey |
 | `report.colRating` | Rating |
 | `report.playerLine` | — , , rating () |
 | `report.highlights` | Highlights |
@@ -296,6 +310,8 @@ Written by `node tests/tagalog_review.js` - run it again after changes.
 | `cloud.roleManager` | Manager |
 | `cloud.rolePlayer` | Player |
 | `cloud.codeLabel` | Invite code |
+| `club.lbPickLabel` | 🏛 Club |
+| `club.historyRating` | Rating → |
 
 ## Mostly English words (18)
 

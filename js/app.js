@@ -7074,6 +7074,24 @@
     plusZone.appendChild(ballControls.lastElementChild);
     panel.appendChild(plusZone);
 
+    // 🍺 the bar board's − (2026-12-09, the owner: "I need to be able to remove score in bar play"): shown there only
+    // (css), on a card with a rack to its name - this player's last rack taken back, asked first, as ✏️ Fix a
+    // score's − does it (fixScoreTakeBack: the game, its rating change and stats go with it). Unlike ↩, which only
+    // knows the taps since the page opened, it works after a reload, a Club switched, the phone back from a pocket.
+    if (state.currentGame.unit === "rack" && (state.playerWins[player.id] || 0) > 0 && !cloudViewOnly() && !(networkMode === "guest" && !networkHostConnected)) {
+      var barMinus = document.createElement("button");
+      barMinus.type = "button";
+      barMinus.className = "bar-minus";
+      barMinus.textContent = "−";
+      barMinus.setAttribute("aria-label", T("fix.minusAria", { name: player.name }));
+      barMinus.addEventListener("click", function (e) {
+        e.stopPropagation();
+        fixScoreTakeBack(player);
+      });
+      panel.appendChild(barMinus);
+      panel.classList.add("has-bar-minus");
+    }
+
     var runBadge = buildRunStreakBadge(player);
     if (runBadge) panel.appendChild(runBadge);
 
@@ -11950,11 +11968,87 @@
   // a points game (taps add up quickly there), is never one.
   function rackTapBounced(e) {
     if (quickCounterMode || state.currentGame.unit !== "rack" || !e || !e.isTrusted) return false;
+    // (✋ hold to score: a finger's own tap never wins the rack there - the hold does, see startScoreHold; a key
+    // press, with no finger down, still does)
+    if (holdToScoreOn() && e.detail !== 0) {
+      if (Date.now() - scoreHoldFiredAt > 1500) scoreHoldHint();
+      return true;
+    }
     var tapNow = Date.now();
     if (tapNow - lastRackTapAt < RACK_TAP_GAP_MS) return true;
     lastRackTapAt = tapNow;
     return false;
   }
+  // ---- ✋ Hold to score (2026-12-09, the owner: "In bar mode and in my phone I want a timeout of 1/2 second on
+  // clicking score so I don't pocket click"): on the 🍺 bar board, and on a phone on the usual board, a rack is won by
+  // keeping the finger down half a second on what wins it (a card's +, its number, the bar board's card) - a brush
+  // of the screen in a pocket, or a quick tap, does nothing but say so. While the finger is down the card fills
+  // (css .hold-arming); at half a second the rack is in, the finger still down. Lifted, slid away or cancelled
+  // before: nothing. A points game keeps its quick taps (a run is many of them); so does Just a counter. ----
+  var SCORE_HOLD_MS = 500, SCORE_HOLD_SLIP_PX = 14;
+  var scoreHold = null, scoreHoldFiredAt = 0, scoreHoldHintAt = 0;
+  function onAPhone() {
+    var coarse = !!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+    return coarse && Math.min(window.screen.width || 0, window.screen.height || 0) <= 500;
+  }
+  function holdToScoreOn() {
+    return !quickCounterMode && state.currentGame.unit === "rack" && (barMode || onAPhone());
+  }
+  // what a finger put down here would score with: the +, the number (when it wins the rack), the bar board's card
+  function scoreHoldTarget(node) {
+    if (!node || !node.closest) return null;
+    var panel = node.closest("#scoreboard .player-panel.card-v2");
+    if (!panel) return null;
+    var plus = node.closest(".card-plus-zone .btn-ball.plus");
+    if (plus) return plus.disabled ? null : plus;
+    var number = node.closest(".stat-value");
+    if (number) return numberWinsTheRack() || barMode ? number : null;
+    if (barMode && !node.closest(".player-name, button, input, a")) return panel;
+    return null;
+  }
+  function scoreHoldHint() {
+    if (Date.now() - scoreHoldHintAt < 4000) return;
+    scoreHoldHintAt = Date.now();
+    showToast(T("toast.holdToScore"), "✋ ");
+  }
+  function cancelScoreHold() {
+    if (!scoreHold) return;
+    clearTimeout(scoreHold.timer);
+    if (scoreHold.panel) scoreHold.panel.classList.remove("hold-arming");
+    scoreHold = null;
+  }
+  function startScoreHold(e) {
+    cancelScoreHold();
+    if (!e.isPrimary || (e.pointerType === "mouse" && e.button !== 0) || !holdToScoreOn()) return;
+    var el = scoreHoldTarget(e.target);
+    if (!el) return;
+    var hold = { x: e.clientX, y: e.clientY, pointerId: e.pointerId, panel: el.closest(".player-panel"), timer: 0 };
+    hold.timer = setTimeout(function () {
+      if (scoreHold !== hold) return;
+      cancelScoreHold();
+      if (!holdToScoreOn()) return;
+      // (the board may have been drawn again under the finger: what's there now)
+      var now = document.contains(el) ? el : scoreHoldTarget(document.elementFromPoint(hold.x, hold.y));
+      if (!now || now.disabled) return;
+      scoreHoldFiredAt = Date.now();
+      try { if (navigator.vibrate) navigator.vibrate(25); } catch (err) {}
+      now.click(); // (the code's own click: the handlers take it as the rack won - rackTapBounced lets it through)
+    }, SCORE_HOLD_MS);
+    hold.panel.classList.add("hold-arming");
+    scoreHold = hold;
+  }
+  document.addEventListener("pointerdown", startScoreHold, true);
+  document.addEventListener("pointermove", function (e) {
+    if (scoreHold && e.pointerId === scoreHold.pointerId && Math.abs(e.clientX - scoreHold.x) + Math.abs(e.clientY - scoreHold.y) > SCORE_HOLD_SLIP_PX) cancelScoreHold();
+  }, true);
+  ["pointerup", "pointercancel"].forEach(function (type) {
+    document.addEventListener(type, function (e) { if (scoreHold && e.pointerId === scoreHold.pointerId) cancelScoreHold(); }, true);
+  });
+  window.addEventListener("blur", cancelScoreHold);
+  // (a long press mustn't open the browser's own menu over the card being held)
+  document.addEventListener("contextmenu", function (e) {
+    if (holdToScoreOn() && scoreHoldTarget(e.target)) e.preventDefault();
+  });
   var CELEBRATIONS_KEY = "poolMasterCounter.celebrations.v1";
   var lastTap = { at: 0, x: -1, y: -1 };
   document.addEventListener("pointerdown", function (e) {

@@ -812,6 +812,12 @@ Not part of the app - helpers for testing and for running this machine's own cop
   with no network at all opens all the same; the server back, the new worker takes over
   with its cache whole and the old one goes. Its own file server on 4311:
   `node tests/probe_update_bad_network.js`.
+- **probe_hold_to_score.js** — ✋ hold to score (2026-12-09, "a timeout of 1/2 second on clicking score so I
+  don't pocket click"): on a phone (390x844, touch) in a rack game a quick tap on + wins nothing and says so, a
+  finger kept down fills the card and wins the rack at half a second (once - lifting adds nothing), lifted early
+  or slid away: nothing, Enter on the + still scores; a points game keeps its quick taps; the 🍺 bar board the
+  same on the card and on the number; a bigger screen with a mouse: clicks as before on the usual board, a
+  half-second press on the bar board. Its own file server on 5233: `node tests/probe_hold_to_score.js [shots]`.
 - **probe_night_3d.js** — 🧊 The night in 3D (☰ Menu › Day Report): no games - the panel says so;
   then a night played here (three players at 8-Ball, Winner Stays bringing the next one in): the
   day it picks, the night rebuilt from the saved games (the tally, who came in and who sat down
