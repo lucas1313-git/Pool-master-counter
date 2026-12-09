@@ -27,6 +27,11 @@ export type ErrorCode =
   | 'quota_exceeded'
   | 'storage_full'
   | 'busy'
+  // safe merges (2026-12-09, the signed-in night test) - see docs/clubs-api.md: only the owner of every Club involved,
+  // never a linked player (short of a super manager); a name merged away, never made again
+  | 'owner_only'
+  | 'player_linked'
+  | 'merged_name'
   // passkeys - see docs/passkeys.md
   | 'passkey_failed'
   | 'passkey_expired'

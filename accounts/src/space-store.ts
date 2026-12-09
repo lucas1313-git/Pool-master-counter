@@ -14,6 +14,7 @@ import { newId, newInviteCode, newSpaceId, sha256Hex } from './crypto.ts';
 import type { SqlDatabase, SqlStatement } from './db.ts';
 import { CLUB_SCOPE, clubCountedStatements, purgeGraveyardOrphans, recountStatements } from './club-store.ts';
 import { importCleanupStatements } from './club-import.ts';
+import { mergeJournalCleanupStatements } from './player-merges.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -1634,8 +1635,12 @@ export type SpaceEventType =
   | 'club_player_added'
   /** renamed in the Club, taken off or put back on its roster, contact details changed (detail: "name", "inactive", "active", "contact") */
   | 'club_player_updated'
-  /** two players found to be one (target_player_id: who stays; detail "from:<player id>") */
+  /** two players found to be one (target_player_id: who stays). Since 2026-12-09 one per live Club either was on, detail
+   * "merge:<id>" (the journal, player_merges: names and game counts for the trail - src/merge-events.ts); before, one
+   * with no Club and detail "from:<player id>" */
   | 'players_merged'
+  /** ↺ a merge undone (2026-12-09): in the merge's live Clubs, detail "merge:<id>", target_player_id the player back */
+  | 'players_unmerged'
   /** an account linked to its player (from the account's side), or a link taken back by a super manager */
   | 'player_account_linked'
   | 'player_account_unlinked'
@@ -1910,8 +1915,8 @@ export const SPACE_EVENT_RETENTION_MS = 365 * DAY;
  *     requests, invitations and links go with it); a few per run, the rest on the next;
  *   * forgets deletions (tombstones) older than 30 days, moving purged_seq up so devices that last
  *     synced before them read everything again; counts every space's size and documents again;
- *   * deletes decided requests / invitations / invitation requests and expired ones after a while, and
- *     year-old events.
+ *   * deletes decided requests / invitations / invitation requests and expired ones after a while,
+ *     year-old events, and merge journals past their 30 days (2026-12-09).
  */
 export async function cleanupSpaces(db: SqlDatabase, now: number): Promise<void> {
   const { results: due } = await db
@@ -1978,6 +1983,8 @@ export async function cleanupSpaces(db: SqlDatabase, now: number): Promise<void>
     // hand-overs past their 14 days; staged imports past theirs (and finished imports' summaries after 30)
     db.prepare('DELETE FROM space_handovers WHERE expires_at <= ?1').bind(now),
     ...importCleanupStatements(db, now),
+    // (a merge's journal after its 30 days: it can't be undone any more - its aliases stay with the Club)
+    ...mergeJournalCleanupStatements(db, now),
     db
       .prepare("DELETE FROM space_requests WHERE (status <> 'pending' AND decided_at <= ?1) OR created_at <= ?1")
       .bind(now - DECIDED_REQUEST_TTL_MS),

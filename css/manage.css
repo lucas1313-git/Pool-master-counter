@@ -210,6 +210,10 @@ ul.rows .contact { font-size: 0.9rem; }
 details.more.off-roster { margin-top: 12px; }
 details.more > ul.rows { margin-top: 8px; }
 form.player-edit .fields > .field, form.player-merge .field { max-width: 22rem; }
+/* 🔀 a merge (2026-12-09): both players' games, rating and Clubs in the form; "merged from ... · ↺ Un-merge" under the kept one */
+form.player-merge .merge-facts { display: grid; gap: 4px; margin: 4px 0 8px; overflow-wrap: anywhere; }
+form.player-merge .merge-fact { margin: 0; }
+.merged-from button.link-btn.unmerge { min-height: 36px; padding: 4px 0; }
 /* a session's games */
 .badge.kind { background: rgba(120, 170, 255, 0.14); color: #a9c8ff; }
 div.games { display: grid; gap: 8px; padding-top: 4px; }

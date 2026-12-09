@@ -4,7 +4,7 @@
 //   /spaces/:spaceId/sessions...     its sessions
 //   /spaces/:spaceId/games...        its finished games (recorded by a manager's device; voided)
 //   /spaces/:spaceId/leaderboard     its Leaderboard (its own games, the one rating)
-//   /players/...                     one person across Clubs: their history, head-to-head, merging, my player
+//   /players/...                     one person across Clubs: their history, head-to-head, merging and un-merging, my player
 //   /imports/...                     a local backup staged, then merged into a Club or kept as a new one
 //   /admin/super-managers...         naming and removing super managers; /admin/ratings/...
 //
@@ -34,6 +34,7 @@ import {
   findGame,
   findGameByClientId,
   findGameByDedup,
+  findMerge,
   findSession,
   formatSerial,
   fullContactMatch,
@@ -47,10 +48,13 @@ import {
   listSessions,
   managesAllClubsOf,
   MAX_ROSTER_PER_CLUB,
+  MERGE_UNDO_MS,
   mergePlayers,
   NameTakenError,
   onRoster,
   ONBOARDED_GAMES,
+  ownsAllClubsOf,
+  playerLinked,
   playerHistory,
   playersOfGames,
   ratingOf,
@@ -59,6 +63,7 @@ import {
   rosterEntry,
   rosterNamesIn,
   setContacts,
+  undoMerge,
   unlinkPlayer,
   updateRoster,
   updateSession,
@@ -114,6 +119,7 @@ import {
   readGame,
   type GameInput,
 } from './club-validate.ts';
+import { aliasesOf, liveClubsOf, mergedIntoRoster, mergedName, removedOf, type MergedFromRow } from './player-merges.ts';
 import { DEFAULT_RATING, gameWeight, leagueMatchWeight, replayRatings } from './rating.ts';
 import { createSpace, countMemberships, listMySpaces, MAX_MEMBERSHIPS_PER_USER, storageUsed, type SpaceEvent } from './space-store.ts';
 import type { Access, Perm, RouteHelpers, Who } from './spaces.ts';
@@ -166,6 +172,11 @@ function param(c: Ctx, name: string): string | undefined {
   return c.req.param(name) as string | undefined;
 }
 
+/** A merge or an un-merge by someone who doesn't own every Club involved (2026-12-09: a manager sees "Ask the owner"). */
+function ownerOnly(): ApiError {
+  return new ApiError(403, 'owner_only', 'Only the owner of every Club these players are on, or a super manager, can merge them or undo a merge: ask the owner.');
+}
+
 // ---- answers ---------------------------------------------------------------------------------
 
 function ratingJson(rating: number | null, games: number | null) {
@@ -174,8 +185,20 @@ function ratingJson(rating: number | null, games: number | null) {
   return { rating: r, ratingGames: g, provisional: g < ONBOARDED_GAMES };
 }
 
-/** A roster entry. `contact` only for the Club's owner, managers and super managers. */
-function rosterJson(r: RosterRow, withContact: boolean) {
+/** "merged from Sam by Raf" on the kept player (2026-12-09): a merge into them these 30 days, not undone. */
+interface MergedFrom {
+  mergeId: string;
+  name: string;
+  by: string | null;
+  at: number;
+  canUndo: boolean;
+}
+
+/**
+ * A roster entry. `contact` only for the Club's owner, managers and super managers - and, on the roster list, the
+ * merges into the player (`mergedFrom`).
+ */
+function rosterJson(r: RosterRow, withContact: boolean, mergedFrom?: MergedFrom[]) {
   return {
     playerId: r.player_id,
     name: r.name,
@@ -185,6 +208,7 @@ function rosterJson(r: RosterRow, withContact: boolean) {
     // (an account linked to this player who is a member of this Club - nothing about accounts elsewhere)
     member: r.account_member === 1,
     ...(withContact ? { contact: { email: r.email_norm, phone: r.phone_norm } } : {}),
+    ...(mergedFrom ? { mergedFrom } : {}),
   };
 }
 
@@ -378,7 +402,23 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     t.need(a, 'read');
     const rows = await roster(db(c), a.space.id, c.req.query('inactive') === '1');
     const withContact = t.can(a, 'members');
-    return c.json({ players: rows.map((r) => rosterJson(r, withContact)) });
+    // (2026-12-09: for its admins, each player's merges these 30 days - "merged from Sam by Raf", ↺ Un-merge for the
+    // owner of all the kept player's Clubs or a super manager; for every member, the names merged away here and the
+    // players taken off, so a scoreboard renames the one and never makes either again - "one merge must hold everywhere")
+    const merges = withContact ? await mergedIntoRoster(db(c), a.space.id, now(c)) : null;
+    const undoable = new Map<string, boolean>();
+    for (const pid of merges ? merges.keys() : []) undoable.set(pid, who.actor.siteManager || (await ownsAllClubsOf(db(c), who.user.id, pid)));
+    const mergedFrom = (pid: string): MergedFrom[] | undefined =>
+      merges
+        ? (merges.get(pid) ?? []).map((m: MergedFromRow) => ({ mergeId: m.id, name: m.name, by: m.by_name || m.by_email || null, at: m.merged_at, canUndo: undoable.get(pid) === true }))
+        : undefined;
+    const aliases = await aliasesOf(db(c), a.space.id);
+    const removed = await removedOf(db(c), a.space.id);
+    return c.json({
+      players: rows.map((r) => rosterJson(r, withContact, mergedFrom(r.player_id))),
+      aliases: aliases.map((x) => ({ name: x.name, playerId: x.player_id, intoPlayerId: x.into_player_id, intoName: x.into_name, at: x.merged_at })),
+      removed: removed.map((x) => ({ name: x.name, playerId: x.player_id, at: x.updated_at })),
+    });
   });
 
   // POST /spaces/:spaceId/players/candidates { name?, email?, phone? } - who this might be (decision 1), among the
@@ -444,6 +484,12 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     t.need(a, perm);
     const name = readPlayerName(body, 'name');
     const d = h.deps(c);
+    // (🔀 a name merged into another player here is never made again - a scoreboard that kept "BigEd" is told he's "Big
+    // Ed" now; adding a known player by id is the manager's own choice - 2026-12-09, "one merge must hold everywhere")
+    if (body.playerId === undefined) {
+      const kept = await mergedName(d.db, a.space.id, name);
+      if (kept) throw new ApiError(409, 'merged_name', 'That name was merged into another player in this Club: use that player.', { field: 'name', details: { player: kept } });
+    }
     if ((await countRoster(d.db, a.space.id)) >= MAX_ROSTER_PER_CLUB) throw t.limitReached(`A Club's roster holds at most ${MAX_ROSTER_PER_CLUB} players.`);
     let playerId: string | null = null;
     let how: 'new' | 'existing' | 'auto';
@@ -595,7 +641,10 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
   });
 
   // POST /players/merge { fromPlayerId, intoPlayerId } - the two are one person: from's history follows into, and
-  // ratings are worked out again. A super manager, or whoever manages every Club each of them is in.
+  // ratings are worked out again. A super manager, or the owner of every Club either of them is on (a deleted one
+  // waiting for its purge too); never a player linked to an account or to a member's scoreboard name, short of a super
+  // manager (2026-12-09, the signed-in night test: a manager, Raf, merged the owner's player into his own). Said in the
+  // Activity of every live Club either was on; its journal lets ↺ Un-merge put it back for 30 days.
   app.post('/players/merge', async (c) => {
     const who = await t.signedIn(c);
     await t.manageLimits(c, who);
@@ -606,20 +655,59 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     // (players the caller can't see answer as unknown ones)
     if (!from || !into || !(await canSeePlayer(d.db, who.actor, from.id)) || !(await canSeePlayer(d.db, who.actor, into.id))) throw notFound('player');
     if (from.id === into.id) throw invalidInput('intoPlayerId', 'Choose two different players.');
-    if (!who.actor.siteManager && !((await managesAllClubsOf(d.db, who.user.id, from.id)) && (await managesAllClubsOf(d.db, who.user.id, into.id)))) {
-      throw forbidden("One of them also plays in a Club you don't manage: a super manager can merge them.");
+    const owner = (await ownsAllClubsOf(d.db, who.user.id, from.id)) && (await ownsAllClubsOf(d.db, who.user.id, into.id));
+    if (!owner && !who.actor.siteManager) throw ownerOnly();
+    if (!who.actor.siteManager && ((await playerLinked(d.db, from.id)) || (await playerLinked(d.db, into.id)))) {
+      throw new ApiError(403, 'player_linked', "One of them is linked to an account or to a member's scoreboard name: only a super manager can merge them.");
     }
-    const outcome = await mergePlayers(d.db, { from: from.id, into: into.id, now: d.now() });
+    const { outcome, id } = await mergePlayers(d.db, { from: from.id, into: into.id, actor: who.actor, now: d.now() });
     if (outcome === 'played_together') throw new ApiError(409, 'conflict', 'They played in the same game: they can’t be one person.');
     if (outcome === 'two_accounts') throw new ApiError(409, 'conflict', 'Each of them is linked to a different account: a super manager has to unlink one first.');
-    if (outcome === 'gone') throw t.raced();
-    await t.audit(c, { type: 'players_merged', spaceId: null, actorUserId: who.user.id, viaSiteManager: who.actor.siteManager, targetPlayerId: into.id, detail: `from:${from.id}` });
+    if (outcome === 'gone' || !id) throw t.raced();
+    const merge = await findMerge(d.db, id);
+    for (const spaceId of merge ? await liveClubsOf(d.db, merge) : []) {
+      await t.audit(c, { type: 'players_merged', spaceId, actorUserId: who.user.id, viaSiteManager: who.actor.siteManager && !owner, targetPlayerId: into.id, detail: `merge:${id}` });
+    }
     const settled = await settleRatings(d.db, d.now());
     const fresh = await currentPlayer(d.db, into.id);
     if (!fresh) throw t.raced();
     // (as the caller may see them now - their own Clubs only, unless they're the player or a super manager)
     const scope = (await historyScope(d.db, who.actor, fresh)) ?? [];
-    return c.json({ player: await playerSummary(c, who, fresh, scope), ratingsPending: !settled.done });
+    return c.json({ player: await playerSummary(c, who, fresh, scope), mergeId: id, ratingsPending: !settled.done });
+  });
+
+  // POST /players/merge/:mergeId/undo - ↺ Un-merge, for 30 days (2026-12-09): the games the merge moved go back to the
+  // old player - games recorded on the kept player since stay theirs -, the rosters and contact details as they were
+  // wherever nothing changed them since, ratings worked out again. A super manager, or the owner of every Club the kept
+  // player is on now.
+  app.post('/players/merge/:mergeId/undo', async (c) => {
+    const who = await t.signedIn(c);
+    await t.manageLimits(c, who);
+    await t.input(c, []);
+    const d = h.deps(c);
+    const mid = param(c, 'mergeId');
+    const merge = isId(mid) ? await findMerge(d.db, mid) : null;
+    // (a merge of players the caller can't see answers as an unknown one - the kept player as they are now)
+    const keptNow = merge ? await currentPlayer(d.db, merge.into_player_id) : null;
+    if (!merge || !keptNow || !(await canSeePlayer(d.db, who.actor, keptNow.id))) throw notFound('merge');
+    if (merge.undone_at !== null) throw new ApiError(409, 'conflict', 'This merge was undone already.', { details: { reason: 'undone' } });
+    if (keptNow.id !== merge.into_player_id) {
+      throw new ApiError(409, 'conflict', 'The player kept was merged into another player since: un-merge that one first.', { details: { reason: 'merged_again' } });
+    }
+    if (merge.merged_at <= d.now() - MERGE_UNDO_MS) throw new ApiError(409, 'conflict', "This merge is more than 30 days old: it can't be undone any more.", { details: { reason: 'expired' } });
+    const owner = await ownsAllClubsOf(d.db, who.user.id, merge.into_player_id);
+    if (!owner && !who.actor.siteManager) throw ownerOnly();
+    if ((await undoMerge(d.db, { merge, actor: who.actor, now: d.now() })) !== 'undone') throw t.raced();
+    for (const spaceId of await liveClubsOf(d.db, merge)) {
+      await t.audit(c, { type: 'players_unmerged', spaceId, actorUserId: who.user.id, viaSiteManager: who.actor.siteManager && !owner, targetPlayerId: merge.from_player_id, detail: `merge:${merge.id}` });
+    }
+    const settled = await settleRatings(d.db, d.now());
+    const back = await currentPlayer(d.db, merge.from_player_id);
+    const kept = await currentPlayer(d.db, merge.into_player_id);
+    if (!back || !kept) throw t.raced();
+    // (each as the caller may see them now)
+    const seen = async (p: PlayerRow) => playerSummary(c, who, p, (await historyScope(d.db, who.actor, p)) ?? []);
+    return c.json({ from: await seen(back), into: await seen(kept), ratingsPending: !settled.done });
   });
 
   // POST /players/:playerId/unlink - a super manager takes back an account's link to a player made by mistake.

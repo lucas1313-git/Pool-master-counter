@@ -65,12 +65,12 @@
   }
   // a name to go into a sentence (drawn bold, in its own <bdi>)
   function who(name) { return { who: name === null || name === undefined ? "" : String(name) }; }
-  // words of these pages' own to go into a sentence (translated as it's drawn)
-  function words_(key, english) { return { t: [key, english] }; }
+  // words of these pages' own to go into a sentence (translated as it's drawn; vars: their own {{blanks}}, e.g. a count)
+  function words_(key, english, vars) { return { t: [key, english, vars] }; }
   function plain(vars) {
     if (!vars) return vars;
     var out = {};
-    Object.keys(vars).forEach(function (k) { var v = vars[k]; out[k] = v && typeof v === "object" ? (v.t ? T(v.t[0], v.t[1]) : v.who) : v; });
+    Object.keys(vars).forEach(function (k) { var v = vars[k]; out[k] = v && typeof v === "object" ? (v.t ? T(v.t[0], v.t[1], v.t[2]) : v.who) : v; });
     return out;
   }
   function draw(node) {
@@ -83,7 +83,7 @@
     while ((x = re.exec(tpl))) {
       if (x.index > last) node.appendChild(document.createTextNode(tpl.slice(last, x.index)));
       var v = m[2] && Object.prototype.hasOwnProperty.call(m[2], x[1]) ? m[2][x[1]] : undefined;
-      if (v && typeof v === "object" && v.t) node.appendChild(document.createTextNode(T(v.t[0], v.t[1])));
+      if (v && typeof v === "object" && v.t) node.appendChild(document.createTextNode(T(v.t[0], v.t[1], v.t[2])));
       else if (v && typeof v === "object") node.appendChild(el("bdi", "who", v.who));
       else node.appendChild(document.createTextNode(v === undefined || v === null ? x[0] : String(v)));
       last = re.lastIndex;
@@ -209,6 +209,14 @@
     if (code === "forbidden" && ctx === "contact") return ["manage.errContactForbidden", "This player also plays in Clubs you don't manage: only a super manager can change their contact details."];
     if (code === "forbidden" && ctx === "merge") return ["manage.errMergeForbidden", "One of them also plays in a Club you don't manage: only a super manager can merge them."];
     if (code === "conflict" && ctx === "merge") return ["manage.errMergeConflict", "They can't be merged: they played in the same game, or each has an account of their own."];
+    // (🔀 2026-12-09, safe merges: the owner of every Club involved merges and un-merges, a linked player only a super
+    // manager; a name merged away isn't made again; an un-merge's three refusals)
+    if (code === "owner_only") return ["manage.errMergeOwnerOnly", "Only the owner of every Club these players are on, or a super manager, can merge them or undo a merge. Ask the owner."];
+    if (code === "player_linked") return ["manage.errMergeLinked", "One of them is linked to an account or to a member's scoreboard name: only a super manager can merge them."];
+    if (code === "merged_name") return ["manage.errMergedName", "That name was merged into {{into}} in this Club: use {{into}}.", { into: who(err.player && typeof err.player.name === "string" ? err.player.name : "") }];
+    if (code === "conflict" && ctx === "unmerge" && err.reason === "undone") return ["manage.errUnmergeUndone", "This merge was already undone."];
+    if (code === "conflict" && ctx === "unmerge" && err.reason === "merged_again") return ["manage.errUnmergeAgain", "The player kept was merged into another player since: un-merge that one first."];
+    if (code === "conflict" && ctx === "unmerge" && err.reason === "expired") return ["manage.errUnmergeExpired", "This merge is more than 30 days old: it can't be undone any more."];
     if (code === "conflict" && ctx === "void") return ["manage.errVoided", "That game was already taken back."];
     if (code === "conflict" && ctx === "super") return ["admin.errLastSuper", "This is the last super manager: name another one first."];
     if (code === "not_found" && ctx === "unlink") return ["manage.errNotLinked", "No account is linked to this player."];
@@ -353,6 +361,7 @@
     import_merged: ["manage.evImportMerged", "{{actor}} merged a backup into the Club"],
     import_discarded: ["manage.evImportDiscarded", "{{actor}} discarded a backup import"],
     players_merged: ["manage.evPlayersMerged", "{{actor}} merged two players into one"],
+    players_unmerged: ["manage.evPlayersUnmerged", "{{actor}} un-merged two players"],
     player_account_linked: ["manage.evAccountLinked", "{{target}}'s account was linked to their player"],
     player_account_unlinked: ["manage.evAccountUnlinked", "{{actor}} unlinked {{target}}'s account from a player"],
     super_manager_named: ["admin.evSuperNamed", "{{actor}} named {{target}} a super manager"],
@@ -380,6 +389,25 @@
   // who was merged into whom - in their own words. Each entry: function (ev, someone) → [key, fallback, vars] or null
   // to fall back to the plain line. One entry per kind; add yours here.)
   var EVENT_INFO = {};
+  // (🔀 2026-12-09: "Raf merged Sam (2 games) into Raf (14 games)" - each Club's own names, the counts when merged -
+  // accounts/src/merge-events.ts)
+  function gameCount(n) {
+    n = Number(n) || 0;
+    return n === 1 ? words_("manage.gamesCountOne", "1 game") : words_("manage.gamesCount", "{{n}} games", { n: n });
+  }
+  EVENT_INFO.players_merged = function (ev, someone) {
+    var i = ev.info;
+    if (typeof i.fromName !== "string" || typeof i.intoName !== "string") return null;
+    var vars = { actor: someone(ev.actor), from: who(i.fromName), into: who(i.intoName), fromGames: gameCount(i.fromGames), intoGames: gameCount(i.intoGames) };
+    return typeof i.undoneAt === "number"
+      ? ["manage.evPlayersMergedUndone", "{{actor}} merged {{from}} ({{fromGames}}) into {{into}} ({{intoGames}}) - un-merged since", vars]
+      : ["manage.evPlayersMergedInfo", "{{actor}} merged {{from}} ({{fromGames}}) into {{into}} ({{intoGames}})", vars];
+  };
+  EVENT_INFO.players_unmerged = function (ev, someone) {
+    var i = ev.info;
+    if (typeof i.fromName !== "string" || typeof i.intoName !== "string") return null;
+    return ["manage.evPlayersUnmergedInfo", "{{actor}} un-merged {{from}} ({{fromGames}}) from {{into}}", { actor: someone(ev.actor), from: who(i.fromName), into: who(i.intoName), fromGames: gameCount(i.fromGames) }];
+  };
   function eventWords(type, detail) {
     var has = Object.prototype.hasOwnProperty, kind = detail.split(":")[0];
     if (detail.indexOf(":") > 0 && has.call(BY_PREFIX, type) && has.call(BY_PREFIX[type], kind)) return BY_PREFIX[type][kind];
@@ -1070,6 +1098,9 @@
           !p.active ? say(el("span", "badge state-other"), "manage.rosterOff", "Off the roster") : null),
           add(el("div", "row-sub"), ratingLine(p)));
         if (p.contact && typeof p.contact === "object") li.appendChild(contactLine(p.contact));
+        (Array.isArray(p.mergedFrom) ? p.mergedFrom : []).forEach(function (m) {
+          if (m && isId(m.mergeId) && typeof m.name === "string") li.appendChild(mergedFromLine(p, m));
+        });
         if (c.members) {
           var row = el("div", "row-actions");
           var edit = button("small-btn", "manage.playerEdit", "Edit…");
@@ -1077,7 +1108,7 @@
           row.appendChild(edit);
           if (players.length > 1) {
             var merge = button("small-btn", "manage.playerMerge", "Merge…");
-            merge.addEventListener("click", function () { mergeEditor(row, p); });
+            merge.addEventListener("click", function () { mergeEditor(row, p, c); });
             row.appendChild(merge);
           }
           li.appendChild(row);
@@ -1313,19 +1344,44 @@
       name.input.focus();
     }
     // 🔗 two players who are one person: this one's games, Clubs and missing contact details go to the one picked
-    function mergeEditor(row, p) {
+    // (2026-12-09, the signed-in night test - a manager merged the owner's player into his own and kept his wins: only
+    // the owner of every Club involved, or a super manager, merges - anyone else is told to ask the owner; nobody is
+    // picked beforehand; both players' games, rating and Clubs side by side, as the server shows them to this account;
+    // then asked once more, naming both. ↺ Un-merge stays under the kept player for 30 days)
+    function mergeEditor(row, p, c) {
       closeConfirm();
       notes("roster", "", null);
       var f = el("form", "inline confirm player-merge");
       f.method = "post";
       f.noValidate = true;
-      f.appendChild(sentence(el("p"), "manage.mergeAsk", "Is {{name}} the same person as another player? {{name}}'s games and Clubs then move to that player. It can't be undone.", { name: who(p.name) }));
+      var cancel = button("small-btn", "manage.cancel", "Cancel");
+      cancel.addEventListener("click", function () { closeConfirm(); });
+      f.addEventListener("keydown", function (ev) { if (ev.key === "Escape") { ev.preventDefault(); closeConfirm(); } });
+      var place = function (focus) {
+        row.parentNode.insertBefore(f, row.nextSibling);
+        openBox = f;
+        focus.focus();
+      };
+      if (!c.owner) {
+        var owner = (view && Array.isArray(view.members) ? view.members : []).filter(function (m) { return m && m.role === "owner"; })[0];
+        var ownerName = owner ? personName(owner) : "";
+        f.appendChild(ownerName
+          ? sentence(el("p", "ask-owner"), "manage.mergeAskTheOwner", "Merging players is for the Club's owner, or a super manager: ask the owner, {{owner}}.", { owner: who(ownerName) })
+          : say(el("p", "ask-owner"), "manage.mergeAskTheOwnerNoName", "Merging players is for the Club's owner, or a super manager: ask the owner."));
+        say(cancel, "common.close", "Close");
+        f.appendChild(add(el("div", "row-actions"), cancel));
+        return place(cancel);
+      }
+      f.appendChild(sentence(el("p"), "manage.mergeAskUndo", "Is {{name}} the same person as another player? Every game, Club and missing contact detail of {{name}}'s then moves to that player. It can be undone (↺ Un-merge) for 30 days.", { name: who(p.name) }));
       var fsel = el("div", "field");
       var sid = opts.prefix + "-merge-into";
       var lab = sentence(el("label"), "manage.mergeInto", "{{name}} is", { name: who(p.name) });
       var select = el("select");
       select.id = sid;
       lab.htmlFor = sid;
+      var none = document.createElement("option");
+      none.value = "";
+      select.appendChild(say(none, "manage.mergePick", "Choose a player…"));
       players.filter(function (x) { return x.playerId !== p.playerId; }).forEach(function (x) {
         var o = document.createElement("option");
         o.value = x.playerId;
@@ -1334,38 +1390,108 @@
       });
       add(fsel, lab, select);
       f.appendChild(fsel);
+      // (both players as the server shows them to this account - GET /players/:id: games, rating, Clubs)
+      var facts = el("div", "merge-facts");
+      f.appendChild(facts);
       var st = el("p", "status");
       st.setAttribute("role", "status");
       f.appendChild(st);
       var actions = el("div", "row-actions");
       var yes = say(el("button", "danger-solid"), "manage.mergeYes", "Merge them");
       yes.type = "submit";
-      var cancel = button("small-btn", "manage.cancel", "Cancel");
+      yes.disabled = true;
       add(actions, yes, cancel);
       f.appendChild(actions);
+      var asked = false, sums = null, ticket = 0;
+      var target = function () { return players.filter(function (x) { return x.playerId === select.value; })[0] || null; };
+      var rating = function (s) { return Math.round(Number(s.rating) || 0); };
+      var factLine = function (s, name) {
+        return sentence(el("p", "merge-fact"), "manage.mergeFacts", "{{name}}: {{games}} · rating {{rating}} · Clubs: {{clubs}}", { name: who(name), games: gameCount(s.ratingGames), rating: rating(s), clubs: who(clubList(s.clubs)) });
+      };
+      select.addEventListener("change", function () {
+        asked = false;
+        sums = null;
+        say(yes, "manage.mergeYes", "Merge them");
+        yes.disabled = true;
+        note(st, "", null);
+        clear(facts);
+        var into = target(), mine = ++ticket;
+        if (!into) return;
+        facts.appendChild(say(el("p", "muted"), "acct.loading", "Loading…"));
+        Promise.all([A.api("GET", path("players", p.playerId)), A.api("GET", path("players", into.playerId))]).then(function (rs) {
+          if (mine !== ticket) return;
+          clear(facts);
+          var bad = !rs[0].ok ? rs[0] : !rs[1].ok ? rs[1] : null;
+          if (bad) { if (signedOut(bad)) return toSignIn(); return note(st, "error", words(bad.error)); }
+          sums = { from: rs[0].data.player || {}, into: rs[1].data.player || {} };
+          add(facts, factLine(sums.from, p.name), factLine(sums.into, into.name));
+          yes.disabled = false;
+        });
+      });
       f.addEventListener("submit", function (ev) {
         ev.preventDefault();
-        if (yes.disabled) return;
-        var into = players.filter(function (x) { return x.playerId === select.value; })[0];
-        if (!into) return;
+        var into = target();
+        if (yes.disabled || !into || !sums) return;
+        // (a second time, naming both - who goes into whom, with their games and rating)
+        if (!asked) {
+          asked = true;
+          note(st, "info", ["manage.mergeConfirm", "Merge {{from}} ({{fromGames}}, {{fromRating}}) into {{into}} ({{intoGames}}, {{intoRating}})? Every game of {{from}}'s moves to {{into}}.", {
+            from: who(p.name), into: who(into.name), fromGames: gameCount(sums.from.ratingGames), intoGames: gameCount(sums.into.ratingGames), fromRating: rating(sums.from), intoRating: rating(sums.into)
+          }]);
+          say(yes, "manage.mergeConfirmYes", "Yes, merge them");
+          yes.focus();
+          return;
+        }
         note(st, "", null);
         busy(yes, true);
         A.api("POST", "players/merge", { fromPlayerId: p.playerId, intoPlayerId: into.playerId }).then(function (r) {
           busy(yes, false);
           if (r.ok) {
             closeConfirm();
-            return loadPlayers().then(function () { notes("roster", "ok", ["manage.merged", "{{from}} and {{into}} are one player now: {{into}}.", { from: who(p.name), into: who(into.name) }]); });
+            if (eventsOpen) loadEvents(null, false);
+            return loadPlayers().then(function () { notes("roster", "ok", ["manage.mergedUndo", "{{from}} and {{into}} are one player now: {{into}}. ↺ Un-merge is under {{into}} for 30 days.", { from: who(p.name), into: who(into.name) }]); });
           }
           if (signedOut(r)) return toSignIn();
           if (r.status === 404) { closeConfirm(); return loadPlayers().then(function () { notes("roster", "error", words(r.error)); }); }
+          asked = false;
+          say(yes, "manage.mergeYes", "Merge them");
           note(st, "error", words(r.error, "merge"));
         });
       });
-      cancel.addEventListener("click", function () { closeConfirm(); });
-      f.addEventListener("keydown", function (ev) { if (ev.key === "Escape") { ev.preventDefault(); closeConfirm(); } });
-      row.parentNode.insertBefore(f, row.nextSibling);
-      openBox = f;
-      select.focus();
+      place(select);
+    }
+    // "merged from Sam by Raf" under the kept player, for 30 days - ↺ Un-merge for whoever may (canUndo: the owner of
+    // every Club they're on, or a super manager)
+    function mergedFromLine(p, m) {
+      var line = el("div", "row-sub merged-from");
+      line.appendChild(typeof m.by === "string" && m.by
+        ? sentence(el("span"), "manage.mergedFrom", "merged from {{name}} by {{by}}", { name: who(m.name), by: who(m.by) })
+        : sentence(el("span"), "manage.mergedFromNoBy", "merged from {{name}}", { name: who(m.name) }));
+      if (m.canUndo === true) {
+        line.appendChild(document.createTextNode(" · "));
+        var u = button("link-btn unmerge", "manage.unmerge", "↺ Un-merge");
+        u.addEventListener("click", function () { unmergeAsk(line, p, m); });
+        line.appendChild(u);
+      }
+      return line;
+    }
+    function unmergeAsk(line, p, m) {
+      notes("roster", "", null);
+      confirmBox(line, {
+        words: ["manage.unmergeAsk", "Un-merge {{from}} from {{into}}? The games {{from}} had before the merge go back to {{from}}; games played since stay with {{into}}.", { from: who(m.name), into: who(p.name) }],
+        yes: ["manage.unmerge", "↺ Un-merge"],
+        danger: false,
+        onYes: function () {
+          return A.api("POST", path("players", "merge", m.mergeId, "undo"), {}).then(function (r) {
+            closeConfirm();
+            if (signedOut(r)) return toSignIn();
+            if (eventsOpen) loadEvents(null, false);
+            return loadPlayers().then(function () {
+              notes("roster", r.ok ? "ok" : "error", r.ok ? ["manage.unmerged", "{{from}} is a player of their own again; {{into}} keeps the games played since the merge.", { from: who(m.name), into: who(p.name) }] : words(r.error, "unmerge"));
+            });
+          });
+        }
+      });
     }
 
     // -- the sessions: a day or an event inside the Club, each with its games (a manager takes one back) --
