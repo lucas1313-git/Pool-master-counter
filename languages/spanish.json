@@ -4587,5 +4587,6 @@
   "dayNotes.previewSend": "📧 Correo · 📱 SMS · 📤 Compartir",
   "dayNotes.previewNoteCopy": "Lo que copia 📋 Copiar informe. Sus columnas se alinean donde todas las letras tienen el mismo ancho.",
   "dayNotes.previewNoteSend": "Lo que envían Correo, SMS y Compartir. Las columnas de una tabla no se alinean en un mensaje, así que este formato sale como una lista simple; elige Detallado para enviar su propio diseño.",
-  "dayNotes.previewNoteSame": "Lo que envían Copiar, Correo, SMS y Compartir."
+  "dayNotes.previewNoteSame": "Lo que envían Copiar, Correo, SMS y Compartir.",
+  "theme.waterGlass": "💧 Agua"
 }

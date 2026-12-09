@@ -11,7 +11,7 @@
 // - 🔠 A++ from ☰ Menu at phone 390x844 and iPad 820x1180: the page's size 130 %, Help's text 19 px+, the board
 //   still fits (no sideways scroll, the cards on the screen, each name above its score), kept after a reload;
 //   screenshots to look at;
-// - contrast from getComputedStyle in all 19 themes: the Leaderboard's Hall of Fame and its subtitle, Help's
+// - contrast from getComputedStyle in all 20 themes: the Leaderboard's Hall of Fame and its subtitle, Help's
 //   title, intro, headings and text - 4.5:1 or better (a gradient: its worst stop);
 // - 🏆 one "who won tonight" rule: Tony's night - Deb won the tournament, Big Ed most wins 9-2: 🌙 End night,
 //   the Day Report's panel, its text (📋 Copy), the End night share and the picture report all name Deb first,
@@ -34,7 +34,7 @@ let fails = 0;
 function check(label, ok, extra) { console.log((ok ? "PASS " : "FAIL ") + label + (extra !== undefined && !ok ? "  " + JSON.stringify(extra).slice(0, 1400) : "")); if (!ok) fails++; }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const THEMES = ["crimson-felt", "emerald-rail", "neon-arcade", "midnight-ivory", "sunset-chalk", "obsidian-break", "sunset-blaze", "red-and-pink", "gold-mine", "rock-and-roll", "copper-shine",
-  "daybreak-chalk", "pearl-lounge", "sunrise-glow", "stainless-steel", "opal-shimmer", "flowery-forest", "blackout-contrast", "paper-contrast"];
+  "daybreak-chalk", "pearl-lounge", "sunrise-glow", "stainless-steel", "opal-shimmer", "flowery-forest", "water-glass", "blackout-contrast", "paper-contrast"];
 const SEEN = { "poolMasterCounter.onboardingSeen.v1": "1", "poolMasterCounter.migratedFromRepo.v1": "1", "poolMasterCounter.boardTipsSeen.v1": "1", "poolMasterCounter.leaderboardLastShown.v1": String(Date.now()) };
 
 // in the page: the contrast of el's text against what it sits on - every layer of background under it, each
@@ -282,7 +282,7 @@ function nightLogs(date, racks) {
     }, th);
     Object.keys(r).forEach((k) => { if (r[k] < 4.5) low.push(th + " " + k + " " + r[k]); worst[k] = Math.min(worst[k] || 99, r[k]); });
   }
-  check("contrast in all 19 themes (getComputedStyle, a gradient's worst stop): Hall of Fame, its subtitle, Help's title, intro, headings, text, bold and links all 4.5:1+ (lowest: " + Object.keys(worst).map((k) => k + " " + worst[k]).join(", ") + ")", !low.length && Object.keys(worst).length === 8, low);
+  check("contrast in all 20 themes (getComputedStyle, a gradient's worst stop): Hall of Fame, its subtitle, Help's title, intro, headings, text, bold and links all 4.5:1+ (lowest: " + Object.keys(worst).map((k) => k + " " + worst[k]).join(", ") + ")", !low.length && Object.keys(worst).length === 8, low);
   // 🎮 the clicker's line in words
   const clicker = await page.evaluate(() => document.getElementById("voice-clicker-status").textContent);
   check("🎤 Voice Control's clicker line in words, not the raw key voice.clickerNone", /Bluetooth/.test(clicker) && !/voice\./.test(clicker), clicker);

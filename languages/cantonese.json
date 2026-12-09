@@ -4587,5 +4587,6 @@
   "dayNotes.previewSend": "📧 電郵 · 📱 短訊 · 📤 分享",
   "dayNotes.previewNoteCopy": "「📋 複製報告」複製嘅內容。喺每個字一樣闊嘅地方，啲欄先會對齊。",
   "dayNotes.previewNoteSend": "電郵、短訊同分享會傳送嘅內容。表格啲欄喺訊息入面對唔齊，所以呢個格式會用簡單列表送出 - 揀「詳細」就會用返佢自己嘅版面。",
-  "dayNotes.previewNoteSame": "複製、電郵、短訊同分享都係傳送呢個內容。"
+  "dayNotes.previewNoteSame": "複製、電郵、短訊同分享都係傳送呢個內容。",
+  "theme.waterGlass": "💧 水"
 }

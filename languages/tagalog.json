@@ -4587,5 +4587,6 @@
   "dayNotes.previewSend": "📧 Email · 📱 Text · 📤 I-share",
   "dayNotes.previewNoteCopy": "Ito ang kinokopya ng 📋 I-copy ang Report. Nagpapantay ang mga column nito kung saan pare-pareho ang lapad ng mga letra.",
   "dayNotes.previewNoteSend": "Ito ang ipinapadala ng Email, Text at I-share. Hindi nagpapantay ang mga column ng table sa isang mensahe, kaya simpleng listahan ang lumalabas sa format na ito - piliin ang Detalyado para ipadala ang sarili nitong ayos.",
-  "dayNotes.previewNoteSame": "Ito ang ipinapadala ng Kopya, Email, Text at I-share."
+  "dayNotes.previewNoteSame": "Ito ang ipinapadala ng Kopya, Email, Text at I-share.",
+  "theme.waterGlass": "💧 Tubig"
 }

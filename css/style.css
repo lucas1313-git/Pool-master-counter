@@ -1,5 +1,5 @@
 /* ---------- Themes ----------
-   Nineteen self-contained palettes (colors + font family — no network
+   Twenty self-contained palettes (colors + font family — no network
    fonts, everything falls back through system font stacks so the app
    stays fully offline-capable). Bare :root is "Crimson Felt", the
    original look and the default; the rest override via
@@ -546,6 +546,121 @@
     linear-gradient(160deg, #ffffff 0%, #f3f8ed 50%, #eef4e5 100%);
 }
 
+/* 💧 Water (2026-12-09, the owner: "I would like a "water theme" similar to the iOS water so users feel a lesser
+   difference with the rest of the ipad"): the look of iPadOS's glass - the system's own font, its blue, big round
+   corners, and panels of translucent glass (blurred, a bright edge, a soft shadow) over a pale, watery backdrop.
+   The tokens stay plain colours (what the contrast checks and the pictures read); the glass itself is in the
+   rules that follow, and only where the browser can blur what's behind (@supports) - elsewhere the same panels
+   are simply near-white. */
+:root[data-theme="water-glass"] {
+  --bg: #e9f2fa;
+  --bg-panel: #f6fafd;
+  --bg-card: #ffffff;
+  --felt: #dcecfa;
+  --felt-light: #eef6fd;
+  --accent: #0a6cdc;
+  --accent-dark: #084fa3;
+  --danger: #d1281f;
+  --danger-dark: #a01c15;
+  --info: #0b78b8;
+  --info-dark: #085a8a;
+  --text: #0b1b2e;
+  --text-dim: #44586f;
+  --border: #c3d5e6;
+  --bg-glow: #d3e7f8;
+  --radius: 22px;
+  --on-accent: #ffffff;
+  --on-felt-light: #0b1b2e;
+  --graph-bg: rgba(10, 108, 220, 0.07);
+  --font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, "Helvetica Neue", Helvetica, Arial, sans-serif;
+  color-scheme: light;
+  /* light through shallow water: three soft pools of colour over a pale sky */
+  --body-surface:
+    radial-gradient(120% 70% at 0% 0%, #bfe1ff 0%, rgba(191, 225, 255, 0) 60%),
+    radial-gradient(90% 60% at 100% 8%, #c6f0ec 0%, rgba(198, 240, 236, 0) 58%),
+    radial-gradient(110% 70% at 50% 108%, #d5dcff 0%, rgba(213, 220, 255, 0) 62%),
+    linear-gradient(180deg, #edf5fb 0%, #dfeaf5 100%);
+  --panel-surface: linear-gradient(180deg, #ffffff 0%, #f1f7fc 100%);
+  --btn-primary-surface: linear-gradient(180deg, #2a86ec 0%, #0a6cdc 100%);
+  --modal-surface: linear-gradient(180deg, #ffffff 0%, #eef5fb 100%);
+}
+:root[data-theme="water-glass"] body {
+  background-attachment: fixed;
+}
+/* the glass's edge and depth, wherever it's a surface of its own */
+:root[data-theme="water-glass"] .panel,
+:root[data-theme="water-glass"] .confirm-modal-card,
+:root[data-theme="water-glass"] .player-panel {
+  border-color: rgba(255, 255, 255, 0.85);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 -1px 0 rgba(255, 255, 255, 0.35), 0 10px 30px rgba(18, 62, 112, 0.1), 0 1px 2px rgba(18, 62, 112, 0.08);
+}
+:root[data-theme="water-glass"] .confirm-modal-card {
+  border-width: 1px;
+}
+/* buttons, pickers and boxes: capsules and soft squares, as the system draws them */
+:root[data-theme="water-glass"] .btn,
+:root[data-theme="water-glass"] .board-topbar-btn {
+  border-radius: 999px;
+}
+:root[data-theme="water-glass"] .btn-primary {
+  border-color: rgba(255, 255, 255, 0.35);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 4px 14px rgba(10, 108, 220, 0.28);
+}
+:root[data-theme="water-glass"] .btn-ghost,
+:root[data-theme="water-glass"] .board-topbar-btn {
+  background: rgba(255, 255, 255, 0.7);
+  color: var(--text);
+  border-color: rgba(255, 255, 255, 0.9);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 2px 8px rgba(18, 62, 112, 0.1);
+}
+:root[data-theme="water-glass"] input[type="text"],
+:root[data-theme="water-glass"] input[type="number"],
+:root[data-theme="water-glass"] input[type="email"],
+:root[data-theme="water-glass"] input[type="tel"],
+:root[data-theme="water-glass"] input[type="password"],
+:root[data-theme="water-glass"] select,
+:root[data-theme="water-glass"] textarea {
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.86);
+}
+/* the score cards: the + a deep-blue lozenge with light on its upper edge, ⇄ a glass capsule */
+:root[data-theme="water-glass"] .btn-ball {
+  border-radius: 18px;
+}
+:root[data-theme="water-glass"] .btn-ball.plus {
+  /* (never lighter than --plus-bg: its white + reads at 7:1 on every part of it) */
+  background: linear-gradient(180deg, var(--plus-bg) 0%, color-mix(in srgb, var(--plus-bg) 84%, #000000) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 6px 18px rgba(8, 84, 171, 0.25);
+}
+:root[data-theme="water-glass"] .card-plus-zone .btn-ball.plus {
+  border-radius: 26px;
+}
+:root[data-theme="water-glass"] .card-swap-btn {
+  background: rgba(255, 255, 255, 0.72);
+  border-color: rgba(255, 255, 255, 0.95);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 2px 8px rgba(18, 62, 112, 0.12);
+}
+:root[data-theme="water-glass"] .win-banner {
+  border-radius: 22px;
+}
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  :root[data-theme="water-glass"] {
+    --panel-surface: linear-gradient(180deg, rgba(255, 255, 255, 0.74) 0%, rgba(255, 255, 255, 0.54) 100%);
+    --modal-surface: linear-gradient(180deg, rgba(255, 255, 255, 0.9) 0%, rgba(244, 249, 253, 0.8) 100%);
+  }
+  :root[data-theme="water-glass"] .panel,
+  :root[data-theme="water-glass"] .confirm-modal-card {
+    -webkit-backdrop-filter: blur(22px) saturate(170%);
+    backdrop-filter: blur(22px) saturate(170%);
+  }
+  :root[data-theme="water-glass"] .btn-ghost,
+  :root[data-theme="water-glass"] .board-topbar-btn {
+    background: rgba(255, 255, 255, 0.55);
+    -webkit-backdrop-filter: blur(14px) saturate(170%);
+    backdrop-filter: blur(14px) saturate(170%);
+  }
+}
+
 :root[data-theme="blackout-contrast"] {
   --bg: #000000;
   --bg-panel: #0a0a0a;
@@ -693,6 +808,14 @@
   --score-fg: #2a3620;
   --card-text: #2c3724;
   --card-label: #2e3427;
+}
+:root[data-theme="water-glass"] {
+  /* (the card itself whiter than the theme's felt - glass with light in it: more room for the dark digits, not less) */
+  --card-top: #fbfdff;
+  --card-bottom: #e4f0fb;
+  --plus-bg: #0854ab;
+  --score-fg: #043062;
+  --card-label: #273240;
 }
 :root[data-theme="blackout-contrast"] {
   --card-label: #d1d1d1;

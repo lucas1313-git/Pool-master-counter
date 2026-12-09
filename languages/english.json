@@ -4587,5 +4587,6 @@
   "dayNotes.previewSend": "📧 Email · 📱 Text · 📤 Share",
   "dayNotes.previewNoteCopy": "What 📋 Copy Report copies. Its columns line up where the letters are all the same width.",
   "dayNotes.previewNoteSend": "What Email, Text and Share send. A table's columns don't line up in a message, so this format goes out as a plain list - pick Detailed to send its own layout.",
-  "dayNotes.previewNoteSame": "What Copy, Email, Text and Share all send."
+  "dayNotes.previewNoteSame": "What Copy, Email, Text and Share all send.",
+  "theme.waterGlass": "💧 Water"
 }

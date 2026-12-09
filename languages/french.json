@@ -4587,5 +4587,6 @@
   "dayNotes.previewSend": "📧 E-mail · 📱 SMS · 📤 Partager",
   "dayNotes.previewNoteCopy": "Ce que 📋 Copier le rapport copie. Ses colonnes s'alignent là où les lettres ont toutes la même largeur.",
   "dayNotes.previewNoteSend": "Ce qu'envoient E-mail, SMS et Partager. Les colonnes d'un tableau ne s'alignent pas dans un message : ce format part donc en simple liste - choisissez Détaillé pour envoyer sa propre mise en page.",
-  "dayNotes.previewNoteSame": "Ce qu'envoient Copier, E-mail, SMS et Partager."
+  "dayNotes.previewNoteSame": "Ce qu'envoient Copier, E-mail, SMS et Partager.",
+  "theme.waterGlass": "💧 Eau"
 }

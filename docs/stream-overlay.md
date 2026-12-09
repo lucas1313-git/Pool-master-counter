@@ -51,7 +51,7 @@ key). The overlay is just another source in the scene.
 | `layout=lower` | a lower third across the bottom of a 16:9 picture (the default) |
 | `layout=vertical` | the scoreboard stacked for a 9:16 picture |
 | `pos=top` | at the top instead of the bottom |
-| `theme=emerald-rail` | one of the app's 19 themes (`crimson-felt`, `emerald-rail`, `neon-arcade`, `midnight-ivory`, `sunset-chalk`, `obsidian-break`, `sunset-blaze`, `red-and-pink`, `gold-mine`, `rock-and-roll`, `copper-shine`, `daybreak-chalk`, `pearl-lounge`, `sunrise-glow`, `stainless-steel`, `opal-shimmer`, `flowery-forest`, `blackout-contrast`, `paper-contrast`); without it, the scoring device's theme |
+| `theme=emerald-rail` | one of the app's 20 themes (`crimson-felt`, `emerald-rail`, `neon-arcade`, `midnight-ivory`, `sunset-chalk`, `obsidian-break`, `sunset-blaze`, `red-and-pink`, `gold-mine`, `rock-and-roll`, `copper-shine`, `daybreak-chalk`, `pearl-lounge`, `sunrise-glow`, `stainless-steel`, `opal-shimmer`, `flowery-forest`, `water-glass`, `blackout-contrast`, `paper-contrast`); without it, the scoring device's theme |
 | `lang=french` | `english` (default), `french`, `spanish`, `tagalog`, `cantonese` |
 | `break=winner` | the last rack's winner breaks (the default); the first rack says "Lag for the break" |
 | `break=alternate` | the two players take turns, the left one on rack 1 — add `first=2` when the right one won the lag |
