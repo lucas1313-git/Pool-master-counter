@@ -80,7 +80,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
-<link rel="stylesheet" href="css/style.css?v=20261209g">
+<link rel="stylesheet" href="css/style.css?v=20261209h">
 <script>
   // Applied synchronously, before the stylesheet paints, so a saved theme
   // never flashes the default look first.
@@ -1724,6 +1724,24 @@
 </div>
 
 <!-- 🌙 End night: tonight in one sheet, one Share - archived as it opens (js/app.js openEndNight) -->
+<!-- 📤 a league week's report: team matches, every match, the standings, tonight's best -->
+<div id="league-report-overlay" class="confirm-modal-overlay board-sheet-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="league-report-title">
+  <div class="confirm-modal-card board-sheet league-report-sheet">
+    <div class="board-sheet-head">
+      <h3 class="confirm-modal-title" id="league-report-title" data-i18n="leagueReport.sheetTitle">📤 League report</h3>
+      <button type="button" class="board-sheet-close" id="btn-league-report-close" data-i18n-aria-label="common.close" aria-label="Close">×</button>
+    </div>
+    <label class="gs-row league-report-week-row"><span class="gs-label" data-i18n="leagueReport.weekLabel">Week</span> <select id="league-report-week"></select></label>
+    <div class="board-sheet-body league-report-body" id="league-report-body"></div>
+    <div class="confirm-modal-actions board-sheet-foot league-report-actions">
+      <button type="button" id="btn-league-report-share" class="btn btn-primary" data-i18n="endNight.share">📤 Share</button>
+      <button type="button" id="btn-league-report-copy" class="btn btn-ghost" data-i18n="dayNotes.copyReport">📋 Copy Report</button>
+      <button type="button" id="btn-league-report-print" class="btn btn-ghost" data-i18n="dayNotes.printReport">🖨️ Print Report</button>
+      <button type="button" id="btn-league-report-done" class="btn btn-ghost" data-i18n="endNight.done">Done</button>
+    </div>
+  </div>
+</div>
+
 <div id="end-night-overlay" class="confirm-modal-overlay board-sheet-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="end-night-title">
   <div class="confirm-modal-card board-sheet end-night-sheet">
     <div class="board-sheet-head">
@@ -3405,6 +3423,7 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
         <strong id="league-season-week"></strong>
         <button type="button" id="btn-league-next-week" class="btn btn-ghost" data-i18n="league.nextWeek">➕ Next week</button>
         <button type="button" id="btn-league-new-season" class="btn btn-ghost" data-i18n="league.newSeason">🆕 New season</button>
+        <button type="button" id="btn-league-report" class="btn btn-primary" data-i18n="leagueReport.button">📤 Night report</button>
         <label for="league-season-select" data-i18n="league.seasonFilterLabel">Show</label>
         <select id="league-season-select"></select>
       </div>
@@ -3713,39 +3732,39 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
 
 <div id="day-report-print-view" class="hidden"></div>
 
-<script src="js/analytics.js?v=20261209g"></script>
-<script src="js/pairing.js?v=20261209g"></script>
-<script src="js/big-store.js?v=20261209g"></script>
+<script src="js/analytics.js?v=20261209h"></script>
+<script src="js/pairing.js?v=20261209h"></script>
+<script src="js/big-store.js?v=20261209h"></script>
 <script src="js/cloud-sync.js?v=20261208roles1"></script>
-<script src="js/mp4-clip.js?v=20261209g"></script>
-<script src="js/recording-consent.js?v=20261209g"></script>
-<script src="js/local-recorder.js?v=20261209g"></script>
-<script src="js/lib/pool-day.js?v=20261209g"></script>
-<script src="js/lib/race-math.js?v=20261209g"></script>
-<script src="js/lib/leaderboard-methods.js?v=20261209g"></script>
-<script src="js/lib/pdf-images.js?v=20261209g"></script>
-<script src="js/lib/history-charts.js?v=20261209g"></script>
-<script src="js/lib/handicaps.js?v=20261209g"></script>
-<script src="js/lib/brackets.js?v=20261209g"></script>
-<script src="js/lib/league.js?v=20261209g"></script>
-<script src="js/lib/events.js?v=20261209g"></script>
-<script src="js/lib/chips.js?v=20261209g"></script>
-<script src="js/lib/highlights.js?v=20261209g"></script>
-<script src="js/lib/score-bug.js?v=20261209g"></script>
-<script src="js/lib/payouts.js?v=20261209g"></script>
-<script src="js/lib/night-timeline.js?v=20261209g"></script>
-<script src="js/lib/day-races.js?v=20261209g"></script>
-<script src="js/night-map.js?v=20261209g"></script>
-<script src="js/night-braid.js?v=20261209g"></script>
-<script src="js/night-play.js?v=20261209g"></script>
+<script src="js/mp4-clip.js?v=20261209h"></script>
+<script src="js/recording-consent.js?v=20261209h"></script>
+<script src="js/local-recorder.js?v=20261209h"></script>
+<script src="js/lib/pool-day.js?v=20261209h"></script>
+<script src="js/lib/race-math.js?v=20261209h"></script>
+<script src="js/lib/leaderboard-methods.js?v=20261209h"></script>
+<script src="js/lib/pdf-images.js?v=20261209h"></script>
+<script src="js/lib/history-charts.js?v=20261209h"></script>
+<script src="js/lib/handicaps.js?v=20261209h"></script>
+<script src="js/lib/brackets.js?v=20261209h"></script>
+<script src="js/lib/league.js?v=20261209h"></script>
+<script src="js/lib/events.js?v=20261209h"></script>
+<script src="js/lib/chips.js?v=20261209h"></script>
+<script src="js/lib/highlights.js?v=20261209h"></script>
+<script src="js/lib/score-bug.js?v=20261209h"></script>
+<script src="js/lib/payouts.js?v=20261209h"></script>
+<script src="js/lib/night-timeline.js?v=20261209h"></script>
+<script src="js/lib/day-races.js?v=20261209h"></script>
+<script src="js/night-map.js?v=20261209h"></script>
+<script src="js/night-braid.js?v=20261209h"></script>
+<script src="js/night-play.js?v=20261209h"></script>
 <script src="js/lib/rating.js?v=20261207rating1"></script>
-<script src="js/app.js?v=20261209g"></script>
-<script src="js/camera-client.js?v=20261209g"></script>
-<script src="js/voice.js?v=20261209g"></script>
+<script src="js/app.js?v=20261209h"></script>
+<script src="js/camera-client.js?v=20261209h"></script>
+<script src="js/voice.js?v=20261209h"></script>
 <script>
   // The app opens with no network (sw.js, P21) - on http(s) only, not in the iOS app
   if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol) && !(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) {
-    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261209g").catch(function () {}); });
+    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261209h").catch(function () {}); });
   }
 </script>
 </body>

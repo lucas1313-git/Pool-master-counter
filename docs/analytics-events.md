@@ -125,7 +125,7 @@ User properties on every hit: `app_version` (the build, e.g. `20261207f`), `ui_l
 | Event | When it fires | Parameters |
 |---|---|---|
 | `night_ended` | 🌙 End night is opened (tonight's standings shown) | `count` (games tonight), `players_count` |
-| `day_report_shared` | the day report goes out - never to whom | `method` (`copy`, `email`, `sms`, `share`, `csv`, `pdf` - printed, `image` - the colourful report), `via` (`day_report`, `end_night` - its 📤, `image` or `share`), `kind` (`day_report` only: `text`, `attachments` - the backup or the picture attached) |
+| `day_report_shared` | the day report goes out - never to whom | `method` (`copy`, `email`, `sms`, `share`, `csv`, `pdf` - printed, `image` - the colourful report), `via` (`day_report`, `end_night` - its 📤, `image` or `share`, `league_report` - the League page's 📤 Night report), `kind` (`day_report` only: `text`, `attachments` - the backup or the picture attached) |
 | `report_archived` | tonight's report goes into the Report Archive for the first time | `players_count` |
 | `player_report_shared` | 📤 a player's report PDF is made | `method` (`pdf`) |
 | `night_3d_shared` | 🧊 the night in 3D: its picture or video saved or shared | `kind` (`picture`, `video`), `choice` (the view: `map`, `braid`) |

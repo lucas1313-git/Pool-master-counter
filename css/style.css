@@ -13263,6 +13263,59 @@ body.network-guest-mode #league-add-member-contact-fields {
   gap: 10px;
   align-items: center;
 }
+/* 📤 a league week's report (the League page's Night report) */
+.league-report-sheet {
+  max-width: 760px;
+  max-height: calc(100vh - 40px);
+  max-height: calc(100dvh - 40px);
+}
+.league-report-week-row {
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.league-report-body h4,
+.league-report-body h3 {
+  margin: 10px 0 4px;
+}
+.league-report-body .league-report-title {
+  font-size: 1.2rem;
+  color: var(--accent);
+  margin-top: 0;
+}
+.league-report-body p {
+  margin: 4px 0;
+}
+.league-report-body ul {
+  margin: 0 0 6px;
+  padding-left: 20px;
+}
+.league-report-team-scores li {
+  font-weight: 800;
+  font-size: 1.1rem;
+}
+.league-report-group {
+  font-weight: 700;
+  color: var(--text-dim);
+}
+.league-report-table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.league-report-table th,
+.league-report-table td {
+  text-align: left;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+}
+.league-report-actions {
+  flex-wrap: wrap;
+}
+.end-night-league-score {
+  font-weight: 800;
+}
+
 /* 🏆 Teams first: the team standings table above the players' */
 .league-team-standings-wrap {
   margin: 6px 0 4px;

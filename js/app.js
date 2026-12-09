@@ -9086,9 +9086,10 @@
       body.appendChild(el);
       return el;
     };
-    if (!data.players.length) {
+    var leagueNights = leagueNightsOn(day);
+    if (!data.players.length && !leagueNights.length) {
       add("gs-note", T("endNight.nothing"));
-    } else {
+    } else if (data.players.length) {
       var games = data.games.length;
       add("end-night-line", TP("endNight.games", games, { n: games }));
       // the MVP: most wins, then fewest losses, then the best rating change
@@ -9118,7 +9119,19 @@
         data.matchups.forEach(function (m) { add("end-night-line", formatReportMatchupLine(m)); });
       }
     }
-    document.getElementById("btn-end-night-share").disabled = !data.players.length;
+    // 🏅 a league night tonight: its team matches and a share of its report
+    leagueNights.forEach(function (n) {
+      var rep = buildLeagueReport(n.league, n.season, n.week, { dateStr: day });
+      add("end-night-heading", T("endNight.leagueHeading", { league: n.league.name, period: T("league.seasonWeekOption", { season: n.season, week: n.week }) }));
+      var count = rep.groups.reduce(function (a, g) { return a + g.matches.length; }, 0) + rep.others.length;
+      add("end-night-line", TP("endNight.leagueMatches", count, { n: count }));
+      rep.groups.forEach(function (g) { add("end-night-line end-night-league-score", g.score); });
+      if (rep.top.length) add("end-night-mvp", T("endNight.leagueBest", { name: rep.top[0].name, won: rep.top[0].won, lost: rep.top[0].lost }));
+    });
+    document.getElementById("btn-end-night-share").disabled = !data.players.length && !leagueNights.length;
+    // (the picture card is the board's night - none for a league night alone)
+    var pictureRow = document.querySelector("#end-night-overlay .end-night-picture");
+    if (pictureRow) pictureRow.classList.toggle("hidden", !data.players.length);
     endNightOverlay.classList.remove("hidden");
     trackAction("night_ended", function () { return { count: data.games.length, players_count: data.players.length }; });
   }
@@ -9128,10 +9141,10 @@
   // one Share: the report's text, and the picture card if ticked
   function shareEndNight() {
     var day = reportDayStr();
-    var text = buildDayReportTextForSharing(day);
+    var text = withLeagueNights(day, buildDayReportTextForSharing(day));
     commitLeaderboardSnapshot();
     var files = [];
-    if (document.getElementById("end-night-picture").checked) {
+    if (document.getElementById("end-night-picture").checked && computeDayReportData(day).players.length) {
       try {
         var blob = dataUrlToBlob(buildReportCanvasFromData(computeReportImageData(day)).toDataURL("image/png"));
         if (blob) files.push(new File([blob], "pool-master-counter-report-" + day + ".png", { type: "image/png" }));
@@ -13991,12 +14004,16 @@
   // a race ended too - not a "today" of just the games still on the board.
   function reportDayStr() {
     var today = todayDateStr();
-    if (computeDayReportData(today, true).players.length) return today;
+    if (computeDayReportData(today, true).players.length || leagueNightsOn(today).length) return today;
     var dayAgo = Date.now() - 24 * 60 * 60 * 1000;
     var lastNight = localDateStrFromTs(dayAgo);
     if (lastNight === today) return today;
     var cutoff = new Date(dayAgo).toISOString();
-    return computeDayReportData(lastNight, true).games.some(function (g) { return g.ts >= cutoff; }) ? lastNight : today;
+    // (a league night counts too)
+    var leagueLastNight = (LEAGUES || []).some(function (l) {
+      return (l.matches || []).some(function (m) { return m.ts && m.ts >= cutoff && localDateStrFromTs(m.ts) === lastNight; });
+    });
+    return leagueLastNight || computeDayReportData(lastNight, true).games.some(function (g) { return g.ts >= cutoff; }) ? lastNight : today;
   }
   function computeDayReportDataNow(dateStr, exactDate, skipTs) {
     var names = getAllKnownPlayerNames();
@@ -15620,9 +15637,9 @@
   }
 
   function buildDayReportText(dateStr) {
-    if (dayReportFormat === "compact") return buildDayReportTextCompact(dateStr);
-    if (dayReportFormat === "detailed") return buildDayReportTextDetailed(dateStr);
-    return buildDayReportTextTable(dateStr);
+    if (dayReportFormat === "compact") return withLeagueNights(dateStr, buildDayReportTextCompact(dateStr));
+    if (dayReportFormat === "detailed") return withLeagueNights(dateStr, buildDayReportTextDetailed(dateStr));
+    return withLeagueNights(dateStr, buildDayReportTextTable(dateStr));
   }
 
   // Email Report/Text Report/Share Report used to ignore the "Report
@@ -15638,8 +15655,8 @@
   // one format that can actually change what gets shared; Table/
   // Compact still fall back to the alignment-free Plain layout.
   function buildDayReportTextForSharing(dateStr) {
-    if (dayReportFormat === "detailed") return buildDayReportTextDetailed(dateStr);
-    return buildDayReportTextPlain(dateStr);
+    if (dayReportFormat === "detailed") return withLeagueNights(dateStr, buildDayReportTextDetailed(dateStr));
+    return withLeagueNights(dateStr, buildDayReportTextPlain(dateStr));
   }
 
   // The Player Stats page and the All Players page filter by the same
@@ -15762,6 +15779,11 @@
     var parts = [];
     parts.push(data.games.length + " game" + (data.games.length === 1 ? "" : "s") + " today");
     parts.push(data.players.length + " player" + (data.players.length === 1 ? "" : "s"));
+    // (🏅 tonight's league matches: they're in the report too)
+    var leagueCount = leagueNightsOn(todayDateStr()).reduce(function (a, n) {
+      return a + (n.league.matches || []).filter(function (m) { return m.ts && localDateStrFromTs(m.ts) === todayDateStr(); }).length;
+    }, 0);
+    if (leagueCount) parts.push(TP("dayNotes.leagueMatches", leagueCount, { n: leagueCount }));
     parts.push(notes ? notes.length + " character note" : "no notes yet");
     setPanelSummary("day-notes-panel", parts.join(" · "));
   }
@@ -19947,6 +19969,302 @@
     renderLeaguePage();
     renderAll();
   }
+  // ---- 📤 The league night's report ----
+  // One week of a league (or one pool day's matches, for 🌙 End night and the
+  // Day Report): the team matches and their scores, every match under its
+  // team match, the teams' standings for the season so far (the players',
+  // in an open league) and tonight's best players. As text to share (a
+  // group chat), on screen, and printed.
+  // opts.dateStr: only that pool day's matches (else the whole week)
+  function buildLeagueReport(league, season, week, opts) {
+    opts = opts || {};
+    var inPeriod = function (x) {
+      if ((x.season || 1) !== season || (x.week || 1) !== week) return false;
+      return !opts.dateStr || localDateStrFromTs(x.ts || x.startedAt) === opts.dateStr;
+    };
+    var matches = (league.matches || []).filter(inPeriod).slice().sort(function (a, b) { return (a.ts || "").localeCompare(b.ts || ""); });
+    var matchIds = {};
+    matches.forEach(function (m) { if (m.teamMatchId) matchIds[m.teamMatchId] = true; });
+    var teamMatches = (league.teamMatches || []).filter(function (tm) { return matchIds[tm.id]; });
+    var teamName = function (id) { var t = findLeagueTeamById(league, id); return t ? t.name : "?"; };
+    var groups = teamMatches.map(function (tm) {
+      var r = teamMatchResult(league, tm);
+      return {
+        heading: T("leagueReport.teamMatchHeading", { teamA: teamName(tm.teamA), teamB: teamName(tm.teamB), table: tm.table }),
+        score: teamMatchScoreLine(league, tm) + (tm.endedAt ? "" : " " + T("leagueReport.stillGoing", { n: r.played, of: tm.planned })),
+        matches: matches.filter(function (m) { return m.teamMatchId === tm.id; })
+      };
+    });
+    var others = matches.filter(function (m) { return !m.teamMatchId || !teamMatches.some(function (tm) { return tm.id === m.teamMatchId; }); });
+    // tonight's best: points, then wins, then racks
+    var sums = {};
+    matches.forEach(function (m) {
+      [["playerA", "scoreA", "leaguePointsA"], ["playerB", "scoreB", "leaguePointsB"]].forEach(function (k) {
+        var n = m[k[0]];
+        var row = sums[n] || (sums[n] = { name: n, won: 0, lost: 0, points: 0, racks: 0 });
+        if (m.winner === n) row.won += 1; else row.lost += 1;
+        row.points += m[k[2]] || 0;
+        row.racks += m[k[1]] || 0;
+      });
+    });
+    var top = Object.keys(sums).map(function (n) { return sums[n]; }).filter(function (r) { return r.won > 0; }).sort(function (a, b) {
+      return b.points - a.points || b.won - a.won || b.racks - a.racks || a.name.localeCompare(b.name);
+    }).slice(0, 3);
+    var useTeams = league.teams.length && !league.isOpen;
+    var lastTs = matches.length ? matches[matches.length - 1].ts : null;
+    return {
+      league: league,
+      title: T("leagueReport.title", { league: league.name, period: T("league.seasonWeekOption", { season: season, week: week }) }),
+      dateLine: lastTs ? formatReportDateHeading(localDateStrFromTs(lastTs)) : "",
+      groups: groups,
+      others: others,
+      top: top,
+      teamRows: useTeams ? leagueTeamStandings(league, season) : [],
+      playerRows: useTeams ? [] : leagueStandingsSorted(league, leagueSeasonRows(league, season)).filter(function (m) { return m.matchesPlayed; }).slice(0, 10),
+      season: season,
+      week: week,
+      empty: !matches.length
+    };
+  }
+  // "Marc 2–1 Ben" (the winner first), a forfeit or no-show said
+  function leagueReportMatchLine(m) {
+    var aWon = m.winner === m.playerA;
+    var line = T("leagueReport.matchLine", { winner: m.winner, loser: aWon ? m.playerB : m.playerA, ws: aWon ? m.scoreA : m.scoreB, ls: aWon ? m.scoreB : m.scoreA });
+    if (m.kind) line += " (" + T(m.kind === "forfeit" ? "league.kindForfeit" : "league.kindNoShow") + ")";
+    return line;
+  }
+  function leagueReportTeamRowLine(r, i) {
+    return T("leagueReport.teamRow", {
+      rank: i + 1, team: r.name,
+      nights: r.nightsWon + "–" + r.nightsLost + (r.nightsTied ? "–" + r.nightsTied : ""),
+      matches: r.matchesWon + "–" + r.matchesLost, racks: r.racksFor + "–" + r.racksAgainst, points: r.points
+    });
+  }
+  function leagueReportText(rep) {
+    var lines = [rep.title];
+    if (rep.dateLine) lines.push(rep.dateLine);
+    lines.push("");
+    if (rep.empty) {
+      lines.push(T("leagueReport.nothing"));
+      return lines.join("\n");
+    }
+    if (rep.groups.length) {
+      lines.push(T("leagueReport.teamMatches"));
+      rep.groups.forEach(function (g) { lines.push(g.score); });
+      lines.push("");
+    }
+    lines.push(T("leagueReport.matches"));
+    rep.groups.forEach(function (g) {
+      lines.push(g.heading);
+      g.matches.forEach(function (m) { lines.push("• " + leagueReportMatchLine(m)); });
+    });
+    if (rep.others.length) {
+      if (rep.groups.length) lines.push(T("leagueReport.otherMatches"));
+      rep.others.forEach(function (m) { lines.push("• " + leagueReportMatchLine(m)); });
+    }
+    lines.push("");
+    if (rep.teamRows.length) {
+      lines.push(T("leagueReport.teamStandings", { season: rep.season }));
+      rep.teamRows.forEach(function (r, i) { lines.push(leagueReportTeamRowLine(r, i)); });
+      lines.push("");
+    } else if (rep.playerRows.length) {
+      lines.push(T("leagueReport.playerStandings", { season: rep.season }));
+      rep.playerRows.forEach(function (m, i) {
+        lines.push(T("leagueReport.playerRow", { rank: i + 1, name: m.name, won: m.matchesWon, lost: m.matchesPlayed - m.matchesWon, points: m.leaguePoints }));
+      });
+      lines.push("");
+    }
+    if (rep.top.length) {
+      lines.push(T("leagueReport.topPlayers"));
+      rep.top.forEach(function (r) { lines.push(T("leagueReport.topRow", { name: r.name, won: r.won, lost: r.lost, points: r.points })); });
+    }
+    return lines.join("\n").replace(/\n+$/, "");
+  }
+  // the same report as HTML: the League page's preview, and the printed page
+  function renderLeagueReportInto(container, rep, headingTag) {
+    var el = function (tag, cls, text) {
+      var e = document.createElement(tag);
+      if (cls) e.className = cls;
+      if (text !== undefined) e.textContent = text;
+      container.appendChild(e);
+      return e;
+    };
+    el(headingTag || "h2", "league-report-title", rep.title);
+    if (rep.dateLine) el("p", "print-report-date league-report-date", rep.dateLine);
+    if (rep.empty) {
+      el("p", "empty-hint", T("leagueReport.nothing"));
+      return;
+    }
+    if (rep.groups.length) {
+      el("h3", "league-report-heading", T("leagueReport.teamMatches"));
+      var ul = el("ul", "league-report-team-scores");
+      rep.groups.forEach(function (g) {
+        var li = document.createElement("li");
+        li.textContent = g.score;
+        ul.appendChild(li);
+      });
+    }
+    el("h3", "league-report-heading", T("leagueReport.matches"));
+    var addList = function (ms) {
+      var list = el("ul", "league-report-matches");
+      ms.forEach(function (m) {
+        var li = document.createElement("li");
+        li.textContent = leagueReportMatchLine(m);
+        list.appendChild(li);
+      });
+    };
+    rep.groups.forEach(function (g) {
+      el("p", "league-report-group", g.heading);
+      addList(g.matches);
+    });
+    if (rep.others.length) {
+      if (rep.groups.length) el("p", "league-report-group", T("leagueReport.otherMatches"));
+      addList(rep.others);
+    }
+    var table = function (heads, rows) {
+      var t = el("table", "print-report-table league-report-table");
+      var tr = document.createElement("tr");
+      heads.forEach(function (h) { var th = document.createElement("th"); th.textContent = h; tr.appendChild(th); });
+      t.appendChild(tr);
+      rows.forEach(function (cells) {
+        var r = document.createElement("tr");
+        cells.forEach(function (c) { var td = document.createElement("td"); td.textContent = c; r.appendChild(td); });
+        t.appendChild(r);
+      });
+    };
+    if (rep.teamRows.length) {
+      el("h3", "league-report-heading", T("leagueReport.teamStandings", { season: rep.season }));
+      table(["#", T("league.colTeam"), T("league.colTeamMatches"), T("league.colMatches"), T("league.colRacks"), T("league.colPoints")], rep.teamRows.map(function (r, i) {
+        return [String(i + 1), r.name, r.nightsWon + "–" + r.nightsLost + (r.nightsTied ? "–" + r.nightsTied : ""), r.matchesWon + "–" + r.matchesLost, r.racksFor + "–" + r.racksAgainst, String(r.points)];
+      }));
+    } else if (rep.playerRows.length) {
+      el("h3", "league-report-heading", T("leagueReport.playerStandings", { season: rep.season }));
+      table(["#", T("league.colMember"), T("league.colRecord"), T("league.colPoints")], rep.playerRows.map(function (m, i) {
+        return [String(i + 1), m.name, m.matchesWon + "–" + (m.matchesPlayed - m.matchesWon), String(m.leaguePoints)];
+      }));
+    }
+    if (rep.top.length) {
+      el("h3", "league-report-heading", T("leagueReport.topPlayers"));
+      var tl = el("ul", "league-report-top");
+      rep.top.forEach(function (r) {
+        var li = document.createElement("li");
+        li.textContent = T("leagueReport.topRow", { name: r.name, won: r.won, lost: r.lost, points: r.points });
+        tl.appendChild(li);
+      });
+    }
+  }
+  // Each league with matches on a pool day, and the week they were in
+  function leagueNightsOn(dateStr) {
+    var nights = [];
+    (LEAGUES || []).forEach(function (league) {
+      var seen = {};
+      (league.matches || []).forEach(function (m) {
+        if (!m.ts || localDateStrFromTs(m.ts) !== dateStr) return;
+        var key = (m.season || 1) + ":" + (m.week || 1);
+        if (seen[key]) return;
+        seen[key] = true;
+        nights.push({ league: league, season: m.season || 1, week: m.week || 1 });
+      });
+    });
+    return nights;
+  }
+  function leagueNightsReportText(dateStr) {
+    return leagueNightsOn(dateStr).map(function (n) {
+      return leagueReportText(buildLeagueReport(n.league, n.season, n.week, { dateStr: dateStr }));
+    }).join("\n\n");
+  }
+  // a day report's text with that day's league nights after it - or, with
+  // nothing else played that day, the league nights alone under its title
+  function withLeagueNights(dateStr, text) {
+    var leagueText = leagueNightsReportText(dateStr);
+    if (!leagueText) return text;
+    var data = computeDayReportData(dateStr);
+    if (!data.players.length && !data.tournaments.length) {
+      return ["🎱 " + T("report.title").toLocaleUpperCase(reportLocale()), formatReportDateHeading(dateStr), "", leagueText].join("\n");
+    }
+    return text + "\n\n" + leagueText;
+  }
+
+  // 📤 Night report on the League page: a week's report, to share, copy or print
+  var leagueReportOverlay = document.getElementById("league-report-overlay");
+  var leagueReportWeek = null; // "season:week" shown
+  function leagueReportWeeks(league) {
+    var weeks = [];
+    var seasons = {};
+    seasons[league.season] = true;
+    (league.matches || []).forEach(function (m) { seasons[m.season || 1] = true; });
+    Object.keys(seasons).map(Number).sort(function (a, b) { return a - b; }).forEach(function (season) {
+      var ws = leagueWeeksPlayed(league, season);
+      if (season === league.season && ws.indexOf(league.week) === -1) ws.push(league.week);
+      ws.forEach(function (w) { weeks.push(season + ":" + w); });
+    });
+    return weeks;
+  }
+  function currentLeagueReport() {
+    var league = findLeagueById(activeLeagueId);
+    if (!league || !leagueReportWeek) return null;
+    var parts = leagueReportWeek.split(":");
+    return buildLeagueReport(league, parseInt(parts[0], 10), parseInt(parts[1], 10));
+  }
+  function renderLeagueReportSheet() {
+    var league = findLeagueById(activeLeagueId);
+    var rep = currentLeagueReport();
+    var body = document.getElementById("league-report-body");
+    body.innerHTML = "";
+    if (!league || !rep) return;
+    var sel = document.getElementById("league-report-week");
+    sel.innerHTML = "";
+    leagueReportWeeks(league).forEach(function (v) {
+      var parts = v.split(":");
+      var o = document.createElement("option");
+      o.value = v;
+      o.textContent = T("league.seasonWeekOption", { season: parts[0], week: parts[1] });
+      sel.appendChild(o);
+    });
+    sel.value = leagueReportWeek;
+    renderLeagueReportInto(body, rep, "h4");
+    ["btn-league-report-share", "btn-league-report-copy", "btn-league-report-print"].forEach(function (id) {
+      document.getElementById(id).disabled = rep.empty;
+    });
+  }
+  // opens on this week - or last week's, when nothing's played this week yet
+  function openLeagueReport() {
+    var league = findLeagueById(activeLeagueId);
+    if (!league) return;
+    var weeks = leagueReportWeeks(league);
+    var thisWeek = league.season + ":" + league.week;
+    var played = function (v) { var p = v.split(":"); return !buildLeagueReport(league, parseInt(p[0], 10), parseInt(p[1], 10)).empty; };
+    leagueReportWeek = played(thisWeek) ? thisWeek : (weeks.filter(played).pop() || thisWeek);
+    renderLeagueReportSheet();
+    leagueReportOverlay.classList.remove("hidden");
+  }
+  function closeLeagueReport() {
+    leagueReportOverlay.classList.add("hidden");
+  }
+  function shareLeagueReport() {
+    var rep = currentLeagueReport();
+    if (!rep || rep.empty) return;
+    var text = leagueReportText(rep);
+    if (navigator.share) {
+      navigator.share({ title: rep.title, text: text }).catch(function (err) {
+        if (err && err.name === "AbortError") return;
+        copyReportToClipboard(text);
+      });
+    } else {
+      copyReportToClipboard(text);
+    }
+    trackAction("day_report_shared", function () { return { method: navigator.share ? "share" : "copy", via: "league_report" }; });
+  }
+  function printLeagueReport() {
+    var rep = currentLeagueReport();
+    if (!rep || rep.empty) return;
+    dayReportPrintView.innerHTML = "";
+    renderLeagueReportInto(dayReportPrintView, rep, "h1");
+    dayReportPrintView.classList.remove("hidden");
+    trackAction("day_report_shared", function () { return { method: "pdf", via: "league_report" }; });
+    window.print();
+  }
+
   function renderLeagueMatchList(league) {
     var section = document.getElementById("league-matches-section");
     var list = document.getElementById("league-match-list");
@@ -52019,7 +52337,21 @@
   });
 
   btnDayReportPrint.addEventListener("click", function () {
-    renderDayReportPrintView(reportDayChosen());
+    var printDay = reportDayChosen();
+    renderDayReportPrintView(printDay);
+    // 🏅 that day's league nights after it (alone, with nothing else played)
+    var printNights = leagueNightsOn(printDay);
+    if (printNights.length) {
+      var printData = computeDayReportData(printDay);
+      if (!printData.players.length && !printData.tournaments.length) {
+        [].forEach.call(dayReportPrintView.querySelectorAll("p"), function (para) {
+          if (para.textContent === T("report.noGames")) para.remove();
+        });
+      }
+      printNights.forEach(function (n) {
+        renderLeagueReportInto(dayReportPrintView, buildLeagueReport(n.league, n.season, n.week, { dateStr: printDay }), "h2");
+      });
+    }
     commitLeaderboardSnapshot();
     dayReportPrintView.classList.remove("hidden");
     trackDayReportShared("pdf");
@@ -52599,6 +52931,23 @@
     document.getElementById(id).addEventListener("change", function () { renderLeagueResultForm(findLeagueById(activeLeagueId)); });
   });
   document.getElementById("btn-league-result-save").addEventListener("click", submitLeagueResult);
+  // 📤 Night report
+  document.getElementById("btn-league-report").addEventListener("click", openLeagueReport);
+  document.getElementById("btn-league-report-close").addEventListener("click", closeLeagueReport);
+  document.getElementById("btn-league-report-done").addEventListener("click", closeLeagueReport);
+  document.getElementById("btn-league-report-share").addEventListener("click", shareLeagueReport);
+  document.getElementById("btn-league-report-copy").addEventListener("click", function () {
+    var rep = currentLeagueReport();
+    if (rep && !rep.empty) copyReportToClipboard(leagueReportText(rep));
+  });
+  document.getElementById("btn-league-report-print").addEventListener("click", printLeagueReport);
+  document.getElementById("league-report-week").addEventListener("change", function (e) {
+    leagueReportWeek = e.target.value;
+    renderLeagueReportSheet();
+  });
+  leagueReportOverlay.addEventListener("click", function (e) {
+    if (e.target === leagueReportOverlay) closeLeagueReport();
+  });
   btnTournamentAbandon.addEventListener("click", abandonTournament);
   document.getElementById("btn-stop-confirm").addEventListener("click", confirmStop);
   document.getElementById("btn-stop-cancel").addEventListener("click", closeStopSheet);

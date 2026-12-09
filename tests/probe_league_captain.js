@@ -251,6 +251,46 @@ const LKEY = "poolMasterCounter.leagues.v1";
   const tm2 = await page.evaluate((k) => { const l = JSON.parse(localStorage.getItem(k))[0]; const m = l.matches[l.matches.length - 1]; return { tmId: m.teamMatchId, open: l.teamMatches.filter((t) => !t.endedAt).map((t) => t.id) }; }, LKEY);
   check("a typed-in forfeit between the two teams counts for their team match", tm2.tmId && tm2.open.indexOf(tm2.tmId) !== -1, tm2);
 
+  // 7. 📤 The night report, 🌙 End night and the Day Report: a league night tonight, nothing else
+  const now = new Date().toISOString();
+  const pm = (id, a, b, sa, sb, pa, pb, tmId, extra) => Object.assign({ id, ts: now, playerA: a, playerB: b, scoreA: sa, scoreB: sb, targetA: 2, targetB: 2, winner: sa > sb ? a : b, leaguePointsA: pa, leaguePointsB: pb, season: 1, week: 1, teamMatchId: tmId }, extra || {});
+  const night = Object.assign({}, tm, {
+    id: "lgn", name: "Ligue du Mercredi", queueMode: "perTable", tableTeamAssignment: {}, week: 1,
+    teamMatches: [{ id: "tmA", season: 1, week: 1, table: "1", teamA: "t1", teamB: "t2", planned: 3, startedAt: now, endedAt: now }],
+    matches: [pm("m1", "Marc", "Ben", 2, 1, 2, 1, "tmA"), pm("m2", "Patrice", "Karim", 0, 2, 0, 3, "tmA"), pm("m3", "Julie", "Sophie", 2, 0, 3, 0, "tmA"), pm("m4", "Julie", "Ben", 2, 0, 3, 0, undefined, { kind: "forfeit" })]
+  });
+  await page.goto(BASE + "manifest.json");
+  await page.evaluate((k, l) => { localStorage.clear(); localStorage.setItem("poolMasterCounter.onboardingSeen.v1", "1"); localStorage.setItem(k, JSON.stringify([l])); }, LKEY, night);
+  await page.goto(BASE + "#league", { waitUntil: "networkidle2" });
+  await sleep(900);
+  await page.evaluate(() => { window.__shares = []; navigator.share = (d) => { window.__shares.push(d.text || ""); return Promise.resolve(); }; });
+  await tapEl("#btn-league-report"); await sleep(400);
+  const sheet = await page.evaluate(() => ({ open: !document.getElementById("league-report-overlay").classList.contains("hidden"), week: document.getElementById("league-report-week").value, text: document.getElementById("league-report-body").innerText }));
+  check("📤 Night report opens on this week", sheet.open && sheet.week === "1:1", sheet);
+  check("… the team match's score first", /TEAM MATCHES\s+Les Requins 2 – 1 Cue Brothers/.test(sheet.text), sheet.text.slice(0, 300));
+  check("… every match under its team match, the winner first", /Les Requins v Cue Brothers \(table 1\)\s+Marc 2–1 Ben\s+Karim 2–0 Patrice\s+Julie 2–0 Sophie/.test(sheet.text), sheet.text);
+  check("… a forfeit outside it, said", /Other matches\s+Julie 2–0 Ben \(Forfeit\)/.test(sheet.text), sheet.text);
+  check("… the teams' standings and tonight's best", /TEAM STANDINGS — SEASON 1/.test(sheet.text) && /BEST TONIGHT\s+Julie — 2–0 · points 6/.test(sheet.text), sheet.text);
+  await shot("cap-08-night-report");
+  await tapEl("#btn-league-report-share"); await sleep(300);
+  let shared = await page.evaluate(() => window.__shares[window.__shares.length - 1] || "");
+  check("📤 Share sends the report as text", /🏅 Ligue du Mercredi — Season 1 · Week 1/.test(shared) && /• Marc 2–1 Ben/.test(shared) && /1\. Les Requins — team matches 1–0 · matches 3–1 · racks 6–3 · points 8/.test(shared), shared);
+  await tapEl("#btn-league-report-done");
+  // 🌙 End night: no "no games" - the league night, its score, and its report shared
+  await page.goto(BASE, { waitUntil: "networkidle2" });
+  await sleep(800);
+  await page.evaluate(() => { window.__shares = []; navigator.share = (d) => { window.__shares.push(d.text || ""); return Promise.resolve(); }; });
+  await page.click("#btn-quick-settings");
+  await page.click("#btn-board-menu"); await sleep(250);
+  await page.evaluate(() => [...document.querySelectorAll("#board-menu-list .board-menu-row")].find((b) => b.dataset.menuKey === "menu.endNight").click());
+  await sleep(600);
+  const en = await page.evaluate(() => ({ text: [...document.getElementById("end-night-body").children].map((e) => e.textContent).join("\n"), shareOff: document.getElementById("btn-end-night-share").disabled }));
+  check("🌙 End night: the league night instead of 'No games tonight'", !/No games tonight/.test(en.text) && /Ligue du Mercredi — Season 1 · Week 1/.test(en.text) && /4 league matches tonight/.test(en.text) && /Les Requins 2 – 1 Cue Brothers/.test(en.text) && !en.shareOff, en);
+  await shot("cap-09-end-night");
+  await page.click("#btn-end-night-share"); await sleep(400);
+  shared = await page.evaluate(() => window.__shares[window.__shares.length - 1] || "");
+  check("… its 📤 Share: the league night, not an empty day", /Les Requins 2 – 1 Cue Brothers/.test(shared) && !/No games/.test(shared), shared.slice(0, 400));
+  await page.click("#btn-end-night-done");
   check("no page errors", errors.length === 0, errors);
   await browser.close();
   site.close();
