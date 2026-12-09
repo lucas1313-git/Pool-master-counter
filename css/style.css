@@ -722,6 +722,18 @@ html, body {
   min-height: 100%;
 }
 
+/* 🔠 Text size, A / A+ / A++ (js/app.js setTextSize - kept per device; 2026-12-09, the review: Gérard, 71, weak
+   eyes, an iPad - "most text 13-17 px; key lines 15 px", no setting, no pinch zoom). The app's words are in rem,
+   so the page's own size grows them all - sheets, menus, Help, the board's bar and labels; the board's digits fit
+   their card as always (fitScoreDigits). A percentage of the browser's own size, so a size set there still
+   counts. */
+html[data-text-size="large"] {
+  font-size: 115%;
+}
+html[data-text-size="larger"] {
+  font-size: 130%;
+}
+
 body {
   margin: 0;
   background: var(--body-surface);
@@ -13007,6 +13019,63 @@ body.bar-mode .player-panel.card-v2 .player-name-text::after {
   color: var(--text);
   font-size: 1.15rem;
   font-weight: 700;
+}
+/* 🔠 A / A+ / A++: three buttons, each letter at the size it gives (the first window, ☰ Menu, Help) */
+.text-size-pick {
+  display: inline-flex;
+  align-items: stretch;
+  border: 2px solid var(--border);
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--bg-panel);
+  flex: 0 0 auto;
+}
+.text-size-btn {
+  min-width: 56px;
+  min-height: 52px;
+  padding: 0 12px;
+  border: 0;
+  border-left: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+}
+.text-size-btn:first-child {
+  border-left: 0;
+}
+.text-size-btn[data-text-size="normal"] {
+  font-size: 1rem;
+}
+.text-size-btn[data-text-size="large"] {
+  font-size: 1.2rem;
+}
+.text-size-btn[data-text-size="larger"] {
+  font-size: 1.45rem;
+}
+.text-size-btn[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.help-text-size {
+  margin: 4px 0 10px;
+}
+/* (in ☰ Menu: a row of its own - the three keep their size at A++ too) */
+.board-menu-section-list > li.board-menu-text-size-item {
+  grid-column: 1 / -1;
+}
+.board-menu-text-size-row .text-size-pick {
+  align-self: flex-start;
+  max-width: 100%;
+}
+/* (at A+ / A++ on a screen that isn't tall, Help's head - the title, the sizes, the intro, the links - scrolls
+   away with the text instead of covering half of it; a tap outside, Escape or Back still closes Help) */
+@media (max-height: 1100px) {
+  html[data-text-size] .help-header {
+    position: static;
+  }
 }
 .first-run-names {
   display: flex;

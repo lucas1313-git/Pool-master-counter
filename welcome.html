@@ -17,6 +17,8 @@
      them, "What is Pool Master Counter?" - the marketing pages. Every button has its own id: its own named
      click in usage tracking (click_welcome_counter... js/analytics.js). -->
 <script>
+// 🔠 the app's text size here too (A / A+ / A++ - js/app.js setTextSize)
+try { var pmcTextSize = localStorage.getItem("poolMasterCounter.textSize.v1"); if (pmcTextSize === "large" || pmcTextSize === "larger") document.documentElement.setAttribute("data-text-size", pmcTextSize); } catch (e) {}
 // (an app added to a home screen before the move opens here - its start was index.html: on to the scoreboard)
 if ((window.matchMedia && matchMedia("(display-mode: standalone)").matches) || navigator.standalone) location.replace("play" + location.hash);
 </script>
@@ -79,6 +81,8 @@ if ((window.matchMedia && matchMedia("(display-mode: standalone)").matches) || n
   .welcome h1 { font-size: 2rem; margin: 14px 0 6px; overflow-wrap: anywhere; }
   .welcome .tagline { margin: 0 auto 22px; max-width: 30em; color: var(--text-dim); font-size: 1.02rem; }
 
+  html[data-text-size="large"] { font-size: 115%; }
+  html[data-text-size="larger"] { font-size: 130%; }
   /* 🌐 the language, on the page itself - no menu to open (2026-12-09, the review) */
   .welcome-lang { display: flex; align-items: center; justify-content: center; gap: 10px; margin: -6px 0 18px; }
   .welcome-lang-icon { font-size: 1.6rem; line-height: 1; }
@@ -168,10 +172,10 @@ if ((window.matchMedia && matchMedia("(display-mode: standalone)").matches) || n
   <a class="what-is" id="welcome-what-is" href="rack-em/" data-i18n="welcome.whatIs">❓ What is Pool Master Counter?</a>
   <p class="more"><a id="welcome-about" href="about" data-i18n="welcome.about">What it does</a></p>
 </main>
-<script src="js/camera-i18n.js?v=20261209g4"></script>
+<script src="js/camera-i18n.js?v=20261209g5"></script>
 <!-- 📊 usage tracking here too - the site's first page (the page views and named clicks: js/analytics.js) -->
 <script>window.PMC_PAGE = "home";</script>
-<script src="js/analytics.js?v=20261209g12"></script>
+<script src="js/analytics.js?v=20261209g13"></script>
 <script>
 // 🌐 the language picker: this page's language selected (the list as languages/manifest.json has it - the options
 // written above stay if it can't be read); a pick kept (the app's own key) and the page again in it

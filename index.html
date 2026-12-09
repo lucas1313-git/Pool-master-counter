@@ -80,7 +80,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
-<link rel="stylesheet" href="css/style.css?v=20261209g12">
+<link rel="stylesheet" href="css/style.css?v=20261209g13">
 <script>
   // Applied synchronously, before the stylesheet paints, so a saved theme
   // never flashes the default look first.
@@ -88,6 +88,9 @@
     try {
       var saved = localStorage.getItem("poolMasterCounter.theme.v1");
       if (saved) document.documentElement.setAttribute("data-theme", saved);
+      // 🔠 the text size too (A / A+ / A++ - js/app.js setTextSize)
+      var size = localStorage.getItem("poolMasterCounter.textSize.v1");
+      if (size === "large" || size === "larger") document.documentElement.setAttribute("data-text-size", size);
     } catch (e) {}
     // installed (home screen, desktop app window): the app's name alone in the title bar - the
     // longer title is for search results and browser tabs
@@ -1639,6 +1642,12 @@
          choice on the front page or first window"; js/app.js populateLanguageSelect, a pick reloads in it) -->
     <div class="first-run-prefs">
       <label class="lang-pick" for="first-run-language"><span class="lang-pick-icon" aria-hidden="true">🌐</span><select id="first-run-language" class="lang-pick-select" data-i18n-aria-label="header.language" aria-label="Language"></select></label>
+      <!-- 🔠 and the text size: A / A+ / A++ (js/app.js setTextSize - the same three in ☰ Menu and Help) -->
+      <div class="text-size-pick" role="group" data-i18n-aria-label="textSize.aria" aria-label="Text size">
+        <button type="button" class="text-size-btn" data-text-size="normal" data-i18n-aria-label="textSize.normal" aria-label="Normal text">A</button>
+        <button type="button" class="text-size-btn" data-text-size="large" data-i18n-aria-label="textSize.large" aria-label="Larger text">A+</button>
+        <button type="button" class="text-size-btn" data-text-size="larger" data-i18n-aria-label="textSize.larger" aria-label="Largest text">A++</button>
+      </div>
     </div>
     <label class="club-picker-row hidden"><span class="club-picker-icon" aria-hidden="true">🏛</span><select id="first-run-club-pick" class="club-picker" data-i18n-aria-label="clubPicker.aria" aria-label="The Club played for"></select></label>
     <div class="first-run-names">
@@ -2498,6 +2507,12 @@
     <div class="help-header">
       <button type="button" id="btn-help-close" class="wizard-close-btn" aria-label="Close help" data-i18n-aria-label="help.closeAriaLabel">×</button>
       <h2 class="help-title" data-i18n="help.title">❓ Help &amp; Guide</h2>
+      <!-- 🔠 bigger words right where they're read (2026-12-09, the review: Gérard, 71 - "Help is a wall of small text") -->
+      <div class="text-size-pick help-text-size" role="group" data-i18n-aria-label="textSize.aria" aria-label="Text size">
+        <button type="button" class="text-size-btn" data-text-size="normal" data-i18n-aria-label="textSize.normal" aria-label="Normal text">A</button>
+        <button type="button" class="text-size-btn" data-text-size="large" data-i18n-aria-label="textSize.large" aria-label="Larger text">A+</button>
+        <button type="button" class="text-size-btn" data-text-size="larger" data-i18n-aria-label="textSize.larger" aria-label="Largest text">A++</button>
+      </div>
       <p class="help-intro" data-i18n="help.intro">Everything the app can do, page by page. Opening Help jumps straight to the section for whatever page you're on — scroll up or down for the rest.</p>
 
       <nav class="help-nav">
@@ -3810,39 +3825,39 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
 
 <div id="day-report-print-view" class="hidden"></div>
 
-<script src="js/analytics.js?v=20261209g12"></script>
-<script src="js/pairing.js?v=20261209g12"></script>
-<script src="js/big-store.js?v=20261209g12"></script>
+<script src="js/analytics.js?v=20261209g13"></script>
+<script src="js/pairing.js?v=20261209g13"></script>
+<script src="js/big-store.js?v=20261209g13"></script>
 <script src="js/cloud-sync.js?v=20261208roles1"></script>
-<script src="js/mp4-clip.js?v=20261209g12"></script>
-<script src="js/recording-consent.js?v=20261209g12"></script>
-<script src="js/local-recorder.js?v=20261209g12"></script>
-<script src="js/lib/pool-day.js?v=20261209g12"></script>
-<script src="js/lib/race-math.js?v=20261209g12"></script>
-<script src="js/lib/leaderboard-methods.js?v=20261209g12"></script>
-<script src="js/lib/pdf-images.js?v=20261209g12"></script>
-<script src="js/lib/history-charts.js?v=20261209g12"></script>
-<script src="js/lib/handicaps.js?v=20261209g12"></script>
-<script src="js/lib/brackets.js?v=20261209g12"></script>
-<script src="js/lib/league.js?v=20261209g12"></script>
-<script src="js/lib/events.js?v=20261209g12"></script>
-<script src="js/lib/chips.js?v=20261209g12"></script>
-<script src="js/lib/highlights.js?v=20261209g12"></script>
-<script src="js/lib/score-bug.js?v=20261209g12"></script>
-<script src="js/lib/payouts.js?v=20261209g12"></script>
-<script src="js/lib/night-timeline.js?v=20261209g12"></script>
-<script src="js/lib/day-races.js?v=20261209g12"></script>
-<script src="js/night-map.js?v=20261209g12"></script>
-<script src="js/night-braid.js?v=20261209g12"></script>
-<script src="js/night-play.js?v=20261209g12"></script>
+<script src="js/mp4-clip.js?v=20261209g13"></script>
+<script src="js/recording-consent.js?v=20261209g13"></script>
+<script src="js/local-recorder.js?v=20261209g13"></script>
+<script src="js/lib/pool-day.js?v=20261209g13"></script>
+<script src="js/lib/race-math.js?v=20261209g13"></script>
+<script src="js/lib/leaderboard-methods.js?v=20261209g13"></script>
+<script src="js/lib/pdf-images.js?v=20261209g13"></script>
+<script src="js/lib/history-charts.js?v=20261209g13"></script>
+<script src="js/lib/handicaps.js?v=20261209g13"></script>
+<script src="js/lib/brackets.js?v=20261209g13"></script>
+<script src="js/lib/league.js?v=20261209g13"></script>
+<script src="js/lib/events.js?v=20261209g13"></script>
+<script src="js/lib/chips.js?v=20261209g13"></script>
+<script src="js/lib/highlights.js?v=20261209g13"></script>
+<script src="js/lib/score-bug.js?v=20261209g13"></script>
+<script src="js/lib/payouts.js?v=20261209g13"></script>
+<script src="js/lib/night-timeline.js?v=20261209g13"></script>
+<script src="js/lib/day-races.js?v=20261209g13"></script>
+<script src="js/night-map.js?v=20261209g13"></script>
+<script src="js/night-braid.js?v=20261209g13"></script>
+<script src="js/night-play.js?v=20261209g13"></script>
 <script src="js/lib/rating.js?v=20261207rating1"></script>
-<script src="js/app.js?v=20261209g12"></script>
-<script src="js/camera-client.js?v=20261209g12"></script>
-<script src="js/voice.js?v=20261209g12"></script>
+<script src="js/app.js?v=20261209g13"></script>
+<script src="js/camera-client.js?v=20261209g13"></script>
+<script src="js/voice.js?v=20261209g13"></script>
 <script>
   // The app opens with no network (sw.js, P21) - on http(s) only, not in the iOS app
   if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol) && !(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) {
-    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261209g12").catch(function () {}); });
+    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261209g13").catch(function () {}); });
   }
 </script>
 </body>

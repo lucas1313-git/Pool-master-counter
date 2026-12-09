@@ -3253,6 +3253,61 @@
     saveLanguageCodeToStorage(languageSelect.value);
     location.reload();
   });
+  // 🔠 Text size: A / A+ / A++ (2026-12-09, the review: Gérard, 71, weak eyes, on an iPad - "No text-size
+  // setting (most text 13-17 px; key lines 15 px)", and the page can't be pinched bigger). This device's own,
+  // like the theme (a backup carries it - deviceSettingKeys): the page's root size, 100 / 115 / 130 % (every rem
+  // grows - css/style.css), set before the page paints by index.html's head script. Three buttons wherever it
+  // helps - the first window, ☰ Menu › Settings, Help - all kept in step.
+  var TEXT_SIZE_KEY = "poolMasterCounter.textSize.v1";
+  var TEXT_SIZES = ["normal", "large", "larger"];
+  function currentTextSize() {
+    var v = null;
+    try { v = localStorage.getItem(TEXT_SIZE_KEY); } catch (e) {}
+    return TEXT_SIZES.indexOf(v) !== -1 ? v : "normal";
+  }
+  function setTextSize(size) {
+    if (TEXT_SIZES.indexOf(size) === -1) size = "normal";
+    try {
+      localStorage.setItem(TEXT_SIZE_KEY, size);
+    } catch (e) {
+      noteSaveFailure("text size", e);
+    }
+    if (size === "normal") document.documentElement.removeAttribute("data-text-size");
+    else document.documentElement.setAttribute("data-text-size", size);
+    syncTextSizePicks();
+    // (the board measured again at the new size: the digits in their cards, where the top bar ends)
+    try { window.dispatchEvent(new Event("resize")); } catch (e) {}
+  }
+  function syncTextSizePicks() {
+    var size = currentTextSize();
+    Array.prototype.forEach.call(document.querySelectorAll(".text-size-btn"), function (btn) {
+      btn.setAttribute("aria-pressed", btn.getAttribute("data-text-size") === size ? "true" : "false");
+    });
+  }
+  // (☰ Menu's own three, built with the menu)
+  function buildTextSizePick() {
+    var group = document.createElement("div");
+    group.className = "text-size-pick";
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-label", T("textSize.aria"));
+    [["normal", "A"], ["large", "A+"], ["larger", "A++"]].forEach(function (pair) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "text-size-btn";
+      btn.setAttribute("data-text-size", pair[0]);
+      btn.setAttribute("aria-label", T("textSize." + pair[0]));
+      btn.setAttribute("aria-pressed", pair[0] === currentTextSize() ? "true" : "false");
+      btn.textContent = pair[1];
+      group.appendChild(btn);
+    });
+    return group;
+  }
+  document.addEventListener("click", function (e) {
+    var btn = e.target && e.target.closest ? e.target.closest(".text-size-btn") : null;
+    if (btn) setTextSize(btn.getAttribute("data-text-size"));
+  });
+  syncTextSizePicks();
+
   // 🌐 on the first window: picked, kept, and the page again in it (the first window too - nothing typed yet
   // is lost but the two names)
   (function () {
@@ -9012,7 +9067,9 @@
         { icon: "🎨", key: "menu.theme", feature: "looks", select: "theme-select" },
         // (🌐 always here, whatever 🧩 Features hides - 2026-12-09, the review: in Basic, Gérard had no way to
         // French but 🧩 Features itself)
-        { icon: "🌐", key: "menu.language", select: "language-select" }
+        { icon: "🌐", key: "menu.language", select: "language-select" },
+        // (🔠 A / A+ / A++ - always here too; setTextSize)
+        { icon: "🔠", key: "menu.textSize", textSize: true }
       ] },
       { key: "menu.secData", items: [
         { icon: "💾", key: "menu.backup", feature: "backup", run: panel("backup-panel") },
@@ -9029,6 +9086,17 @@
 
   function boardMenuEntry(it) {
     var li = document.createElement("li");
+    if (it.textSize) {
+      li.className = "board-menu-select-item board-menu-text-size-item";
+      var sizeRow = document.createElement("div");
+      sizeRow.className = "board-menu-row board-menu-select-row board-menu-text-size-row";
+      var sizeText = document.createElement("span");
+      sizeText.textContent = it.icon + " " + T(it.key);
+      sizeRow.appendChild(sizeText);
+      sizeRow.appendChild(buildTextSizePick());
+      li.appendChild(sizeRow);
+      return li;
+    }
     if (it.select) {
       // the menu's own copy of the header's Theme / Language
       li.className = "board-menu-select-item";
@@ -25640,7 +25708,7 @@
   // (everything but videos goes in a backup: the camera page's room plan,
   // tags, map options and view, and Quick Game's race, too)
   function deviceSettingKeys() {
-    return ["poolMasterCounter.theme.v1", "poolMasterCounter.language.v1", "poolMasterCounter.focusMode", "poolMasterCounter.leagueFocusMode",
+    return ["poolMasterCounter.theme.v1", "poolMasterCounter.language.v1", "poolMasterCounter.textSize.v1", "poolMasterCounter.focusMode", "poolMasterCounter.leagueFocusMode",
       "poolMasterCounter.fargoEnabled.v1", "poolMasterCounter.queueSwapSticky.v1", "poolMasterCounter.dayReportFormat.v1", "poolMasterCounter.payoutPresets.v1", "poolMasterCounter.chipChart.v1",
       "poolMasterCounter.celebrations.v1", "poolMasterCounter.sounds.v1", "poolMasterCounter.soundVolume.v1",
       "poolMasterCounter.challongePrivate.v1", "poolMasterCounter.challongeVenue.v1",

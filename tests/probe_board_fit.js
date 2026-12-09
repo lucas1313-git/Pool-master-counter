@@ -8,8 +8,9 @@
 // - on each card the name, score and + stay inside it, the name above the score;
 // - a tall card (iPad landscape, 2 players) keeps its 130+ px +;
 // - no page errors.
+// - 🔠 --text=large / --text=larger: the same at A+ / A++ (the text size - js/app.js setTextSize).
 // Its own file server on 4351.
-// usage: node tests/probe_board_fit.js [screenshot dir]
+// usage: node tests/probe_board_fit.js [screenshot dir] [--text=large|larger]
 const puppeteer = require("puppeteer-core");
 const http = require("http");
 const fs = require("fs");
@@ -17,7 +18,8 @@ const path = require("path");
 const EXE = "/Users/lucmartin/.cache/puppeteer/chrome/mac_arm-154.0.8037.57/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
 const REPO = path.join(__dirname, "..");
 const PORT = 4351, BASE = "http://localhost:" + PORT + "/";
-const OUT = process.argv[2];
+const OUT = process.argv.slice(2).filter((a) => !/^--/.test(a))[0];
+const TEXT = (process.argv.slice(2).filter((a) => /^--text=/.test(a))[0] || "").slice(7);
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml" };
 let fails = 0;
 function check(label, ok, extra) { console.log((ok ? "PASS " : "FAIL ") + label + (extra !== undefined && !ok ? "  " + JSON.stringify(extra).slice(0, 900) : "")); if (!ok) fails++; }
@@ -56,12 +58,13 @@ const CASES = [{ n: 2 }, { n: 2, acts: true, cam: true }, { n: 2, acts: true, ca
     page.on("pageerror", (e) => errors.push(tag + ": " + e.message));
     await page.setViewport({ width: w, height: h, hasTouch: w < 1000, isMobile: w < 1000 });
     await page.goto(BASE + "manifest.json");
-    await page.evaluate((state) => {
+    await page.evaluate((state, text) => {
       localStorage.clear();
       localStorage.setItem("poolMasterCounter.onboardingSeen.v1", "1");
       localStorage.setItem("poolMasterCounter.migratedFromRepo.v1", "1");
       localStorage.setItem("poolMasterCounter.state.v2", state);
-    }, board(c));
+      if (text) localStorage.setItem("poolMasterCounter.textSize.v1", text);
+    }, board(c), TEXT);
     await page.goto(BASE, { waitUntil: "networkidle2" });
     await page.waitForFunction(() => document.getElementById("app").classList.contains("focus-mode"), { timeout: 10000 });
     await sleep(500);
