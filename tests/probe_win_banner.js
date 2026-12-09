@@ -101,7 +101,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await sleep(250);
     racks.push(Object.assign(await shown(), { underPlus: tap.under }));
     if (i === 3 && OUT) await page.screenshot({ path: path.join(OUT, "banner_rack3.png") });
-    if (i < 5) await sleep(500);
+    if (i < 5) await sleep(1000); // (a finger's next rack waits 1.5 s - js/app.js RACK_COOLDOWN_MS)
   }
   // (no popup with a rack: ⛰️ on the hill is the card's ribbon since the review of 2026-12-09 - the popup came back by
   // request 2026-11-19, then stacked on the rack's banner)
@@ -134,7 +134,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   // ---- Undo in the banner ----
   await fresh();
   await quickGame(5, "Kim", "Jo");
-  for (let i = 0; i < 3; i++) { await tapPlus("Kim"); await sleep(700); }
+  for (let i = 0; i < 3; i++) { await tapPlus("Kim"); await sleep(1300); }
   await page.click("#btn-win-banner-undo");
   await sleep(500);
   const undone = await st();
@@ -144,7 +144,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // ---- 🎱 Balls left ----
   await tapPlus("Kim");
-  await sleep(700);
+  await sleep(1300);
   const before = await page.evaluate(() => !!document.getElementById("win-banner-balls-value"));
   await page.click("#btn-win-banner-more");
   await sleep(200);
@@ -168,7 +168,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await page.goto(BASE, { waitUntil: "networkidle2" });
   await sleep(800);
   await tapPlus("Kim");
-  await sleep(700);
+  await sleep(1300);
   await tapPlus("Kim");
   await sleep(400);
   const bothShown = await shown();
@@ -180,7 +180,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await fresh({ "poolMasterCounter.celebrations.v1": "off" });
   await quickGame(2, "Kim", "Jo");
   await tapPlus("Kim");
-  await sleep(700);
+  await sleep(1300);
   await tapPlus("Kim");
   await sleep(1200);
   const off = await shown();

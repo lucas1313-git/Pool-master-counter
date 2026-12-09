@@ -47,7 +47,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
         localStorage.setItem("poolMasterCounter.state.v2", JSON.stringify({ players: ["Kim", "Jo"].map((n, i) => ({ id: "p" + i, name: n, playing: true, balls: 0 })), playerWins: {}, teamWins: {}, teamMvpWins: {}, gameHistory: [], gamesPlayedCount: 0, currentGame: { gameType: "8ball", target: 1, unit: "rack", mode: "individual" }, raceToWinsTarget: 3, rotation: { enabled: false, order: [], every: 1 } }));
       }, celebrations);
       await page.goto(BASE, { waitUntil: "networkidle2" });
-      await sleep(900);
+      await sleep(1700); // (a finger's next rack waits 1.5 s - js/app.js RACK_COOLDOWN_MS)
     };
     const plus = (name) => page.evaluate((name) => {
       const b = [...document.querySelectorAll("#scoreboard .btn-ball.plus")].find((x) => x.getAttribute("aria-label").endsWith(" for " + name));
@@ -65,7 +65,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     // ---- Kim's first rack: nothing; his second: on the hill ----
     await fresh("on");
     await tap("Kim");
-    await sleep(900);
+    await sleep(1700); // (a finger's next rack waits 1.5 s - js/app.js RACK_COOLDOWN_MS)
     const first = await popup();
     await tap("Kim");
     await sleep(150);
@@ -78,9 +78,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
     // ---- Jo on the hill too; a real tap on Kim's + ----
     await tap("Jo");
-    await sleep(900);
+    await sleep(1700); // (a finger's next rack waits 1.5 s - js/app.js RACK_COOLDOWN_MS)
     await tap("Jo");
-    await sleep(1000);
+    await sleep(1700);
     const joHill = await popup();
     await tap("Kim");
     await sleep(1500);
@@ -91,7 +91,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     // ---- the keypad: "1" then "+" score ----
     await fresh("on");
     await tap("Kim");
-    await sleep(900);
+    await sleep(1700); // (a finger's next rack waits 1.5 s - js/app.js RACK_COOLDOWN_MS)
     await tap("Kim");
     await sleep(1000);
     const kHill = await popup();
@@ -105,7 +105,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     // ---- ↩ Undo: the ribbon goes with the rack ----
     await fresh("on");
     await tap("Jo");
-    await sleep(900);
+    await sleep(1700); // (a finger's next rack waits 1.5 s - js/app.js RACK_COOLDOWN_MS)
     await tap("Jo");
     await sleep(1000);
     const wHill = await popup();
@@ -116,7 +116,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     // ---- Celebrations Off: the same ribbon ----
     await fresh("off");
     await tap("Kim");
-    await sleep(900);
+    await sleep(1700); // (a finger's next rack waits 1.5 s - js/app.js RACK_COOLDOWN_MS)
     await tap("Kim");
     await sleep(1300);
     const off = await popup();
