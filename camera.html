@@ -871,8 +871,8 @@
   </div>
 </div>
 
-<script src="js/camera-i18n.js?v=20261209g11"></script>
-<script src="js/pairing.js?v=20261209g11"></script>
+<script src="js/camera-i18n.js?v=20261209g12"></script>
+<script src="js/pairing.js?v=20261209g12"></script>
 <script src="camera/tfjs.js"></script>
 <script src="camera/pose-detection.js"></script>
 <script src="camera/osnet.js"></script>
@@ -7649,7 +7649,11 @@
   function speak(text) {
     try {
       if (!window.speechSynthesis) return;
-      window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+      // (in the page's language - its voice of that language, not an English one reading French: 2026-12-09, the review)
+      var u = new SpeechSynthesisUtterance(text);
+      var pageLang = document.documentElement.lang || "en";
+      u.lang = { yue: "zh-HK", tl: "fil-PH" }[pageLang] || pageLang;
+      window.speechSynthesis.speak(u);
     } catch (e) {}
   }
 

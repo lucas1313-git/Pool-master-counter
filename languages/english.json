@@ -1850,6 +1850,8 @@
   "keypad.voiceSampleText": "Hello, this is your selected voice.",
   "gameSetup.shotCounterHideAria": "Hide the shot timer",
   "keypad.voicePresetSiriFallback": "🗣️ Siri",
+  "keypad.voiceDevice": "🗣️ The device's voice",
+  "keypad.voiceNone": "This device has no voice for {{language}} yet: add one in its settings (Accessibility › Spoken Content, or Text-to-speech). Until then it picks one itself.",
   "scoreboard.racingToLabel": "→ Race to {{count}}",
   "scoreboard.racingToAria": "Race to how many wins",
   "gameSetup.shotCounterKillAria": "Turn off the shot timer completely",

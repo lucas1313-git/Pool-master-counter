@@ -1850,6 +1850,8 @@
   "keypad.voiceSampleText": "Kumusta, ito ang napili mong boses.",
   "gameSetup.shotCounterHideAria": "Itago ang timer",
   "keypad.voicePresetSiriFallback": "🗣️ Siri",
+  "keypad.voiceDevice": "🗣️ Boses ng device",
+  "keypad.voiceNone": "Wala pang boses para sa {{language}} ang device na ito: magdagdag sa settings nito (Accessibility › Spoken Content, o Text-to-speech). Habang wala pa, ito na ang pipili ng boses.",
   "scoreboard.racingToLabel": "→ Race to {{count}}",
   "scoreboard.racingToAria": "Race to ilang panalo",
   "gameSetup.shotCounterKillAria": "Patayin nang buo ang shot timer",

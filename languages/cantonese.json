@@ -1850,6 +1850,8 @@
   "keypad.voiceSampleText": "你好，呢個就係你揀嘅聲。",
   "gameSetup.shotCounterHideAria": "收埋個計時器",
   "keypad.voicePresetSiriFallback": "🗣️ Siri",
+  "keypad.voiceDevice": "🗣️ 裝置嘅聲音",
+  "keypad.voiceNone": "呢部裝置仲未有{{language}}嘅聲音：去佢嘅設定加一個（輔助使用 › 語音內容，或者文字轉語音）。未加之前，佢會自己揀一個。",
   "scoreboard.racingToLabel": "→ 搶 {{count}}",
   "scoreboard.racingToAria": "搶幾多局",
   "gameSetup.shotCounterKillAria": "完全閂咗個射球計時器",

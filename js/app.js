@@ -25646,6 +25646,8 @@
       "poolMasterCounter.challongePrivate.v1", "poolMasterCounter.challongeVenue.v1",
       "poolMasterCounter.dayReportAttachBackup.v1", "poolMasterCounter.dayReportAttachColorful.v1",
       "poolMasterCounter.keypadSpeechEnabled.v1", "poolMasterCounter.keypadSpeechVoicePreset.v1", "poolMasterCounter.keypadSpeechDelay.v1",
+      // (🔊 the voice picked for each other language - speechVoiceKey)
+      "poolMasterCounter.speechVoice.french.v1", "poolMasterCounter.speechVoice.spanish.v1", "poolMasterCounter.speechVoice.tagalog.v1", "poolMasterCounter.speechVoice.cantonese.v1",
       // (the 🤖 AI takes and their tone - never the Anthropic key, AI_TAKE_KEY_KEY)
       "poolMasterCounter.aiTakeTone.v1", "poolMasterCounter.aiTakes.v1",
       "pmc-camera-settings", "pmc-camera-calibration", "pmc-camera-background-ref", "pmc-camera-empty-room",
@@ -39410,7 +39412,6 @@
   // added to the data or the backup), in the app's language - English in the voice picked for the
   // keypad; each night's lines read in turn, and the replay waits for the voice to finish (then a
   // breath, as long as the speed says) before the next night.
-  var HISTORY_SPEECH_LANGS = { english: "en-GB", french: "fr-FR", spanish: "es-ES", tagalog: "fil-PH", cantonese: "zh-HK" };
   var HISTORY_SPEECH_RATES = { slow: 0.9, normal: 1, fast: 1.15, veryFast: 1.3 };
 
   function historyVoiceOn() {
@@ -39462,17 +39463,14 @@
     if (!historyVoiceOn()) return;
     var synth = window.speechSynthesis;
     historyHush();
-    var lang = HISTORY_SPEECH_LANGS[activeLanguageCode] || "en-GB";
-    var voice = lang === "en-GB" ? resolveKeypadVoice(keypadSpeechVoicePreset) : pickKeypadVoice(lang);
     var rate = HISTORY_SPEECH_RATES[historyView.speed] || 1;
     var said = [{ text: historySpokenDate(i) }].concat(lines.length ? lines : [{ text: T("history.say.quiet") }]);
     said.forEach(function (l) {
       var text = historySpeechText(l.text);
       if (!text) return;
       try {
-        var u = new SpeechSynthesisUtterance(text);
-        u.lang = lang;
-        if (voice) u.voice = voice;
+        // (the language's own voice, as 🔊 Audio Score speaks - spokenUtterance)
+        var u = spokenUtterance(text);
         u.rate = rate;
         synth.speak(u);
       } catch (e) {
@@ -41326,6 +41324,77 @@
     return pickKeypadVoice("en-GB");
   }
 
+  // 🔊 Spoken in the app's language, in a voice of that language (2026-12-09, the review: Sofía's Spanish
+  // phone read "Sofía gana" in Daniel's English voice though es-ES and es-MX voices were there). English keeps
+  // the named voices above (Daniel first); French, Spanish, Tagalog and Cantonese use the device's voices of
+  // that language - the device's own region first (an fr-CA iPad: a Canadian voice), then the language's
+  // usual one, a voice on the device itself before a network one, the better quality tier first - or the one
+  // picked in 🔊 Audio Score, kept per language. A device with none: the language still asked for
+  // (utter.lang - the browser may have a voice it doesn't list) and 🔊 Audio Score says how to add one.
+  var SPEECH_DEFAULT_TAGS = { english: "en-GB", french: "fr-FR", spanish: "es-ES", tagalog: "fil-PH", cantonese: "zh-HK" };
+  function speechVoiceKey(code) {
+    return "poolMasterCounter.speechVoice." + code + ".v1";
+  }
+  // a voice (or a BCP 47 tag) in this language?
+  function speechTagInLanguage(tag, code) {
+    var t = String(tag || "").toLowerCase().replace(/_/g, "-"), base = t.split("-")[0];
+    if (code === "english") return base === "en";
+    if (code === "french") return base === "fr";
+    if (code === "spanish") return base === "es";
+    if (code === "tagalog") return base === "fil" || base === "tl";
+    // (Apple's and Google's Cantonese voices say zh-HK or yue-HK - zh-CN / zh-TW are Mandarin)
+    if (code === "cantonese") return base === "yue" || (base === "zh" && /-(hk|mo|yue)(-|$)/.test(t));
+    return false;
+  }
+  // the tag asked for: the device's own region of that language when it has one (fr-CA), else the usual one
+  function speechLangTag(code) {
+    code = code || activeLanguageCode;
+    var list = [];
+    try { list = (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language]) || []; } catch (e) {}
+    for (var i = 0; i < list.length; i++) {
+      if (/-/.test(list[i] || "") && speechTagInLanguage(list[i], code)) return String(list[i]).replace(/_/g, "-");
+    }
+    return SPEECH_DEFAULT_TAGS[code] || "en-GB";
+  }
+  // this language's voices on the device, the best first
+  function languageVoices(code) {
+    if (!window.speechSynthesis || typeof window.speechSynthesis.getVoices !== "function") return [];
+    var want = speechLangTag(code).toLowerCase(), usual = (SPEECH_DEFAULT_TAGS[code] || "").toLowerCase();
+    var tier = function (v) { return /premium/i.test(v.name) ? 2 : /enhanced/i.test(v.name) ? 1 : 0; };
+    var rank = function (v) {
+      var l = String(v.lang || "").toLowerCase().replace(/_/g, "-");
+      return (l === want ? 8 : 0) + (l === usual ? 4 : 0) + (v.localService ? 2 : 0) + (v["default"] ? 1 : 0);
+    };
+    return (window.speechSynthesis.getVoices() || []).filter(function (v) {
+      return speechTagInLanguage(v.lang, code);
+    }).sort(function (a, b) {
+      return rank(b) - rank(a) || tier(b) - tier(a) || String(a.name).localeCompare(String(b.name));
+    });
+  }
+  function savedLanguageVoice(code) {
+    try { return localStorage.getItem(speechVoiceKey(code)) || ""; } catch (e) { return ""; }
+  }
+  // the voice to speak with now: English - the named voice picked (resolveKeypadVoice); another language - the
+  // one picked for it if still on the device, else its best; null - none of that language (see above)
+  function resolveSpeechVoice(presetId) {
+    if (activeLanguageCode === "english") return resolveKeypadVoice(presetId === undefined ? keypadSpeechVoicePreset : presetId);
+    var voices = languageVoices(activeLanguageCode);
+    var picked = presetId === undefined ? savedLanguageVoice(activeLanguageCode) : presetId;
+    var match = picked ? voices.filter(function (v) { return v.voiceURI === picked || v.name === picked; })[0] : null;
+    return match || voices[0] || null;
+  }
+  // one line, ready to speak: its language and its voice
+  function spokenUtterance(text, presetId) {
+    var utter = new SpeechSynthesisUtterance(text);
+    utter.lang = activeLanguageCode === "english" ? "en-GB" : speechLangTag(activeLanguageCode);
+    var voice = resolveSpeechVoice(presetId);
+    if (voice) {
+      utter.voice = voice;
+      if (activeLanguageCode !== "english" && voice.lang) utter.lang = voice.lang;
+    }
+    return utter;
+  }
+
   // force: speak even with Keypad Speech off (a voice question's answer)
   var keypadSpeechLastDue = 0;
   var keypadSpeechQueue = []; // (see runKeypadSpeechQueue)
@@ -41334,10 +41403,7 @@
     if ((!keypadSpeechEnabled && !force) || !window.speechSynthesis || !text) return;
     function speakNow() {
       try {
-        var utter = new SpeechSynthesisUtterance(text);
-        utter.lang = "en-GB";
-        var voice = resolveKeypadVoice(keypadSpeechVoicePreset);
-        if (voice) utter.voice = voice;
+        var utter = spokenUtterance(text);
         utter.pitch = 1.0;
         utter.rate = 1.0;
         window.speechSynthesis.speak(utter);
@@ -41411,10 +41477,7 @@
   function previewKeypadVoice(presetId) {
     if (!window.speechSynthesis) return;
     try {
-      var utter = new SpeechSynthesisUtterance(T("keypad.voiceSampleText"));
-      utter.lang = "en-GB";
-      var voice = resolveKeypadVoice(presetId);
-      if (voice) utter.voice = voice;
+      var utter = spokenUtterance(T("keypad.voiceSampleText"), presetId);
       utter.pitch = 1.0;
       utter.rate = 1.0;
       // Cancels any sample (or real announcement) still playing first,
@@ -41429,6 +41492,16 @@
   }
 
   function setKeypadSpeechVoicePreset(presetId) {
+    // (another language: its own voice, kept for it - the English one stays as it was)
+    if (activeLanguageCode !== "english") {
+      try {
+        if (presetId) localStorage.setItem(speechVoiceKey(activeLanguageCode), presetId);
+        else localStorage.removeItem(speechVoiceKey(activeLanguageCode));
+      } catch (e) {
+        noteSaveFailure("keypad speech voice choice", e);
+      }
+      return;
+    }
     keypadSpeechVoicePreset = presetId || KEYPAD_SPEECH_SIRI_FALLBACK_ID;
     try {
       localStorage.setItem(KEYPAD_SPEECH_VOICE_KEY, keypadSpeechVoicePreset);
@@ -41446,6 +41519,9 @@
   // aren't translated (same as the game type dropdown's own labels) -
   // just capitalized for display.
   function populateKeypadVoiceSelect() {
+    if (activeLanguageCode !== "english") return populateLanguageVoiceSelect();
+    var note = document.getElementById("keypad-speech-voice-note");
+    if (note) note.classList.add("hidden");
     var available = detectAvailableKeypadVoices();
     var validIds = available.map(function (entry) {
       return entry.id;
@@ -41484,6 +41560,36 @@
       setKeypadSpeechVoicePreset(validIds[0]);
     }
     keypadSpeechVoiceSelect.value = validIds.indexOf(keypadSpeechVoicePreset) !== -1 ? keypadSpeechVoicePreset : validIds[0];
+  }
+  // 🔊 Audio Score's Voice in French, Spanish, Tagalog or Cantonese: that language's voices on this device, by
+  // name and region ("Amélie · fr-CA"), the one in use selected; none - "The device's voice" and a line saying
+  // how to add one (the words wait for the language file, as the Siri label does above)
+  function populateLanguageVoiceSelect() {
+    if (!Object.keys(LANG_DICT_EN).length) return;
+    var voices = languageVoices(activeLanguageCode);
+    var inUse = resolveSpeechVoice();
+    keypadSpeechVoiceSelect.innerHTML = "";
+    voices.forEach(function (v) {
+      var opt = document.createElement("option");
+      opt.value = v.voiceURI || v.name;
+      // (macOS names its persona voices "Eddy (French (Canada))" - the region is said after the name already)
+      opt.textContent = String(v.name).replace(/\s*\([^()]*\([^()]*\)\)\s*$/, "") + " · " + v.lang;
+      keypadSpeechVoiceSelect.appendChild(opt);
+    });
+    if (!voices.length) {
+      var none = document.createElement("option");
+      none.value = "";
+      none.textContent = T("keypad.voiceDevice");
+      keypadSpeechVoiceSelect.appendChild(none);
+    }
+    keypadSpeechVoiceSelect.value = inUse ? inUse.voiceURI || inUse.name : "";
+    var note = document.getElementById("keypad-speech-voice-note");
+    if (note) {
+      var entry = LANG_MANIFEST.filter(function (e) { return e.code === activeLanguageCode; })[0];
+      var loaded = window.speechSynthesis.getVoices().length > 0;
+      note.textContent = T("keypad.voiceNone", { language: entry ? String(entry.label).replace(/\s*\(.*\)\s*$/, "") : activeLanguageCode });
+      note.classList.toggle("hidden", !loaded || voices.length > 0);
+    }
   }
 
   // Speaks the same short name the on-screen card shows (see
@@ -50711,7 +50817,8 @@
   function speakCameraStatus(text) {
     if (!cameraVoiceCheckbox.checked || !window.speechSynthesis) return;
     try {
-      window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+      // (in the app's language, in a voice of it - spokenUtterance)
+      window.speechSynthesis.speak(spokenUtterance(text));
     } catch (e) {}
   }
 

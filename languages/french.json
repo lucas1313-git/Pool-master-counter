@@ -1850,6 +1850,8 @@
   "keypad.voiceSampleText": "Bonjour, voici la voix que vous avez choisie.",
   "gameSetup.shotCounterHideAria": "Masquer le chrono",
   "keypad.voicePresetSiriFallback": "🗣️ Siri",
+  "keypad.voiceDevice": "🗣️ La voix de l'appareil",
+  "keypad.voiceNone": "Cet appareil n'a pas encore de voix pour {{language}} : ajoutez-en une dans ses réglages (Accessibilité › Contenu énoncé, ou Synthèse vocale). D'ici là, il en choisit une lui-même.",
   "scoreboard.racingToLabel": "→ Premier à {{count}}",
   "scoreboard.racingToAria": "Premier à combien de victoires",
   "gameSetup.shotCounterKillAria": "Éteindre complètement le chronomètre de tir",

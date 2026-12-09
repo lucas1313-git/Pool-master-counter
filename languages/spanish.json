@@ -1850,6 +1850,8 @@
   "keypad.voiceSampleText": "Hola, esta es la voz que has elegido.",
   "gameSetup.shotCounterHideAria": "Ocultar el cronómetro",
   "keypad.voicePresetSiriFallback": "🗣️ Siri",
+  "keypad.voiceDevice": "🗣️ La voz del dispositivo",
+  "keypad.voiceNone": "Este dispositivo aún no tiene una voz para {{language}}: añade una en sus ajustes (Accesibilidad › Contenido leído, o Texto a voz). Mientras tanto, elige una él mismo.",
   "scoreboard.racingToLabel": "→ Carrera a {{count}}",
   "scoreboard.racingToAria": "Carrera a cuántas victorias",
   "gameSetup.shotCounterKillAria": "Apagar completamente el cronómetro de tiro",
