@@ -14855,3 +14855,88 @@ body.bar-mode .player-panel.card-v2 .bar-guest-tag {
   font-weight: 700;
   pointer-events: none;
 }
+
+/* ---- 📱 a phone's board: ↩ Undo · 👥 Players · ☰ Menu under the thumb (index.html #board-bottom-bar) ----
+   (2026-12-09, the review: "a bottom bar ↩ Undo · 👥 Players · ☰ Menu ... one-handed reach") - the usual board only, a
+   phone's width; the 🍺 bar board has its own strip (its #scoreboard-panel children are hidden), the full page none.
+   The rack's toast lies over it while it shows (js/app.js revealWinBanner). */
+.board-bottom-bar {
+  display: none;
+}
+@media (max-width: 600px) {
+  #app.focus-mode .board-bottom-bar {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px));
+    background: var(--bg);
+    border-top: 1px solid var(--border);
+  }
+}
+.board-bottom-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 0 8px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text);
+  font-size: 1.05rem;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+}
+.board-bottom-btn > span[aria-hidden] {
+  font-size: 1.25rem;
+}
+.board-bottom-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.board-bottom-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* 🍺 the bar board's strip: 🔑 Sign in a small icon like ↩ and ✕ (2026-12-09, the review: "the loudest button is a
+   yellow 🔑 Sign in"), and "Next: Jen, then Sam" - one short line under the buttons while someone waits (js/app.js
+   renderBarNext) */
+body.bar-mode .bar-tools {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+.bar-tools .bar-signin.bar-tool-btn {
+  flex: 0 0 auto;
+  padding: 0;
+  border-color: var(--border);
+  color: var(--text);
+  font-size: 1.2rem;
+}
+.bar-tools .bar-signin.bar-tool-btn:not(.hidden) + .bar-tool-btn {
+  margin-left: auto;
+}
+.bar-next {
+  display: none;
+}
+body.bar-mode .bar-tools .bar-next:not(.hidden) {
+  display: block;
+  order: 99;
+  flex: 1 0 100%;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: center;
+  color: var(--text-dim);
+  font-size: 0.98rem;
+  font-weight: 700;
+  line-height: 1.3;
+}

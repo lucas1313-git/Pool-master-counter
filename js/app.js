@@ -8545,6 +8545,19 @@
     }
     el.textContent = parts.join(" · ");
     el.classList.toggle("hidden", !parts.length);
+    renderBarNext();
+  }
+  // 🍺 the bar board's "Next: Jen, then Sam" - one short line under its buttons, only while someone waits their turn
+  // (Winner Stays, players or teams), "+2" for the rest of the line (2026-12-09, the review - Kayla: "The bar board
+  // never shows who's next"; "Next up: Raj (then Priya, Tom)" had left Maria out)
+  function renderBarNext() {
+    var el = document.getElementById("bar-next");
+    if (!el) return;
+    var names = winnerStaysOn() ? effectiveQueue().map(function (p) { return p.name; })
+      : teamWinnerStaysOn() ? effectiveTeamQueue().map(function (id) { return teamBoardNames(id, teamMembersShown(id)); }) : [];
+    el.textContent = !names.length ? "" : names.length === 1 ? T("bar.nextOne", { next: names[0] })
+      : T(names.length === 2 ? "bar.nextThen" : "bar.nextThenMore", { next: names[0], then: names[1], n: names.length - 2 });
+    el.classList.toggle("hidden", !names.length);
   }
 
   // ---- 🎱 Game ----
@@ -10055,6 +10068,7 @@
         if (!r.ok && r.status !== 401) { showToast(cloudErrorText(r.error), "⚠️ "); return; }
         accountMenuUser = null;
         cloudAccount = null;
+        document.getElementById("account-menu").classList.add("hidden"); // (signed out: no 👤 My account on the board)
         showToast(T("acctMenu.signedOut"), "🚪 ");
         renderOnlinePanel(true);
       }, function (e) { showToast(cloudErrorText(e), "⚠️ "); });
@@ -10523,6 +10537,10 @@
     document.getElementById("btn-board-menu").addEventListener("click", openBoardMenu);
     document.getElementById("btn-board-game").addEventListener("click", openGameSheet);
     document.getElementById("btn-board-players").addEventListener("click", openPlayersSheet);
+    // 📱 a phone's bottom bar: the same three as ⚙️ Quick settings' (index.html #board-bottom-bar)
+    document.getElementById("btn-bottom-undo").addEventListener("click", boardUndo);
+    document.getElementById("btn-bottom-players").addEventListener("click", openPlayersSheet);
+    document.getElementById("btn-bottom-menu").addEventListener("click", openBoardMenu);
     // (🧩 without the full page: ▶️ New game, ✏️ Fix a score and 🌙 Tonight in ⚙️ Quick settings)
     document.getElementById("btn-board-new-game").addEventListener("click", function () {
       if (!document.body.classList.contains("network-guest-mode")) openQuickGameModal();
@@ -12085,6 +12103,7 @@
     if (!btn) return;
     btn.disabled = !undoStack.length && !lastTournamentWinSnapshot;
     document.getElementById("btn-bar-undo").disabled = btn.disabled; // (🍺 the bar board's ↩)
+    document.getElementById("btn-bottom-undo").disabled = btn.disabled; // (📱 a phone's bottom bar)
   }
 
   function boardUndo() {
@@ -31472,7 +31491,14 @@
     wireOnlinePanel();
     if (featureShown("onlineData")) window.PMCCloud.available().then(function (yes) {
       accountsHere = !!yes;
-      document.getElementById("account-menu").classList.toggle("hidden", !accountsHere);
+      // (👤 My account only for someone signed in - 2026-12-09, the review: "My account sits on a no-account app's
+      // board"; signed out, ☰ Menu's 👤 Account and the front page's Sign in are the way in)
+      document.getElementById("account-menu").classList.add("hidden");
+      if (accountsHere) window.PMCCloud.me().then(function (user) {
+        if (user && user.error) return;
+        accountMenuUser = user;
+        document.getElementById("account-menu").classList.toggle("hidden", !user);
+      }, function () {});
       if (!boardMenuOverlay.classList.contains("hidden")) renderBoardMenu();
       if (accountsHere) fillClubPickers(); // (🏛 the Club played for, wherever it's picked)
     });

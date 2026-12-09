@@ -554,13 +554,10 @@ const byName = (list, n) => list.find((p) => p.name === n) || {};
     await confirmOk(a1);
     const outSaid = await until(() => a1.evaluate(() => /Signed out\./.test(document.getElementById("page-toast").textContent)), 8000, 200);
     const meAfter = await a1.evaluate(() => fetch("/api/account/me", { credentials: "same-origin" }).then((r) => r.status));
-    await a1.click("#btn-board-account");
-    const signInShown = await until(() => a1.evaluate(() => {
-      const a = document.getElementById("account-menu-signin"), out = document.getElementById("account-menu-signout");
-      return !a.classList.contains("hidden") && out.classList.contains("hidden") && document.getElementById("account-menu-who").classList.contains("hidden") && { text: a.textContent, href: a.getAttribute("href") };
-    }), 8000, 200);
-    check("...🚪 Sign out: asked (“" + outAsked + "”), “Signed out.”, the backend agrees (" + meAfter + "); the menu then offers " + JSON.stringify(signInShown),
-      /^Sign out of .+\? This device keeps everything it holds/.test(outAsked || "") && !!outSaid && meAfter === 401 && !!signInShown && signInShown.text === "🔑 Sign in" && signInShown.href === "/signin?next=%2Findex.html", { outAsked, outSaid, meAfter, signInShown });
+    // (signed out: no 👤 My account on the board any more - the review of 2026-12-09; ☰ Menu's 👤 and the front page sign in)
+    const menuGone = await until(() => a1.evaluate(() => document.getElementById("account-menu").classList.contains("hidden")), 8000, 200);
+    check("...🚪 Sign out: asked (“" + outAsked + "”), “Signed out.”, the backend agrees (" + meAfter + "); 👤 My account then gone from the board",
+      /^Sign out of .+\? This device keeps everything it holds/.test(outAsked || "") && !!outSaid && meAfter === 401 && !!menuGone, { outAsked, outSaid, meAfter, menuGone });
     check("(A signs in again)", (await login(a1, "ann.owner@example.com")) === 200);
 
     // ==== 📊 Luc's page: his games in both Clubs ====

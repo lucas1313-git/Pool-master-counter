@@ -80,7 +80,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
-<link rel="stylesheet" href="css/style.css?v=20261209b2">
+<link rel="stylesheet" href="css/style.css?v=20261209b3">
 <script>
   // Applied synchronously, before the stylesheet paints, so a saved theme
   // never flashes the default look first.
@@ -530,11 +530,16 @@
         <select id="bar-club-pick" class="club-picker bar-club-pick hidden" data-i18n-aria-label="clubPicker.aria" aria-label="The Club played for"></select>
         <!-- signed out (accounts here): Sign in in the Club's place - back here after (2026-12-08, the owner: "if the
              person is not logged in, the club droplist becomes a login button") -->
-        <a id="bar-signin" class="bar-signin hidden" href="/signin" data-i18n="acctMenu.signIn">🔑 Sign in</a>
+        <!-- (a small 🔑, not the loudest button of the strip - 2026-12-09, the review: "the loudest button is a yellow 🔑
+             Sign in"; its words for a screen reader and on hover) -->
+        <a id="bar-signin" class="bar-signin bar-tool-btn hidden" href="/signin" data-i18n-aria-label="acct.signIn" aria-label="Sign in" data-i18n-title="acct.signIn" title="Sign in"><span aria-hidden="true">🔑</span></a>
         <!-- 🔍 the full page, as ⚙️'s Show all ("I still need a "see all" button on the bar UI"); the bar board when back -->
         <button type="button" id="btn-bar-show-all" class="bar-tool-btn bar-show-all" data-i18n="bar.showAll" data-i18n-aria-label="board.showAllAria" aria-label="Show all - the full page">🔍 All</button>
         <button type="button" id="btn-bar-undo" class="bar-tool-btn" disabled data-i18n-aria-label="undo.aria" aria-label="Undo the last score">↩</button>
         <button type="button" id="btn-bar-exit" class="bar-tool-btn" data-i18n-aria-label="bar.exitAria" aria-label="Back to the usual board">✕</button>
+        <!-- Winner Stays: who's next, a short line under the buttons - only while someone waits (js/app.js
+             renderWinnerStaysLine; 2026-12-09, the review: "The bar board never shows who's next") -->
+        <div id="bar-next" class="bar-next hidden" role="status"></div>
       </div>
       <!-- 🏛 the Club played for, on the board too - signed in only (js/app.js fillClubPickers) -->
       <select id="board-club-pick" class="club-picker board-club-pick hidden" data-i18n-aria-label="clubPicker.aria" aria-label="The Club played for"></select>
@@ -626,6 +631,14 @@
         <button type="button" id="btn-dismiss-unmatched-shooter-banner" class="unmatched-shooter-banner-dismiss" data-i18n-aria-label="common.close" aria-label="Close">×</button>
       </div>
     </div>
+    <!-- 📱 a phone's board: ↩ Undo · 👥 Players · ☰ Menu under the thumb (2026-12-09, the review: "All secondary
+         controls are in two top rows ... the bottom 30 % holds only − and +") - the same as ⚙️'s (js/app.js
+         wireBoardHome); the rack's toast lies over it (revealWinBanner). Not on the 🍺 bar board. -->
+    <nav class="board-bottom-bar" id="board-bottom-bar" data-i18n-aria-label="board.bottomBarAria" aria-label="The board's buttons">
+      <button type="button" id="btn-bottom-undo" class="board-bottom-btn" disabled data-i18n-aria-label="undo.aria" aria-label="Undo the last score"><span aria-hidden="true">↩</span><span class="board-bottom-label" data-i18n="board.bottomUndo">Undo</span></button>
+      <button type="button" id="btn-bottom-players" class="board-bottom-btn" data-i18n-aria-label="board.playersAria" aria-label="Players - who plays, who's on standby, the teams"><span aria-hidden="true">👥</span><span class="board-bottom-label" data-i18n="board.players">Players</span></button>
+      <button type="button" id="btn-bottom-menu" class="board-bottom-btn" data-i18n-aria-label="board.menuAria" aria-label="Menu"><span aria-hidden="true">☰</span><span class="board-bottom-label" data-i18n="board.menu">Menu</span></button>
+    </nav>
   </section>
 
   <section class="panel collapsible-panel collapsed hidden" id="visual-scoring-panel" data-feature="camera">
@@ -3771,39 +3784,39 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
 
 <div id="day-report-print-view" class="hidden"></div>
 
-<script src="js/analytics.js?v=20261209b2"></script>
-<script src="js/pairing.js?v=20261209b2"></script>
-<script src="js/big-store.js?v=20261209b2"></script>
+<script src="js/analytics.js?v=20261209b3"></script>
+<script src="js/pairing.js?v=20261209b3"></script>
+<script src="js/big-store.js?v=20261209b3"></script>
 <script src="js/cloud-sync.js?v=20261208roles1"></script>
-<script src="js/mp4-clip.js?v=20261209b2"></script>
-<script src="js/recording-consent.js?v=20261209b2"></script>
-<script src="js/local-recorder.js?v=20261209b2"></script>
-<script src="js/lib/pool-day.js?v=20261209b2"></script>
-<script src="js/lib/race-math.js?v=20261209b2"></script>
-<script src="js/lib/leaderboard-methods.js?v=20261209b2"></script>
-<script src="js/lib/pdf-images.js?v=20261209b2"></script>
-<script src="js/lib/history-charts.js?v=20261209b2"></script>
-<script src="js/lib/handicaps.js?v=20261209b2"></script>
-<script src="js/lib/brackets.js?v=20261209b2"></script>
-<script src="js/lib/league.js?v=20261209b2"></script>
-<script src="js/lib/events.js?v=20261209b2"></script>
-<script src="js/lib/chips.js?v=20261209b2"></script>
-<script src="js/lib/highlights.js?v=20261209b2"></script>
-<script src="js/lib/score-bug.js?v=20261209b2"></script>
-<script src="js/lib/payouts.js?v=20261209b2"></script>
-<script src="js/lib/night-timeline.js?v=20261209b2"></script>
-<script src="js/lib/day-races.js?v=20261209b2"></script>
-<script src="js/night-map.js?v=20261209b2"></script>
-<script src="js/night-braid.js?v=20261209b2"></script>
-<script src="js/night-play.js?v=20261209b2"></script>
+<script src="js/mp4-clip.js?v=20261209b3"></script>
+<script src="js/recording-consent.js?v=20261209b3"></script>
+<script src="js/local-recorder.js?v=20261209b3"></script>
+<script src="js/lib/pool-day.js?v=20261209b3"></script>
+<script src="js/lib/race-math.js?v=20261209b3"></script>
+<script src="js/lib/leaderboard-methods.js?v=20261209b3"></script>
+<script src="js/lib/pdf-images.js?v=20261209b3"></script>
+<script src="js/lib/history-charts.js?v=20261209b3"></script>
+<script src="js/lib/handicaps.js?v=20261209b3"></script>
+<script src="js/lib/brackets.js?v=20261209b3"></script>
+<script src="js/lib/league.js?v=20261209b3"></script>
+<script src="js/lib/events.js?v=20261209b3"></script>
+<script src="js/lib/chips.js?v=20261209b3"></script>
+<script src="js/lib/highlights.js?v=20261209b3"></script>
+<script src="js/lib/score-bug.js?v=20261209b3"></script>
+<script src="js/lib/payouts.js?v=20261209b3"></script>
+<script src="js/lib/night-timeline.js?v=20261209b3"></script>
+<script src="js/lib/day-races.js?v=20261209b3"></script>
+<script src="js/night-map.js?v=20261209b3"></script>
+<script src="js/night-braid.js?v=20261209b3"></script>
+<script src="js/night-play.js?v=20261209b3"></script>
 <script src="js/lib/rating.js?v=20261207rating1"></script>
-<script src="js/app.js?v=20261209b2"></script>
-<script src="js/camera-client.js?v=20261209b2"></script>
-<script src="js/voice.js?v=20261209b2"></script>
+<script src="js/app.js?v=20261209b3"></script>
+<script src="js/camera-client.js?v=20261209b3"></script>
+<script src="js/voice.js?v=20261209b3"></script>
 <script>
   // The app opens with no network (sw.js, P21) - on http(s) only, not in the iOS app
   if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol) && !(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) {
-    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261209b2").catch(function () {}); });
+    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261209b3").catch(function () {}); });
   }
 </script>
 </body>
