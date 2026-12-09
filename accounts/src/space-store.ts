@@ -17,7 +17,8 @@ import { importCleanupStatements } from './club-import.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
 
-export const SPACE_ROLES = ['owner', 'manager', 'player'] as const;
+// (🎱 'starter', a game starter - 2026-12-08, migration 0008: starts and scores the Club's games, no contacts or members)
+export const SPACE_ROLES = ['owner', 'manager', 'starter', 'player'] as const;
 export type SpaceRole = (typeof SPACE_ROLES)[number];
 
 /** A soft-deleted space is purged this long after its deletion (until then a site manager can restore it). */
@@ -104,9 +105,15 @@ function live(space: number): string {
   return `EXISTS (SELECT 1 FROM spaces lv WHERE lv.id = ?${space} AND lv.deleted_at IS NULL)`;
 }
 
-/** Whoever approves or accepts upgrades a player to manager, never the other way, never the owner. */
+/**
+ * Whoever approves or accepts moves a member up - a player to game starter or manager, a game starter to manager -
+ * never down, never the owner.
+ */
 const ROLE_UPSERT = `ON CONFLICT (space_id, user_id) DO UPDATE SET
-  role = CASE WHEN space_members.role = 'player' AND excluded.role = 'manager' THEN 'manager' ELSE space_members.role END,
+  role = CASE WHEN space_members.role = 'owner' THEN 'owner'
+              WHEN excluded.role = 'manager' THEN 'manager'
+              WHEN excluded.role = 'starter' AND space_members.role = 'player' THEN 'starter'
+              ELSE space_members.role END,
   updated_at = excluded.updated_at`;
 
 // ---- spaces ----------------------------------------------------------------------------------
@@ -207,6 +214,21 @@ export async function countRow(db: SqlDatabase, sql: string, ...values: Array<st
 
 export const countMembers = (db: SqlDatabase, spaceId: string) =>
   countRow(db, 'SELECT COUNT(*) AS n FROM space_members WHERE space_id = ?1', spaceId);
+/**
+ * The owner or a manager of a live Club - CLUB_CREATION "admins": who may create one (2026-12-08, the owner: "admins
+ * can admin their clubs, they can also create clubs"; super managers too, decided by the caller).
+ */
+export async function adminOfAClub(db: SqlDatabase, userId: string): Promise<boolean> {
+  const row = await db
+    .prepare(
+      `SELECT 1 AS ok FROM space_members m JOIN spaces s ON s.id = m.space_id AND s.deleted_at IS NULL
+       WHERE m.user_id = ?1 AND m.role IN ('owner', 'manager') LIMIT 1`,
+    )
+    .bind(userId)
+    .first<{ ok: number }>();
+  return row !== null;
+}
+
 export const countMemberships = (db: SqlDatabase, userId: string) =>
   countRow(db, 'SELECT COUNT(*) AS n FROM space_members WHERE user_id = ?1', userId);
 export const countOwned = (db: SqlDatabase, userId: string) =>
@@ -297,7 +319,7 @@ export async function offerHandover(db: SqlDatabase, input: { spaceId: string; t
       `INSERT INTO space_handovers (space_id, from_user_id, to_user_id, offered_by, created_at, expires_at)
        SELECT ?1, o.user_id, ?2, ?3, ?4, ?5 FROM space_members o
        WHERE o.space_id = ?1 AND o.role = 'owner' AND o.user_id <> ?2 AND ${live(1)} AND ${authority(1, 3, 6, ['owner'])}
-         AND EXISTS (SELECT 1 FROM space_members t WHERE t.space_id = ?1 AND t.user_id = ?2 AND t.role IN ('manager', 'player'))
+         AND EXISTS (SELECT 1 FROM space_members t WHERE t.space_id = ?1 AND t.user_id = ?2 AND t.role IN ('manager', 'starter', 'player'))
        ON CONFLICT (space_id) DO UPDATE SET from_user_id = excluded.from_user_id, to_user_id = excluded.to_user_id,
          offered_by = excluded.offered_by, created_at = excluded.created_at, expires_at = excluded.expires_at
        RETURNING space_id, from_user_id, to_user_id, offered_by, created_at, expires_at`,
@@ -314,7 +336,7 @@ export async function handoverOf(db: SqlDatabase, spaceId: string, now: number):
       `SELECT h.space_id, h.from_user_id, h.to_user_id, h.offered_by, h.created_at, h.expires_at FROM space_handovers h
        WHERE h.space_id = ?1 AND h.expires_at > ?2
          AND EXISTS (SELECT 1 FROM space_members o WHERE o.space_id = h.space_id AND o.user_id = h.from_user_id AND o.role = 'owner')
-         AND EXISTS (SELECT 1 FROM space_members t WHERE t.space_id = h.space_id AND t.user_id = h.to_user_id AND t.role IN ('manager', 'player'))`,
+         AND EXISTS (SELECT 1 FROM space_members t WHERE t.space_id = h.space_id AND t.user_id = h.to_user_id AND t.role IN ('manager', 'starter', 'player'))`,
     )
     .bind(spaceId, now)
     .first<HandoverRow>();
@@ -328,7 +350,7 @@ export async function handoversFor(db: SqlDatabase, userId: string, now: number)
        FROM space_handovers h JOIN spaces s ON s.id = h.space_id AND s.deleted_at IS NULL
        WHERE h.to_user_id = ?1 AND h.expires_at > ?2
          AND EXISTS (SELECT 1 FROM space_members o WHERE o.space_id = h.space_id AND o.user_id = h.from_user_id AND o.role = 'owner')
-         AND EXISTS (SELECT 1 FROM space_members t WHERE t.space_id = h.space_id AND t.user_id = h.to_user_id AND t.role IN ('manager', 'player'))
+         AND EXISTS (SELECT 1 FROM space_members t WHERE t.space_id = h.space_id AND t.user_id = h.to_user_id AND t.role IN ('manager', 'starter', 'player'))
        ORDER BY h.created_at DESC LIMIT 50`,
     )
     .bind(userId, now)
@@ -354,13 +376,13 @@ export async function acceptHandover(db: SqlDatabase, input: { spaceId: string; 
         `UPDATE space_members SET role = 'manager', updated_at = ?4
          WHERE space_id = ?1 AND role = 'owner' AND user_id = ?3 AND ${live(1)}
            AND EXISTS (SELECT 1 FROM space_handovers h WHERE h.space_id = ?1 AND h.to_user_id = ?2 AND h.from_user_id = ?3 AND h.expires_at > ?4)
-           AND EXISTS (SELECT 1 FROM space_members t WHERE t.space_id = ?1 AND t.user_id = ?2 AND t.role IN ('manager', 'player'))`,
+           AND EXISTS (SELECT 1 FROM space_members t WHERE t.space_id = ?1 AND t.user_id = ?2 AND t.role IN ('manager', 'starter', 'player'))`,
       )
       .bind(spaceId, userId, offer.from_user_id, now),
     db
       .prepare(
         `UPDATE space_members SET role = 'owner', updated_at = ?3
-         WHERE space_id = ?1 AND user_id = ?2 AND role IN ('manager', 'player')
+         WHERE space_id = ?1 AND user_id = ?2 AND role IN ('manager', 'starter', 'player')
            AND NOT EXISTS (SELECT 1 FROM space_members o WHERE o.space_id = ?1 AND o.role = 'owner')
            AND ${allowanceUsed(2)} < ?4`,
       )
@@ -407,7 +429,7 @@ export async function removeMember(
   db: SqlDatabase,
   spaceId: string,
   targetId: string,
-  seenRole: 'manager' | 'player',
+  seenRole: 'manager' | 'starter' | 'player',
   actor: Actor,
   now: number,
 ): Promise<boolean> {
@@ -488,25 +510,29 @@ function closeInvitesOfFormerManager(db: SqlDatabase, spaceId: string, userId: s
 }
 
 /**
- * Owner or site manager: makes a (non-owner, not themselves) member a manager or a player. A manager made a
- * player: the invitations they sent there and that still wait are revoked (closeInvitesOfFormerManager).
+ * Makes a (non-owner, not themselves) member a manager, a game starter or a player, from the role the caller saw:
+ * to or from manager, the owner's or a site manager's; between game starter and player, a manager's too (the owner,
+ * 2026-12-08: "admins can admin their clubs"). A manager made something else: the invitations they sent there and
+ * that still wait are revoked (closeInvitesOfFormerManager).
  */
 export async function setMemberRole(
   db: SqlDatabase,
   spaceId: string,
   targetId: string,
-  role: 'manager' | 'player',
+  role: 'manager' | 'starter' | 'player',
   actor: Actor,
   now: number,
+  seenRole: 'manager' | 'starter' | 'player',
 ): Promise<boolean> {
+  const roles: SpaceRole[] = role === 'manager' || seenRole === 'manager' ? ['owner'] : ['owner', 'manager'];
   const [changed] = await db.batch([
     db
       .prepare(
         `UPDATE space_members SET role = ?3, updated_at = ?4
-         WHERE space_id = ?1 AND user_id = ?2 AND role IN ('manager', 'player') AND user_id <> ?5 AND ${live(1)}
-           AND ${authority(1, 5, 6, ['owner'])}`,
+         WHERE space_id = ?1 AND user_id = ?2 AND role = ?7 AND user_id <> ?5 AND ${live(1)}
+           AND ${authority(1, 5, 6, roles)}`,
       )
-      .bind(spaceId, targetId, role, now, actor.userId, sm(actor)),
+      .bind(spaceId, targetId, role, now, actor.userId, sm(actor), seenRole),
     closeInvitesOfFormerManager(db, spaceId, targetId, actor.userId, now),
   ]);
   return changes(changed) === 1;
@@ -631,8 +657,15 @@ export function deciders(kind: RequestKind): SpaceRole[] {
  * status must still be pending), only by someone with the right role at that moment, never by the
  * person who asked, never in a deleted space.
  */
-export async function approveRequest(db: SqlDatabase, request: RequestRow, actor: Actor, now: number): Promise<boolean> {
-  const role = request.kind === 'manager' ? 'manager' : 'player';
+export async function approveRequest(
+  db: SqlDatabase,
+  request: RequestRow,
+  actor: Actor,
+  now: number,
+  /** a "let me in": a player, or a 🎱 game starter when the one approving says so */
+  joinRole: 'player' | 'starter' = 'player',
+): Promise<boolean> {
+  const role = request.kind === 'manager' ? 'manager' : joinRole;
   const statements = [
     db
       .prepare(
@@ -769,7 +802,7 @@ const INVITE_COLUMNS = 'id, space_id, email_hint, role, status, invited_by, crea
  */
 export async function upsertInvite(
   db: SqlDatabase,
-  input: { spaceId: string; email: string; role: 'manager' | 'player'; actor: Actor; now: number; playerName?: string | null },
+  input: { spaceId: string; email: string; role: 'manager' | 'starter' | 'player'; actor: Actor; now: number; playerName?: string | null },
 ): Promise<InviteRow | null> {
   const roles: SpaceRole[] = input.role === 'manager' ? ['owner'] : ['owner', 'manager'];
   const hash = inviteEmailHash(input.email);
@@ -783,7 +816,7 @@ export async function upsertInvite(
          email_hint = excluded.email_hint, role = excluded.role, invited_by = excluded.invited_by,
          created_at = excluded.created_at, expires_at = excluded.expires_at,
          player_name = COALESCE(excluded.player_name, space_invites.player_name)
-       WHERE space_invites.role = 'player' OR ${authority(2, 6, 9, ['owner'])}`,
+       WHERE space_invites.role <> 'manager' OR ${authority(2, 6, 9, ['owner'])}`,
     )
     .bind(
       newId(),
@@ -1422,6 +1455,9 @@ export async function writeDocs(
 ): Promise<WriteOutcome> {
   const { spaceId, actor, ops, now } = input;
   const keys = ops.map((o) => o.key);
+  // (🔒 a managers-only document among them: the owner's, a manager's or a site manager's to write - a game
+  // starter writes the rest, the Club's games and board)
+  const writers: SpaceRole[] = keys.some(isPrivateDocKey) ? ['owner', 'manager'] : ['owner', 'manager', 'starter'];
   for (let attempt = 0; attempt < 3; attempt++) {
     const space = await db
       .prepare('SELECT seq, size_bytes, doc_count, deleted_at FROM spaces WHERE id = ?1')
@@ -1477,7 +1513,7 @@ export async function writeDocs(
       db
         .prepare(
           `UPDATE spaces SET
-             seq = CASE WHEN deleted_at IS NULL AND ${authority(1, 2, 3, ['owner', 'manager'])}
+             seq = CASE WHEN deleted_at IS NULL AND ${authority(1, 2, 3, writers)}
                          AND (?5 <= 0 OR size_bytes + ?5 <= ?8) THEN seq + ?4 ELSE NULL END,
              size_bytes = size_bytes + ?5, doc_count = doc_count + ?6, updated_at = ?7
            WHERE id = ?1 RETURNING seq`,

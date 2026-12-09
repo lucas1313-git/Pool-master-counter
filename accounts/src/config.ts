@@ -23,6 +23,12 @@ export interface Config {
   /** Most spaces one user may own, deleted ones awaiting their purge included (SPACES_PER_USER, default 20). */
   maxSpacesPerUser: number;
   /**
+   * Who may create a Club (CLUB_CREATION): "admins", the default - the owner or a manager of a Club, or a super
+   * manager (2026-12-08, the owner: "admins can admin their clubs, they can also create clubs") - or "anyone"
+   * signed in (the tests, a server of one's own).
+   */
+  clubCreation: 'admins' | 'anyone';
+  /**
    * Most bytes all spaces together may take (SPACES_TOTAL_BYTES, default 8 GiB): a D1 database stops at
    * 10 GB, and a full database would stop sign-in for everyone too.
    */
@@ -88,6 +94,7 @@ export function loadConfig(env: EnvVars, defaults: { dev?: boolean } = {}): Conf
     adminEmails: parseAdminEmails(str(env, 'ADMIN_EMAILS')),
     spaceQuotaBytes: positiveInt(env, 'SPACE_QUOTA_BYTES', 50 * 1024 * 1024),
     maxSpacesPerUser: positiveInt(env, 'SPACES_PER_USER', 20),
+    clubCreation: str(env, 'CLUB_CREATION') === 'anyone' ? 'anyone' : 'admins',
     spacesTotalBytes: positiveInt(env, 'SPACES_TOTAL_BYTES', 8 * 1024 * 1024 * 1024),
   };
 }

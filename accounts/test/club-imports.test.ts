@@ -161,6 +161,23 @@ describe('importing a backup', () => {
     assert.deepEqual({ ...ev }, { space_id: w.spaceId, detail: `import:${id}` });
   });
 
+  it("kept as a new Club only by someone who may create one (CLUB_CREATION \"admins\", 2026-12-08): a player can't", async () => {
+    const w = await clubWorld(h);
+    (h.config as { clubCreation: string }).clubCreation = 'admins';
+    const imp = await w.player.client.post('/imports', { label: 'My phone' });
+    expectStatus(imp, 201);
+    const id = imp.json.import.id;
+    const b = backup();
+    expectStatus(await w.player.client.post(`/imports/${id}/batches`, { contacts: b.contacts, playerStats: b.playerStats, gameHistory: b.gameHistory }), 200);
+    const players = ['luc', 'bob', 'dana', 'eve'].map((key) => ({ key, new: true }));
+    const r = await w.player.client.post(`/imports/${id}/merge`, { newClubName: 'My own club', players });
+    expectStatus(r, 403);
+    assert.equal(r.json.error, 'cannot_create_club');
+    // (the Club's owner - an admin - may)
+    const own = await staged(w);
+    expectStatus(await w.owner.client.post(`/imports/${own}/merge`, { newClubName: 'Old phone club', players }), 200);
+  });
+
   it('kept as a new Club: named, with the next serial, its players new - and the same games again are skipped', async () => {
     const w = await clubWorld(h);
     const id = await staged(w);

@@ -63,6 +63,7 @@ import {
   cancelRequest,
   changedDocs,
   countMembers,
+  adminOfAClub,
   countMemberships,
   countPendingInvites,
   countPendingRequests,
@@ -216,11 +217,18 @@ export interface Access extends Who {
   role: SpaceRole | null;
 }
 
-/** What each role may do; site managers may do everything. */
+/**
+ * What each role may do; site managers (super admins) may do everything. The owner, 2026-12-08: "super admins,
+ * admins, game starters, players" - per Club: the owner and its managers are its admins, 'starter' its 🎱 game
+ * starters ("can start games, ask to join clubs"), 'player' its players ("players can play": they see it).
+ */
 const PERMS = {
-  read: ['owner', 'manager', 'player'],
-  /** reading managers-only documents (keys starting "private:" - PRIVATE_DOC_PREFIX) */
+  read: ['owner', 'manager', 'starter', 'player'],
+  /** reading and writing managers-only documents (keys starting "private:" - PRIVATE_DOC_PREFIX): contacts, camera samples */
   private: ['owner', 'manager'],
+  /** 🎱 a game: recording it, the Club's (not managers-only) documents, a day's or a race's session, a new name to play */
+  games: ['owner', 'manager', 'starter'],
+  /** the rest of the Club's data: voiding a game, imports, tournaments and leagues, roster names */
   write: ['owner', 'manager'],
   /** players: their requests to join, their invitations, removing them, roster links, the invite code */
   members: ['owner', 'manager'],
@@ -248,6 +256,19 @@ function need(a: Access, perm: Perm): void {
 /** True when only being a site manager allows it (recorded in the audit trail). */
 function viaSiteManager(a: Access, perm: Perm): boolean {
   return a.actor.siteManager && !byRole(a.role, perm);
+}
+
+/**
+ * May this account create a Club: CLUB_CREATION "anyone", a super manager, or the owner or a manager of a Club
+ * (2026-12-08, the owner: "admins can admin their clubs, they can also create clubs").
+ */
+async function mayCreateClub(c: Ctx, who: Who): Promise<boolean> {
+  const d = c.get('deps');
+  return d.config.clubCreation === 'anyone' || who.actor.siteManager || (await adminOfAClub(d.db, who.user.id));
+}
+
+function cannotCreateClub(): ApiError {
+  return new ApiError(403, 'cannot_create_club', 'Only Club admins can create a Club. Ask to join a Club, or ask its owner to make you a manager.');
 }
 
 function raced(): ApiError {
@@ -559,6 +580,7 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
   // POST /spaces { name } - a new, empty space; its creator is the owner.
   app.post('/spaces', async (c) => {
     const who = await signedIn(c);
+    if (!(await mayCreateClub(c, who))) throw cannotCreateClub();
     await h.limit(c, ['spaceCreateIp', h.ipSubject(c)], ['spaceCreateUser', who.user.id]);
     const body = await input(c, ['name']);
     const name = readSpaceName(body);
@@ -582,7 +604,12 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     await readLimits(c, who);
     await joinInvitedSpaces(h.deps(c), who.user);
     const rows = await listMySpaces(db(c), who.user.id);
-    return c.json({ siteManager: who.actor.siteManager, superManager: who.actor.siteManager, spaces: rows.map(summaryJson) });
+    return c.json({
+      siteManager: who.actor.siteManager,
+      superManager: who.actor.siteManager,
+      canCreateClub: await mayCreateClub(c, who),
+      spaces: rows.map(summaryJson),
+    });
   });
 
   // GET /spaces/handovers - the hand-overs offered to me that wait for my answer (Clubs I'm a member of).
@@ -1078,7 +1105,7 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     await manageLimits(c, who);
     const a = await access(c, who);
     need(a, 'members');
-    await input(c, []);
+    const body = await input(c, approve ? ['role'] : []);
     const id = param(c, 'requestId');
     const request: RequestRow | null = isId(id) ? await findRequest(db(c), a.space.id, id) : null;
     if (!request) throw notFound('request');
@@ -1094,7 +1121,9 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
         throw limitReached('That person is in too many Clubs already.');
       }
     }
-    const done = approve ? await approveRequest(db(c), request, a.actor, now(c)) : await denyRequest(db(c), request, a.actor, now(c));
+    // (a "let me in" approved as a 🎱 game starter: { role: "starter" } - a player otherwise)
+    const joinRole = approve && request.kind === 'join' ? readChoice(body, 'role', ['player', 'starter'] as const, 'player') : 'player';
+    const done = approve ? await approveRequest(db(c), request, a.actor, now(c), joinRole) : await denyRequest(db(c), request, a.actor, now(c));
     if (!done) {
       const again = await findRequest(db(c), a.space.id, request.id);
       if (again && again.status !== 'pending') throw new ApiError(409, 'not_pending', 'This request was already answered.');
@@ -1125,24 +1154,27 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     return { userId: id, role };
   }
 
-  // POST /spaces/:spaceId/members/:userId/role { role: 'manager' | 'player' } - owner or site manager.
+  // POST /spaces/:spaceId/members/:userId/role { role: 'manager' | 'starter' | 'player' } - to or from manager: the
+  // owner or a site manager; between 🎱 game starter and player: the managers too.
   app.post('/spaces/:spaceId/members/:userId/role', async (c) => {
     const who = await signedIn(c);
     await manageLimits(c, who);
     const a = await access(c, who);
-    need(a, 'managers');
+    need(a, 'members');
     const body = await input(c, ['role']);
-    const role = readChoice(body, 'role', ['manager', 'player'] as const);
+    const role = readChoice(body, 'role', ['manager', 'starter', 'player'] as const);
     const target = await targetMember(c, a);
     if (target.userId === who.user.id) throw forbidden("You can't change your own role.");
     if (target.role === 'owner') throw forbidden("The owner's role only changes by handing the Club over (transfer).");
+    const perm: Perm = role === 'manager' || target.role === 'manager' ? 'managers' : 'members';
+    if (!can(a, perm)) throw forbidden('Only the owner of the Club can name a manager or change one.');
     if (target.role !== role) {
-      if (!(await setMemberRole(db(c), a.space.id, target.userId, role, a.actor, now(c)))) throw raced();
+      if (!(await setMemberRole(db(c), a.space.id, target.userId, role, a.actor, now(c), target.role))) throw raced();
       await audit(c, {
         type: 'member_role_changed',
         spaceId: a.space.id,
         actorUserId: who.user.id,
-        viaSiteManager: viaSiteManager(a, 'managers'),
+        viaSiteManager: viaSiteManager(a, perm),
         targetUserId: target.userId,
         detail: `${target.role}->${role}`,
       });
@@ -1216,7 +1248,7 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     need(a, 'members');
     const body = await input(c, ['email', 'role', 'playerName']);
     const email = readEmail(body);
-    const role = readChoice(body, 'role', ['player', 'manager'] as const, 'player');
+    const role = readChoice(body, 'role', ['player', 'starter', 'manager'] as const, 'player');
     const playerName = readOptionalPlayerName(body);
     const perm: Perm = role === 'manager' ? 'managers' : 'members';
     if (!can(a, perm)) throw forbidden('Only the owner of the Club can invite a manager.');
@@ -1337,9 +1369,11 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     const who = await signedIn(c);
     await h.limit(c, ['spaceWriteIp', h.ipSubject(c)], ['spaceWriteUser', who.user.id]);
     const a = await access(c, who);
-    need(a, 'write');
+    need(a, 'games');
     const body = await writeInput(c);
     const ops = readOps(body);
+    // (🔒 a managers-only document among them - contacts, camera samples, Recover Data copies: never a game starter's)
+    if (ops.some((o) => isPrivateDocKey(o.key))) need(a, 'private');
     const d = h.deps(c);
     const outcome = await writeDocs(d.db, {
       spaceId: a.space.id,
@@ -1378,7 +1412,7 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
       case 'storage_full':
         throw new ApiError(507, 'storage_full', 'The online database is full. Nothing was written; please tell the site manager.');
       case 'gone': {
-        need(await access(c, who), 'write'); // answers 404 or 403 as it now stands
+        need(await access(c, who), 'games'); // answers 404 or 403 as it now stands
         throw raced();
       }
       case 'busy':
@@ -1587,6 +1621,8 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     need,
     viaSiteManager,
     superManager: siteManager,
+    mayCreateClub,
+    cannotCreateClub,
     readLimits,
     manageLimits,
     netCheck,

@@ -21,6 +21,7 @@ export type ErrorCode =
   | 'already_member'
   | 'not_pending'
   | 'cannot_decide_own_request'
+  | 'cannot_create_club'
   | 'owner_must_transfer'
   | 'limit_reached'
   | 'quota_exceeded'

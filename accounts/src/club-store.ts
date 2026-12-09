@@ -60,7 +60,7 @@ function sm(actor: Actor): number {
  * is 1. The roles are the code's own constants, never request input.
  */
 function authority(space: number, me: number, superManager: number, roles: readonly SpaceRole[]): string {
-  for (const r of roles) if (r !== 'owner' && r !== 'manager' && r !== 'player') throw new Error('unknown role');
+  for (const r of roles) if (r !== 'owner' && r !== 'manager' && r !== 'starter' && r !== 'player') throw new Error('unknown role');
   const list = roles.map((r) => `'${r}'`).join(', ');
   return `(?${superManager} = 1 OR EXISTS (SELECT 1 FROM space_members au WHERE au.space_id = ?${space} AND au.user_id = ?${me} AND au.role IN (${list})))`;
 }
@@ -331,14 +331,18 @@ export function insertPlayer(
 }
 
 /**
- * Puts a player on a Club's roster under `name` (an owner's or manager's act, checked in the statement), or makes
- * them active again under it. Throws NameTakenError when another active player there has that name.
+ * Puts a player on a Club's roster under `name` (an owner's or manager's act - or `roles`', a 🎱 game starter's new
+ * name to play - checked in the statement), or makes them active again under it. Throws NameTakenError when another
+ * active player there has that name.
  */
-export function rosterUpsert(db: SqlDatabase, input: { spaceId: string; playerId: string; name: string; actor: Actor; now: number }): SqlStatement {
+export function rosterUpsert(
+  db: SqlDatabase,
+  input: { spaceId: string; playerId: string; name: string; actor: Actor; now: number; roles?: readonly SpaceRole[] },
+): SqlStatement {
   return db
     .prepare(
       `INSERT INTO club_players (space_id, player_id, name, name_key, active, added_by, added_at, updated_at)
-       SELECT ?1, ?2, ?3, ?4, 1, ?5, ?6, ?6 WHERE ${live(1)} AND ${authority(1, 5, 7, ['owner', 'manager'])}
+       SELECT ?1, ?2, ?3, ?4, 1, ?5, ?6, ?6 WHERE ${live(1)} AND ${authority(1, 5, 7, input.roles ?? ['owner', 'manager'])}
          AND EXISTS (SELECT 1 FROM players p WHERE p.id = ?2 AND p.merged_into IS NULL)
        ON CONFLICT (space_id, player_id) DO UPDATE SET active = 1, updated_at = excluded.updated_at,
          name = CASE WHEN club_players.active = 1 THEN club_players.name ELSE excluded.name END,
@@ -361,13 +365,13 @@ export async function addToRoster(db: SqlDatabase, input: { spaceId: string; pla
 /** Makes a new player and puts them on the roster, in one transaction. Their id, or null when not allowed. */
 export async function createRosterPlayer(
   db: SqlDatabase,
-  input: { spaceId: string; name: string; email: string | null; phone: string | null; actor: Actor; now: number },
+  input: { spaceId: string; name: string; email: string | null; phone: string | null; actor: Actor; now: number; roles?: readonly SpaceRole[] },
 ): Promise<string | null> {
   const id = newId();
   try {
     const [, added] = await db.batch([
       insertPlayer(db, { id, name: input.name, email: input.email, phone: input.phone, createdBy: input.actor.userId, now: input.now }),
-      rosterUpsert(db, { spaceId: input.spaceId, playerId: id, name: input.name, actor: input.actor, now: input.now }),
+      rosterUpsert(db, { spaceId: input.spaceId, playerId: id, name: input.name, actor: input.actor, now: input.now, roles: input.roles }),
       // (not allowed after all: the player made a moment ago goes again)
       db.prepare('DELETE FROM players WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM club_players WHERE player_id = ?1)').bind(id),
     ]);
@@ -482,6 +486,15 @@ export interface SessionRow {
 
 const SESSION_COLUMNS = 'cs.id, cs.space_id, cs.kind, cs.label, cs.day, cs.started_at, cs.ended_at, cs.import_id, cs.created_at';
 
+/**
+ * Sessions an admin starts - a tournament, a league (2026-12-08, the owner: admins "start games and tourneys, setup
+ * leagues"); the others (a day, a race, practice) a 🎱 game starter too.
+ */
+export const ADMIN_SESSION_KINDS: readonly SessionKind[] = ['tournament', 'league', 'import'];
+export function sessionStarters(kind: SessionKind): SpaceRole[] {
+  return ADMIN_SESSION_KINDS.includes(kind) ? ['owner', 'manager'] : ['owner', 'manager', 'starter'];
+}
+
 /** A new session (a 'day' one is found or made: one per Club and day). Its id, or null when not allowed. */
 export async function createSession(
   db: SqlDatabase,
@@ -491,7 +504,7 @@ export async function createSession(
   await db
     .prepare(
       `INSERT INTO club_sessions (id, space_id, kind, label, day, started_at, ended_at, import_id, created_by, created_at)
-       SELECT ?1, ?2, ?3, ?4, ?5, ?6, NULL, NULL, ?7, ?8 WHERE ${live(2)} AND ${authority(2, 7, 9, ['owner', 'manager'])}
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, NULL, NULL, ?7, ?8 WHERE ${live(2)} AND ${authority(2, 7, 9, sessionStarters(input.kind))}
        ON CONFLICT (space_id, day) WHERE kind = 'day' DO NOTHING`,
     )
     .bind(id, input.spaceId, input.kind, input.label, input.day, input.startedAt, input.actor.userId, input.now, sm(input.actor))
@@ -533,14 +546,15 @@ export async function listSessions(db: SqlDatabase, spaceId: string, after: [num
 
 export async function updateSession(
   db: SqlDatabase,
-  input: { spaceId: string; sessionId: string; label: string | null | undefined; endedAt: number | null | undefined; actor: Actor },
+  input: { spaceId: string; sessionId: string; kind: SessionKind; label: string | null | undefined; endedAt: number | null | undefined; actor: Actor },
 ): Promise<boolean> {
+  // (the kind the caller saw decides who may: a tournament's or a league's, an admin's - sessionStarters)
   const r = await db
     .prepare(
       `UPDATE club_sessions SET
          label = CASE WHEN ?3 = 1 THEN ?4 ELSE label END,
          ended_at = CASE WHEN ?5 = 1 THEN ?6 ELSE ended_at END
-       WHERE id = ?2 AND space_id = ?1 AND ${live(1)} AND ${authority(1, 7, 8, ['owner', 'manager'])}`,
+       WHERE id = ?2 AND space_id = ?1 AND kind = ?9 AND ${live(1)} AND ${authority(1, 7, 8, sessionStarters(input.kind))}`,
     )
     .bind(
       input.spaceId,
@@ -551,6 +565,7 @@ export async function updateSession(
       input.endedAt ?? null,
       input.actor.userId,
       sm(input.actor),
+      input.kind,
     )
     .run();
   return changes(r) >= 1;
@@ -634,6 +649,8 @@ export async function insertGames(
 ): Promise<InsertOutcome> {
   const { spaceId, actor, games, now } = input;
   if (games.length === 0) return { kind: 'ok', inserted: [] };
+  // (a game played now: a 🎱 game starter's to record too; an import of a backup, an admin's)
+  const recorders: SpaceRole[] = input.source === 'live' ? ['owner', 'manager', 'starter'] : ['owner', 'manager'];
   const n = games.length;
   const days = new Map<string, number>();
   // (the day sessions the games without a session of their own go into - found or made)
@@ -684,7 +701,7 @@ export async function insertGames(
       .prepare(
         `INSERT INTO club_sessions (id, space_id, kind, label, day, started_at, ended_at, import_id, created_by, created_at)
          SELECT json_extract(j.value, '$.id'), ?2, 'day', NULL, json_extract(j.value, '$.day'), json_extract(j.value, '$.at'), NULL, ?3, ?4, ?5
-         FROM json_each(?1) AS j WHERE ${live(2)} AND ${authority(2, 4, 6, ['owner', 'manager'])}
+         FROM json_each(?1) AS j WHERE ${live(2)} AND ${authority(2, 4, 6, recorders)}
          ON CONFLICT (space_id, day) WHERE kind = 'day' DO UPDATE SET started_at = min(club_sessions.started_at, excluded.started_at)`,
       )
       .bind(JSON.stringify(dayRows), spaceId, input.importId, actor.userId, now, sm(actor)),
@@ -704,7 +721,7 @@ export async function insertGames(
            json_extract(j.value, '$.bl'), json_extract(j.value, '$.pg'), json_extract(j.value, '$.sk'), json_extract(j.value, '$.w'),
            ?4, ?5, json_extract(j.value, '$.det'), json_extract(j.value, '$.size'), 1, ?6, ?7
          FROM json_each(?1) AS j
-         WHERE ${live(2)} AND ${authority(2, 6, 8, ['owner', 'manager'])}
+         WHERE ${live(2)} AND ${authority(2, 6, 8, recorders)}
            AND (SELECT game_count FROM spaces WHERE id = ?2) + ?3 <= ?9
            AND (SELECT games_bytes FROM spaces WHERE id = ?2) + ?10 <= ?11
          ON CONFLICT DO NOTHING`,
@@ -754,7 +771,7 @@ export async function insertGames(
   const inserted = new Set(results.map((r) => r.id));
   if (inserted.size === 0) {
     const allowed = await db
-      .prepare(`SELECT ${live(1)} AND ${authority(1, 2, 3, ['owner', 'manager'])} AS ok`)
+      .prepare(`SELECT ${live(1)} AND ${authority(1, 2, 3, recorders)} AS ok`)
       .bind(spaceId, actor.userId, sm(actor))
       .first<{ ok: number }>();
     if (!allowed?.ok) return { kind: 'not_allowed' };
@@ -1234,4 +1251,66 @@ export async function mergePlayers(db: SqlDatabase, input: { from: string; into:
 /** For the answers: a game's time both ways. */
 export function gameTimes(playedAt: number): { playedAt: number; ts: string } {
   return { playedAt, ts: msToTs(playedAt) };
+}
+
+// ---- 🌐 every Club together (super managers) --------------------------------------------------
+
+export interface AdminPlayerRow {
+  id: string;
+  display_name: string;
+  name_key: string;
+  email_norm: string | null;
+  phone_norm: string | null;
+  user_id: string | null;
+  rating: number | null;
+  games: number | null;
+}
+
+export interface AdminPlayerClubRow {
+  player_id: string;
+  space_id: string;
+  space_name: string;
+  serial: number | null;
+  name: string;
+  active: number;
+}
+
+/**
+ * 🌐 Every Club's players together, for a super manager (2026-12-08, the owner: super admins "have access to all
+ * teams, players and their info ... manage all clubs together"): each player on a live Club's roster once, by name.
+ * `q` finds a name (theirs or a roster's), an email, a phone number's digits or a Club's name.
+ */
+export async function adminListPlayers(
+  db: SqlDatabase,
+  opts: { q: string; after: [string, string] | null; limit: number },
+): Promise<{ players: AdminPlayerRow[]; clubs: AdminPlayerClubRow[] }> {
+  const key = opts.q ? nameKey(opts.q) : '';
+  const lower = opts.q.toLowerCase();
+  const digits = opts.q.replace(/\D/g, '');
+  const { results: players } = await db
+    .prepare(
+      `SELECT p.id, p.display_name, p.name_key, p.email_norm, p.phone_norm, p.user_id, pr.rating, pr.games
+       FROM players p LEFT JOIN player_ratings pr ON pr.player_id = p.id
+       WHERE p.merged_into IS NULL
+         AND EXISTS (SELECT 1 FROM club_players cp JOIN spaces s ON s.id = cp.space_id AND s.deleted_at IS NULL WHERE cp.player_id = p.id)
+         AND (?1 = '' OR instr(p.name_key, ?1) > 0 OR instr(COALESCE(p.email_norm, ''), ?2) > 0
+              OR (length(?3) >= 3 AND instr(COALESCE(p.phone_norm, ''), ?3) > 0)
+              OR EXISTS (SELECT 1 FROM club_players cq JOIN spaces sq ON sq.id = cq.space_id AND sq.deleted_at IS NULL
+                         WHERE cq.player_id = p.id AND (instr(cq.name_key, ?1) > 0 OR instr(lower(sq.name), ?2) > 0)))
+         AND (?4 IS NULL OR p.name_key > ?4 OR (p.name_key = ?4 AND p.id > ?5))
+       ORDER BY p.name_key, p.id LIMIT ?6`,
+    )
+    .bind(key, lower, digits, opts.after ? opts.after[0] : null, opts.after ? opts.after[1] : null, opts.limit)
+    .all<AdminPlayerRow>();
+  if (players.length === 0) return { players, clubs: [] };
+  const { results: clubs } = await db
+    .prepare(
+      `SELECT cp.player_id, cp.space_id, s.name AS space_name, s.serial, cp.name, cp.active
+       FROM club_players cp JOIN spaces s ON s.id = cp.space_id AND s.deleted_at IS NULL
+       WHERE cp.player_id IN (SELECT j.value FROM json_each(?1) AS j)
+       ORDER BY s.name COLLATE NOCASE, s.id`,
+    )
+    .bind(JSON.stringify(players.map((p) => p.id)))
+    .all<AdminPlayerClubRow>();
+  return { players, clubs };
 }

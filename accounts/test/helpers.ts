@@ -96,7 +96,9 @@ export class Harness {
 
   constructor(options: HarnessOptions = {}) {
     this.db = openDatabase(':memory:');
-    this.config = loadConfig(options.env ?? {}, { dev: options.dev ?? false });
+    // (anyone may create a Club here, as most tests need - test/roles.test.ts sets CLUB_CREATION "admins", production's
+    // default)
+    this.config = loadConfig({ CLUB_CREATION: 'anyone', ...(options.env ?? {}) }, { dev: options.dev ?? false });
     this.hasher = options.hasher ?? createPasswordHasher({ params: FAST_SCRYPT, pepper: this.config.passwordPepper });
     this.turnstile = options.turnstile ?? null;
     this.baseUrl = options.baseUrl ?? PROD_ORIGIN;

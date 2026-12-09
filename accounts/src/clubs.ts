@@ -63,6 +63,7 @@ import {
   updateRoster,
   updateSession,
   voidGame,
+  ADMIN_SESSION_KINDS,
   SESSION_KINDS,
   type GameRow,
   type HistoryRow,
@@ -71,6 +72,8 @@ import {
   type RosterRow,
   type SessionKind,
   type SessionRow,
+  adminListPlayers,
+  type AdminPlayerClubRow,
 } from './club-store.ts';
 import {
   applyPlayerMapping,
@@ -129,6 +132,9 @@ export interface ClubTools {
   viaSiteManager(a: Access, perm: Perm): boolean;
   /** A super manager, or 403 (the /admin rule). */
   superManager(c: Ctx): Promise<Who>;
+  /** May this account create a Club (CLUB_CREATION) - and the 403 when not. */
+  mayCreateClub(c: Ctx, who: Who): Promise<boolean>;
+  cannotCreateClub(): ApiError;
   readLimits(c: Ctx, who: Who): Promise<void>;
   manageLimits(c: Ctx, who: Who): Promise<void>;
   netCheck(c: Ctx, bucket: RateLimitBucket): Array<[RateLimitBucket, string]>;
@@ -427,8 +433,12 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     // (every attempt counts - matched or not: an address-and-number pair can't be tried at will)
     await h.limit(c, ['clubPlayerAddIp', h.ipSubject(c)], ['clubPlayerAddUser', who.user.id]);
     const a = await t.access(c, who);
-    t.need(a, 'members');
     const body = await t.input(c, ['name', 'email', 'phone', 'playerId']);
+    // (🎱 a game starter puts a new name on the roster to play it - no contact details, nobody from another Club:
+    // those, an admin's - 2026-12-08)
+    const nameOnly = body.email === undefined && body.phone === undefined && body.playerId === undefined;
+    const perm = nameOnly && !t.can(a, 'members') ? 'games' : 'members';
+    t.need(a, perm);
     const name = readPlayerName(body, 'name');
     const d = h.deps(c);
     if ((await countRoster(d.db, a.space.id)) >= MAX_ROSTER_PER_CLUB) throw t.limitReached(`A Club's roster holds at most ${MAX_ROSTER_PER_CLUB} players.`);
@@ -452,14 +462,14 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
           if (!(await addToRoster(d.db, { spaceId: a.space.id, playerId, name, actor: a.actor, now: d.now() }))) throw t.raced();
         } else {
           how = 'new';
-          playerId = await createRosterPlayer(d.db, { spaceId: a.space.id, name, email, phone, actor: a.actor, now: d.now() });
+          playerId = await createRosterPlayer(d.db, { spaceId: a.space.id, name, email, phone, actor: a.actor, now: d.now(), roles: perm === 'games' ? ['owner', 'manager', 'starter'] : undefined });
           if (!playerId) throw t.raced();
         }
       }
     } catch (err) {
       if (err instanceof NameTakenError) throw new ApiError(409, 'conflict', 'Another player in this Club has that name.', { field: 'name' });
       if (err instanceof ApiError && err.code === 'conflict') {
-        t.need(await t.access(c, who), 'members'); // (404 or 403 as it now stands)
+        t.need(await t.access(c, who), perm); // (404 or 403 as it now stands)
       }
       throw err;
     }
@@ -642,11 +652,14 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     const who = await t.signedIn(c);
     await t.manageLimits(c, who);
     const a = await t.access(c, who);
-    t.need(a, 'write');
+    t.need(a, 'games');
     const body = await t.input(c, ['kind', 'label', 'day', 'startedAt']);
     const kinds = SESSION_KINDS.filter((k) => k !== 'import');
     if (typeof body.kind !== 'string' || !(kinds as readonly string[]).includes(body.kind)) throw invalidInput('kind', `kind is one of: ${kinds.join(', ')}.`);
     const kind = body.kind as SessionKind;
+    // (a tournament or a league: an admin's to start - a day, a race or practice, a game starter's too)
+    const sessionPerm = ADMIN_SESSION_KINDS.includes(kind) ? 'write' : 'games';
+    t.need(a, sessionPerm);
     const label = optionalText(body, 'label', 80);
     const day = optionalDay(body, 'day');
     if (kind === 'day' && !day) throw invalidInput('day', 'A day session needs its day (YYYY-MM-DD).');
@@ -656,7 +669,7 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     }
     const id = await createSession(db(c), { spaceId: a.space.id, kind, label, day: kind === 'day' ? day : day, startedAt: startedAt as number, actor: a.actor, now: now(c) });
     if (!id) {
-      t.need(await t.access(c, who), 'write');
+      t.need(await t.access(c, who), sessionPerm);
       throw t.raced();
     }
     const s = await findSession(db(c), a.space.id, id);
@@ -689,11 +702,13 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     const who = await t.signedIn(c);
     await t.manageLimits(c, who);
     const a = await t.access(c, who);
-    t.need(a, 'write');
+    t.need(a, 'games');
     const body = await t.input(c, ['label', 'endedAt']);
     const id = param(c, 'sessionId');
     const s = isId(id) ? await findSession(db(c), a.space.id, id) : null;
     if (!s) throw notFound('session');
+    const sessionPerm = ADMIN_SESSION_KINDS.includes(s.kind) ? 'write' : 'games';
+    t.need(a, sessionPerm);
     const label = body.label === undefined ? undefined : body.label === null ? null : optionalText(body, 'label', 80);
     let endedAt: number | null | undefined;
     if (body.endedAt === undefined) endedAt = undefined;
@@ -701,8 +716,8 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     else if (!Number.isSafeInteger(body.endedAt) || (body.endedAt as number) < s.started_at || (body.endedAt as number) > now(c) + 86_400_000) {
       throw invalidInput('endedAt', 'endedAt is a time (Unix ms) after the session started and not in the future.');
     } else endedAt = body.endedAt as number;
-    if (!(await updateSession(db(c), { spaceId: a.space.id, sessionId: s.id, label, endedAt, actor: a.actor }))) {
-      t.need(await t.access(c, who), 'write');
+    if (!(await updateSession(db(c), { spaceId: a.space.id, sessionId: s.id, kind: s.kind, label, endedAt, actor: a.actor }))) {
+      t.need(await t.access(c, who), sessionPerm);
       throw t.raced();
     }
     return c.json({ session: sessionJson((await findSession(db(c), a.space.id, s.id))!) });
@@ -766,7 +781,7 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     const who = await t.signedIn(c);
     await h.limit(c, ['clubGameIp', h.ipSubject(c)], ['clubGameUser', who.user.id]);
     const a = await t.access(c, who);
-    t.need(a, 'write');
+    t.need(a, 'games');
     const d = h.deps(c);
     const g = readGame(await h.body(c), d.now());
     if (g.playedAt < d.now() - MAX_LIVE_GAME_AGE_MS) {
@@ -803,7 +818,7 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     if (outcome.kind === 'full') throw t.limitReached('This Club has as many games as it can hold.');
     if (outcome.kind === 'quota') throw gamesQuota(c, outcome, 'This Club has no room for more games.');
     if (outcome.kind === 'not_allowed') {
-      t.need(await t.access(c, who), 'write');
+      t.need(await t.access(c, who), 'games');
       throw t.raced();
     }
     if (outcome.inserted.length === 0) {
@@ -1184,6 +1199,7 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
       const reuse = imp.target_space_id ? await t.access(c, who, { spaceId: imp.target_space_id }).catch(() => null) : null;
       if (reuse && t.can(reuse, 'write')) spaceId = reuse.space.id;
       else {
+        if (!(await t.mayCreateClub(c, who))) throw t.cannotCreateClub();
         if ((await countMemberships(d.db, who.user.id)) >= MAX_MEMBERSHIPS_PER_USER) throw t.limitReached(`You are in ${MAX_MEMBERSHIPS_PER_USER} Clubs already. Leave one first.`);
         await h.limit(c, ['spaceCreateIp', h.ipSubject(c)], ['spaceCreateUser', who.user.id]);
         const id = await createSpace(d.db, { name: clubName, userId: who.user.id, now: d.now(), maxOwned: d.config.maxSpacesPerUser });
@@ -1321,6 +1337,34 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     if (outcome === 'last') throw new ApiError(409, 'conflict', 'This is the last super manager: name another one first.');
     await t.audit(c, { type: 'super_manager_removed', spaceId: null, actorUserId: who.user.id, viaSiteManager: true, targetUserId: id });
     return c.json({ ok: true });
+  });
+
+  // GET /admin/players?q=&cursor=&limit= - 🌐 every Club's players together (2026-12-08, the owner: super admins
+  // "have access to all teams, players and their info, they can edit and use all the tools across all clubs. they
+  // also can manage all clubs together"): each once, with their contact details, rating and the Clubs they play in
+  // (the name they have there). Super managers only. A player's details change through any of their Clubs
+  // (POST /spaces/:spaceId/players/:playerId/update - a super manager may in every Club).
+  app.get('/admin/players', async (c) => {
+    await t.superManager(c);
+    const q = (c.req.query('q') ?? '').trim().slice(0, 80);
+    const limit = t.queryInt(c, 'limit', 100, 1, 200);
+    const after = t.decodeCursor(c, 'ss') as [string, string] | null;
+    const { players, clubs } = await adminListPlayers(db(c), { q, after, limit });
+    const byPlayer = new Map<string, AdminPlayerClubRow[]>();
+    for (const r of clubs) byPlayer.set(r.player_id, [...(byPlayer.get(r.player_id) ?? []), r]);
+    const last = players[players.length - 1];
+    return c.json({
+      players: players.map((p) => ({
+        playerId: p.id,
+        name: p.display_name,
+        contact: { email: p.email_norm, phone: p.phone_norm },
+        hasAccount: p.user_id !== null,
+        rating: p.rating,
+        games: p.games ?? 0,
+        clubs: (byPlayer.get(p.id) ?? []).map((r) => ({ id: r.space_id, name: r.space_name, serial: formatSerial(r.serial), rosterName: r.name, active: r.active === 1 })),
+      })),
+      cursor: players.length === limit && last ? t.encodeCursor([last.name_key, last.id]) : null,
+    });
   });
 
   // POST /admin/ratings/settle - works out any rating moves still to do (a long replay left for later), now.
