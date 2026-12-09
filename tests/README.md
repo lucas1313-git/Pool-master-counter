@@ -509,12 +509,19 @@ Not part of the app - helpers for testing and for running this machine's own cop
   the app's own `?join=1` guest still fine; from the LAN address "isn't paired" without the app
   key, the board with `&device=<app key>`. `node tests/probe_stream_overlay.js [screenshot dir]`.
 - **test_strings.js** — the app's words (P18), no browser: every key in all five languages, none
-  empty; no English "(target 1)" or "1 wins", no "game(s)"-style plurals in any language, no
+  empty, each with the English placeholders - no more, no fewer (a "...One" may drop its count); no English "(target 1)" or "1 wins", no "game(s)"-style plurals in any language, no
   "Q-Score"; no old name in English (Global Stats, Export Stats, Tournament Type, Single game);
   the glossary's rating words (French "cote", Spanish "puntuación" - "classement" / "clasificación"
   are the leaderboard; Cantonese 搶 N, 評分); every key the code, index.html and camera.html name
   exists; every
   count sentence TP picks has its singular in every language. `node tests/test_strings.js`.
+- **probe_translations.js** — the translation pass (2026-12-09, the review's Gérard and Sofía) on a phone
+  (390x844), its own server on 4850: in French and Spanish, the first window, the board, ⚙️ Quick settings and
+  the Leaderboard show no raw key, no {{placeholder}}, none of the English the review saw (Standby, Mode Focus,
+  Round Robin, Stats, score...), and French a non-breaking space before every ! ? : ; and inside « »; the full
+  page's day notes line and Recent Games in the language, plurals right (French 0 and 1 singular); Tagalog's
+  📈 History over 4 nights says "· 4 gabi" (a One sentence means 1 alone); no page errors.
+  `node tests/probe_translations.js [screenshot dir]`.
 - **probe_names.js** — one name per idea (P18) at 1180x820, its own server on 4272: Kim wins a rack
   in an 8-Ball race to 15 - Recent Games "Kim won 8-Ball", no "(target 1)"; ☰ Menu has "All
   players" once (in Stats) and no "Global stats", the header "📊 All players"; the Leaderboard says
