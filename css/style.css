@@ -5639,9 +5639,14 @@ button.stat-value:active {
   z-index: 1100;
 }
 
+/* Help (and the sheets built like it - 🎤 Voice Control, the game rules) on the score cards' own colours too:
+   every word at least 4.5:1 in every theme - the title and headings in --score-fg, the text --card-text, the
+   intro --card-label (2026-12-09, the review: the intro was --text-dim on --felt-light, 2.3-4.1:1 in most
+   themes; the gold headings 1.8-3.9:1 in nine) */
 .help-card {
   position: relative;
-  background: var(--felt);
+  background: var(--card-top);
+  color: var(--card-text);
   border: 2px solid var(--accent);
   border-radius: var(--radius);
   padding: 0;
@@ -5658,7 +5663,7 @@ button.stat-value:active {
   position: sticky;
   top: 0;
   z-index: 5;
-  background: linear-gradient(180deg, var(--felt-light) 0%, var(--felt) 100%);
+  background: linear-gradient(180deg, var(--card-bottom) 0%, var(--card-top) 100%);
   padding: 24px 24px 16px;
   border-bottom: 1px solid var(--border);
 }
@@ -5669,14 +5674,14 @@ button.stat-value:active {
 
 .help-title {
   margin: 0 0 8px;
-  color: var(--accent);
+  color: var(--score-fg);
   font-size: 1.3rem;
   padding-right: 30px;
 }
 
 .help-intro {
   margin: 0;
-  color: var(--text-dim);
+  color: var(--card-label);
   font-size: 0.9rem;
 }
 
@@ -5728,7 +5733,7 @@ button.stat-value:active {
 
 .help-section h3 {
   margin: 0 0 10px;
-  color: var(--accent);
+  color: var(--score-fg);
   font-size: 1.05rem;
 }
 
@@ -5739,7 +5744,7 @@ button.stat-value:active {
    flat lists. */
 .help-section h4 {
   margin: 16px 0 6px;
-  color: var(--text);
+  color: var(--card-text);
   font-size: 0.95rem;
 }
 
@@ -5770,7 +5775,10 @@ button.stat-value:active {
 }
 
 .help-section strong {
-  color: var(--text);
+  color: var(--card-text);
+}
+.help-card .wizard-close-btn {
+  color: var(--card-text);
 }
 
 .wizard-header {
@@ -7094,17 +7102,15 @@ input[type="number"].title-number-input,
   margin: 0 -16px;
 }
 
+/* 🏆 Hall of Fame on the score cards' own colours: --score-fg (the digits' gold) and --card-label on
+   --card-top / --card-bottom, at least 7:1 in every theme (see --card-top … at the top; 2026-12-09, the review:
+   "Hall of Fame" was rgb(6,23,15) on a brown-red gradient, about 1.35:1, the subtitle illegible) */
 .leaderboard-banner {
   text-align: center;
   padding: 20px 16px 24px;
   margin-bottom: 12px;
   border-radius: var(--radius);
-  background: linear-gradient(
-    135deg,
-    color-mix(in srgb, var(--accent) 35%, var(--felt)) 0%,
-    var(--felt) 45%,
-    color-mix(in srgb, var(--accent-dark) 40%, var(--felt)) 100%
-  );
+  background: linear-gradient(135deg, var(--card-top) 0%, var(--card-bottom) 100%);
   border: 1px solid var(--border);
   animation: leaderboard-banner-in 0.4s ease;
 }
@@ -7123,15 +7129,13 @@ input[type="number"].title-number-input,
 .leaderboard-banner-title {
   font-size: clamp(1.5rem, 6vw, 2.1rem);
   font-weight: 800;
-  color: var(--on-felt-light);
-  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  color: var(--score-fg);
 }
 
 .leaderboard-banner-sub {
   margin: 6px 0 0;
-  color: var(--on-felt-light);
-  opacity: 0.85;
-  font-size: 0.9rem;
+  color: var(--card-label);
+  font-size: 0.95rem;
 }
 
 .leaderboard-view-toggle {
