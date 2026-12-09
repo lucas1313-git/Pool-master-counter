@@ -6925,6 +6925,20 @@ input[type="number"].title-number-input,
 .contact-sheet-add input { flex: 1 1 160px; min-width: 0; }
 .contact-sheet-add #contact-sheet-add-name { flex-basis: 200px; }
 .contact-sheet-add .player-stats-note { margin: 0; }
+/* 📇 🔎 Find at the top of the list (2026-12-08, the owner: "add a find in my contact players one by one" - js/app.js
+   contactSheetFindApply): labelled like 🏛 Show, the box the app's own (its theme's colours), as wide as there's room,
+   48px for a finger, 16px+ type (no zoom on a phone); the count under it */
+.contact-sheet-find-row { margin: 10px 16px 0; }
+.contact-sheet-find-label { font-weight: 700; white-space: nowrap; }
+#contact-sheet-find {
+  font: inherit; font-size: 1.05rem; flex: 1 1 200px; min-width: 0; min-height: 48px; padding: 12px;
+  background: var(--bg-card); border: 1px solid var(--border); color: var(--text); border-radius: 10px;
+  -webkit-appearance: none; appearance: none;
+}
+#contact-sheet-find::placeholder { color: var(--text-dim); opacity: 1; }
+#contact-sheet-find::-webkit-search-decoration { -webkit-appearance: none; }
+.contact-sheet-find-count { flex: 1 0 100%; margin: 0; }
+.contact-sheet-find-count:empty { display: none; }
 /* 📇 a player's device in a Club: no Contact sheet - its people are the Club managers' to see */
 .club-managers-only { display: none !important; }
 .contact-sheet-list {

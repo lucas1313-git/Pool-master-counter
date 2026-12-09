@@ -1871,6 +1871,156 @@
       body.appendChild(ul);
     }
 
+    // -- 🔎 Find a contact, ➕ add them one by one (2026-12-08, the owner: "add a find in my contact players one by
+    // one"): a find box over "From your contacts" - a name, an email or a phone, in any letters, accents or not, a
+    // phone's digits however it's written - and an ➕ Add on each row that does for that one contact what Add selected
+    // does for each (rosterContact, onBoard, inviteContact). The row says how it went and leaves the "to add" ones;
+    // the find box keeps its words and the focus for the next one. Kept while the Club is open --
+    var contactsFind = { space: null, top: null, box: null, list: null, input: null, count: null, just: Object.create(null), busy: false, refocus: false, apply: null };
+    // (text as it's compared: no accents, no case, one space - "Zoë" is "zoe"; the few letters an accent isn't the
+    // difference of, too)
+    function findFold(s) {
+      return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+        .replace(/ø/g, "o").replace(/ł/g, "l").replace(/đ/g, "d").replace(/ß/g, "ss").replace(/æ/g, "ae").replace(/œ/g, "oe").replace(/ı/g, "i")
+        .replace(/\s+/g, " ").trim();
+    }
+    // every word typed somewhere in the name, the email or the phone; digits (with a phone's + ( ) - . / and spaces)
+    // in the phone's digits, whatever its formatting: "5145550123" finds "+1 (514) 555-0123"
+    function findMatch(text, name, email, phone) {
+      var q = findFold(text);
+      if (!q) return true;
+      var hay = [name, email, phone].map(findFold).join("\n");
+      if (q.split(" ").every(function (w) { return hay.indexOf(w) !== -1; })) return true;
+      var digits = q.replace(/\D/g, "");
+      return !!digits && /^[\d\s+().\/-]+$/.test(q) && String(phone || "").replace(/\D/g, "").indexOf(digits) !== -1;
+    }
+    // the block's three parts: what's above the find box, the find box (never taken out of the page while the Club
+    // is open - its words, its focus and a phone's keyboard stay as the list is drawn again), the list; anything else
+    // put in the block goes when it's drawn again → { top, find, list } (the find box shown with a list only: findRows)
+    function contactsParts() {
+      var cf = contactsFind, body = B.contacts.body;
+      if (cf.space !== id) {
+        cf.space = id;
+        cf.box = null;
+        cf.just = Object.create(null);
+        cf.busy = false;
+        cf.refocus = false;
+        cf.apply = null;
+      }
+      if (!cf.top) { cf.top = el("div", "contacts-top"); cf.list = el("div", "contacts-list"); }
+      if (!cf.box) {
+        var fid = opts.prefix + "-contacts-find";
+        var box = el("div", "field contacts-find");
+        var lab = say(el("label"), "manage.contactsFind", "🔎 Find");
+        lab.htmlFor = fid;
+        var input = el("input");
+        input.type = "search";
+        input.id = fid;
+        input.autocomplete = "off";
+        input.spellcheck = false;
+        input.maxLength = 100;
+        input.setAttribute("autocapitalize", "none");
+        input.setAttribute("enterkeyhint", "search");
+        sayAttr(input, "placeholder", "manage.contactsFindPlaceholder", "Name, email or phone");
+        var count = el("p", "hint contacts-find-count");
+        count.id = fid + "-count";
+        count.setAttribute("aria-live", "polite");
+        input.setAttribute("aria-describedby", count.id);
+        // (Enter only finds: it never sends the ticked contacts)
+        input.addEventListener("keydown", function (ev) { if (ev.key === "Enter") ev.preventDefault(); });
+        // (and its ✕, or Escape: emptied - "search" where the browser says it that way)
+        input.addEventListener("input", function () { if (cf.apply) cf.apply(); });
+        input.addEventListener("search", function () { if (cf.apply) cf.apply(); });
+        add(box, lab, input, count);
+        cf.box = box;
+        cf.input = input;
+        cf.count = count;
+      }
+      Array.prototype.slice.call(body.childNodes).forEach(function (n) { if (n !== cf.top && n !== cf.box && n !== cf.list) body.removeChild(n); });
+      if (cf.top.parentNode !== body) body.insertBefore(cf.top, body.firstChild);
+      if (cf.box.parentNode !== body) body.insertBefore(cf.box, cf.top.nextSibling);
+      if (cf.list.parentNode !== body) body.appendChild(cf.list);
+      cf.apply = null;
+      clear(cf.list);
+      return { top: clear(cf.top), find: cf.box, list: cf.list };
+    }
+    // the rows the find box shows; how many (or none), under it
+    function findRows(rows, after) {
+      var cf = contactsFind;
+      cf.box.hidden = false;
+      cf.apply = function () {
+        var q = cf.input.value, n = 0;
+        rows.forEach(function (r) {
+          var on = findMatch(q, r.contact.contactName, r.contact.email, r.contact.phone);
+          r.li.hidden = !on;
+          if (on) n++;
+        });
+        if (!findFold(q)) { cf.count.__mt = null; cf.count.textContent = ""; }
+        else if (n) say(cf.count, "manage.contactsFindCount", "{{shown}} of {{count}} shown", { shown: n, count: rows.length });
+        else sentence(cf.count, "manage.contactsFindNone", "No contact matches “{{text}}”.", { text: who(q.trim()) });
+        if (after) after();
+      };
+      cf.apply();
+      // (a contact just added from its row: the focus back in the find box, for the next one - a tap on ➕ Add left it
+      // there already)
+      if (cf.refocus) {
+        cf.refocus = false;
+        cf.input.focus({ preventScroll: true });
+        var r = cf.input.getBoundingClientRect();
+        if (r.bottom < 0 || r.top > (window.innerHeight || 0)) cf.input.scrollIntoView({ block: "center" });
+      }
+    }
+    // how a contact added from its row went, on the row: { kind, words, done } - done: it's out of the "to add" ones
+    function contactSaid(said) { return sentence(el("p", "contact-result " + said.kind), said.words); }
+    // the email invitation for a contact, as a player under their contact name (Add selected, and a row's ➕ Add)
+    function inviteContact(x) { return A.api("POST", path("spaces", id, "invites"), { email: x.email, playerName: x.contactName }); }
+    // ➕ one contact, from its row: what Add selected does for each - onto the roster (rosterContact), onto the
+    // scoreboard's list (onBoard), the email invitation when they have an email (inviteContact) - then the list
+    // read again and drawn with how it went on that row (and in the block's line, for a screen reader)
+    function addOneContact(x, btn) {
+      var cf = contactsFind;
+      if (cf.busy) return;
+      notes("contacts", "", null);
+      clear(addForm.picker);
+      addForm.queue = [];
+      addForm.typed = false;
+      delete cf.just[x.contactName];
+      cf.busy = true;
+      Array.prototype.forEach.call(cf.list.querySelectorAll("button"), function (n) { n.disabled = true; });
+      busy(btn, true);
+      (x.toList ? rosterContact(x) : Promise.resolve({})).then(function (res) {
+        return onBoard(res.added ? [res.added] : []).then(function (onList) {
+          return (x.toInvite && !res.stop ? inviteContact(x) : Promise.resolve(null)).then(function (ir) {
+            var no = res.stop || (ir && !ir.ok ? ir : null);
+            if ((no && signedOut(no)) || (!onList.ok && onList.r && signedOut(onList.r))) return toSignIn();
+            var said, why;
+            if (res.stop) said = { kind: "error", words: words(res.stop.error), done: false };
+            else if (!onList.ok) {
+              // (on the roster, the scoreboard's list not changed: rosterFailed's words, on the row too)
+              rosterFailed(onList);
+              var m = B.contacts.status.__mt;
+              said = { kind: "error", words: m ? [m[0], m[1], m[2]] : ["manage.errRosterBusy", "On the roster - but the scoreboard was saving at the same moment. On the scoreboard, use 🏛 Add from your Clubs."], done: true };
+            } else if (ir && !ir.ok) {
+              why = words(ir.error);
+              said = { kind: "error", words: res.added ? ["manage.contactRowNotInvited", "✓ On the roster - not invited: {{reason}}", { reason: T(why[0], why[1], why[2]) }] : why, done: false };
+            } else if (res.decide) said = { kind: "info", words: ["manage.contactRowDecide", "May already play in your Clubs: say who they are above."], done: false };
+            else if (res.added) said = { kind: "ok", words: ir ? ["manage.contactRowAddedInvited", "✓ On the roster, invited by email"] : ["manage.contactRowAdded", "✓ On the roster"], done: true };
+            else if (ir) said = { kind: "ok", words: ["manage.contactRowInvited", "✓ Invited by email"], done: true };
+            else said = { kind: "ok", words: ["manage.contactRowAlready", "✓ Already on this roster"], done: true };
+            cf.just[x.contactName] = said;
+            return Promise.all([load(), loadPlayers()]).then(function () {
+              cf.busy = false;
+              cf.refocus = !res.decide;
+              renderContacts(view, caps(view));
+              if (!onList.ok) rosterFailed(onList);
+              else notes("contacts", said.kind, ["manage.contactRowSaid", "{{name}}: {{result}}", { name: who(x.contactName), result: T(said.words[0], said.words[1], plain(said.words[2])) }]);
+              if (res.decide) { addForm.queue = [res.decide]; decideNext(); }
+            });
+          });
+        });
+      });
+    }
+
     // -- ➕ Add players (2026-12-07, the owner: "the manager should be able to add directly players from the contact
     // list to the session"; then: "As a club manager i need to be able to add players to the club, either from the
     // contact list, even if they don't have email or phone number, or just type their name in the add player"; and
@@ -1882,7 +2032,8 @@
     // member or invited yet also gets the email invitation, as a player under their contact name - in as soon as
     // they sign in --
     function renderContacts(v, c) {
-      var b = B.contacts, body = clear(b.body);
+      // (🔎 the block drawn in its parts: the find box left where it is - contactsParts)
+      var b = B.contacts, parts = contactsParts(), body = parts.top, cf = contactsFind;
       b.sec.hidden = !c.members || c.dead;
       if (b.sec.hidden) return;
       body.appendChild(say(el("p", "help"), "manage.addPlayersHelp", "A name is enough - no email or phone number needed. Each player goes on this Club's roster and on its scoreboard."));
@@ -1892,6 +2043,7 @@
       body.appendChild(say(el("h4", "sub"), "manage.contactsSub", "From your contacts"));
       body.appendChild(say(el("p", "help"), "manage.contactsHelp2", "This Club's contacts who aren't on its roster yet - with or without an email or a phone number. A contact with an email is also invited: they're a member as soon as they sign in with that address."));
       if (!contactsOpen) {
+        parts.find.hidden = true;
         var show = button("small-btn", "manage.contactsShow", "Show the contacts");
         show.addEventListener("click", function () {
           busy(show, true);
@@ -1899,13 +2051,15 @@
             busy(show, false);
             if (!got[0]) { notes("contacts", "error", ["manage.contactsCantRead", "Couldn't read this Club's contacts. Please try again."]); return; }
             contactsOpen = true;
+            // (🔎 the contacts read again: an empty find box, no row's result kept)
+            contactsFind.space = null;
             renderContacts(view, caps(view));
           });
         });
         body.appendChild(add(el("div", "row-actions"), show));
         return;
       }
-      if (players === null) { body.appendChild(say(el("p", "empty"), "acct.loading", "Loading…")); return; }
+      if (players === null) { parts.find.hidden = true; body.appendChild(say(el("p", "empty"), "acct.loading", "Loading…")); return; }
       // (who's a member already, or invited: by their address, or the name they're linked to or invited as; who's on
       // the roster - or was, and can be put back: by name)
       var inEmails = Object.create(null), inNames = Object.create(null), onRoster = Object.create(null);
@@ -1918,13 +2072,42 @@
       });
       players.forEach(function (p) { onRoster[nameKey(p.name)] = true; });
       // what's left to do for each: put on the roster, invite by email, or both
+      // (🔎 one added from its row: still drawn, with how it went - out of the "to add" ones; a row's result that
+      // didn't put them on: drawn while they're still to add)
       var list = (contacts || []).map(function (x) {
         var name = playerNameOf(x.name);
         return { name: name, email: x.email, phone: x.phone, contactName: x.name,
           listed: !!onRoster[nameKey(name)], toList: !onRoster[nameKey(name)] && chars(name) <= PLAYER_NAME_MAX,
           toInvite: !!x.email && !inEmails[x.email.toLowerCase()] && !inNames[x.name.toLowerCase()] };
-      }).filter(function (x) { return x.toList || x.toInvite; });
-      if (!list.length) { body.appendChild(say(el("p", "empty"), "manage.contactsNone2", "No contacts left to add.")); return; }
+      }).filter(function (x) {
+        var said = cf.just[x.contactName] || null;
+        x.done = !!(said && said.done);
+        x.said = said;
+        return x.done || x.toList || x.toInvite;
+      });
+      var todo = list.filter(function (x) { return !x.done; });
+      // (a contact's words: the name, the email - else the phone, else "name only")
+      var drawContact = function (x, li) {
+        var wordsOf = add(el("span", "contact-words"), el("bdi", "who", x.contactName));
+        if (x.email) wordsOf.appendChild(el("bdi", "muted contact-email", x.email));
+        else if (x.phone) wordsOf.appendChild(el("bdi", "muted contact-phone", x.phone));
+        else wordsOf.appendChild(say(el("span", "muted contact-none"), "manage.contactNameOnly", "name only"));
+        if (x.listed && !x.done) wordsOf.appendChild(say(el("span", "muted contact-onlist"), "manage.contactOnList", "on the roster - to invite"));
+        if (x.done) { li.className = "contact-done"; add(li, wordsOf, contactSaid(x.said)); }
+        return wordsOf;
+      };
+      if (!todo.length) {
+        if (list.length) {
+          var doneUl = el("ul", "contact-list"), doneRows = [];
+          list.forEach(function (x) { var li = el("li"); drawContact(x, li); doneRows.push({ li: li, contact: x }); doneUl.appendChild(li); });
+          body = parts.list;
+          body.appendChild(doneUl);
+          findRows(doneRows, null);
+        } else parts.find.hidden = true;
+        body.appendChild(say(el("p", "empty"), "manage.contactsNone2", "No contacts left to add."));
+        return;
+      }
+      body = parts.list;
       var f = el("form", "contacts-form");
       f.method = "post";
       f.noValidate = true;
@@ -1934,26 +2117,38 @@
       all.id = allId;
       add(allLabel, all, say(el("span"), "manage.contactsSelectAll", "Select all"));
       f.appendChild(allLabel);
-      var ul = el("ul", "contact-list"), boxes = [];
+      var ul = el("ul", "contact-list"), boxes = [], rows = [];
       list.forEach(function (x, i) {
-        var li = el("li"), lab = el("label", "check-line"), box = el("input");
+        var li = el("li");
+        rows.push({ li: li, contact: x });
+        ul.appendChild(li);
+        if (x.done) return drawContact(x, li);
+        var lab = el("label", "check-line"), box = el("input");
         box.type = "checkbox";
         box.id = opts.prefix + "-contact-" + i;
-        boxes.push({ box: box, contact: x });
-        var wordsOf = add(el("span", "contact-words"), el("bdi", "who", x.contactName));
-        if (x.email) wordsOf.appendChild(el("bdi", "muted contact-email", x.email));
-        else if (x.phone) wordsOf.appendChild(el("bdi", "muted contact-phone", x.phone));
-        else wordsOf.appendChild(say(el("span", "muted contact-none"), "manage.contactNameOnly", "name only"));
-        if (x.listed) wordsOf.appendChild(say(el("span", "muted contact-onlist"), "manage.contactOnList", "on the roster - to invite"));
-        add(lab, box, wordsOf);
-        ul.appendChild(add(li, lab));
+        boxes.push({ box: box, contact: x, li: li });
+        add(lab, box, drawContact(x, li));
+        // ➕ just this one (the find box keeps the focus when it has it: a tap here doesn't take it)
+        var one = button("small-btn contact-add", "manage.contactAddOne", "➕ Add");
+        sayAttr(one, "aria-label", "manage.contactAddOneAria", "Add {{name}}", { name: who(x.contactName) });
+        one.disabled = cf.busy;
+        one.addEventListener("mousedown", function (ev) { if (document.activeElement === cf.input) ev.preventDefault(); });
+        one.addEventListener("click", function () { if (!go.disabled) addOneContact(x, one); });
+        add(li, lab, one, x.said ? contactSaid(x.said) : null);
       });
       f.appendChild(ul);
-      all.addEventListener("change", function () { boxes.forEach(function (o) { o.box.checked = all.checked; }); });
-      boxes.forEach(function (o) { o.box.addEventListener("change", function () { all.checked = boxes.every(function (p) { return p.box.checked; }); }); });
+      // (Select all: the rows the find box shows - those it hides left unticked)
+      var syncAll = function () {
+        var shown = boxes.filter(function (o) { return !o.li.hidden; });
+        all.checked = shown.length > 0 && shown.every(function (o) { return o.box.checked; });
+      };
+      all.addEventListener("change", function () { boxes.forEach(function (o) { o.box.checked = all.checked && !o.li.hidden; }); });
+      boxes.forEach(function (o) { o.box.addEventListener("change", syncAll); });
+      findRows(rows, syncAll);
       var go = say(el("button", "small-btn go"), "manage.contactsAdd", "Add selected");
       go.type = "submit";
       f.appendChild(add(el("div", "row-actions"), go));
+      go.disabled = cf.busy;
       f.addEventListener("submit", function (ev) {
         ev.preventDefault();
         if (go.disabled) return;
@@ -1984,7 +2179,7 @@
           return toInvite.reduce(function (p, x) {
             return p.then(function () {
               if (refused) return;
-              return A.api("POST", path("spaces", id, "invites"), { email: x.email, playerName: x.contactName }).then(function (ir) {
+              return inviteContact(x).then(function (ir) {
                 if (ir.ok) done++;
                 else refused = ir;
               });
