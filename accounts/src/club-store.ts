@@ -204,10 +204,23 @@ export async function canSeePlayer(db: SqlDatabase, actor: Actor, playerId: stri
  * while that Club waited for its purge - and, signing in, become "the player", who sees every Club once it's back.)
  */
 export async function managesAllClubsOf(db: SqlDatabase, userId: string, playerId: string): Promise<boolean> {
+  return holdsAllClubsOf(db, userId, playerId, "'owner', 'manager'");
+}
+
+/**
+ * The same, as the OWNER of every one of those Clubs (2026-12-09, the signed-in night test: a manager merged the
+ * owner's player into his own) - what a merge, an un-merge and a shared player's contact details need short of a
+ * super manager.
+ */
+export async function ownsAllClubsOf(db: SqlDatabase, userId: string, playerId: string): Promise<boolean> {
+  return holdsAllClubsOf(db, userId, playerId, "'owner'");
+}
+
+async function holdsAllClubsOf(db: SqlDatabase, userId: string, playerId: string, roles: "'owner', 'manager'" | "'owner'"): Promise<boolean> {
   const row = await db
     .prepare(
       `SELECT COUNT(*) AS clubs,
-         SUM(EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = cp.space_id AND m.user_id = ?2 AND m.role IN ('owner', 'manager'))) AS managed,
+         SUM(EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = cp.space_id AND m.user_id = ?2 AND m.role IN (${roles}))) AS managed,
          SUM(s.deleted_at IS NULL) AS live
        FROM club_players cp JOIN spaces s ON s.id = cp.space_id
        WHERE cp.player_id = ?1`,

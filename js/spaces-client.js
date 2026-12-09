@@ -376,6 +376,10 @@
     owner_transferred: { previous: ["manage.evHandoverAccepted", "{{actor}} accepted the hand-over and owns the Club now"] },
     space_created: { "import": ["manage.evCreatedFromImport", "{{actor}} created the Club from a backup"] }
   };
+  // (2026-12-09: events the server says more about - ev.info, accounts/src/event-extras.ts: whose game, which players,
+  // who was merged into whom - in their own words. Each entry: function (ev, someone) → [key, fallback, vars] or null
+  // to fall back to the plain line. One entry per kind; add yours here.)
+  var EVENT_INFO = {};
   function eventWords(type, detail) {
     var has = Object.prototype.hasOwnProperty, kind = detail.split(":")[0];
     if (detail.indexOf(":") > 0 && has.call(BY_PREFIX, type) && has.call(BY_PREFIX[type], kind)) return BY_PREFIX[type][kind];
@@ -390,7 +394,9 @@
     var w = eventWords(type, detail);
     var someone = function (p) { var n = personName(p); return n ? who(n) : words_("manage.someone", "Someone"); };
     var line = el("span");
-    if (w) sentence(line, w[0], w[1], { actor: someone(ev.actor), target: someone(ev.target) });
+    var said = ev && ev.info && Object.prototype.hasOwnProperty.call(EVENT_INFO, type) ? EVENT_INFO[type](ev, someone) : null;
+    if (said) sentence(line, said[0], said[1], said[2]);
+    else if (w) sentence(line, w[0], w[1], { actor: someone(ev.actor), target: someone(ev.target) });
     else line.textContent = type; // (a kind this page doesn't know yet: its name, as text)
     li.appendChild(line);
     if (ev && ev.viaSiteManager) li.appendChild(say(el("span", "muted small"), "manage.evViaSite", "(as a super manager)"));

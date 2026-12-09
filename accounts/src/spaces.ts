@@ -28,6 +28,7 @@ import { clubFlags, clubPlayersImpact, clubSignals, formatSerial, graveyardOfClu
 import { settleRatings } from './club-ratings.ts';
 import { optionalText } from './club-validate.ts';
 import { registerClubRoutes } from './clubs.ts';
+import { enrichEvents, type EventOut } from './event-extras.ts';
 import { MAX_IMPORT_BATCH_BODY_BYTES, MAX_IMPORT_MERGE_BODY_BYTES } from './club-import.ts';
 import { activeSuperManagerEmails, isSuperManager, superManagerSetupNeeded } from './super-managers.ts';
 import {
@@ -393,7 +394,7 @@ export async function joinInvitedSpaces(
   return joined;
 }
 
-function eventJson(e: SpaceEventView) {
+function eventJson(e: SpaceEventView): EventOut & Record<string, unknown> {
   return {
     id: e.id,
     at: e.created_at,
@@ -1095,7 +1096,9 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     const limit = queryInt(c, 'limit', 50, 1, MAX_PAGE);
     const rows = await listSpaceEvents(db(c), spaceId, before, limit);
     const last = rows[rows.length - 1];
-    return { events: rows.map(eventJson), before: rows.length === limit && last ? last.id : null };
+    const events = rows.map(eventJson);
+    await enrichEvents(db(c), events);
+    return { events, before: rows.length === limit && last ? last.id : null };
   }
 
   // ---- requests --------------------------------------------------------------------------------
