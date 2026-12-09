@@ -6,7 +6,7 @@
 //   (the 🏷️ team names don't pair anyone - Luigi and Luc apart); Mike: no team, still away;
 // - three teams at a two-sided game: Winner Stays goes on by itself - A v B at the table, C
 //   waiting ("Next up: Ann & Dan"), the banner says so, the board's switch shown and on;
-// - A wins a rack: B out, C in ("Ann & Dan are in! Luc & Cat wait their turn."), "🔥 Luigi & Bob:
+// - A wins a rack: B out, C in ("Ann & Dan in, Luc & Cat out to wait a turn."), "🔥 Luigi & Bob:
 //   1 in a row · Next up: Luc & Cat"; C wins: A out, B in; the standings keep all three teams;
 // - ↩ Undo: back to A v C, Luc & Cat next;
 // - 🎱 Game: 15 Ball Rotation (more can play it), Winner Stays off: all three teams at the table;
@@ -117,13 +117,13 @@ function board(names, extra) {
   await sheet("teams", "8ball");
   let a = await look();
   check("Teams with six: three teams of two in turn - A " + (a.teams.A || []).join(" & ") + ", B " + (a.teams.B || []).join(" & ") + ", C " + (a.teams.C || []).join(" & ") + " (Luigi and Luc, both 🏷️ Goofy, apart); Mike away: no team", (a.teams.A || []).join() === "Luigi,Bob" && (a.teams.B || []).join() === "Luc,Cat" && (a.teams.C || []).join() === "Ann,Dan" && !Object.values(a.teams).some((m) => m.indexOf("Mike") !== -1), a);
-  check("...three teams at 8-Ball: Winner Stays on by itself - A v B (" + a.cards.join(" v ") + "), " + a.waiting.join(" & ") + " waiting, \"" + a.line + "\", the banner: \"" + a.banner.slice(0, 120) + "\", the board's switch shown and on", a.queue === true && a.cards.join() === "A,B" && a.waiting.join() === "Ann,Dan" && a.line === "Next up: Ann & Dan" && /Three teams or more: two at the table/.test(a.banner) && /Luigi & Bob v Luc & Cat, Ann & Dan wait their turn/.test(a.banner) && a.switchShown && a.switchOn, a);
+  check("...three teams at 8-Ball: Winner Stays on by itself - A v B (" + a.cards.join(" v ") + "), " + a.waiting.join(" & ") + " waiting, \"" + a.line + "\", the banner: \"" + a.banner.slice(0, 120) + "\", the board's switch shown and on", a.queue === true && a.cards.join() === "A,B" && a.waiting.join() === "Ann,Dan" && a.line === "Next up: Ann & Dan" && /Three teams or more: two at the table/.test(a.banner) && /Luigi & Bob v Luc & Cat, then Ann & Dan/.test(a.banner) && a.switchShown && a.switchOn, a);
   if (OUT) await page.screenshot({ path: path.join(OUT, "team_rotation_start.png") });
 
   const saidA = await teamWin("A");
   let b = await look();
   b.banner = saidA;
-  check("A wins a rack: B out, C in (" + b.cards.join(" v ") + ") - \"" + (b.banner.match(/Ann & Dan are in![^.]*\./) || [""])[0] + "\", \"" + b.line + "\"", b.cards.join() === "A,C" && /Ann & Dan are in! Luc & Cat wait their turn\./.test(b.banner) && b.line === "🔥 Luigi & Bob: 1 in a row · Next up: Luc & Cat" && b.waiting.join() === "Luc,Cat", b);
+  check("A wins a rack: B out, C in (" + b.cards.join(" v ") + ") - \"" + (b.banner.match(/Ann & Dan in,[^.]*\./) || [""])[0] + "\", \"" + b.line + "\"", b.cards.join() === "A,C" && /Ann & Dan in, Luc & Cat out to wait a turn\./.test(b.banner) && b.line === "🔥 Luigi & Bob: 1 in a row · Next up: Luc & Cat" && b.waiting.join() === "Luc,Cat", b);
   if (OUT) await page.screenshot({ path: path.join(OUT, "team_rotation_swap.png") });
   await teamWin("C");
   let c = await look();
@@ -213,7 +213,7 @@ function board(names, extra) {
   check("...the switch ticked: A v B play on, \"Next up: Cy & Di\"", sb2.queue === true && sb2.cards.join() === "A,B" && /Next up: Cy & Di/.test(sb2.line), sb2);
   const saidIn = await teamWin("A");
   const sb3 = await look();
-  check("...A wins: B out, the Standby team in by itself (" + sb3.cards.join(" v ") + ", \"" + saidIn.replace(/\s+/g, " ").trim().slice(0, 70) + "\"), Jo & Bob next", sb3.cards.join() === "A,C" && sb3.waiting.join() === "Jo,Bob" && /Cy & Di are in/.test(saidIn) && /Next up: Jo & Bob/.test(sb3.line), { sb3, saidIn });
+  check("...A wins: B out, the Standby team in by itself (" + sb3.cards.join(" v ") + ", \"" + saidIn.replace(/\s+/g, " ").trim().slice(0, 70) + "\"), Jo & Bob next", sb3.cards.join() === "A,C" && sb3.waiting.join() === "Jo,Bob" && /Cy & Di in,/.test(saidIn) && /Next up: Jo & Bob/.test(sb3.line), { sb3, saidIn });
   await teamWin("C");
   const sb4 = await look();
   check("...C wins: A out, B back in (" + sb4.cards.join(" v ") + ")", sb4.cards.slice().sort().join() === "B,C" && sb4.waiting.join() === "Kim,Ann", sb4);
@@ -237,7 +237,7 @@ function board(names, extra) {
   check("...ticked: Cy & Di are Team C, \"Next up: Cy & Di\" - A (Kim & Ann) v B at the table as they were", fr1.queue === true && fr1.cards.join() === "A,B" && (fr1.teams.C || []).join() === "Cy,Di" && (fr1.teams.A || []).join() === "Kim,Ann" && /Next up: Cy & Di/.test(fr1.line), fr1);
   const saidFree = await teamWin("B");
   const fr2 = await look();
-  check("...B wins: A out, Cy & Di in by themselves (" + fr2.cards.join(" v ") + ")", fr2.cards.slice().sort().join() === "B,C" && fr2.waiting.join() === "Kim,Ann" && /Cy & Di are in/.test(saidFree), { fr2, saidFree });
+  check("...B wins: A out, Cy & Di in by themselves (" + fr2.cards.join(" v ") + ")", fr2.cards.slice().sort().join() === "B,C" && fr2.waiting.join() === "Kim,Ann" && /Cy & Di in,/.test(saidFree), { fr2, saidFree });
   const lone = JSON.parse(board(["Kim", "Ann", "Jo", "Bob"], [{ id: "cy", name: "Cy", playing: false, balls: 0 }]));
   lone.players.forEach((p, i) => { if (p.playing) p.teamId = i < 2 ? "A" : "B"; });
   Object.assign(lone.currentGame, { gameType: "8ball", target: 1, unit: "rack", mode: "teams" });

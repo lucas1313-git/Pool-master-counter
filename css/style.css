@@ -1784,7 +1784,11 @@ input.field-invalid {
   font-weight: 800;
   font-size: 1.15rem;
   color: var(--text);
-  text-transform: capitalize;
+}
+/* (the first letter alone: "capitalize" made "Diciembre De 2026" - the review of 2026-12-09) */
+.report-calendar-month::first-letter,
+.delete-by-date-month-label::first-letter {
+  text-transform: uppercase;
 }
 .report-calendar-nav {
   min-width: 48px;
@@ -5199,7 +5203,6 @@ button.stat-value:active {
 .delete-by-date-month-label {
   font-weight: 700;
   color: var(--on-felt-light);
-  text-transform: capitalize;
 }
 
 .delete-by-date-calendar {

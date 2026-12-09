@@ -1533,7 +1533,7 @@
     var most = stopWinners(sides, "most"), fire = stopWinners(sides, "fire");
     [["none", T("stop.noWinner")],
      ["most", most.length ? T("stop.most", { names: stopSideNames(most), n: most[0].wins }) : T("stop.mostNobody")],
-     ["fire", fire.length ? T("stop.fire", { names: stopSideNames(fire), n: fire[0].streak }) : T("stop.fireNobody")]].forEach(function (o, i) {
+     ["fire", fire.length ? TP("stop.fire", fire[0].streak, { names: stopSideNames(fire), n: fire[0].streak }) : T("stop.fireNobody")]].forEach(function (o, i) {
       var label = document.createElement("label");
       label.className = "gs-toggle stop-choice";
       var r = document.createElement("input");
@@ -3060,7 +3060,11 @@
   // T for a sentence with a count in it: the "...One" key when the
   // language's own plural rules call this count singular (French: 0
   // and 1), else the plain key - "1 win", "2 wins", "0 victoire".
-  var PLURAL_LOCALES = { english: "en", french: "fr", spanish: "es", cantonese: "yue", tagalog: "fil" };
+  // (Tagalog reads as English here, singular for 1 alone: CLDR's Filipino
+  // "one" also takes 2, 3, 5, 7, 8, 10... - its linker form, not a
+  // singular - and the One sentences say "isang race", "1 gabi": with
+  // "fil", 5 nights showed as "1 gabi". 2026-12-09, the translation pass.)
+  var PLURAL_LOCALES = { english: "en", french: "fr", spanish: "es", cantonese: "yue", tagalog: "en" };
   function TP(key, n, vars) {
     var one;
     try {
@@ -6725,7 +6729,7 @@
     if (currentRunTeamId || currentRunPlayerId !== player.id || currentRunCount < 1) return null;
     var badge = document.createElement("div");
     badge.className = "run-streak-badge";
-    badge.textContent = T("scoreboard.runStreak", { count: currentRunCount });
+    badge.textContent = TP("scoreboard.runStreak", currentRunCount, { count: currentRunCount });
     return badge;
   }
 
@@ -7342,7 +7346,7 @@
     if (runTrackingApplies() && currentRunTeamId === teamId && currentRunCount >= 1) {
       var runBadge = document.createElement("div");
       runBadge.className = "run-streak-badge";
-      runBadge.textContent = T("scoreboard.runStreak", { count: currentRunCount });
+      runBadge.textContent = TP("scoreboard.runStreak", currentRunCount, { count: currentRunCount });
       panel.appendChild(runBadge);
     }
 
@@ -8505,13 +8509,13 @@
     var parts = [];
     if (teamWinnerStaysOn()) {
       var tStreak = state.currentGame.queueStreak;
-      if (tStreak && tStreak.team && tStreak.count > 0 && teamMembersLive(tStreak.id).length) parts.push(T("winnerStays.streak", { name: teamBoardNames(tStreak.id, teamMembersLive(tStreak.id)), count: tStreak.count }));
+      if (tStreak && tStreak.team && tStreak.count > 0 && teamMembersLive(tStreak.id).length) parts.push(TP("winnerStays.streak", tStreak.count, { name: teamBoardNames(tStreak.id, teamMembersLive(tStreak.id)), count: tStreak.count }));
       var teamLine = effectiveTeamQueue().map(function (id) { return teamBoardNames(id, teamMembersShown(id)); });
       if (teamLine.length) parts.push(teamLine.length > 1 ? T("winnerStays.nextThen", { next: teamLine[0], then: teamLine.slice(1, 3).join(", ") }) : T("winnerStays.next", { next: teamLine[0] }));
     }
     if (on) {
       var streak = state.currentGame.queueStreak, holder = streak && getPlayer(streak.id);
-      if (holder && holder.playing && streak.count > 0) parts.push(T("winnerStays.streak", { name: holder.name, count: streak.count }));
+      if (holder && holder.playing && streak.count > 0) parts.push(TP("winnerStays.streak", streak.count, { name: holder.name, count: streak.count }));
       var line = effectiveQueue();
       if (line.length) parts.push(line.length > 1 ? T("winnerStays.nextThen", { next: line[0].name, then: line.slice(1, 3).map(function (p) { return p.name; }).join(", ") }) : T("winnerStays.next", { next: line[0].name }));
     }
@@ -9159,7 +9163,7 @@
         return b.wins - a.wins || a.losses - b.losses || (b.ratingDelta || 0) - (a.ratingDelta || 0);
       })[0];
       add("end-night-mvp", T("endNight.mvp", { name: mvp.name, wins: mvp.wins, losses: mvp.losses }));
-      if (data.bestRunToday) add("end-night-line", T("endNight.bestRun", { count: data.bestRunToday.value, name: data.bestRunToday.name }));
+      if (data.bestRunToday) add("end-night-line", TP("endNight.bestRun", data.bestRunToday.value, { count: data.bestRunToday.value, name: data.bestRunToday.name }));
       data.raceWins.forEach(function (g) { add("end-night-line", formatReportRaceWinLine(g)); });
       add("end-night-heading", T("endNight.standings"));
       var table = document.createElement("table");
@@ -10734,7 +10738,8 @@
 
   function computeHistorySummary() {
     var n = recentHistoryGames().length;
-    return n === 0 ? "No games in the last 24 hours." : n + " game" + (n === 1 ? "" : "s") + " in the last 24 hours.";
+    // (in the player's language - it was English in every one; the review of 2026-12-09)
+    return n === 0 ? T("history.summaryNone") : TP("history.summaryCount", n, { n: n });
   }
 
   // "100–87": the winner's score, then the other side's, kept with the
@@ -11791,7 +11796,7 @@
       notices.push({ text: T("gamechange.nowPlaying", { label: GAME_TYPES[state.currentGame.gameType].label + " (" + state.currentGame.target + " " + unitLabel(state.currentGame.unit) + ")" }) });
     }
     if (queueSwapInfo) notices.push({ text: T(queueSwapInfo.team ? "winnerStays.teamSwap" : "queueswap.message", { newName: queueSwapInfo.newName, benchedName: queueSwapInfo.benchedName }), sticky: loadQueueSwapSticky() });
-    if (queueSwapInfo && queueSwapInfo.maxed) notices.push({ text: T("winnerStays.maxed", queueSwapInfo.maxed) });
+    if (queueSwapInfo && queueSwapInfo.maxed) notices.push({ text: TP("winnerStays.maxed", queueSwapInfo.maxed.count, queueSwapInfo.maxed) });
     if (onHillNames) playOnHillSound();
     else if (gameTypeChanged || queueSwapInfo) playPositiveSound(null);
     if (fresh) fresh.gameNumber = gameNumber;
@@ -12707,7 +12712,7 @@
     renderWinBanner();
     revealWinBanner();
     var main = winBannerEl.querySelector(".win-banner-main");
-    announceOnBoard([main ? main.textContent : ""].concat(winBanner.notices.map(function (n) { return n.text; })).filter(Boolean).join(". "));
+    announceOnBoard(joinSentences([main ? main.textContent : ""].concat(winBanner.notices.map(function (n) { return n.text; }))));
   }
 
   // One polite live region for the board (P19, #score-announcer): the
@@ -12742,7 +12747,16 @@
     if (!parts.length || !scoreAnnouncer) return;
     // (emptied first, so the same words twice are still read twice)
     scoreAnnouncer.textContent = "";
-    setTimeout(function () { scoreAnnouncer.textContent = parts.join(". "); }, 40);
+    setTimeout(function () { scoreAnnouncer.textContent = joinSentences(parts); }, 40);
+  }
+
+  // Sentences one after the other, a ". " only where one doesn't already end
+  // ("Player 1 is Ana now.. Score: Ana 0" - the review of 2026-12-09, Lena)
+  function joinSentences(parts) {
+    return parts.filter(Boolean).reduce(function (all, p) {
+      if (!all) return p;
+      return all + (/[.!?…:;。！？]\s*$/.test(all) ? " " : ". ") + p;
+    }, "");
   }
 
   function announceOnBoard(text) {
@@ -14290,7 +14304,7 @@
   }
 
   function formatReportBestRunLine(run) {
-    return T("report.bestRun", { n: run.value, name: run.name });
+    return TP("report.bestRun", run.value, { n: run.value, name: run.name });
   }
 
   function joinNamesForReport(names) {
@@ -15893,14 +15907,16 @@
     var data = computeDayReportData(todayDateStr());
     var notes = getDayNotes(todayDateStr());
     var parts = [];
-    parts.push(data.games.length + " game" + (data.games.length === 1 ? "" : "s") + " today");
-    parts.push(data.players.length + " player" + (data.players.length === 1 ? "" : "s"));
+    // (in the player's language: "10 games today · 3 players · no notes yet" was English in
+    // French too - Gérard, the review of 2026-12-09)
+    parts.push(TP("dayNotes.summaryGames", data.games.length, { n: data.games.length }));
+    parts.push(countPhrase("players", data.players.length));
     // (🏅 tonight's league matches: they're in the report too)
     var leagueCount = leagueNightsOn(todayDateStr()).reduce(function (a, n) {
       return a + (n.league.matches || []).filter(function (m) { return m.ts && localDateStrFromTs(m.ts) === todayDateStr(); }).length;
     }, 0);
     if (leagueCount) parts.push(TP("dayNotes.leagueMatches", leagueCount, { n: leagueCount }));
-    parts.push(notes ? notes.length + " character note" : "no notes yet");
+    parts.push(notes ? TP("dayNotes.summaryNote", notes.length, { n: notes.length }) : T("dayNotes.summaryNoNotes"));
     setPanelSummary("day-notes-panel", parts.join(" · "));
   }
 
@@ -16690,7 +16706,7 @@
     // "No run yet today" is its own sentence rather than trying to
     // template an optional player name away inside one i18n string.
     var todayLine = todaysRun
-      ? T("dayNotes.bestRunToday", { value: todaysRun.value, name: todaysRun.name })
+      ? TP("dayNotes.bestRunToday", todaysRun.value, { value: todaysRun.value, name: todaysRun.name })
       : T("dayNotes.noRunYetToday");
     var allTimeLine = T("dayNotes.bestRunAllTime", { value: allTimeRun.value, name: allTimeRun.name });
     runRecordsSummary.textContent = todayLine + "   ·   " + allTimeLine;
@@ -25922,7 +25938,7 @@
       if (navigator.canShare && navigator.canShare({ files: files })) {
         navigator.share({
           files: files,
-          title: "Pool Master Counter — Day Report",
+          title: T("report.title"),
           text: text
         }).catch(function (err) {
           if (err && err.name === "AbortError") return;
@@ -25940,7 +25956,7 @@
   // no navigator.share at all.
   function shareReportTextOnly(text) {
     if (navigator.share) {
-      navigator.share({ title: "Pool Master Counter — Day Report", text: text }).catch(function (err) {
+      navigator.share({ title: T("report.title"), text: text }).catch(function (err) {
         if (err && err.name === "AbortError") return;
         copyReportToClipboard(text);
       });
@@ -30086,8 +30102,8 @@
     setPanelSummary(
       "player-page-h2h-panel",
       h2h.length === 0
-        ? "No opponents yet this period."
-        : h2h.length + " opponent" + (h2h.length === 1 ? "" : "s") + " faced: " + h2h.map(function (o) { return o.name; }).join(", ")
+        ? T("playerPage.h2hSummaryNone")
+        : TP("playerPage.h2hSummary", h2h.length, { n: h2h.length, names: h2h.map(function (o) { return o.name; }).join(", ") })
     );
     playerPageH2hList.innerHTML = "";
     if (h2h.length === 0) {
@@ -30200,8 +30216,8 @@
     setPanelSummary(
       "player-page-teams-panel",
       teamRecords.length === 0
-        ? "No teams yet this period."
-        : teamRecords.length + " team" + (teamRecords.length === 1 ? "" : "s") + " played on"
+        ? T("playerPage.teamsSummaryNone")
+        : TP("playerPage.teamsSummary", teamRecords.length, { n: teamRecords.length })
     );
     playerPageTeamsList.innerHTML = "";
     if (teamRecords.length === 0) {
@@ -30508,7 +30524,7 @@
         date.textContent = formatSessionDateTime(session);
         var wins = document.createElement("span");
         wins.className = "player-history-wins";
-        wins.textContent = session.wins + " win" + (session.wins === 1 ? "" : "s");
+        wins.textContent = countPhrase("wins", session.wins);
         top.appendChild(date);
         top.appendChild(wins);
         li.appendChild(top);
@@ -39683,7 +39699,7 @@
         v.note.textContent = T("history.h2hNone", { a: card.a, b: card.b });
         return;
       }
-      v.note.textContent = T("history.h2hSummary", { a: card.a, b: card.b, wa: h.wa, wb: h.wb, count: total });
+      v.note.textContent = TP("history.h2hSummary", total, { a: card.a, b: card.b, wa: h.wa, wb: h.wb, count: total });
       var two = [
         { key: card.a, label: card.a, color: ca, values: h.a },
         { key: card.b, label: card.b, color: cb, values: h.b }
@@ -39839,10 +39855,10 @@
       statParts.push(T("leaderboard.statDominance", { pct: Math.round(entry.avgDominanceRatio * 100) }));
     }
     if (entry.skunkWins > 0) {
-      statParts.push(T("leaderboard.statSkunkWins", { wins: entry.skunkWins }));
+      statParts.push(TP("leaderboard.statSkunkWins", entry.skunkWins, { wins: entry.skunkWins }));
     }
     if (isTeamEntry && entry.bestRun > 0) {
-      statParts.push(T("leaderboard.statTeamRun", { count: entry.bestRun }));
+      statParts.push(TP("leaderboard.statTeamRun", entry.bestRun, { count: entry.bestRun }));
     }
     statParts.push(T(isTeamEntry ? "leaderboard.statAvgRating" : "leaderboard.statRating", { rating: Math.round(entry.rating) }));
     return statParts;
@@ -40047,7 +40063,7 @@
       var li = document.createElement("li");
       li.className = "leaderboard-team-run";
       var game = GAME_TYPES[r.gameType] ? GAME_TYPES[r.gameType].label : "";
-      li.textContent = T("leaderboard.teamRunLine", {
+      li.textContent = TP("leaderboard.teamRunLine", r.value, {
         names: r.names.join(" & ") + (r.clubTeam ? " (🏷️ " + r.clubTeam + ")" : ""),
         count: r.value,
         game: game,
@@ -41778,7 +41794,9 @@
     if (window.PMCVoice && window.PMCVoice.clearClicker) window.PMCVoice.clearClicker();
     renderVoiceClicker();
   });
-  setTimeout(renderVoiceClicker, 0); // (js/voice.js loads after this file)
+  // (js/voice.js loads after this file; and once the words are in - before them, T() gave the
+  // raw key "voice.clickerNone" on the screen, the review of 2026-12-09)
+  languagePromise.then(function () { setTimeout(renderVoiceClicker, 0); });
 
   // ---------------------------------------------------------------------
   // The recording page (record.html, opened by the header's 🎬 Record): it
@@ -45442,7 +45460,7 @@
         challongePushReviewGamesList.appendChild(li);
       });
     }
-    challongePushReviewSummary.textContent = T("challonge.reviewSummary", { count: agg.individualGames.length, date: dateStr });
+    challongePushReviewSummary.textContent = TP("challonge.reviewSummary", agg.individualGames.length, { count: agg.individualGames.length, date: dateStr });
     refreshChallongeDayPlan(dateStr);
   }
 
@@ -51394,7 +51412,7 @@
   clearEnrollmentsBtn.addEventListener("click", function () {
     var names = enrolledNamesNow();
     if (!names.length) return;
-    confirmModal(T("visualScoring.clearEnrollmentsConfirm", { count: names.length }), function () {
+    confirmModal(TP("visualScoring.clearEnrollmentsConfirm", names.length, { count: names.length }), function () {
       if (state.sameDeviceCameraSetUp) {
         if (sameDeviceCameraRunning) {
           // The camera page keeps its own copy and saves it back - it has
@@ -52645,7 +52663,7 @@
           return encodeURIComponent(c.contact.email);
         })
         .join(",");
-      window.location.href = "mailto:" + to + "?subject=" + encodeURIComponent("Pool Master Counter — Day Report") + "&body=" + encodeURIComponent(text);
+      window.location.href = "mailto:" + to + "?subject=" + encodeURIComponent(T("report.title")) + "&body=" + encodeURIComponent(text);
     }
     if (dayReportAttachBackupCheckbox.checked || dayReportAttachColorfulCheckbox.checked) {
       // If the share sheet can't actually deliver the attachment(s) (see
@@ -53071,7 +53089,7 @@
       showToast(T("contactSheet.noneSelectedForGraveyard"));
       return;
     }
-    confirmModal(T("confirm.sendSelectedPlayersToGraveyard", { count: names.length }), function () {
+    confirmModal(TP("confirm.sendSelectedPlayersToGraveyard", names.length, { count: names.length }), function () {
       names.forEach(function (n) {
         sendPlayerToGraveyard(n);
       });

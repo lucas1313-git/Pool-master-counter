@@ -1,5 +1,5 @@
 // The app's words (P18), checked without a browser:
-// - every key in all five language files, none empty;
+// - every key in all five language files, none empty, each with the English placeholders ({{name}});
 // - no English UI string with "(target 1)" or "1 wins", no "game(s)"-style plurals in any language,
 //   no "Q-Score" but in the 3D map (the rating is "Rating"; Fargo only for real FargoRate numbers);
 // - every key the code, index.html and camera.html name literally (T("…"), TP("…"), CT("…"),
@@ -28,6 +28,18 @@ check("every key is in all five languages (" + Object.keys(en).length + " keys)"
 const empty = [];
 LANGS.forEach((l) => Object.keys(dict[l]).forEach((k) => { if (typeof dict[l][k] !== "string" || !dict[l][k].trim()) empty.push(l + ": " + k); }));
 check("...and none is empty", empty.length === 0, empty);
+// placeholders (2026-12-09, the translation pass): every {{name}} (and camera {name}) the English has, each
+// language has, and no other - a raw "{{count}}" on screen otherwise. A "...One" sentence may say the one in
+// words ("une course", "isang race") and drop its count.
+const holes = (s) => [...new Set((s.match(/\{\{\w+\}\}/g) || []).concat(s.replace(/\{\{\w+\}\}/g, "").match(/\{[a-zA-Z_]\w*\}/g) || []))].sort();
+const badHoles = [];
+LANGS.slice(1).forEach((l) => Object.keys(en).forEach((k) => {
+  if (!(k in dict[l])) return;
+  const want = holes(en[k]), got = holes(dict[l][k]);
+  const extra = got.filter((h) => !want.includes(h)), missing = want.filter((h) => !got.includes(h));
+  if (extra.length || (missing.length && !/One$/.test(k))) badHoles.push(l + ": " + k + (extra.length ? " extra " + extra.join(" ") : "") + (missing.length ? " missing " + missing.join(" ") : ""));
+}));
+check("every language has the English placeholders, no more, no fewer", badHoles.length === 0, badHoles);
 
 // words
 const target1 = Object.keys(en).filter((k) => /\(target 1\)/.test(en[k]));

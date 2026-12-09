@@ -2,10 +2,10 @@
 // - the board's own ⏹ Stop the race (top bar): not there before a game of the race, there after one;
 //   the same button beside "Racing to" in the Now playing line of the full page;
 // - a race to 5, Kim 3 – Jo 2 (Jo won the last two): ☰ › ⏹ Stop the race… - who wins: No winner,
-//   Most games won: Kim (3) (picked to start), In Fire 🔥: Jo (2 in a row); who decides: All
+//   Most games won: Kim (3) (picked to start), On fire 🔥: Jo (2 in a row); who decides: All
 //   players, Kim, Jo;
-// - In Fire, decided by Kim: the race-won screen for Jo, "⏹ Interrupted by Kim - in fire"; the
-//   session archived; the Day Report: "Interrupted results by Kim: Jo wins the race to 5 (in fire)";
+// - On fire, decided by Kim: the race-won screen for Jo, "⏹ Interrupted by Kim - on fire"; the
+//   session archived; the Day Report: "Interrupted results by Kim: Jo wins the race to 5 (on fire)";
 // - a new race, 1 – 1, stopped from the board's button, No winner by All players: no race-won screen, the session ends; the Day
 //   Report: "Interrupted results by all players: no winner (race to 5)";
 // - a tournament (single elimination, 4, race to 2), Ann a rack up: ⋯ More › ⏹ Stop and pick the
@@ -15,7 +15,7 @@
 // - Winner Stays, one race for everyone (2026-11-19: "when we play race to and stop the race to i
 //   need to see all the players on the who win dialog, not only the one at the table now"): Kim
 //   beats Jo, Ann, Ben, then Jo beats Kim - Kim waiting in line; ⏹ Stop the race lists all four
-//   (Kim 3 – Jo 1 – …), Most games won: Kim (3), In Fire 🔥: Jo; any of the four decides; Kim's
+//   (Kim 3 – Jo 1 – …), Most games won: Kim (3), On fire 🔥: Jo; any of the four decides; Kim's
 //   race-won screen;
 // - no page errors.
 // usage: node tests/probe_stop_early.js [screenshot dir]
@@ -108,16 +108,16 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
     const opened = await menu("menu.stopRace");
     let s = await sheet();
     if (OUT) await page.screenshot({ path: path.join(OUT, "stop_race_sheet.png") });
-    check("☰ › ⏹ Stop the race…: Kim 3 – Jo 2 - No winner, Most games won: Kim (3) picked, In Fire 🔥: Jo (2 in a row); All players, Kim, Jo", opened && s.shown && /Kim 3 – Jo 2/.test(s.standing) && s.how[0] === "No winner" && s.how[1] === "*Most games won: Kim (3)" && s.how[2] === "In Fire 🔥: Jo (2 in a row)" && s.by.join() === "All players,Kim,Jo", s);
+    check("☰ › ⏹ Stop the race…: Kim 3 – Jo 2 - No winner, Most games won: Kim (3) picked, On fire 🔥: Jo (2 in a row); All players, Kim, Jo", opened && s.shown && /Kim 3 – Jo 2/.test(s.standing) && s.how[0] === "No winner" && s.how[1] === "*Most games won: Kim (3)" && s.how[2] === "On fire 🔥: Jo (2 in a row)" && s.by.join() === "All players,Kim,Jo", s);
     await pick("fire", "Kim");
     await sleep(1500);
     const won = await page.evaluate(() => ({ up: !document.getElementById("milestone-overlay").classList.contains("hidden"), head: document.getElementById("milestone-headline").textContent, details: document.getElementById("milestone-details").textContent, games: JSON.parse(localStorage.getItem("poolMasterCounter.state.v2")).gameHistory.length }));
     if (OUT) await page.screenshot({ path: path.join(OUT, "stop_race_won.png") });
-    check("In Fire, decided by Kim: the race-won screen for Jo, \"⏹ Interrupted by Kim - in fire\"; the session archived", won.up && /Jo/.test(won.head) && /Interrupted/.test(won.details) && /by Kim - in fire/.test(won.details) && won.games === 0, won);
+    check("On fire, decided by Kim: the race-won screen for Jo, \"⏹ Interrupted by Kim - on fire\"; the session archived", won.up && /Jo/.test(won.head) && /Interrupted/.test(won.details) && /by Kim - on fire/.test(won.details) && won.games === 0, won);
     await page.keyboard.press("Enter");
     await sleep(400);
     let text = await report();
-    check("...the Day Report: \"Interrupted results by Kim: Jo wins the race to 5 (in fire)\"", /⏹ .*Interrupted results by Kim: Jo wins the race to 5 \(in fire\)/.test(text), text.slice(0, 1200));
+    check("...the Day Report: \"Interrupted results by Kim: Jo wins the race to 5 (on fire)\"", /⏹ .*Interrupted results by Kim: Jo wins the race to 5 \(on fire\)/.test(text), text.slice(0, 1200));
 
     // ---- a new race, 1 – 1, no winner ----
     const gone = await stopBtn(); // (the race just stopped: a new one, nothing in it yet)
@@ -209,7 +209,7 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
     s = await sheet();
     if (OUT) await page.screenshot({ path: path.join(OUT, "stop_race_line.png") });
     check("Winner Stays (" + tables.join(", ") + "; now " + nowAt.join(" v ") + "): ⏹ Stop the race lists everyone in the race, the line too - \"" + s.standing + "\", " + s.how.join(" / ") + "; " + s.by.join(", "),
-      s.shown && nowAt.indexOf("Kim") === -1 && /Kim 3 – Jo 1 – (Ann 0 – Ben 0|Ben 0 – Ann 0)/.test(s.standing) && s.how[1] === "*Most games won: Kim (3)" && s.how[2] === "In Fire 🔥: Jo (1 in a row)" && s.by.length === 5 && ["Kim", "Jo", "Ann", "Ben"].every((n) => s.by.indexOf(n) !== -1), s);
+      s.shown && nowAt.indexOf("Kim") === -1 && /Kim 3 – Jo 1 – (Ann 0 – Ben 0|Ben 0 – Ann 0)/.test(s.standing) && s.how[1] === "*Most games won: Kim (3)" && s.how[2] === "On fire 🔥: Jo (1 in a row)" && s.by.length === 5 && ["Kim", "Jo", "Ann", "Ben"].every((n) => s.by.indexOf(n) !== -1), s);
     await pick("most", "*");
     await sleep(1200);
     const lineWon = await page.evaluate(() => ({ up: !document.getElementById("milestone-overlay").classList.contains("hidden"), head: document.getElementById("milestone-headline").textContent, details: document.getElementById("milestone-details").textContent }));
