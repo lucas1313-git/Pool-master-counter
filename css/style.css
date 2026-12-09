@@ -13263,6 +13263,53 @@ body.network-guest-mode #league-add-member-contact-fields {
   gap: 10px;
   align-items: center;
 }
+/* 📅 the season's schedule: a card per week, this week's highlighted */
+.league-schedule-controls {
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.league-schedule-list {
+  list-style: none;
+  margin: 0 0 18px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+}
+.league-schedule-week {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-card);
+}
+.league-schedule-week.is-current {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.league-schedule-week.is-past {
+  opacity: 0.75;
+}
+.league-schedule-week-head {
+  font-weight: 800;
+  margin-bottom: 4px;
+}
+.league-schedule-week ul {
+  margin: 0;
+  padding-left: 18px;
+}
+.league-schedule-week li.is-played {
+  font-weight: 700;
+}
+.league-schedule-bye {
+  color: var(--text-dim);
+  font-style: italic;
+}
+.league-schedule-setup {
+  margin-top: 8px;
+  width: 100%;
+}
+
 /* 📤 a league week's report (the League page's Night report) */
 .league-report-sheet {
   max-width: 760px;

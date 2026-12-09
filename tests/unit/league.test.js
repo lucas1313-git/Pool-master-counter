@@ -130,3 +130,34 @@ test("merging keeps both devices' team matches, an ended copy winning", () => {
   assert.equal(a.teamMatches.length, 2);
   assert.ok(a.teamMatches.find((t) => t.id === "tm1").endedAt);
 });
+
+// ---- 📅 the season's schedule ----
+const meetings = (weeks) => { const seen = {}; weeks.forEach((w) => w.forEach((p) => { if (p[1] === null) return; const k = [p[0], p[1]].sort().join("-"); seen[k] = (seen[k] || 0) + 1; })); return seen; };
+test("6 teams: 5 weeks, 3 meetings a week, everyone plays everyone once, nobody twice in a week", () => {
+  const weeks = L.roundRobinSchedule(["A", "B", "C", "D", "E", "F"], 1);
+  assert.equal(weeks.length, 5);
+  weeks.forEach((w) => {
+    assert.equal(w.length, 3);
+    const teams = w.flat();
+    assert.equal(new Set(teams).size, 6);
+  });
+  const m = meetings(weeks);
+  assert.equal(Object.keys(m).length, 15);
+  assert.ok(Object.values(m).every((c) => c === 1));
+});
+test("5 teams: a bye each week, last in the week, each team sits out once", () => {
+  const weeks = L.roundRobinSchedule(["A", "B", "C", "D", "E"], 1);
+  assert.equal(weeks.length, 5);
+  const byes = weeks.map((w) => { assert.equal(w[w.length - 1][1], null); return w[w.length - 1][0]; });
+  assert.equal(new Set(byes).size, 5);
+  assert.equal(Object.keys(meetings(weeks)).length, 10);
+});
+test("two rounds: home and away, every pair twice, the other way round", () => {
+  const weeks = L.roundRobinSchedule(["A", "B", "C", "D"], 2);
+  assert.equal(weeks.length, 6);
+  assert.ok(Object.values(meetings(weeks)).every((c) => c === 2));
+  assert.deepEqual(weeks[3][0], [weeks[0][0][1], weeks[0][0][0]]);
+});
+test("fewer than two teams: no schedule", () => {
+  assert.deepEqual(L.roundRobinSchedule(["A"], 1), []);
+});

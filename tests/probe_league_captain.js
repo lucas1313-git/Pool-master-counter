@@ -291,6 +291,45 @@ const LKEY = "poolMasterCounter.leagues.v1";
   shared = await page.evaluate(() => window.__shares[window.__shares.length - 1] || "");
   check("… its 📤 Share: the league night, not an empty day", /Les Requins 2 – 1 Cue Brothers/.test(shared) && !/No games/.test(shared), shared.slice(0, 400));
   await page.click("#btn-end-night-done");
+  // 8. 📅 The schedule: 6 teams (one player each), 2 tables
+  const six = ["Requins", "Brothers", "Bandits", "Ballers", "Snookes", "Chalk"];
+  const sched = { id: "lgs", name: "Mercredi", isOrganizer: true, format: "apa8ball", handicapSystem: "apa", useHandicap: false, handicapBaseGames: 2, queueMode: "none", tableCount: 2, teamRotationMode: "rotatingLines",
+    members: six.map((t) => member("P" + t)), teams: six.map((t, i) => ({ id: "T" + i, name: t, memberNames: ["P" + t], captainName: null })), matches: [], activeMatches: [] };
+  await page.goto(BASE + "manifest.json");
+  await page.evaluate((k, l) => { localStorage.clear(); localStorage.setItem("poolMasterCounter.onboardingSeen.v1", "1"); localStorage.setItem(k, JSON.stringify([l])); }, LKEY, sched);
+  await page.goto(BASE + "#league", { waitUntil: "networkidle2" });
+  await sleep(900);
+  check("📅 Schedule shows for a team league", await page.evaluate(() => !document.getElementById("league-schedule-section").classList.contains("hidden")));
+  await tapEl("#btn-league-make-schedule"); await sleep(400);
+  const weeksShown = await page.evaluate(() => [...document.querySelectorAll(".league-schedule-week")].map((w) => w.innerText.replace(/\n+/g, " | ")));
+  check("6 teams: 5 weeks, 3 meetings each, week 1 'this week'", weeksShown.length === 5 && /Week 1 · this week/.test(weeksShown[0]) && weeksShown.every((w) => (w.match(/ vs /g) || []).length === 3), weeksShown);
+  await shot("cap-10-schedule", "#league-schedule-section");
+  await page.evaluate(() => document.querySelector(".league-schedule-setup").click()); await sleep(500);
+  let lg = await page.evaluate((k) => JSON.parse(localStorage.getItem(k))[0], LKEY);
+  const week1 = lg.schedule.weeks[0].map((p) => p.join("-"));
+  const onTables = ["1", "2"].map((k) => lg.tableTeamAssignment[k] && lg.tableTeamAssignment[k].a + "-" + lg.tableTeamAssignment[k].b);
+  check("▶ Set up week 1: the first two meetings on tables 1 and 2, per-table queues", lg.queueMode === "perTable" && onTables[0] === week1[0] && onTables[1] === week1[1], { onTables, week1 });
+  const toast = await page.evaluate(() => ["page-toast", "win-toast"].map((id) => (document.getElementById(id) || {}).textContent || "").join(" "));
+  check("… and says one meeting waits for a table", /waiting for a table: 1/.test(toast), toast);
+  // table 1's meeting played (1 match, race to 2), then Set up again: the third meeting goes on table 1
+  const t1 = lg.tableTeamAssignment["1"];
+  const pa = "P" + six[+t1.a.slice(1)], pb = "P" + six[+t1.b.slice(1)];
+  await page.evaluate(() => { const card = [...document.querySelectorAll(".league-table-slot")][0]; [...card.querySelectorAll("button")].find((x) => /Start Next/.test(x.textContent)).click(); });
+  await sleep(400); await page.evaluate(() => document.getElementById("btn-confirm-modal-ok").click()); await sleep(500);
+  await plusFor(pa); await plusFor(pa);
+  await page.evaluate(() => { const b = document.getElementById("btn-confirm-modal-ok"); if (b && b.getBoundingClientRect().width) b.click(); }); await sleep(400);
+  await page.evaluate(() => document.querySelector(".league-schedule-setup").click()); await sleep(500);
+  lg = await page.evaluate((k) => JSON.parse(localStorage.getItem(k))[0], LKEY);
+  const t1now = lg.tableTeamAssignment["1"] && lg.tableTeamAssignment["1"].a + "-" + lg.tableTeamAssignment["1"].b;
+  check("Set up again once table 1's meeting is over: the third meeting goes on table 1", t1now === week1[2], { t1now, week1 });
+  const card1 = await page.evaluate(() => document.querySelector(".league-schedule-week.is-current").innerText);
+  check("the week's card shows the meeting played with its result", /win the team match 1–0/.test(card1), card1);
+  // the night report ends with next week's meetings
+  await tapEl("#btn-league-report"); await sleep(400);
+  const rep2 = await page.evaluate(() => document.getElementById("league-report-body").innerText);
+  check("the night report ends with week 2's meetings", /WEEK 2\s+\S+ vs \S+ · \S+ vs \S+ · \S+ vs \S+/.test(rep2), rep2.slice(-300));
+  await tapEl("#btn-league-report-done");
+
   check("no page errors", errors.length === 0, errors);
   await browser.close();
   site.close();

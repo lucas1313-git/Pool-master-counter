@@ -150,6 +150,38 @@
     });
   }
 
+  // 📅 A season's schedule: every team plays every other team once per round
+  // (rounds 2: home and away), one meeting a week - the circle method, the
+  // first team fixed and the others turning. An odd number of teams gets a
+  // bye each week (null). Returns weeks: [[[a, b], ...], ...] - b null for a bye.
+  function roundRobinSchedule(teamIds, rounds) {
+    var list = (teamIds || []).slice();
+    if (list.length < 2) return [];
+    if (list.length % 2) list.push(null);
+    var n = list.length, weeks = [];
+    for (var r = 0; r < n - 1; r++) {
+      var week = [];
+      for (var i = 0; i < n / 2; i++) {
+        var a = list[i], b = list[n - 1 - i];
+        // (the fixed team alternates home and away)
+        if (i === 0 && r % 2 === 1) { var t = a; a = b; b = t; }
+        if (a === null) { a = b; b = null; }
+        week.push([a, b]);
+      }
+      // byes last in the week
+      week.sort(function (x, y) { return (x[1] === null) - (y[1] === null); });
+      weeks.push(week);
+      list.splice(1, 0, list.pop());
+    }
+    var all = weeks.slice();
+    for (var k = 1; k < (rounds || 1); k++) {
+      weeks.forEach(function (w) {
+        all.push(w.map(function (p) { return p[1] === null ? [p[0], null] : (k % 2 ? [p[1], p[0]] : [p[0], p[1]]); }));
+      });
+    }
+    return all;
+  }
+
   // A season's weeks that have a match or a team match, in order
   function leagueWeeksPlayed(league, season) {
     var weeks = {};
@@ -227,6 +259,7 @@
     teamMatchResult: teamMatchResult,
     leagueTeamStandings: leagueTeamStandings,
     leagueWeeksPlayed: leagueWeeksPlayed,
+    roundRobinSchedule: roundRobinSchedule,
     mergeLeagueInto: mergeLeagueInto
   };
   root.PMCLib = root.PMCLib || {};

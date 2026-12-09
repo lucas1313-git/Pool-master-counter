@@ -16971,6 +16971,8 @@
 
   function leagueWeeksPlayed() { return PMCLib.league.leagueWeeksPlayed.apply(null, arguments); } // (js/lib/league.js)
 
+  function roundRobinSchedule() { return PMCLib.league.roundRobinSchedule.apply(null, arguments); } // (js/lib/league.js)
+
   function mergeLeagueInto() { return PMCLib.league.mergeLeagueInto.apply(null, arguments); } // (js/lib/league.js)
 
   function loadLeaguesFromStorage() {
@@ -19763,6 +19765,7 @@
       leagueQueueModeRow.classList.toggle("hidden", league.isOpen);
       leagueTeamRotationRow.classList.toggle("hidden", league.isOpen);
       if (!league.isOpen) renderLeagueTeams(league);
+      renderLeagueSchedule(league);
       leagueQueueModeSelect.value = league.queueMode;
       leagueTeamRotationSelect.value = league.teamRotationMode;
       leagueTableCountInput.value = league.tableCount;
@@ -19969,6 +19972,147 @@
     renderLeaguePage();
     renderAll();
   }
+  // ---- 📅 The season's schedule ----
+  // Who plays whom each week: every team against every other (once, or home
+  // and away), one meeting a week, a bye with an odd number of teams.
+  // league.schedule = { season, startWeek, rounds, weeks: [[[teamA, teamB|null], ...], ...] }
+  // - schedule week i is the league's week startWeek + i of that season.
+  function leagueScheduleWeek(league, week) {
+    var sch = league.schedule;
+    if (!sch || sch.season !== league.season) return null;
+    var i = week - sch.startWeek;
+    return i >= 0 && i < sch.weeks.length ? sch.weeks[i] : null;
+  }
+  function makeLeagueSchedule(league, rounds) {
+    var ids = league.teams.filter(function (t) { return t.memberNames.length; }).map(function (t) { return t.id; });
+    league.schedule = { season: league.season, startWeek: league.week, rounds: rounds, weeks: roundRobinSchedule(ids, rounds) };
+    saveLeaguesToStorage(LEAGUES);
+  }
+  // this week's team match between two teams (either way round), if any
+  function weekTeamMatchFor(league, week, a, b) {
+    return (league.teamMatches || []).filter(function (tm) {
+      return (tm.season || 1) === league.season && (tm.week || 1) === week &&
+        ((tm.teamA === a && tm.teamB === b) || (tm.teamA === b && tm.teamB === a));
+    })[0] || null;
+  }
+  // ▶ Set up this week: each meeting not played yet goes on a free table
+  // (no match on it, and no team match still going) - table 1 first; with
+  // more meetings than tables, press again as a table frees up.
+  function setUpLeagueScheduleWeek(league) {
+    var pairs = leagueScheduleWeek(league, league.week);
+    if (!pairs) return;
+    league.queueMode = "perTable";
+    // a table is busy with a match on it, a team match under way there, or
+    // one of this week's meetings already waiting on it (it stays put)
+    var busy = {};
+    var isThisWeeksOpenPair = function (as) {
+      return !!(as && as.a && as.b) && pairs.some(function (p) {
+        if (!p[1] || !((p[0] === as.a && p[1] === as.b) || (p[0] === as.b && p[1] === as.a))) return false;
+        var tm = weekTeamMatchFor(league, league.week, p[0], p[1]);
+        return !tm || !tm.endedAt;
+      });
+    };
+    for (var t = 1; t <= league.tableCount; t++) {
+      var cur = currentTeamMatchForTable(league, t);
+      if (league.activeMatches.some(function (a) { return a.table === t; }) || (cur && !cur.endedAt && teamMatchResult(league, cur).played) || isThisWeeksOpenPair(league.tableTeamAssignment[tableQueueKey(t)])) busy[t] = cur || true;
+    }
+    var onBusyTable = function (p) {
+      return Object.keys(busy).some(function (k) {
+        var as = league.tableTeamAssignment[tableQueueKey(+k)];
+        return as && (as.a === p[0] || as.b === p[0] || as.a === p[1] || as.b === p[1]);
+      });
+    };
+    // every other table cleared
+    var free = [];
+    for (var t2 = 1; t2 <= league.tableCount; t2++) {
+      if (busy[t2]) continue;
+      var key = tableQueueKey(t2);
+      league.tableTeamAssignment[key] = { a: null, b: null };
+      recomputeTableTeamState(league, key);
+      free.push(t2);
+    }
+    var waiting = pairs.filter(function (p) {
+      if (!p[1] || onBusyTable(p)) return false;
+      var tm = weekTeamMatchFor(league, league.week, p[0], p[1]);
+      return !tm || !tm.endedAt;
+    });
+    var placed = 0;
+    while (free.length && waiting.length) {
+      var pair = waiting.shift();
+      var k2 = tableQueueKey(free.shift());
+      league.tableTeamAssignment[k2] = { a: pair[0], b: pair[1] };
+      recomputeTableTeamState(league, k2);
+      placed++;
+    }
+    saveLeaguesToStorage(LEAGUES);
+    showToast(waiting.length ? T("league.schedule.placedSome", { placed: placed, left: waiting.length }) : T("league.schedule.placedAll", { placed: placed }));
+  }
+  function renderLeagueSchedule(league) {
+    var section = document.getElementById("league-schedule-section");
+    if (!section) return;
+    var teamsWithPlayers = league.teams.filter(function (t) { return t.memberNames.length; });
+    section.classList.toggle("hidden", league.isOpen || teamsWithPlayers.length < 2);
+    if (league.isOpen || teamsWithPlayers.length < 2) return;
+    var list = document.getElementById("league-schedule-list");
+    var sch = league.schedule && league.schedule.season === league.season ? league.schedule : null;
+    document.getElementById("btn-league-make-schedule").textContent = T(sch ? "league.schedule.remake" : "league.schedule.make");
+    list.innerHTML = "";
+    if (!sch || !sch.weeks.length) {
+      var hint = document.createElement("p");
+      hint.className = "empty-hint";
+      hint.textContent = T("league.schedule.none", { teams: teamsWithPlayers.length });
+      list.appendChild(hint);
+      return;
+    }
+    var teamName = function (id) { var t = findLeagueTeamById(league, id); return t ? t.name : "?"; };
+    sch.weeks.forEach(function (pairs, i) {
+      var week = sch.startWeek + i;
+      var li = document.createElement("li");
+      li.className = "league-schedule-week" + (week === league.week ? " is-current" : week < league.week ? " is-past" : "");
+      var head = document.createElement("div");
+      head.className = "league-schedule-week-head";
+      head.textContent = T("league.schedule.weekN", { week: week }) + (week === league.week ? " · " + T("league.schedule.thisWeek") : "");
+      li.appendChild(head);
+      var ul = document.createElement("ul");
+      pairs.forEach(function (p) {
+        var item = document.createElement("li");
+        if (!p[1]) {
+          item.className = "league-schedule-bye";
+          item.textContent = T("league.schedule.bye", { team: teamName(p[0]) });
+        } else {
+          var tm = weekTeamMatchFor(league, week, p[0], p[1]);
+          item.textContent = tm && teamMatchResult(league, tm).played ? (tm.endedAt ? teamMatchResultLine(league, tm) : teamMatchScoreLine(league, tm)) : T("league.teamVsLabel", { teamA: teamName(p[0]), teamB: teamName(p[1]) });
+          if (tm && tm.endedAt) item.className = "is-played";
+        }
+        ul.appendChild(item);
+      });
+      li.appendChild(ul);
+      if (week === league.week) {
+        var setUp = document.createElement("button");
+        setUp.type = "button";
+        setUp.className = "btn btn-primary league-schedule-setup";
+        setUp.textContent = T("league.schedule.setUpWeek", { week: week });
+        setUp.addEventListener("click", function () {
+          setUpLeagueScheduleWeek(league);
+          renderLeaguePage();
+          var tables = document.getElementById("league-tables-grid") || document.getElementById("league-tables-section");
+          if (tables) tables.scrollIntoView({ behavior: smoothOrInstant(), block: "start" });
+        });
+        li.appendChild(setUp);
+      }
+      list.appendChild(li);
+    });
+  }
+  // the next week's meetings, for the night report
+  function leagueScheduleNextWeekLine(league, week) {
+    var pairs = leagueScheduleWeek(league, week + 1);
+    if (!pairs) return "";
+    var teamName = function (id) { var t = findLeagueTeamById(league, id); return t ? t.name : "?"; };
+    return pairs.map(function (p) {
+      return p[1] ? T("league.teamVsLabel", { teamA: teamName(p[0]), teamB: teamName(p[1]) }) : T("league.schedule.bye", { team: teamName(p[0]) });
+    }).join(" · ");
+  }
+
   // ---- 📤 The league night's report ----
   // One week of a league (or one pool day's matches, for 🌙 End night and the
   // Day Report): the team matches and their scores, every match under its
@@ -20023,6 +20167,7 @@
       playerRows: useTeams ? [] : leagueStandingsSorted(league, leagueSeasonRows(league, season)).filter(function (m) { return m.matchesPlayed; }).slice(0, 10),
       season: season,
       week: week,
+      nextWeek: leagueScheduleNextWeekLine(league, week),
       empty: !matches.length
     };
   }
@@ -20077,6 +20222,11 @@
     if (rep.top.length) {
       lines.push(T("leagueReport.topPlayers"));
       rep.top.forEach(function (r) { lines.push(T("leagueReport.topRow", { name: r.name, won: r.won, lost: r.lost, points: r.points })); });
+      lines.push("");
+    }
+    if (rep.nextWeek) {
+      lines.push(T("leagueReport.nextWeek", { week: rep.week + 1 }));
+      lines.push(rep.nextWeek);
     }
     return lines.join("\n").replace(/\n+$/, "");
   }
@@ -20151,6 +20301,10 @@
         li.textContent = T("leagueReport.topRow", { name: r.name, won: r.won, lost: r.lost, points: r.points });
         tl.appendChild(li);
       });
+    }
+    if (rep.nextWeek) {
+      el("h3", "league-report-heading", T("leagueReport.nextWeek", { week: rep.week + 1 }));
+      el("p", "league-report-next", rep.nextWeek);
     }
   }
   // Each league with matches on a pool day, and the week they were in
@@ -52931,6 +53085,18 @@
     document.getElementById(id).addEventListener("change", function () { renderLeagueResultForm(findLeagueById(activeLeagueId)); });
   });
   document.getElementById("btn-league-result-save").addEventListener("click", submitLeagueResult);
+  // 📅 the schedule: made (or made again, asked first) with 1 or 2 rounds
+  document.getElementById("btn-league-make-schedule").addEventListener("click", function () {
+    var league = findLeagueById(activeLeagueId);
+    if (!league) return;
+    var rounds = parseInt(document.getElementById("league-schedule-rounds").value, 10) === 2 ? 2 : 1;
+    var make = function () {
+      makeLeagueSchedule(league, rounds);
+      renderLeaguePage();
+    };
+    if (league.schedule && league.schedule.season === league.season && league.schedule.weeks.length) confirmModal(T("league.schedule.remakeConfirm"), make);
+    else make();
+  });
   // 📤 Night report
   document.getElementById("btn-league-report").addEventListener("click", openLeagueReport);
   document.getElementById("btn-league-report-close").addEventListener("click", closeLeagueReport);
