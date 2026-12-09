@@ -24,10 +24,20 @@ import { formatInviteCode, isId, isSpaceId, isWellFormedToken, newToken, normali
 import { inviteRequestEmail, managerRequestEmail, spaceInviteEmail } from './email.ts';
 import { ApiError, forbidden, invalidInput, notFound, rateLimited } from './errors.ts';
 import { hitRateLimit, RATE_LIMITS, type RateLimitBucket } from './rate-limit.ts';
-import { clubPlayersImpact, formatSerial, graveyardOfClub, graveyardStatements, parseSerial, restoreGraveyardOfClub } from './club-store.ts';
+import {
+  clubPlayersImpact,
+  createRosterPlayer,
+  formatSerial,
+  graveyardOfClub,
+  graveyardStatements,
+  NameTakenError,
+  parseSerial,
+  restoreGraveyardOfClub,
+} from './club-store.ts';
 import { clubFlagReports, ratingsChanges, reopenFlag, reviewFlag, type FlagReport, type RatingsChange } from './club-flags.ts';
+import { linkMemberToNewPlayer, linkMembershipToOwnPlayer } from './player-identity.ts';
 import { settleRatings } from './club-ratings.ts';
-import { optionalText } from './club-validate.ts';
+import { nameKey, optionalText } from './club-validate.ts';
 import { registerClubRoutes } from './clubs.ts';
 import { enrichEvents, type EventOut } from './event-extras.ts';
 import { ACTIVITY_KINDS, gamesRecordedBy, readKinds, type EventFilter } from './activity.ts';
@@ -389,6 +399,8 @@ export async function joinInvitedSpaces(
       const base = { spaceId: invite.space_id, targetUserId: user.id, ip: d.clientIp };
       await recordSpaceEvent(d.db, { ...base, type: 'invite_accepted', actorUserId: user.id, detail: invite.role }, at);
       if (done.linked) await recordSpaceEvent(d.db, { ...base, type: 'player_linked', actorUserId: invite.invited_by }, at);
+      // (B5.4: already the player of a name on this roster - the membership linked to it)
+      else if (await linkMembershipToOwnPlayer(d.db, invite.space_id, user.id, at)) await recordSpaceEvent(d.db, { ...base, type: 'player_linked', actorUserId: user.id, detail: 'own' }, at);
     }
   } catch (err) {
     console.error('[accounts] joining invited sessions failed:', err instanceof Error ? err.message : 'unknown error');
@@ -492,6 +504,17 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
       await recordSpaceEvent(d.db, { ...event, ip: d.clientIp }, d.now());
     } catch (err) {
       console.error('[accounts] space audit write failed:', err instanceof Error ? err.message : 'unknown error');
+    }
+  }
+
+  /**
+   * B5.4 (the owner, 2026-12-09: "when an account is already linked to a player who is on another of its Clubs' rosters,
+   * link that membership automatically"): someone just in a Club (code, invitation, request) whose own player is on its
+   * roster gets their membership linked to that name - if they have none there and nobody else has it.
+   */
+  async function linkOwnPlayer(c: Ctx, spaceId: string, userId: string): Promise<void> {
+    if (await linkMembershipToOwnPlayer(db(c), spaceId, userId, now(c))) {
+      await audit(c, { type: 'player_linked', spaceId, actorUserId: userId, targetUserId: userId, detail: 'own' });
     }
   }
 
@@ -688,7 +711,10 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
         if ((await countMembers(db(c), space.id)) >= MAX_MEMBERS_PER_SPACE) throw limitReached('This Club is full.');
         throw noSuchCode();
       }
-      if (joined) await audit(c, { type: 'member_joined', spaceId: space.id, actorUserId: who.user.id, targetUserId: who.user.id, detail: 'code' });
+      if (joined) {
+        await audit(c, { type: 'member_joined', spaceId: space.id, actorUserId: who.user.id, targetUserId: who.user.id, detail: 'code' });
+        await linkOwnPlayer(c, space.id, who.user.id);
+      }
     }
     const mine = await mySpace(db(c), who.user.id, space.id);
     if (!mine) throw noSuchCode();
@@ -803,6 +829,7 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     if (!done.ok) throw notFound('invitation');
     await audit(c, { type: 'invite_accepted', spaceId: invite.space_id, actorUserId: who.user.id, targetUserId: who.user.id, detail: invite.role });
     if (done.linked) await audit(c, { type: 'player_linked', spaceId: invite.space_id, actorUserId: invite.invited_by, targetUserId: who.user.id });
+    else await linkOwnPlayer(c, invite.space_id, who.user.id);
     return c.json({ ok: true, spaceId: invite.space_id, role: (await memberRole(db(c), invite.space_id, who.user.id)) ?? invite.role });
   });
 
@@ -944,6 +971,7 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
       targetUserId: row.requester_user_id,
       detail: done.linked ? 'linked' : 'not_linked',
     });
+    if (!done.linked) await linkOwnPlayer(c, a.space.id, row.requester_user_id);
     return c.json({
       ok: true,
       spaceId: a.space.id,
@@ -1177,6 +1205,7 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
       targetUserId: request.user_id,
       detail: request.kind,
     });
+    if (approve && request.kind === 'join') await linkOwnPlayer(c, a.space.id, request.user_id);
     return c.json({ request: { id: request.id, kind: request.kind, status: approve ? 'approved' : 'denied' } });
   }
 
@@ -1272,6 +1301,26 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
       throw err;
     }
     await audit(c, { type: 'player_linked', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: via, targetUserId: target.userId });
+    // (B5.2, the owner, 2026-12-09: "put the name on the roster when 'Player name…' names someone not on it" - a new
+    // roster player, linked to the member's account when they have no player of their own yet: nothing to take over)
+    const onRoster = await db(c)
+      .prepare('SELECT 1 AS x FROM club_players WHERE space_id = ?1 AND name_key = ?2 AND declined_at IS NULL LIMIT 1')
+      .bind(a.space.id, nameKey(playerName))
+      .first<{ x: number }>();
+    if (!onRoster) {
+      let made: string | null = null;
+      try {
+        made = await createRosterPlayer(db(c), { spaceId: a.space.id, name: playerName, email: null, phone: null, actor: a.actor, now: now(c) });
+      } catch (err) {
+        if (!(err instanceof NameTakenError)) throw err; // (on it a moment ago: nothing to add)
+      }
+      if (made) {
+        await audit(c, { type: 'club_player_added', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: via, targetPlayerId: made, detail: 'new' });
+        if (await linkMemberToNewPlayer(db(c), { playerId: made, spaceId: a.space.id, userId: target.userId, now: now(c) })) {
+          await audit(c, { type: 'player_account_linked', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: via, targetUserId: target.userId, targetPlayerId: made });
+        }
+      }
+    }
     return c.json({ member: { userId: target.userId, playerName } });
   });
 

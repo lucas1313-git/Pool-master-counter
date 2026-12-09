@@ -53,13 +53,32 @@ the code.
 >
 > Schema: `accounts/migrations/0010_merge_journal.sql` (`player_merges`, `player_aliases`) - **migrate before deploying**.
 
+> **Changed by the signed-in night test, 2026-12-09 (A5, A6, B5 - [A player's identity](#a-players-identity-2026-12-09))**:
+> a cheating manager took over a player by changing her email to his sock puppet's address, and pulled players of
+> other Clubs into his own without asking them. Now:
+>
+> 1. A **played or linked** player's email and phone: only the **owner of every Club** they play in, or a super
+>    manager (`403 owner_only`). A new email counts once **the link sent to it** is confirmed (the old address
+>    is told); a phone (or an email removed) at once.
+> 2. **Nothing links an account to a player by itself** any more: `GET /players/me` offers `suggestion` ("🔗 Is this
+>    you?"), the account asks (`POST /players/:id/claim`), a manager of one of the player's Clubs confirms.
+> 3. Adding a player who plays in a Club the caller doesn't manage (by id, the automatic match, "ask to add them?")
+>    makes a place that **⏳ waits** (`pending: true`): the player (if linked) or that Club's owner accepts or declines.
+>    Until then her games there don't count and the Club isn't one she plays in. A ⏳ Club waiting for approval takes
+>    no player of another Club (`403 club_pending_approval`).
+> 4. Candidates say of a player the caller can't see only **that one exists** (`{ playerId: null, exists: true, ...,
+>    askToAdd: true }`); an import's automatic match too (`automatic.askToAdd`). `POST /imports`: owners and managers
+>    of a Club, and super managers, only.
+
 Code: `accounts/src/clubs.ts` (routes), `club-store.ts` (players, rosters, sessions, games, queries, merges and
 un-merges), `player-merges.ts` (a merge's journal and aliases read back), `merge-events.ts` (its Activity lines),
 `club-ratings.ts` (the rating replay), `club-import.ts` (backups), `club-validate.ts` (input checks),
-`super-managers.ts`; hand-overs and serials in `space-store.ts` / `spaces.ts`. Schema:
-`accounts/migrations/0006_clubs.sql` (`0010_merge_journal.sql`: the merges' journal and aliases). Tests:
-`accounts/test/clubs.test.ts`, `club-ratings.test.ts`, `club-imports.test.ts`, `club-permissions.test.ts`,
-`merge-safety.test.ts`, and the Clubs part 2 steps of `test/workers-smoke.ts` (D1).
+`super-managers.ts`; hand-overs and serials in `space-store.ts` / `spaces.ts`; a player's identity (contact changes,
+link requests, roster requests - 2026-12-09) in `player-identity.ts` and `identity-routes.ts`. Schema:
+`accounts/migrations/0006_clubs.sql` (`0010_merge_journal.sql`: the merges' journal and aliases;
+`0012_player_identity.sql`: a player's identity). Tests: `accounts/test/clubs.test.ts`, `club-ratings.test.ts`,
+`club-imports.test.ts`, `club-permissions.test.ts`, `merge-safety.test.ts`, `contact-safety.test.ts`,
+`cross-club-adds.test.ts`, and the Clubs part 2 steps of `test/workers-smoke.ts` (D1).
 
 ## To deploy (the owner)
 
@@ -105,7 +124,9 @@ email_not_verified` everywhere.
 | Candidates for a new player | ✅ | ✅ | ❌ | 🚫 | ✅ (every player) |
 | Add a player (new, existing, automatic match) | ✅ | ✅ | ❌ | 🚫 | ✅ |
 | Rename in the Club, take off / put back on its roster | ✅ | ✅ | ❌ | 🚫 | ✅ |
-| Change a player's contact details | ✅ if they manage **every** Club the player is in | same | ❌ | 🚫 | ✅ |
+| Change a player's contact details | ✅ if they manage **every** Club the player is in - **own** every one once the player has a game or an account (2026-12-09) | ✅ if they manage every Club - never a played or linked player (`403 owner_only`) | ❌ | 🚫 | ✅ |
+| Answer a roster request (⏳ a player asked onto another Club's roster) | ✅ for an unlinked player of their Club (not one they asked for) | ❌ | ❌ | 🚫 | ✅ (unlinked players) |
+| Confirm / decline an account's link request (🔗) | ✅ | ✅ | ❌ | 🚫 | ✅ |
 | Sessions: list, one with its games | ✅ | ✅ | ✅ | 🚫 | ✅ |
 | Sessions: create, rename / end | ✅ | ✅ | ❌ | 🚫 | ✅ |
 | Games: list, one game | ✅ (voided too) | ✅ (voided too) | ✅ (not voided) | 🚫 | ✅ |
@@ -115,8 +136,9 @@ email_not_verified` everywhere.
 | Merge two players | ✅ if they own every Club of both (a deleted one waiting for its purge too), neither of them linked ⁴ | ❌ `owner_only` | 🚫 | 🚫 | ✅ |
 | ↺ Un-merge (30 days) | ✅ if they own every Club the kept player is on now | ❌ `owner_only` | 🚫 | 🚫 | ✅ |
 | Unlink an account from a player | ❌ | ❌ | ❌ | ❌ | ✅ |
-| `GET /players/me` | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Imports: create, list mine | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `GET /players/me`, `GET /players/requests`, claim / not-me, "Remove me from this roster" | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Imports: create (2026-12-09: owners and managers of any Club) | ✅ | ✅ | ❌ (403) | ❌ (403, unless they own or manage another Club) | ✅ |
+| Imports: list mine | ✅ | ✅ | ✅ | ✅ | ✅ |
 | One import: see, upload to, merge, discard | only the person who uploaded it (🚫 for everyone else, super managers included) |||||
 | Merge an import **into** a Club | ✅ | ✅ | ❌ | 🚫 | ✅ |
 | Hand-over: offer / cancel | ✅ | ❌ | ❌ | 🚫 | ✅ |
@@ -151,8 +173,20 @@ depends on a role checks it again in its own SQL statement.
 - **Otherwise, the manager decides** from the **candidates** (`POST /spaces/:id/players/candidates`): an email-only
   or phone-only match, a conflict (an email matching one player and the phone another), or a name match (folded as
   the app folds names: NFC, spaces collapsed, any case). **Candidates come only from the players the manager may see**:
-  those on the rosters of the live Clubs they own or manage (a super manager: every player). Asking about an address,
-  a number or a name tells nothing about players anywhere else - the same empty answer as for something nobody has.
+  those on the rosters of the live Clubs they own or manage (a super manager: every player). **Changed 2026-12-09
+  (A6.3, the owner's choice)**: an email or a phone matching a player the caller can't see answers one entry that says
+  only that such a player exists - `{ playerId: null, exists: true, match, automatic, askToAdd: true }` - never who,
+  their Clubs, name, rating or contact details; adding with `ask: true` makes their place ⏳ wait for their Accept. A
+  name never says anything about players elsewhere.
+- **⏳ A player of a Club the caller doesn't manage** (2026-12-09, A6.1): adding them - by id, the automatic match, or
+  `ask` - puts them on the roster **waiting** (`pending: true`): not one of their Clubs until accepted (not in `clubs`,
+  no contact details or rating shown, nobody sees more of them through it, `managesAllClubsOf` / `ownsAllClubsOf`
+  leave it out), and a game recorded with them there **doesn't count** until then. Who answers: the player herself if
+  she has an account (her account page), else the owner of a Club she plays in that the asker doesn't manage
+  (`/manage`), or a super manager. Accepted: her games there count (recounted). Declined: off that roster for good
+  (kept hidden, so the games recorded while it waited never count; asked again, it waits again). A Club still ⏳
+  waiting for a super manager's approval may not take a player of another Club at all (`403 club_pending_approval`).
+  Not for super managers, nor for a player already on that roster (made active again).
 - **Adding a player you can see** by id (`playerId`): a candidate. An id you can't see answers `404` like an unknown one.
 - **Contact details** (a player's `contact: { email, phone }` - what managers entered) go only to super managers and
   the managers of the player's Clubs (the roster list, candidates, a player's summary). **Never** to players (not even
@@ -160,12 +194,23 @@ depends on a role checks it again in its own SQL statement.
   matching and **never shown** from here (the 2026-12-07 rule: no Club answer carries an account's phone).
 - **Changing contact details** of a player shared by Clubs: only someone who owns or manages **every** Club the player
   is on the roster of (active or not), or a super manager - otherwise a manager of one Club could point a shared
-  player at an address of their own.
-- **An account and its player**: linked **from the account's side only**, when its owner calls `GET /players/me`:
-  the oldest unmerged, unlinked player whose manager-entered address is the account's **confirmed** address, and whose
-  phone - if both have one - is the account's. Never by a manager (a manager could otherwise link their own account to
-  someone else's history). One player per account. A super manager can take a wrong link back
-  (`POST /players/:id/unlink`; the next `GET /players/me` links again while the address still matches - change it first).
+  player at an address of their own. **Since 2026-12-09 (A5.1)**: once the player has a game (any `game_players` row,
+  counted or not) or an account, only the **owner** of every one of those Clubs, or a super manager (`403
+  owner_only`; /manage says "Ask the owner"). **A5.2**: a new email waits for the link sent to it
+  (`verify-email?for=player&token=…`, 3 days, once; an earlier one still waiting is replaced) and the old address gets a
+  notice - neither email carries typed text, only the Club's №; a phone, or an email removed, applies at once.
+- **An account and its player** (changed 2026-12-09, A5.3): **never linked because a manager typed its address**.
+  `GET /players/me` offers `suggestion` - the oldest unmerged, unlinked player whose manager-entered address is the
+  account's **confirmed** address (a phone, if both have one, equal), with their name in one of their Clubs and that
+  Club's name and № - and the account asks (`POST /players/:id/claim`, or `/not-me`). A manager (owner or manager) of a
+  Club the player is on confirms or declines it on /manage › Players; confirmed, `player_account_linked` goes into
+  each of the player's Clubs' Activity. One player per account. A super manager can take a wrong link back
+  (`POST /players/:id/unlink`). **The owner's B5** - links that take nothing over: a **new** player made with the
+  confirmed address of an account already a **member of this Club** (a phone, if given, not contradicting theirs) is
+  linked at once; a member given a roster name that isn't on the roster (`POST /spaces/:id/members/:userId/player`)
+  gets a new roster player under it, linked to them if they have no player yet; an account joining a Club (code,
+  invitation, request) whose roster has its own player gets its membership linked to that name. An emailed invitation
+  with a `playerName` links the scoreboard name only (`space_player_links`), never `players.user_id`.
 - **Merging** two players (`POST /players/merge`): a super manager, or the owner of every Club either of them is on
   the roster of (active or not, a deleted Club waiting for its purge included) - since 2026-12-09, no longer a manager
   (`403 owner_only`) - and never a player linked to an account or to a member's scoreboard name short of a super
@@ -194,6 +239,7 @@ depends on a role checks it again in its own SQL statement.
 { "playerId": "…uuid…", "name": "Luc", "active": true, "addedAt": 1796558400000,
   "rating": 412, "ratingGames": 7, "provisional": true,
   "member": false,                                   // an account linked to this player is a member of this Club
+  "pending": false,                                  // ⏳ waiting for their (or their Club owner's) Accept - 2026-12-09
   "contact": { "email": "luc@example.com", "phone": "+15550101234" },    // owner, managers, super managers only
   "mergedFrom": [ { "mergeId": "…uuid…", "name": "Sam", "by": "Raf", "at": 1796558400000, "canUndo": true } ] }
 ```
@@ -209,7 +255,14 @@ who they are now - the end of the `merged_into` chain - with that player's name 
 takes its alias away. `removed: [{ name, playerId, at }]` - the players taken off this roster (`active: false`; `at`: when).
 A board renames an alias to `intoName` in its own data and never re-creates either kind of name.
 
-**Player summary** (`GET /players/me`, `/players/:id`, inside a history):
+Since 2026-12-09 (a player's identity): a **⏳ waiting** entry (`pending: true`) - and one the player took herself off
+(`left: true`) - has `rating`, `ratingGames`, `provisional` **null** and no `contact` (a super manager excepted). For
+the owner, managers and super managers: `memberRole` / `memberUserId` (the linked account's role here, when it's a
+member - /manage's one Players list), `emailPending: { to: "r***@example.test", expiresAt }` (a new email waiting for
+its link) and `linkRequests: [{ userId, name, email, requestedAt }]` (🔗 accounts asking to be linked to this player).
+Declined entries aren't listed.
+
+**Player summary** (`GET /players/me` - its `clubs[]` also have `member`: am I in that Club -, `/players/:id`, inside a history):
 `{ playerId, name, rating, ratingGames, provisional, clubs: [{ id, name, serial, playerName, active }], me, contact? }` -
 `clubs` are the live Clubs whose roster the player is on (only the caller's own Clubs when their scope is `clubs`);
 `name`: with scope `all` the name they were first added under, with scope `clubs` **their name in the caller's own
@@ -284,8 +337,10 @@ createdAt, expiresAt, mergedAt, spaceId (merged), result (merged: { spaceId, gam
 gamesSkipped, playersNew, playersMatched, newClub }), players?, games?, firstGameAt?, lastGameAt? }`.
 
 **Import player** (suggestions): `{ key, name, games, contact: { email, phone }, mappedPlayerId, automatic: {
-playerId, visible } | null, candidates: [ { playerId, name, match: ["email" | "phone" | "name"], clubs: [{ id, name,
-serial, playerName, active }] } ] }` - `key` is the backup's name folded (the mapping uses it); the contact details are
+playerId, visible, askToAdd } | null, candidates: [ { playerId, name, match: ["email" | "phone" | "name"], clubs: [{ id, name,
+serial, playerName, active }] } ] }` - `askToAdd` (2026-12-09): the match plays in a Club the uploader doesn't manage
+("a player with this email exists - ask to add them?"): merged, their place ⏳ waits for their Accept (a ⏳ target Club:
+`403 club_pending_approval` - map them as new); - `key` is the backup's name folded (the mapping uses it); the contact details are
 the uploader's own backup's. A candidate's `name` and `clubs` come from the uploader's own Clubs (owner or manager)
 only, and a `"name"` match compares the backup's name with names on those rosters - never with a name another Club
 gave the player (changed 2026-12-07).
@@ -300,21 +355,41 @@ email_not_verified`, `403 origin_not_allowed`, `413`, `415`, `429` and `500` can
 | Method and path | Who | Body | Answers |
 |---|---|---|---|
 | `GET /spaces/:id/players?inactive=1` | members | | **`200 { players: [roster entry], aliases, removed }`** - active ones, by name (`inactive=1`: those taken off too); `aliases` and `removed`: see above (2026-12-09) |
-| `POST /spaces/:id/players/candidates` | owner, managers | `{ name?, email?, phone? }` (one at least) | **`200 { candidates: [ { playerId, name, match, automatic, onThisRoster, clubs (the caller's Clubs only), contact, rating, ratingGames, provisional } ] }`** - at most 20, only players the caller may see. `name`: their name in one of the caller's own Clubs (super managers: their first name - changed 2026-12-07). `automatic`: email and phone both match (adding with them would be this player) |
-| `POST /spaces/:id/players` | owner, managers | `{ name, email?, phone? }` or `{ name, playerId }` | **`201 { player, matched: "new" }`** · **`200 { player, matched: "auto" }`** (the same email and phone as a player anywhere) · **`200 { player, matched: "existing" }`** (by id - one the caller may see; one already here keeps their name here). `404` (a `playerId` the caller can't see), `409 conflict` (`field: "name"`: another active player here has the name), **`409 merged_name`** (`field: "name"`, `player: { playerId, name }` - a name merged away here, without a `playerId`: the player it is now, with their name here - 2026-12-09), `409 limit_reached` (2,000 on a roster) |
-| `POST /spaces/:id/players/:playerId/update` | owner, managers | `{ name?, active?, email?, phone? }` (`null` clears a contact) | **`200 { player }`**. `404` (not on this Club's roster), `403` (contact details of a player in a Club the caller doesn't manage), `409 conflict` (name taken) |
+| `POST /spaces/:id/players/candidates` | owner, managers | `{ name?, email?, phone? }` (one at least) | **`200 { candidates: [ { playerId, name, match, automatic, onThisRoster, clubs (the caller's Clubs only), contact, rating, ratingGames, provisional } ] }`** - at most 20, only players the caller may see. `name`: their name in one of the caller's own Clubs (super managers: their first name - changed 2026-12-07). `automatic`: email and phone both match (adding with them would be this player). **2026-12-09**: plus, when the email or phone matches a player the caller can't see, `{ playerId: null, exists: true, match, automatic, askToAdd: true }` (nothing else) |
+| `POST /spaces/:id/players` | owner, managers | `{ name, email?, phone? }`, `{ name, playerId }` or `{ name, email?, phone?, ask: true }` | **`201 { player, matched: "new" }`** · **`200 { player, matched: "auto" }`** (the same email and phone as a player anywhere) · **`200 { player, matched: "existing" }`** (by id - one the caller may see; one already here keeps their name here) · **`200 { player, matched: "asked" }`** (`ask: true`: the player "a player with this email exists" meant - 2026-12-09). Any of the last three gets **`pending: true`** (and `player.pending`) when the player plays in a Club the caller doesn't manage: the place waits for an Accept. A new player made with the confirmed address of an account already a member here is linked to it (B5.1). `404` (a `playerId` the caller can't see; `ask` with nobody to ask for), `403 club_pending_approval` (a ⏳ Club adding a player of another Club), `409 conflict` (`field: "name"`: another active player here has the name), **`409 merged_name`** (`field: "name"`, `player: { playerId, name }` - a name merged away here, without a `playerId`: the player it is now, with their name here - 2026-12-09), `409 limit_reached` (2,000 on a roster) |
+| `POST /spaces/:id/players/:playerId/update` | owner, managers | `{ name?, active?, email?, phone? }` (`null` clears a contact) | **`200 { player, emailPending? }`** - `emailPending: { to: "r***@example.test", expiresAt }`: a new email waits for its link (2026-12-09). `404` (not on this Club's roster), `403 forbidden` (contact details of a player in a Club the caller doesn't manage), `403 owner_only` (their email or phone, for a player with games or an account: the owner of every Club they play in only; a rename of a player with games here: the Club's owner only), `409 name_reserved` (a name kept from reuse), `409 conflict` (name taken). Putting back a player who took herself off the roster: she's asked again (`pending`) |
 
 ### Players across Clubs
 
 | Method and path | Who | Answers |
 |---|---|---|
-| `GET /players/me` | anyone signed in | **`200 { player: summary \| null }`** - my player (linked first, from my side, when the rules allow - see above) |
+| `GET /players/me` | anyone signed in | **`200 { player: summary \| null, suggestion }`** - my player (its `clubs[].member`: am I in that Club). No player: `suggestion: { playerId, name, club: { id, name, serial }, requested } \| null` - 🔗 "Is this you?" (2026-12-09: nothing links by itself) |
 | `GET /players/:playerId` | see the matrix | **`200 { player: summary, scope: "all" \| "clubs" }`**. `404` |
 | `GET /players/:playerId/history?cursor=&limit=` | see the matrix | **`200 { player, scope, games: [history game], cursor }`** - newest first, `limit` 1-100 (50); pass `cursor` back (null at the end). `404` |
 | `GET /players/:playerId/head-to-head/:otherId?cursor=&limit=` | see the matrix (on the first player) | **`200 { player: { playerId, name }, other: { playerId, name }, totals: { games, wins, losses, together, togetherWins }, games, cursor }`** - `games/wins/losses`: against each other (from the first player's side); `together`: on one side. Only within the caller's scope of the first player's history - for anyone but the player and super managers, the caller's own Clubs (2026-12-07); `player.name` as in the summary |
 | `POST /players/merge` `{ fromPlayerId, intoPlayerId }` | the owner of every Club of both, super managers | **`200 { player: summary of into (as the caller may see them: their own Clubs unless the player or a super manager), mergeId, ratingsPending }`**. `404` (a player the caller can't see), `403 owner_only` (not the owner of every Club either is on - a manager: "Ask the owner"), `403 player_linked` (one of them linked to an account or a member's scoreboard name; a super manager may), `409 conflict` (played together; two accounts; changed meanwhile) |
 | `POST /players/merge/:mergeId/undo` `{}` | the owner of every Club the kept player is on, super managers - 30 days | **`200 { from: summary of the old player, into: summary of the kept one (each as the caller may see them), ratingsPending }`**. `404` (no such merge, its journal gone after 30 days, or a kept player the caller can't see), `403 owner_only`, `409 conflict` with `reason`: `"undone"`, `"merged_again"` (un-merge the later merge first), `"expired"`; without one: changed meanwhile, try again |
 | `POST /players/:playerId/unlink` `{}` | super managers | **`200 { ok: true }`**. `404` (not linked) |
+
+### A player's identity (2026-12-09)
+
+The signed-in night test's A5, A6 and B5 (code: `accounts/src/player-identity.ts`, `identity-routes.ts`; migration
+`0012_player_identity.sql`). Every body is `{}` unless said; nothing about who may comes from it.
+
+| Method and path | Who | Answers |
+|---|---|---|
+| `POST /players/email/confirm` `{ token }` | anyone (no session: the link proves the mailbox) | **`200 { ok: true }`** - the new email is the player's. `400 invalid_token` (used, replaced by a newer change, or past its 3 days). The link: `${APP_ORIGIN}/verify-email?for=player&token=…`, opened, then its button pressed |
+| `POST /players/:playerId/claim` | the account this player is offered to (`GET /players/me` `suggestion`) | **`202 { linkRequest: { playerId, requestedAt } }`** - "Yes, that's me"; `player_link_requested` in each of the player's Clubs. `404`: not offered to you |
+| `POST /players/:playerId/not-me` | the same | **`200 { ok: true }`** - never offered again |
+| `POST /spaces/:id/players/:playerId/link-requests/:userId/confirm` \| `decline` | owner, managers (of a Club the player is on), super managers - never for their own request | **`200 { ok: true }`** - confirmed: the account is linked, `player_account_linked` in each of the player's Clubs; declined: `player_link_declined` here. `404` (no such request waiting), `403` (a player of the Club; `cannot_decide_own_request`) |
+| `GET /players/requests` | anyone signed in | **`200 { rosterRequests: [ { spaceId, clubName, serial, playerId, playerName, requestedBy: { name }, requestedAt, as: "player" \| "owner" } ] }`** - ⏳ the roster requests waiting for my answer: as the player herself (`playerName` null), or as the owner of a Club where an unlinked player plays (her name there). `spaceId` / `clubName`: the Club asking |
+| `POST /players/:playerId/roster-requests/:spaceId/accept` \| `decline` | the player (if linked), else the owner of a Club she plays in that the asker doesn't manage, or a super manager | **`200 { ok: true, ratingsPending }`** - accepted: on that roster, her games there counted; declined: off it for good. Both Clubs' Activity. `404`: nothing of yours to answer |
+| `POST /players/me/clubs/:spaceId/leave` | a linked player, for a Club whose member she isn't | **`200 { ok: true }`** - "Remove me from this roster": off it (active false, games kept); put back on, she's asked again; `club_player_left` there. `404` (no place of hers there, or she's a member: leave the Club itself) |
+
+Also: `POST /imports` answers **`403 forbidden`** unless the caller owns or manages a live Club (or is a super
+manager); `POST /spaces/:id/members/:userId/player` puts a name that isn't on the roster on it as a new player, linked
+to the member if they have no player yet (B5.2); joining a Club links the membership to the account's own player's
+name there (B5.4: `player_linked`, detail `own`).
 
 ### Sessions
 
@@ -579,6 +654,17 @@ name the player's on that event's Club roster when merged (else their first name
 when it was undone (or `null`) - "Raf merged Sam (2 games) into Raf (14 games)". Names stay out of `space_events`. Recorded games aren't audit
 events (each keeps who recorded it, `recorded_by`).
 
+2026-12-09 (a player's identity): `club_player_updated` for contact details is one event per email or phone changed,
+`detail: "contact:<change id>"`, and the trail answers it with `info: { playerName, field: "email" | "phone", from,
+to, state: "waiting" | "confirmed" | "replaced" | "applied", expiresAt? }` - both values masked (`"k***@example.com"`,
+`"•••• 1234"`), read from `player_contact_changes`, never stored in `space_events`. New types:
+`roster_request_created` (asking Club: `detail` `auto` / `existing` / `asked`; each of the player's own Clubs:
+`from:<asking Club id>`, `info.club: { name, serial }`), `roster_request_accepted` / `roster_request_declined`
+(asking Club: who answered, `player` / `owner`; the player's Clubs: `from:<id>`), `club_player_left` (she took herself
+off), `player_link_requested` (in each of the player's Clubs), `player_link_declined`; `player_account_linked` is now
+written into each of the player's Clubs (actor: the manager who confirmed); `player_linked` with `detail: "own"`
+(`info.own`) for B5.4. Each of these events' `info.playerName` is the player's name in that event's Club.
+
 ## For the app (the next step)
 
 - Keep a name → player id map per Club from `GET /spaces/:id/players`; add new names with `POST /spaces/:id/players`
@@ -597,7 +683,8 @@ events (each keeps who recorded it, `recorded_by`).
 2. **Contact details shown are the ones managers entered**; a linked account's own phone counts for matching but is
    never shown (keeps the 2026-12-07 phone rule).
 3. **An account is linked to its player from the account's side only** (its confirmed address = the player's; a phone,
-   if both have one, equal) - never by a manager.
+   if both have one, equal) - never by a manager. (Changed 2026-12-09: it no longer links by itself either - the
+   account asks, "🔗 Is this you?", and a manager of the player's Club confirms.)
 4. **One game, once, everywhere**: the dedup key is global (the same time and players), so the same backup imported
    into two Clubs counts its games once.
 5. **A deleted Club's games stop counting at once** (and count again if it's restored); purged, they go.
@@ -616,7 +703,9 @@ events (each keeps who recorded it, `recorded_by`).
    adds a day, every try counted; imports: 2,000 pairs a day) and audited (`club_player_added` `auto`). **Narrowed by
    the security review of 2026-12-07**: such a manager no longer sees the player's other Clubs (decision 4 now gives
    every Club only to the player and super managers) - what's left is that the match says the pair belongs to
-   someone, their id, and their one rating (`rating`, `ratingGames`: games everywhere).
+   someone, their id, and their one rating (`rating`, `ratingGames`: games everywhere). **Narrowed again 2026-12-09**:
+   a player of a Club the adder doesn't manage only ⏳ waits for her (or her Club owner's) Accept - no rating, no
+   contact details, her games there uncounted, nothing more of her visible - so the match grants nothing by itself.
 2. **Candidates and every lookup by contact** must stay limited to the players the caller may see - check the SQL
    (`candidates`, `managedRosters`, the import suggestions, `canSeePlayer`) and the answers' shapes for differences
    between "nobody" and "someone you can't see" (bodies, timing, errors, `automatic.visible`).

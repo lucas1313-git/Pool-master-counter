@@ -20,9 +20,9 @@ export const ACTIVITY_KINDS = {
   voids: `(e.type IN ('game_voided', 'game_restored') OR e.type LIKE 'game\\_void%' ESCAPE '\\' OR e.type LIKE 'games\\_%' ESCAPE '\\')`,
   merges: `e.type IN ('players_merged', 'players_unmerged')`,
   renames: `(e.type = 'club_player_updated' AND (e.detail = 'name' OR e.detail LIKE 'name;%'))`,
-  contacts: `((e.type = 'club_player_updated' AND (e.detail = 'contact' OR e.detail LIKE 'contact;%')) OR e.type LIKE 'player\\_contact%' ESCAPE '\\'
+  contacts: `((e.type = 'club_player_updated' AND (e.detail = 'contact' OR e.detail LIKE 'contact;%' OR e.detail LIKE 'contact:%')) OR e.type LIKE 'player\\_contact%' ESCAPE '\\'
      OR e.type LIKE 'player\\_account%' ESCAPE '\\' OR e.type LIKE 'player\\_link%' ESCAPE '\\')`,
-  roster: `(e.type = 'club_player_added' OR e.type LIKE 'club\\_player\\_pending%' ESCAPE '\\' OR e.type LIKE 'roster\\_%' ESCAPE '\\'
+  roster: `(e.type IN ('club_player_added', 'club_player_left') OR e.type LIKE 'club\\_player\\_pending%' ESCAPE '\\' OR e.type LIKE 'roster\\_%' ESCAPE '\\'
      OR (e.type = 'club_player_updated' AND (e.detail IN ('active', 'inactive') OR e.detail LIKE 'active;%' OR e.detail LIKE 'inactive;%'))
      OR e.type IN ('players_graveyarded', 'players_restored'))`,
   imports: `(e.type LIKE 'import\\_%' ESCAPE '\\' OR (e.type = 'club_player_added' AND e.detail = 'import'))`,

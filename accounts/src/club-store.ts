@@ -69,6 +69,17 @@ function live(space: number): string {
   return `EXISTS (SELECT 1 FROM spaces lv WHERE lv.id = ?${space} AND lv.deleted_at IS NULL)`;
 }
 
+/**
+ * SQL true when the roster place `cp` makes that Club one of the player's Clubs: not ⏳ waiting for the player's (or
+ * their other Club's owner's) approval, nor declined, nor one the player took herself off (2026-12-09, the signed-in
+ * night test: a manager pulled players from other Clubs into his own - migration 0012). Who may see a player, change
+ * them or list their Clubs goes by these places only: a place nobody accepted gives nothing, and can't "freeze" a
+ * player by making their real Clubs' managers no longer manage all of them.
+ */
+export function heldPlace(cp: string): string {
+  return `(${cp}.pending_since IS NULL AND ${cp}.left_at IS NULL)`;
+}
+
 export class NameTakenError extends Error {}
 
 function isUnique(err: unknown): boolean {
@@ -157,13 +168,14 @@ export async function candidates(
     ? `SELECT p.id FROM players p WHERE p.merged_into IS NULL`
     : `SELECT cp.player_id AS id FROM club_players cp
          JOIN space_members m ON m.space_id = cp.space_id AND m.user_id = ?1 AND m.role IN ('owner', 'manager')
-         JOIN spaces s ON s.id = cp.space_id AND s.deleted_at IS NULL`;
+         JOIN spaces s ON s.id = cp.space_id AND s.deleted_at IS NULL
+         WHERE ${heldPlace('cp')}`;
   const nameMatch = input.actor.siteManager
     ? `(?4 IS NOT NULL AND (p.name_key = ?4 OR EXISTS (SELECT 1 FROM club_players n WHERE n.player_id = p.id AND n.name_key = ?4)))`
     : `(?4 IS NOT NULL AND EXISTS (SELECT 1 FROM club_players n
           JOIN space_members nm ON nm.space_id = n.space_id AND nm.user_id = ?1 AND nm.role IN ('owner', 'manager')
           JOIN spaces ns ON ns.id = n.space_id AND ns.deleted_at IS NULL
-          WHERE n.player_id = p.id AND n.name_key = ?4))`;
+          WHERE n.player_id = p.id AND n.name_key = ?4 AND ${heldPlace('n')}))`;
   const { results } = await db
     .prepare(
       `SELECT p.id, p.display_name, p.email_norm, p.phone_norm, p.user_id,
@@ -181,7 +193,10 @@ export async function candidates(
   return results;
 }
 
-/** True when the player is on the roster of a live Club this user owns or manages (or the user is a super manager). */
+/**
+ * True when the player is on the roster of a live Club this user owns or manages (or the user is a super manager) - a
+ * place there they hold (heldPlace): one waiting for approval shows nothing of them, contact details included.
+ */
 export async function canSeePlayer(db: SqlDatabase, actor: Actor, playerId: string): Promise<boolean> {
   if (actor.siteManager) return true;
   const row = await db
@@ -189,7 +204,7 @@ export async function canSeePlayer(db: SqlDatabase, actor: Actor, playerId: stri
       `SELECT 1 AS ok FROM club_players cp
        JOIN space_members m ON m.space_id = cp.space_id AND m.user_id = ?2 AND m.role IN ('owner', 'manager')
        JOIN spaces s ON s.id = cp.space_id AND s.deleted_at IS NULL
-       WHERE cp.player_id = ?1 AND NOT EXISTS (SELECT 1 FROM player_graveyard pg WHERE pg.player_id = cp.player_id) LIMIT 1`,
+       WHERE cp.player_id = ?1 AND ${heldPlace('cp')} AND NOT EXISTS (SELECT 1 FROM player_graveyard pg WHERE pg.player_id = cp.player_id) LIMIT 1`,
     )
     .bind(playerId, actor.userId)
     .first<{ ok: number }>();
@@ -202,6 +217,8 @@ export async function canSeePlayer(db: SqlDatabase, actor: Actor, playerId: stri
  * shared player (their contact details, a merge) needs short of a super manager. (Security review 2026-12-07: with
  * the deleted Clubs left out, a manager of the player's only other Club could repoint their address at their own
  * while that Club waited for its purge - and, signing in, become "the player", who sees every Club once it's back.)
+ * Places they don't hold are left out (heldPlace, 2026-12-09): a Club that asked for them and waits - or was turned
+ * down - is none of theirs, so it neither grants anything nor stops their own Clubs' managers.
  */
 export async function managesAllClubsOf(db: SqlDatabase, userId: string, playerId: string): Promise<boolean> {
   return holdsAllClubsOf(db, userId, playerId, "'owner', 'manager'");
@@ -223,7 +240,7 @@ async function holdsAllClubsOf(db: SqlDatabase, userId: string, playerId: string
          SUM(EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = cp.space_id AND m.user_id = ?2 AND m.role IN (${roles}))) AS managed,
          SUM(s.deleted_at IS NULL) AS live
        FROM club_players cp JOIN spaces s ON s.id = cp.space_id
-       WHERE cp.player_id = ?1`,
+       WHERE cp.player_id = ?1 AND ${heldPlace('cp')}`,
     )
     .bind(playerId, userId)
     .first<{ clubs: number; managed: number | null; live: number | null }>();
@@ -238,13 +255,16 @@ export interface PlayerClubRow {
   active: number;
 }
 
-/** The live Clubs a player is on the roster of (active or not), oldest first - only those of `only` when given. */
+/**
+ * The live Clubs a player is on the roster of (active or not), oldest first - only those of `only` when given. Places
+ * they hold only (heldPlace): a Club still waiting for their Accept isn't one they "play in" (2026-12-09).
+ */
 export async function clubsOfPlayer(db: SqlDatabase, playerId: string, only: string[] | null = null): Promise<PlayerClubRow[]> {
   const { results } = await db
     .prepare(
       `SELECT cp.space_id, s.name AS space_name, s.serial, cp.name, cp.active FROM club_players cp
        JOIN spaces s ON s.id = cp.space_id AND s.deleted_at IS NULL
-       WHERE cp.player_id = ?1 AND (?2 IS NULL OR cp.space_id IN (SELECT j.value FROM json_each(?2) AS j))
+       WHERE cp.player_id = ?1 AND ${heldPlace('cp')} AND (?2 IS NULL OR cp.space_id IN (SELECT j.value FROM json_each(?2) AS j))
        ORDER BY cp.added_at, cp.space_id LIMIT 300`,
     )
     .bind(playerId, only === null ? null : JSON.stringify(only))
@@ -271,16 +291,25 @@ export interface RosterRow {
   rating: number | null;
   rating_games: number | null;
   account_member: number;
+  /** ⏳ waiting for approval since (migration 0012); left_at: she took herself off this roster */
+  pending_since: number | null;
+  left_at: number | null;
+  /** the role here of the account linked to this player, when it's a member (/manage's one Players list - 2026-12-09) */
+  member_role: SpaceRole | null;
+  member_user_id: string | null;
 }
 
+// (declined places are off the roster for good - kept only so the games recorded while they waited never count)
 const ROSTER_SELECT = `SELECT cp.player_id, cp.name, cp.active, cp.added_at, p.display_name, p.user_id, p.email_norm, p.phone_norm,
     r.rating, r.games AS rating_games,
-    (p.user_id IS NOT NULL AND EXISTS (SELECT 1 FROM space_members am WHERE am.space_id = cp.space_id AND am.user_id = p.user_id)) AS account_member
-  FROM club_players cp JOIN players p ON p.id = cp.player_id LEFT JOIN player_ratings r ON r.player_id = cp.player_id`;
+    (p.user_id IS NOT NULL AND EXISTS (SELECT 1 FROM space_members am WHERE am.space_id = cp.space_id AND am.user_id = p.user_id)) AS account_member,
+    cp.pending_since, cp.left_at, mr.role AS member_role, mr.user_id AS member_user_id
+  FROM club_players cp JOIN players p ON p.id = cp.player_id LEFT JOIN player_ratings r ON r.player_id = cp.player_id
+  LEFT JOIN space_members mr ON mr.space_id = cp.space_id AND mr.user_id = p.user_id`;
 
 export async function roster(db: SqlDatabase, spaceId: string, includeInactive: boolean): Promise<RosterRow[]> {
   const { results } = await db
-    .prepare(`${ROSTER_SELECT} WHERE cp.space_id = ?1 ${includeInactive ? '' : 'AND cp.active = 1'} ORDER BY cp.name_key, cp.player_id LIMIT ?2`)
+    .prepare(`${ROSTER_SELECT} WHERE cp.space_id = ?1 AND cp.declined_at IS NULL ${includeInactive ? '' : 'AND cp.active = 1'} ORDER BY cp.name_key, cp.player_id LIMIT ?2`)
     .bind(spaceId, MAX_ROSTER_PER_CLUB + 50)
     .all<RosterRow>();
   return results;
@@ -308,7 +337,7 @@ export async function rosterNamesIn(db: SqlDatabase, spaceIds: string[]): Promis
 export async function rosterEntry(db: SqlDatabase, spaceId: string, playerId: string): Promise<RosterRow | null> {
   // (🪦 a player in the Graveyard is on no roster any more)
   return db
-    .prepare(`${ROSTER_SELECT} WHERE cp.space_id = ?1 AND cp.player_id = ?2 AND NOT EXISTS (SELECT 1 FROM player_graveyard pg WHERE pg.player_id = cp.player_id)`)
+    .prepare(`${ROSTER_SELECT} WHERE cp.space_id = ?1 AND cp.player_id = ?2 AND cp.declined_at IS NULL AND NOT EXISTS (SELECT 1 FROM player_graveyard pg WHERE pg.player_id = cp.player_id)`)
     .bind(spaceId, playerId)
     .first<RosterRow>();
 }
@@ -350,26 +379,39 @@ export function insertPlayer(
 /**
  * Puts a player on a Club's roster under `name` (an owner's or manager's act - or `roles`', a 🎱 game starter's new
  * name to play - checked in the statement), or makes them active again under it. Throws NameTakenError when another
- * active player there has that name.
+ * active player there has that name. `pending`: a new place ⏳ waits for approval (a player of a Club the adder
+ * doesn't manage - 2026-12-09); a place declined before, or one the player took herself off, waits again whoever asks
+ * (a super manager excepted) - one already held is simply made active again.
  */
 export function rosterUpsert(
   db: SqlDatabase,
-  input: { spaceId: string; playerId: string; name: string; actor: Actor; now: number; roles?: readonly SpaceRole[] },
+  input: { spaceId: string; playerId: string; name: string; actor: Actor; now: number; roles?: readonly SpaceRole[]; pending?: boolean },
 ): SqlStatement {
+  // (asked again: waiting from the first request on, so the games recorded while it first waited still don't count)
+  const again = '(club_players.declined_at IS NOT NULL OR club_players.left_at IS NOT NULL)';
   return db
     .prepare(
-      `INSERT INTO club_players (space_id, player_id, name, name_key, active, added_by, added_at, updated_at)
-       SELECT ?1, ?2, ?3, ?4, 1, ?5, ?6, ?6 WHERE ${live(1)} AND ${authority(1, 5, 7, input.roles ?? ['owner', 'manager'])}
+      `INSERT INTO club_players (space_id, player_id, name, name_key, active, added_by, added_at, updated_at, pending_since, pending_by)
+       SELECT ?1, ?2, ?3, ?4, 1, ?5, ?6, ?6, CASE WHEN ?8 = 1 THEN ?6 END, CASE WHEN ?8 = 1 THEN ?5 END
+       WHERE ${live(1)} AND ${authority(1, 5, 7, input.roles ?? ['owner', 'manager'])}
          AND EXISTS (SELECT 1 FROM players p WHERE p.id = ?2 AND p.merged_into IS NULL)
        ON CONFLICT (space_id, player_id) DO UPDATE SET active = 1, updated_at = excluded.updated_at,
          name = CASE WHEN club_players.active = 1 THEN club_players.name ELSE excluded.name END,
-         name_key = CASE WHEN club_players.active = 1 THEN club_players.name_key ELSE excluded.name_key END`,
+         name_key = CASE WHEN club_players.active = 1 THEN club_players.name_key ELSE excluded.name_key END,
+         pending_since = CASE WHEN ${again} AND ?7 = 0 THEN COALESCE(club_players.pending_since, excluded.updated_at)
+                              WHEN ${again} THEN NULL ELSE club_players.pending_since END,
+         pending_by = CASE WHEN ${again} AND ?7 = 0 THEN excluded.added_by WHEN ${again} THEN NULL ELSE club_players.pending_by END,
+         left_at = CASE WHEN ?7 = 1 THEN NULL ELSE club_players.left_at END,
+         declined_at = NULL`,
     )
-    .bind(input.spaceId, input.playerId, input.name, nameKey(input.name), input.actor.userId, input.now, sm(input.actor));
+    .bind(input.spaceId, input.playerId, input.name, nameKey(input.name), input.actor.userId, input.now, sm(input.actor), input.pending ? 1 : 0);
 }
 
-/** Adds an existing player to the roster. False when not allowed (or the Club or player went). */
-export async function addToRoster(db: SqlDatabase, input: { spaceId: string; playerId: string; name: string; actor: Actor; now: number }): Promise<boolean> {
+/** Adds an existing player to the roster (`pending`: ⏳ waiting for approval). False when not allowed (or the Club or player went). */
+export async function addToRoster(
+  db: SqlDatabase,
+  input: { spaceId: string; playerId: string; name: string; actor: Actor; now: number; pending?: boolean },
+): Promise<boolean> {
   try {
     const [r] = await db.batch([rosterUpsert(db, input)]);
     return changes(r) >= 1;
@@ -399,7 +441,10 @@ export async function createRosterPlayer(
   }
 }
 
-/** Renames a player in one Club, or takes them off / puts them back on its roster (games stay either way). */
+/**
+ * Renames a player in one Club, or takes them off / puts them back on its roster (games stay either way). Put back on
+ * a roster she took herself off ("Remove me from this roster"): ⏳ waiting for her Accept again (a super manager excepted).
+ */
 export async function updateRoster(
   db: SqlDatabase,
   input: { spaceId: string; playerId: string; name: string | null; active: boolean | null; actor: Actor; now: number },
@@ -409,8 +454,11 @@ export async function updateRoster(
       .prepare(
         `UPDATE club_players SET
            name = COALESCE(?3, name), name_key = COALESCE(?4, name_key),
-           active = COALESCE(?5, active), updated_at = ?6
-         WHERE space_id = ?1 AND player_id = ?2 AND ${live(1)} AND ${authority(1, 7, 8, ['owner', 'manager'])}`,
+           active = COALESCE(?5, active), updated_at = ?6,
+           pending_since = CASE WHEN ?5 = 1 AND active = 0 AND left_at IS NOT NULL AND pending_since IS NULL AND ?8 = 0 THEN ?6 ELSE pending_since END,
+           pending_by = CASE WHEN ?5 = 1 AND active = 0 AND left_at IS NOT NULL AND pending_since IS NULL AND ?8 = 0 THEN ?7 ELSE pending_by END,
+           left_at = CASE WHEN ?5 = 1 AND ?8 = 1 THEN NULL ELSE left_at END
+         WHERE space_id = ?1 AND player_id = ?2 AND declined_at IS NULL AND ${live(1)} AND ${authority(1, 7, 8, ['owner', 'manager'])}`,
       )
       .bind(
         input.spaceId,
@@ -446,38 +494,54 @@ export async function setContacts(db: SqlDatabase, playerId: string, email: stri
 
 // ---- linking a player to the account that is them --------------------------------------------
 
-/**
- * The player linked to this account - linking one first, from the account's side, if there is exactly the one
- * right player: not merged, not linked to anyone, whose address (as a manager entered it) is this account's
- * CONFIRMED address, and whose phone - if both have one - is the account's. The oldest when several qualify.
- * Never by a manager's hand: a manager could otherwise link their own account to anyone's history. Returns the
- * player and whether it was linked just now.
- */
-export async function linkMyPlayer(
-  db: SqlDatabase,
-  user: { id: string; email: string; phone: string | null; email_verified_at: number | null },
-  now: number,
-): Promise<{ player: PlayerRow | null; linked: boolean }> {
-  const mine = await db.prepare(`SELECT ${PLAYER_COLUMNS} FROM players p WHERE p.user_id = ?1`).bind(user.id).first<PlayerRow>();
-  if (mine) return { player: mine.merged_into ? await currentPlayer(db, mine.id) : mine, linked: false };
-  if (user.email_verified_at === null) return { player: null, linked: false };
-  const row = await db
-    .prepare(
-      `UPDATE players SET user_id = ?1, updated_at = ?4
-       WHERE id = (SELECT p.id FROM players p
-                   WHERE p.email_norm = ?2 AND p.merged_into IS NULL AND p.user_id IS NULL
-                     AND (p.phone_norm IS NULL OR ?3 IS NULL OR p.phone_norm = ?3)
-                   ORDER BY p.created_at, p.id LIMIT 1)
-         AND NOT EXISTS (SELECT 1 FROM players o WHERE o.user_id = ?1)
-       RETURNING id`,
-    )
-    .bind(user.id, user.email.toLowerCase(), user.phone, now)
-    .first<{ id: string }>();
-  if (!row) return { player: null, linked: false };
-  return { player: await findPlayer(db, row.id), linked: true };
+/** The player linked to this account (a merged one: whoever they were merged into), or null. */
+export async function myPlayer(db: SqlDatabase, userId: string): Promise<PlayerRow | null> {
+  const mine = await db.prepare(`SELECT ${PLAYER_COLUMNS} FROM players p WHERE p.user_id = ?1`).bind(userId).first<PlayerRow>();
+  if (!mine) return null;
+  return mine.merged_into ? await currentPlayer(db, mine.id) : mine;
 }
 
-/** A super manager takes a wrong link back (the person signing in again doesn't relink it while the address matches - change it first). */
+export interface LinkSuggestionRow {
+  player_id: string;
+  name: string;
+  space_id: string;
+  space_name: string;
+  serial: number | null;
+  request: string | null;
+}
+
+/**
+ * 🔗 "Is this you?" - the player this account might be, for it to ask a manager to link (2026-12-09, the signed-in night
+ * test: a manager changed a player's email to his sock puppet's address and the sock puppet's GET /players/me linked
+ * itself to her whole history). It no longer links anything: a player not merged, not linked, not in the Graveyard,
+ * whose address (as a manager entered it) is this account's CONFIRMED address and whose phone - if both have one - is
+ * the account's, on the roster of a live Club (their name there, that Club's name and serial); the oldest when several
+ * qualify. Not one the account said isn't them, or whose request a manager turned down. `request`: 'pending' once asked.
+ */
+export async function linkSuggestion(
+  db: SqlDatabase,
+  user: { id: string; email: string; phone: string | null; email_verified_at: number | null },
+): Promise<LinkSuggestionRow | null> {
+  if (user.email_verified_at === null) return null;
+  return db
+    .prepare(
+      `SELECT p.id AS player_id, cp.name, cp.space_id, s.name AS space_name, s.serial,
+         (SELECT lr.status FROM player_link_requests lr WHERE lr.player_id = p.id AND lr.user_id = ?1) AS request
+       FROM players p
+       JOIN club_players cp ON cp.player_id = p.id AND ${heldPlace('cp')}
+       JOIN spaces s ON s.id = cp.space_id AND s.deleted_at IS NULL
+       WHERE p.email_norm = ?2 AND p.merged_into IS NULL AND p.user_id IS NULL
+         AND (p.phone_norm IS NULL OR ?3 IS NULL OR p.phone_norm = ?3)
+         AND NOT EXISTS (SELECT 1 FROM player_graveyard pg WHERE pg.player_id = p.id)
+         AND NOT EXISTS (SELECT 1 FROM player_link_requests lr WHERE lr.player_id = p.id AND lr.user_id = ?1 AND lr.status <> 'pending')
+         AND NOT EXISTS (SELECT 1 FROM players o WHERE o.user_id = ?1)
+       ORDER BY p.created_at, p.id, cp.added_at, cp.space_id LIMIT 1`,
+    )
+    .bind(user.id, user.email.toLowerCase(), user.phone)
+    .first<LinkSuggestionRow>();
+}
+
+/** A super manager takes a wrong link back (since 2026-12-09 nothing links by itself again: the account asks, a manager confirms). */
 export async function unlinkPlayer(db: SqlDatabase, playerId: string, now: number): Promise<boolean> {
   const r = await db.prepare('UPDATE players SET user_id = NULL, updated_at = ?2 WHERE id = ?1 AND user_id IS NOT NULL').bind(playerId, now).run();
   return changes(r) >= 1;
@@ -977,12 +1041,17 @@ export function clubCountedStatements(db: SqlDatabase, spaceId: string, counted:
 
 /**
  * SQL true when the game `g` counts for ratings: not taken back; its Club live and its ratings counted (not ⏳ waiting
- * for a super manager's approval, not 🚫 left out); nobody in it in the players' 🪦 Graveyard.
+ * for a super manager's approval, not 🚫 left out); nobody in it in the players' 🪦 Graveyard; nobody in it whose place
+ * on that Club's roster ⏳ waited for approval (or was declined) when it was recorded - a Club that pulled in a player
+ * of another Club can't move her rating until she (or that Club's owner) says yes (2026-12-09, migration 0012; a game
+ * recorded then is stored uncounted by the migration's trigger, and counts once she accepts).
  */
 export function gameCountsSql(g: string): string {
   return `(${g}.voided_at IS NULL
     AND EXISTS (SELECT 1 FROM spaces gcs WHERE gcs.id = ${g}.space_id AND gcs.deleted_at IS NULL AND gcs.ratings_mode = 'counted')
-    AND NOT EXISTS (SELECT 1 FROM game_players gcx JOIN player_graveyard gcg ON gcg.player_id = gcx.player_id WHERE gcx.game_id = ${g}.id))`;
+    AND NOT EXISTS (SELECT 1 FROM game_players gcx JOIN player_graveyard gcg ON gcg.player_id = gcx.player_id WHERE gcx.game_id = ${g}.id)
+    AND NOT EXISTS (SELECT 1 FROM game_players gcw JOIN club_players gcr ON gcr.space_id = ${g}.space_id AND gcr.player_id = gcw.player_id
+      WHERE gcw.game_id = ${g}.id AND gcr.pending_since IS NOT NULL AND gcr.pending_since <= ${g}.recorded_at))`;
 }
 
 /** ...shown on a Club's Leaderboard and in its sessions: not taken back, nobody in it in the 🪦 Graveyard (a ⏳ or 🚫 Club's own Leaderboard still works). */
@@ -1313,7 +1382,7 @@ export async function historyScope(db: SqlDatabase, actor: Actor, player: Player
       `SELECT cp.space_id FROM club_players cp
        JOIN space_members m ON m.space_id = cp.space_id AND m.user_id = ?2
        JOIN spaces s ON s.id = cp.space_id AND s.deleted_at IS NULL
-       WHERE cp.player_id = ?1 ORDER BY cp.added_at, cp.space_id`,
+       WHERE cp.player_id = ?1 AND cp.pending_since IS NULL ORDER BY cp.added_at, cp.space_id`,
     )
     .bind(player.id, actor.userId)
     .all<{ space_id: string }>();
@@ -1441,9 +1510,12 @@ function linkedSql(p: string): string {
                WHERE lkc.player_id = ${p}))`;
 }
 
-/** SQL true when ?<me> owns every Club the players `players` (an SQL list) are on the roster of - a deleted one too. */
+/**
+ * SQL true when ?<me> owns every Club the players `players` (an SQL list) are on the roster of - a deleted one too.
+ * (Places they hold only, as ownsAllClubsOf: a Club still ⏳ waiting for their Accept isn't one of theirs - heldPlace.)
+ */
 function ownsAllSql(players: string, me: number): string {
-  return `NOT EXISTS (SELECT 1 FROM club_players oac WHERE oac.player_id IN (${players})
+  return `NOT EXISTS (SELECT 1 FROM club_players oac WHERE oac.player_id IN (${players}) AND ${heldPlace('oac')}
     AND NOT EXISTS (SELECT 1 FROM space_members oam WHERE oam.space_id = oac.space_id AND oam.user_id = ?${me} AND oam.role = 'owner'))`;
 }
 

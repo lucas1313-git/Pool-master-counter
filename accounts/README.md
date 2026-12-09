@@ -551,6 +551,12 @@ on the migrated database; (2) `npx wrangler deploy`; (3) the site, once the page
 owner accepts (`202`; the current page shows the Club unchanged - true, until they accept), and an emailed manager
 invitation waits for its Accept on /manage instead of joining by itself.
 
+**A player's identity (0012, 2026-12-09)** - (1) `npx wrangler d1 migrations apply DB --remote` **before** deploying:
+the new code reads `club_players.pending_since` / `left_at` on every roster, player and rating query (the migration only
+adds nullable columns, two tables and a trigger that leaves today's games alone); (2) `npx wrangler deploy`; (3) the
+site (manage.html, account.html, verify-email.html, js/spaces-client.js). Nothing links an account to a player by
+itself from (2) on: a player who expected it sees "🔗 Is this you?" on the account page once (3) is out.
+
 ## Files
 
 ```
@@ -576,6 +582,10 @@ src/club-validate.ts       the game record and the other Clubs part 2 inputs
 src/super-managers.ts      super managers (ADMIN_EMAILS bootstrap with the reset proof, named ones)
 src/club-flags.ts          🚩 the flags on a Club: details and people, ✓ Looked at it, the nightly sweep, the daily email
 migrations/0015_flag_reviews.sql  the flags' state (first seen, emailed, looked at) and the daily email's last time
+migrations/0012_player_identity.sql  🔐 a player's identity (2026-12-09): roster places ⏳ waiting for approval (and
+                           their trigger), contact changes waiting for their link, "Is this you?" link requests
+src/player-identity.ts     their SQL and Activity lines (masked contact changes, roster requests, links)
+src/identity-routes.ts     their routes (/players/email/confirm, /players/requests, claim, roster requests, leave)
 migrations/0007_passkeys.sql  passkeys and their challenges
 src/passkeys.ts            🔑 passkey routes (/passkeys...) around @simplewebauthn/server - docs/passkeys.md
 src/passkey-store.ts       their SQL: credentials (the cap, the counter's compare-and-set), single-use challenges
