@@ -553,6 +553,8 @@
       // Winner Stays for teams: the teams waiting, in order, and who each one benched
       teamQueue: [],
       teamBenched: {},
+      // the teams' cards, left to right: each keeps its place, a team coming in takes the one left (teamsInSeatOrder)
+      teamSeats: [],
       // 🏁 two races at once: { pivotId, active: "first"|"second", parked: { playerWins, target, seats },
       //   ids: { first, second } (each race's raceId - see currentRaceId) }
       secondRace: null,
@@ -676,6 +678,7 @@
           if (!Array.isArray(parsed.queue)) parsed.queue = [];
           if (!Array.isArray(parsed.teamQueue)) parsed.teamQueue = [];
           if (!parsed.teamBenched || typeof parsed.teamBenched !== "object") parsed.teamBenched = {};
+          if (!Array.isArray(parsed.teamSeats)) parsed.teamSeats = []; // (the teams' cards' places - teamsInSeatOrder)
           if (!parsed.secondRace || typeof parsed.secondRace !== "object") parsed.secondRace = null;
           if (typeof parsed.raceCarryId !== "string") parsed.raceCarryId = null;
           if (!parsed.raceAsked || typeof parsed.raceAsked !== "object") parsed.raceAsked = {};
@@ -995,6 +998,26 @@
     state.queue = orderedPlayers.map(function (p) {
       return p.id;
     });
+  }
+
+  // Players keep their seat (2026-12-09, the review: "the winner's card jumps sides", "keep seats in bar Winner
+  // Stays"): the cards follow state.players' order, so whoever comes in takes the place of whoever goes out - as ⇄
+  // Switch Player does (swapSeat) - and everyone else stays where they sit, on the usual board and the 🍺 bar board.
+  function takeOverSeat(out, into) {
+    var i = state.players.indexOf(out), j = state.players.indexOf(into);
+    if (i === -1 || j === -1 || i === j) return;
+    state.players[i] = into;
+    state.players[j] = out;
+  }
+  // The teams' cards the same way (TEAM_IDS' order otherwise: a team C coming in for team A put B on the left):
+  // state.teamSeats remembers their places, a team coming in takes the one a team just left, the rest stay put.
+  function teamsInSeatOrder(seatedIds) {
+    var seats = (Array.isArray(state.teamSeats) ? state.teamSeats : []).map(function (id) { return seatedIds.indexOf(id) !== -1 ? id : null; });
+    var newcomers = seatedIds.filter(function (id) { return seats.indexOf(id) === -1; });
+    for (var i = 0; i < seats.length && newcomers.length; i++) if (seats[i] === null) seats[i] = newcomers.shift();
+    var order = seats.filter(Boolean).concat(newcomers);
+    state.teamSeats = order.slice();
+    return order;
   }
 
   // Same reconciliation idea as effectiveQueue() above - a self-healing
@@ -10705,12 +10728,11 @@
 
     if (state.currentGame.mode === "teams") {
       // two teams: half the board each, as before Team C; three or more share it
-      var teamCount = TEAM_IDS.filter(function (teamId) { return teamMembersLive(teamId).length; }).length;
-      scoreboard.className = "scoreboard scoreboard-teams" + (teamCount > 2 ? " scoreboard-teams-many" : "");
-      TEAM_IDS.forEach(function (teamId) {
-        var members = teamMembersLive(teamId);
-        if (!members.length) return;
-        scoreboard.appendChild(buildTeamPanel(teamId, members, otherActiveTeamIds(teamId).length === 0));
+      var seatedTeams = teamsInSeatOrder(TEAM_IDS.filter(function (teamId) { return teamMembersLive(teamId).length; }));
+      scoreboard.className = "scoreboard scoreboard-teams" + (seatedTeams.length > 2 ? " scoreboard-teams-many" : "");
+      // (each team in its seat - teamsInSeatOrder)
+      seatedTeams.forEach(function (teamId) {
+        scoreboard.appendChild(buildTeamPanel(teamId, teamMembersLive(teamId), otherActiveTeamIds(teamId).length === 0));
       });
     } else {
       scoreboard.className = "scoreboard";
@@ -11598,6 +11620,9 @@
             var nextUp = waitingQueue.shift();
             nextUp.playing = true;
             nextUp.balls = 0;
+            // (the newcomer sits in the loser's seat - their card, their place - and the winner stays where they sit:
+            // 2026-12-09, the review - "the winner jumps to the top card (thumb now on the newcomer's +)")
+            takeOverSeat(loser, nextUp);
             waitingQueue.push(loser);
             queueSwapInfo = { newName: nextUp.name, benchedName: loser.name };
             // "max N wins in a row": the winner sits too, the next in line comes in
@@ -11609,6 +11634,7 @@
               var nextAfter = waitingQueue.shift();
               nextAfter.playing = true;
               nextAfter.balls = 0;
+              takeOverSeat(winnerPlayer, nextAfter);
               waitingQueue.push(winnerPlayer);
               queueSwapInfo.maxed = { name: winnerPlayer.name, count: streak.count, next: nextAfter.name };
               state.currentGame.queueStreak = null;
@@ -12000,13 +12026,20 @@
     if (!snap) return null;
     saveUndoSoon();
     var b = JSON.parse(snap.board);
+    var seatsMoved = false;
     b.players.forEach(function (was) {
       var p = getPlayer(was.id);
       if (!p) return;
+      if (!!p.playing !== !!was.playing) seatsMoved = true;
       p.balls = was.balls;
       p.playing = was.playing;
       p.teamId = was.teamId;
     });
+    // (someone sat down or got up with it - Winner Stays: everyone back in the seat they had - see takeOverSeat)
+    if (seatsMoved) {
+      var before = b.players.map(function (was) { return getPlayer(was.id); }).filter(Boolean);
+      state.players = before.concat(state.players.filter(function (p) { return before.indexOf(p) === -1; }));
+    }
     state.playerWins = b.playerWins;
     state.teamWins = b.teamWins;
     if ("comboWins" in b) { state.comboWins = b.comboWins; state.teamSlotCombo = b.teamSlotCombo || {}; }

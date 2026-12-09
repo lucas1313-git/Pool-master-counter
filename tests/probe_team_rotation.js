@@ -136,7 +136,8 @@ function board(names, extra) {
 
   await sheet(null, "15ballrotation", false);
   let f = await look();
-  check("🎱 Game: 15 Ball Rotation, Winner Stays off: all three teams at the table (" + f.cards.join(", ") + "), nobody waiting", f.queue === false && f.cards.join() === "A,B,C" && f.waiting.length === 0 && !f.line, f);
+  // (A and C keep their places, B sits down after them - teams keep their seat since the review of 2026-12-09)
+  check("🎱 Game: 15 Ball Rotation, Winner Stays off: all three teams at the table (" + f.cards.join(", ") + " - A and C where they sat), nobody waiting", f.queue === false && f.cards.join() === "A,C,B" && f.waiting.length === 0 && !f.line, f);
 
   // ---- ten players: five teams ----
   await open(board(["P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10"]));

@@ -221,7 +221,8 @@ function board(opts) {
   await sleep(900);
   s = await st();
   const tapped = { winner: s.gameHistory[0] && s.gameHistory[0].winnerNames, seated: await seated() };
-  check("8-Ball: tapping Jo's number wins Jo the rack (Kim to the line, Ann in)", JSON.stringify(tapped.winner) === '["Jo"]' && tapped.seated.join() === "Jo,Ann", tapped);
+  // (Ann in Kim's seat, Jo staying in his - the review of 2026-12-09)
+  check("8-Ball: tapping Jo's number wins Jo the rack (Kim to the line, Ann in his seat)", JSON.stringify(tapped.winner) === '["Jo"]' && tapped.seated.join() === "Ann,Jo", tapped);
   const twoUp = JSON.parse(board({ game: { gameType: "straight", target: 25, unit: "points" } }));
   twoUp.players.slice(2).forEach((p) => { p.playing = false; });
   await open(JSON.stringify(twoUp));
