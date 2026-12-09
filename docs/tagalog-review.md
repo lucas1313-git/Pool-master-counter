@@ -6,7 +6,7 @@ Some are English on purpose - the app's Taglish keeps a few pool and app words a
 practice, Winner stays, bracket). Keep those where they read naturally; translate the rest.
 Written by `node tests/tagalog_review.js` - run it again after changes.
 
-## Identical to English (302)
+## Identical to English (291)
 
 | Key | English (= Tagalog now) |
 |---|---|
@@ -16,7 +16,6 @@ Written by `node tests/tagalog_review.js` - run it again after changes.
 | `achievements.skunker` | Skunker |
 | `achievements.streakShooter` | Streak Shooter |
 | `achievements.winStreak` | Win Streak |
-| `allPlayers.winRate` | % win rate |
 | `backup.driveFolderHeading` | ☁️ Google Drive folder |
 | `backup.driveClientIdPlaceholder` | OAuth client ID (…apps.googleusercontent.com) |
 | `backup.driveClientSecretPlaceholder` | Client secret |
@@ -27,14 +26,12 @@ Written by `node tests/tagalog_review.js` - run it again after changes.
 | `challonge.clientIdPlaceholder` | Challonge client ID |
 | `challonge.clientSecretPlaceholder` | Challonge client secret |
 | `challonge.raceTournamentName` | — Race to (, ) |
-| `challonge.openPlay` | Open play |
 | `common.rating` | Rating |
 | `common.robustness` | 🛡️ Robustness: |
 | `common.timeline` | Timeline |
 | `contactSheet.email` | Email |
 | `contactSheet.id` | ID |
 | `contactSheet.openGraveyard` | 🪦 Graveyard |
-| `dayNotes.bestRunAllTime` | 🏆 All-time record: () |
 | `aiTake.toneSportswriter` | 📰 Sportswriter |
 | `aiTake.keyChange` | 🔑 AI key |
 | `fargo.comparisonText` | Rating: · Fargo: |
@@ -50,7 +47,6 @@ Written by `node tests/tagalog_review.js` - run it again after changes.
 | `features.audioScore` | Audio Score |
 | `gameSetup.raceModeRaceTo` | 🏁 Race to Wins |
 | `gameSetup.shotCounterEnable` | ⏱️ Shot clock |
-| `gameSetup.summaryLine` | ( ) · · Race to wins |
 | `gameSetup.target` | Target |
 | `gameSetup.teamA` | Team A |
 | `gameSetup.teamB` | Team B |
@@ -72,9 +68,9 @@ Written by `node tests/tagalog_review.js` - run it again after changes.
 | `leaderboard.reasonPoints` | (+ pts) |
 | `leaderboard.shareHeading` | 🏆 Leaderboard — Pool Master Counter |
 | `leaderboard.statRating` | rating |
-| `leaderboard.statWinPct` | % win rate |
 | `league.captainLabel` | Captain |
 | `league.colRecord` | W-L |
+| `league.colTeam` | Team |
 | `league.colSession` | Session |
 | `league.colSkillLevel` | SL |
 | `league.focusModeButton` | 🔎 Focus Mode |
@@ -96,39 +92,29 @@ Written by `node tests/tagalog_review.js` - run it again after changes.
 | `milestone.rematch` | 🔁 Rematch |
 | `notify.methodEmail` | 📧 Email |
 | `notify.methodSms` | 📱 SMS |
-| `paywall.heading` | 🎨 Colorful Reports — Pro Feature |
 | `payouts.sidePotPot` | Pot |
 | `payouts.sidePotDefault` | Side pot |
 | `payouts.calcutta` | Calcutta |
 | `payouts.reportCalcutta` | Calcutta: |
 | `playerConflict.backupLabel` | Backup: |
 | `playerConflict.oneSession` | session |
-| `playerPage.allTimeBestRun` | 🏆 All-Time Best Run |
 | `playerPage.graphHeading` | Graph |
 | `playerPage.h2hHeading` | Head-to-Head |
-| `playerPage.historyHeading` | Session History |
 | `playerPage.lossesWithSkunk` | ( skunk) |
-| `playerPage.ratingHistoryEstablished` | established |
-| `playerPage.ratingHistoryHeading` | Rating History |
 | `playerPage.ratingHistoryKNote` | K= () |
 | `playerPage.statDetailRaceTo` | race to |
 | `playerPage.synopsisSummaryLine` | Rating · – () |
 | `playerPage.winPct` | Win % |
 | `playerPage.winsWithSkunk` | ( skunk) |
-| `players.queueHeading` | Standby Queue |
 | `toast.cameraBallPocketed` | {name} +{count} (camera) |
 | `toast.cameraScratch` | Scratch - {name} -1 (camera) |
 | `visualScoring.heading` | Visual Scoring |
 | `visualScoring.cameraChoiceTitle` | Camera |
 | `visualScoring.placementCamera` | CAMERA |
 | `visualScoring.trackingTitle` | Tracking |
-| `visualScoring.lightSameDevice` | Same-device mode |
-| `visualScoring.lightCameraError` | Camera: error |
 | `visualScoring.lightCameraUnknown` | Camera: - |
 | `visualScoring.matchDefault` | Default |
-| `cameraWizard.expandButton` | ⛶ Full Screen |
 | `players.standby` | Standby |
-| `rotation.heading` | Games Rotations |
 | `scoreboard.fairRaceTarget` | Race to |
 | `scoreboard.fargoRaceTarget` | Race to · Fargo |
 | `scoreboard.focusMode` | Focus Mode |
@@ -165,9 +151,7 @@ Written by `node tests/tagalog_review.js` - run it again after changes.
 | `wizard.raceToLabel` | Race to |
 | `wizard.summaryFormat` | Format |
 | `wizard.summaryTournamentElimination` | Tournament Elimination |
-| `wizard.title` | Game Setup Wizard |
 | `scoreboard.racingToLabel` | → Race to |
-| `quickGame.player1Placeholder` | Player 1 |
 | `voice.sheetTitle` | 🎤 Voice Control |
 | `voice.done.race` | Race to |
 | `voice.done.target` | Target |
@@ -202,7 +186,6 @@ Written by `node tests/tagalog_review.js` - run it again after changes.
 | `menu.camera` | Camera |
 | `highlights.reel` | Reel |
 | `highlights.wide` | 16:9 (TV) |
-| `highlights.tall` | 9:16 (phone) |
 | `highlights.picksOne` | clip · s |
 | `menu.audioScore` | Audio Score |
 | `menu.voiceControl` | Voice Control |
@@ -229,6 +212,11 @@ Written by `node tests/tagalog_review.js` - run it again after changes.
 | `manage.playerEmail` | Email |
 | `manage.playerPhone` | Phone |
 | `manage.roleManager` | Manager |
+| `manage.roleStarter` | 🎱 Game starter |
+| `manage.allGraveTab` | 🪦 Graveyard |
+| `manage.allOwner` | owner |
+| `manage.allEmailLabel` | Email |
+| `manage.allPhoneLabel` | Phone |
 | `manage.serialLabel` | Club № |
 | `manage.sessionLabelEdit` | Label… |
 | `manage.siteManagerBadge` | Super manager |
@@ -309,6 +297,7 @@ Written by `node tests/tagalog_review.js` - run it again after changes.
 | `cloud.online` | ☁️ Online |
 | `cloud.roleManager` | Manager |
 | `cloud.rolePlayer` | Player |
+| `cloud.roleStarter` | 🎱 Game starter |
 | `cloud.codeLabel` | Invite code |
 | `club.lbPickLabel` | 🏛 Club |
 | `club.historyRating` | Rating → |

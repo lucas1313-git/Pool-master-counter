@@ -3,5 +3,5 @@
   { "code": "french", "file": "french.json", "label": "Français", "flag": "🇫🇷" },
   { "code": "spanish", "file": "spanish.json", "label": "Español", "flag": "🇪🇸" },
   { "code": "cantonese", "file": "cantonese.json", "label": "廣東話", "flag": "🇭🇰" },
-  { "code": "tagalog", "file": "tagalog.json", "label": "Tagalog (honoring Efren Reyes)", "flag": "🇵🇭" }
+  { "code": "tagalog", "file": "tagalog.json", "label": "Tagalog (parangal kay Efren Reyes)", "flag": "🇵🇭" }
 ]
