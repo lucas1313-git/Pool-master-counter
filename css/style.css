@@ -742,6 +742,14 @@ html[data-text-size] #app.focus-mode .player-panel.card-v2 .player-name {
 html[data-text-size] #app.focus-mode .card-plus-zone .btn-ball.plus {
   font-size: clamp(48px, min(22cqw, 12cqh), 104px);
 }
+/* (and a phone's bottom bar - ↩ Undo · 👥 Players · ☰ Menu, a third of the width each: A's 16.8 px, so "Annuler"
+   and "Joueurs" aren't cut to "Ann…" at A++) */
+html[data-text-size] .board-bottom-btn {
+  font-size: 16.8px;
+}
+html[data-text-size] .board-bottom-btn > span[aria-hidden] {
+  font-size: 20px;
+}
 @container (max-height: 460px) {
   html[data-text-size] #app.focus-mode .player-panel.card-v2 .player-name {
     font-size: clamp(20px, min(16cqw, 11cqh), 96px);
