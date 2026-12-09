@@ -192,7 +192,8 @@ function measureContrast() {
   check("...on the full page: the switch is in Current Session (not above the board) and asks too", where.inSession && !where.aboveBoard && asked2.modal && !asked2.cb, { where, asked2 });
 
   // ---- 🔊 Sounds ----
-  const tapPlus = async (i) => { const b = await page.$$("#scoreboard .btn-ball.plus"); await b[i || 0].click(); await sleep(900); };
+  // (a tap scores here: this touch screen holds to score since 2026-12-09 - ✋ Hold to score off for the sound checks)
+  const tapPlus = async (i) => { await page.evaluate(() => localStorage.setItem("poolMasterCounter.holdToScore.v1", "0")); const b = await page.$$("#scoreboard .btn-ball.plus"); await b[i || 0].click(); await sleep(900); };
   const audio = () => page.evaluate(() => ({ osc: window.__audio.oscillators, toSpeakers: window.__audio.toSpeakers.map((n) => n.constructor.name + (n.gain ? ":" + n.gain.value.toFixed(2) : "")) }));
   await open(board({ two: true }), { "poolMasterCounter.sounds.v1": "off" });
   await tapPlus(0);
