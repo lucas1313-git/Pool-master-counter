@@ -7187,11 +7187,19 @@
       // (🕐 a guest of the night: how many of their games against regulars so far)
       var guest = barGuests()[normalizeNameKey(player.name)];
       if (guest) {
-        var guestTag = document.createElement("span");
+        // (a tap says what it means - games against regulars before the Club's list - and nothing else: 2026-12-09,
+        // the review - Kayla: "🕐 0/3 guest chip unexplained (hover-only tooltip)")
+        var played = Math.min(GUEST_GAMES, guestGamesVsRegulars(normalizeNameKey(player.name), guest.at, barGuests()));
+        var guestTag = document.createElement("button");
+        guestTag.type = "button";
         guestTag.className = "bar-guest-tag";
-        guestTag.textContent = "🕐 " + Math.min(GUEST_GAMES, guestGamesVsRegulars(normalizeNameKey(player.name), guest.at, barGuests())) + "/" + GUEST_GAMES;
+        guestTag.textContent = "🕐 " + played + "/" + GUEST_GAMES;
         guestTag.title = T("bar.guestTag", { n: GUEST_GAMES });
         guestTag.setAttribute("aria-label", guestTag.title);
+        guestTag.addEventListener("click", function (e) {
+          e.stopPropagation();
+          showExplainBubble(guestTag, T("bar.guestExplain", { name: player.name, played: played, n: GUEST_GAMES }));
+        });
         panel.appendChild(guestTag);
       }
     } else {
@@ -10354,6 +10362,61 @@
     }
   }
 
+  // ---- ❔ Explain on tap: a mark's meaning, said only when it's tapped ----
+  // (2026-12-09, the review approved by the owner: "Tapping the 🕐 0/3 guest tag ... says what it means ... Tapping a
+  // rating number says what it is. Otherwise keep them quiet.") A small bubble by what was tapped - read out too -
+  // gone after a few seconds or at the next tap anywhere.
+  var explainBubbleTimer = null;
+  function showExplainBubble(anchor, text) {
+    var el = document.getElementById("explain-bubble");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "explain-bubble";
+      el.className = "explain-bubble hidden";
+      el.setAttribute("role", "status");
+      document.body.appendChild(el);
+      document.addEventListener("pointerdown", function (e) {
+        if (!el.classList.contains("hidden") && !el.contains(e.target)) hideExplainBubble();
+      }, true);
+      window.addEventListener("resize", hideExplainBubble);
+      document.addEventListener("scroll", hideExplainBubble, true);
+    }
+    el.textContent = text;
+    el.style.left = el.style.top = "0px";
+    el.classList.remove("hidden");
+    var a = anchor.getBoundingClientRect(), b = el.getBoundingClientRect();
+    var W = window.innerWidth, H = window.innerHeight;
+    var left = Math.max(8, Math.min(W - b.width - 8, a.left + a.width / 2 - b.width / 2));
+    // (under it when there's room, over it otherwise)
+    var top = a.bottom + 8 + b.height <= H - 8 ? a.bottom + 8 : Math.max(8, a.top - 8 - b.height);
+    el.style.left = Math.round(left) + "px";
+    el.style.top = Math.round(top) + "px";
+    if (explainBubbleTimer) clearTimeout(explainBubbleTimer);
+    explainBubbleTimer = setTimeout(hideExplainBubble, 6000);
+  }
+  function hideExplainBubble() {
+    var el = document.getElementById("explain-bubble");
+    if (el) el.classList.add("hidden");
+    if (explainBubbleTimer) clearTimeout(explainBubbleTimer);
+    explainBubbleTimer = null;
+  }
+  // a rating number anywhere (the ⇄ Switch Player list, 👥 Players, the leaderboard...): what it is - the tap goes no
+  // further (a ⇄ row's number would otherwise sit that player in); "+12 / -12" next to a name: what the game moves
+  function wireExplainOnTap() {
+    document.addEventListener("click", function (e) {
+      var mark = e.target && e.target.closest ? e.target.closest(".rating-badge, .rating-pronostic") : null;
+      if (!mark) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (mark.classList.contains("rating-badge")) {
+        showExplainBubble(mark, T("rating.explain", { name: mark.dataset.name || "", rating: mark.textContent.trim(), start: DEFAULT_RATING }));
+      } else {
+        var up = mark.querySelector(".is-up"), down = mark.querySelector(".is-down");
+        showExplainBubble(mark, T("rating.pronosticExplain", { win: up ? up.textContent.trim() : "", lose: down ? down.textContent.trim() : "" }));
+      }
+    }, true);
+  }
+
   // ---- 🏛 the Club played for: one picker wherever a game is played or starts ----
   // (2026-12-08, the owner: "i am unable to switch club! ... I need to be able to select what club i am playing very
   // easily from the main page and from the pool counter also from any wizard start (if user is logged in) ... i should
@@ -10554,6 +10617,7 @@
     wireQuickSettings();
     wireAccountMenu();
     wireBarMode();
+    wireExplainOnTap();
     document.getElementById("btn-back-to-board").addEventListener("click", function () {
       setFocusMode(true);
       window.scrollTo(0, 0);
@@ -24134,6 +24198,7 @@
     badge.className = "rating-badge";
     badge.textContent = getPlayerRating(name);
     badge.title = T("common.ratingBadgeTitle");
+    badge.dataset.name = name; // (a tap says what the number is - see wireExplainOnTap)
     return badge;
   }
 

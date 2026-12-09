@@ -436,6 +436,15 @@ Not part of the app - helpers for testing and for running this machine's own cop
   the line) at iPad/laptop widths; the board's cards fit the height
   (two players, a phone's two rows); name, score and + inside each card; iPad landscape keeps its
   130+ px +. `node tests/probe_board_fit.js [screenshot dir]`.
+- `probe_board_tier2.js` - the board, tier 2 of the review of 2026-12-09 (4810), at 390x844, 820x1180 and
+  1440x900: a rack won is a toast at the foot ("Kim won rack 1 · 1–0 · ↩ Undo · More · ✕", over a phone's bottom
+  bar), over no name or ⇄, every button 44+ px; More: Change winner, 🎱 Balls left (− + ✔ OK), each saved; ↩ takes
+  the rack back; gone after 6 s or at the next score; a typed digit opens More, Enter keeps it; a race won: its
+  screen, never the toast too (Celebrations Off: the toast says it); ⛰️ on the hill a ribbon on the card (a team's
+  too), no popup; Winner Stays keeps seats (usual, 🍺 bar and Teams boards; ↩ puts them back); 🍺 "Next: Cy, then
+  Dee +1"; a phone's bottom bar ↩ Undo · 👥 Players · ☰ Menu (not tablet, desktop, bar board); signed out no 👤 My
+  account, the bar board's 🔑 a small icon (a fake accounts backend); a tap on 🕐 0/3 or a rating number says what
+  it is. `node tests/probe_board_tier2.js [screenshot dir]`.
 - `probe_fix_score.js` - ✏️ Fix a score (4353), Kim v Jo at the table, Ann and Bob waiting (Winner
   Stays, race to 5): ☰ Menu opens the sheet, everyone with their race score; + asks who they beat
   and puts that game on record, rated, nobody moving seats; − asks first and takes back their last
