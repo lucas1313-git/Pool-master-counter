@@ -64,7 +64,7 @@ let server = null, serverLog = "";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pmc-manage-probe-"));
 async function startBackend() {
   if (!fs.existsSync(path.join(ACCOUNTS, "node_modules", "hono"))) throw new Error("accounts/node_modules is missing - run `cd accounts && npm ci` first");
-  const env = { PATH: process.env.PATH, HOME: process.env.HOME, ENVIRONMENT: "development" };
+  const env = { PATH: process.env.PATH, HOME: process.env.HOME, ENVIRONMENT: "development", CLUB_CREATION: "anyone" };
   server = spawn(process.execPath, ["src/node/cli.ts", "--port", String(PORT), "--db", path.join(tmp, "accounts.sqlite"), "--static", SITE, "--admin-emails", ADMIN_EMAIL],
     { cwd: ACCOUNTS, env, stdio: ["ignore", "pipe", "pipe"] });
   server.stdout.on("data", (d) => { serverLog += d; });
@@ -201,7 +201,10 @@ async function signIn(u) {
       const shown = (n) => !blk(n).hidden;
       const rows = (n) => [...blk(n).querySelectorAll("ul.rows > li")].map((li) => ({
         title: (li.querySelector(".row-title") || {}).textContent || "", badges: [...li.querySelectorAll(".badge")].map((b) => b.textContent),
-        sub: (li.querySelector(".row-sub") || {}).textContent || "", buttons: [...li.querySelectorAll("button")].map((b) => b.textContent.trim()), text: li.textContent
+        sub: (li.querySelector(".row-sub") || {}).textContent || "", buttons: [...li.querySelectorAll("button")].map((b) => b.textContent.trim()), text: li.textContent,
+        // (a member's role: a drop list since 2026-12-08 - its choices and the one picked; null when there's none)
+        roles: li.querySelector("select.role-pick") ? [...li.querySelector("select.role-pick").options].map((o) => o.value).join() : null,
+        role: li.querySelector("select.role-pick") ? li.querySelector("select.role-pick").value : null
       }));
       return {
         name: c.querySelector("h2").textContent, facts: c.querySelector(".facts").textContent, top: c.querySelector(":scope > p.status").textContent,
@@ -221,6 +224,18 @@ async function signIn(u) {
         if (b) b.click();
         return !!b;
       }, card, block, title, label);
+    }
+    // a member's role picked in their row's drop list (2026-12-08: Manager / 🎱 Game starter / Player)
+    async function pickRole(pg, title, role, card) {
+      return pg.evaluate((card, title, role) => {
+        const c = document.getElementById(card || "spaceCard");
+        const li = [...c.querySelectorAll("[data-block=members] ul.rows > li")].find((x) => (x.querySelector(".row-title") || {}).textContent === title);
+        const sel = li && li.querySelector("select.role-pick");
+        if (!sel) return false;
+        sel.value = role;
+        sel.dispatchEvent(new Event("change", { bubbles: true }));
+        return true;
+      }, card, title, role);
     }
     async function clickButton(pg, scope, label) {
       return pg.evaluate((scope, label) => {
@@ -337,7 +352,7 @@ async function signIn(u) {
     check("…members: Olive Owner (you) Owner, Pete Player Player - with their emails", roleOf(st, "Olive Owner") === "Owner" && roleOf(st, "Pete Player") === "Player" && st.members.find((x) => x.title === "Pete Player").sub.includes(pete.email), st.members);
     const oliveRow = st.members.find((x) => x.title === "Olive Owner");
     check("…no Remove or role button on the owner's own row (Player name… only)", oliveRow.buttons.join() === "Player name…", oliveRow.buttons);
-    check("…Pete's row: Player name…, Make manager, Remove…", st.members.find((x) => x.title === "Pete Player").buttons.join() === "Player name…,Make manager,Remove…", st.members);
+    check("…Pete's row: Player name…, Remove…, and his role a drop list (Manager / 🎱 Game starter / Player, on Player)", st.members.find((x) => x.title === "Pete Player").buttons.join() === "Player name…,Remove…" && st.members.find((x) => x.title === "Pete Player").roles === "manager,starter,player" && st.members.find((x) => x.title === "Pete Player").role === "player", st.members);
 
     // ---- the player's side: their role, Ask to be a manager, Leave; no members ----
     await openManage(p);
@@ -355,10 +370,10 @@ async function signIn(u) {
     check("(Mona joins with the code through the API: 200, a player at once)", r.status === 200 && r.data.role === "player" && r.data.space.id === SPACE, r);
     await o.click("#spaceCard .toolbar button.secondary");
     await o.waitForFunction(() => [...document.querySelectorAll("[data-block=members] .row-title")].some((t) => t.textContent === "Mona Manager"), { timeout: 8000 }).catch(() => {});
-    await clickRow(o, "members", "Mona Manager", "Make manager");
+    await pickRole(o, "Mona Manager", "manager");
     s = await blockNote(o, "members", /manager now/);
     st = await panelState(o);
-    check("🔄 Refresh, then Make manager: “Mona Manager is a manager now.”, her badge Manager, her button Make player", s === "Mona Manager is a manager now." && roleOf(st, "Mona Manager") === "Manager" && st.members.find((x) => x.title === "Mona Manager").buttons.includes("Make player"), { s, members: st.members });
+    check("🔄 Refresh, then Manager picked in her row: “Mona Manager is a manager now.”, her badge Manager, her drop list on Manager", s === "Mona Manager is a manager now." && roleOf(st, "Mona Manager") === "Manager" && st.members.find((x) => x.title === "Mona Manager").role === "manager", { s, members: st.members });
 
     // ---- a manager: no role buttons, no rename/hand over/delete; a forced role change 403 ----
     const m = await fresh(mona);
@@ -368,9 +383,9 @@ async function signIn(u) {
     check("Mona (manager) opens it: Manager, “You help manage this Club…”, Leave this Club…", /Manager/.test(st.facts) && /You help manage this Club/.test(st.you) && st.youButtons.join() === "Leave this Club…", st);
     check("…requests, members, code, invitations, ➕ contacts, activity - not the Club itself (rename, hand over, delete)", ["requests", "members", "code", "invite", "contacts", "activity"].every((b) => st.blocks.includes(b)) && !st.blocks.includes("settings"), st.blocks);
     const peteRow = st.members.find((x) => x.title === "Pete Player"), oliveRowM = st.members.find((x) => x.title === "Olive Owner"), monaRow = st.members.find((x) => x.title === "Mona Manager");
-    check("…no Make manager / Make player anywhere; Remove… for a player only (not the owner, not herself)", !st.members.some((x) => x.buttons.some((b) => /^Make /.test(b))) && peteRow.buttons.join() === "Player name…,Remove…" && oliveRowM.buttons.join() === "Player name…" && monaRow.buttons.join() === "Player name…", st.members);
-    const inviteRoles = await m.$$eval("#spaceCard [data-block=invite] input[type=radio]", (els) => els.length);
-    check("…the invitation form has no “a manager” choice for her", inviteRoles === 0, inviteRoles);
+    check("…a player's role: 🎱 Game starter / Player only (the owner names managers), none on the owner's row or her own; Remove… for a player only (not the owner, not herself)", peteRow.roles === "starter,player" && oliveRowM.roles === null && monaRow.roles === null && peteRow.buttons.join() === "Player name…,Remove…" && oliveRowM.buttons.join() === "Player name…" && monaRow.buttons.join() === "Player name…", st.members);
+    const inviteRoles = await m.$$eval("#spaceCard [data-block=invite] input[type=radio]", (els) => els.map((x) => x.value).join());
+    check("…the invitation form: a player or a 🎱 game starter - no “a manager” choice for her", inviteRoles === "player,starter", inviteRoles);
     const peteUserId = (await call(olive, "GET", "spaces/" + SPACE)).data.space.members.find((x) => x.email === pete.email).userId;
     const forcedRole = await m.evaluate((id, uid) => fetch("/api/account/spaces/" + id + "/members/" + uid + "/role", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ role: "manager" }) }).then((r) => r.json().then((b) => [r.status, b.error])), SPACE, peteUserId);
     check("…a role change forced through the API: 403 forbidden", forcedRole[0] === 403 && forcedRole[1] === "forbidden", forcedRole);
@@ -767,10 +782,10 @@ async function signIn(u) {
     await ad.evaluate(() => document.querySelector("#sessionList button.open-row").click());
     await ad.waitForFunction(() => [...document.querySelectorAll("#spaceCard [data-block=members] .row-title")].some((t) => t.textContent === "Ivy Invitee"), { timeout: 8000 }).catch(() => {});
     st = await panelState(ad);
-    check("…opened by the site manager: Super manager, every block (they may do everything)", /Super manager/.test(st.facts) && ["requests", "members", "code", "invite", "settings", "activity"].every((b) => st.blocks.includes(b)) && st.members.find((x) => x.title === "Ivy Invitee").buttons.includes("Make manager"), st);
-    await clickRow(ad, "members", "Ivy Invitee", "Make manager");
+    check("…opened by the site manager: Super manager, every block (they may do everything)", /Super manager/.test(st.facts) && ["requests", "members", "code", "invite", "settings", "activity"].every((b) => st.blocks.includes(b)) && st.members.find((x) => x.title === "Ivy Invitee").roles === "manager,starter,player", st);
+    await pickRole(ad, "Ivy Invitee", "manager");
     s = await blockNote(ad, "members", /manager now/);
-    check("…Make manager: “Ivy Invitee is a manager now.”", s === "Ivy Invitee is a manager now.", s);
+    check("…Manager picked: “Ivy Invitee is a manager now.”", s === "Ivy Invitee is a manager now.", s);
     await clickButton(ad, "#spaceCard [data-block=activity]", "Show the activity");
     await ad.waitForFunction(() => document.querySelectorAll("#spaceCard ul.events li").length > 3, { timeout: 8000 }).catch(() => {});
     const acts = await ad.$$eval("#spaceCard ul.events li", (lis) => lis.map((li) => li.textContent));

@@ -91,7 +91,7 @@ function portFree(p) {
 let server = null, serverLog = "";
 async function startBackend() {
   if (!fs.existsSync(path.join(ACCOUNTS, "node_modules", "hono"))) throw new Error("accounts/node_modules is missing - run `cd accounts && npm ci` first");
-  const env = { PATH: process.env.PATH, HOME: process.env.HOME, ENVIRONMENT: "development" };
+  const env = { PATH: process.env.PATH, HOME: process.env.HOME, ENVIRONMENT: "development", CLUB_CREATION: "anyone" };
   server = spawn(process.execPath, ["src/node/cli.ts", "--port", String(PORT), "--db", path.join(TMP, "accounts.sqlite"), "--static", REPO, "--admin-emails", "boss@example.com"],
     { cwd: ACCOUNTS, env, stdio: ["ignore", "pipe", "pipe"] });
   server.stdout.on("data", (d) => { serverLog += d; });

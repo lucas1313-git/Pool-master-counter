@@ -6890,7 +6890,8 @@
     var sp = clubSpaceNow();
     if (!sp || !clubWrites()) return;
     var mem = clubRosterOf(sp.id), id = clubRosterFind(mem, oldName);
-    if (!id) { clubPlayerAdded(newName, false); return; }
+    // (a 🎱 game starter renames nobody on the roster: the new name goes on it)
+    if (!id || !clubAdminHere()) { clubPlayerAdded(newName, false); return; }
     clubApi().updatePlayer(id, { name: newName }, sp.id).then(function (p) {
       if (p) clubRosterPut(mem, p);
       clubRosterSave(mem);
@@ -9880,7 +9881,7 @@
     document.getElementById("account-menu-storage-now").textContent = sp
       ? T("acctMenu.storageOnline", { club: clubNameWithSerial(sp) })
       : T("acctMenu.storageLocal");
-    document.getElementById("account-menu-invite").setAttribute("href", sp && clubWrites()
+    document.getElementById("account-menu-invite").setAttribute("href", sp && clubAdminHere()
       ? "manage.html?club=" + encodeURIComponent(sp.id) + "&show=invite"
       : "manage.html");
   }
@@ -29813,6 +29814,7 @@
     else if (code === "full") trackAction("app_error", { kind: "cloud_full" });
     if (code === "conflict") showToast(T("cloud.conflictToast"), "☁️ ");
     else if (code === "viewOnly") showToast(T("cloud.viewOnly"), ""); // (its 👀 is in the words)
+    else if (code === "adminsOnly") showToast(T("cloud.adminsOnly"), "🔒 ");
     else if (code === "viewOnlyNow") alertModal(T("cloud.nowViewOnly"));
     else if (code === "full") showToast(T("cloud.full"), "⚠️ ");
     else if (code === "gone") {
@@ -29883,7 +29885,7 @@
     return T("cloud.statusSynced");
   }
   function cloudRoleLabel(role) {
-    return T(role === "owner" ? "cloud.roleOwner" : role === "manager" ? "cloud.roleManager" : "cloud.rolePlayer");
+    return T(role === "owner" ? "cloud.roleOwner" : role === "manager" ? "cloud.roleManager" : role === "starter" ? "cloud.roleStarter" : "cloud.rolePlayer");
   }
   var cloudPhaseTracked = null;
   function renderCloudStatus(s) {
@@ -29988,7 +29990,8 @@
     var known = {
       network: "cloud.errNetwork", limit_reached: "cloud.errLimit", rate_limited: "cloud.errRateLimited", invalid_input: "cloud.errInvalid",
       not_found: "cloud.errNotFound", already_member: "cloud.errAlreadyMember", quota_exceeded: "cloud.errFull", storage_full: "cloud.errFull",
-      not_signed_in: "cloud.statusSignedOut", email_not_verified: "cloud.statusSignedOut", forbidden: "cloud.errForbidden"
+      not_signed_in: "cloud.statusSignedOut", email_not_verified: "cloud.statusSignedOut", forbidden: "cloud.errForbidden",
+      cannot_create_club: "cloud.errCannotCreateClub"
     };
     return T(known[code] || "cloud.errOther");
   }
@@ -30029,7 +30032,7 @@
         }
         var none = function () { return []; };
         return Promise.all([window.PMCCloud.spaces(), window.PMCCloud.requests().then(null, none), window.PMCCloud.inviteRequests().then(null, none)]).then(function (r) {
-          cloudAccount = { user: user, spaces: r[0].spaces, siteManager: r[0].siteManager || user.siteManager === true, requests: r[1], inviteRequests: r[2] };
+          cloudAccount = { user: user, spaces: r[0].spaces, siteManager: r[0].siteManager || user.siteManager === true, canCreateClub: r[0].canCreateClub !== false, requests: r[1], inviteRequests: r[2] };
           drawCloudAccount();
         });
       });
@@ -30089,7 +30092,7 @@
       else li.appendChild(cloudButton("btn-primary cloud-use-btn", T("cloud.use"), "btn-cloud-use-" + i, function () { cloudUseSpace(sp); }));
       // (a player asks to be a manager: the owner or a site manager answers - not twice)
       var asked = (acc.requests || []).some(function (r) { return r.status === "pending" && r.kind === "manager" && r.spaceName === sp.name; });
-      if (sp.role === "player" && !asked) li.appendChild(cloudButton("btn-ghost cloud-ask-manager-btn", T("cloud.askManager"), "btn-cloud-ask-manager-" + i, function () { cloudAskManager(sp); }));
+      if ((sp.role === "player" || sp.role === "starter") && !asked) li.appendChild(cloudButton("btn-ghost cloud-ask-manager-btn", T("cloud.askManager"), "btn-cloud-ask-manager-" + i, function () { cloudAskManager(sp); }));
       // (the owner hands the session over or deletes it on /manage - it can't just be left)
       if (sp.role !== "owner") li.appendChild(cloudButton("btn-ghost cloud-leave-btn", T("cloud.leave"), "btn-cloud-leave-" + i, function () { cloudLeave(sp); }));
       ul.appendChild(li);
@@ -30138,7 +30141,10 @@
     // fresh session, no games, no players here; the Club it worked from keeps everything online)
     var create = cloudEl("div", "cloud-form bk-card");
     create.appendChild(cloudEl("h3", "backup-subsection-title", T("cloud.createTitle")));
-    if (current) {
+    // (Club admins and super managers create Clubs - 2026-12-08: the others are told how to get in one)
+    if (cloudAccount.canCreateClub === false) {
+      create.appendChild(cloudEl("p", "player-stats-note cloud-create-admins", T("cloud.errCannotCreateClub")));
+    } else if (current) {
       create.appendChild(cloudEl("p", "player-stats-note", T("club.freshHelp", { name: st.space.name })));
       var freshLabel = cloudEl("label", null, T("cloud.nameLabel"));
       freshLabel.htmlFor = "cloud-new-name";
@@ -30512,6 +30518,13 @@
   function clubWrites() {
     return cloudIsOnline() && !cloudViewOnly();
   }
+  // 🛠 An admin of the Club this device is in - its owner, a manager or a super manager: its contacts, roster details,
+  // players from other Clubs, invitations. A 🎱 game starter's device (2026-12-08: "game starters can start games")
+  // writes the Club's games and puts new names on its roster - not these.
+  function clubAdminHere() {
+    var s = clubWrites() ? window.PMCCloud.status() : null;
+    return !!(s && s.privateOk);
+  }
   function clubSpaceNow() {
     var s = cloudReady() ? window.PMCCloud.status() : null;
     return s && s.mode === "online" && s.space ? s.space : null;
@@ -30656,6 +30669,8 @@
   function clubNewPlayerBody(name) {
     var c = getPlayerContact(name) || {};
     var body = { name: String(name || "").replace(/\s+/g, " ").trim().slice(0, 80) };
+    // (a 🎱 game starter puts the name alone on the roster: contact details are for the Club's admins)
+    if (!clubAdminHere()) return body;
     var email = typeof c.email === "string" ? c.email.trim() : "", phone = typeof c.phone === "string" ? c.phone.trim() : "";
     if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 254) body.email = email;
     if (phone.replace(/\D/g, "").length >= 5 && phone.length <= 40) body.phone = phone;
@@ -30838,7 +30853,7 @@
   // 🏛 Add from your Clubs: this Club's roster players not on the board, and the players of the manager's other
   // Clubs - ticked ones come onto the board, the others' history following them (the same player, by id)
   function openClubAddPlayers() {
-    if (!clubWrites()) return;
+    if (!clubAdminHere()) return;
     var sp = clubSpaceNow();
     showToast(T("club.addLoading"), "🏛 ");
     Promise.all([window.PMCCloud.spaces(), clubRosterRefresh(sp.id, true)]).then(function (r) {
@@ -30996,7 +31011,8 @@
   // only to club managers"): on a player's device in a Club, no 📇 Contact sheet - not in the menu, its button gone,
   // its address refused. (The Club's contacts document is managers-only on the server already: "private:".)
   function contactSheetAllowed() {
-    return !(cloudIsOnline() && cloudViewOnly());
+    // (in a Club: its admins' - a player's or a 🎱 game starter's device has no contacts)
+    return !cloudIsOnline() || clubAdminHere();
   }
   // 📇 The Contact sheet in the online database: one of my Clubs' players only - its roster, names not on this
   // sheet yet included - and ✅ Select All picks them; ✉️ / 💬 reach every one selected (the roster's email and phone
@@ -31102,7 +31118,7 @@
   // the Club shown (🏛 Show) - else the one this device is in, with the usual "who is it?" when they may already play
   // in my Clubs. Someone already on the sheet is said so, never added twice.
   function contactSheetAddTarget() {
-    var sp = clubWrites() ? clubSpaceNow() : null;
+    var sp = clubAdminHere() ? clubSpaceNow() : null;
     if (!sp) return null;
     var shown = contactSheetClubShown();
     return shown ? { spaceId: shown.spaceId, name: shown.name, current: shown.spaceId === sp.id } : { spaceId: sp.id, name: sp.name, current: true };
@@ -31660,7 +31676,7 @@
       line.classList.toggle("hidden", !words.length);
       line.textContent = words.join(" ");
     }
-    var can = clubWrites();
+    var can = clubAdminHere();
     ["btn-club-add-players", "btn-players-sheet-club"].forEach(function (id) {
       var b = document.getElementById(id);
       if (b) b.classList.toggle("hidden", !can);

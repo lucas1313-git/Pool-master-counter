@@ -153,6 +153,8 @@
   var ROLES = {
     owner: ["manage.roleOwner", "Owner"],
     manager: ["manage.roleManager", "Manager"],
+    // (🎱 2026-12-08: starts and scores the Club's games - no contacts, no members)
+    starter: ["manage.roleStarter", "🎱 Game starter"],
     player: ["manage.rolePlayer", "Player"]
   };
   function roleBadge(role) {
@@ -184,6 +186,8 @@
   var WORDS = {
     forbidden: ["manage.errForbidden", "Your role in this Club doesn't allow that."],
     cannot_decide_own_request: ["manage.errOwnRequest", "Someone else has to answer your own request."],
+    // (2026-12-08: Club admins and super managers create Clubs)
+    cannot_create_club: ["manage.createAdminsOnly", "Only Club admins create Clubs. Join a Club with its invite code; its owner can make you a manager."],
     not_found: ["manage.errNotFound", "That isn't there any more - it may have been answered, removed or deleted."],
     conflict: ["manage.errConflict", "Something changed in the meantime. Here's how it stands now - please try again."],
     not_pending: ["manage.errNotPending", "That was already answered."],
@@ -696,6 +700,8 @@
       var owner = v.role === "owner", manager = v.role === "manager";
       return {
         site: site, dead: dead, role: v.role,
+        // (🎱 a game starter's: the Club's games - not its contacts, members or invitations)
+        games: !dead && (site || owner || manager || v.role === "starter"),
         members: !dead && (site || owner || manager),
         managers: !dead && (site || owner),
         owner: !dead && (site || owner),
@@ -787,6 +793,7 @@
       var line = el("p", "help");
       if (c.role === "owner") say(line, "manage.youOwner", "You own this Club: you manage everything in it, and you name its managers.");
       else if (c.role === "manager") say(line, "manage.youManager", "You help manage this Club: its players, requests, invitations and invite code.");
+      else if (c.role === "starter") say(line, "manage.youStarter", "You start and score this Club's games. Its contacts, members and invitations are for its owner and managers.");
       else if (c.role === "player") say(line, "manage.youPlayer", "You can see this Club's games and scores, but not change them.");
       else say(line, "manage.youSite", "You see this Club as a super manager.");
       body.appendChild(line);
@@ -822,14 +829,14 @@
         body.appendChild(offer);
       }
       var row = el("div", "row-actions");
-      if (c.role === "player") {
+      if (c.role === "player" || c.role === "starter") {
         var ask = button("small-btn", "manage.askManager", "Ask to be a manager");
         ask.addEventListener("click", function () {
           change(ask, "you", "POST", path("spaces", id, "request-manager"), {}, ["manage.askedManager", "Your request is waiting for the owner or a super manager."], "manager");
         });
         row.appendChild(ask);
       }
-      if (c.role === "player" || c.role === "manager") {
+      if (c.role === "player" || c.role === "starter" || c.role === "manager") {
         var leave = button("small-btn danger", "manage.leave", "Leave this Club…");
         leave.addEventListener("click", function () {
           confirmBox(row, {
@@ -874,6 +881,14 @@
             change(yes, "requests", "POST", path("spaces", id, "requests", rq.id, "approve"), {},
               rq.kind === "manager" ? ["manage.approvedManager", "{{name}} is a manager now.", { name: who(name) }] : ["manage.approvedJoin", "{{name}} is in the Club now.", { name: who(name) }]);
           });
+          // (🎱 a "let me in" approved as a game starter - 2026-12-08: "admins ... approve players")
+          if (rq.kind !== "manager") {
+            var asStarter = button("small-btn go", "manage.approveStarter", "Approve as 🎱 game starter");
+            asStarter.addEventListener("click", function () {
+              change(asStarter, "requests", "POST", path("spaces", id, "requests", rq.id, "approve"), { role: "starter" },
+                ["manage.approvedStarter", "{{name}} is in the Club now, as a game starter.", { name: who(name) }]);
+            });
+          }
           no.addEventListener("click", function () {
             confirmBox(row, {
               words: rq.kind === "manager" ? ["manage.denyManagerConfirm", "Turn down {{name}}'s request to be a manager?", { name: who(name) }] : ["manage.denyJoinConfirm", "Turn down {{name}}'s request to join?", { name: who(name) }],
@@ -881,7 +896,7 @@
               onYes: function () { return change(no, "requests", "POST", path("spaces", id, "requests", rq.id, "deny"), {}, ["manage.denied", "Turned down."]); }
             });
           });
-          add(row, yes, no);
+          add(row, yes, asStarter || null, no);
         } else {
           row.appendChild(rq.user && rq.user.id === c.me ? say(el("p", "muted small"), "manage.ownRequestNote", "Your own request: someone else answers it.") : say(el("p", "muted small"), "manage.ownerAnswersNote", "Only the owner or a super manager can answer this one."));
         }
@@ -1617,12 +1632,26 @@
             link.addEventListener("click", function () { linkEditor(row, m, name, list); });
             row.appendChild(link);
           }
-          if (c.managers && !self && m.role !== "owner") {
-            var toManager = m.role === "player";
-            var role = button("small-btn", toManager ? "manage.makeManager" : "manage.makePlayer", toManager ? "Make manager" : "Make player");
-            role.addEventListener("click", function () {
-              change(role, "members", "POST", path("spaces", id, "members", m.userId, "role"), { role: toManager ? "manager" : "player" },
-                toManager ? ["manage.nowManager", "{{name}} is a manager now.", { name: who(name) }] : ["manage.nowPlayer", "{{name}} is a player now.", { name: who(name) }]);
+          // (the member's role, a drop list - 2026-12-08: to or from manager, the owner's; between 🎱 game starter and
+          // player, the managers' too)
+          var roleChoices = !self && m.role !== "owner" ? (c.managers ? ["manager", "starter", "player"] : c.members && m.role !== "manager" ? ["starter", "player"] : []) : [];
+          if (roleChoices.length) {
+            var role = el("select", "role-pick");
+            sayAttr(role, "aria-label", "manage.roleFor", "{{name}}'s role", { name: name });
+            roleChoices.forEach(function (r) {
+              var o = el("option");
+              o.value = r;
+              o.selected = r === m.role;
+              say(o, ROLES[r][0], ROLES[r][1]);
+              role.appendChild(o);
+            });
+            role.addEventListener("change", function () {
+              var to = role.value;
+              var said = to === "manager" ? ["manage.nowManager", "{{name}} is a manager now.", { name: who(name) }]
+                : to === "starter" ? ["manage.nowStarter", "{{name}} is a game starter now: they start and score games.", { name: who(name) }]
+                : ["manage.nowPlayer", "{{name}} is a player now.", { name: who(name) }];
+              // (refused: back to the role they have)
+              change(role, "members", "POST", path("spaces", id, "members", m.userId, "role"), { role: to }, said).then(function (r) { if (!r || !r.ok) role.value = m.role; });
             });
             row.appendChild(role);
           }
@@ -1791,11 +1820,12 @@
       add(field, lab, input, err);
       f.appendChild(field);
       var roleFor = null;
-      if (c.managers) {
+      if (c.members) {
         var set = el("fieldset", "choice");
         set.appendChild(say(el("legend"), "manage.inviteAs", "Invite as"));
         roleFor = opts.prefix + "-invite-role";
-        [["player", "manage.asPlayer", "a player"], ["manager", "manage.asManager", "a manager"]].forEach(function (o, i) {
+        // (🎱 a game starter: a manager may invite one too - a manager, only the owner)
+        [["player", "manage.asPlayer", "a player"], ["starter", "manage.asStarter", "a 🎱 game starter"]].concat(c.managers ? [["manager", "manage.asManager", "a manager"]] : []).forEach(function (o, i) {
           var l = el("label"), r = el("input");
           r.type = "radio";
           r.name = roleFor;
@@ -1819,7 +1849,7 @@
         if (!input.checkValidity() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return showErr(["acct.errEmailInvalid", "Enter an email address like name@example.com."]);
         var picked = roleFor ? f.querySelector("input[name='" + roleFor + "']:checked") : null;
         var payload = { email: email };
-        if (picked && picked.value === "manager") payload.role = "manager";
+        if (picked && (picked.value === "manager" || picked.value === "starter")) payload.role = picked.value;
         notes("invite", "", null);
         busy(send, true);
         A.api("POST", path("spaces", id, "invites"), payload).then(function (r) {
@@ -2004,6 +2034,8 @@
               why = words(ir.error);
               said = { kind: "error", words: res.added ? ["manage.contactRowNotInvited", "✓ On the roster - not invited: {{reason}}", { reason: T(why[0], why[1], why[2]) }] : why, done: false };
             } else if (res.decide) said = { kind: "info", words: ["manage.contactRowDecide", "May already play in your Clubs: say who they are above."], done: false };
+            // (on the roster without the number or email it had - one the server couldn't read: said on the row)
+            else if (res.added && res.dropped) said = { kind: "error", words: ["manage.contactRowDropped", "✓ On the roster - without its phone number or email (it didn't read as one). Fix it in the player's details."], done: true };
             else if (res.added) said = { kind: "ok", words: ir ? ["manage.contactRowAddedInvited", "✓ On the roster, invited by email"] : ["manage.contactRowAdded", "✓ On the roster"], done: true };
             else if (ir) said = { kind: "ok", words: ["manage.contactRowInvited", "✓ Invited by email"], done: true };
             else said = { kind: "ok", words: ["manage.contactRowAlready", "✓ Already on this roster"], done: true };

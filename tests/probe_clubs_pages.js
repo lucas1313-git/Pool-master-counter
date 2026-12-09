@@ -50,7 +50,7 @@ let server = null, serverLog = "";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pmc-clubs-probe-"));
 async function startBackend(adminEmails, extraEnv) {
   if (!fs.existsSync(path.join(ACCOUNTS, "node_modules", "hono"))) throw new Error("accounts/node_modules is missing - run `cd accounts && npm ci` first");
-  const env = Object.assign({ PATH: process.env.PATH, HOME: process.env.HOME, ENVIRONMENT: "development" }, extraEnv || {});
+  const env = Object.assign({ PATH: process.env.PATH, HOME: process.env.HOME, ENVIRONMENT: "development", CLUB_CREATION: "anyone" }, extraEnv || {});
   server = spawn(process.execPath, ["src/node/cli.ts", "--port", String(PORT), "--db", path.join(tmp, "accounts.sqlite"), "--static", SITE, "--admin-emails", adminEmails],
     { cwd: ACCOUNTS, env, stdio: ["ignore", "pipe", "pipe"] });
   server.stdout.on("data", (d) => { serverLog += d; });

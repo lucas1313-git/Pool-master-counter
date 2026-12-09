@@ -41,6 +41,8 @@ ul.rows > li.plain { padding: 0; background: none; border: 0; }
 .badge.role-owner { background: rgba(232, 185, 35, 0.2); color: var(--accent); }
 .badge.role-manager { background: rgba(120, 170, 255, 0.18); color: #a9c8ff; }
 .badge.role-player { background: rgba(255, 255, 255, 0.1); color: var(--text); }
+/* 🎱 a game starter (2026-12-08) */
+.badge.role-starter { background: rgba(76, 208, 125, 0.16); color: var(--ok); }
 .badge.state-deleted, .badge.state-denied { background: rgba(255, 90, 80, 0.16); color: var(--error); }
 .badge.state-pending { background: rgba(232, 185, 35, 0.16); color: var(--accent); }
 .badge.state-approved { background: rgba(76, 208, 125, 0.16); color: var(--ok); }
@@ -250,3 +252,21 @@ ul.differences { list-style: none; margin: 12px 0 0; padding: 10px 12px; display
 /* (the room a Club's games take, by its serial: as discreet) */
 .serial-use { font-size: 0.82rem; color: var(--text-dim); }
 .serial-use:empty { display: none; }
+
+/* a member's role, a drop list in their row (2026-12-08) - 44px for a finger, 16px text (no zoom on focus) */
+select.role-pick {
+  font: inherit; font-size: 1rem; font-weight: 700; min-height: 44px; padding: 8px 12px; cursor: pointer;
+  border: 2px solid var(--border-strong); border-radius: 10px; background: var(--field); color: var(--text);
+}
+select.role-pick:hover, select.role-pick:focus { border-color: var(--accent); }
+
+/* 👑 🌐 All Clubs (super managers): two tabs, every Club's players with their Clubs as buttons */
+.all-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 4px; }
+.all-tabs button[aria-selected="true"] { border-color: var(--accent); color: var(--accent); }
+#allFind { font-size: 1rem; min-height: 48px; }
+.all-tools { flex-wrap: wrap; align-items: center; }
+.all-clubs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.all-clubs button.small-btn { font-size: 0.92rem; padding: 6px 10px; overflow-wrap: anywhere; text-align: start; }
+.all-pick { width: 22px; height: 22px; margin-inline-end: 8px; vertical-align: middle; accent-color: var(--accent); }
+form.all-edit { display: grid; gap: 10px; margin-top: 10px; }
+form.all-edit input { font-size: 1rem; }

@@ -139,7 +139,7 @@
       r.space = {
         id: parsed.space.id,
         name: typeof parsed.space.name === "string" ? parsed.space.name.slice(0, 120) : "",
-        role: ["owner", "manager", "player"].indexOf(parsed.space.role) !== -1 ? parsed.space.role : "player",
+        role: ["owner", "manager", "starter", "player"].indexOf(parsed.space.role) !== -1 ? parsed.space.role : "player",
         siteManager: parsed.space.siteManager === true,
         serial: serialOf(parsed.space.serial)
       };
@@ -615,6 +615,20 @@
   function readOnly() {
     return online() && rec.space.role === "player" && !rec.space.siteManager;
   }
+  // 🔒 The managers-only documents (contacts, camera samples, Recover Data copies): an admin's device - the owner's, a
+  // manager's, a super manager's - reads and writes them. A 🎱 game starter's (2026-12-08: "game starters can start
+  // games") writes the rest of the Club as an admin's does, and never these: as on a player's device, they're left
+  // empty here (the server neither sends nor takes them).
+  function privateOk() {
+    return online() && (rec.space.role === "owner" || rec.space.role === "manager" || !!rec.space.siteManager);
+  }
+  function isPrivateDoc(k) {
+    return typeof k === "string" && k.indexOf(PRIVATE_PREFIX) === 0;
+  }
+  // a document this device may not change: every one on a player's device, the managers-only ones on a game starter's
+  function locked(k) {
+    return readOnly() || (isPrivateDoc(k) && !privateOk());
+  }
   function watching() {
     return started && online() && rec.phase !== "downloading";
   }
@@ -634,7 +648,7 @@
       blockedKeys = [];
       blockTimer = null;
       reloadApp(ks);
-      if (now - lastInputAt < 3000 && cfg.onNotice) cfg.onNotice("viewOnly");
+      if (now - lastInputAt < 3000 && cfg.onNotice) cfg.onNotice(readOnly() ? "viewOnly" : "adminsOnly");
     }, 0);
   }
   function installHooks() {
@@ -646,12 +660,12 @@
       if (k === GEN_KEY) {
         if (readOnly()) { blocked(bigDocKeys()); return; }
         rawSetItem.call(this, k, v);
-        localWrite(bigDocKeys());
+        localWrite(bigDocKeys().filter(function (bk) { return !locked(bk); }));
         return;
       }
       var dk = docOf(k);
       if (!isSyncedKey(dk)) return rawSetItem.call(this, k, v);
-      if (readOnly()) {
+      if (locked(dk)) {
         // (the same as what's stored - nothing to refuse, nothing to put back)
         if (lsGet(k) !== String(v)) blocked([dk]);
         return;
@@ -671,7 +685,7 @@
       }
       var dk = docOf(k);
       if (!isSyncedKey(dk)) return rawRemoveItem.call(this, k);
-      if (readOnly()) { blocked([dk]); return; }
+      if (locked(dk)) { blocked([dk]); return; }
       rawRemoveItem.call(this, k);
       localWrite([dk]);
     };
@@ -701,8 +715,8 @@
       if (!current) return p; // (an import's new generation: counted once it's switched to - GEN_KEY)
       var k = docOf(BIG_PREFIX + name);
       return Promise.resolve(p).then(function (r) {
-        if (readOnly()) {
-          // (a player's device: back to the session's value)
+        if (locked(k)) {
+          // (a player's device - or a game starter's, a managers-only one: back to the session's value)
           baseGet(k).then(function (b) { if (b !== undefined) writeLocal(k, b).then(function () { blocked([k]); }); });
         } else localWrite([k]);
         return r;
@@ -769,10 +783,10 @@
         // (another tab saved, or the syncing tab took in the session's change: this tab's copy follows)
         reloadApp(keys);
         if (leader && !readOnly()) {
-          addPending(keys);
+          addPending(keys.filter(function (lk) { return !locked(lk); }));
           schedule(PUSH_DELAY_MS);
         }
-      } else if (e.key === "pmc-camera-enrollments-rev" && leader && !readOnly()) {
+      } else if (e.key === "pmc-camera-enrollments-rev" && leader && privateOk()) {
         // (the camera page saved its player samples in the database)
         addPending([docOf(BIG_PREFIX + "cameraEnrollments")]);
         schedule(PUSH_DELAY_MS);
@@ -838,7 +852,7 @@
   // ---------------------------------------------------------------- status
   function status() {
     var s = { mode: online() ? "online" : "local", phase: state.phase, code: state.code, progress: state.progress, pending: rec.pending.length,
-      readOnly: readOnly(), space: rec.space ? { id: rec.space.id, name: rec.space.name, role: rec.space.role, siteManager: rec.space.siteManager, serial: rec.space.serial || null } : null,
+      readOnly: readOnly(), privateOk: privateOk(), space: rec.space ? { id: rec.space.id, name: rec.space.name, role: rec.space.role, siteManager: rec.space.siteManager, serial: rec.space.serial || null } : null,
       uploading: rec.phase === "uploading", unseen: rec.unseen, lastSyncAt: rec.lastSyncAt, leader: leader };
     return s;
   }
@@ -947,17 +961,20 @@
     return call("GET", spacePath("")).then(function (d) {
       var sp = d.space;
       if (!isPlain(sp)) return;
-      var role = ["owner", "manager", "player"].indexOf(sp.role) !== -1 ? sp.role : null;
+      var role = ["owner", "manager", "starter", "player"].indexOf(sp.role) !== -1 ? sp.role : null;
       var siteManager = sp.siteManager === true;
       if (!role && !siteManager) throw apiError(404, { error: "not_found" });
-      var wasReadOnly = readOnly();
+      var wasReadOnly = readOnly(), wasPrivate = privateOk();
       rec.space.role = role || "manager";
       rec.space.siteManager = siteManager;
       if (typeof sp.name === "string") rec.space.name = sp.name.slice(0, 120);
       if (serialOf(sp.serial)) rec.space.serial = sp.serial;
       saveRecord();
       if (!wasReadOnly && readOnly()) return becameReadOnly();
-      if (wasReadOnly && !readOnly()) return becameManager();
+      // (🎱 an admin made a game starter: the managers-only documents leave; a player or a game starter made an
+      // admin: they're fetched - a player made a game starter has nothing to fetch)
+      if (wasPrivate && !privateOk()) return lostPrivate();
+      if (!wasPrivate && privateOk()) return becameManager();
       emit();
     });
   }
@@ -976,6 +993,19 @@
     })).then(dropPrivateHere).then(function (dropped) {
       reloadApp(keys.concat(dropped));
       if (cfg.onNotice) cfg.onNotice("viewOnlyNow", { kept: keys.length });
+      emit();
+    });
+  }
+  // 🎱 A manager made a game starter: their unsent changes to the managers-only documents are kept as copies (☁️), and
+  // those documents leave this device (the server won't send or take them any more); the rest goes on syncing.
+  function lostPrivate() {
+    var keys = rec.pending.filter(isPrivateDoc);
+    rec.pending = rec.pending.filter(function (k) { return !isPrivateDoc(k); });
+    saveRecord();
+    return Promise.all(keys.map(function (k) {
+      return readLocal(k).then(function (local) { if (local.present) keepCopy(k, local.text, ["(role)"]); });
+    })).then(dropPrivateHere).then(function (dropped) {
+      reloadApp(keys.concat(dropped));
       emit();
     });
   }
@@ -1212,14 +1242,14 @@
           rec.hashes[k] = remoteHash;
           var sameHere = (local.present ? hash(local.text) : "") === remoteHash;
           if (sameHere) rec.pending = rec.pending.filter(function (x) { return x !== k; });
-          else if (!readOnly()) addPending([k]);
+          else if (!locked(k)) addPending([k]);
           return basePut(k, v.parsed).then(function () { return false; });
         }
       }
       // (changed here since it was last synced? a key never synced counts as changed when it's here)
       var localHash = local.present ? hash(local.text) : "";
       var synced = has(rec.hashes, k) ? rec.hashes[k] : null;
-      var dirty = !readOnly() && (synced === null ? local.present : localHash !== synced);
+      var dirty = !locked(k) && (synced === null ? local.present : localHash !== synced);
       if (!dirty || local.failed) {
         if (local.text === remoteText && local.present === (v.value !== undefined)) {
           rec.versions[k] = version;
@@ -1369,6 +1399,8 @@
     }
     // (the app didn't come up on the session's data - 🛟 below: nothing of this device's goes up meanwhile)
     if (rescueMode) return Promise.resolve();
+    // (a game starter's device: never a managers-only one)
+    if (rec.pending.some(locked)) { rec.pending = rec.pending.filter(function (k) { return !locked(k); }); saveRecord(); }
     var keys = rec.pending.filter(isSyncedKey);
     if (!keys.length) return Promise.resolve();
     var sentStamps = {};
@@ -1460,7 +1492,7 @@
   //   says the earlier build synced them), and the server never sends the new ones.
   function migrate() {
     if (rec.mig >= MIGRATION || !online()) return Promise.resolve();
-    if (readOnly()) {
+    if (!privateOk()) {
       return dropOldCopies().then(function () {
         rec.mig = MIGRATION;
         saveRecord();
@@ -1806,9 +1838,10 @@
       var list = (Array.isArray(d.spaces) ? d.spaces : []).filter(function (s) {
         return isPlain(s) && typeof s.id === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(s.id) && typeof s.name === "string";
       }).map(function (s) {
-        return { id: s.id, name: s.name.slice(0, 120), role: ["owner", "manager", "player"].indexOf(s.role) !== -1 ? s.role : "player", memberCount: typeof s.memberCount === "number" ? s.memberCount : null, serial: serialOf(s.serial) };
+        return { id: s.id, name: s.name.slice(0, 120), role: ["owner", "manager", "starter", "player"].indexOf(s.role) !== -1 ? s.role : "player", memberCount: typeof s.memberCount === "number" ? s.memberCount : null, serial: serialOf(s.serial) };
       });
-      return { siteManager: d.siteManager === true, spaces: list };
+      // (canCreateClub: Club admins and super managers create Clubs - 2026-12-08)
+      return { siteManager: d.siteManager === true, canCreateClub: d.canCreateClub !== false, spaces: list };
     });
   }
   function requests() {
@@ -1825,7 +1858,7 @@
     return call("POST", "spaces/join", { inviteCode: String(code || "").slice(0, 64) }).then(function (d) {
       var s = isPlain(d.space) ? d.space : null;
       if (!s || typeof s.id !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(s.id) || typeof s.name !== "string") throw apiError(-1, { error: "unavailable" });
-      var role = ["owner", "manager", "player"].indexOf(s.role) !== -1 ? s.role : "player";
+      var role = ["owner", "manager", "starter", "player"].indexOf(s.role) !== -1 ? s.role : "player";
       return { space: { id: s.id, name: s.name.slice(0, 120), role: role, serial: serialOf(s.serial) }, role: role };
     });
   }

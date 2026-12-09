@@ -39,7 +39,7 @@
 <title>Your Clubs - Pool Master Counter</title>
 <link rel="icon" href="icons/favicon-32.png">
 <link rel="stylesheet" href="css/account.css?v=20261207acct3">
-<link rel="stylesheet" href="css/manage.css?v=20261207clubs4">
+<link rel="stylesheet" href="css/manage.css?v=20261208roles1">
 </head>
 <body>
 <!-- 👥 My shared sessions (js/spaces-client.js; the backend's "spaces", docs/sessions-api.md): the sessions I'm
@@ -83,6 +83,33 @@
       <p class="status" id="status" role="status" aria-live="polite" tabindex="-1"></p>
       <p class="intro" id="loading" data-i18n="acct.loading">Loading…</p>
       <ul class="rows" id="spaceList"></ul>
+    </section>
+    <!-- 👑 🌐 All Clubs (2026-12-08, the owner: super admins "have access to all teams, players and their info ... they
+         also can manage all clubs together"): super managers only - every Club, each opened with full rights; every
+         Club's players together (find, their details, ✏️ edit, ✉️ / 💬 the ones ticked). -->
+    <section class="card" id="allCard" aria-labelledby="allTitle" hidden>
+      <div class="block-head">
+        <h2 id="allTitle" data-i18n="manage.allTitle">🌐 All Clubs</h2>
+        <span class="badge role-owner" data-i18n="manage.siteManagerBadge">Super manager</span>
+      </div>
+      <p class="help" data-i18n="manage.allHelp">You run every Club: open any of them with full rights, or see every Club's players together.</p>
+      <div class="all-tabs" role="tablist">
+        <button type="button" class="secondary" id="allClubsTab" role="tab" aria-selected="true" aria-controls="allList" data-i18n="manage.allClubsTab">🏛 Every Club</button>
+        <button type="button" class="secondary" id="allPlayersTab" role="tab" aria-selected="false" aria-controls="allList" data-i18n="manage.allPlayersTab">👥 Every player</button>
+      </div>
+      <div class="field">
+        <label for="allFind" data-i18n="manage.allFind">🔎 Find</label>
+        <input id="allFind" type="search" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="80" dir="auto">
+      </div>
+      <div class="row-actions all-tools" id="allTools" hidden>
+        <button type="button" class="small-btn" id="allSelect" data-i18n="manage.allSelectShown">✅ Select the ones shown</button>
+        <button type="button" class="small-btn" id="allEmail" data-i18n="manage.allEmail">✉️ Email the ones ticked</button>
+        <button type="button" class="small-btn" id="allText" data-i18n="manage.allText">💬 Text the ones ticked</button>
+        <span class="muted" id="allPicked" aria-live="polite"></span>
+      </div>
+      <p class="status" id="allStatus" role="status" aria-live="polite"></p>
+      <ul class="rows" id="allList"></ul>
+      <button type="button" class="secondary" id="allMore" hidden data-i18n="manage.allMore">Show more</button>
     </section>
 
     <section class="card" id="invitesCard" aria-labelledby="invitesTitle" hidden>
@@ -156,7 +183,9 @@
 
     <section class="card" id="createCard" aria-labelledby="createTitle" hidden>
       <h2 id="createTitle" data-i18n="manage.createTitle">Create new Club</h2>
-      <p class="help" data-i18n="manage.createHelp">You'll own it: you let players in, and you can name managers to help you.</p>
+      <p class="help" id="createHelp" data-i18n="manage.createHelp">You'll own it: you let players in, and you can name managers to help you.</p>
+      <!-- (2026-12-08: Club admins and super managers create Clubs - GET /spaces's canCreateClub) -->
+      <p class="help" id="createAdminsOnly" hidden data-i18n="manage.createAdminsOnly">Only Club admins create Clubs. Join a Club with its invite code; its owner can make you a manager.</p>
       <p class="status" id="createStatus" role="status" aria-live="polite"></p>
       <form id="createForm" method="post" novalidate>
         <div class="field">
@@ -190,7 +219,7 @@
 </main>
 <script src="js/camera-i18n.js?v=20261206acct"></script>
 <script src="js/account-client.js?v=20261207acct7"></script>
-<script src="js/spaces-client.js?v=20261208clubs8"></script>
+<script src="js/spaces-client.js?v=20261208roles1"></script>
 <script>
 (function () {
   var A = window.PMCAccount, S = window.PMCSpaces, el = S.el, add = S.add;
@@ -263,7 +292,13 @@
       $("loading").hidden = true;
       if (rs.some(S.signedOut)) { S.toSignIn(); return; }
       if (!rs[0].ok) { S.note(statusEl, "error", S.words(rs[0].error)); return; }
-      drawSpaces(Array.isArray(rs[0].data.spaces) ? rs[0].data.spaces : []);
+      // (who may create a Club: Club admins and super managers - GET /spaces's canCreateClub, 2026-12-08)
+      var canCreate = rs[0].data.canCreateClub !== false;
+      drawSpaces(Array.isArray(rs[0].data.spaces) ? rs[0].data.spaces : [], canCreate);
+      $("createForm").hidden = !canCreate;
+      $("createHelp").hidden = !canCreate;
+      $("createAdminsOnly").hidden = canCreate;
+      allShow(rs[0].data.superManager === true);
       drawInvites(rs[2].ok && Array.isArray(rs[2].data.invites) ? rs[2].data.invites : []);
       drawHandovers(rs[4].ok && Array.isArray(rs[4].data.handovers) ? rs[4].data.handovers : []);
       drawImports(rs[5].ok && Array.isArray(rs[5].data.imports) ? rs[5].data.imports : []);
@@ -279,7 +314,7 @@
   }
   $("refreshBtn").addEventListener("click", function () { S.note(statusEl, "", null); refresh(); });
 
-  function drawSpaces(list) {
+  function drawSpaces(list, canCreate) {
     var ul = S.clear($("spaceList"));
     var shown = 0;
     myClubs = list.filter(function (s) { return s && S.spaceId(s.id) && typeof s.name === "string"; });
@@ -303,8 +338,180 @@
       ul.appendChild(add(li, b));
       shown++;
     });
-    if (!shown) ul.appendChild(add(el("li", "plain"), S.say(el("p", "empty"), "manage.noSessions", "You're not in any Club yet. Start one below, or join one with an invite code.")));
+    if (!shown) {
+      ul.appendChild(add(el("li", "plain"), canCreate
+        ? S.say(el("p", "empty"), "manage.noSessions", "You're not in any Club yet. Start one below, or join one with an invite code.")
+        : S.say(el("p", "empty"), "manage.noSessionsJoin", "You're not in any Club yet. Join one with an invite code below.")));
+    }
   }
+
+  // ---- 👑 🌐 All Clubs (super managers - 2026-12-08, the owner: super admins "have access to all teams, players and
+  // their info, they can edit and use all the tools across all clubs. they also can manage all clubs together"):
+  // 🏛 every Club, each opened here with full rights (GET /admin/spaces); 👥 every Club's players together (GET
+  // /admin/players): found by name, email, phone or Club, their details ✏️ changed through one of their Clubs,
+  // ✉️ / 💬 to the ones ticked (Bcc: nobody sees the others' addresses).
+  var all = { tab: "clubs", cursor: null, rows: [], picked: Object.create(null), seq: 0, timer: null, loaded: false };
+  function allShow(on) {
+    $("allCard").hidden = !on;
+    if (on && !all.loaded) { all.loaded = true; allLoad(false); }
+  }
+  function allTab(t) {
+    if (all.tab === t) return;
+    all.tab = t;
+    $("allClubsTab").setAttribute("aria-selected", t === "clubs" ? "true" : "false");
+    $("allPlayersTab").setAttribute("aria-selected", t === "players" ? "true" : "false");
+    $("allTools").hidden = t !== "players";
+    allLoad(false);
+  }
+  function allLoad(more, keepNote) {
+    var n = ++all.seq, q = $("allFind").value.trim().slice(0, 80);
+    var p = (all.tab === "clubs" ? "admin/spaces?deleted=none&limit=50" : "admin/players?limit=100") + (q ? "&q=" + encodeURIComponent(q) : "");
+    if (more && all.cursor) p += "&cursor=" + encodeURIComponent(all.cursor);
+    S.busy($("allMore"), true);
+    return A.api("GET", p).then(function (r) {
+      if (n !== all.seq) return;
+      S.busy($("allMore"), false);
+      if (!r.ok) {
+        if (S.signedOut(r)) return S.toSignIn();
+        S.note($("allStatus"), "error", S.words(r.error));
+        return;
+      }
+      if (!keepNote) S.note($("allStatus"), "", null);
+      var list = all.tab === "clubs" ? r.data.spaces : r.data.players;
+      if (!Array.isArray(list)) list = [];
+      if (!more) { all.rows = []; S.clear($("allList")); }
+      all.rows = all.rows.concat(list);
+      all.cursor = typeof r.data.cursor === "string" ? r.data.cursor : null;
+      $("allMore").hidden = !all.cursor;
+      list.forEach(function (x) { $("allList").appendChild(all.tab === "clubs" ? allClubRow(x) : allPlayerRow(x)); });
+      if (!all.rows.length) $("allList").appendChild(add(el("li", "plain"), S.say(el("p", "empty"), "manage.allNone", "Nothing matches.")));
+      allCount();
+    });
+  }
+  function allClubRow(sp) {
+    var id = sp && S.spaceId(sp.id), li = el("li", "plain");
+    if (!id) return li;
+    var b = el("button", "open-row");
+    b.type = "button";
+    var sub = el("span", "row-sub"), n = Number(sp.memberCount) || 0, g = Number(sp.gameCount) || 0;
+    if (sp.owner && sp.owner.email) add(sub, S.sentence(el("span"), "manage.allOwner", "owner {{owner}}", { owner: S.who(sp.owner.name || sp.owner.email) }), document.createTextNode(" · "));
+    add(sub, S.say(el("span"), n === 1 ? "manage.memberCountOne" : "manage.memberCount", n === 1 ? "1 member" : "{{n}} members", { n: n }), document.createTextNode(" · "),
+      S.say(el("span"), g === 1 ? "manage.allGameOne" : "manage.allGames", g === 1 ? "1 game" : "{{n}} games", { n: g }));
+    if (S.serial(sp.serial)) add(sub, document.createTextNode(" · "), S.say(el("span", "serial"), "manage.serialShort", "№ {{serial}}", { serial: sp.serial }));
+    add(b, add(el("span", "row-main"), el("bdi", "row-title", sp.name)), sub);
+    b.addEventListener("click", function () { open(id, true); });
+    return add(li, b);
+  }
+  function allPlayerRow(p) {
+    var li = el("li"), id = p && S.isId(p.playerId) ? p.playerId : null;
+    if (!id) return li;
+    var c = p.contact || {}, clubs = Array.isArray(p.clubs) ? p.clubs.filter(function (k) { return k && S.spaceId(k.id); }) : [];
+    var box = el("input");
+    box.type = "checkbox";
+    box.className = "all-pick";
+    box.checked = !!all.picked[id];
+    S.sayAttr(box, "aria-label", "manage.allPick", "Select {{name}}", { name: p.name });
+    box.addEventListener("change", function () { if (box.checked) all.picked[id] = p; else delete all.picked[id]; allCount(); });
+    var main = add(el("div", "row-main"), box, el("bdi", "row-title", p.name), typeof p.rating === "number" ? el("span", "badge", "Q " + p.rating) : null);
+    var sub = el("div", "row-sub");
+    if (c.email) sub.appendChild(el("bdi", null, c.email));
+    if (c.phone) add(sub, c.email ? document.createTextNode(" · ") : null, el("bdi", null, c.phone));
+    if (!c.email && !c.phone) sub.appendChild(S.say(el("span", "muted"), "manage.allNoContact", "no email or phone"));
+    var where = el("div", "row-sub all-clubs");
+    clubs.forEach(function (k) {
+      var go = el("button", "small-btn");
+      go.type = "button";
+      if (k.rosterName && k.rosterName !== p.name) S.sentence(go, "manage.allInClubAs", "🏛 {{club}} as {{name}}", { club: S.who(k.name), name: S.who(k.rosterName) });
+      else S.sentence(go, "manage.allInClub", "🏛 {{club}}", { club: S.who(k.name) });
+      go.addEventListener("click", function () { open(k.id, true); });
+      where.appendChild(go);
+    });
+    var row = el("div", "row-actions");
+    if (clubs.length) {
+      var edit = S.button("small-btn", "manage.allEdit", "✏️ Edit");
+      edit.addEventListener("click", function () { allEditor(li, row, p, clubs[0].id); });
+      row.appendChild(edit);
+    }
+    return add(li, main, sub, where, row);
+  }
+  // ✏️ a player's email and phone - the same person in every Club they play in: changed through one of them
+  function allEditor(li, row, p, clubId) {
+    if (li.querySelector(".all-edit")) return;
+    var c = p.contact || {}, f = el("form", "all-edit");
+    f.noValidate = true;
+    var mk = function (type, key, english, value) {
+      var field = el("div", "field"), lab = el("label"), input = el("input");
+      input.type = type;
+      input.id = "all-" + type + "-" + p.playerId;
+      input.value = value || "";
+      input.autocomplete = "off";
+      input.maxLength = type === "email" ? 254 : 40;
+      lab.htmlFor = input.id;
+      S.say(lab, key, english);
+      add(f, add(field, lab, input));
+      return input;
+    };
+    var email = mk("email", "manage.allEmailLabel", "Email", c.email);
+    var phone = mk("tel", "manage.allPhoneLabel", "Phone", c.phone);
+    var save = S.say(el("button", "primary"), "manage.allSave", "Save");
+    save.type = "submit";
+    var cancel = S.button("small-btn", "manage.allCancel", "Cancel");
+    cancel.addEventListener("click", function () { li.removeChild(f); });
+    add(f, add(el("div", "row-actions"), save, cancel));
+    f.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      var body = {};
+      if (email.value.trim() !== (c.email || "")) body.email = email.value.trim();
+      if (phone.value.trim() !== (c.phone || "")) body.phone = phone.value.trim();
+      if (!Object.keys(body).length) { li.removeChild(f); return; }
+      S.busy(save, true);
+      A.api("POST", S.path("spaces", clubId, "players", p.playerId, "update"), body).then(function (r) {
+        S.busy(save, false);
+        if (r.ok) {
+          S.note($("allStatus"), "ok", ["manage.allSaved", "{{name}}'s details are saved, in every Club they play in.", { name: S.who(p.name) }]);
+          return allLoad(false, true);
+        }
+        if (S.signedOut(r)) return S.toSignIn();
+        S.note($("allStatus"), "error", S.words(r.error));
+      });
+    });
+    li.insertBefore(f, row);
+    email.focus();
+  }
+  function allCount() {
+    var n = Object.keys(all.picked).length;
+    S.say($("allPicked"), n ? "manage.allPickedN" : "", n ? "{{n}} ticked" : "", { n: n });
+  }
+  function allPickedList() { return Object.keys(all.picked).map(function (k) { return all.picked[k]; }); }
+  $("allClubsTab").addEventListener("click", function () { allTab("clubs"); });
+  $("allPlayersTab").addEventListener("click", function () { allTab("players"); });
+  $("allFind").addEventListener("input", function () {
+    clearTimeout(all.timer);
+    all.timer = setTimeout(function () { allLoad(false); }, 250);
+  });
+  $("allMore").addEventListener("click", function () { allLoad(true); });
+  $("allSelect").addEventListener("click", function () {
+    var shown = all.rows.filter(function (p) { return p && S.isId(p.playerId); });
+    var every = shown.length && shown.every(function (p) { return all.picked[p.playerId]; });
+    shown.forEach(function (p) { if (every) delete all.picked[p.playerId]; else all.picked[p.playerId] = p; });
+    Array.prototype.forEach.call($("allList").querySelectorAll(".all-pick"), function (b) { b.checked = !every; });
+    allCount();
+  });
+  $("allEmail").addEventListener("click", function () {
+    var to = allPickedList().map(function (p) { return p.contact && p.contact.email; }).filter(Boolean);
+    if (!to.length) { S.note($("allStatus"), "error", ["manage.allNoEmail", "None of the ones ticked has an email."]); return; }
+    location.href = "mailto:?bcc=" + to.map(encodeURIComponent).join(",");
+  });
+  $("allText").addEventListener("click", function () {
+    // (as the app's 💬: digits, a leading + kept; Apple's Messages takes several as sms://open?addresses=)
+    var nums = allPickedList().map(function (p) {
+      var raw = String((p.contact && p.contact.phone) || "").trim();
+      return (raw.charAt(0) === "+" ? "+" : "") + raw.replace(/\D/g, "");
+    }).filter(function (n) { return n.replace(/\D/g, "").length >= 7; });
+    if (!nums.length) { S.note($("allStatus"), "error", ["manage.allNoPhone", "None of the ones ticked has a phone number."]); return; }
+    var ua = navigator.userAgent || "";
+    location.href = nums.length > 1 && /iPhone|iPad|iPod|Macintosh/.test(ua) ? "sms://open?addresses=" + nums.join(",") : "sms:" + nums.join(/Android/.test(ua) ? ";" : ",");
+  });
 
   function drawInvites(list) {
     var ul = S.clear($("inviteList"));
@@ -313,7 +520,8 @@
     list.forEach(function (inv) {
       var li = el("li");
       add(li, add(el("div", "row-main"), el("bdi", "row-title", inv.spaceName), S.roleBadge(inv.role)),
-        S.say(el("div", "row-sub"), inv.role === "manager" ? "manage.invitedAsManager" : "manage.invitedAsPlayer", inv.role === "manager" ? "You're invited to help manage it, until {{date}}." : "You're invited to play in it, until {{date}}.", { date: S.day(inv.expiresAt) }));
+        inv.role === "starter" ? S.say(el("div", "row-sub"), "manage.invitedAsStarter", "You're invited to start and score its games, until {{date}}.", { date: S.day(inv.expiresAt) })
+          : S.say(el("div", "row-sub"), inv.role === "manager" ? "manage.invitedAsManager" : "manage.invitedAsPlayer", inv.role === "manager" ? "You're invited to help manage it, until {{date}}." : "You're invited to play in it, until {{date}}.", { date: S.day(inv.expiresAt) }));
       var row = el("div", "row-actions");
       var yes = S.button("small-btn go", "manage.accept", "Accept");
       var no = S.button("small-btn danger", "manage.decline", "Decline…");
