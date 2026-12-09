@@ -2407,6 +2407,11 @@ input[type="number"] {
   font-size: 0.78rem;
   padding: 8px 12px;
 }
+/* the wizard's Standby / Playing: a finger's size on a tablet (2026-12-09, the review measured 64x33) */
+#wizard-overlay .btn-playing {
+  min-height: 44px;
+  min-width: 104px;
+}
 
 .btn-playing.is-on {
   background: var(--felt-light);

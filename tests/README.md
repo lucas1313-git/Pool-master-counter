@@ -897,6 +897,11 @@ Not part of the app - helpers for testing and for running this machine's own cop
   score off makes taps score (kept on the device), on again holds; a desktop mouse scores on a click; ↩ Undo survives a
   reload and takes the rack back; a card's − (asked) can be put back by ↩ ("… - back on the board"); no page errors.
   `node tests/probe_hold_undo.js [screenshot dir]`.
+- **probe_tier1_rest.js** — the rest of the review's Tier 1 (2026-12-09), its own server on 4795: the first window
+  closes with Escape or a tap beside it; the wizard's Standby seats the player (Winner Stays, two seated: the one seated
+  last first in line, said; 44 px buttons) and its summary says Winner Stays; a Winner Stays race won lists everyone who
+  played by wins ("Cy 3 · Ann 1 · Bob 0 · Dee 0"), "🏁 The race" not "Tournament goal", no toast over the trophy.
+  `node tests/probe_tier1_rest.js [screenshot dir]`.
 - **probe_night_play.js** — ▶ Play in 🧊 The night in 3D (2026-12-04, "what we need is the actual
   visualisations to be drawn progressively and animated"; "the 3d animation is going too fast"; then
   2026-12-05, game by game: "the 3d animation should show every game ... the game number ... 0 of 5 1 of

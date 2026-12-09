@@ -9768,7 +9768,7 @@
       return;
     }
     if (!existing && blocked) {
-      showToast(blocked, "⇄ ");
+      showToast(playerNameBlockedText(trimmed, blocked), "⇄ ");
       return;
     }
     // (🕐 a name new here, on the bar board: a guest of the night - barGuests)
@@ -10427,8 +10427,15 @@
 
   function wireBoardHome() {
     document.getElementById("btn-first-run-start").addEventListener("click", startFirstRun);
-    // ✕: no game now - the page under it, as it was
+    // ✕: no game now - the page under it, as it was (and Escape, and a tap beside it - 2026-12-09, the review: Gérard
+    // couldn't get out of it)
     document.getElementById("btn-first-run-close").addEventListener("click", closeFirstRun);
+    firstRunOverlay.addEventListener("click", function (e) { if (e.target === firstRunOverlay) closeFirstRun(); });
+    document.addEventListener("keydown", function (e) {
+      if (e.key !== "Escape" || e.defaultPrevented || firstRunOverlay.classList.contains("hidden")) return;
+      e.preventDefault();
+      closeFirstRun();
+    });
     document.getElementById("first-run-p2").addEventListener("keydown", function (e) { if (e.key === "Enter") startFirstRun(); });
     document.getElementById("first-run-p1").addEventListener("keydown", function (e) { if (e.key === "Enter") document.getElementById("first-run-p2").focus(); });
     Array.prototype.forEach.call(document.querySelectorAll(".first-run-step"), function (b) {
@@ -11330,6 +11337,11 @@
   // which screen is open.
   // icon: what goes in front (a trophy unless given).
   function showToast(message, icon) {
+    // (🏆 a race won on the screen: the toast waits for it to close - 2026-12-09, the review saw one over the trophy)
+    if (milestoneOverlay && !milestoneOverlay.classList.contains("hidden")) {
+      toastAfterMilestone = [message, icon];
+      return;
+    }
     // #win-toast no longer exists in index.html (dropped when the main
     // page sections were reordered), so without this guard every toast
     // on the main screen threw before showing anything.
@@ -13195,7 +13207,8 @@
 
     milestoneDetails.innerHTML = "";
     milestoneDetails.appendChild(playerStatsListRow(T("milestone.players"), playerNames, true));
-    var goalRow = playerStatsRow(T("milestone.tournamentGoal"), T("milestone.raceToWins", { target: target }));
+    // (a race, not a tournament - 2026-12-09, the review: "Tournament goal" on a casual race to 5)
+    var goalRow = playerStatsRow(T("milestone.raceGoal"), T("milestone.raceToWins", { target: target }));
     goalRow.setAttribute("data-feature", "boardExtras");
     milestoneDetails.appendChild(goalRow);
     if (state.rotation.enabled && state.rotation.order.length > 0) {
@@ -13241,13 +13254,40 @@
     }
     afterTapGuard(function () {
       if (winBannerShowsGame()) hideWinBanner(); // (its balls left are on this screen)
+      if (pageToast) pageToast.classList.add("hidden"); // (nothing over the trophy - see showToast)
+      if (winToast) winToast.classList.add("hidden");
       milestoneOverlay.classList.remove("hidden");
       playTournamentChampionSound();
     });
   }
-  // "Linda 3 – 1 Frank": the winner's wins and the one they beat, from the race as it ended (null: not one against one)
+  // "Linda 3 – 1 Frank": the winner's wins and the one they beat, from the race as it ended (null: not one against one).
+  // Winner Stays - one race for the whole line: everyone who played in it, by wins, "Ana 5 · Bob 2 · Cy 1 · Dee 0"
+  // (2026-12-09, the review: the card said "Ana 5 – 0 Dee" for the newcomer who'd played one rack, and left Roger out)
   function raceFinalScore(snapshot, winnerIds) {
     if (!snapshot || !winnerIds || winnerIds.length !== 1) return null;
+    var game = snapshot.currentGame || {};
+    if (game.queueEnabled && game.mode === "individual") {
+      var everyone = [], seen = Object.create(null);
+      var add = function (id) {
+        if (id && !seen[id] && getPlayer(id)) {
+          seen[id] = true;
+          everyone.push(id);
+        }
+      };
+      add(winnerIds[0]);
+      (snapshot.gameHistory || []).forEach(function (g) {
+        if (!g || typeof g !== "object") return;
+        (g.winnerIds || []).forEach(add);
+        (g.opponentNames || []).forEach(function (n) { add(getPlayerIdByName(n)); });
+      });
+      if (everyone.length > 2) {
+        var byWins = snapshot.playerWins || {};
+        return everyone.map(function (id, i) { return { name: getPlayer(id).name, n: byWins[id] || 0, i: i }; })
+          .sort(function (a, b) { return b.n - a.n || a.i - b.i; })
+          .map(function (x) { return x.name + " " + x.n; })
+          .join(" · ");
+      }
+    }
     var seated = (snapshot.seats || []).filter(function (s) { return s.playing; }).map(function (s) { return s.id; });
     var others = seated.filter(function (id) { return id !== winnerIds[0]; });
     var winner = getPlayer(winnerIds[0]), loser = others.length === 1 ? getPlayer(others[0]) : null;
@@ -13261,11 +13301,17 @@
     milestoneAutoCloseTimer = null;
   });
 
+  var toastAfterMilestone = null; // [message, icon] - see showToast
   function closeMilestone() {
     if (milestoneAutoCloseTimer) clearTimeout(milestoneAutoCloseTimer);
     milestoneAutoCloseTimer = null;
     var wasOpen = !milestoneOverlay.classList.contains("hidden");
     milestoneOverlay.classList.add("hidden");
+    if (toastAfterMilestone) {
+      var held = toastAfterMilestone;
+      toastAfterMilestone = null;
+      showToast(held[0], held[1]);
+    }
     // (the result left on the board until the next rack)
     if (wasOpen && raceFinalLine) showBannerNotice(raceFinalLine, true);
     raceFinalLine = null;
@@ -28653,7 +28699,9 @@
 
   // A single "name + Standby/Playing toggle" row — shared by the wizard's
   // step 3 and the Focus Mode players list, so both stay identical.
-  function buildPlayingToggleRow(p) {
+  // inWizard: the wizard's step 3, where a tap on Standby always seats
+  // (wizardSeat).
+  function buildPlayingToggleRow(p, inWizard) {
     var row = document.createElement("li");
     row.className = "roster-row" + (p.playing ? " is-playing" : "");
 
@@ -28668,14 +28716,46 @@
     playBtn.className = "btn-playing" + (p.playing ? " is-on" : "");
     playBtn.textContent = T(p.playing ? "players.playing" : "players.standby");
     playBtn.addEventListener("click", function () {
-      togglePlaying(p.id);
+      if (inWizard && !p.playing) wizardSeat(p.id);
+      else togglePlaying(p.id);
     });
     row.appendChild(playBtn);
 
     return row;
   }
+  // The wizard's Standby → Playing (2026-12-09, the review: with Winner Stays on and two at the table, Gérard's tap on
+  // "Standby" only moved Roger to the front of the line - the button still said Standby, so it looked broken): the
+  // player sits down; with both seats taken, the one seated last gives theirs up and is first in line - said.
+  function wizardSeat(id) {
+    var p = getPlayer(id);
+    if (!p || p.playing) return;
+    var queueActive = !quickCounterMode && state.currentGame.mode === "individual" && state.currentGame.queueEnabled;
+    var seated = activePlayers();
+    if (!queueActive || seated.length < 2) {
+      togglePlaying(id);
+      return;
+    }
+    // (the seat changed hands as ⇄ does it - swapSeat - without its banner or its second-race question: nothing is
+    // played yet, it's the setup)
+    var out = seated[seated.length - 1];
+    var i = state.players.indexOf(out), j = state.players.indexOf(p);
+    state.players[i] = p;
+    state.players[j] = out;
+    p.playing = true;
+    p.away = false;
+    p.balls = 0;
+    p.teamId = out.teamId;
+    out.playing = false;
+    out.balls = 0;
+    var line = effectiveQueue().filter(function (q) { return q.id !== out.id && q.id !== p.id; });
+    line.unshift(out);
+    saveQueue(line);
+    saveState();
+    renderAll();
+    showToast(T("wizard.seatSwapped", { name: p.name, out: out.name }), "🎱 ");
+  }
 
-  function renderPlayingToggleListInto(listEl, emptyText) {
+  function renderPlayingToggleListInto(listEl, emptyText, inWizard) {
     listEl.innerHTML = "";
     if (state.players.length === 0) {
       var hint = document.createElement("li");
@@ -28685,12 +28765,12 @@
       return;
     }
     state.players.forEach(function (p) {
-      listEl.appendChild(buildPlayingToggleRow(p));
+      listEl.appendChild(buildPlayingToggleRow(p, inWizard));
     });
   }
 
   function renderWizardPlayingList() {
-    renderPlayingToggleListInto(wizardPlayingList, T("wizard.noPlayersYet"));
+    renderPlayingToggleListInto(wizardPlayingList, T("wizard.noPlayersYet"), true);
     var playingCount = state.players.filter(function (p) {
       return p.playing;
     }).length;
@@ -28817,6 +28897,14 @@
       return p.playing;
     }).length;
     summaryRow(T("wizard.summaryPlayersPlaying"), T("wizard.summaryOfTotal", { playing: playingCount, total: state.players.length }));
+    // (🎱 Winner Stays said, on or off - 2026-12-09, the review: it came on by itself with a third player and the summary
+    // never said so)
+    if (state.currentGame.mode === "individual") {
+      var line = state.currentGame.queueEnabled ? effectiveQueue() : [];
+      summaryRow(T("wizard.summaryWinnerStays"), state.currentGame.queueEnabled
+        ? (line.length ? T("wizard.summaryWinnerStaysNext", { next: line[0].name }) : T("wizard.summaryWinnerStaysOn"))
+        : T("wizard.summaryWinnerStaysOff"));
+    }
     var rotationOn = Array.prototype.filter.call(wizardRotationEnabledRadios, function (r) {
       return r.checked;
     })[0].value === "yes";
