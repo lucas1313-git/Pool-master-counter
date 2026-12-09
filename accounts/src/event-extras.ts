@@ -5,6 +5,8 @@
 // time the trail is shown to someone allowed to see it - never stored in space_events, whose detail stays a short
 // code: never text a user typed, never a contact detail (src/space-store.ts SpaceEvent).
 import type { SqlDatabase } from './db.ts';
+import { ACTIVITY_ENRICHERS } from './activity.ts';
+import { mergeEvents } from './merge-events.ts';
 
 /** An event as the trail answers it (src/spaces.ts eventJson), with what a feature adds. */
 export interface EventOut {
@@ -20,17 +22,13 @@ export interface EventOut {
 /** Reads what it keeps about some of these events and sets their `info` (leaving the others alone). */
 export type EventEnricher = (db: SqlDatabase, events: EventOut[]) => Promise<void>;
 
-/** One per feature - add yours here. */
-const ENRICHERS: EventEnricher[] = [];
+/** One per feature - add yours here (each one adds to an event's info, never replaces what another put there). */
+const ENRICHERS: EventEnricher[] = [...ACTIVITY_ENRICHERS, mergeEvents];
 
 export async function enrichEvents(db: SqlDatabase, events: EventOut[]): Promise<void> {
   if (events.length === 0) return;
   for (const enrich of ENRICHERS) await enrich(db, events);
 }
 
-/** The id after `kind:` in an event's detail ("merge:abc" → "abc"), or null. */
-export function detailId(detail: string | null, kind: string): string | null {
-  if (!detail || !detail.startsWith(kind + ':')) return null;
-  const id = detail.slice(kind.length + 1).split(';')[0] ?? '';
-  return id === '' ? null : id;
-}
+/** (src/event-detail.ts - its own module, for the enrichers to import without a cycle) */
+export { detailId } from './event-detail.ts';

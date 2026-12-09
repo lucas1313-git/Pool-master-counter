@@ -10,7 +10,7 @@
 // AND phone as Bob's Luc: the same player automatically; a name matching a player of Bill's other Club: the
 // candidates, "This is them"; a candidate turned down ("No - a new player"); a hostile name as text; ✏️ contact
 // details changed (Bill manages every Club of the player) and refused (Luc also plays at Bob's) while the name
-// changes; 🔗 two players merged, a merge refused; the sessions and their games (seeded through the API), a game taken
+// changes; 🔗 two players merged (asked twice, naming both - 2026-12-09), a merge refused (not the owner of Bob's); the sessions and their games (seeded through the API), a game taken
 // back (a player sees no Take back and not the game), a new session and its label; the Leaderboard (the game taken back
 // not counted); ✉️ a manager invitation waiting in "Invitations for you" until Accept; 🤝 a hand-over offered,
 // declined, offered again and cancelled, offered and accepted (from the Club's own page, the owner's name said);
@@ -335,19 +335,26 @@ const poolDay = (ms) => new Date(ms - 5 * 3600 * 1000).toISOString().slice(0, 10
     await rosterButton(b, "Petey", "Merge…");
     await b.waitForSelector("#spaceCard form.player-merge", { timeout: 5000 }).catch(() => {});
     const mergeQ = await b.$eval("#spaceCard form.player-merge p", (p) => p.textContent).catch(() => "");
-    await b.select("#sp-merge-into", pet1);
-    await b.click("#spaceCard form.player-merge button[type=submit]");
+    // (2026-12-09, safe merges - tests/probe_merge_safety.js: nobody picked beforehand, both players' facts, then a
+    // second press naming both)
+    const mergeTwice = async (into) => {
+      await b.select("#sp-merge-into", into);
+      await b.waitForFunction(() => document.querySelectorAll("#spaceCard form.player-merge .merge-fact").length === 2, { timeout: 5000 }).catch(() => {});
+      await b.click("#spaceCard form.player-merge button[type=submit]");
+      await waitText(b, "#spaceCard form.player-merge p.status", /Every game of/);
+      await b.click("#spaceCard form.player-merge button[type=submit]");
+    };
+    await mergeTwice(pet1);
     s = await blockNote(b, "roster", /one player now/);
     rows = await rosterRows(b);
-    check("🔗 Petey → Merge…: asks in the page (“…It can't be undone.”), Pete picked: “Petey and Pete are one player now: Pete.” - Petey gone",
-      /^Is Petey the same person as another player\? .*It can't be undone\.$/.test(mergeQ) && s === "Petey and Pete are one player now: Pete." && !rows.some((x) => x.name === "Petey") && rows.some((x) => x.name === "Pete" && x.id === pet1), { mergeQ, s });
+    check("🔗 Petey → Merge…: asks in the page (“…It can be undone (↺ Un-merge) for 30 days.”), Pete picked and confirmed: “Petey and Pete are one player now: Pete. ↺ Un-merge is under Pete for 30 days.” - Petey gone",
+      /^Is Petey the same person as another player\? .*It can be undone \(↺ Un-merge\) for 30 days\.$/.test(mergeQ) && s === "Petey and Pete are one player now: Pete. ↺ Un-merge is under Pete for 30 days." && !rows.some((x) => x.name === "Petey") && rows.some((x) => x.name === "Pete" && x.id === pet1), { mergeQ, s });
     await rosterButton(b, "Lucas L", "Merge…");
     await b.waitForSelector("#spaceCard form.player-merge", { timeout: 5000 }).catch(() => {});
     const danaId = rows.find((x) => x.name === "Dana").id;
-    await b.select("#sp-merge-into", danaId);
-    await b.click("#spaceCard form.player-merge button[type=submit]");
+    await mergeTwice(danaId);
     s = await waitText(b, "#spaceCard form.player-merge p.status", /super manager/);
-    check("🔗 Lucas L into Dana: refused (Lucas plays at Bob's) - “One of them also plays in a Club you don't manage: only a super manager can merge them.”", s === "One of them also plays in a Club you don't manage: only a super manager can merge them.", s);
+    check("🔗 Lucas L into Dana: refused (Lucas plays at Bob's) - “Only the owner of every Club these players are on, or a super manager, can merge them or undo a merge. Ask the owner.”", s === "Only the owner of every Club these players are on, or a super manager, can merge them or undo a merge. Ask the owner.", s);
     await clickButton(b, "#spaceCard form.player-merge", "Cancel");
     check("…no dialog was used", !errors.some((e) => /a dialog/.test(e)));
 
@@ -402,7 +409,7 @@ const poolDay = (ms) => new Date(ms - 5 * 3600 * 1000).toISOString().slice(0, 10
     // ---- the Club's Leaderboard: the server's; the game taken back doesn't count ----
     await clickButton(b, block("leaderboard"), "Show the Leaderboard");
     await b.waitForSelector("#spaceCard table.board tbody tr", { timeout: 8000 }).catch(() => {});
-    const board = await b.evaluate(() => ({ help: (document.querySelector("#spaceCard [data-block=leaderboard] p.help") || {}).textContent, head: [...document.querySelectorAll("#spaceCard table.board th")].map((t) => t.textContent), rows: [...document.querySelectorAll("#spaceCard table.board tbody tr")].map((tr) => [...tr.children].map((td) => td.textContent)) }));
+    const board = await b.evaluate(() => ({ help: (document.querySelector("#spaceCard [data-block=leaderboard] p.help") || {}).textContent, head: [...document.querySelectorAll("#spaceCard table.board th")].map((t) => t.textContent), rows: [...document.querySelectorAll("#spaceCard table.board tbody tr")].map((tr) => [...tr.children].map((td) => (td.querySelector("bdi.who") || td).textContent)) }));
     const row = (n) => board.rows.find((r) => r[1] === n);
     check("Leaderboard: #, Player, Rating, Won, Lost, Win rate, All Clubs - Pete 1-1, Lucas L 1-0, Dana 0-1 (the game taken back not counted), Eve 0-0 “–”",
       board.head.join() === "#,Player,Rating,Won,Lost,Win rate,All Clubs" && row("Pete") && row("Pete")[3] === "1" && row("Pete")[4] === "1" && row("Lucas L")[3] === "1" && row("Lucas L")[4] === "0" && row("Dana")[3] === "0" && row("Dana")[4] === "1" && row("Eve")[5] === "–", board);

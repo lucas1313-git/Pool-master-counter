@@ -2085,7 +2085,8 @@
       truncated: d.methodGamesTruncated === true,
       players: listOf(d.players, function (p) {
         if (!isPlain(p) || !idOf(p.playerId) || typeof p.name !== "string") return null;
-        return { playerId: p.playerId, name: p.name.slice(0, 120), active: p.active !== false, games: numOr(p.games, 0), wins: numOr(p.wins, 0), losses: numOr(p.losses, 0),
+        return { playerId: p.playerId, name: p.name.slice(0, 120), wasName: typeof p.wasName === "string" ? p.wasName.slice(0, 120) : null,
+          active: p.active !== false, games: numOr(p.games, 0), wins: numOr(p.wins, 0), losses: numOr(p.losses, 0),
           winRate: numOr(p.winRate, 0), rating: numOr(p.rating, 400), ratingGames: numOr(p.ratingGames, 0), provisional: p.provisional !== false, onboarded: p.onboarded === true,
           club: clubOf(p.club),
           racesWon: numOr(p.racesWon, 0), skunkWins: numOr(p.skunkWins, 0), avgDominanceRatio: numOr(p.avgDominanceRatio, 0), lastPlayedAt: numOr(p.lastPlayedAt, null),

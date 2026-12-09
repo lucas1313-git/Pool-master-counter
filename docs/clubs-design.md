@@ -62,6 +62,9 @@ Careful: the app already has "club teams" (persistent teams credited from the wi
 - `players`: id, display name, `user_id` (an account, when linked), `email_norm` / `phone_norm` (for
   matching; visible only to super managers and the managers of the player's Clubs), created_by,
   created_at, `merged_into` (a player found to be the same as another: history follows).
+- `player_merges` (2026-12-09): each merge's journal, 30 days - what it moved, for ↺ Un-merge (the owner of every Club
+  involved, or a super manager, merges and un-merges); `player_aliases`: a merged player's old roster names, as long
+  as the Club, for the scoreboards (migration 0010; docs/clubs-api.md).
 - `club_players`: space_id, player_id, the name used in that Club, added_at, active - a Club's roster.
 - `club_sessions`: id, space_id, label, kind (`day` | `race` | `tournament` | `league` | `practice` | `import`),
   started_at, ended_at.

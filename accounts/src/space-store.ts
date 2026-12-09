@@ -10,10 +10,12 @@
 //     demotion or deletion landing between the route's check and the write can't be stepped around;
 //   * statements that belong together go in one db.batch() - one transaction on D1 and on Node.
 import { Buffer } from 'node:buffer';
+import { filterSql, NO_FILTER, purgeRenamesStatement, type EventFilter } from './activity.ts';
 import { newId, newInviteCode, newSpaceId, sha256Hex } from './crypto.ts';
 import type { SqlDatabase, SqlStatement } from './db.ts';
 import { CLUB_SCOPE, clubCountedStatements, purgeGraveyardOrphans, recountStatements } from './club-store.ts';
 import { importCleanupStatements } from './club-import.ts';
+import { mergeJournalCleanupStatements } from './player-merges.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -1767,8 +1769,12 @@ export type SpaceEventType =
   | 'club_player_added'
   /** renamed in the Club, taken off or put back on its roster, contact details changed (detail: "name", "inactive", "active", "contact") */
   | 'club_player_updated'
-  /** two players found to be one (target_player_id: who stays; detail "from:<player id>") */
+  /** two players found to be one (target_player_id: who stays). Since 2026-12-09 one per live Club either was on, detail
+   * "merge:<id>" (the journal, player_merges: names and game counts for the trail - src/merge-events.ts); before, one
+   * with no Club and detail "from:<player id>" */
   | 'players_merged'
+  /** ↺ a merge undone (2026-12-09): in the merge's live Clubs, detail "merge:<id>", target_player_id the player back */
+  | 'players_unmerged'
   /** an account linked to its player (from the account's side), or a link taken back by a super manager */
   | 'player_account_linked'
   | 'player_account_unlinked'
@@ -1850,17 +1856,22 @@ const EVENT_SELECT = `SELECT e.id, e.created_at, e.space_id, e.type, e.actor_use
     e.via_site_manager, e.target_user_id, tu.email AS target_email, tu.name AS target_name, e.target_player_id, e.detail
   FROM space_events e LEFT JOIN users au ON au.id = e.actor_user_id LEFT JOIN users tu ON tu.id = e.target_user_id`;
 
-/** A space's trail (or, with spaceId null, every space's), newest first, before event id `before`. */
+/**
+ * A space's trail (or, with spaceId null, every space's), newest first, before event id `before` - only the kinds,
+ * the actor and the target player `filter` names (src/activity.ts: /manage's and /admin's filters, finding A7).
+ */
 export async function listSpaceEvents(
   db: SqlDatabase,
   spaceId: string | null,
   before: number,
   limit: number,
+  filter: EventFilter = NO_FILTER,
 ): Promise<SpaceEventView[]> {
+  // (two statements, so a Club's trail reads its own index)
   const statement =
     spaceId === null
-      ? db.prepare(`${EVENT_SELECT} WHERE e.id < ?1 ORDER BY e.id DESC LIMIT ?2`).bind(before, limit)
-      : db.prepare(`${EVENT_SELECT} WHERE e.space_id = ?1 AND e.id < ?2 ORDER BY e.id DESC LIMIT ?3`).bind(spaceId, before, limit);
+      ? ((w) => db.prepare(`${EVENT_SELECT} WHERE e.id < ?1${w.sql} ORDER BY e.id DESC LIMIT ?2`).bind(before, limit, ...w.values))(filterSql(filter, 3))
+      : ((w) => db.prepare(`${EVENT_SELECT} WHERE e.space_id = ?1 AND e.id < ?2${w.sql} ORDER BY e.id DESC LIMIT ?3`).bind(spaceId, before, limit, ...w.values))(filterSql(filter, 4));
   return (await statement.all<SpaceEventView>()).results;
 }
 
@@ -2099,8 +2110,8 @@ export const SPACE_EVENT_RETENTION_MS = 365 * DAY;
  *     requests, invitations and links go with it); a few per run, the rest on the next;
  *   * forgets deletions (tombstones) older than 30 days, moving purged_seq up so devices that last
  *     synced before them read everything again; counts every space's size and documents again;
- *   * deletes decided requests / invitations / invitation requests and expired ones after a while, and
- *     year-old events.
+ *   * deletes decided requests / invitations / invitation requests and expired ones after a while,
+ *     year-old events, and merge journals past their 30 days (2026-12-09).
  */
 export async function cleanupSpaces(db: SqlDatabase, now: number): Promise<void> {
   const { results: due } = await db
@@ -2167,6 +2178,8 @@ export async function cleanupSpaces(db: SqlDatabase, now: number): Promise<void>
     // hand-overs past their 14 days; staged imports past theirs (and finished imports' summaries after 30)
     db.prepare('DELETE FROM space_handovers WHERE expires_at <= ?1').bind(now),
     ...importCleanupStatements(db, now),
+    // (a merge's journal after its 30 days: it can't be undone any more - its aliases stay with the Club)
+    ...mergeJournalCleanupStatements(db, now),
     db
       .prepare("DELETE FROM space_requests WHERE (status <> 'pending' AND decided_at <= ?1) OR created_at <= ?1")
       .bind(now - DECIDED_REQUEST_TTL_MS),
@@ -2178,6 +2191,8 @@ export async function cleanupSpaces(db: SqlDatabase, now: number): Promise<void>
       .prepare("DELETE FROM space_invite_requests WHERE (status <> 'pending' AND decided_at <= ?1) OR expires_at <= ?1")
       .bind(now - PURGE_AFTER_MS),
     db.prepare('DELETE FROM space_events WHERE created_at <= ?1').bind(now - SPACE_EVENT_RETENTION_MS),
+    // (renames as long as the trail that names them - src/activity.ts)
+    purgeRenamesStatement(db, now, SPACE_EVENT_RETENTION_MS),
   ]);
   // (🪦 Graveyard players their Club's purge left with nothing: removed for good)
   await purgeGraveyardOrphans(db);

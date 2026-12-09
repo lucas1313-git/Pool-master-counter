@@ -150,6 +150,12 @@ real SQLite pages; `test/club-imports.test.ts` - parsing a backup, staging, sugg
 one, duplicates, retries, limits, expiry, the automatic-match allowance, super managers; `test/club-permissions.test.ts`
 - the permission matrix of every new endpoint, other Clubs' ids (IDOR), cross-Club scopes, the ground rules. The
 smoke test's Clubs part 2 steps run the same on workerd + D1 (and check the ratings with `/admin/ratings/check`).
+Safe merges (2026-12-09): `test/merge-safety.test.ts` - only the owner of every Club involved (a deleted one too) or a
+super manager merges; never a linked player (an account, a member's scoreboard name) short of a super manager; the
+Activity line in every live Club with both names and counts; the journal and ↺ Un-merge (games, MVP marks, rosters,
+contact details and the account link back; the ratings exactly as before the merge; games since staying put; the
+refusals; 30 days and the nightly clean-up; the Graveyard's purge not held up); "merged from"; the scoreboards'
+aliases and removed names, 409 merged_name; the guards inside the transactions.
 
 Passkeys (2026-12-08): `test/passkeys.test.ts` with the software authenticator of `test/passkey-helpers.ts` (node:crypto
 keys, attestation "none" and assertions built by hand, ES256 and RS256) - registering (the password first, the options,
@@ -159,6 +165,13 @@ frame, no user verification or presence, a bad signature, another user handle, a
 (synced passkeys' 0 allowed), a used, expired, retired or other-kind challenge, an unconfirmed address, a disabled
 account, rename / remove and another user's passkey (the same 404), JSON-only and unexpected fields, the rate limits, the
 clean-up. The smoke test's passkey steps run on workerd + D1.
+
+🚩 Flags (2026-12-09, the signed-in night test): `test/flags.test.ts` - 'isolated' only with 3 live Clubs, 'burst' per
+table-hour (two tables at 25 an hour aren't flagged), each flag that points at a person with its people (a backup
+merged, games taken back by someone who didn't record them, players merged / contact details changed, a game starter's
+new names in one night), "✓ Looked at it" hiding a flag until new evidence arrives, the daily email listing only new
+flags (by Club number, nothing typed), "Approved by" after ✅; the smoke test reviews a flag on workerd + D1, and its
+cron runs the sweep. The pages: `node tests/probe_flags_admin.js` (port 5880).
 
 The pages against this backend, in a real browser: `node tests/probe_accounts_e2e.js` from the repo
 root (it starts and stops `npm run dev`'s server itself, on port 4911; see tests/README.md); passkeys with Chrome's
@@ -434,6 +447,13 @@ set through an emailed reset link. A site manager needs it (security review 2026
 | `passkeys` | `id` (UUID), `credential_id` (base64url, unique), `user_id`, `public_key` (COSE, base64url), `sign_count`, `transports`, `name`, `aaguid`, `backed_up` (synced), `created_at`, `last_used_at`; at most 10 per user (counted by the INSERT) |
 | `passkey_challenges` | `challenge_hash` (SHA-256), `kind` (`register` / `login`), `user_id` (registration only), `created_at`, `expires_at` (+5 min); taken with `DELETE ... RETURNING` (single use); expired ones go as new ones are made and in the daily clean-up |
 
+`migrations/0010_merge_journal.sql` (2026-12-09, safe merges - docs/clubs-api.md):
+
+| Table | What |
+|---|---|
+| `player_merges` | a merge's journal, 30 days (the daily clean-up deletes older rows): both players, their names and counted games then, the Clubs involved, the moved games, MVP marks and staged imports' choices, both players' roster rows, their account links and contact details as they were (read back by ↺ Un-merge only - never answered), `merged_by/at`, `undone_by/at`. Goes with either player (`ON DELETE CASCADE`) |
+| `player_aliases` | `(space_id, player_id)` → a merged player's name on that roster, its merge, when - as long as the Club, for the scoreboards (`aliases`, `409 merged_name`); gone with an un-merge |
+
 Isolation: everything a customer owns hangs off `accounts(id)` with `ON DELETE CASCADE`.
 `account_data` has the account id as the first part of its primary key, and `src/account-data.ts`
 (the only code that touches it) takes the account id as a required first argument and filters every
@@ -545,10 +565,17 @@ migrations/0006_clubs.sql  Clubs part 2: serials, players, rosters, sessions, ga
 src/clubs.ts               Clubs part 2 routes (/spaces/:id/players|sessions|games|leaderboard, /players, /imports,
                            /admin/super-managers, /admin/ratings) - docs/clubs-api.md
 src/club-store.ts          their SQL: players, matching, rosters, sessions, games, Leaderboard, histories, merges
+                           and un-merges (the journal written in the merge's own transaction)
+src/player-merges.ts       a merge read back: "merged from" on a roster, aliases, removed names, the journal's clean-up
+src/merge-events.ts        players_merged / players_unmerged in words for the Activity (event-extras.ts ENRICHERS)
+src/event-extras.ts, event-detail.ts  what an Activity line needs beyond its row (each feature's enricher)
+migrations/0010_merge_journal.sql  the merges' journal (30 days) and aliases
 src/club-ratings.ts        the one rating: the incremental replay (= replaying every game with js/lib/rating.js)
 src/club-import.ts         local backups: parsing, staging, suggestions, the merge's SQL
 src/club-validate.ts       the game record and the other Clubs part 2 inputs
 src/super-managers.ts      super managers (ADMIN_EMAILS bootstrap with the reset proof, named ones)
+src/club-flags.ts          🚩 the flags on a Club: details and people, ✓ Looked at it, the nightly sweep, the daily email
+migrations/0015_flag_reviews.sql  the flags' state (first seen, emailed, looked at) and the daily email's last time
 migrations/0007_passkeys.sql  passkeys and their challenges
 src/passkeys.ts            🔑 passkey routes (/passkeys...) around @simplewebauthn/server - docs/passkeys.md
 src/passkey-store.ts       their SQL: credentials (the cap, the counter's compare-and-set), single-use challenges

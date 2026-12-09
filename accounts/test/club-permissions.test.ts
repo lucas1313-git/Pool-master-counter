@@ -24,6 +24,9 @@ interface Case {
   prep?: (w: World, x: Base) => Promise<Record<string, string>>;
   req: (w: World, x: Base & Record<string, string>) => Req;
   expect: Expect;
+  /** The 403's error code when it isn't 'forbidden' (a merge by a manager: 'owner_only' - 2026-12-09). */
+  /** the 403's code: one for every role refused, or by role (the rest 'forbidden') */
+  error403?: string | Partial<Record<keyof Expect, string>>;
 }
 
 /** What every case starts from: two players on the Club's roster and a game between them. */
@@ -56,7 +59,14 @@ const CASES: Case[] = [
     req: (w) => ['POST', `${S(w)}/players`, { name: 'Newcomer', email: 'new@example.com', phone: '+15550107777' }],
     expect: { owner: 201, manager: 201, player: 403, outsider: 404, admin: 201 },
   },
-  { name: 'POST /spaces/:id/players/:pid/update', req: (w, x) => ['POST', `${S(w)}/players/${x.p1}/update`, { name: 'Lucky' }], expect: MANAGERS },
+  { name: 'POST /spaces/:id/players/:pid/update', req: (w, x) => ['POST', `${S(w)}/players/${x.p1}/update`, { active: false }], expect: MANAGERS },
+  // (a player with games here is renamed by the owner only - finding A13, 2026-12-09)
+  {
+    name: 'POST /spaces/:id/players/:pid/update (a rename of a player with games)',
+    req: (w, x) => ['POST', `${S(w)}/players/${x.p1}/update`, { name: 'Lucky' }],
+    expect: { owner: 200, manager: 403, player: 403, outsider: 404, admin: 200 },
+    error403: { manager: 'owner_only' },
+  },
   // sessions
   { name: 'GET /spaces/:id/sessions', req: (w) => ['GET', `${S(w)}/sessions`], expect: MEMBERS_READ },
   {
@@ -85,7 +95,19 @@ const CASES: Case[] = [
     name: 'POST /players/merge',
     prep: async (w) => ({ dup: await addPlayer(w.owner.client, w.spaceId, 'Luc twice') }),
     req: (_w, x) => ['POST', '/players/merge', { fromPlayerId: x.dup, intoPlayerId: x.p1 }],
-    expect: { owner: 200, manager: 200, player: 404, outsider: 404, admin: 200 },
+    // (2026-12-09, the signed-in night test: the owner of every Club involved, or a super manager - a manager no more)
+    expect: { owner: 200, manager: 403, player: 404, outsider: 404, admin: 200 },
+    error403: 'owner_only',
+  },
+  {
+    name: 'POST /players/merge/:mid/undo',
+    prep: async (w, x) => {
+      const dup = await addPlayer(w.owner.client, w.spaceId, 'Luc twice');
+      return { mergeId: (await w.owner.client.post('/players/merge', { fromPlayerId: dup, intoPlayerId: x.p1 })).json.mergeId };
+    },
+    req: (_w, x) => ['POST', `/players/merge/${x.mergeId}/undo`, {}],
+    expect: { owner: 200, manager: 403, player: 404, outsider: 404, admin: 200 },
+    error403: 'owner_only',
   },
   {
     name: 'POST /players/:pid/unlink',
@@ -158,7 +180,8 @@ describe('Clubs part 2 permission matrix', () => {
         if (role === 'signedOut') assert.equal(r.json.error, 'not_signed_in');
         if (role === 'unconfirmed') assert.equal(r.json.error, 'email_not_verified');
         if (expected === 404) assert.equal(r.json.error, 'not_found');
-        if (expected === 403 && role !== 'unconfirmed') assert.equal(r.json.error, 'forbidden', `${testCase.name} as ${role}`);
+        const want403 = typeof testCase.error403 === 'object' ? (testCase.error403[role as keyof Expect] ?? 'forbidden') : (testCase.error403 ?? 'forbidden');
+        if (expected === 403 && role !== 'unconfirmed') assert.equal(r.json.error, want403, `${testCase.name} as ${role}`);
       }
     });
   }
