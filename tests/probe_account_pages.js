@@ -803,10 +803,10 @@ const FAKE_TURNSTILE = `
     await go(pg, "signin");
     await sleep(300);
     let fr = await pg.evaluate(() => ({ lang: document.documentElement.lang, h1: document.querySelector("h1").textContent, title: document.title, label: document.querySelector("label[for=password]").textContent, button: document.querySelector("#form button[type=submit]").textContent, show: document.querySelector(".pw-toggle").textContent, aria: document.querySelector(".pw-toggle").getAttribute("aria-label"), back: document.querySelector(".acct-top a").textContent }));
-    check("French: sign in in French (Connexion, Mot de passe, Se connecter, Afficher, ← Retour au tableau de score), the title too", fr.lang === "fr" && fr.h1 === "Connexion" && fr.title === "Connexion - Pool Master Counter" && fr.label === "Mot de passe" && fr.button === "Se connecter" && fr.show === "Afficher" && fr.aria === "Afficher le mot de passe" && /Retour au tableau de score/.test(fr.back), fr);
+    check("French: sign in in French (Connexion, Mot de passe, Se connecter, Afficher, ← Retour au tableau de pointage), the title too", fr.lang === "fr" && fr.h1 === "Connexion" && fr.title === "Connexion - Pool Master Counter" && fr.label === "Mot de passe" && fr.button === "Se connecter" && fr.show === "Afficher" && fr.aria === "Afficher le mot de passe" && /Retour au tableau de pointage/.test(fr.back), fr);
     await submit(pg);
     e = await field(pg, "email");
-    check("French: an inline error in French (Saisissez votre adresse e-mail.)", e.error === "Saisissez votre adresse e-mail.", e);
+    check("French: an inline error in French (Saisissez votre adresse courriel.)", e.error === "Saisissez votre adresse courriel.", e);
     await type(pg, "#email", NEW_EMAIL);
     await type(pg, "#password", "wrong password here");
     await submit(pg);
@@ -823,7 +823,7 @@ const FAKE_TURNSTILE = `
     await submit(pg);
     await pg.waitForSelector("#check:not([hidden])", { timeout: 5000 }).catch(() => {});
     fr = await pg.evaluate(() => ({ h1: document.querySelector("h1").textContent, title: document.title, sentTo: document.getElementById("sentTo").textContent, bold: (document.querySelector("#sentTo strong") || {}).textContent, again: document.getElementById("resendBtn").textContent }));
-    check("French: signed up - “📧 Consultez vos e-mails”, the sentence in French with the address in bold, Le renvoyer", fr.h1 === "📧 Consultez vos e-mails" && fr.title === "📧 Consultez vos e-mails - Pool Master Counter" && fr.sentTo === "Nous avons envoyé un lien à nouveau@example.com. Cliquez dessus pour confirmer votre adresse, puis connectez-vous." && fr.bold === "nouveau@example.com" && fr.again === "Le renvoyer", fr);
+    check("French: signed up - “📧 Consultez vos courriels”, the sentence in French with the address in bold, Le renvoyer", fr.h1 === "📧 Consultez vos courriels" && fr.title === "📧 Consultez vos courriels - Pool Master Counter" && fr.sentTo === "Nous avons envoyé un lien à nouveau@example.com. Cliquez dessus pour confirmer votre adresse, puis connectez-vous." && fr.bold === "nouveau@example.com" && fr.again === "Le renvoyer", fr);
     if (OUT) await shot(pg, "signup_check_french");
     await go(pg, "signin");
     await sleep(300);
@@ -831,11 +831,11 @@ const FAKE_TURNSTILE = `
     await type(pg, "#password", "queue de billard");
     await submit(pg);
     fr = await pg.evaluate(() => ({ status: document.getElementById("status").textContent, button: document.getElementById("resendBtn").textContent }));
-    check("French: sign in before confirming - “Confirmez d'abord votre adresse e-mail…”, Renvoyer le lien", /^Confirmez d'abord votre adresse e-mail - nous vous avons envoyé un lien/.test(fr.status) && fr.button === "Renvoyer le lien", fr);
+    check("French: sign in before confirming - “Confirmez d'abord votre adresse courriel…”, Renvoyer le lien", /^Confirmez d'abord votre adresse courriel - nous vous avons envoyé un lien/.test(fr.status) && fr.button === "Renvoyer le lien", fr);
     await go(pg, "verify-email?token=verify-fr-1234");
     await sleep(300);
     fr = await pg.evaluate(() => ({ button: document.getElementById("confirmBtn").textContent, intro: document.getElementById("intro").textContent }));
-    check("French: the link's page - “Confirmer mon e-mail”", fr.button === "Confirmer mon e-mail" && /^Dernière étape/.test(fr.intro), fr);
+    check("French: the link's page - “Confirmer mon courriel”", fr.button === "Confirmer mon courriel" && /^Dernière étape/.test(fr.intro), fr);
 
     // ---- links as the page is addressed ----
     pg = await fresh();

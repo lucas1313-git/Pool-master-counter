@@ -238,7 +238,7 @@ const snap = (b, s) => ({ type: "state", state: s || STATE, tournament: null, bo
 
   page = await open(BASE, "?lang=french", 1920, 1080);
   v = await read(page);
-  check("lang=french: \"Course à 7\", \"Manche 6\" (the glossary's rack), \"Kim Lee casse\"", v.center === "Course à 7" && v.info === "8-Ball·Manche 6·Kim Lee casse", v);
+  check("lang=french: \"Premier à 7\", \"Manche 6\" (the glossary's rack), \"Kim Lee casse\"", v.center === "Premier à 7" && v.info === "8-Ball·Manche 6·Kim Lee casse", v);
   page = await open(BASE, "?lang=cantonese", 1920, 1080);
   v = await read(page);
   check("lang=cantonese: \"搶 7\", \"第 6 局\", \"Kim Lee 開波\"", v.center === "搶 7" && v.info === "8-Ball·第 6 局·Kim Lee 開波", v);

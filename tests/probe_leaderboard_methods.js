@@ -319,13 +319,13 @@ function raceLogs() {
     r = await read();
     const frBtn = await page.evaluate(() => document.querySelector('.leaderboard-method-btn[data-method="bestNights"]').textContent);
     c = await climb("Low");
-    check("...🧗 in French: \"" + c.first + "\", " + JSON.stringify(c.text.slice(0, 120)), c.first === "🧗 Comment grimper et pourquoi ici" && c.button === "← Retour" && /\n📋 Ce qui a mis Low au n° \d :\nLes 3 meilleures soirées :\n/.test(c.text), c);
+    check("...🧗 in French: \"" + c.first + "\", " + JSON.stringify(c.text.slice(0, 120)), c.first === "🧗 Comment grimper et pourquoi ici" && c.button === "← Retour" && /\n📋 Ce qui a mis Low au n° \d\s:\nLes 3 meilleures soirées\s:\n/.test(c.text), c);
     check("in French: \"" + frBtn + "\", \"" + r.toggle + "\", \"" + (r.rows[0] || {}).label + "\"", frBtn === "🌙 3 meilleures soirées" && r.toggle === "ⓘ Comment ce classement est calculé" && (r.rows[0] || {}).label === "meilleures soirées", r);
 
     // ---- back to the MVP score ----
     await pick("mvp");
     r = await read();
-    check("back to ⭐: the MVP board as before (" + names(r) + ")", r.active.join() === "mvp" && r.rows.every((x) => x.score === null) && r.toggle === "ⓘ Comment le score MVP est calculé", r);
+    check("back to ⭐: the MVP board as before (" + names(r) + ")", r.active.join() === "mvp" && r.rows.every((x) => x.score === null) && r.toggle === "ⓘ Comment le pointage global est calculé", r);
 
     // ---- races: Host's 25 races won, Star's 3 ----
     await page.evaluate((logs) => {
