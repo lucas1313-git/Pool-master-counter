@@ -8596,6 +8596,7 @@
     gsEl("gs-shot-clock").checked = !!state.currentGame.shotCounterEnabled;
     gsEl("gs-shot-beep").value = shotClockSeconds();
     gsEl("gs-practice").checked = noStatsMode;
+    gsEl("gs-hold-to-score").checked = holdToScorePref();
     gsEl("gs-track-events").checked = !!state.currentGame.trackEvents;
     gsRadio("gs-break-rule", state.currentGame.breakRule || "winner");
     syncGameSheet();
@@ -8642,6 +8643,7 @@
       shotClock: gsEl("gs-shot-clock").checked,
       shotBeep: gsNumber("gs-shot-beep", 30),
       practice: gsEl("gs-practice").checked,
+      holdToScore: gsEl("gs-hold-to-score").checked,
       trackEvents: gsEl("gs-track-events").checked,
       breakRule: gsRadioValue("gs-break-rule") || "winner"
     };
@@ -8712,6 +8714,11 @@
   function applyGameSheetWith(want) {
     var changes = [];
     var trackingChanged = false;
+    // ✋ hold to score: this device's own (not the game's)
+    if (typeof want.holdToScore === "boolean" && want.holdToScore !== holdToScorePref()) {
+      setHoldToScorePref(want.holdToScore);
+      changes.push(T(want.holdToScore ? "gameSheet.chHoldOn" : "gameSheet.chHoldOff"));
+    }
     // breaks, fouls & innings (P24): on, the tracker starts with the
     // breaker at the table
     if (typeof want.trackEvents === "boolean" && want.trackEvents !== !!state.currentGame.trackEvents) {
@@ -9425,6 +9432,7 @@
       ? T("fix.takeBackConfirm", { name: p.name, other: (game.opponentNames || []).join(", "), time: formatTimestamp(game.ts), from: from, to: from - 1 })
       : T("fix.takeBackConfirmCount", { name: p.name, from: from, to: from - 1 });
     confirmModal(msg, function () {
+      var withWin = takeBackSnapshot(game, p.id); // (↩ puts it back - keepTakeBack)
       if (game) {
         if (state.raceClosedPending && state.raceClosedPending.ts === game.ts) state.raceClosedPending = null;
         removeGamesEverywhere([game.ts]);
@@ -9432,6 +9440,7 @@
       }
       state.playerWins[p.id] = Math.max(0, (state.playerWins[p.id] || 0) - 1);
       fixScoreSaved(p);
+      keepTakeBack(withWin);
       trackAction("score_fixed", { kind: "minus", team: "no" });
     });
   }
@@ -9514,6 +9523,7 @@
       ? T("fix.takeBackConfirm", { name: name, other: (game.opponentNames || []).join(" & "), time: formatTimestamp(game.ts), from: from, to: from - 1 })
       : T("fix.takeBackConfirmCount", { name: name, from: from, to: from - 1 });
     confirmModal(msg, function () {
+      var withWin = takeBackSnapshot(game, null); // (↩ puts it back - keepTakeBack)
       var winnerIds = fixTeamMembers(id).map(function (p) { return p.id; });
       if (game) {
         if (state.raceClosedPending && state.raceClosedPending.ts === game.ts) state.raceClosedPending = null;
@@ -9525,6 +9535,7 @@
       fixTeamAdjust(id, -1);
       winnerIds.forEach(function (pid) { state.playerWins[pid] = Math.max(0, (state.playerWins[pid] || 0) - 1); });
       fixScoreSaved(id);
+      keepTakeBack(withWin);
       trackAction("score_fixed", { kind: "minus", team: "yes" });
     });
   }
@@ -11753,7 +11764,10 @@
     if (milestoneNames) state.raceClosedPending = { ts: ts, names: milestoneNames, count: milestoneCount, target: target };
     // (↩ Undo's last snapshot is from just before this win - see pushUndo)
     var undoTop = undoStack[undoStack.length - 1];
-    if (undoTop && !undoTop.createdTs) undoTop.createdTs = ts;
+    if (undoTop && !undoTop.createdTs) {
+      undoTop.createdTs = ts;
+      saveUndoSoon();
+    }
     trimGameHistory();
     if (!noStatsMode && !isTeam) {
       // Team Mode isn't rated at all (see applyMultiWayRatingResult's
@@ -11854,19 +11868,68 @@
   // puts the last one back exactly - after 3 racks, two undos leave the board
   // and the ratings as after rack 1; a Straight Pool game won at 100-87 comes
   // back at 99-87. Settings changed in between (the race, the rotation's
-  // games...) stay as they are. In memory only; a new session (a race won)
-  // starts over - a race won is taken back by its own snapshot (see
-  // restoreTournamentWinSnapshot).
+  // games...) stay as they are. A new session (a race won) starts over - a
+  // race won is taken back by its own snapshot (see
+  // restoreTournamentWinSnapshot). The last few are kept through a reload
+  // (saveUndoSoon).
   var UNDO_MAX = 20;
   var undoStack = [];
 
   function pushUndo(kind, playerId) {
+    undoStack.push(undoSnapshot(kind, playerId));
+    if (undoStack.length > UNDO_MAX) undoStack.shift();
+    saveUndoSoon();
+    renderBoardUndo();
+  }
+
+  // ↩ kept through a reload (2026-12-09, the review: Undo died on every reload - iOS reloads a tab left in the
+  // background, a phone locked at the table - with the score still on the board): the last UNDO_KEEP snapshots saved
+  // beside the board, fewer when they're big (each carries the night's game log) or the device is short of room - never
+  // more than UNDO_KEEP_CHARS, so the board's own save always has room; read back on a reload the same pool day only (a
+  // new night never undoes last week's).
+  var UNDO_KEY = "poolMasterCounter.undo.v1", UNDO_KEEP = 5, UNDO_KEEP_CHARS = 500000;
+  var undoSaveTimer = null;
+  function saveUndoSoon() {
+    if (undoSaveTimer) return;
+    // (after the action that pushed it is done - creditWin marks the snapshot with the game it made just after)
+    undoSaveTimer = setTimeout(function () {
+      undoSaveTimer = null;
+      saveUndoNow();
+    }, 0);
+  }
+  function saveUndoNow() {
+    for (var n = Math.min(UNDO_KEEP, undoStack.length); n > 0; n--) {
+      var json = JSON.stringify({ day: todayDateStr(), stack: undoStack.slice(-n) });
+      if (json.length > UNDO_KEEP_CHARS) continue;
+      try {
+        localStorage.setItem(UNDO_KEY, json);
+        return;
+      } catch (e) {}
+    }
+    try { localStorage.removeItem(UNDO_KEY); } catch (e) {}
+  }
+  function loadSavedUndo() {
+    try {
+      var kept = JSON.parse(localStorage.getItem(UNDO_KEY) || "null");
+      if (kept && kept.day === todayDateStr() && Array.isArray(kept.stack)) {
+        undoStack = kept.stack.filter(function (snap) { return snap && typeof snap.board === "string" && snap.ratings && typeof snap.ratings === "object"; });
+      } else if (kept) {
+        localStorage.removeItem(UNDO_KEY);
+      }
+    } catch (e) {
+      undoStack = [];
+    }
+    renderBoardUndo();
+  }
+
+  // The board as it is now, for ↩ to put back (see pushUndo)
+  function undoSnapshot(kind, playerId) {
     var ratings = {};
     activePlayers().forEach(function (p) {
       var key = findRatingKey(p.name) || p.name;
       ratings[key] = PLAYER_RATINGS[key] ? JSON.parse(JSON.stringify(PLAYER_RATINGS[key])) : null;
     });
-    undoStack.push({
+    return {
       kind: kind,
       playerId: playerId || null,
       // (the game this action creates, if it ends one - see creditWin)
@@ -11892,15 +11955,14 @@
         game: { gameType: state.currentGame.gameType, target: state.currentGame.target, unit: state.currentGame.unit, startedAt: state.currentGame.startedAt }
       }),
       ratings: ratings
-    });
-    if (undoStack.length > UNDO_MAX) undoStack.shift();
-    renderBoardUndo();
+    };
   }
 
   // The last action taken back. Returns its snapshot (null: nothing to undo).
   function undoLastAction() {
     var snap = undoStack.pop();
     if (!snap) return null;
+    saveUndoSoon();
     var b = JSON.parse(snap.board);
     b.players.forEach(function (was) {
       var p = getPlayer(was.id);
@@ -11943,6 +12005,7 @@
 
   function clearUndo() {
     undoStack = [];
+    saveUndoSoon();
     renderBoardUndo();
   }
 
@@ -11970,6 +12033,10 @@
     undoLastAction();
     // (📊 a game taken back - a point's ↩ is only a click)
     if (game) trackAction("game_undone", { kind: "game", via: "board" });
+    if (top.kind === "takeBack") {
+      showUndoneBanner(T("undo.takeBackUndone", { summary: top.summary || "" }));
+      return;
+    }
     showUndoneBanner(game ? game.summary : T(top.kind === "minus" ? "undo.minusFor" : "undo.plusFor", { name: who ? who.name : "" }));
   }
 
@@ -11999,6 +12066,11 @@
       }
     }
     retrogradeRatingsForGame(entry);
+    // (Winner Stays: the streak loses the rack taken back - 2026-12-09, the review saw "🔥 2 in a row" stay after −)
+    var streak = state.currentGame.queueStreak;
+    if (streak && (entry.winnerIds.indexOf(streak.id) !== -1 || (entry.isTeam && entry.teamId === streak.id))) {
+      state.currentGame.queueStreak = streak.count > 1 ? { id: streak.id, count: streak.count - 1 } : null;
+    }
     state.gameHistory.shift();
     state.gamesPlayedCount = Math.max(0, state.gamesPlayedCount - 1);
     applyRotationIfDue();
@@ -12022,18 +12094,54 @@
     // as it was - see pushUndo)
     var top = undoStack[undoStack.length - 1];
     if (top && top.createdTs === entry.ts) {
+      var withWin = takeBackSnapshot(entry, playerId);
       undoLastAction();
+      keepTakeBack(withWin);
       trackAction("game_undone", { kind: "game", via: "board" });
       showUndoneBanner(entry.summary);
       return;
     }
     confirmModal(T("confirm.undoWin", { summary: entry.summary }), function () {
+      var withWin = takeBackSnapshot(entry, playerId);
       var undone = retrogradeLastGame();
-      if (undone) trackAction("game_undone", { kind: "game", via: "board" });
+      if (undone) {
+        trackAction("game_undone", { kind: "game", via: "board" });
+        keepTakeBack(withWin);
+      }
       saveState();
       showToast(T("toast.undidGame", { summary: undone.summary }));
       renderAll();
     });
+  }
+  // − taken back by ↩ (2026-12-09, the review: after −, ↩ was greyed - a rack taken back by mistake couldn't be put
+  // back): the board with the win, kept on ↩'s stack as the take-back's own snapshot. Not in a Club: the game taken
+  // back is voided there (clubGamesTakenBack), and a voided game isn't brought back.
+  // (nor a game already filed into the players' stats - a race's last rack is, the moment it's won: the snapshot
+  // can't put it back there)
+  function takeBackSnapshot(entry, playerId) {
+    if (clubWrites() || !entry || gameFiledInStats(entry.ts)) return null;
+    var snap = undoSnapshot("takeBack", playerId);
+    snap.summary = entry.summary || "";
+    // (the ratings of the game's own players too - one may have left the table since)
+    (entry.winnerNames || []).concat(entry.opponentNames || []).forEach(function (n) {
+      var key = findRatingKey(n) || n;
+      if (!(key in snap.ratings)) snap.ratings[key] = PLAYER_RATINGS[key] ? JSON.parse(JSON.stringify(PLAYER_RATINGS[key])) : null;
+    });
+    return snap;
+  }
+  function gameFiledInStats(ts) {
+    return Object.keys(PLAYER_STATS).some(function (key) {
+      return (PLAYER_STATS[key].sessions || []).some(function (sess) {
+        return (sess.games || []).some(function (g) { return g && g.ts === ts; });
+      });
+    });
+  }
+  function keepTakeBack(snap) {
+    if (!snap) return;
+    undoStack.push(snap);
+    if (undoStack.length > UNDO_MAX) undoStack.shift();
+    saveUndoSoon();
+    renderBoardUndo();
   }
 
   // Auto-dismisses on its own after 5s if nobody closes it by hand first -
@@ -12255,28 +12363,57 @@
     // (✋ hold to score: a finger's own tap never wins the rack there - the hold does, see startScoreHold; a key
     // press, with no finger down, still does)
     if (holdToScoreOn() && e.detail !== 0) {
-      if (Date.now() - scoreHoldFiredAt > 1500) scoreHoldHint();
+      if (Date.now() - scoreHoldFiredAt > RACK_COOLDOWN_MS) scoreHoldHint();
       return true;
     }
     var tapNow = Date.now();
     if (tapNow - lastRackTapAt < RACK_TAP_GAP_MS) return true;
+    // (a rack just won by a finger: the next one waits out the cool-down - rackCoolingDown)
+    if (rackCoolingDown()) return true;
     lastRackTapAt = tapNow;
+    lastFingerRackAt = tapNow;
     return false;
   }
+  // ⏳ One rack at a time (2026-12-09, the review: Kayla's two holds a tenth of a second apart scored two racks and sent
+  // two people off the table): after a rack won by a finger - a hold, or a tap where taps score - the next finger's rack
+  // waits RACK_COOLDOWN_MS, said once if tried. Undo, ✏️ Fix a score, the keypad and the voice aren't held up.
+  var RACK_COOLDOWN_MS = 1500;
+  var lastFingerRackAt = 0, rackCooldownSaidAt = 0;
+  function rackCoolingDown() {
+    if (Date.now() - lastFingerRackAt >= RACK_COOLDOWN_MS) return false;
+    if (Date.now() - rackCooldownSaidAt > RACK_COOLDOWN_MS) {
+      rackCooldownSaidAt = Date.now();
+      showToast(T("toast.rackCooldown"), "⏳ ");
+    }
+    return true;
+  }
   // ---- ✋ Hold to score (2026-12-09, the owner: "In bar mode and in my phone I want a timeout of 1/2 second on
-  // clicking score so I don't pocket click"): on the 🍺 bar board, and on a phone on the usual board, a rack is won by
-  // keeping the finger down half a second on what wins it (a card's +, its number - on the bar board its + alone) - a brush
-  // of the screen in a pocket, or a quick tap, does nothing but say so. While the finger is down the card fills
+  // clicking score so I don't pocket click"): on the 🍺 bar board, and on a touch screen on the usual board, a rack is
+  // won by keeping the finger down half a second on what wins it (a card's +, its number - on the bar board its + alone) -
+  // a brush of the screen in a pocket, or a quick tap, does nothing but say so. While the finger is down the card fills
   // (css .hold-arming); at half a second the rack is in, the finger still down. Lifted, slid away or cancelled
-  // before: nothing. A points game keeps its quick taps (a run is many of them); so does Just a counter. ----
-  var SCORE_HOLD_MS = 500, SCORE_HOLD_SLIP_PX = 14;
+  // before: nothing. A points game keeps its quick taps (a run is many of them); so does Just a counter.
+  // (Later that day, the review: a tablet on the rail is brushed like a phone - every touch screen holds now, not only
+  // phone-sized ones; a thumb wobbles 8 to 14 px while held - SCORE_HOLD_SLIP_PX 24; and ⚙️ 🎱 Current game settings ›
+  // ✋ Hold to score turns it off on this device, the bar board included.) ----
+  var SCORE_HOLD_MS = 500, SCORE_HOLD_SLIP_PX = 24;
+  var HOLD_TO_SCORE_KEY = "poolMasterCounter.holdToScore.v1";
   var scoreHold = null, scoreHoldFiredAt = 0, scoreHoldHintAt = 0;
-  function onAPhone() {
-    var coarse = !!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
-    return coarse && Math.min(window.screen.width || 0, window.screen.height || 0) <= 500;
+  function onATouchScreen() {
+    return !!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+  }
+  // this device's choice: on unless turned off ("0")
+  function holdToScorePref() {
+    try { return localStorage.getItem(HOLD_TO_SCORE_KEY) !== "0"; } catch (e) { return true; }
+  }
+  function setHoldToScorePref(on) {
+    try {
+      if (on) localStorage.removeItem(HOLD_TO_SCORE_KEY);
+      else localStorage.setItem(HOLD_TO_SCORE_KEY, "0");
+    } catch (e) {}
   }
   function holdToScoreOn() {
-    return !quickCounterMode && state.currentGame.unit === "rack" && (barMode || onAPhone());
+    return !quickCounterMode && state.currentGame.unit === "rack" && holdToScorePref() && (barMode || onATouchScreen());
   }
   // what a finger put down here would score with: the +, the number (when it wins the rack) - on the 🍺 bar board the
   // + alone (2026-12-09: its card and number score nothing there)
@@ -12314,7 +12451,9 @@
       // (the board may have been drawn again under the finger: what's there now)
       var now = document.contains(el) ? el : scoreHoldTarget(document.elementFromPoint(hold.x, hold.y));
       if (!now || now.disabled) return;
+      if (rackCoolingDown()) return; // (⏳ a rack just won: this hold scores nothing)
       scoreHoldFiredAt = Date.now();
+      lastFingerRackAt = scoreHoldFiredAt;
       try { if (navigator.vibrate) navigator.vibrate(25); } catch (err) {}
       now.click(); // (the code's own click: the handlers take it as the rack won - rackTapBounced lets it through)
     }, SCORE_HOLD_MS);
@@ -53550,6 +53689,7 @@
   // Leaderboard popping up over it then (nor over a game the front page
   // just started).
   analyticsWatchReset(); // (📊 the board as the app opened - what changes from here is told)
+  loadSavedUndo(); // (↩ kept through the reload - saveUndoSoon)
   if (startIntent) runStartIntent(startIntent);
   if (!navStart() && !startIntent) maybeAutoShowLeaderboard();
   releaseAnalyticsLoadView(); // (📊 the page's own page view, with the screen just opened)

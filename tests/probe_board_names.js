@@ -210,8 +210,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const sides = await page.evaluate(() => { const s = JSON.parse(localStorage.getItem("poolMasterCounter.state.v2")); const t = { A: [], B: [] }; s.players.filter((p) => p.playing).forEach((p) => { if (t[p.teamId]) t[p.teamId].push(p.name); }); return t; });
     check("👥 Teams, Ann then Bob brought in: one each to A and B - A " + sides.A.join(" & ") + " v B " + sides.B.join(" & "), sides.A.length === 2 && sides.B.length === 2, sides);
 
-    // ---- a double tap on + (two real taps 300 ms apart): one rack; another a second later: a second rack ----
+    // ---- a double tap on + (two real taps 300 ms apart): one rack; another after the pause: a second rack ----
+    // (where taps score: this touch tablet holds to score since 2026-12-09 - ✋ Hold to score turned off here; and one
+    // rack at a time - the next finger's rack waits 1.5 s - tests/probe_hold_undo.js)
     await page.click("#btn-players-sheet-done").catch(() => {});
+    await page.evaluate(() => localStorage.setItem("poolMasterCounter.holdToScore.v1", "0"));
     await sleep(400);
     const gamesNow = () => page.evaluate(() => JSON.parse(localStorage.getItem("poolMasterCounter.state.v2")).gameHistory.length);
     const g0 = await gamesNow();
@@ -222,10 +225,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await sleep(900);
     const g1 = await gamesNow();
     await page.evaluate(() => { const x = document.querySelector("#milestone-overlay:not(.hidden) #btn-milestone-close"); if (x) x.click(); });
+    await sleep(500);
     await page.mouse.click(pt.x, pt.y);
     await sleep(900);
     const g2 = await gamesNow();
-    check("a double tap on + (300 ms apart): one rack (" + g0 + " → " + g1 + "); a tap a second later: another (" + g2 + ")", g1 === g0 + 1 && g2 === g1 + 1, { g0, g1, g2 });
+    await page.evaluate(() => localStorage.removeItem("poolMasterCounter.holdToScore.v1"));
+    check("a double tap on + (300 ms apart): one rack (" + g0 + " → " + g1 + "); a tap after the 1.5 s pause: another (" + g2 + ")", g1 === g0 + 1 && g2 === g1 + 1, { g0, g1, g2 });
 
     // ---- 🔍 Show all › 🏆 Leaderboard › ▶️ Back to the Game: the board, not the full page ----
     await page.evaluate(() => document.querySelectorAll("#milestone-overlay:not(.hidden) #btn-milestone-close").forEach((b) => b.click()));

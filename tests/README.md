@@ -891,6 +891,12 @@ Not part of the app - helpers for testing and for running this machine's own cop
   with theirs; Escape: nothing); the wizard's and the Players panel's Add on a name on the list empty the box and say
   why (the wizard takes them in) - the next name never runs into it; the 👥 Players sheet says a Graveyard name in
   words; no page errors. `node tests/probe_names_fix.js [screenshot dir]`.
+- **probe_hold_undo.js** — ✋ hold on every touch screen, ⏳ one rack at a time, ↩ kept (2026-12-09, the review), its
+  own server on 4794: a touch tablet scores nothing on a quick tap and a rack on a hold; two holds a tenth of a second
+  apart score one rack ("One rack at a time"), another after the pause the next; 🎱 Current game settings › ✋ Hold to
+  score off makes taps score (kept on the device), on again holds; a desktop mouse scores on a click; ↩ Undo survives a
+  reload and takes the rack back; a card's − (asked) can be put back by ↩ ("… - back on the board"); no page errors.
+  `node tests/probe_hold_undo.js [screenshot dir]`.
 - **probe_night_play.js** — ▶ Play in 🧊 The night in 3D (2026-12-04, "what we need is the actual
   visualisations to be drawn progressively and animated"; "the 3d animation is going too fast"; then
   2026-12-05, game by game: "the 3d animation should show every game ... the game number ... 0 of 5 1 of

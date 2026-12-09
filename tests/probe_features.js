@@ -116,7 +116,8 @@ const ONLY_ON = { tournament: ["tournaments", "fixScore", "backup"], league: ["l
   const fullMenu = await menuKeys();
   check("☰ Menu has everything, and 🧩 Features in Settings - 🎤 Voice Control no longer (2026-12-07; 🛠 Manage sessions, where there are accounts)", ["menu.newGame", "menu.players", "menu.tournament", "menu.league", "menu.challonge", "menu.standings", "menu.stats", "menu.dayReport", "menu.endNight", "menu.camera", "menu.recording", "menu.highlights", "menu.features", "menu.audioScore", "menu.sounds", "menu-theme-select", "menu-language-select", "menu.backup", "menu.multiTables", "menu.wizard", "menu.help", "menu.allSettings"].every((k) => fullMenu.indexOf(k) !== -1) && fullMenu.indexOf("menu.voiceControl") === -1, fullMenu);
   const fullQuick = await quickItems();
-  check("⚙️ Quick settings as before (☰ Menu, ↩ Undo, 👥 Players, 📋 Current Session, 🎱 Current game settings) - not Basic's own buttons", JSON.stringify(fullQuick.filter((id) => id !== "btn-voice-hold")) === '["btn-board-menu","btn-board-undo","btn-board-players","btn-board-session","btn-board-game"]', fullQuick);
+  // (🍺 Bar mode since 2026-12-09; ⏹ Stop the race only while a race has games in it)
+  check("⚙️ Quick settings as before (☰ Menu, ↩ Undo, 👥 Players, 🍺 Bar mode, 📋 Current Session, 🎱 Current game settings) - not Basic's own buttons", JSON.stringify(fullQuick.filter((id) => id !== "btn-voice-hold" && id !== "btn-board-stop-race")) === '["btn-board-menu","btn-board-undo","btn-board-players","btn-board-bar-mode","btn-board-session","btn-board-game"]', fullQuick);
 
   // ---- ☰ Menu › 🧩 Features: the panel ----
   await openFeatures();
@@ -157,7 +158,7 @@ const ONLY_ON = { tournament: ["tournaments", "fixScore", "backup"], league: ["l
   const basicMenu = await menuKeys();
   check("Basic, ☰ Menu: New game, End night, Features, Backup, Help", JSON.stringify(basicMenu) === JSON.stringify(["menu.newGame", "menu.endNight", "menu.features", "menu.backup", "menu.help"]), basicMenu);
   const basicQuick = await quickItems();
-  check("Basic, ⚙️ Quick settings: ☰ Menu, ↩ Undo, ✏️ Fix a score, ▶️ New game, 🌙 Tonight, 👥 Players - no 📋 / 🎱 / 🎤", JSON.stringify(basicQuick) === '["btn-board-menu","btn-board-undo","btn-board-fix-score","btn-board-new-game","btn-board-end-night","btn-board-players"]', basicQuick);
+  check("Basic, ⚙️ Quick settings: ☰ Menu, ↩ Undo, ✏️ Fix a score, ▶️ New game, 🌙 Tonight, 👥 Players, 🍺 Bar mode - no 📋 / 🎱 / 🎤", JSON.stringify(basicQuick.filter((id) => id !== "btn-board-stop-race")) === '["btn-board-menu","btn-board-undo","btn-board-fix-score","btn-board-new-game","btn-board-end-night","btn-board-players","btn-board-bar-mode"]', basicQuick);
   // (the game sheet has no button in Basic - opened from code, its extras are gone)
   await page.evaluate(() => document.getElementById("btn-board-game").click()); await sleep(300);
   const sheet = await page.evaluate(() => {

@@ -183,7 +183,8 @@ function board(game) {
     const beforeYes = await games(bar);
     await bar.evaluate(() => document.getElementById("btn-confirm-modal-ok").click());
     await sleep(700);
-    check("...after a reload (↩ has nothing to undo): − asks “Take back Bob's win over Ann…?” - nothing gone before the yes", undoOff && /Take back Bob's win over Ann/.test(asked) && beforeYes === 1, { undoOff, asked, beforeYes });
+    // (↩ is kept through a reload since 2026-12-09 - tests/probe_hold_undo.js; the − asks all the same)
+    check("...after a reload (↩ kept): − asks “Take back Bob's win over Ann…?” - nothing gone before the yes", !undoOff && /Take back Bob's win over Ann/.test(asked) && beforeYes === 1, { undoOff, asked, beforeYes });
     check("...yes: the rack is gone - no game, Bob back to 0, his − greyed again", (await games(bar)) === 0 && (await wins(bar, "Bob")) === 0 && (await minusOn(bar)).length === 0, { games: await games(bar), bob: await wins(bar, "Bob") });
     // ⇄ Switch player: "who plays instead"
     await bar.evaluate(() => [...document.querySelectorAll("#scoreboard .player-panel.card-v2")].find((c) => /Ann/.test(c.querySelector(".player-name").textContent)).querySelector(".bar-foot .card-swap-btn").click());
