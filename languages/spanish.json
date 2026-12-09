@@ -4560,6 +4560,8 @@
   "club.voidNeedsManager": "Esa partida sigue contando en {{name}}: un encargado tiene que anularla allí.",
   "club.gamesNotSent": "No se pudieron enviar {{n}} partidas a {{name}}: esta cuenta ya no puede registrar allí.",
   "club.gamesNotSentOne": "No se pudo enviar 1 partida a {{name}}: esta cuenta ya no puede registrar allí.",
+  "club.renameOwnerOnly": "Renombrado en este marcador. En {{name}} solo el dueño puede renombrar a un jugador que tiene partidas.",
+  "club.renameReserved": "Renombrado en este marcador. {{name}} reserva ese nombre para un miembro o un jugador reciente: el nombre en el club no cambia.",
   "club.thatClub": "ese club",
   "manage.addPlayersTitle": "➕ Añadir jugadores",
   "manage.addPlayersHelp": "Basta con un nombre: no hace falta correo ni teléfono. Cada jugador entra en la lista de jugadores de este Club y en su marcador.",

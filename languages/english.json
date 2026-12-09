@@ -4560,6 +4560,8 @@
   "club.voidNeedsManager": "That rack still counts in {{name}}: a manager has to take it back there.",
   "club.gamesNotSent": "{{n}} games couldn't be sent to {{name}}: this account can't record there any more.",
   "club.gamesNotSentOne": "1 game couldn't be sent to {{name}}: this account can't record there any more.",
+  "club.renameOwnerOnly": "Renamed on this board. In {{name}} only the owner can rename a player who has games.",
+  "club.renameReserved": "Renamed on this board. {{name}} keeps that name for a member or a recent player, so the Club's name stays.",
   "club.thatClub": "that Club",
   "manage.addPlayersTitle": "➕ Add players",
   "manage.addPlayersHelp": "A name is enough - no email or phone number needed. Each player goes on this Club's roster and on its scoreboard.",

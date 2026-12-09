@@ -4560,6 +4560,8 @@
   "club.voidNeedsManager": "Bilang pa rin ang rack na iyon sa {{name}}: kailangang bawiin ito ng isang manager doon.",
   "club.gamesNotSent": "Hindi naipadala ang {{n}} laro sa {{name}}: hindi na makapagtala roon ang account na ito.",
   "club.gamesNotSentOne": "Hindi naipadala ang 1 laro sa {{name}}: hindi na makapagtala roon ang account na ito.",
+  "club.renameOwnerOnly": "Napalitan ang pangalan sa scoreboard na ito. Sa {{name}}, ang may-ari lang ang puwedeng magpalit ng pangalan ng manlalarong may mga laro.",
+  "club.renameReserved": "Napalitan ang pangalan sa scoreboard na ito. Nakalaan ang pangalang iyan sa {{name}} para sa isang miyembro o bagong manlalaro, kaya hindi nagbago ang pangalan sa club.",
   "club.thatClub": "club na iyon",
   "manage.addPlayersTitle": "➕ Magdagdag ng mga manlalaro",
   "manage.addPlayersHelp": "Sapat na ang pangalan - hindi kailangan ng email o numero ng telepono. Napupunta ang bawat manlalaro sa roster ng Club na ito at sa scoreboard nito.",

@@ -4560,6 +4560,8 @@
   "club.voidNeedsManager": "Cette manche compte encore dans {{name}} : un gérant doit l’annuler là-bas.",
   "club.gamesNotSent": "{{n}} parties n’ont pas pu être envoyées à {{name}} : ce compte ne peut plus y enregistrer.",
   "club.gamesNotSentOne": "1 partie n’a pas pu être envoyée à {{name}} : ce compte ne peut plus y enregistrer.",
+  "club.renameOwnerOnly": "Renommé sur ce tableau. Dans {{name}}, seul le propriétaire peut renommer un joueur qui a des parties.",
+  "club.renameReserved": "Renommé sur ce tableau. {{name}} réserve ce nom à un membre ou à un joueur récent : le nom dans le club ne change pas.",
   "club.thatClub": "ce club",
   "manage.addPlayersTitle": "➕ Ajouter des joueurs",
   "manage.addPlayersHelp": "Un nom suffit : ni courriel ni numéro de téléphone. Chaque joueur va dans la liste des joueurs de ce Club et sur son tableau de pointage.",

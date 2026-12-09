@@ -4560,6 +4560,8 @@
   "club.voidNeedsManager": "嗰局喺 {{name}} 仲計緊：要經理喺嗰度取消。",
   "club.gamesNotSent": "有 {{n}} 場比賽送唔到去 {{name}}：呢個帳戶已經唔可以喺嗰度記錄。",
   "club.gamesNotSentOne": "有 1 場比賽送唔到去 {{name}}：呢個帳戶已經唔可以喺嗰度記錄。",
+  "club.renameOwnerOnly": "已經喺呢個記分板改咗名。喺 {{name}}，只有會長先可以改有對局紀錄嘅球員個名。",
+  "club.renameReserved": "已經喺呢個記分板改咗名。{{name}} 將呢個名留咗俾一個會員或者最近嘅球員，所以球會入面個名唔變。",
   "club.thatClub": "嗰個球會",
   "manage.addPlayersTitle": "➕ 加玩家",
   "manage.addPlayersHelp": "有名就得 - 唔使電郵或者電話號碼。每個球員都會加入呢個 Club 嘅球員名單同埋佢嘅計分板。",

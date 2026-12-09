@@ -7118,9 +7118,13 @@
     clubApi().updatePlayer(id, { name: newName }, sp.id).then(function (p) {
       if (p) clubRosterPut(mem, p);
       clubRosterSave(mem);
-    }, function () {
+    }, function (e) {
       mem.alias[clubKey(newName)] = id;
       clubRosterSave(mem);
+      // (✏️ finding A13, 2026-12-09: a player with games is renamed in the Club by its owner only, and never onto a
+      // name kept from reuse - the board keeps its name, pointed at the same player, and says the Club didn't change)
+      if (e && e.code === "owner_only") showToast(T("club.renameOwnerOnly", { name: clubNameFor(sp.id) }));
+      else if (e && e.code === "name_reserved") showToast(T("club.renameReserved", { name: clubNameFor(sp.id) }));
     });
   }
 
