@@ -7072,6 +7072,11 @@
       var minusBtn = ballControls.firstElementChild;
       minusBtn.classList.add("card-minus");
       plusZone.appendChild(minusBtn);
+    } else if (!barMode && state.currentGame.unit === "rack") {
+      // (2026-12-09, the owner: "i still need a minus button on the bar score card to remove wins ... phone or tablet I
+      // NEED IT": a one-rack game's card has its − too - this player's last win taken back, asked first, as ✏️ Fix a
+      // score's − does it; greyed until they have one. The bar board has its own, in the card's foot.)
+      plusZone.appendChild(buildWinMinus(T("fix.minusAria", { name: player.name }), (state.playerWins[player.id] || 0) > 0, function () { fixScoreTakeBack(player); }));
     }
     plusZone.appendChild(ballControls.lastElementChild);
 
@@ -7085,16 +7090,8 @@
       var foot = document.createElement("div");
       foot.className = "bar-foot";
       foot.appendChild(swap);
-      var barMinus = document.createElement("button");
-      barMinus.type = "button";
+      var barMinus = buildWinMinus(T("fix.minusAria", { name: player.name }), state.currentGame.unit === "rack" && (state.playerWins[player.id] || 0) > 0, function () { fixScoreTakeBack(player); });
       barMinus.className = "bar-minus";
-      barMinus.textContent = "−";
-      barMinus.setAttribute("aria-label", T("fix.minusAria", { name: player.name }));
-      barMinus.disabled = state.currentGame.unit !== "rack" || !(state.playerWins[player.id] > 0) || cloudViewOnly() || (networkMode === "guest" && !networkHostConnected);
-      barMinus.addEventListener("click", function (e) {
-        e.stopPropagation();
-        fixScoreTakeBack(player);
-      });
       foot.appendChild(barMinus);
       foot.appendChild(plusZone);
       panel.appendChild(foot);
@@ -7327,6 +7324,9 @@
       minus.disabled = opponentEmpty || networkBlocked;
       minus.addEventListener("click", function () { teamScore(teamId, -1); });
       plusZone.appendChild(minus);
+    } else if (state.currentGame.unit === "rack") {
+      // (a one-rack game: the team's last win taken back, asked first - fixTeamTakeBack; 2026-12-09, "I NEED IT")
+      plusZone.appendChild(buildWinMinus(T("teams.minusAria", { team: name.textContent }), fixTeamWins(teamId) > 0, function () { fixTeamTakeBack(teamId); }));
     }
     var plus = document.createElement("button");
     plus.type = "button";
@@ -7339,9 +7339,32 @@
       teamScore(teamId, 1);
     });
     plusZone.appendChild(plus);
-    panel.appendChild(plusZone);
+    // (🍺 the bar board: the team's − and + in the card's foot, as a player's card has them)
+    if (barMode) {
+      var teamFoot = document.createElement("div");
+      teamFoot.className = "bar-foot team-foot";
+      teamFoot.appendChild(plusZone);
+      panel.appendChild(teamFoot);
+    } else {
+      panel.appendChild(plusZone);
+    }
 
     return panel;
+  }
+  // A card's − for a one-rack game: the last win taken back (asked first - the caller's takeBack), greyed until there's
+  // one, or on a device that only watches
+  function buildWinMinus(aria, hasWin, takeBack) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.className = "btn-ball minus card-minus card-win-minus";
+    b.textContent = "−";
+    b.setAttribute("aria-label", aria);
+    b.disabled = !hasWin || cloudViewOnly() || (networkMode === "guest" && !networkHostConnected);
+    b.addEventListener("click", function (e) {
+      e.stopPropagation();
+      takeBack();
+    });
+    return b;
   }
 
   // The team's +/−: for the picked player (see the credit row), or -

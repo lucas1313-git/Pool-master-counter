@@ -205,7 +205,23 @@ function board(game) {
     await desk.mouse.click(at.x, at.y);
     await sleep(700);
     check("a tablet-size screen, the usual board: a click on + scores as before", (await games(desk)) === 1 && (await lastWinner(desk)) === "Ann", await games(desk));
-    check("...and no − on the usual board's cards", (await desk.evaluate(() => [...document.querySelectorAll("#scoreboard .bar-minus")].filter((m) => m.getClientRects().length > 0).length)) === 0);
+    // (2026-12-09, the owner: "i still need a minus button on the bar score card to remove wins ... phone or tablet I NEED
+    // IT": a one-rack game's card on the usual board has its − too - the player's last win taken back, asked first)
+    const winMinus = (page) => page.evaluate(() => [...document.querySelectorAll("#scoreboard .player-panel.card-v2")].map((c) => {
+      const m = c.querySelector(".card-plus-zone .card-win-minus");
+      return c.querySelector(".player-name-text").textContent.trim() + ":" + (!m || !m.getClientRects().length ? "none" : m.disabled ? "greyed" : "on");
+    }).join());
+    check("...a tablet, the usual board: a − on each card - Ann's works (she has a win), Bob's greyed", (await winMinus(desk)) === "Ann:on,Bob:greyed", await winMinus(desk));
+    if (OUT) await desk.screenshot({ path: path.join(OUT, "minus_tablet.png") });
+    await desk.evaluate(() => [...document.querySelectorAll("#scoreboard .player-panel.card-v2")].find((c) => /Ann/.test(c.querySelector(".player-name-text").textContent)).querySelector(".card-win-minus").click());
+    await sleep(500);
+    const deskAsk = await desk.evaluate(() => { const o = document.getElementById("confirm-modal-overlay"); return o && !o.classList.contains("hidden") ? o.textContent.replace(/\s+/g, " ").trim() : ""; });
+    await desk.evaluate(() => document.getElementById("btn-confirm-modal-ok").click());
+    await sleep(700);
+    check("...Ann's −: asks “Take back Ann's win over Bob…?”, then the win is gone - no game, her − greyed", /Take back Ann's win over Bob/.test(deskAsk) && (await games(desk)) === 0 && (await winMinus(desk)) === "Ann:greyed,Bob:greyed", { deskAsk, games: await games(desk), minus: await winMinus(desk) });
+    check("...and no bar-board foot there", (await desk.evaluate(() => [...document.querySelectorAll("#scoreboard .bar-minus, #scoreboard .bar-foot")].filter((m) => m.getClientRects().length > 0).length)) === 0);
+    const phoneMinus = await winMinus(ph);
+    check("...the phone's usual board too: a − on each card (Bob has a win there: his works)", /Bob:on/.test(phoneMinus) && /Ann:/.test(phoneMinus) && !/none/.test(phoneMinus), phoneMinus);
     const deskBar = await device(DESK, null, true);
     at = await spot(deskBar, "Bob", "card");
     await deskBar.mouse.move(at.x, at.y);

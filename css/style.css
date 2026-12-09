@@ -14483,6 +14483,27 @@ body.bar-mode .player-panel.card-v2 .bar-foot .card-plus-zone .btn-ball.plus {
   height: 100%;
   font-size: 2.6rem;
 }
+/* (a doubles card on the bar board: its − and + in the foot, side by side) */
+body.bar-mode .player-panel.card-v2 .bar-foot.team-foot {
+  grid-template-columns: minmax(0, 1fr);
+}
+body.bar-mode .player-panel.card-v2 .bar-foot .card-plus-zone {
+  gap: 10px;
+}
+body.bar-mode .player-panel.card-v2 .bar-foot .card-plus-zone .btn-ball.card-minus {
+  flex: 0 0 34%;
+  width: auto;
+  height: auto;
+  min-height: 64px;
+  border-radius: 14px;
+  border: 2px solid var(--text-dim);
+  font-size: 2.4rem;
+}
+/* (a one-rack game's − - the last win taken back - greyed until there's one) */
+.card-plus-zone .btn-ball.card-win-minus:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
 /* (🕐 a guest of the night: their games against regulars so far - top corner, small) */
 body.bar-mode .player-panel.card-v2 .bar-guest-tag {
   display: inline-block;
