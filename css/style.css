@@ -10460,6 +10460,8 @@ body.network-guest-mode #header-group-start {
 
   #day-report-print-view h1 { font-size: 1.4rem; margin: 0 0 4px; }
   #day-report-print-view .print-report-date { color: #444; margin: 0 0 20px; }
+  #day-report-print-view .print-report-winner { font-size: 1.15rem; font-weight: 800; margin: -10px 0 6px; }
+  #day-report-print-view .print-report-most-wins { margin: 0 0 16px; }
   #day-report-print-view h2 { font-size: 1.05rem; margin: 20px 0 8px; }
   #day-report-print-view .print-report-table {
     width: 100%;
@@ -13210,6 +13212,39 @@ body.bar-mode .player-panel.card-v2 .player-name-text::after {
 .end-night-line {
   font-size: 1.05rem;
   font-weight: 600;
+}
+/* (how the night's winner is picked, said under them - nightWinner) */
+.end-night-rule {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.35;
+}
+/* 🏆 the Day Report's day: its winner, as 🌙 End night says it, and the rule */
+.day-winner {
+  margin: 10px 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  text-align: left;
+}
+.day-winner p {
+  margin: 0;
+}
+.day-winner-line {
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: var(--accent);
+}
+.day-winner-most {
+  margin-top: 4px !important;
+  font-weight: 700;
+  color: var(--text);
+}
+.day-winner-rule {
+  margin-top: 6px !important;
+  font-size: 0.9rem;
+  color: var(--text);
 }
 .end-night-heading {
   margin-top: 6px;

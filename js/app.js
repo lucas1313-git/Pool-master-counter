@@ -9340,18 +9340,20 @@
       return el;
     };
     var leagueNights = leagueNightsOn(day);
-    if (!data.players.length && !leagueNights.length) {
+    if (!data.players.length && !data.tournaments.length && !leagueNights.length) {
       add("gs-note", T("endNight.nothing"));
-    } else if (data.players.length) {
+    } else if (data.players.length || data.tournaments.length) {
       var games = data.games.length;
-      add("end-night-line", TP("endNight.games", games, { n: games }));
-      // the MVP: most wins, then fewest losses, then the best rating change
-      var mvp = data.players.slice().sort(function (a, b) {
-        return b.wins - a.wins || a.losses - b.losses || (b.ratingDelta || 0) - (a.ratingDelta || 0);
-      })[0];
-      add("end-night-mvp", T("endNight.mvp", { name: mvp.name, wins: mvp.wins, losses: mvp.losses }));
+      if (games) add("end-night-line", TP("endNight.games", games, { n: games }));
+      // 🏆 who won the night - the one rule (nightWinner): a tournament's champion, else the most wins; "🏅
+      // Most wins" beside a champion who isn't them; the rule said in words under it
+      nightWinnerLines(data).forEach(function (line, i) { add(i ? "end-night-line end-night-most-wins" : "end-night-mvp end-night-winner", line); });
+      add("gs-note end-night-rule", T("tonight.rule"));
       if (data.bestRunToday) add("end-night-line", TP("endNight.bestRun", data.bestRunToday.value, { count: data.bestRunToday.value, name: data.bestRunToday.name }));
       data.raceWins.forEach(function (g) { add("end-night-line", formatReportRaceWinLine(g)); });
+      data.tournaments.forEach(function (t) { add("end-night-line", formatReportTournamentLine(t)); });
+    }
+    if (data.players.length) {
       add("end-night-heading", T("endNight.standings"));
       var table = document.createElement("table");
       table.className = "end-night-table";
@@ -9381,7 +9383,7 @@
       rep.groups.forEach(function (g) { add("end-night-line end-night-league-score", g.score); });
       if (rep.top.length) add("end-night-mvp", T("endNight.leagueBest", { name: rep.top[0].name, won: rep.top[0].won, lost: rep.top[0].lost }));
     });
-    document.getElementById("btn-end-night-share").disabled = !data.players.length && !leagueNights.length;
+    document.getElementById("btn-end-night-share").disabled = !data.players.length && !data.tournaments.length && !leagueNights.length;
     // (the picture card is the board's night - none for a league night alone)
     var pictureRow = document.querySelector("#end-night-overlay .end-night-picture");
     if (pictureRow) pictureRow.classList.toggle("hidden", !data.players.length);
@@ -14743,9 +14745,9 @@
         ratingDelta: exactDate || dateStr !== todayDateStr() ? computeRatingDeltaForDate(name, dateStr) : computeRatingPeriodDelta(name, "today")
       });
     });
-    players.sort(function (a, b) {
-      return b.wins - a.wins || a.name.localeCompare(b.name);
-    });
+    // (the night's one order - compareNightStanding: the most wins, then the fewest losses, then the biggest
+    // rating gain - in every report, 🌙 End night and the picture card alike)
+    players.sort(compareNightStanding);
     var games = Object.keys(gamesByTs)
       .sort()
       .map(function (ts) {
@@ -14842,6 +14844,55 @@
   function formatReportTournamentLine(t) {
     var time = formatReportGameTime(t.ts);
     return "👑 " + (time ? time + " — " : "") + formatReportTournamentText(t);
+  }
+
+  // 🏆 Who won the night - one rule, said in words (tonight.rule) and used by 🌙 End night, the Day Report
+  // (every format, its print and its panel), the picture card and every share (2026-12-09, the review: Tony's
+  // End night crowned "Big Ed", its MVP, while Deb won the tournament, and the share card did the same; Gérard
+  // got three answers to "who won the afternoon?" - the standings by wins then by name put Gérard 5-3 above
+  // Marcel 5-2, the MVP line said Marcel):
+  // - a tournament finished that night crowns its champion (the last one finished, when there were more);
+  // - with none, the most wins - then the fewest losses, then the biggest rating gain; still level, a tie;
+  // - the standings in that same order everywhere; "🏅 Most wins" said apart when it isn't the winner, so it
+  //   never hides a tournament's champion.
+  function compareNightStanding(a, b) {
+    return b.wins - a.wins || a.losses - b.losses || (b.ratingDelta || 0) - (a.ratingDelta || 0) || a.name.localeCompare(b.name);
+  }
+  function nightWinner(data) {
+    var crowned = (data.tournaments || []).filter(function (t) { return (t.championNames || []).length; });
+    if (crowned.length) return { kind: "tournament", tournament: crowned[crowned.length - 1], names: crowned[crowned.length - 1].championNames };
+    var top = (data.players || [])[0];
+    if (!top) return null;
+    var level = data.players.filter(function (p) { return p.wins === top.wins && p.losses === top.losses && (p.ratingDelta || 0) === (top.ratingDelta || 0); });
+    if (level.length > 1) return { kind: "tie", names: level.map(function (p) { return p.name; }), wins: top.wins, losses: top.losses };
+    return { kind: "wins", names: [top.name], wins: top.wins, losses: top.losses };
+  }
+  // "🏆 Winner of the night: Deb - champion of the Double Elimination tournament (16 players)" / "...: Marcel -
+  // the most wins (5–2)" / "...: Ann and Bob, tied (3–1)"; "" with nobody
+  function nightWinnerText(data) {
+    var w = nightWinner(data);
+    if (!w) return "";
+    if (w.kind === "tournament") return T("tonight.winnerTournament", { names: joinNamesForReport(w.names), format: challongeFormatText(w.tournament.format), players: countPhrase("players", (w.tournament.players || []).length) });
+    if (w.kind === "tie") return T("tonight.winnerTied", { names: joinNamesForReport(w.names), wins: w.wins, losses: w.losses });
+    return T("tonight.winnerWins", { name: w.names[0], wins: w.wins, losses: w.losses });
+  }
+  // "🏅 Most wins: Big Ed (9–2)" - only beside a tournament's champion who isn't them
+  function nightMostWinsText(data) {
+    var w = nightWinner(data), top = (data.players || [])[0];
+    if (!w || w.kind !== "tournament" || !top || !top.wins) return "";
+    var champs = w.names.map(normalizeNameKey);
+    if (champs.indexOf(normalizeNameKey(top.name)) !== -1) return "";
+    return T("tonight.mostWins", { name: top.name, wins: top.wins, losses: top.losses });
+  }
+  // the lines a report leads with (nothing when nobody played)
+  function nightWinnerLines(data) {
+    return [nightWinnerText(data), nightMostWinsText(data)].filter(Boolean);
+  }
+  function pushNightWinnerLines(lines, data) {
+    var won = nightWinnerLines(data);
+    if (!won.length) return;
+    won.forEach(function (l) { lines.push(l); });
+    lines.push("");
   }
 
   // "Kim def. Jo" / "Kim won" - one game-log result, in every format
@@ -15046,6 +15097,7 @@
   function buildDayReportTextTable(dateStr) {
     var data = computeDayReportData(dateStr);
     var lines = ["🎱 " + T("report.title").toLocaleUpperCase(reportLocale()), formatReportDateHeading(dateStr), ""];
+    pushNightWinnerLines(lines, data); // (🏆 who won the night first - nightWinner)
     var leaderboardChangeLines = dateStr === reportDayStr() ? computeLeaderboardChangesLines() : null; // (not on an older day's)
     if (leaderboardChangeLines) {
       lines = lines.concat(leaderboardChangeLines);
@@ -15132,6 +15184,7 @@
   function buildDayReportTextCompact(dateStr) {
     var data = computeDayReportData(dateStr);
     var lines = ["🎱 " + formatReportDateHeading(dateStr) + " — " + T("report.dayReport"), ""];
+    pushNightWinnerLines(lines, data); // (🏆 who won the night first - nightWinner)
     var leaderboardChangeLines = dateStr === reportDayStr() ? computeLeaderboardChangesLines() : null; // (not on an older day's)
     if (leaderboardChangeLines) {
       lines = lines.concat(leaderboardChangeLines);
@@ -15192,6 +15245,7 @@
       longDate = formatReportDateHeading(dateStr);
     }
     var lines = ["🎱 " + T("report.title"), longDate, "══════════════════════════", ""];
+    pushNightWinnerLines(lines, data); // (🏆 who won the night first - nightWinner)
     var leaderboardChangeLines = dateStr === reportDayStr() ? computeLeaderboardChangesLines() : null; // (not on an older day's)
     if (leaderboardChangeLines) {
       lines = lines.concat(leaderboardChangeLines);
@@ -15262,6 +15316,7 @@
   function buildDayReportTextPlain(dateStr) {
     var data = computeDayReportData(dateStr);
     var lines = ["🎱 " + T("report.title").toLocaleUpperCase(reportLocale()), formatReportDateHeading(dateStr), ""];
+    pushNightWinnerLines(lines, data); // (🏆 who won the night first - nightWinner)
     var leaderboardChangeLines = dateStr === reportDayStr() ? computeLeaderboardChangesLines() : null; // (not on an older day's)
     if (leaderboardChangeLines) {
       lines = lines.concat(leaderboardChangeLines);
@@ -15343,6 +15398,13 @@
     dateHeading.className = "print-report-date";
     dateHeading.textContent = formatReportDateHeading(dateStr);
     dayReportPrintView.appendChild(dateHeading);
+    // (🏆 who won the night first - nightWinner)
+    nightWinnerLines(data).forEach(function (line, i) {
+      var won = document.createElement("p");
+      won.className = i ? "print-report-most-wins" : "print-report-winner";
+      won.textContent = line;
+      dayReportPrintView.appendChild(won);
+    });
 
     var leaderboardChangeLines = dateStr === reportDayStr() ? computeLeaderboardChangesLines() : null; // (not on an older day's)
     if (leaderboardChangeLines) {
@@ -15506,7 +15568,8 @@
       };
     });
 
-    var highlights = [];
+    // (🏆 who won the night first - nightWinner)
+    var highlights = nightWinnerLines(data);
     data.raceWins.forEach(function (g) {
       highlights.push("🏆 " + formatReportRaceWinText(g));
     });
@@ -16750,8 +16813,20 @@
     var chosenGames = days[chosen] || 0;
     document.getElementById("report-calendar-picked-text").textContent = T("dayNotes.reportFor", { date: reportCalendarLongDate(chosen) }) + (chosenGames ? " · " + countPhrase("games", chosenGames) : "");
     document.getElementById("btn-report-calendar-latest").classList.toggle("hidden", !pickedReportDay);
+    renderDayWinner(chosen);
     renderDayRaces();
     renderAiTake();
+  }
+  // 🏆 the chosen day's winner, under its date - the same answer as 🌙 End night and the report, and the rule
+  function renderDayWinner(dateStr) {
+    var box = document.getElementById("day-report-winner");
+    if (!box) return;
+    var won = nightWinnerLines(computeDayReportData(dateStr));
+    box.classList.toggle("hidden", !won.length);
+    document.getElementById("day-report-winner-line").textContent = won[0] || "";
+    var most = document.getElementById("day-report-most-wins");
+    most.textContent = won[1] || "";
+    most.classList.toggle("hidden", !won[1]);
   }
   function moveReportCalendar(step) {
     var y = +reportCalendarMonth.slice(0, 4), m = +reportCalendarMonth.slice(5, 7) - 1 + step;
@@ -17087,6 +17162,9 @@
     data.players.forEach(function (p) {
       lines.push("- " + p.name + ": " + p.wins + " won, " + p.losses + " lost, rating " + p.rating + " (" + signed(p.ratingDelta) + ")");
     });
+    // (🏆 the app's own answer, so the take crowns the same player - nightWinner)
+    var crowned = nightWinner(data);
+    if (crowned) lines.push("", "Winner of the night, by the app's rule (a tournament's champion; with no tournament, the most wins, then the fewest losses, then the biggest rating gain): " + crowned.names.join(" and ") + (crowned.kind === "tournament" ? " (tournament champion)" : crowned.kind === "tie" ? " (tied)" : ""));
     lines.push("", "Games, in order:");
     data.games.slice().sort(function (a, b) { return a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0; }).forEach(function (g) {
       var joiner = g.isTeam ? " & " : ", ";

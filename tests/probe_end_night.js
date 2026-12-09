@@ -1,7 +1,7 @@
 // End of the night (P17), at 1180x820:
 // - Kim beats Jo 5-2 in a race to 5, then 3 more racks (Kim, Kim, Jo): no file downloads at all
 //   during play (a new player list used to download itself);
-// - ⚙️ › ☰ Menu › 🌙 End night › 📤 Share in 4 taps: the sheet shows 10 games, the MVP (Kim 7–3), the
+// - ⚙️ › ☰ Menu › 🌙 End night › 📤 Share in 4 taps: the sheet shows 10 games, the winner of the night (Kim, the most wins 7–3), the
 //   standings with rating changes and the matchup "Kim 7 – 3 Jo"; Share sends the report's text and
 //   the picture card - no backup file; tonight's report is in the archive;
 // - the Leaderboard and the Day Report count the same games (Kim: 7 wins in 10 games - the race
@@ -105,7 +105,7 @@ const readBig = (page, name) => page.evaluate((name) => new Promise((resolve) =>
     const body = document.getElementById("end-night-body");
     return { shown: !document.getElementById("end-night-overlay").classList.contains("hidden"), text: body.textContent, rows: [...body.querySelectorAll(".end-night-table tr")].map((tr) => [...tr.children].map((td) => td.textContent)) };
   });
-  check("☰ Menu › 🌙 End night: 10 games, MVP Kim (7–3), the standings with rating changes, \"Kim 7 – 3 Jo\"", sheet.shown && /10 games tonight/.test(sheet.text) && /MVP: Kim \(7–3\)/.test(sheet.text) && /Kim 7 – 3 Jo/.test(sheet.text) && sheet.rows.length === 2 && sheet.rows[0][0] === "Kim" && sheet.rows[0][1] === "7–3" && /^▲\d+/.test(sheet.rows[0][2]) && /^▼\d+/.test(sheet.rows[1][2]), sheet);
+  check("☰ Menu › 🌙 End night: 10 games, the winner of the night Kim - the most wins (7–3) - and the rule, the standings with rating changes, \"Kim 7 – 3 Jo\"", sheet.shown && /10 games tonight/.test(sheet.text) && /Winner of the night: Kim - the most wins \(7–3\)/.test(sheet.text) && /Who wins the night/.test(sheet.text) && /Kim 7 – 3 Jo/.test(sheet.text) && sheet.rows.length === 2 && sheet.rows[0][0] === "Kim" && sheet.rows[0][1] === "7–3" && /^▲\d+/.test(sheet.rows[0][2]) && /^▼\d+/.test(sheet.rows[1][2]), sheet);
   if (OUT) await page.screenshot({ path: path.join(OUT, "end_night.png") });
   await page.click("#btn-end-night-share"); taps++;
   await sleep(800);
