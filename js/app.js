@@ -31018,22 +31018,30 @@
     return shown.sort(function (a, b) { return a.localeCompare(b); });
   }
   // a selected player's email and phone to write to: this sheet's - what it lacks, from the Club shown's roster
-  function contactForSending(name) {
-    var c = getPlayerContact(name), out = { email: c.email || "", phone: c.phone || "" }, shown = contactSheetClubShown();
+  // This device's contact for a name, the Club shown's roster filling what it lacks (2026-12-08, the owner: "I cannot
+  // see them in my club contact list" - the numbers added in 🛠 Manage Clubs › From your contacts are on the Club's
+  // roster, not in this sheet) - and a number of this sheet's cut short by the old formatter, the roster's starting
+  // with its digits and having more: the roster's ("the phones numbers are missing a digit at the end"). Reads only.
+  function contactWithClub(name) {
+    var c = getPlayerContact(name), out = { email: c.email || "", phone: c.phone || "", fixedPhone: false }, shown = contactSheetClubShown();
     if (shown) {
       var k = clubKey(name), p = shown.players.filter(function (x) { return clubKey(x.name) === k; })[0];
       if (p && p.contact) {
         if (!out.email) out.email = p.contact.email || "";
         if (!out.phone) out.phone = p.contact.phone || "";
-        // (this sheet's number cut short by the old formatter - the roster's starts with its digits and has more: the
-        // roster's, saved back here too - 2026-12-08, "the phones numbers are missing a digit at the end")
         else if (phoneCutShortOf(out.phone, p.contact.phone)) {
           out.phone = p.contact.phone;
-          setPlayerContact(name, { phone: p.contact.phone });
+          out.fixedPhone = true;
         }
       }
     }
     return out;
+  }
+  // ...for a text or an email: a cut number put right here too
+  function contactForSending(name) {
+    var out = contactWithClub(name);
+    if (out.fixedPhone) setPlayerContact(name, { phone: out.phone });
+    return { email: out.email, phone: out.phone };
   }
   // a number cut short from another: its digits the other's first ones, one to five fewer (the old formatter kept the
   // language's 8 to 11) - "5145551234" of "15145551234" isn't: the last digit's what's missing, not the first
@@ -34906,7 +34914,7 @@
 
     var fields = document.createElement("div");
     fields.className = "contact-sheet-fields";
-    var contact = getPlayerContact(name);
+    var contact = contactWithClub(name); // (the Club shown's roster fills what this device lacks)
 
     var nameInput = document.createElement("input");
     nameInput.type = "text";
