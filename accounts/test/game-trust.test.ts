@@ -172,7 +172,8 @@ describe('🚀 a burst: at most 60 games an hour from one member (A10.4)', () =>
     for (let i = 0; i < 61; i++) assert.equal((await recordOk(w.admin.client, w.spaceId, { winners: [w.c], losers: [w.d] })).held, null);
     const flags = (await w.admin.client.get('/admin/spaces?deleted=none')).json.spaces.find((s: any) => s.id === w.spaceId);
     assert.ok(flags.flags.includes('held_games'));
-    assert.deepEqual(flags.flagDetails.held_games, { count: 1, late: 0, burst: 1, import: 0 });
+    const d = flags.flagDetails.held_games;
+    assert.deepEqual([d.count, d.late, d.burst, d.import, d.group, d.people], [1, 0, 1, 0, 'recorded', [{ userId: w.owner.user.id, name: 'Olive Owner', count: 1 }]]);
     assert.deepEqual((await w.owner.client.get(`/spaces/${w.spaceId}/held-games`)).json.late.map((x: any) => x.held), ['burst']);
     // an hour later, the owner's games count again
     h.advance(HOUR + MIN);
@@ -202,13 +203,13 @@ describe('📦 backups merged into a counted Club (A2.3, A10.4)', () => {
     const held = (await w.owner.client.get(`/spaces/${w.spaceId}/held-games`)).json.imports;
     assert.equal(held.length, 1);
     assert.deepEqual([held[0].importId, held[0].uploadedBy.name, held[0].games, held[0].firstPlayedAt, held[0].lastPlayedAt], [id, 'Manny Manager', 3, created - 20 * 24 * HOUR, h.now - HOUR - 2 * 24 * HOUR]);
-    // 🚩 games dated before the Club existed, and who recorded them (a super manager's view - the list and the Club)
+    // 🚩 games dated before the Club existed, and who recorded them (a super manager's list - src/club-flags.ts)
     const listed = (await w.admin.client.get('/admin/spaces?deleted=none')).json.spaces.find((s: any) => s.id === w.spaceId);
     assert.ok(listed.flags.includes('backdated'));
-    assert.deepEqual(listed.flagDetails.backdated, { count: 1, recorders: ['Manny Manager'] });
-    assert.deepEqual(listed.flagDetails.held_games, { count: 3, late: 0, burst: 0, import: 3 });
-    assert.deepEqual((await w.admin.client.get(`/spaces/${w.spaceId}`)).json.space.flagDetails.backdated, { count: 1, recorders: ['Manny Manager'] });
-    assert.equal((await w.owner.client.get(`/spaces/${w.spaceId}`)).json.space.flags, undefined, 'flags are a super manager\'s');
+    const manny = [{ userId: w.manager.user.id, name: 'Manny Manager', count: 1 }];
+    assert.deepEqual([listed.flagDetails.backdated.count, listed.flagDetails.backdated.group, listed.flagDetails.backdated.people], [1, 'recorded', manny]);
+    const held3 = listed.flagDetails.held_games;
+    assert.deepEqual([held3.count, held3.late, held3.burst, held3.import, held3.people[0].userId], [3, 0, 0, 3, w.manager.user.id]);
     // the owner counts them: now they move ratings
     const counted = await w.owner.client.post(`/spaces/${w.spaceId}/held-games/count`, { importId: id });
     expectStatus(counted, 200);

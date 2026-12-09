@@ -168,16 +168,23 @@ describe('🛡 the guard (super managers)', () => {
     await assertRatingsReplay(h, 'restored');
   });
 
-  it('🚩 flags a Club that looks made up: no contacts, a burst of games, one winner, nobody from elsewhere', async () => {
+  it('🚩 flags a Club that looks made up: no contacts, a burst of games, one winner, nobody from elsewhere, new and busy', async () => {
     const boss = await siteManagerPerson(h, 'boss@example.com', 'The Boss');
     const xavier = await person(h, undefined, 'Xavier Cheat');
+    // (2026-12-09, the signed-in night test: 'isolated' only once there are 3 live Clubs - two others here; 'burst' above
+    // 40 games in one hour per table - 41 on Xavier's one board, after the Club was made)
+    await createSpace(boss.client, 'Other Club 1');
+    await createSpace(boss.client, 'Other Club 2');
     const fake = await createSpace(xavier.client, 'Burst Club');
+    // (made now - 'new and busy': test/space-helpers.ts CLUBS_BEGAN_EARLIER_MS)
+    await h.db.prepare('UPDATE spaces SET created_at = ?2 WHERE id = ?1').bind(fake.id, h.now).run();
     const ids = [];
     for (const n of ['A', 'B', 'C', 'D']) ids.push(await addPlayer(xavier.client, fake.id, n));
-    const base = Date.UTC(2026, 10, 25, 20, 0, 0);
-    for (let i = 0; i < 26; i++) await recordOk(xavier.client, fake.id, { winners: [ids[0]!], losers: [ids[1 + (i % 3)]!], ts: new Date(base + i * 60_000).toISOString() });
+    h.advance(3 * 3_600_000);
+    const base = Date.UTC(2026, 11, 6, 13, 0, 0);
+    for (let i = 0; i < 41; i++) await recordOk(xavier.client, fake.id, { winners: [ids[0]!], losers: [ids[1 + (i % 3)]!], ts: new Date(base + i * 60_000).toISOString() });
     const row = (await boss.client.get('/admin/spaces?deleted=none')).json.spaces.find((s: any) => s.id === fake.id);
-    assert.deepEqual([...row.flags].sort(), ['burst', 'isolated', 'no_contacts', 'one_winner']);
+    assert.deepEqual([...row.flags].sort(), ['burst', 'isolated', 'new_busy', 'no_contacts', 'one_winner']);
   });
 
   it('only super managers', async () => {

@@ -227,7 +227,7 @@ describe('creating and listing spaces', () => {
     assert.equal(m.json.space.members.length, 3);
     assert.equal(m.json.space.inviteCode, w.inviteCode);
     for (const member of m.json.space.members) {
-      assert.deepEqual(Object.keys(member).sort(), ['email', 'joinedAt', 'name', 'playerName', 'role', 'userId']);
+      assert.deepEqual(Object.keys(member).sort(), ['email', 'gamesRecorded', 'joinedAt', 'name', 'playerName', 'role', 'userId']);
     }
   });
 });
@@ -539,7 +539,8 @@ describe('invitations by email', () => {
     }
     assert.equal(rows.results.some((r: any) => r.email_hash === inviteEmailHash('NOBODY@example.com ')), true);
     const events = await h.db.prepare("SELECT detail FROM space_events WHERE type = 'invite_created'").all<any>();
-    assert.ok(events.results.every((e: any) => e.detail === 'player'));
+    // (the role and the invitation's id - its masked address is read from space_invites for Activity, never copied)
+    assert.ok(events.results.every((e: any) => /^player;invite:[A-Za-z0-9_-]+$/.test(e.detail)));
   });
 
   it('becomes a membership by itself when the confirmed owner of the address signs in (2026-12-07)', async () => {

@@ -166,6 +166,15 @@ ul.events li:last-child { border-bottom: 0; }
 ul.events time { font-size: 0.88rem; color: var(--text-dim); }
 ul.events .event-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; }
 ul.events .event-meta .link-btn { min-height: 36px; padding: 4px 0; font-size: 0.92rem; }
+/* 🔎 a run of repeats as one line ("Sam took back 79 games · show"), its lines inside, indented (finding A7) */
+ul.events li.event-group { display: block; }
+ul.events li.event-group > time { display: block; }
+ul.events li.event-group > .link-btn { min-height: 36px; padding: 4px 0; font-size: 0.92rem; }
+ul.events .event-group-lines { margin: 6px 0 0 14px; padding-left: 10px; border-left: 2px solid var(--border); }
+.activity-filters { gap: 8px 14px; margin-bottom: 10px; }
+.activity-filters label { display: inline-flex; align-items: center; gap: 6px; }
+.activity-filters select { min-height: 40px; max-width: 100%; }
+.was-name { margin-inline-start: 6px; }
 details.more > summary { cursor: pointer; font-weight: 800; color: var(--accent); min-height: 44px; display: flex; align-items: center; }
 details.more > summary::marker { color: var(--accent); }
 
@@ -210,6 +219,10 @@ ul.rows .contact { font-size: 0.9rem; }
 details.more.off-roster { margin-top: 12px; }
 details.more > ul.rows { margin-top: 8px; }
 form.player-edit .fields > .field, form.player-merge .field { max-width: 22rem; }
+/* 🔀 a merge (2026-12-09): both players' games, rating and Clubs in the form; "merged from ... · ↺ Un-merge" under the kept one */
+form.player-merge .merge-facts { display: grid; gap: 4px; margin: 4px 0 8px; overflow-wrap: anywhere; }
+form.player-merge .merge-fact { margin: 0; }
+.merged-from button.link-btn.unmerge { min-height: 36px; padding: 4px 0; }
 /* a session's games */
 .badge.kind { background: rgba(120, 170, 255, 0.14); color: #a9c8ff; }
 div.games { display: grid; gap: 8px; padding-top: 4px; }
@@ -289,3 +302,16 @@ form.all-delete h4 { margin: 8px 0 4px; font-size: 1rem; }
 .all-people-list .check-line { display: flex; align-items: center; gap: 10px; min-height: 44px; }
 .all-people-list .check-line input { width: 22px; height: 22px; accent-color: var(--accent); }
 .all-reason, .all-grave-names { margin: 6px 0 0; overflow-wrap: anywhere; }
+/* 🛡 the same on /admin; each 🚩 flag a line - its words with who's behind it (each a link to their Activity), 🔎 See it
+   in Activity, ✓ Looked at it - the ones looked at dimmed, shown with "Show the flags already looked at"; "Approved by
+   Sam, Dec 9 3:25 AM" (2026-12-09, the signed-in night test) */
+ul.all-flags { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 6px; }
+ul.all-flags > li.all-flag-line { display: grid; gap: 2px; padding: 6px 10px; border-radius: 10px; background: rgba(255, 90, 80, 0.08); border: 1px solid rgba(255, 90, 80, 0.3); }
+.all-flag-words { color: var(--error); font-weight: 700; overflow-wrap: anywhere; }
+.all-flag-words a.who { color: inherit; font-weight: 800; text-underline-offset: 3px; }
+ul.all-flags > li.flag-reviewed { background: rgba(255, 255, 255, 0.04); border-color: var(--border); }
+li.flag-reviewed .all-flag-words { color: var(--text-dim); }
+.all-flag-tools { gap: 4px 12px; }
+a.flag-see { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; color: var(--accent); text-underline-offset: 3px; }
+.all-trail { margin: 4px 0 0; }
+label.all-reviewed { margin: 4px 0 8px; }

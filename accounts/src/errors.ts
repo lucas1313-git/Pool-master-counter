@@ -27,6 +27,13 @@ export type ErrorCode =
   | 'quota_exceeded'
   | 'storage_full'
   | 'busy'
+  // the night test's fixes (2026-12-09) - see docs/clubs-api.md: a shared or played player's changes are the owner's
+  // (a merge: the owner of every Club involved; never a linked player, short of a super manager); a name kept from
+  // being reused; a name merged away, never made again
+  | 'owner_only'
+  | 'player_linked'
+  | 'merged_name'
+  | 'name_reserved'
   // passkeys - see docs/passkeys.md
   | 'passkey_failed'
   | 'passkey_expired'

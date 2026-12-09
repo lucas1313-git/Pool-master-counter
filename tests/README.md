@@ -935,6 +935,13 @@ Not part of the app - helpers for testing and for running this machine's own cop
   owner's device makes "Gus Bar", a 🎱 game starter's device scores Luc's rack (sent), then Bob's, and takes Luc's back
   with the card's − - refused and said ("That rack still counts in Gus Bar…: a manager has to take it back there"), and
   Bob's rack still reaches the Club. `node tests/probe_club_takeback.js`.
+- **probe_merge_safety.js** — 🔀 safe player merges on 🛠 Manage Clubs (2026-12-09, the signed-in night test: a manager
+  merged the owner's player into his own), against the real accounts backend on 5800 (MERGE_PORT, 5800-5819): the
+  owner's Merge… starts with no player picked, shows both players' games, rating and Clubs, asks a second time naming
+  both and only then merges; "merged from Sam by Olive Owner · ↺ Un-merge" under the kept player; Activity "Olive Owner
+  merged Sam (2 games) into Raf (3 games)"; ↺ Un-merge (asked in the page) gives Sam back his games and rating, Activity
+  says so; the manager's Merge… says "ask the owner, Olive Owner" (and the server 403 owner_only); 390px, no page errors.
+  `node tests/probe_merge_safety.js [screenshot dir]`.
 - **probe_leaderboard_autoshow.js** — 🏆 the Leaderboard never opens by itself over a night being played (2026-12-09,
   the signed-in night test), its own server on 4796: 12 games tonight and the Leaderboard last shown long ago - the app
   opens on the board; the same games last night - on the Leaderboard, as before; a list of names with ratings has the
@@ -1167,3 +1174,22 @@ Not part of the app - helpers for testing and for running this machine's own cop
   Leaderboard from the server's numbers; a player's history across two Clubs with head-to-head, and only what
   the server returns; 💾 Restore → an import → /manage?import=<id>; a player's device posting nothing; no page
   errors. ~4 min. `node tests/probe_clubs_app.js`.
+- **probe_activity.js** — 🔎 Activity that can be used to hunt, and renames that leave a trace (2026-12-09, the
+  signed-in night test, findings A7 and A13), on /manage against the real accounts backend (port 5915 or
+  ACTIVITY_PORT; 5900-5919): "Dennis (was Denis)" on the roster and the Club's Leaderboard after the owner's rename;
+  Members' "3 games recorded"; lines that name their target ("Olive Owner renamed Denis → Dennis"); repeats grouped
+  ("Manny Manager took 3 players off the roster" · show → each line names the player); filters by kind and by person;
+  a 🚩 flag's link (/manage?club=&show=activity&kind=&actor=) opening the Activity filtered, the address cleaned; a
+  manager renaming a played player told to ask the owner; no page errors. ~30 s. `node tests/probe_activity.js`.
+- **probe_flags_admin.js** — 🚩 the super admin's one home (2026-12-09, the signed-in night test: flags that cried wolf,
+  two admin pages with no links between them, a Club approved in one unconfirmed click), against the real accounts
+  backend on 5880 (FLAGS_PORT, 5880-5899; CLUB_CREATION anyone, NEW_CLUB_RATINGS approval, EMAIL_PROVIDER log): /admin's
+  Clubs show a waiting Club's “⏳ Waiting for approval”, its 🚩 flag pointing at who took back games he didn't record (his
+  name a link to the Club's Activity filtered to it: /manage?club=…&show=activity&kind=voids&actor=…), the ✅ / ⏳ / 🚫
+  drop list, ✅ Approve and 🗑 Delete…; 🚫 asks “Leave Raf Practice Room's N games out of every rating?” (Cancel changes
+  nothing); ✅ Approve asks “Count Raf Practice Room's N games for every rating?”, then “✅ Approved by The Boss, …”; ✓
+  Looked at it hides the flag (back with “Show the 🚩 flags already looked at”); 🗑 Delete…'s form; 🌐 All Clubs from
+  /admin lands on /manage's All Clubs with the same guard; 🛡 Site admin in /manage's header and the board's 👤 My account
+  for the super manager only; a member's role asks “Make Kim Starter a manager of Le Bar du Coin?”; 390px; no page
+  errors. `node tests/probe_flags_admin.js [screenshot dir]` (once: `cd accounts && npm ci`; NODE_PATH as above in a
+  worktree).
