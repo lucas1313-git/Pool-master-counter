@@ -10116,6 +10116,11 @@ body.network-guest-mode #header-group-start {
   overflow-y: auto;
 }
 
+.league-wizard-roster-count {
+  font-weight: 700;
+  padding: 2px 0 6px;
+}
+
 .league-wizard-teams-list {
   display: flex;
   flex-direction: column;
@@ -12756,9 +12761,15 @@ body.bar-mode .player-panel.card-v2 .player-name-text::after {
 
 /* ---- First launch: one screen (see openFirstRun) ---- */
 .first-run-card {
+  position: relative;
   max-width: 600px;
   gap: 16px;
   text-align: center;
+}
+.first-run-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
 }
 .first-run-title {
   margin: 0;

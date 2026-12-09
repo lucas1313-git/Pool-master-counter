@@ -10291,6 +10291,8 @@
 
   function wireBoardHome() {
     document.getElementById("btn-first-run-start").addEventListener("click", startFirstRun);
+    // ✕: no game now - the page under it, as it was
+    document.getElementById("btn-first-run-close").addEventListener("click", closeFirstRun);
     document.getElementById("first-run-p2").addEventListener("keydown", function (e) { if (e.key === "Enter") startFirstRun(); });
     document.getElementById("first-run-p1").addEventListener("keydown", function (e) { if (e.key === "Enter") document.getElementById("first-run-p2").focus(); });
     Array.prototype.forEach.call(document.querySelectorAll(".first-run-step"), function (b) {
@@ -17480,6 +17482,7 @@
     LEAGUES = LEAGUES.concat([league]);
     saveLeaguesToStorage(LEAGUES);
     activeLeagueId = league.id;
+    markOnboardingSeen();
     trackAction("league_created", function () { return { kind: analyticsWord(league.handicapSystem), choice: analyticsWord(format) }; });
     return league;
   }
@@ -18584,7 +18587,7 @@
   // Sheet) always reflects the current list, not a stale snapshot taken
   // at page-load.
   // onPick (optional): called with the name picked from the list, once it's in the box
-  function wireNameAutocomplete(input, list, getCandidates, onPick) {
+  function wireNameAutocomplete(input, list, getCandidates, onPick, onEnter) {
     function closeList() {
       list.classList.add("hidden");
       list.innerHTML = "";
@@ -18603,7 +18606,14 @@
             return name.toLowerCase().indexOf(q) !== -1;
           })
         : candidates;
-      if (!matches.length) {
+      // (nothing left to suggest once the name is typed in full: a list
+      // offering only the very name in the field would just sit over the
+      // Add button next to it, and a tap meant for Add would land on the
+      // list instead - picking what's already there and adding nothing)
+      var onlyTheTypedName = q && matches.every(function (name) {
+        return name.toLowerCase() === q;
+      });
+      if (!matches.length || onlyTheTypedName) {
         closeList();
         return;
       }
@@ -18643,10 +18653,32 @@
     });
     input.addEventListener("keydown", function (e) {
       if (e.key === "Escape") closeList();
+      // ↵ adds, the same as the Add button beside the field
+      if (e.key === "Enter" && onEnter) {
+        e.preventDefault();
+        closeList();
+        onEnter();
+      }
     });
   }
 
-  function buildLeagueNameAutocomplete(candidates, placeholder, wrapperClassName) {
+  // "Ann, Bob; Cy" -> ["Ann", "Bob", "Cy"]: several names typed (or pasted)
+  // into one add-a-player field, each added in turn
+  function splitTypedNames(text) {
+    var seen = {};
+    return String(text || "").split(/[,;\n\r\t]+/).map(function (n) {
+      return n.trim();
+    }).filter(function (n) {
+      var key = n.toLowerCase();
+      if (!n || seen[key]) return false;
+      seen[key] = true;
+      return true;
+    });
+  }
+
+  // opts.onPick(name): a suggestion tapped; opts.onEnter(): ↵ in the field
+  function buildLeagueNameAutocomplete(candidates, placeholder, wrapperClassName, opts) {
+    opts = opts || {};
     var wrapper = document.createElement("div");
     wrapper.className = "name-autocomplete " + wrapperClassName;
 
@@ -18671,7 +18703,7 @@
 
     wireNameAutocomplete(input, list, function () {
       return candidates;
-    });
+    }, opts.onPick, opts.onEnter);
 
     return { wrapper: wrapper, input: input };
   }
@@ -19089,6 +19121,7 @@
     league.teams.forEach(function (team) {
       var li = document.createElement("li");
       li.className = "league-team-row";
+      li.dataset.teamId = team.id;
 
       // Team name and its captain are the team's identity - grouped into
       // their own bordered block so they read as one unit, separate from
@@ -19192,21 +19225,57 @@
       // buildLeagueNameAutocomplete) - lets the organizer either pick an
       // existing member or type someone brand new who isn't a league
       // member yet; the Add handler below adds them as one automatically.
-      var addCombo = buildLeagueNameAutocomplete(candidates, T("league.queueAddPlaceholder"), "league-team-add-player-select");
+      // A tapped suggestion goes straight onto the team, and ↵ adds what's
+      // typed - one tap per player. Several names at once work too
+      // ("Ann, Bob, Cy"). A name that isn't a league member yet is asked
+      // about first, so a slip (two names run together, a typo) never
+      // quietly becomes a new player in the standings.
+      var addToTeam = function (typed) {
+        var names = splitTypedNames(typed);
+        if (!names.length) return;
+        var known = [], unknown = [];
+        names.forEach(function (name) {
+          var existingMember = league.members.filter(function (m) {
+            return normalizeNameKey(m.name) === normalizeNameKey(name);
+          })[0];
+          if (existingMember) known.push(existingMember.name);
+          else unknown.push(name);
+        });
+        var finish = function (alsoNew) {
+          known.forEach(function (n) { addMemberToTeam(league, team.id, n); });
+          if (alsoNew) unknown.forEach(function (n) {
+            addLeagueMember(league, n);
+            addMemberToTeam(league, team.id, n);
+          });
+          renderLeaguePage();
+          // (back in the field for the next name, on the freshly drawn card)
+          var again = [].filter.call(leagueTeamsList.querySelectorAll(".league-team-row"), function (row) {
+            return row.dataset.teamId === team.id;
+          })[0];
+          var nextInput = again && again.querySelector(".league-team-add-player-select input");
+          if (nextInput) nextInput.focus();
+        };
+        if (!unknown.length) return finish(false);
+        confirmModal(T("league.addNewToTeamConfirm", { names: unknown.join(", "), team: team.name }), function () {
+          finish(true);
+        }, function () {
+          if (known.length) return finish(false);
+          // (the name stays, selected: fix the typo, or type over it)
+          addCombo.input.focus();
+          addCombo.input.select();
+        });
+      };
+      var addCombo = buildLeagueNameAutocomplete(candidates, T("league.addNamesPlaceholder"), "league-team-add-player-select", {
+        onPick: function (name) { addToTeam(name); },
+        onEnter: function () { addToTeam(addCombo.input.value); }
+      });
       var addInput = addCombo.input;
       var addBtn = document.createElement("button");
       addBtn.type = "button";
       addBtn.className = "btn btn-ghost";
       addBtn.textContent = T("league.addPlayerToTeamButton", { team: team.name });
       addBtn.addEventListener("click", function () {
-        var name = addInput.value.trim();
-        if (!name) return;
-        var existingMember = league.members.filter(function (m) {
-          return normalizeNameKey(m.name) === normalizeNameKey(name);
-        })[0];
-        if (!existingMember) addLeagueMember(league, name);
-        addMemberToTeam(league, team.id, existingMember ? existingMember.name : name);
-        renderLeaguePage();
+        addToTeam(addInput.value);
       });
       addRow.appendChild(addCombo.wrapper);
       addRow.appendChild(addBtn);
@@ -19288,7 +19357,9 @@
       return memberNameKeys.indexOf(normalizeNameKey(n)) === -1;
     });
     leagueAddMemberWrap.innerHTML = "";
-    var addMemberCombo = buildLeagueNameAutocomplete(candidates, T("league.queueAddPlaceholder"), "league-add-member-input");
+    var addMemberCombo = buildLeagueNameAutocomplete(candidates, T("league.addNamesPlaceholder"), "league-add-member-input", {
+      onEnter: function () { btnLeagueAddMember.click(); }
+    });
     leagueAddMemberInput = addMemberCombo.input;
     leagueAddMemberWrap.appendChild(addMemberCombo.wrapper);
     leagueAddMemberInput.addEventListener("input", function () {
@@ -19698,6 +19769,17 @@
     // present-but-teamless member gets a right-there "Assign to team"
     // picker instead of silently staying out of any team-vs-team hosting.
     var usesTeams = league.teams.length > 0;
+    // how many are in, at a glance - the list scrolls inside the box, so
+    // with 30 names most of them are out of sight
+    if (league.members.length) {
+      var countLi = document.createElement("li");
+      countLi.className = "league-wizard-roster-count";
+      countLi.textContent = T("league.wizard.presentCount", {
+        present: league.members.filter(function (m) { return leagueMemberPlayingTonight(league, m.name); }).length,
+        total: league.members.length
+      });
+      leagueWizardRosterList.appendChild(countLi);
+    }
     league.members.forEach(function (m) {
       var li = document.createElement("li");
       var label = document.createElement("label");
@@ -19710,7 +19792,7 @@
         renderLeagueWizardRoster();
       });
       var span = document.createElement("span");
-      span.textContent = leagueNameWithTeam(league, m.name) + " — SL " + m.skillLevel;
+      span.textContent = leagueNameWithTeam(league, m.name) + (league.useHandicap ? " — SL " + m.skillLevel : "");
       label.appendChild(checkbox);
       label.appendChild(span);
       li.appendChild(label);
@@ -19757,7 +19839,9 @@
       return memberNameKeys.indexOf(normalizeNameKey(n)) === -1;
     });
     leagueWizardAddContactWrap.innerHTML = "";
-    var wizardAddContactCombo = buildLeagueNameAutocomplete(contactCandidates, T("league.queueAddPlaceholder"), "league-add-member-input");
+    var wizardAddContactCombo = buildLeagueNameAutocomplete(contactCandidates, T("league.addNamesPlaceholder"), "league-add-member-input", {
+      onEnter: function () { btnLeagueWizardAddContact.click(); }
+    });
     leagueWizardAddContactInput = wizardAddContactCombo.input;
     leagueWizardAddContactWrap.appendChild(wizardAddContactCombo.wrapper);
     leagueWizardAddContactInput.addEventListener("input", function () {
@@ -51079,8 +51163,24 @@
   });
   btnLeagueAddMember.addEventListener("click", function () {
     var league = findLeagueById(activeLeagueId);
-    var name = leagueAddMemberInput ? leagueAddMemberInput.value.trim() : "";
-    if (!league || !name) return;
+    var typed = leagueAddMemberInput ? leagueAddMemberInput.value : "";
+    if (!league || !typed.trim()) return;
+    // several names at once ("Ann, Bob, Cy"): each one added as a member,
+    // a known player under their own spelling (no contact fields then -
+    // those are for one new person at a time)
+    var several = splitTypedNames(typed);
+    if (several.length > 1) {
+      several.forEach(function (n) {
+        var known = state.players.filter(function (p) { return normalizeNameKey(p.name) === normalizeNameKey(n); })[0];
+        addLeagueMember(league, known ? known.name : n);
+      });
+      showToast(T("league.addedSeveral", { count: several.length }));
+      renderLeaguePage();
+      renderAll();
+      if (leagueAddMemberInput) leagueAddMemberInput.focus();
+      return;
+    }
+    var name = several[0] || typed.trim();
     // A brand new name (not already in the Contact Sheet) only gets
     // registered there too if the checkbox is on - otherwise they're
     // added to this league alone, same as before this checkbox existed.
@@ -51245,8 +51345,23 @@
   });
   btnLeagueWizardAddContact.addEventListener("click", function () {
     var league = leagueWizardOrganizerLeague();
-    var name = leagueWizardAddContactInput ? leagueWizardAddContactInput.value.trim() : "";
-    if (!league || !name) return;
+    var typed = leagueWizardAddContactInput ? leagueWizardAddContactInput.value : "";
+    if (!league || !typed.trim()) return;
+    // several names at once (see the League page's Add Member above)
+    var several = splitTypedNames(typed);
+    if (several.length > 1) {
+      several.forEach(function (n) {
+        var known = state.players.filter(function (p) { return normalizeNameKey(p.name) === normalizeNameKey(n); })[0];
+        addLeagueMember(league, known ? known.name : n);
+        setLeagueTonightRosterMember(league, known ? known.name : n, true);
+      });
+      showToast(T("league.addedSeveral", { count: several.length }));
+      renderLeagueWizardRoster();
+      renderAll();
+      if (leagueWizardAddContactInput) leagueWizardAddContactInput.focus();
+      return;
+    }
+    var name = several[0] || typed.trim();
     // Same "only register a brand new name in the Contact Sheet if the
     // checkbox is on" behavior as the League page's own Add Member
     // field - see its click handler for the full reasoning.
@@ -51279,6 +51394,8 @@
     leagueWizardAddContactContactFields.classList.add("hidden");
     renderLeagueWizardRoster();
     renderAll();
+    // (straight back in the field for the next name)
+    if (leagueWizardAddContactInput) leagueWizardAddContactInput.focus();
   });
   leagueWizardTableCountInput.addEventListener("change", function () {
     var league = leagueWizardOrganizerLeague();
@@ -52337,7 +52454,11 @@
   // the switch's reload)
   if (!startIntent) startIntent = takeStartAfterClubSwitch();
   if (takeClubWanted(startIntent)) startIntent = null;
-  if (!startIntent && !hasSeenOnboarding() && isFirstTimeUser() && !state.gameHistory.length && location.search.indexOf("join=1") === -1) {
+  // (nor over a page the address opens - a reloaded League or Tournament
+  // page stays that page - nor once a league is running on this device:
+  // its players and matches live in the league, not the board's history)
+  var startsOnAPage = !!navParse(location.hash);
+  if (!startIntent && !startsOnAPage && !LEAGUES.length && !hasSeenOnboarding() && isFirstTimeUser() && !state.gameHistory.length && location.search.indexOf("join=1") === -1) {
     openFirstRun();
   }
 
