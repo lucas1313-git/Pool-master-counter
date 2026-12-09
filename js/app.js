@@ -30669,7 +30669,11 @@
     };
     return send(body).then(function (r) { clubAdoptRatings(mem); return r; }, function (e) {
       // (an email or a phone the server's checks don't take: the player goes on without it)
-      if (e && e.code === "invalid_input" && (e.field === "email" || e.field === "phone") && !body.playerId) return send({ name: body.name });
+      if (e && e.code === "invalid_input" && (e.field === "email" || e.field === "phone") && !body.playerId) {
+        // (said, not swallowed - 2026-12-08, the owner: "when I try to post all my phone numbers missed a number")
+        showToast(T("club.contactDropped", { name: body.name }), "⚠️ ");
+        return send({ name: body.name });
+      }
       // (a new name another player here has already: it's them - the roster read again. Never for someone picked:
       // that name here is somebody else's)
       if (e && e.status === 409 && e.code === "conflict" && !body.playerId) {
@@ -31120,7 +31124,7 @@
   // this device is in, then any - only when the name is one player's), else with this sheet's email and phone (the
   // same email and phone as a known player is them - decision 1; else a new player). There already: counted, left.
   function contactSheetShareRun(target, names, m) {
-    var added = 0, already = 0, failed = null;
+    var added = 0, already = 0, failed = null, lost = [];
     var idFor = function (name) {
       var k = clubKey(name), lists = [], shown = contactSheetClubShown(), sp = clubSpaceNow();
       if (shown) lists.push(shown.players);
@@ -31151,6 +31155,7 @@
           if (e && e.status === 409 && e.code === "conflict") { already++; return; }
           // (an email or a phone the server's checks don't take: shared without it)
           if (e && e.code === "invalid_input" && (e.field === "email" || e.field === "phone") && !body.playerId) {
+            lost.push(body.name);
             return clubApi().addPlayer({ name: body.name }, target.id).then(counted, function (e2) { failed = e2; });
           }
           failed = e;
@@ -31159,7 +31164,8 @@
     }, Promise.resolve()).then(function () {
       clubMine.at = 0;
       var words = T("contactSheet.sharedToast", { club: target.name, added: added, already: already });
-      showToast(failed ? words + " " + cloudErrorText(failed) : words, failed ? "⚠️ " : "🏛 ");
+      if (lost.length) words += " " + T("club.contactsDropped", { names: lost.join(", ") });
+      showToast(failed ? words + " " + cloudErrorText(failed) : words, failed || lost.length ? "⚠️ " : "🏛 ");
     });
   }
 

@@ -41,6 +41,15 @@ describe('the phone number at sign-up', () => {
     ['0612345678', '0612345678'],
     ['1234567', '1234567'],
     ['+123456789012345', '+123456789012345'],
+    // (as a phone's contacts give it - 2026-12-08, the owner: "when I try to post all my phone numbers missed a number":
+    // invisible marks, other spaces and dashes, full-width digits, an extension - made plain, cleanPhone)
+    ['\u202A(514) 555\u20111234\u202C', '5145551234'],
+    ['+1\u00A0514\u00A0555\u00A01234', '+15145551234'],
+    ['+33\u202F6\u202F12\u202F34\u202F56\u202F78', '+33612345678'],
+    ['\uFF15\uFF11\uFF14\uFF15\uFF15\uFF15\uFF11\uFF12\uFF13\uFF14', '5145551234'],
+    ['555 010 0000 ext 12', '5550100000'],
+    ['514-555-1234 x9', '5145551234'],
+    ['555\u200B0100000', '5550100000'],
   ] as const) {
     it(`normalises ${JSON.stringify(typed)} to ${stored}`, () => {
       assert.equal(readPhone({ phone: typed }), stored);
@@ -51,11 +60,9 @@ describe('the phone number at sign-up', () => {
     ['6 digits', '123-456'],
     ['16 digits', '+1234567890123456'],
     ['letters', '555-CALL-NOW'],
-    ['an extension', '555 010 0000 ext 12'],
     ['a + inside', '555+0100000'],
     ['two +', '++15550100000'],
     ['a slash', '555/010/0000'],
-    ['a zero-width space', '555​0100000'],
     ['a line break', '555\n0100000'],
     ['far too long', '1 '.repeat(30)],
     ['a number, not text', 5550100000],

@@ -76,13 +76,30 @@ export const MIN_PHONE_DIGITS = 7;
 export const MAX_PHONE_DIGITS = 15; // (E.164's longest)
 
 /**
+ * A phone number as a phone gives it, made plain (2026-12-08, the owner: "when I try to post all my phone numbers missed
+ * a number" - a number copied from a phone's contacts carries characters nobody sees): the invisible direction and
+ * format marks iOS Contacts puts around it (U+200E/F, U+202A-202E, U+2066-2069...) gone; any kind of space (no-break,
+ * narrow, thin...) a plain space; any kind of dash (‐ ‑ ‒ – — −, the full-width one) a "-"; full-width digits plain
+ * (NFKC); an extension at the end ("x12", "ext. 12", "#12") dropped - a text or a call goes to the number itself.
+ */
+export function cleanPhone(raw: string): string {
+  return raw
+    .normalize('NFKC')
+    .replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g, '')
+    .replace(/[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/g, ' ')
+    .replace(/[\u2010-\u2015\u2212\uFE58\uFE63\uFF0D]/g, '-')
+    .replace(/\s*(?:ext\.?|x|#)\s*\d{1,6}\s*$/i, '')
+    .trim();
+}
+
+/**
  * A phone number, normalised to what is stored: "+" if it was typed first, then its digits only
- * ("+1 (555) 123-4567" → "+15551234567"). 7-15 digits; letters, extensions and anything else refused.
+ * ("+1 (555) 123-4567" → "+15551234567"). 7-15 digits, made plain first (cleanPhone); letters and anything else refused.
  */
 export function readPhone(body: JsonObject, field = 'phone'): string {
   const raw = body[field];
   if (typeof raw !== 'string' || raw.trim() === '') throw invalidInput(field, 'Enter your phone number.');
-  const typed = raw.trim();
+  const typed = cleanPhone(raw);
   const bad = () => invalidInput(field, `Enter a phone number with ${MIN_PHONE_DIGITS} to ${MAX_PHONE_DIGITS} digits (a + first if you like; spaces, dashes, dots and brackets are fine).`);
   if (typed.length > 40 || !PHONE_TYPED.test(typed)) throw bad();
   const digits = typed.replace(/[^0-9]/g, '');

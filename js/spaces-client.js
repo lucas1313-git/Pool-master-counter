@@ -1966,12 +1966,13 @@
         busy(go, true);
         // (onto the roster one at a time - the first refusal stops it; those added onto the scoreboard's list in one
         // write; then the invitations one at a time, each like "Invite by email", rate limits and all)
-        var added = [], undecided = [], stopped = null, toList = chosen.filter(function (x) { return x.toList; });
+        var added = [], undecided = [], stopped = null, lost = [], toList = chosen.filter(function (x) { return x.toList; });
         toList.reduce(function (p, x) {
           return p.then(function () {
             if (stopped) return;
             return rosterContact(x).then(function (res) {
               if (res.added) added.push(res.added);
+              if (res.added && res.dropped) lost.push(res.added);
               else if (res.decide) undecided.push(res.decide);
               else if (res.stop) stopped = res.stop;
             });
@@ -2003,6 +2004,8 @@
               else notes("contacts", "ok", done
                 ? ["manage.contactsAddedBoth", "On the roster: {{n}}. Invited by email: {{m}} - each is a member as soon as they sign in with that address.", { n: n, m: done }]
                 : ["manage.contactsListed", "On the roster: {{n}}.", { n: n }]);
+              // (added without a phone number or an email they had - one that didn't read as one: said by name)
+              if (lost.length) B.contacts.body.appendChild(say(el("p", "hint contacts-lost"), "manage.contactsLost", "Added without the phone number or email on the contact (it didn't read as one): {{names}}. Fix it in the player's details.", { names: lost.join(", ") }));
               addForm.queue = undecided;
               decideNext();
             });
@@ -2012,16 +2015,20 @@
       body.appendChild(f);
     }
     // one contact onto the roster: the same email and phone as a known player, them; nobody like them, a new player;
-    // someone who may already play in the manager's Clubs, kept to ask about → { added: name } | { decide } | { stop: r } | {}
+    // someone who may already play in the manager's Clubs, kept to ask about → { added: name, dropped? } | { decide } |
+    // { stop: r } | {}
     function rosterContact(x) {
       var q = { name: x.name };
       if (x.email) q.email = x.email;
       if (x.phone) q.phone = x.phone;
       // (an email or a phone the server's checks don't take - the contacts document is the apps' own: left out, the
-      // rest kept)
+      // rest kept - and said: dropped, ["phone"] or ["email"] - 2026-12-08, the owner: "when I try to post all my phone
+      // numbers missed a number")
+      var dropped = [];
       var without = function (r, body) {
         var fld = r.status === 400 && r.error ? r.error.field : null;
         if ((fld !== "email" && fld !== "phone") || body[fld] === undefined) return null;
+        if (dropped.indexOf(fld) === -1) dropped.push(fld);
         var next = {};
         Object.keys(body).forEach(function (k) { if (k !== fld) next[k] = body[k]; });
         return next;
@@ -2038,7 +2045,7 @@
       };
       var send = function (body) {
         return A.api("POST", path("spaces", id, "players"), body).then(function (a) {
-          if (a.ok) return { added: a.data.player && typeof a.data.player.name === "string" ? a.data.player.name : body.name };
+          if (a.ok) return { added: a.data.player && typeof a.data.player.name === "string" ? a.data.player.name : body.name, dropped: dropped.length ? dropped : null };
           var next = without(a, body);
           if (next) return send(next);
           // (another player here has that name: nothing to add)
