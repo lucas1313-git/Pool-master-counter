@@ -442,3 +442,26 @@ describe('the writes check again in their own transaction (a role or a player ch
     assert.equal((await gamesOf(sam)).length, 2);
   });
 });
+
+describe('a place waiting for the player\'s Accept (A6) through a merge and its undo', () => {
+  it('stays waiting on the kept player - the merge accepts nothing - and comes back waiting on the old one', async () => {
+    const w = await clubWorld(h);
+    const { sam, raf } = await samAndRaf(w);
+    // (another owner's Club asked for Sam: a waiting place, as POST /spaces/:id/players makes one for a player of a
+    // Club its caller doesn't manage)
+    const carl = await person(h, undefined, 'Carl Elsewhere');
+    const other = await createSpace(carl.client, 'Elsewhere');
+    await h.db
+      .prepare('INSERT INTO club_players (space_id, player_id, name, name_key, active, added_by, added_at, updated_at, pending_since, pending_by) VALUES (?1, ?2, ?3, ?4, 1, ?5, ?6, ?6, ?6, ?5)')
+      .bind(other.id, sam, 'Sam E', 'sam e', carl.user.id, h.now - 1000)
+      .run();
+    const place = (pid: string) => h.db.prepare('SELECT pending_since, pending_by, declined_at FROM club_players WHERE space_id = ?1 AND player_id = ?2').bind(other.id, pid).first<any>();
+    const r = await merge(w.owner, sam, raf);
+    expectStatus(r, 200, "the owner of Joe's merges: a waiting place elsewhere isn't a Club of Sam's yet");
+    assert.deepEqual({ ...(await place(raf)) }, { pending_since: h.now - 1000, pending_by: carl.user.id, declined_at: null }, 'still waiting, now on Raf');
+    expectStatus(await undo(w.owner, r.json.mergeId), 200);
+    assert.deepEqual({ ...(await place(sam)) }, { pending_since: h.now - 1000, pending_by: carl.user.id, declined_at: null }, 'waiting again on Sam');
+    assert.equal(await place(raf), null, "the place the merge made for Raf went with the undo");
+    await assertRatingsReplay(h, 'waiting place merged and un-merged');
+  });
+});

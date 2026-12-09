@@ -1527,8 +1527,11 @@ export async function playerLinked(db: SqlDatabase, playerId: string): Promise<b
 
 /** The roster rows of `p` as the journal keeps them (JSON). */
 function rosterRowsJson(p: string): string {
+  // (with a place's ⏳ state - waiting for Accept, declined, left by the player herself: A6, migration 0012 - so an
+  // un-merge gives it back as it was)
   return `(SELECT json_group_array(json_object('space', jcp.space_id, 'name', jcp.name, 'nameKey', jcp.name_key, 'active', jcp.active,
-      'addedBy', jcp.added_by, 'addedAt', jcp.added_at, 'updatedAt', jcp.updated_at)) FROM club_players jcp WHERE jcp.player_id = ${p})`;
+      'addedBy', jcp.added_by, 'addedAt', jcp.added_at, 'updatedAt', jcp.updated_at, 'pendingSince', jcp.pending_since, 'pendingBy', jcp.pending_by,
+      'declinedAt', jcp.declined_at, 'leftAt', jcp.left_at)) FROM club_players jcp WHERE jcp.player_id = ${p})`;
 }
 
 /**
@@ -1549,9 +1552,9 @@ export async function mergePlayers(db: SqlDatabase, input: { from: string; into:
   if (await playedTogether(db, from, into)) return { outcome: 'played_together', id: null };
   const id = newId();
   const { results: rows } = await db
-    .prepare('SELECT space_id, player_id, name, name_key, active FROM club_players WHERE player_id IN (?1, ?2)')
+    .prepare('SELECT space_id, player_id, name, name_key, active, pending_since, pending_by, declined_at, left_at FROM club_players WHERE player_id IN (?1, ?2)')
     .bind(from, into)
-    .all<{ space_id: string; player_id: string; name: string; name_key: string; active: number }>();
+    .all<{ space_id: string; player_id: string; name: string; name_key: string; active: number; pending_since: number | null; pending_by: string | null; declined_at: number | null; left_at: number | null }>();
   const statements: SqlStatement[] = [
     // the journal first, as everything stands the moment before (an un-merge puts it back); its merged_at NULL - the
     // whole merge refused - when either was merged meanwhile or the actor's right went
@@ -1597,17 +1600,18 @@ export async function mergePlayers(db: SqlDatabase, input: { from: string; into:
       statements.push(
         db
           .prepare(
-            `INSERT INTO club_players (space_id, player_id, name, name_key, active, added_by, added_at, updated_at)
-             SELECT ?1, ?2, ?3, ?4, ?5, NULL, ?6, ?6`,
+            // (a place waiting for the player's Accept, declined or left stays so - A6: the merge mustn't accept it)
+            `INSERT INTO club_players (space_id, player_id, name, name_key, active, added_by, added_at, updated_at, pending_since, pending_by, declined_at, left_at)
+             SELECT ?1, ?2, ?3, ?4, ?5, NULL, ?6, ?6, ?7, (SELECT u.id FROM users u WHERE u.id = ?8), ?9, ?10`,
           )
-          .bind(spaceId, into, e.from.name, e.from.name_key, e.from.active, now),
+          .bind(spaceId, into, e.from.name, e.from.name_key, e.from.active, now, e.from.pending_since, e.from.pending_by, e.from.declined_at, e.from.left_at),
       );
     } else if (e.from.active === 1 && e.into.active === 0) {
       // (from was the active one there: into takes its name, which just came free)
       statements.push(
         db
-          .prepare('UPDATE club_players SET active = 1, name = ?3, name_key = ?4, updated_at = ?5 WHERE space_id = ?1 AND player_id = ?2')
-          .bind(spaceId, into, e.from.name, e.from.name_key, now),
+          .prepare('UPDATE club_players SET active = 1, name = ?3, name_key = ?4, updated_at = ?5, pending_since = ?6, pending_by = (SELECT u.id FROM users u WHERE u.id = ?7), declined_at = NULL, left_at = NULL WHERE space_id = ?1 AND player_id = ?2')
+          .bind(spaceId, into, e.from.name, e.from.name_key, now, e.from.pending_since, e.from.pending_by),
       );
     }
   }
@@ -1774,11 +1778,13 @@ export async function undoMerge(db: SqlDatabase, input: { merge: MergeRow; actor
     // their name now
     db
       .prepare(
-        `INSERT INTO club_players (space_id, player_id, name, name_key, active, added_by, added_at, updated_at)
+        `INSERT INTO club_players (space_id, player_id, name, name_key, active, added_by, added_at, updated_at, pending_since, pending_by, declined_at, left_at)
          SELECT json_extract(r.value, '$.space'), ?1, json_extract(r.value, '$.name'), json_extract(r.value, '$.nameKey'),
            CASE WHEN json_extract(r.value, '$.active') = 1 AND NOT EXISTS (SELECT 1 FROM club_players o
              WHERE o.space_id = json_extract(r.value, '$.space') AND o.name_key = json_extract(r.value, '$.nameKey') AND o.active = 1) THEN 1 ELSE 0 END,
-           (SELECT u.id FROM users u WHERE u.id = json_extract(r.value, '$.addedBy')), json_extract(r.value, '$.addedAt'), ?3
+           (SELECT u.id FROM users u WHERE u.id = json_extract(r.value, '$.addedBy')), json_extract(r.value, '$.addedAt'), ?3,
+           json_extract(r.value, '$.pendingSince'), (SELECT u.id FROM users u WHERE u.id = json_extract(r.value, '$.pendingBy')),
+           json_extract(r.value, '$.declinedAt'), json_extract(r.value, '$.leftAt')
          FROM json_each(?2) AS r
          WHERE EXISTS (SELECT 1 FROM spaces s WHERE s.id = json_extract(r.value, '$.space'))
          ON CONFLICT (space_id, player_id) DO NOTHING`,
