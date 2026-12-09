@@ -35,7 +35,10 @@
 //   poolDay("YYYY-MM-DD"), serial(s) → "C-000123"|null, copyText(text, node, done(ok)),
 //   roleBadge(role), stateBadge(status), personName(p), eventLine(event) → <li>, confirm(placeAfter, opts),
 //   closeConfirm(), toSignIn(), spaceId(id) → id|null, path(...segments), onLanguage (a page's own, after the words),
-//   panel(card, opts) → { open(id, note), reload(), note(kind, words), view(), id() }
+//   panel(card, opts) → { open(id, note), reload(), note(kind, words), view(), id() },
+//   clubGuard(li, club, { status, reload }) → its actions row (🛡 a Club on the super managers' lists: ⏳ / 🚫, 🚩 flags,
+//   ✅ / ⏳ / 🚫, Approve, 🗑 Delete…), flagToggle(list) → "Show the 🚩 flags already looked at",
+//   activityLink(clubId, group, userId) → the Club's Activity filtered
 // }
 (function () {
   "use strict";
@@ -67,10 +70,12 @@
   function who(name) { return { who: name === null || name === undefined ? "" : String(name) }; }
   // words of these pages' own to go into a sentence (translated as it's drawn; vars: their own {{blanks}}, e.g. a count)
   function words_(key, english, vars) { return { t: [key, english, vars] }; }
+  // nodes built here to go into a sentence as they are (a flag's people, each a link - 2026-12-09)
+  function nodes_(node) { return { node: node }; }
   function plain(vars) {
     if (!vars) return vars;
     var out = {};
-    Object.keys(vars).forEach(function (k) { var v = vars[k]; out[k] = v && typeof v === "object" ? (v.t ? T(v.t[0], v.t[1], v.t[2]) : v.who) : v; });
+    Object.keys(vars).forEach(function (k) { var v = vars[k]; out[k] = v && typeof v === "object" ? (v.t ? T(v.t[0], v.t[1], v.t[2]) : v.node ? v.node.textContent : v.who) : v; });
     return out;
   }
   function draw(node) {
@@ -84,6 +89,7 @@
       if (x.index > last) node.appendChild(document.createTextNode(tpl.slice(last, x.index)));
       var v = m[2] && Object.prototype.hasOwnProperty.call(m[2], x[1]) ? m[2][x[1]] : undefined;
       if (v && typeof v === "object" && v.t) node.appendChild(document.createTextNode(T(v.t[0], v.t[1], v.t[2])));
+      else if (v && typeof v === "object" && v.node) node.appendChild(v.node);
       else if (v && typeof v === "object") node.appendChild(el("bdi", "who", v.who));
       else node.appendChild(document.createTextNode(v === undefined || v === null ? x[0] : String(v)));
       last = re.lastIndex;
@@ -1954,8 +1960,18 @@
               var said = to === "manager" ? ["manage.nowManager", "{{name}} is a manager now.", { name: who(name) }]
                 : to === "starter" ? ["manage.nowStarter", "{{name}} is a game starter now: they start and score games.", { name: who(name) }]
                 : ["manage.nowPlayer", "{{name}} is a player now.", { name: who(name) }];
-              // (refused: back to the role they have)
-              change(role, "members", "POST", path("spaces", id, "members", m.userId, "role"), { role: to }, said).then(function (r) { if (!r || !r.ok) role.value = m.role; });
+              // (asked first, with the Club's name - "Make Kim a manager of Le Bar du Coin?" (2026-12-09, the signed-in
+              // night test); the list back on the role they have until it's said yes to - and if it's refused)
+              role.value = m.role;
+              if (to === m.role) return;
+              confirmBox(row, {
+                words: to === "manager" ? ["manage.roleConfirmManager", "Make {{name}} a manager of {{club}}?", { name: who(name), club: who(v.name) }]
+                  : to === "starter" ? ["manage.roleConfirmStarter", "Make {{name}} a 🎱 game starter of {{club}}?", { name: who(name), club: who(v.name) }]
+                  : ["manage.roleConfirmPlayer", "Make {{name}} a player of {{club}}?", { name: who(name), club: who(v.name) }],
+                yes: ["manage.roleConfirmYes", "Change the role"],
+                danger: false,
+                onYes: function () { return change(role, "members", "POST", path("spaces", id, "members", m.userId, "role"), { role: to }, said); }
+              });
             });
             row.appendChild(role);
           }
@@ -2851,6 +2867,278 @@
     };
   }
 
+  // ---- 🛡 a Club on the super managers' lists - manage.html's 🌐 All Clubs › 🏛 Every Club and admin.html's Clubs
+  // (2026-12-09, the signed-in night test: cleaning up meant two admin pages with no links between them, and approving
+  // a Club was one unconfirmed click - "one home for the super admin"): its ⏳ / 🚫 badge, who changed its ratings last
+  // ("Approved by Sam, Dec 9 3:25 AM"), every 🚩 flag with who is behind it - each a link to the Activity filtered to it
+  // - and ✓ Looked at it; the ✅ / ⏳ / 🚫 drop list and, for a Club waiting, ✅ Approve - both asked first, with the
+  // Club's name and games ("Count Raf Practice Room's 49 games for every rating?") -, and 🗑 Delete… (why, and which of
+  // its players go to the 🪦 Graveyard with it). From GET /admin/spaces (accounts/src/club-flags.ts). ----
+  var GUARD_MODES = [["counted", "manage.allModeCounted", "✅ Counted for ratings"], ["pending", "manage.allModePending", "⏳ Waiting for approval"], ["excluded", "manage.allModeExcluded", "🚫 Not counted for ratings"]];
+  // (the Activity's filters a flag links to - /manage?club=<id>&show=activity&kind=<group>&actor=<userId>)
+  var FLAG_GROUPS = ["recorded", "voids", "merges", "renames", "contacts", "roster", "imports"];
+  function activityLink(club, group, userId) {
+    return A.page("manage") + "?club=" + encodeURIComponent(club) + "&show=activity" + (FLAG_GROUPS.indexOf(group) !== -1 ? "&kind=" + group : "") + (isId(userId) ? "&actor=" + encodeURIComponent(userId) : "");
+  }
+  function num(n) { return typeof n === "number" && isFinite(n) ? n : 0; }
+  // A flag's words: (details, its people as nodes) → [key, english, vars]. A code that isn't here - one another part
+  // of the server adds - is said by its code, its count and its people (add its words here).
+  var FLAG_WORDS = {
+    no_contacts: function (d) { return ["manage.flagNoContactsOf", "🚩 No contact details: {{n}} of {{roster}} players", { n: num(d.count), roster: num(d.roster) }]; },
+    burst: function (d, people) {
+      var t = num(d.tables), at = moment(d.hourAt);
+      return t > 1 ? ["manage.flagBurstTables", "🚩 {{n}} games in one hour on {{tables}} tables: {{rate}} a table ({{date}}), recorded by {{people}}", { n: num(d.count), tables: t, rate: num(d.perTable), date: at, people: people }]
+        : ["manage.flagBurstOne", "🚩 {{n}} games in one hour on one table ({{date}}), recorded by {{people}}", { n: num(d.count), date: at, people: people }];
+    },
+    one_winner: function (d) { return ["manage.flagOneWinnerOf", "🚩 One player won {{n}} of {{games}} games", { n: num(d.count), games: num(d.games) }]; },
+    isolated: function (d) { return ["manage.flagIsolatedOf", "🚩 Nobody plays anywhere else: {{n}} players", { n: num(d.count) }]; },
+    new_busy: function (d) { return ["manage.flagNewBusyOf", "🚩 New and very busy: {{n}} games since {{date}}", { n: num(d.count), date: day(d.createdAt) }]; },
+    backup_merged: function (d, people) {
+      return num(d.count) === 1 ? ["manage.flagBackupMergedOne", "🚩 Backup merged: 1 game, by {{people}}", { people: people }]
+        : ["manage.flagBackupMerged", "🚩 Backup merged: {{n}} games, by {{people}}", { n: num(d.count), people: people }];
+    },
+    voids_of_others: function (d, people) { return ["manage.flagVoidsOfOthers", "🚩 {{people}} took back {{n}} games they didn't record", { n: num(d.count), people: people }]; },
+    identity_changes: function (d, people) { return ["manage.flagIdentityChanges", "🚩 Player merged / contact changed by {{people}}", { people: people }]; },
+    starter_new_names: function (d, people) { return ["manage.flagStarterNames", "🚩 A game starter added more than 5 new names in one night: {{people}}", { people: people }]; }
+  };
+  // (a flag without details - before the server sent any: its short words, as on the first 🚩 list)
+  var FLAG_PLAIN = {
+    no_contacts: ["manage.flagNoContacts", "🚩 No contact details"],
+    burst: ["manage.flagBurst", "🚩 Many games in one hour"],
+    one_winner: ["manage.flagOneWinner", "🚩 One player wins almost everything"],
+    isolated: ["manage.flagIsolated", "🚩 Nobody plays anywhere else"],
+    new_busy: ["manage.flagNewBusy", "🚩 New and very busy"]
+  };
+  // "Show the 🚩 flags already looked at" (one switch for the page)
+  var showReviewed = false;
+  function flagToggle(list) {
+    var label = el("label", "check-line all-reviewed"), box = el("input");
+    box.type = "checkbox";
+    box.checked = showReviewed;
+    box.addEventListener("change", function () {
+      showReviewed = box.checked;
+      Array.prototype.forEach.call(list.querySelectorAll(".flag-reviewed"), function (n) { n.hidden = !showReviewed; });
+    });
+    return add(label, box, say(el("span"), "manage.flagShowReviewed", "Show the 🚩 flags already looked at"));
+  }
+  // a flag's people: each a link to the Activity of what they did ("Raf", "Raf (5), Kim (3)")
+  function flagPeople(club, d) {
+    var list = (Array.isArray(d.people) ? d.people : []).filter(function (p) { return p && isId(p.userId); });
+    if (!list.length) return words_("manage.someone", "Someone");
+    var span = el("span", "flag-people");
+    list.slice(0, 8).forEach(function (p, i) {
+      if (i) span.appendChild(document.createTextNode(", "));
+      var a = el("a", "who", typeof p.name === "string" && p.name ? p.name : "?");
+      a.dir = "auto";
+      a.href = activityLink(club, typeof p.group === "string" ? p.group : d.group, p.userId);
+      span.appendChild(a);
+      if (list.length > 1 && typeof p.count === "number") span.appendChild(document.createTextNode(" (" + p.count + ")"));
+    });
+    return nodes_(span);
+  }
+  function flagLine(sp, id, code, d, reviewed, o) {
+    var li = el("li", "all-flag-line" + (reviewed ? " flag-reviewed" : ""));
+    if (reviewed) li.hidden = !showReviewed;
+    var has = Object.prototype.hasOwnProperty, w;
+    d = d && typeof d === "object" ? d : null;
+    if (d && has.call(FLAG_WORDS, code)) w = FLAG_WORDS[code](d, flagPeople(id, d));
+    else if (!d && has.call(FLAG_PLAIN, code)) w = FLAG_PLAIN[code];
+    else if (d && Array.isArray(d.people) && d.people.length) w = ["manage.flagUnknownPeople", "🚩 {{code}}: {{n}}, {{people}}", { code: code, n: num(d.count), people: flagPeople(id, d) }];
+    else w = ["manage.flagUnknown", "🚩 {{code}}: {{n}}", { code: code, n: d ? num(d.count) : 1 }];
+    li.appendChild(sentence(el("span", "all-flag-words"), w));
+    var tools = el("span", "row-actions all-flag-tools");
+    var people = d && Array.isArray(d.people) ? d.people.filter(function (p) { return p && isId(p.userId); }) : [];
+    var see = say(el("a", "flag-see"), "manage.flagActivity", "🔎 See it in Activity");
+    see.href = activityLink(id, d ? d.group : null, people.length === 1 ? people[0].userId : null);
+    tools.appendChild(see);
+    var send = function (btn, how, okWords) {
+      busy(btn, true);
+      return A.api("POST", path("admin", "spaces", id, "flags", code, how), {}).then(function (r) {
+        busy(btn, false);
+        if (r.ok) return Promise.resolve(o.reload()).then(function () { note(o.status, "ok", okWords); });
+        if (signedOut(r)) return toSignIn();
+        note(o.status, "error", words(r.error));
+        if (r.status === 409) return Promise.resolve(o.reload());
+      });
+    };
+    if (!reviewed) {
+      var look = button("small-btn", "manage.flagLooked", "✓ Looked at it");
+      look.addEventListener("click", function () { send(look, "review", ["manage.flagHidden", "{{club}}: that 🚩 flag is hidden until something new comes up.", { club: who(sp.name) }]); });
+      tools.appendChild(look);
+    } else {
+      var by = d && d.reviewedBy && typeof d.reviewedBy.name === "string" && d.reviewedBy.name ? who(d.reviewedBy.name) : words_("manage.someone", "Someone");
+      tools.appendChild(sentence(el("span", "muted"), "manage.flagLookedBy", "✓ Looked at by {{name}}, {{date}}", { name: by, date: day(d && d.reviewedAt) }));
+      var again = button("small-btn", "manage.flagShowAgain", "↺ Show it again");
+      again.addEventListener("click", function () { send(again, "reopen", ["manage.flagShown", "{{club}}: that 🚩 flag is shown again.", { club: who(sp.name) }]); });
+      tools.appendChild(again);
+    }
+    li.appendChild(tools);
+    return li;
+  }
+  // o: { status: the list's status line, reload() → Promise (the list read again, keeping its status line) }
+  function clubGuard(li, sp, o) {
+    var id = sp && spaceId(sp.id);
+    if (!id) return null;
+    var g = num(sp.gameCount), one = g === 1;
+    // ⏳ / 🚫, and who said so last
+    var marks = el("div", "row-sub all-marks");
+    if (sp.ratingsMode === "pending") marks.appendChild(say(el("span", "badge state-pending"), "manage.allPendingBadge", "⏳ Waiting for approval"));
+    if (sp.ratingsMode === "excluded") marks.appendChild(say(el("span", "badge state-denied"), "manage.allExcludedBadge", "🚫 Not counted for ratings"));
+    if (marks.firstChild) li.appendChild(marks);
+    if (typeof sp.ratingsChangedAt === "number") {
+      var to = sp.ratingsChangedTo || sp.ratingsMode, by = sp.ratingsChangedBy && typeof sp.ratingsChangedBy.name === "string" && sp.ratingsChangedBy.name ? who(sp.ratingsChangedBy.name) : words_("manage.someone", "Someone");
+      var tw = to === "pending" ? ["manage.trailPending", "⏳ Put on hold by {{name}}, {{date}}"] : to === "excluded" ? ["manage.trailExcluded", "🚫 Left out of the ratings by {{name}}, {{date}}"] : ["manage.trailApproved", "✅ Approved by {{name}}, {{date}}"];
+      li.appendChild(sentence(el("p", "row-sub all-trail"), tw[0], tw[1], { name: by, date: moment(sp.ratingsChangedAt) }));
+    }
+    // 🚩 each flag, then the ones looked at (shown with the switch)
+    var details = sp.flagDetails && typeof sp.flagDetails === "object" ? sp.flagDetails : {};
+    var codeOk = function (f) { return typeof f === "string" && /^[a-z][a-z_]{0,39}$/.test(f); };
+    var flags = (Array.isArray(sp.flags) ? sp.flags : []).filter(codeOk), seen = (Array.isArray(sp.reviewedFlags) ? sp.reviewedFlags : []).filter(codeOk);
+    if (flags.length || seen.length) {
+      var ul = el("ul", "all-flags");
+      var detail = function (f) { return Object.prototype.hasOwnProperty.call(details, f) ? details[f] : null; };
+      flags.forEach(function (f) { ul.appendChild(flagLine(sp, id, f, detail(f), false, o)); });
+      seen.forEach(function (f) { ul.appendChild(flagLine(sp, id, f, detail(f), true, o)); });
+      li.appendChild(ul);
+    }
+    var row = el("div", "row-actions");
+    var current = sp.ratingsMode || "counted";
+    // (✅ / ⏳ / 🚫: asked first - "Count Raf Practice Room's 49 games for every rating?" - its games counted again or
+    // not at once; the drop list stays where it was until it's said yes to)
+    var setMode = function (to, btn) {
+      var w = to === "counted" ? [one ? "manage.confirmCountedOne" : "manage.confirmCounted", one ? "Count {{club}}'s 1 game for every rating?" : "Count {{club}}'s {{n}} games for every rating?", "manage.confirmCountedYes", "✅ Count them"]
+        : to === "pending" ? [one ? "manage.confirmPendingOne" : "manage.confirmPending", one ? "Put {{club}} on hold? Its 1 game stops counting for ratings until it's approved." : "Put {{club}} on hold? Its {{n}} games stop counting for ratings until it's approved.", "manage.confirmPendingYes", "⏳ Put it on hold"]
+        : [one ? "manage.confirmExcludedOne" : "manage.confirmExcluded", one ? "Leave {{club}}'s 1 game out of every rating?" : "Leave {{club}}'s {{n}} games out of every rating?", "manage.confirmExcludedYes", "🚫 Leave them out"];
+      confirmBox(row, {
+        words: [w[0], w[1], { club: who(sp.name), n: g }],
+        yes: [w[2], w[3]],
+        danger: to !== "counted",
+        onYes: function () {
+          busy(btn, true);
+          return A.api("POST", path("admin", "spaces", id, "ratings"), { mode: to }).then(function (r) {
+            busy(btn, false);
+            if (r.ok) {
+              return Promise.resolve(o.reload()).then(function () {
+                note(o.status, "ok", to === "counted" ? ["manage.allNowCounted", "✅ {{club}}'s games count for ratings now - every rating worked out again.", { club: who(sp.name) }]
+                  : to === "pending" ? ["manage.allNowPending", "⏳ {{club}} waits for approval: its games don't count for ratings.", { club: who(sp.name) }]
+                  : ["manage.allNowExcluded", "🚫 {{club}}'s games are left out of every rating now.", { club: who(sp.name) }]);
+              });
+            }
+            if (signedOut(r)) return toSignIn();
+            note(o.status, "error", words(r.error));
+          });
+        }
+      });
+    };
+    var mode = el("select", "role-pick");
+    sayAttr(mode, "aria-label", "manage.allRatingsFor", "{{club}}: its games and ratings", { club: sp.name });
+    GUARD_MODES.forEach(function (m) {
+      var opt = el("option");
+      opt.value = m[0];
+      say(opt, m[1], m[2]);
+      mode.appendChild(opt);
+    });
+    mode.value = current;
+    mode.addEventListener("change", function () {
+      var to = mode.value;
+      mode.value = current;
+      if (to !== current) setMode(to, mode);
+    });
+    row.appendChild(mode);
+    // (✅ Approve: a Club waiting - the same as picking ✅, asked the same way)
+    if (current === "pending") {
+      var approve = button("small-btn go", "manage.approveClub", "✅ Approve");
+      approve.addEventListener("click", function () { setMode("counted", approve); });
+      row.appendChild(approve);
+    }
+    var del = button("small-btn danger", "manage.allDelete", "🗑 Delete…");
+    del.addEventListener("click", function () { clubDeleteForm(li, row, sp, o); });
+    row.appendChild(del);
+    li.appendChild(row);
+    return row;
+  }
+  // 🗑 A Club to the 🪦 Graveyard: why, and which of its players go with it - those only in this Club ticked, those who
+  // also play elsewhere not (2026-12-09, the owner's choice); its games out of every rating at once
+  function clubDeleteForm(li, row, sp, o) {
+    if (li.querySelector(".all-delete")) return;
+    var id = sp.id, f = el("form", "all-delete");
+    f.noValidate = true;
+    f.appendChild(sentence(el("h3"), "manage.allDeleteTitle", "🗑 Delete {{club}}", { club: who(sp.name) }));
+    f.appendChild(say(el("p", "help"), "manage.allDeleteHelp", "It goes to the 🪦 Graveyard for 30 days - you can restore it - and its games stop counting for ratings at once."));
+    var field = el("div", "field"), lab = el("label"), reason = el("input");
+    reason.type = "text";
+    reason.id = "all-reason-" + id;
+    reason.maxLength = 300;
+    reason.autocomplete = "off";
+    lab.htmlFor = reason.id;
+    say(lab, "manage.allReasonLabel", "Why? (kept with it in the Graveyard)");
+    add(f, add(field, lab, reason));
+    var people = el("div", "all-people");
+    people.appendChild(say(el("p", "muted"), "acct.loading", "Loading…"));
+    f.appendChild(people);
+    var go = say(el("button", "danger-solid"), "manage.allDeleteGo", "🗑 Delete the Club");
+    go.type = "submit";
+    go.disabled = true;
+    var cancel = button("small-btn", "manage.allCancel", "Cancel");
+    cancel.addEventListener("click", function () { li.removeChild(f); });
+    add(f, add(el("div", "row-actions"), go, cancel));
+    li.insertBefore(f, row.nextSibling);
+    reason.focus();
+    var boxes = [];
+    A.api("GET", path("admin", "spaces", id, "players")).then(function (r) {
+      clear(people);
+      if (!r.ok) { people.appendChild(sentence(el("p", "field-error"), words(r.error))); return; }
+      var list = (Array.isArray(r.data.players) ? r.data.players : []).filter(function (p) { return p && isId(p.playerId) && !p.inGraveyard; });
+      var only = list.filter(function (p) { return !p.gamesElsewhere && !(p.otherClubs || []).length; });
+      var also = list.filter(function (p) { return only.indexOf(p) === -1; });
+      var group = function (rows, key, english, ticked) {
+        if (!rows.length) return;
+        people.appendChild(say(el("h4"), key, english, { n: rows.length }));
+        var ul = el("ul", "rows all-people-list");
+        rows.forEach(function (p) {
+          var item = el("li"), label = el("label", "check-line"), box = el("input");
+          box.type = "checkbox";
+          box.checked = ticked;
+          box.value = p.playerId;
+          boxes.push(box);
+          var sub = el("span", "row-sub");
+          add(sub, say(el("span"), p.gamesHere === 1 ? "manage.allGameHereOne" : "manage.allGamesHere", p.gamesHere === 1 ? "1 game here" : "{{n}} games here", { n: p.gamesHere }));
+          if ((p.otherClubs || []).length) add(sub, document.createTextNode(" · "), sentence(el("span"), "manage.allAlsoIn", "also in {{clubs}}", { clubs: who(p.otherClubs.map(function (k) { return k.name; }).join(", ")) }));
+          if (p.hasAccount) add(sub, document.createTextNode(" · "), say(el("span"), "manage.allHasAccount", "👤 has an account"));
+          if (!p.hasContact && !p.hasAccount) add(sub, document.createTextNode(" · "), say(el("span"), "manage.allNoContact", "no email or phone"));
+          add(label, box, el("bdi", "row-title", p.name));
+          add(item, label, sub);
+          ul.appendChild(item);
+        });
+        people.appendChild(ul);
+      };
+      group(only, "manage.allOnlyHere", "Only in this Club ({{n}}) - ticked: to the 🪦 Graveyard with it", true);
+      group(also, "manage.allAlsoElsewhere", "Also in other Clubs ({{n}}) - kept unless you tick them", false);
+      if (!list.length) people.appendChild(say(el("p", "muted"), "manage.allNoPlayers", "No players on its roster."));
+      go.disabled = false;
+    });
+    f.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      var why = reason.value.trim();
+      if (!why) { reason.setAttribute("aria-invalid", "true"); reason.focus(); note(o.status, "error", ["manage.allReasonNeeded", "Say why the Club is deleted."]); return; }
+      var picked = boxes.filter(function (b) { return b.checked; }).map(function (b) { return b.value; });
+      confirmBox(go.parentNode, {
+        words: ["manage.allDeleteConfirm", "Delete {{club}} and send {{n}} of its players to the Graveyard? Its games stop counting for ratings at once.", { club: who(sp.name), n: picked.length }],
+        yes: ["manage.allDeleteYes", "Delete it"],
+        onYes: function () {
+          return A.api("POST", path("admin", "spaces", id, "delete"), { reason: why, deletePlayers: picked }).then(function (r) {
+            if (r.ok) {
+              var gone = ["manage.allDeleted", "{{club}} is in the 🪦 Graveyard, {{n}} players with it. Every rating is worked out again without its games.", { club: who(sp.name), n: r.data.playersGraveyarded || 0 }];
+              return Promise.resolve(o.reload()).then(function () { note(o.status, "ok", gone); });
+            }
+            if (signedOut(r)) return toSignIn();
+            note(o.status, "error", words(r.error));
+          });
+        }
+      });
+    });
+  }
+
   window.PMCSpaces = {
     el: el, add: add, clear: clear, button: button, who: who, say: say, sentence: sentence, sayAttr: sayAttr,
     words: words, note: note, busy: busy, day: day, moment: moment, poolDay: poolDay, serial: serial, copyText: copyText,
@@ -2858,6 +3146,6 @@
     personName: personName, eventLine: eventLine, eventItems: eventItems, activityFilters: activityFilters, activityQuery: activityQuery,
     confirm: confirmBox, closeConfirm: closeConfirm,
     toSignIn: toSignIn, signedOut: signedOut, spaceId: spaceId, isId: isId, path: path, norm: norm, chars: chars,
-    panel: panel, onLanguage: null
+    panel: panel, clubGuard: clubGuard, flagToggle: flagToggle, activityLink: activityLink, onLanguage: null
   };
 })();

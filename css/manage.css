@@ -294,3 +294,16 @@ form.all-delete h4 { margin: 8px 0 4px; font-size: 1rem; }
 .all-people-list .check-line { display: flex; align-items: center; gap: 10px; min-height: 44px; }
 .all-people-list .check-line input { width: 22px; height: 22px; accent-color: var(--accent); }
 .all-reason, .all-grave-names { margin: 6px 0 0; overflow-wrap: anywhere; }
+/* 🛡 the same on /admin; each 🚩 flag a line - its words with who's behind it (each a link to their Activity), 🔎 See it
+   in Activity, ✓ Looked at it - the ones looked at dimmed, shown with "Show the flags already looked at"; "Approved by
+   Sam, Dec 9 3:25 AM" (2026-12-09, the signed-in night test) */
+ul.all-flags { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 6px; }
+ul.all-flags > li.all-flag-line { display: grid; gap: 2px; padding: 6px 10px; border-radius: 10px; background: rgba(255, 90, 80, 0.08); border: 1px solid rgba(255, 90, 80, 0.3); }
+.all-flag-words { color: var(--error); font-weight: 700; overflow-wrap: anywhere; }
+.all-flag-words a.who { color: inherit; font-weight: 800; text-underline-offset: 3px; }
+ul.all-flags > li.flag-reviewed { background: rgba(255, 255, 255, 0.04); border-color: var(--border); }
+li.flag-reviewed .all-flag-words { color: var(--text-dim); }
+.all-flag-tools { gap: 4px 12px; }
+a.flag-see { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; color: var(--accent); text-underline-offset: 3px; }
+.all-trail { margin: 4px 0 0; }
+label.all-reviewed { margin: 4px 0 8px; }

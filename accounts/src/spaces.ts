@@ -24,7 +24,8 @@ import { formatInviteCode, isId, isSpaceId, isWellFormedToken, newToken, normali
 import { inviteRequestEmail, managerRequestEmail, spaceInviteEmail } from './email.ts';
 import { ApiError, forbidden, invalidInput, notFound, rateLimited } from './errors.ts';
 import { hitRateLimit, RATE_LIMITS, type RateLimitBucket } from './rate-limit.ts';
-import { clubFlags, clubPlayersImpact, clubSignals, formatSerial, graveyardOfClub, graveyardStatements, parseSerial, restoreGraveyardOfClub } from './club-store.ts';
+import { clubPlayersImpact, formatSerial, graveyardOfClub, graveyardStatements, parseSerial, restoreGraveyardOfClub } from './club-store.ts';
+import { clubFlagReports, ratingsChanges, reopenFlag, reviewFlag, type FlagReport, type RatingsChange } from './club-flags.ts';
 import { settleRatings } from './club-ratings.ts';
 import { optionalText } from './club-validate.ts';
 import { registerClubRoutes } from './clubs.ts';
@@ -393,6 +394,16 @@ export async function joinInvitedSpaces(
     console.error('[accounts] joining invited sessions failed:', err instanceof Error ? err.message : 'unknown error');
   }
   return joined;
+}
+
+/** 🚩 A Club's flags in an answer: what to look at, what was looked at, and both's details (src/club-flags.ts). */
+function flagJson(r: FlagReport | undefined): FlagReport {
+  return r ?? { flags: [], reviewedFlags: [], flagDetails: {} };
+}
+
+/** ✅ / ⏳ / 🚫 who changed a Club's ratings last, and when ("Approved by Sam, Dec 9 3:25 AM"). */
+function ratingsChangeJson(t: RatingsChange | undefined) {
+  return { ratingsChangedBy: t?.by ?? null, ratingsChangedAt: t?.at ?? null, ratingsChangedTo: t?.to ?? null };
 }
 
 function eventJson(e: SpaceEventView): EventOut & Record<string, unknown> {
@@ -1477,8 +1488,10 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     const after = decodeCursor(c, 'ns') as [number, string] | null;
     const rows = await adminListSpaces(db(c), { q, serial: q ? parseSerial(q) : null, deleted, after, limit });
     const last = rows[rows.length - 1];
-    // (🚩 what makes a Club look made up - src/club-store.ts clubFlags)
-    const signals = new Map((await clubSignals(db(c), rows.map((s) => s.id))).map((g) => [g.space_id, g]));
+    // (🚩 what makes a Club look made up, who's behind it, and what was looked at - src/club-flags.ts; ✅ / ⏳ / 🚫 who
+    // changed its ratings last)
+    const flags = await clubFlagReports(db(c), rows.map((s) => ({ id: s.id, createdAt: s.created_at })), now(c));
+    const trail = await ratingsChanges(db(c), rows.map((s) => s.id));
     return c.json({
       spaces: rows.map((s) => ({
         id: s.id,
@@ -1486,9 +1499,10 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
         serial: formatSerial(s.serial),
         gameCount: s.game_count,
         ratingsMode: s.ratings_mode,
+        ...ratingsChangeJson(trail.get(s.id)),
         deletedReason: s.deleted_reason,
         graveyardCount: s.graveyard_count,
-        flags: signals.has(s.id) ? clubFlags(signals.get(s.id)!, s.created_at, now(c)) : [],
+        ...flagJson(flags.get(s.id)),
         owner: s.owner_user_id ? { userId: s.owner_user_id, email: s.owner_email, name: s.owner_name } : null,
         memberCount: s.member_count,
         managerCount: s.manager_count,
@@ -1553,7 +1567,45 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
       await audit(c, { type: 'space_ratings_changed', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: true, detail: `${a.space.ratings_mode}->${mode}` });
     }
     const settled = await settleRatings(db(c), now(c));
-    return c.json({ ratingsMode: mode, ratingsPending: !settled.done });
+    // ("Approved by Sam, Dec 9 3:25 AM" - the trail the page shows under the Club)
+    return c.json({ ratingsMode: mode, ratingsPending: !settled.done, ...ratingsChangeJson((await ratingsChanges(db(c), [a.space.id])).get(a.space.id)) });
+  });
+
+  // ---- 🚩 "✓ Looked at it" (2026-12-09, the signed-in night test - the owner: "Add ✓ Looked at it, which hides a flag
+  // until new evidence arrives") - super managers only. The evidence kept is the server's own, worked out now (never
+  // from the body): the flag stays hidden until something new is behind it (src/club-flags.ts). ----
+
+  /** A flag code from the path (ours: lower case and _), or 404. */
+  function flagCode(c: Ctx): string {
+    const code = param(c, 'code') ?? '';
+    if (!/^[a-z][a-z_]{0,39}$/.test(code)) throw notFound();
+    return code;
+  }
+  async function flagsNow(c: Ctx, a: Access) {
+    const report = (await clubFlagReports(db(c), [{ id: a.space.id, createdAt: a.space.created_at }], now(c))).get(a.space.id);
+    return flagJson(report);
+  }
+
+  // POST /admin/spaces/:spaceId/flags/:code/review {} - ✓ Looked at it: hidden until its evidence grows.
+  app.post('/admin/spaces/:spaceId/flags/:code/review', async (c) => {
+    const who = await siteManager(c);
+    const a = await access(c, who);
+    const code = flagCode(c);
+    await input(c, []);
+    if (!(await reviewFlag(db(c), { id: a.space.id, createdAt: a.space.created_at }, code, who.user.id, now(c)))) {
+      throw new ApiError(409, 'conflict', 'This flag isn\'t up on the Club any more.');
+    }
+    return c.json(await flagsNow(c, a));
+  });
+
+  // POST /admin/spaces/:spaceId/flags/:code/reopen {} - a look taken back: the flag shown again.
+  app.post('/admin/spaces/:spaceId/flags/:code/reopen', async (c) => {
+    const who = await siteManager(c);
+    const a = await access(c, who);
+    const code = flagCode(c);
+    await input(c, []);
+    if (!(await reopenFlag(db(c), a.space.id, code))) throw new ApiError(409, 'conflict', 'Nobody marked this flag as looked at.');
+    return c.json(await flagsNow(c, a));
   });
 
   // GET /admin/spaces/:spaceId/players - a Club's players as its deletion would touch them: their games there and in

@@ -10265,10 +10265,15 @@
   function renderAccountMenu() {
     drawAccountMenuUser();
     document.getElementById("account-menu-signin").setAttribute("href", "/signin?next=" + encodeURIComponent(location.pathname));
+    // (🛡 Site admin for a super manager - /me's superManager; 2026-12-09, the signed-in night test: "one home for the
+    // super admin")
+    var admin = document.getElementById("account-menu-admin");
+    admin.classList.toggle("hidden", !(accountMenuUser && accountMenuUser.superManager === true));
     if (cloudReady()) window.PMCCloud.me().then(function (user) {
       if (user && user.error) return;
       accountMenuUser = user;
       drawAccountMenuUser();
+      admin.classList.toggle("hidden", !(user && user.superManager === true));
     }, function () {});
     var sp = cloudReady() && cloudIsOnline() ? clubSpaceNow() : null;
     document.getElementById("account-menu-storage-now").textContent = sp

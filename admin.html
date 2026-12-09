@@ -27,6 +27,8 @@
 <header class="acct-top">
   <p class="brand">🎱 Pool Master Counter</p>
   <div class="top-links">
+    <!-- (🌐 manage.html's All Clubs - every Club, every player, the Graveyard: one home for the super admin, 2026-12-09) -->
+    <a class="btn" id="allClubsLink" href="manage.html#all-clubs" data-i18n="manage.allTitle" hidden>🌐 All Clubs</a>
     <a class="btn" data-page="manage" href="manage.html" data-i18n="admin.mySessions">👥 My Clubs</a>
     <a class="btn" href="index.html" data-i18n="acct.backToScoreboard">← Back to the scoreboard</a>
   </div>
@@ -327,9 +329,19 @@
       if (typeof s.purgeAt === "number") add(sub, document.createTextNode(" · "), S.say(el("span"), "admin.purgeOn", "gone for good {{date}}", { date: S.day(s.purgeAt) }));
       add(b, main, sub);
       b.addEventListener("click", function () { openSpace(id, true); });
-      return add(li, b);
+      add(li, b);
+      // (🛡 a live Club: its ⏳ / 🚫, who changed its ratings last, every 🚩 flag, the ✅ / ⏳ / 🚫 drop list, ✅ Approve and
+      // 🗑 Delete… - the same as manage.html's 🌐 All Clubs, js/spaces-client.js clubGuard; 2026-12-09, the signed-in night
+      // test: "one home for the super admin")
+      if (typeof s.deletedAt !== "number") {
+        li.className = "";
+        S.clubGuard(li, s, { status: $("sessionsStatus"), reload: function () { return lists.sessions.load(false); } });
+      }
+      return li;
     }
   });
+  // (🚩 "Show the flags already looked at", over the Clubs)
+  $("sessionList").parentNode.insertBefore(S.flagToggle($("sessionList")), $("sessionList"));
   $("sessionSearch").addEventListener("submit", function (ev) { ev.preventDefault(); lists.sessions.load(false); });
   $("sessionDeleted").addEventListener("change", function () { lists.sessions.load(false); });
 
@@ -603,6 +615,8 @@
       return;
     }
     myId = typeof user.id === "string" ? user.id : null;
+    $("allClubsLink").href = A.page("manage") + "#all-clubs";
+    $("allClubsLink").hidden = false;
     ui.hidden = false;
     $("refreshBtn").hidden = false;
     showTab("sessions");

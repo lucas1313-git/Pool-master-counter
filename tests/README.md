@@ -1181,3 +1181,15 @@ Not part of the app - helpers for testing and for running this machine's own cop
   ("Manny Manager took 3 players off the roster" · show → each line names the player); filters by kind and by person;
   a 🚩 flag's link (/manage?club=&show=activity&kind=&actor=) opening the Activity filtered, the address cleaned; a
   manager renaming a played player told to ask the owner; no page errors. ~30 s. `node tests/probe_activity.js`.
+- **probe_flags_admin.js** — 🚩 the super admin's one home (2026-12-09, the signed-in night test: flags that cried wolf,
+  two admin pages with no links between them, a Club approved in one unconfirmed click), against the real accounts
+  backend on 5880 (FLAGS_PORT, 5880-5899; CLUB_CREATION anyone, NEW_CLUB_RATINGS approval, EMAIL_PROVIDER log): /admin's
+  Clubs show a waiting Club's “⏳ Waiting for approval”, its 🚩 flag pointing at who took back games he didn't record (his
+  name a link to the Club's Activity filtered to it: /manage?club=…&show=activity&kind=voids&actor=…), the ✅ / ⏳ / 🚫
+  drop list, ✅ Approve and 🗑 Delete…; 🚫 asks “Leave Raf Practice Room's N games out of every rating?” (Cancel changes
+  nothing); ✅ Approve asks “Count Raf Practice Room's N games for every rating?”, then “✅ Approved by The Boss, …”; ✓
+  Looked at it hides the flag (back with “Show the 🚩 flags already looked at”); 🗑 Delete…'s form; 🌐 All Clubs from
+  /admin lands on /manage's All Clubs with the same guard; 🛡 Site admin in /manage's header and the board's 👤 My account
+  for the super manager only; a member's role asks “Make Kim Starter a manager of Le Bar du Coin?”; 390px; no page
+  errors. `node tests/probe_flags_admin.js [screenshot dir]` (once: `cd accounts && npm ci`; NODE_PATH as above in a
+  worktree).

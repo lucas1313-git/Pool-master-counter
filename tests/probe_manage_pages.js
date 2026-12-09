@@ -234,6 +234,9 @@ async function signIn(u) {
         if (!sel) return false;
         sel.value = role;
         sel.dispatchEvent(new Event("change", { bubbles: true }));
+        // (a role asks first since 2026-12-09, the signed-in night test: "Make Kim a manager of …?" - yes)
+        const yes = c.querySelector("form.confirm button[type=submit]");
+        if (yes) yes.click();
         return true;
       }, card, title, role);
     }
