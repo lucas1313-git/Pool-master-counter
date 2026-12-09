@@ -115,6 +115,7 @@ import {
   type GameInput,
 } from './club-validate.ts';
 import { DEFAULT_RATING, gameWeight, leagueMatchWeight, replayRatings } from './rating.ts';
+import { hasGamesHere, nameReserved, renameStatement, wasNames } from './activity.ts';
 import { createSpace, countMemberships, listMySpaces, MAX_MEMBERSHIPS_PER_USER, storageUsed, type SpaceEvent } from './space-store.ts';
 import type { Access, Perm, RouteHelpers, Who } from './spaces.ts';
 import { listSuperManagers, nameSuperManager, removeSuperManager, superManagerActive } from './super-managers.ts';
@@ -378,7 +379,9 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     t.need(a, 'read');
     const rows = await roster(db(c), a.space.id, c.req.query('inactive') === '1');
     const withContact = t.can(a, 'members');
-    return c.json({ players: rows.map((r) => rosterJson(r, withContact)) });
+    // ("(was Denis)" for a week after a rename - finding A13)
+    const was = await wasNames(db(c), a.space.id, rows.map((r) => r.player_id), now(c));
+    return c.json({ players: rows.map((r) => ({ ...rosterJson(r, withContact), ...(was.has(r.player_id) ? { wasName: was.get(r.player_id) } : {}) })) });
   });
 
   // POST /spaces/:spaceId/players/candidates { name?, email?, phone? } - who this might be (decision 1), among the
@@ -502,6 +505,25 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
       throw forbidden("This player also plays in Clubs you don't manage: a super manager can change their contact details.");
     }
     const details: string[] = [];
+    // ✏️ A rename (finding A13, 2026-12-09: a manager renamed Denis - a 2-14 record - onto "Sam", the name his merge had
+    // just freed). A player with games here is renamed by the owner only (the new name lands on every one of them);
+    // never onto a member's scoreboard name, or the name of a player taken off this roster or merged away from it in
+    // the last 30 days. Kept old → new (Activity's "renamed Denis → Sam", the Leaderboard's "(was Denis)").
+    const renamed = name !== null && name !== target.name;
+    if (renamed && nameKey(name) !== nameKey(target.name)) {
+      if (a.role !== 'owner' && !a.actor.siteManager && (await hasGamesHere(d.db, a.space.id, target.player_id))) {
+        throw new ApiError(403, 'owner_only', "This player has games here: only the Club's owner can rename them. Ask the owner.");
+      }
+      const reserved = await nameReserved(d.db, { spaceId: a.space.id, playerId: target.player_id, name, now: d.now() });
+      if (reserved) {
+        const why = {
+          member_link: "That name is a member's scoreboard name in this Club.",
+          recently_removed: 'A player taken off this roster in the last 30 days had that name.',
+          recently_merged: 'A player merged away from this Club in the last 30 days had that name.',
+        }[reserved];
+        throw new ApiError(409, 'name_reserved', why, { field: 'name', details: { reason: reserved } });
+      }
+    }
     if (name !== null || active !== null) {
       try {
         if (!(await updateRoster(d.db, { spaceId: a.space.id, playerId: target.player_id, name, active, actor: a.actor, now: d.now() }))) throw t.raced();
@@ -509,7 +531,11 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
         if (err instanceof NameTakenError) throw new ApiError(409, 'conflict', 'Another player in this Club has that name.', { field: 'name' });
         throw err;
       }
-      if (name !== null) details.push('name');
+      if (renamed) {
+        const kept = renameStatement(d.db, { spaceId: a.space.id, playerId: target.player_id, oldName: target.name, newName: name, by: who.user.id, now: d.now() });
+        await kept.statement.run();
+        details.push(`name;rename:${kept.id}`);
+      } else if (name !== null) details.push('name');
       if (active !== null) details.push(active ? 'active' : 'inactive');
     }
     if (contactChange) {
@@ -630,7 +656,12 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     const player = isId(id) ? await currentPlayer(db(c), id) : null;
     if (!player || !player.user_id) throw notFound('player');
     if (!(await unlinkPlayer(db(c), player.id, now(c)))) throw t.raced();
-    await t.audit(c, { type: 'player_account_unlinked', spaceId: null, actorUserId: who.user.id, viaSiteManager: true, targetUserId: player.user_id, targetPlayerId: player.id });
+    // (into the Activity of every Club the player is on - finding A7: an unlink seen only on /admin hid it from the
+    // Clubs it changed)
+    const clubs = await clubsOfPlayer(db(c), player.id);
+    for (const spaceId of clubs.length ? clubs.map((k) => k.space_id) : [null]) {
+      await t.audit(c, { type: 'player_account_unlinked', spaceId, actorUserId: who.user.id, viaSiteManager: true, targetUserId: player.user_id, targetPlayerId: player.id });
+    }
     return c.json({ ok: true });
   });
 
@@ -934,6 +965,8 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
       }
     }
     const byId = new Map(rows.map((r) => [r.player_id, r]));
+    // (one Club's Leaderboard: "(was Denis)" for a week after a rename there - finding A13)
+    const was = spaceIds.length === 1 ? await wasNames(db(c), spaceIds[0]!, [...ids], now(c)) : new Map<string, string>();
     const players = [...ids].map((id) => {
       const r = byId.get(id);
       const rt = ratings.get(id);
@@ -943,6 +976,7 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
       return {
         playerId: id,
         name: names.get(id)?.name ?? gameNames.get(id) ?? null,
+        ...(was.has(id) ? { wasName: was.get(id) } : {}),
         active: names.get(id)?.active ?? false,
         games,
         wins,

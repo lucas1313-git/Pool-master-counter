@@ -29,6 +29,7 @@ import { settleRatings } from './club-ratings.ts';
 import { optionalText } from './club-validate.ts';
 import { registerClubRoutes } from './clubs.ts';
 import { enrichEvents, type EventOut } from './event-extras.ts';
+import { ACTIVITY_KINDS, gamesRecordedBy, readKinds, type EventFilter } from './activity.ts';
 import { MAX_IMPORT_BATCH_BODY_BYTES, MAX_IMPORT_MERGE_BODY_BYTES } from './club-import.ts';
 import { activeSuperManagerEmails, isSuperManager, superManagerSetupNeeded } from './super-managers.ts';
 import {
@@ -553,7 +554,9 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     if (can(a, 'members')) {
       view.handover = handover ? { toUserId: handover.to_user_id, offeredBy: handover.offered_by, createdAt: handover.created_at, expiresAt: handover.expires_at } : null;
       view.inviteCode = formatInviteCode(s.invite_code);
-      view.members = (await spaceMembers(db(c), s.id)).map(memberJson);
+      // (games each member recorded here - finding A7: who sent what is part of hunting it down)
+      const recorded = await gamesRecordedBy(db(c), s.id);
+      view.members = (await spaceMembers(db(c), s.id)).map((m) => ({ ...memberJson(m), gamesRecorded: recorded.get(m.user_id) ?? 0 }));
       view.requests = (await pendingRequests(db(c), s.id)).map((r) => ({
         id: r.id,
         kind: r.kind,
@@ -1082,6 +1085,18 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     return c.json({ ok: true, deletedAt: at, purgeAt: at + PURGE_AFTER_MS });
   });
 
+  // GET /spaces/:spaceId/events?before=&limit=&kind=&actor=&player= - the space's audit trail. Owner, managers, site
+  // managers. kind: one or more of src/activity.ts ACTIVITY_KINDS, comma-separated; actor: who did it (an account
+  // id); player: the player it's about (finding A7: "filters by person, by kind").
+  function eventFilter(c: Ctx): EventFilter {
+    const kinds = readKinds(c.req.query('kind'));
+    if (kinds === null) throw invalidInput('kind', `One or more of: ${Object.keys(ACTIVITY_KINDS).join(', ')}.`);
+    const actor = c.req.query('actor');
+    const player = c.req.query('player');
+    if (actor !== undefined && actor !== '' && !isId(actor)) throw invalidInput('actor', 'Not an account id.');
+    if (player !== undefined && player !== '' && !isId(player)) throw invalidInput('player', 'Not a player id.');
+    return { kinds, actorUserId: actor ? actor : null, targetPlayerId: player ? player : null };
+  }
   // GET /spaces/:spaceId/events?before=&limit= - the space's audit trail. Owner, managers, site managers.
   app.get('/spaces/:spaceId/events', async (c) => {
     const who = await signedIn(c);
@@ -1094,7 +1109,7 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
   async function eventsPage(c: Ctx, spaceId: string | null) {
     const before = queryInt(c, 'before', Number.MAX_SAFE_INTEGER, 1, Number.MAX_SAFE_INTEGER);
     const limit = queryInt(c, 'limit', 50, 1, MAX_PAGE);
-    const rows = await listSpaceEvents(db(c), spaceId, before, limit);
+    const rows = await listSpaceEvents(db(c), spaceId, before, limit, eventFilter(c));
     const last = rows[rows.length - 1];
     const events = rows.map(eventJson);
     await enrichEvents(db(c), events);
@@ -1271,7 +1286,8 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     }
     const invite = await upsertInvite(db(c), { spaceId: a.space.id, email, role, actor: a.actor, now: now(c), playerName });
     if (!invite) throw raced();
-    await audit(c, { type: 'invite_created', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: viaSiteManager(a, perm), detail: role });
+    // (the role, then the invitation - its masked address is read for Activity from space_invites, never copied here)
+    await audit(c, { type: 'invite_created', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: viaSiteManager(a, perm), detail: `${role};invite:${invite.id}` });
     // Sent whether or not the address has an account (the answer is the same either way); at most 3 a day to one address.
     const d = h.deps(c);
     h.afterAnswer(c, 'invitation email', async () => {
@@ -1724,7 +1740,8 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     });
   });
 
-  // GET /admin/events?spaceId=&before=&limit= - the audit trail, of one space or all.
+  // GET /admin/events?spaceId=&before=&limit=&kind=&actor=&player= - the audit trail, of one space or all (the same
+  // filters as a Club's).
   app.get('/admin/events', async (c) => {
     await siteManager(c);
     const spaceId = c.req.query('spaceId');

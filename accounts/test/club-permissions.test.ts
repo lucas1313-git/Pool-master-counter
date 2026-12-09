@@ -56,7 +56,13 @@ const CASES: Case[] = [
     req: (w) => ['POST', `${S(w)}/players`, { name: 'Newcomer', email: 'new@example.com', phone: '+15550107777' }],
     expect: { owner: 201, manager: 201, player: 403, outsider: 404, admin: 201 },
   },
-  { name: 'POST /spaces/:id/players/:pid/update', req: (w, x) => ['POST', `${S(w)}/players/${x.p1}/update`, { name: 'Lucky' }], expect: MANAGERS },
+  { name: 'POST /spaces/:id/players/:pid/update', req: (w, x) => ['POST', `${S(w)}/players/${x.p1}/update`, { active: false }], expect: MANAGERS },
+  // (a player with games here is renamed by the owner only - finding A13, 2026-12-09)
+  {
+    name: 'POST /spaces/:id/players/:pid/update (a rename of a player with games)',
+    req: (w, x) => ['POST', `${S(w)}/players/${x.p1}/update`, { name: 'Lucky' }],
+    expect: { owner: 200, manager: 403, player: 403, outsider: 404, admin: 200 },
+  },
   // sessions
   { name: 'GET /spaces/:id/sessions', req: (w) => ['GET', `${S(w)}/sessions`], expect: MEMBERS_READ },
   {
@@ -158,7 +164,8 @@ describe('Clubs part 2 permission matrix', () => {
         if (role === 'signedOut') assert.equal(r.json.error, 'not_signed_in');
         if (role === 'unconfirmed') assert.equal(r.json.error, 'email_not_verified');
         if (expected === 404) assert.equal(r.json.error, 'not_found');
-        if (expected === 403 && role !== 'unconfirmed') assert.equal(r.json.error, 'forbidden', `${testCase.name} as ${role}`);
+        // ('owner_only': what a manager may do elsewhere but not to a shared or played player - the night test's fixes)
+        if (expected === 403 && role !== 'unconfirmed') assert.ok(['forbidden', 'owner_only'].includes(r.json.error), `${testCase.name} as ${role}: ${r.json.error}`);
       }
     });
   }

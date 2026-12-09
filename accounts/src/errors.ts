@@ -27,6 +27,9 @@ export type ErrorCode =
   | 'quota_exceeded'
   | 'storage_full'
   | 'busy'
+  // the night test's fixes (2026-12-09): a shared player's changes are the owner's; a name kept from being reused
+  | 'owner_only'
+  | 'name_reserved'
   // passkeys - see docs/passkeys.md
   | 'passkey_failed'
   | 'passkey_expired'

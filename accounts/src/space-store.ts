@@ -10,6 +10,7 @@
 //     demotion or deletion landing between the route's check and the write can't be stepped around;
 //   * statements that belong together go in one db.batch() - one transaction on D1 and on Node.
 import { Buffer } from 'node:buffer';
+import { filterSql, NO_FILTER, purgeRenamesStatement, type EventFilter } from './activity.ts';
 import { newId, newInviteCode, newSpaceId, sha256Hex } from './crypto.ts';
 import type { SqlDatabase, SqlStatement } from './db.ts';
 import { CLUB_SCOPE, clubCountedStatements, purgeGraveyardOrphans, recountStatements } from './club-store.ts';
@@ -1708,17 +1709,22 @@ const EVENT_SELECT = `SELECT e.id, e.created_at, e.space_id, e.type, e.actor_use
     e.via_site_manager, e.target_user_id, tu.email AS target_email, tu.name AS target_name, e.target_player_id, e.detail
   FROM space_events e LEFT JOIN users au ON au.id = e.actor_user_id LEFT JOIN users tu ON tu.id = e.target_user_id`;
 
-/** A space's trail (or, with spaceId null, every space's), newest first, before event id `before`. */
+/**
+ * A space's trail (or, with spaceId null, every space's), newest first, before event id `before` - only the kinds,
+ * the actor and the target player `filter` names (src/activity.ts: /manage's and /admin's filters, finding A7).
+ */
 export async function listSpaceEvents(
   db: SqlDatabase,
   spaceId: string | null,
   before: number,
   limit: number,
+  filter: EventFilter = NO_FILTER,
 ): Promise<SpaceEventView[]> {
+  // (two statements, so a Club's trail reads its own index)
   const statement =
     spaceId === null
-      ? db.prepare(`${EVENT_SELECT} WHERE e.id < ?1 ORDER BY e.id DESC LIMIT ?2`).bind(before, limit)
-      : db.prepare(`${EVENT_SELECT} WHERE e.space_id = ?1 AND e.id < ?2 ORDER BY e.id DESC LIMIT ?3`).bind(spaceId, before, limit);
+      ? ((w) => db.prepare(`${EVENT_SELECT} WHERE e.id < ?1${w.sql} ORDER BY e.id DESC LIMIT ?2`).bind(before, limit, ...w.values))(filterSql(filter, 3))
+      : ((w) => db.prepare(`${EVENT_SELECT} WHERE e.space_id = ?1 AND e.id < ?2${w.sql} ORDER BY e.id DESC LIMIT ?3`).bind(spaceId, before, limit, ...w.values))(filterSql(filter, 4));
   return (await statement.all<SpaceEventView>()).results;
 }
 
@@ -1989,6 +1995,8 @@ export async function cleanupSpaces(db: SqlDatabase, now: number): Promise<void>
       .prepare("DELETE FROM space_invite_requests WHERE (status <> 'pending' AND decided_at <= ?1) OR expires_at <= ?1")
       .bind(now - PURGE_AFTER_MS),
     db.prepare('DELETE FROM space_events WHERE created_at <= ?1').bind(now - SPACE_EVENT_RETENTION_MS),
+    // (renames as long as the trail that names them - src/activity.ts)
+    purgeRenamesStatement(db, now, SPACE_EVENT_RETENTION_MS),
   ]);
   // (🪦 Graveyard players their Club's purge left with nothing: removed for good)
   await purgeGraveyardOrphans(db);
