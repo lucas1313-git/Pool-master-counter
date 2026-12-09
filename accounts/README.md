@@ -160,6 +160,13 @@ frame, no user verification or presence, a bad signature, another user handle, a
 account, rename / remove and another user's passkey (the same 404), JSON-only and unexpected fields, the rate limits, the
 clean-up. The smoke test's passkey steps run on workerd + D1.
 
+🚩 Flags (2026-12-09, the signed-in night test): `test/flags.test.ts` - 'isolated' only with 3 live Clubs, 'burst' per
+table-hour (two tables at 25 an hour aren't flagged), each flag that points at a person with its people (a backup
+merged, games taken back by someone who didn't record them, players merged / contact details changed, a game starter's
+new names in one night), "✓ Looked at it" hiding a flag until new evidence arrives, the daily email listing only new
+flags (by Club number, nothing typed), "Approved by" after ✅; the smoke test reviews a flag on workerd + D1, and its
+cron runs the sweep. The pages: `node tests/probe_flags_admin.js` (port 5880).
+
 The pages against this backend, in a real browser: `node tests/probe_accounts_e2e.js` from the repo
 root (it starts and stops `npm run dev`'s server itself, on port 4911; see tests/README.md); passkeys with Chrome's
 virtual authenticator: `node tests/probe_passkeys.js` (port 5610).
@@ -549,6 +556,8 @@ src/club-ratings.ts        the one rating: the incremental replay (= replaying e
 src/club-import.ts         local backups: parsing, staging, suggestions, the merge's SQL
 src/club-validate.ts       the game record and the other Clubs part 2 inputs
 src/super-managers.ts      super managers (ADMIN_EMAILS bootstrap with the reset proof, named ones)
+src/club-flags.ts          🚩 the flags on a Club: details and people, ✓ Looked at it, the nightly sweep, the daily email
+migrations/0015_flag_reviews.sql  the flags' state (first seen, emailed, looked at) and the daily email's last time
 migrations/0007_passkeys.sql  passkeys and their challenges
 src/passkeys.ts            🔑 passkey routes (/passkeys...) around @simplewebauthn/server - docs/passkeys.md
 src/passkey-store.ts       their SQL: credentials (the cap, the counter's compare-and-set), single-use challenges

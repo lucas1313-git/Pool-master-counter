@@ -8,6 +8,7 @@ import { BASE_PATH, createAccountsApp, type Deps } from '../app.ts';
 import { isLoopbackHost, loadConfig, turnstileHostnames, type Config } from '../config.ts';
 import { OutboxSender, selectEmailSender, type EmailSender } from '../email.ts';
 import { createPasswordHasher, type PasswordHasher } from '../password.ts';
+import { noticeClubFlags } from '../club-flags.ts';
 import { settleRatings } from '../club-ratings.ts';
 import { cleanupSpaces } from '../space-store.ts';
 import { cleanup } from '../store.ts';
@@ -150,6 +151,8 @@ export function startNodeServer(options: NodeServerOptions): Promise<RunningServ
     cleanup(db, now)
       .then(() => cleanupSpaces(db, now))
       .then(() => settleRatings(db, now))
+      // (the 🚩 flags written down; the super managers' email at most once in 20 hours - src/club-flags.ts)
+      .then(() => noticeClubFlags(db, config, email, now))
       .catch((err: unknown) => console.error('[accounts] cleanup failed:', err));
   }, 60 * 60 * 1000);
   sweep.unref();

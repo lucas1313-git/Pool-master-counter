@@ -102,7 +102,7 @@ email_not_verified` everywhere.
 | Merge an import **into** a Club | ✅ | ✅ | ❌ | 🚫 | ✅ |
 | Hand-over: offer / cancel | ✅ | ❌ | ❌ | 🚫 | ✅ |
 | Hand-over: accept / decline | only the member it was offered to (🚫 for everyone else) |||||
-| `/admin/super-managers`, `/admin/ratings/*` | ❌ | ❌ | ❌ | ❌ | ✅ |
+| `/admin/super-managers`, `/admin/ratings/*`, the guard (`/admin/spaces/:id/ratings`, `…/delete`, `…/flags/:code/review` - [below](#the-guard-made-up-clubs-and-the--flags)) | ❌ | ❌ | ❌ | ❌ | ✅ |
 
 1. Decision 4, **narrowed by the security review of 2026-12-07**: any member - owner, manager or player role - sees
    only the games of the live Clubs they are a member of where the player is or was on the roster (`scope: "clubs"`
@@ -422,6 +422,68 @@ Summaries (`GET /spaces`) have `serial`; `GET /spaces` also says `superManager`.
 - **Removing** one: never an ADMIN_EMAILS one, never the last whose rights are on (checked in the same statement as
   the delete). Anyone with super-manager rights may remove any named one, themselves included.
 - Super managers hear about manager requests like the ADMIN_EMAILS address did (the same daily caps).
+
+## The guard: made-up Clubs and the 🚩 flags
+
+Super managers only (`403 forbidden` for anyone else, `404` for a Club that doesn't exist or is deleted unless said).
+Code: `accounts/src/spaces.ts` (routes), `club-store.ts` (`clubSignals`, `clubFlags`, the Graveyard), `club-flags.ts`
+(the flags' details, "✓ Looked at it", the nightly sweep and the daily email). Schema: `0009_club_guard.sql`,
+`0015_flag_reviews.sql`. Tests: `test/club-guard.test.ts`, `test/flags.test.ts`.
+
+| Method and path | Body | Answers |
+|---|---|---|
+| `POST /admin/spaces/:id/ratings` | `{ mode: "counted" \| "pending" \| "excluded" }` | **`200 { ratingsMode, ratingsPending, ratingsChangedBy, ratingsChangedAt, ratingsChangedTo }`** - ✅ its games count for ratings / ⏳ waiting for approval / 🚫 left out; every rating worked out again. The `ratingsChanged*` trail (below) added 2026-12-09 |
+| `GET /admin/spaces/:id/players` | | **`200 { players: [ { playerId, name, active, hasAccount, hasContact, gamesHere, gamesElsewhere, otherClubs: [{ id, name }], inGraveyard } ] }`** - what deleting it would touch (deleted Clubs too) |
+| `POST /admin/spaces/:id/delete` | `{ reason, deletePlayers: [playerId] }` | **`200 { deleted: true, playersGraveyarded, ratingsPending }`** - to the 🪦 Graveyard (30 days), the players chosen with it. `400` (`reason` missing) |
+| `GET /admin/spaces/:id/graveyard` | | **`200 { players: [ { playerId, name, deletedAt } ] }`** (deleted Clubs too) |
+| `POST /admin/spaces/:id/purge` | `{}` | **`200 { purged: "gone" \| "partly" }`**. `409 conflict` (not deleted) (deleted Clubs too) |
+| `POST /admin/spaces/:id/flags/:code/review` | `{}` | **`200 { flags, reviewedFlags, flagDetails }`** (that Club's, after) - **✓ Looked at it** (2026-12-09): the flag is hidden until new evidence arrives. The evidence kept is the server's, worked out now - never from the body. `404` (a `code` that isn't lower case letters and `_`), `409 conflict` (that flag isn't up on the Club now) |
+| `POST /admin/spaces/:id/flags/:code/reopen` | `{}` | **`200 { flags, reviewedFlags, flagDetails }`** - the look taken back: shown again. `404`, `409 conflict` (nobody marked it looked at) |
+
+**`GET /admin/spaces`** rows (also in [sessions-api.md](sessions-api.md)) carry the guard's fields:
+
+- `ratingsMode`; **`ratingsChangedBy: { userId, name } | null`, `ratingsChangedAt: ms | null`, `ratingsChangedTo: mode | null`**
+  (2026-12-09, the signed-in night test: "Approved by Sam, Dec 9 3:25 AM") - the latest `space_ratings_changed` of the Club:
+  who (their account's name, else their address before the @), when, and the mode it went to. `null` while nobody changed it.
+- `deletedReason`, `graveyardCount`.
+- **`flags`**: the codes up and not looked at - what a super manager has to look at (the array it always was).
+  **`reviewedFlags`** (2026-12-09): the codes up but looked at, with nothing new behind them since (the pages' "Show the 🚩
+  flags already looked at"). **`flagDetails`** (2026-12-09): `{ <code>: { count, people: [ { userId, name, count, group? } ],
+  group, firstSeenAt, reviewedAt?, reviewedBy?: { userId, name } | null, ...its own } }` for every code in either list -
+  `count` the evidence's size, `people` who is behind it (most first; their share in `count`), `group` the Activity
+  filter that shows it, `firstSeenAt` when the nightly sweep first saw it (`null` before it has).
+
+The flags (2026-12-09, the signed-in night test: the flags "cried wolf on honest nights and missed real cheating"). A
+flag's **evidence** is a number that only grows when something new is behind it; "✓ Looked at it" hides the flag while
+the evidence is no more than it was then.
+
+| Code | Up when | `flagDetails` (besides count, people, group) | Activity `group` | Evidence |
+|---|---|---|---|---|
+| `no_contacts` | ≥ 4 on the roster, 80 % with no account and no contact details | `count` (those), `roster` | `roster` | `count` |
+| `burst` | **more than 40 games in one hour per table** - each hour's games ÷ the tables playing then, a table being an account that recorded games that hour, at least 1 (25 racks an hour is a normal Winner Stays table) | the hour with the most games per table: `count` (its games), `tables`, `perTable`, `hourAt` (ms), `hours` (how many hours were over); `people`: who recorded them | `recorded` | the newest hour over |
+| `one_winner` | ≥ 15 games, 85 % won by one player | `count` (their wins), `games` | `recorded` | `count` |
+| `isolated` | ≥ 4 on the roster, none plays in another live Club - **only while there are 3 live Clubs or more** | `count` (the roster) | `roster` | `count` |
+| `new_busy` | less than 7 days old with ≥ 30 games | `count` (games), `createdAt` | `recorded` | every 30 games |
+| `backup_merged` | a backup's games merged into the Club in the last 30 days ("Backup merged: N games") | `count` (games), `imports`; `people`: who uploaded it | `imports` | the newest merge |
+| `voids_of_others` | one person took back ≥ 3 games in 30 days that someone else recorded ("Raf took back N games he didn't record") - not a super manager | `count` (games); `people`: who took them back | `voids` | the newest take-back |
+| `identity_changes` | players merged, or contact details changed, in the Club in 30 days ("Player merged / contact changed by Raf") - not as a super manager | `count`, `merges`, `contacts`; `people` with their own `group` (`merges` or `contacts`: what they did most) | `merges` | the newest event |
+| `starter_new_names` | a member whose role is 🎱 game starter put more than 5 players on the roster in one night - within 12 hours (the server doesn't know a Club's time zone, so a pool day's 5 a.m. can't be placed), in 30 days | `count` (the most names in one night), `at` (ms: that night's last); `people`: the starters | `roster` | the newest name that made a night go over |
+
+A code added elsewhere in the server shows up the same way: its details' `evidence`, else their `count`, is its
+evidence; the pages show a code whose words they don't know by its code.
+
+**A flag's link** (the pages build it): `/manage?club=<id>&show=activity&kind=<group>` - plus `&actor=<userId>` for one
+person (`group` one of `recorded`, `voids`, `merges`, `renames`, `contacts`, `roster`, `imports`).
+
+**The daily email** (2026-12-09, A10: "email every super manager once a day when a 🚩 flag is new"): the nightly cron
+(src/worker.ts; hourly on Node) writes every live Club's flags down (`club_flag_state`: a new one first seen now; one
+looked at whose evidence grew is new again; one gone dropped unless it was looked at), then - when a flag up and not
+looked at hasn't been emailed yet, and the last email is 20 hours old or more - sends every super manager whose rights
+are on one email (`kind: "club-flags"`): each Club by its number and its new flags in our own words, the link to
+`/admin`. Never a Club's name, a person's name or other text someone typed (anyone can make a Club called anything).
+
+**To deploy**: `npx wrangler d1 migrations apply DB --remote` first (`0015_flag_reviews.sql` only adds two tables): the
+new code reads `club_flag_state` on every `GET /admin/spaces` and writes it from the cron.
 
 ## Limits
 

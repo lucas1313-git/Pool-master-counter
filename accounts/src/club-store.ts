@@ -1156,15 +1156,23 @@ export interface ClubSignalsRow {
   space_id: string;
   roster: number;
   bare: number;
-  max_hour: number;
+  max_rate: number;
   top_wins: number;
   games: number;
   shared: number;
+  live_clubs: number;
 }
+
+/** 🚩 'burst': above this many games in one hour per table playing (25 racks an hour is a normal Winner Stays table). */
+export const BURST_PER_TABLE_HOUR = 40;
 
 /**
  * What 🚩 flags a Club on 🌐 All Clubs: its roster, the players with no account and no contact details, the most games
- * in one hour, the most games won by one player, its games, and its players who play in another live Club.
+ * in one hour per table playing then, the most games won by one player, its games, its players who play in another
+ * live Club, and how many live Clubs there are.
+ * (2026-12-09, the signed-in night test: "Base 'burst' on games per table-hour (25 racks an hour is normal for Winner
+ * Stays)" - each hour's games divided by the tables playing that hour, a table being an account that recorded games
+ * then (each board records as someone), at least one.)
  */
 export async function clubSignals(db: SqlDatabase, spaceIds: string[]): Promise<ClubSignalsRow[]> {
   if (!spaceIds.length) return [];
@@ -1174,12 +1182,14 @@ export async function clubSignals(db: SqlDatabase, spaceIds: string[]): Promise<
          (SELECT COUNT(*) FROM club_players cp WHERE cp.space_id = s.id) AS roster,
          (SELECT COUNT(*) FROM club_players cp JOIN players p ON p.id = cp.player_id
            WHERE cp.space_id = s.id AND p.user_id IS NULL AND p.email_norm IS NULL AND p.phone_norm IS NULL) AS bare,
-         COALESCE((SELECT MAX(n) FROM (SELECT COUNT(*) AS n FROM games g WHERE g.space_id = s.id AND g.voided_at IS NULL GROUP BY g.played_at / 3600000)), 0) AS max_hour,
+         COALESCE((SELECT MAX(n * 1.0 / t) FROM (SELECT COUNT(*) AS n, MAX(1, COUNT(DISTINCT g.recorded_by)) AS t FROM games g
+           WHERE g.space_id = s.id AND g.voided_at IS NULL GROUP BY g.played_at / 3600000)), 0) AS max_rate,
          COALESCE((SELECT MAX(n) FROM (SELECT COUNT(*) AS n FROM game_players gp JOIN games g ON g.id = gp.game_id
            WHERE g.space_id = s.id AND g.voided_at IS NULL AND gp.won = 1 GROUP BY gp.player_id)), 0) AS top_wins,
          (SELECT COUNT(*) FROM games g WHERE g.space_id = s.id AND g.voided_at IS NULL) AS games,
          (SELECT COUNT(DISTINCT cp.player_id) FROM club_players cp JOIN club_players ocp ON ocp.player_id = cp.player_id AND ocp.space_id <> cp.space_id
-           JOIN spaces os ON os.id = ocp.space_id AND os.deleted_at IS NULL WHERE cp.space_id = s.id) AS shared
+           JOIN spaces os ON os.id = ocp.space_id AND os.deleted_at IS NULL WHERE cp.space_id = s.id) AS shared,
+         (SELECT COUNT(*) FROM spaces ls WHERE ls.deleted_at IS NULL) AS live_clubs
        FROM spaces s WHERE s.id IN (SELECT j.value FROM json_each(?1) AS j)`,
     )
     .bind(JSON.stringify(spaceIds))
@@ -1187,13 +1197,18 @@ export async function clubSignals(db: SqlDatabase, spaceIds: string[]): Promise<
   return results;
 }
 
-/** The 🚩 flags from a Club's signals (clubSignals) and its age. */
+/**
+ * The 🚩 flags from a Club's signals (clubSignals) and its age - the Club's own; the ones that point at a person, and
+ * each flag's details, are src/club-flags.ts's.
+ */
 export function clubFlags(sig: ClubSignalsRow, createdAt: number, now: number): string[] {
   const flags: string[] = [];
   if (sig.roster >= 4 && sig.bare / sig.roster >= 0.8) flags.push('no_contacts');
-  if (sig.max_hour >= 25) flags.push('burst');
+  if (sig.max_rate > BURST_PER_TABLE_HOUR) flags.push('burst');
   if (sig.games >= 15 && sig.top_wins / sig.games >= 0.85) flags.push('one_winner');
-  if (sig.roster >= 4 && sig.shared === 0) flags.push('isolated');
+  // (not while there are fewer than 3 live Clubs: with one or two, nobody can play "anywhere else" - 2026-12-09, the
+  // signed-in night test)
+  if (sig.live_clubs >= 3 && sig.roster >= 4 && sig.shared === 0) flags.push('isolated');
   if (now - createdAt < 7 * 86_400_000 && sig.games >= 30) flags.push('new_busy');
   return flags;
 }
