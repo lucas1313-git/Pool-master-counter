@@ -5,11 +5,14 @@
 //   the finger still down - lifting it adds nothing; lifted at 0.3 s: nothing; slid away: nothing; the + from the
 //   keyboard (Enter) still scores;
 // - a points game on the phone keeps its quick taps;
-// - 🍺 the bar board on the phone: a quick tap on a card: nothing; held on the card: its rack; held on the number: its rack;
-// - 🍺 the bar board's − (2026-12-09, "I need to be able to remove score in bar play"): on a card with a rack only; after
-//   a reload (↩ off) it asks first, then the rack, the game and the − are gone; none on the usual board;
-// - a tablet-size screen with a mouse on the usual board: a click scores as before; on the bar board there too: a click
-//   doesn't, the mouse held half a second does;
+// - 🍺 the bar board on the phone (2026-12-09, the owner: "the app is too sensitive to add points, so I would like the +
+//   and - buttons back"; "in bar mode, i need the switch player button back"): each card's foot ⇄ Switch player · − · +;
+//   the card and its number score nothing, tapped or held; the + held half a second: its rack; ⇄ opens "who plays
+//   instead";
+// - 🍺 the bar board's − ("I need to be able to remove score in bar play"): on every card, greyed until it has a rack;
+//   after a reload (↩ off) it asks first, then the rack and the game are gone, the − greyed again; none on the usual board;
+// - a tablet-size screen with a mouse on the usual board: a click scores as before; on the bar board there: a click on
+//   the + doesn't, the mouse held half a second on it does, held on the card nothing;
 // - no page errors.
 // Its own file server on 5233.   usage: node tests/probe_hold_to_score.js [screenshot dir]
 const puppeteer = require("puppeteer-core");
@@ -73,7 +76,8 @@ function board(game) {
       const card = [...document.querySelectorAll("#scoreboard .player-panel.card-v2")].find((c) => (c.querySelector(".player-name").textContent || "").indexOf(name) !== -1);
       const el = what === "plus" ? card.querySelector(".card-plus-zone .btn-ball.plus") : what === "number" ? card.querySelector(".stat-value") : card;
       const r = el.getBoundingClientRect();
-      return what === "card" ? { x: r.left + r.width * 0.15, y: r.top + r.height * 0.9 } : { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      // (the card: its left edge, half-way down - clear of its number and of the bar board's foot)
+      return what === "card" ? { x: r.left + r.width * 0.06, y: r.top + r.height * 0.5 } : { x: r.left + r.width / 2, y: r.top + r.height / 2 };
     }, name, what);
     const arming = (page) => page.evaluate(() => document.querySelectorAll("#scoreboard .player-panel.hold-arming").length);
     const toast = (page) => page.evaluate(() => [...document.querySelectorAll(".toast, #toast, .action-toast, [class*=toast]")].filter((t) => t.getClientRects().length).map((t) => t.textContent.trim()).join(" | "));
@@ -127,59 +131,73 @@ function board(game) {
     await sleep(500);
     check("a points game on the phone (Straight Pool): two quick taps on + are two points", (await points(pts, "Ann")) === 2, await points(pts, "Ann"));
 
-    // ---- 🍺 the bar board on the phone ----
+    // ---- 🍺 the bar board on the phone: ⇄ · − · + at each card's foot, the card itself scoring nothing ----
     const bar = await device(PHONE, null, true);
     check("(the 🍺 bar board is up)", await bar.evaluate(() => document.body.classList.contains("bar-mode")));
-    at = await spot(bar, "Bob", "card");
+    const feet = await bar.evaluate(() => [...document.querySelectorAll("#scoreboard .player-panel.card-v2")].map((c) => {
+      const f = c.querySelector(".bar-foot");
+      const shown = (el) => !!el && el.getClientRects().length > 0 && el.getBoundingClientRect().height >= 44;
+      return { name: c.querySelector(".player-name").textContent.trim(), swap: shown(f && f.querySelector(".card-swap-btn")), minus: shown(f && f.querySelector(".bar-minus")), plus: shown(f && f.querySelector(".card-plus-zone .btn-ball.plus")), order: f ? [...f.children].map((x) => x.className.split(" ")[0]).join() : "" };
+    }));
+    check("🍺 each card's foot: ⇄ Switch player, −, + (each 44px+ to tap)", feet.length === 2 && feet.every((f) => f.swap && f.minus && f.plus && f.order === "card-swap-btn,bar-minus,card-plus-zone"), feet);
+    for (const what of ["card", "number"]) {
+      at = await spot(bar, "Bob", what);
+      await bar.touchscreen.tap(at.x, at.y);
+      await sleep(600);
+      at = await spot(bar, "Bob", what);
+      await bar.touchscreen.touchStart(at.x, at.y);
+      await sleep(750);
+      await bar.touchscreen.touchEnd();
+      await sleep(600);
+      check("...Bob's " + what + ": tapped or held half a second, nothing scored", (await games(bar)) === 0, await games(bar));
+    }
+    at = await spot(bar, "Bob", "plus");
     await bar.touchscreen.tap(at.x, at.y);
     await sleep(500);
     said = await toast(bar);
-    check("🍺 the bar board: a quick tap on Bob's card wins nothing - “Hold for half a second to score”", (await games(bar)) === 0 && /Hold for half a second to score/.test(said), { games: await games(bar), said });
-    await sleep(600);
+    check("...a quick tap on Bob's +: nothing - “Hold for half a second to score”", (await games(bar)) === 0 && /Hold for half a second to score/.test(said), { games: await games(bar), said });
+    await sleep(700);
+    at = await spot(bar, "Bob", "plus");
     await bar.touchscreen.touchStart(at.x, at.y);
     await sleep(750);
     const barHeld = await games(bar);
     if (OUT) await bar.screenshot({ path: path.join(OUT, "hold_bar.png") });
     await bar.touchscreen.touchEnd();
     await sleep(700);
-    check("...held half a second on the card: Bob's rack, once", barHeld === 1 && (await games(bar)) === 1 && (await lastWinner(bar)) === "Bob", { barHeld, games: await games(bar) });
+    check("...Bob's + held half a second: his rack, once", barHeld === 1 && (await games(bar)) === 1 && (await lastWinner(bar)) === "Bob", { barHeld, games: await games(bar) });
     await calm(bar);
-    // ---- 🍺 the bar board's − ("I need to be able to remove score in bar play"): on the card with a rack, the last rack
+    // ---- 🍺 the bar board's − ("I need to be able to remove score in bar play"): greyed until a rack, then the last rack
     // taken back after a yes - after a reload too, when ↩ knows nothing any more ----
-    const minusOn = (page) => page.evaluate(() => [...document.querySelectorAll("#scoreboard .player-panel.card-v2")].filter((c) => { const m = c.querySelector(".bar-minus"); return !!m && m.getClientRects().length > 0; }).map((c) => c.querySelector(".player-name").textContent.trim()));
+    const minusOn = (page) => page.evaluate(() => [...document.querySelectorAll("#scoreboard .player-panel.card-v2")].filter((c) => { const m = c.querySelector(".bar-minus"); return !!m && m.getClientRects().length > 0 && !m.disabled; }).map((c) => c.querySelector(".player-name").textContent.trim()));
     const confirmText = (page) => page.evaluate(() => { const o = document.getElementById("confirm-modal-overlay"); return o && !o.classList.contains("hidden") ? o.textContent.replace(/\s+/g, " ").trim() : ""; });
     const wins = (page, name) => page.evaluate((k, name) => { const st = JSON.parse(localStorage.getItem(k)); const p = st.players.find((x) => x.name === name); return (st.playerWins || {})[p.id] || 0; }, STATE, name);
     let withMinus = await minusOn(bar);
-    check("🍺 a − on Bob's card (he has a rack), none on Ann's", withMinus.length === 1 && /Bob/.test(withMinus[0]), withMinus);
+    check("🍺 Bob's − works (he has a rack), Ann's greyed", withMinus.length === 1 && /Bob/.test(withMinus[0]), withMinus);
     await bar.reload({ waitUntil: "networkidle2" });
     await sleep(1200);
     const undoOff = await bar.evaluate(() => document.getElementById("btn-bar-undo").disabled);
-    await bar.tap("#scoreboard .player-panel.card-v2 .bar-minus");
+    await bar.evaluate(() => [...document.querySelectorAll("#scoreboard .bar-minus")].find((m) => !m.disabled).scrollIntoView({ block: "center" }));
+    await bar.tap("#scoreboard .player-panel.card-v2 .bar-minus:not(:disabled)");
     await sleep(500);
     const asked = await confirmText(bar);
     const beforeYes = await games(bar);
     await bar.evaluate(() => document.getElementById("btn-confirm-modal-ok").click());
     await sleep(700);
     check("...after a reload (↩ has nothing to undo): − asks “Take back Bob's win over Ann…?” - nothing gone before the yes", undoOff && /Take back Bob's win over Ann/.test(asked) && beforeYes === 1, { undoOff, asked, beforeYes });
-    check("...yes: the rack is gone - no game, Bob back to 0, no − left", (await games(bar)) === 0 && (await wins(bar, "Bob")) === 0 && (await minusOn(bar)).length === 0, { games: await games(bar), bob: await wins(bar, "Bob") });
-    at = await spot(bar, "Bob", "card");
-    await bar.touchscreen.touchStart(at.x, at.y);
-    await sleep(750);
-    await bar.touchscreen.touchEnd();
-    await sleep(700);
-    await calm(bar);
-    check("(Bob's rack scored again, for what follows)", (await games(bar)) === 1 && (await wins(bar, "Bob")) === 1, await games(bar));
-    at = await spot(bar, "Ann", "number");
-    await bar.touchscreen.tap(at.x, at.y);
-    await sleep(600);
-    const numTap = await games(bar);
+    check("...yes: the rack is gone - no game, Bob back to 0, his − greyed again", (await games(bar)) === 0 && (await wins(bar, "Bob")) === 0 && (await minusOn(bar)).length === 0, { games: await games(bar), bob: await wins(bar, "Bob") });
+    // ⇄ Switch player: "who plays instead"
+    await bar.evaluate(() => [...document.querySelectorAll("#scoreboard .player-panel.card-v2")].find((c) => /Ann/.test(c.querySelector(".player-name").textContent)).querySelector(".bar-foot .card-swap-btn").click());
     await sleep(500);
-    at = await spot(bar, "Ann", "number");
+    const bench = await bar.evaluate(() => { const o = document.getElementById("bench-sheet-overlay") || document.getElementById("bench-sheet"); return o && !o.classList.contains("hidden") ? (document.getElementById("bench-sheet-title") || {}).textContent : ""; });
+    check("...⇄ on Ann's card: “who plays instead” opens for her", /Ann/.test(bench || ""), bench);
+    await bar.keyboard.press("Escape");
+    await sleep(400);
+    at = await spot(bar, "Ann", "plus");
     await bar.touchscreen.touchStart(at.x, at.y);
     await sleep(750);
     await bar.touchscreen.touchEnd();
     await sleep(700);
-    check("...Ann's number: a quick tap nothing, held: her rack", numTap === 1 && (await games(bar)) === 2 && (await lastWinner(bar)) === "Ann", { numTap, games: await games(bar), last: await lastWinner(bar) });
+    check("...Ann's + held: her rack", (await games(bar)) === 1 && (await lastWinner(bar)) === "Ann", { games: await games(bar), last: await lastWinner(bar) });
 
     // ---- a bigger screen with a mouse ----
     const desk = await device(DESK);
@@ -190,6 +208,13 @@ function board(game) {
     check("...and no − on the usual board's cards", (await desk.evaluate(() => [...document.querySelectorAll("#scoreboard .bar-minus")].filter((m) => m.getClientRects().length > 0).length)) === 0);
     const deskBar = await device(DESK, null, true);
     at = await spot(deskBar, "Bob", "card");
+    await deskBar.mouse.move(at.x, at.y);
+    await deskBar.mouse.down();
+    await sleep(750);
+    await deskBar.mouse.up();
+    await sleep(600);
+    const cardHeld = await games(deskBar);
+    at = await spot(deskBar, "Bob", "plus");
     await deskBar.mouse.click(at.x, at.y);
     await sleep(600);
     const clicked = await games(deskBar);
@@ -200,7 +225,7 @@ function board(game) {
     const mouseHeld = await games(deskBar);
     await deskBar.mouse.up();
     await sleep(700);
-    check("...the 🍺 bar board there: a click on the card doesn't score, the mouse held half a second does - once", clicked === 0 && mouseHeld === 1 && (await games(deskBar)) === 1, { clicked, mouseHeld, games: await games(deskBar) });
+    check("...the 🍺 bar board there: the card held - nothing; a click on the + doesn't score, the mouse held half a second on it does - once", cardHeld === 0 && clicked === 0 && mouseHeld === 1 && (await games(deskBar)) === 1, { cardHeld, clicked, mouseHeld, games: await games(deskBar) });
 
     check("no page errors", errors.length === 0, errors);
   } catch (e) {

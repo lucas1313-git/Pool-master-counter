@@ -252,11 +252,13 @@ const BUTTONS = [["welcome-play", "play", "welcome.play"], ["welcome-bar", "play
       });
       let b = await bare();
       if (OUT) await page.screenshot({ path: path.join(OUT, "bar_board.png") });
-      check("🍺 Play in a bar (an iPhone upright): 8-Ball, the bare board - two cards stacked, only names and scores on them (" + b.visibleText.join(" · ") + "), only 🔍 All ↩ ✕ above, no tips, no banner",
-        a.game === "8ball rack 1 individual 1" && b.bar && b.stacked && b.visibleText.join() === "Player 1,0,Player 2,0" && b.topbar.join() === "btn-bar-show-all,btn-bar-undo,btn-bar-exit" && b.oneLine && !b.tips && !b.banner && !b.scroll, { a, b });
-      const pt = await page.evaluate(() => { const r = document.querySelectorAll("#scoreboard .player-panel")[1].getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height * 0.85 }; });
-      // (✋ 2026-12-09: on the bar board a rack is won by a finger held half a second - a quick tap wins nothing;
-      // tests/probe_hold_to_score.js has the rest)
+      // (2026-12-09, the owner: "the switch player button back ... the + and - buttons back": each card's name, score and
+      // its foot ⇄ Switch Player · − · +)
+      check("🍺 Play in a bar (an iPhone upright): 8-Ball, the bare board - two cards stacked, only names, scores and ⇄ − + on them (" + b.visibleText.join(" · ") + "), only 🔍 All ↩ ✕ above, no tips, no banner",
+        a.game === "8ball rack 1 individual 1" && b.bar && b.stacked && b.visibleText.join() === "Player 1,0,Switch Player,−,+,Player 2,0,Switch Player,−,+" && b.topbar.join() === "btn-bar-show-all,btn-bar-undo,btn-bar-exit" && b.oneLine && !b.tips && !b.banner && !b.scroll, { a, b });
+      const pt = await page.evaluate(() => { const r = document.querySelectorAll("#scoreboard .player-panel")[1].querySelector(".card-plus-zone .btn-ball.plus").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+      // (✋ 2026-12-09: on the bar board a rack is won by a finger held half a second on the + - a quick tap wins
+      // nothing, the card itself nothing; tests/probe_hold_to_score.js has the rest)
       await page.touchscreen.tap(pt.x, pt.y);
       await sleep(600);
       const tapped = await page.evaluate(() => JSON.parse(localStorage.getItem("poolMasterCounter.state.v2")).gameHistory.length);
@@ -267,8 +269,8 @@ const BUTTONS = [["welcome-play", "play", "welcome.play"], ["welcome-bar", "play
       await sleep(800);
       b = await bare();
       const games = await page.evaluate(() => JSON.parse(localStorage.getItem("poolMasterCounter.state.v2")).gameHistory.length);
-      check("...a quick tap on the bottom card: nothing (a pocket's brush)", tapped === 0, tapped);
-      check("...a finger held half a second on the bottom card: its rack (" + b.visibleText.join(" · ") + "), still no banner", games === 1 && b.visibleText.join() === "Player 1,0,Player 2,1,−" && !b.banner, { games, b });
+      check("...a quick tap on the bottom card's +: nothing (a pocket's brush)", tapped === 0, tapped);
+      check("...a finger held half a second on the bottom card's +: its rack (" + b.visibleText.join(" · ") + "), still no banner", games === 1 && b.visibleText.join() === "Player 1,0,Switch Player,−,+,Player 2,1,Switch Player,−,+" && !b.banner, { games, b });
       await page.reload({ waitUntil: "networkidle2" });
       await sleep(1000);
       b = await bare();

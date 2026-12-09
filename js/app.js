@@ -5242,6 +5242,7 @@
   }
 
   function renderAll() {
+    barGuestsCheck(); // (🕐 a guest of the night become a regular, or gone with the night - before the board is drawn)
     applyFeatureClasses();
     // (🧩 the panel's boxes and "On in this session" notes, once it's built)
     var featureBoxes = document.getElementById("features-groups");
@@ -6857,6 +6858,8 @@
     var known = !!other || contactSheetAllNames().some(function (n) { return normalizeNameKey(n) === key; }) ||
       (sp ? clubRosterOf(sp.id).players.some(function (p) { return normalizeNameKey(p.name) === key; }) : false);
     var placeholder = isPlaceholderName(player.name);
+    // (🕐 a name new here, on the bar board: a guest of the night - barGuests)
+    var newGuest = barMode && !known && !nameKnownHere(resolved);
     if (!known && (placeholder || !boardNameHasRecord(player))) {
       var oldName = player.name;
       var error = renamePlayerEverywhere(oldName, resolved);
@@ -6866,6 +6869,7 @@
         return;
       }
       saveState();
+      if (newGuest) markBarGuest(player.name);
       clubBoardRenamed(oldName, player.name);
       trackAction("player_renamed_on_board", function () { return { choice: placeholder ? "placeholder" : "regular" }; });
       renderAll();
@@ -6879,8 +6883,9 @@
       return;
     }
     var drop = placeholder && !boardNameHasRecord(player);
+    if (newGuest) markBarGuest(resolved);
     var into = other || addPlayerByHand(resolved);
-    if (!into) { renderScoreboard(); return; }
+    if (!into) { if (newGuest) unmarkBarGuest(resolved); renderScoreboard(); return; }
     swapSeat(player.id, into.id);
     if (drop) removePlayer(player.id);
   }
@@ -6910,13 +6915,8 @@
     var panel = document.createElement("div");
     panel.className = "player-panel card-v2";
     panel.dataset.playerId = player.id;
-    // (🍺 the bar board: a tap anywhere on the card under its name wins the rack - the score's own tap does it too)
-    panel.addEventListener("click", function (e) {
-      if (!barMode || state.currentGame.unit !== "rack" || e.target.closest(".player-name, .stat-value, button, input, a")) return;
-      if (rackTapBounced(e)) return;
-      var plus = panel.querySelector(".card-plus-zone .btn-ball.plus");
-      if (plus && !plus.disabled) plus.click();
-    });
+    // (🍺 the bar board: the card itself scores nothing since 2026-12-09 - its + does, held half a second; the owner:
+    // "the app is too sensitive to add points, so I would like the + and - buttons back")
 
     // Built once per render, visibility/state toggled live by
     // updateCameraIconsOnScorecard on every camera event rather than
@@ -7021,8 +7021,10 @@
     value.className = "stat-value keypad-select-trigger";
     value.setAttribute("aria-pressed", keypadSelectedPlayerId === player.id ? "true" : "false");
     value.addEventListener("click", function (e) {
-      // (a rack game: the number wins them the rack, as their + - see numberWinsTheRack; 🍺 on the bar board, always)
-      if (numberWinsTheRack() || (barMode && state.currentGame.unit === "rack")) {
+      // (🍺 the bar board: the number scores nothing - its + does)
+      if (barMode && state.currentGame.unit === "rack") return;
+      // (a rack game: the number wins them the rack, as their + - see numberWinsTheRack)
+      if (numberWinsTheRack()) {
         if (rackTapBounced(e)) return;
         var plus = panel.querySelector(".card-plus-zone .btn-ball.plus");
         var lastGame = state.gameHistory[0];
@@ -7072,24 +7074,42 @@
       plusZone.appendChild(minusBtn);
     }
     plusZone.appendChild(ballControls.lastElementChild);
-    panel.appendChild(plusZone);
 
-    // 🍺 the bar board's − (2026-12-09, the owner: "I need to be able to remove score in bar play"): shown there only
-    // (css), on a card with a rack to its name - this player's last rack taken back, asked first, as ✏️ Fix a
-    // score's − does it (fixScoreTakeBack: the game, its rating change and stats go with it). Unlike ↩, which only
-    // knows the taps since the page opened, it works after a reload, a Club switched, the phone back from a pocket.
-    if (state.currentGame.unit === "rack" && (state.playerWins[player.id] || 0) > 0 && !cloudViewOnly() && !(networkMode === "guest" && !networkHostConnected)) {
+    // 🍺 the bar board's foot (2026-12-09, the owner: "in bar mode, i need the switch player button back ... i do need
+    // to be able to adjust the score or the players, including removing wins. the app is too sensitive to add points,
+    // so I would like the + and - buttons back"): ⇄ Switch player (who sits in instead - openBenchSheet), − (this
+    // player's last rack taken back, asked first, as ✏️ Fix a score's − does it: fixScoreTakeBack - the game, its rating
+    // change and stats go with it; it works after a reload, a Club switched, the phone back from a pocket) and the +
+    // (held half a second - startScoreHold). The card and its number score nothing there.
+    if (barMode) {
+      var foot = document.createElement("div");
+      foot.className = "bar-foot";
+      foot.appendChild(swap);
       var barMinus = document.createElement("button");
       barMinus.type = "button";
       barMinus.className = "bar-minus";
       barMinus.textContent = "−";
       barMinus.setAttribute("aria-label", T("fix.minusAria", { name: player.name }));
+      barMinus.disabled = state.currentGame.unit !== "rack" || !(state.playerWins[player.id] > 0) || cloudViewOnly() || (networkMode === "guest" && !networkHostConnected);
       barMinus.addEventListener("click", function (e) {
         e.stopPropagation();
         fixScoreTakeBack(player);
       });
-      panel.appendChild(barMinus);
-      panel.classList.add("has-bar-minus");
+      foot.appendChild(barMinus);
+      foot.appendChild(plusZone);
+      panel.appendChild(foot);
+      // (🕐 a guest of the night: how many of their games against regulars so far)
+      var guest = barGuests()[normalizeNameKey(player.name)];
+      if (guest) {
+        var guestTag = document.createElement("span");
+        guestTag.className = "bar-guest-tag";
+        guestTag.textContent = "🕐 " + Math.min(GUEST_GAMES, guestGamesVsRegulars(normalizeNameKey(player.name), guest.at, barGuests())) + "/" + GUEST_GAMES;
+        guestTag.title = T("bar.guestTag", { n: GUEST_GAMES });
+        guestTag.setAttribute("aria-label", guestTag.title);
+        panel.appendChild(guestTag);
+      }
+    } else {
+      panel.appendChild(plusZone);
     }
 
     var runBadge = buildRunStreakBadge(player);
@@ -9638,8 +9658,11 @@
       showToast(blocked, "⇄ ");
       return;
     }
+    // (🕐 a name new here, on the bar board: a guest of the night - barGuests)
+    var newGuest = barMode && !existing && !nameKnownHere(resolvePlayerName(trimmed));
+    if (newGuest) markBarGuest(resolvePlayerName(trimmed));
     var player = existing || addPlayerByHand(trimmed);
-    if (!player) return;
+    if (!player) { if (newGuest) unmarkBarGuest(resolvePlayerName(trimmed)); return; }
     closeBenchSheet();
     swapSeat(benchSeatId, player.id);
   }
@@ -10008,6 +10031,7 @@
   var BAR_MODE_KEY = "poolMasterCounter.barMode.v1";
   var barMode = false;
   function setBarMode(on) {
+    var was = barMode;
     barMode = !!on;
     document.body.classList.toggle("bar-mode", barMode);
     try {
@@ -10018,8 +10042,109 @@
       setFocusMode(true);
       fillClubPickers();
     }
+    // (the cards are drawn for the board they're on - the bar board's foot: ⇄ − + - so a board already drawn is drawn
+    // again: kept from before, the bar board comes back after the first drawing)
+    if (was !== barMode && scoreboard && scoreboard.childElementCount) renderScoreboard();
     if (scoreboard) scheduleFitScoreDigits();
   }
+  // ---- 🕐 Tonight's guests (2026-12-09, the owner: "when I add a new player, they should be added temporarly until I
+  // play or someone already in the club played them 3 times. the temporary state would delete players when the session
+  // is over") ----
+  // A name new here - not on this device, its contact sheet or its Club's roster - put on the 🍺 bar board is a guest of
+  // the night: kept off the Club's roster, the games they play waiting in the outbox (clubGuestHolds), until they have
+  // played GUEST_GAMES games against regulars (anyone who isn't a guest - me included). Then they're a regular: on the
+  // roster, their games sent. Still a guest when the night is over (the pool day ends, 5 a.m. - js/lib/pool-day.js):
+  // gone - to the Graveyard (sendPlayerToGraveyard: their games stay in this device's history, struck through, and
+  // they can be brought back from there), their waiting games never sent to the Club.
+  var GUESTS_KEY = "poolMasterCounter.barGuests.v1", GUEST_GAMES = 3;
+  function barGuests() {
+    try {
+      var g = JSON.parse(localStorage.getItem(GUESTS_KEY) || "{}");
+      return g && typeof g === "object" && !Array.isArray(g) ? g : {};
+    } catch (e) {
+      return {};
+    }
+  }
+  function saveBarGuests(g) {
+    try {
+      if (Object.keys(g).length) localStorage.setItem(GUESTS_KEY, JSON.stringify(g));
+      else localStorage.removeItem(GUESTS_KEY);
+    } catch (e) {}
+  }
+  function isBarGuest(name) {
+    return !!(name && barGuests()[normalizeNameKey(name)]);
+  }
+  function markBarGuest(name) {
+    var g = barGuests();
+    g[normalizeNameKey(name)] = { name: name, day: todayDateStr(), at: new Date().toISOString() };
+    saveBarGuests(g);
+  }
+  function unmarkBarGuest(name) {
+    var g = barGuests();
+    delete g[normalizeNameKey(name)];
+    saveBarGuests(g);
+  }
+  // a name this device, its contact sheet or its Club knows - never a guest
+  function nameKnownHere(name) {
+    var key = normalizeNameKey(name), sp = clubOn() ? clubSpaceNow() : null;
+    var same = function (n) { return normalizeNameKey(n) === key; };
+    return !!getPlayerIdByName(name) || !!findPlayerStatsKey(name) || !!findRatingKey(name) || contactSheetAllNames().some(same) ||
+      (sp ? clubRosterOf(sp.id).players.some(function (p) { return same(p.name); }) : false);
+  }
+  // a guest's games against regulars since they came (the history is newest first)
+  function guestGamesVsRegulars(key, since, guests) {
+    var n = 0;
+    for (var i = 0; i < state.gameHistory.length; i++) {
+      var g = state.gameHistory[i];
+      if (!g || typeof g !== "object") continue;
+      if (since && String(g.ts || "") < since) break;
+      var w = (g.winnerNames || []).map(normalizeNameKey), o = (g.opponentNames || []).map(normalizeNameKey);
+      var others = w.indexOf(key) !== -1 ? o : o.indexOf(key) !== -1 ? w : null;
+      if (others && others.some(function (k) { return !guests[k]; })) n++;
+    }
+    return n;
+  }
+  // after every drawing of the board: a guest with their games played is a regular now; one whose night is over, gone
+  var barGuestsChecking = false;
+  function barGuestsCheck() {
+    var guests = barGuests(), keys = Object.keys(guests);
+    if (!keys.length || barGuestsChecking) return;
+    barGuestsChecking = true;
+    try {
+      var today = todayDateStr(), promoted = [], gone = [];
+      keys.forEach(function (k) {
+        var gst = guests[k];
+        if (!gst || typeof gst !== "object" || typeof gst.name !== "string") { delete guests[k]; return; }
+        if (guestGamesVsRegulars(k, gst.at, guests) >= GUEST_GAMES) {
+          promoted.push(gst.name);
+          delete guests[k];
+          return;
+        }
+        if (typeof gst.day === "string" && gst.day < today) {
+          // (still at the table after the night's end: when they sit down)
+          var seated = state.players.some(function (p) { return p.playing && normalizeNameKey(p.name) === k; });
+          if (seated) return;
+          gone.push(gst.name);
+          delete guests[k];
+        }
+      });
+      if (!promoted.length && !gone.length) return;
+      saveBarGuests(guests);
+      promoted.forEach(function (n) {
+        clubPlayerAdded(n, false);
+        showToast(T("bar.guestRegular", { name: n, n: GUEST_GAMES }), "🎉 ");
+      });
+      if (promoted.length) clubOutboxSchedule(800);
+      if (gone.length) {
+        clubDropGuestGames(gone);
+        gone.forEach(sendPlayerToGraveyard);
+        showToast(T("bar.guestsGone", { names: gone.join(", "), n: GUEST_GAMES }), "🕐 ");
+      }
+    } finally {
+      barGuestsChecking = false;
+    }
+  }
+
   // ---- 🏛 the Club played for: one picker wherever a game is played or starts ----
   // (2026-12-08, the owner: "i am unable to switch club! ... I need to be able to select what club i am playing very
   // easily from the main page and from the pool counter also from any wizard start (if user is logged in) ... i should
@@ -11981,7 +12106,7 @@
   }
   // ---- ✋ Hold to score (2026-12-09, the owner: "In bar mode and in my phone I want a timeout of 1/2 second on
   // clicking score so I don't pocket click"): on the 🍺 bar board, and on a phone on the usual board, a rack is won by
-  // keeping the finger down half a second on what wins it (a card's +, its number, the bar board's card) - a brush
+  // keeping the finger down half a second on what wins it (a card's +, its number - on the bar board its + alone) - a brush
   // of the screen in a pocket, or a quick tap, does nothing but say so. While the finger is down the card fills
   // (css .hold-arming); at half a second the rack is in, the finger still down. Lifted, slid away or cancelled
   // before: nothing. A points game keeps its quick taps (a run is many of them); so does Just a counter. ----
@@ -11994,7 +12119,8 @@
   function holdToScoreOn() {
     return !quickCounterMode && state.currentGame.unit === "rack" && (barMode || onAPhone());
   }
-  // what a finger put down here would score with: the +, the number (when it wins the rack), the bar board's card
+  // what a finger put down here would score with: the +, the number (when it wins the rack) - on the 🍺 bar board the
+  // + alone (2026-12-09: its card and number score nothing there)
   function scoreHoldTarget(node) {
     if (!node || !node.closest) return null;
     var panel = node.closest("#scoreboard .player-panel.card-v2");
@@ -12002,8 +12128,7 @@
     var plus = node.closest(".card-plus-zone .btn-ball.plus");
     if (plus) return plus.disabled ? null : plus;
     var number = node.closest(".stat-value");
-    if (number) return numberWinsTheRack() || barMode ? number : null;
-    if (barMode && !node.closest(".player-name, button, input, a")) return panel;
+    if (number) return numberWinsTheRack() && !barMode ? number : null;
     return null;
   }
   function scoreHoldHint() {
@@ -30829,7 +30954,8 @@
   // the wizard...): only the automatic match, or a new player when nobody is like them - else a toast offers to say
   // who they are. ("Player 3"-style names wait for their first game.)
   function clubPlayerAdded(name, asked, done) {
-    if (!clubWrites() || !name || /^Player \d+$/.test(name)) return;
+    // (🕐 a guest of the night stays off the roster until they're a regular - barGuestsCheck)
+    if (!clubWrites() || !name || /^Player \d+$/.test(name) || isBarGuest(name)) return;
     clubAddQueue.push({ spaceId: clubSpaceNow().id, name: name, asked: !!asked, done: done });
     clubAddNext();
   }
@@ -31601,15 +31727,18 @@
     if (clubOutboxBusy || !cloudReady() || !window.PMCCloud.club) return;
     var o = clubOutbox(), now = Date.now();
     if (!o.games.length) { renderClubBits(); return; }
-    // (in their order: a game's void before its new result - one not ready yet holds back the others of its time)
+    // (in their order: a game's void before its new result - one not ready yet holds back the others of its time; 🕐 a
+    // guest's games wait until they're a regular, or go with them - barGuestsCheck)
     var held = Object.create(null);
+    var waiting = o.games.filter(function (e) { return !clubGuestHolds(e); });
     var ready = o.games.filter(function (e) {
-      var ok = !held[e.ts] && clubSettled(e) && !(e.waitUntil > now);
+      var ok = !held[e.ts] && waiting.indexOf(e) !== -1 && clubSettled(e) && !(e.waitUntil > now);
       if (!ok) held[e.ts] = true;
       return ok;
     });
     if (!ready.length) {
-      var soonest = o.games.reduce(function (m, e) { return Math.min(m, e.waitUntil > now ? e.waitUntil : (e.at || 0) + CLUB_SETTLE_MS); }, now + 30000);
+      if (!waiting.length) { renderClubBits(); return; }
+      var soonest = waiting.reduce(function (m, e) { return Math.min(m, e.waitUntil > now ? e.waitUntil : (e.at || 0) + CLUB_SETTLE_MS); }, now + 30000);
       clubOutboxSchedule(Math.max(500, Math.min(30000, soonest - now + 50)));
       return;
     }
@@ -31626,6 +31755,27 @@
       renderClubBits();
       if (clubOutbox().games.length) clubOutboxSchedule(stop ? Math.min(60000, 2000 * Math.pow(2, Math.min(clubOutboxFailures, 5))) : 1000);
     });
+  }
+  // 🕐 a game with a guest of the night in it: it waits (barGuests)
+  function clubGuestHolds(e) {
+    if (e.void) return false;
+    var guests = barGuests();
+    if (!Object.keys(guests).length) return false;
+    var g = clubGameNow(e);
+    return (g.winnerNames || []).concat(g.opponentNames || []).some(function (n) { return !!guests[normalizeNameKey(n)]; });
+  }
+  // ...and the guests gone at the night's end: their games never sent
+  function clubDropGuestGames(names) {
+    var keys = names.map(normalizeNameKey), o = clubOutbox(), before = o.games.length;
+    o.games = o.games.filter(function (e) {
+      if (e.void) return true;
+      var g = clubGameNow(e);
+      return !(g.winnerNames || []).concat(g.opponentNames || []).some(function (n) { return keys.indexOf(normalizeNameKey(n)) !== -1; });
+    });
+    if (o.games.length !== before) {
+      clubOutboxSave(o);
+      renderClubBits();
+    }
   }
   function clubOutboxRemove(e, why) {
     var o = clubOutbox();

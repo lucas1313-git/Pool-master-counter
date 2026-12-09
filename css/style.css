@@ -14298,7 +14298,6 @@ body.bar-mode .player-panel.card-v2 .player-name:not(.is-editing) {
   font-size: clamp(1.8rem, min(11cqw, 16cqh), 3.4rem);
 }
 body.bar-mode .player-panel.card-v2 {
-  cursor: pointer;
   border-color: var(--border);
   box-shadow: none;
   outline: none;
@@ -14396,36 +14395,106 @@ body.bar-mode .player-panel.card-v2 {
   user-select: text;
 }
 
-/* 🍺 the bar board's − (js/app.js buildIndividualPanel): a round − in the card's top corner, on the bar board only -
-   this player's last rack taken back (asked first) */
-.bar-minus {
+/* 🍺 the bar board's foot (js/app.js buildIndividualPanel, 2026-12-09: "the switch player button back ... the + and -
+   buttons back"): ⇄ Switch player · − (this player's last rack taken back, asked first) · + (held half a second), one
+   row at the card's foot - the card itself scores nothing */
+.bar-foot,
+.bar-minus,
+.bar-guest-tag {
   display: none;
 }
-body.bar-mode .player-panel.card-v2 .bar-minus {
-  display: inline-flex;
+body.bar-mode .player-panel.card-v2 {
+  cursor: default;
+}
+body.bar-mode .player-panel.card-v2 .bar-foot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr) minmax(0, 1.5fr);
+  gap: 10px;
+  width: 100%;
+  margin-top: auto;
+  align-items: stretch;
+}
+body.bar-mode .player-panel.card-v2 .bar-foot .card-swap-btn,
+body.bar-mode .player-panel.card-v2 .bar-foot .card-plus-zone {
+  display: flex !important;
+}
+body.bar-mode #app .player-panel.card-v2 .bar-foot .card-swap-btn {
+  position: static;
+  align-self: stretch;
+  max-width: none;
   align-items: center;
   justify-content: center;
-  position: absolute;
-  inset-inline-end: 10px;
-  top: 10px;
-  width: 52px;
-  height: 52px;
-  padding: 0;
-  border-radius: 50%;
+  gap: 4px;
+  min-height: 64px;
+  min-width: 0;
+  padding: 0 8px;
+  border-radius: 14px;
   border: 2px solid var(--border);
-  background: rgba(0, 0, 0, 0.35);
-  color: var(--text-dim);
-  font-size: 2rem;
+  background: rgba(0, 0, 0, 0.3);
+  color: var(--text);
+  font-size: 1.15rem;
+  font-weight: 800;
+  line-height: 1.1;
+  overflow: hidden;
+}
+/* (the icon over its words, "Switch Player" on two short lines - never cut short) */
+body.bar-mode #app .player-panel.card-v2 .bar-foot .card-swap-btn {
+  flex-direction: column;
+  white-space: normal;
+  font-size: 1.5rem;
+}
+body.bar-mode #app .player-panel.card-v2 .bar-foot .card-swap-words {
+  display: block;
+  font-size: 0.82rem;
+  line-height: 1.05;
+  white-space: normal;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+body.bar-mode .player-panel.card-v2 .bar-foot .bar-minus {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 64px;
+  padding: 0;
+  border-radius: 14px;
+  border: 2px solid var(--text-dim);
+  background: rgba(0, 0, 0, 0.3);
+  color: var(--text);
+  font-size: 2.4rem;
+  font-weight: 800;
   line-height: 1;
   cursor: pointer;
-  z-index: 3;
   -webkit-tap-highlight-color: transparent;
 }
-/* (the name keeps clear of it, and stays centred) */
-body.bar-mode .player-panel.card-v2.has-bar-minus .player-name:not(.is-editing) {
-  padding: 0 66px;
+body.bar-mode .player-panel.card-v2 .bar-foot .bar-minus:disabled {
+  opacity: 0.3;
+  cursor: default;
 }
-body.bar-mode .player-panel.card-v2 .bar-minus:active {
-  color: var(--text);
+body.bar-mode .player-panel.card-v2 .bar-foot .bar-minus:not(:disabled):active {
   border-color: var(--accent);
+}
+body.bar-mode .player-panel.card-v2 .bar-foot .card-plus-zone {
+  width: auto;
+  min-width: 0;
+}
+body.bar-mode .player-panel.card-v2 .bar-foot .card-plus-zone .btn-ball.plus {
+  min-height: 64px;
+  height: 100%;
+  font-size: 2.6rem;
+}
+/* (🕐 a guest of the night: their games against regulars so far - top corner, small) */
+body.bar-mode .player-panel.card-v2 .bar-guest-tag {
+  display: inline-block;
+  position: absolute;
+  inset-inline-start: 10px;
+  top: 10px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(0, 0, 0, 0.35);
+  color: var(--text-dim);
+  font-size: 0.9rem;
+  font-weight: 700;
+  pointer-events: none;
 }
