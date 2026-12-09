@@ -2,7 +2,7 @@
 // English, for a Tagalog speaker to review - the ones identical to English
 // (leaving out names, brands, numbers and emoji, which stay as they are),
 // then the ones mostly in English words.
-// usage: node tests/tagalog_review.js   (rewrites docs/tagalog-review.md)
+// usage: node tests/tagalog_review.js [out.md]   (rewrites docs/tagalog-review.md, or writes out.md)
 const fs = require("fs");
 const path = require("path");
 const REPO = path.join(__dirname, "..");
@@ -48,5 +48,7 @@ const lines = [
   ...mostly.map((k) => "| `" + k + "` | " + cell(en[k]) + " | " + cell(tl[k]) + " |"),
   ""
 ];
-fs.writeFileSync(path.join(REPO, "docs/tagalog-review.md"), lines.join("\n"));
-console.log("docs/tagalog-review.md: " + same.length + " identical, " + mostly.length + " mostly English");
+// (another file when one is named - probe_accessibility checks it there, never rewriting the repo's copy)
+const OUT_FILE = process.argv[2] || path.join(REPO, "docs/tagalog-review.md");
+fs.writeFileSync(OUT_FILE, lines.join("\n"));
+console.log(path.basename(OUT_FILE) + ": " + same.length + " identical, " + mostly.length + " mostly English");

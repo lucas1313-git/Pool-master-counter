@@ -5,7 +5,7 @@
 // - 🎱 Game: one sheet, nothing changes until Apply (Cancel leaves it all); Apply sets Straight
 //   Pool, race to 7 and Winner Stays together, says so in the banner, and the line follows;
 //   rotation chips (8/9 alternate, 8/9/10), Teams split A/B (2/2), timed, shot clock, practice;
-// - ☰ Menu: the tasks by kind, each in a border under its name - Play (▶️ New game first),
+// - ☰ Menu: the tasks by kind, each in a border under its name - Play (▶️ New game first; ⏹ Stop the race… while a race runs),
 //   Tournaments & leagues, Scores & reports, Camera & video, Settings, Data & help; a panel item
 //   opens that panel where it can be seen; Tournament opens its page; Theme changes the theme;
 //   Voice holds the speaking switch and its voice;
@@ -181,7 +181,10 @@ function board(opts) {
   }));
   // (resets live in Backup & Restore since P17; ✏️ Fix a score since 2026-12-03 - see probe_fix_score)
   const want = { "Play": ["New game", "Fix a score", "Players"], "Tournaments & leagues": ["Tournament", "League", "Challonge"], "Scores & reports": ["Standings", "Stats", "Day Report", "End night"],
-    "Camera & video": ["Camera", "Recording", "Tonight's highlights"], "Settings": ["Audio Score", "Sounds", "Theme", "Language"], "Data & help": ["Backup & Restore", "Multi Tables", "Game Setup Wizard", "Help", "See all"] };
+    "Camera & video": ["Camera", "Recording", "Tonight's highlights"], "Settings": ["Features", "Audio Score", "Sounds", "Theme", "Language"], "Data & help": ["Backup & Restore", "Where your data lives", "Multi Tables", "Game Setup Wizard", "Help", "See all"] };
+  // (🧩 Features in Settings since 2026-12-06, ☁️ Where your data lives since the online Clubs of 2026-12-07)
+  // (⏹ Stop the race… joins Play while a race has games in it - left out of the comparison)
+  menu.forEach((m) => { m.rows = m.rows.filter((r) => r.text.indexOf("Stop the race") === -1); });
   const sorted = menu.map((m) => m.name).join("|") === Object.keys(want).join("|") && menu.every((m) => m.border && want[m.name].every((w, i) => m.rows[i] && m.rows[i].text.indexOf(w) !== -1) && m.rows.length === want[m.name].length);
   check("☰ Menu: " + menu.map((m) => m.name).join(" · ") + " - each in a border under its name, ▶️ New game first (the primary), 60 px rows", sorted && menu[0].rows[0].primary && menu.every((m) => m.rows.every((r) => r.h >= 60)), menu);
   if (OUT) await page.screenshot({ path: path.join(OUT, "layout_menu.png") });
@@ -236,7 +239,9 @@ function board(opts) {
   let cards = await anatomy();
   const undoGap = await page.evaluate(() => { const u = document.getElementById("btn-quick-settings").getBoundingClientRect(); return Math.min(...[...document.querySelectorAll("#scoreboard .btn-ball.plus")].map((p) => { const b = p.getBoundingClientRect(); const dx = Math.max(0, b.left - u.right, u.left - b.right), dy = Math.max(0, b.top - u.bottom, u.top - b.bottom); return Math.round(Math.hypot(dx, dy)); })); });
   check("each card: name, then score, then a + at least 130 px tall (2 players)", cards.length === 2 && cards.every((c) => c.name.bottom <= c.score.top + 4 && c.score.bottom <= c.plus.top + 4 && c.plus.h >= 130), cards);
-  check("...8-Ball: no − on the card (↩ Undo is in ⚙️ Quick settings, 52+ px from every +)", cards.every((c) => !c.minus && !c.undo) && undoGap >= 52, { cards, undoGap });
+  // (2026-12-09, the owner: "i still need a minus button on the bar score card to remove wins ... phone or tablet I NEED IT" -
+  // a − on every one-rack card since 6407a25, asked before it takes a rack back; ↩ Undo still not on the card)
+  check("...8-Ball: a − on each card, beside its + not on it; ↩ Undo in ⚙️ Quick settings, 52+ px from every +", cards.every((c) => c.minus && c.minus.shown && !c.undo) && undoGap >= 52, { cards, undoGap });
   check("...no drag handle outside Arrange", cards.every((c) => !c.handle));
   await open(board({ four: true }));
   cards = await anatomy();

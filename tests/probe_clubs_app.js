@@ -658,6 +658,14 @@ const byName = (list, n) => list.find((p) => p.name === n) || {};
 
     // 🍺 Play in a bar, signed in, in Bar Night: the Club played for at the top - my Clubs and this device, Bar Night picked
     await a1.goto(ORIGIN + "/index.html?start=bar", { waitUntil: "networkidle2" });
+    // (a game on the board is asked about first since 2026-12-09 - ▶ Continue keeps it, on the bar board)
+    await until(() => a1.evaluate(() => {
+      const o = document.getElementById("confirm-modal-overlay");
+      if (o.classList.contains("hidden")) return document.body.classList.contains("bar-mode");
+      if (/Continue/.test(document.getElementById("btn-confirm-modal-ok").textContent)) document.getElementById("btn-confirm-modal-ok").click();
+      else document.getElementById("btn-confirm-modal-extra").click();
+      return false;
+    }), 10000, 300);
     const barPick = await until(() => a1.evaluate(() => {
       const sel = document.getElementById("bar-club-pick");
       return document.body.classList.contains("bar-mode") && !sel.classList.contains("hidden") && sel.options.length >= 3 && { picked: sel.options[sel.selectedIndex].textContent, all: [...sel.options].map((o) => o.textContent) };

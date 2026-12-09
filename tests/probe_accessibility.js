@@ -191,8 +191,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await cam.close();
 
   // ---- the Tagalog list ----
-  const out = execFileSync("node", [path.join(__dirname, "tagalog_review.js")]).toString();
-  const md = fs.readFileSync(path.join(REPO, "docs/tagalog-review.md"), "utf8");
+  // (written to a temporary file: the probe never rewrites the repo's docs/tagalog-review.md)
+  const reviewFile = path.join(require("os").tmpdir(), "pmc-tagalog-review-" + process.pid + ".md");
+  const out = execFileSync("node", [path.join(__dirname, "tagalog_review.js"), reviewFile]).toString();
+  const md = fs.readFileSync(reviewFile, "utf8");
+  try { fs.unlinkSync(reviewFile); } catch (e) {}
   const listed = (md.match(/^\| `[^`]+` \|/gm) || []).length;
   check("docs/tagalog-review.md lists the Tagalog strings still in English (" + out.trim() + ")", /## Identical to English \(\d+\)/.test(md) && listed > 50, { listed });
 
