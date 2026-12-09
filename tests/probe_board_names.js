@@ -15,6 +15,7 @@
 // - a double tap on + (two real taps 300 ms apart) wins one rack; a tap a second later, another;
 // - 🔍 Show all › 🏆 Leaderboard › ▶️ Back to the Game: the board, not the full page;
 // - 📱 a phone, 🍺 Play in a bar: a ▾ by each name; the bottom card's list opens upwards, seen; a pick sits them in;
+// - 📞 a number typed with its country code (+1 514 555 1234, +33 6 12 34 56 78) keeps every digit, shown and saved;
 // - no page errors.
 // Its own file server on 5512 (never 4173/4174).
 // usage: node tests/probe_board_names.js [screenshot dir]
@@ -265,6 +266,37 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const seatedNow = await phone.evaluate(() => [...document.querySelectorAll("#scoreboard .player-name-text")].map((t) => t.textContent));
     check("...Kim picked from it: she sits in for Jordan - " + seatedNow.join(" v "), seatedNow.join() === "Maya,Kim", seatedNow);
     await phone.close();
+
+    // ---- 📞 a phone number with its country code keeps every digit (2026-12-08, the owner: "when I send sms the
+    // phones numbers are missing a digit at the end" - the field cut "+1 514 555 1234" to 10 digits as it was typed) ----
+    const sheet = await browser.newPage();
+    sheet.on("pageerror", (e) => errors.push(e.message));
+    await sheet.setBypassServiceWorker(true);
+    await sheet.goto(BASE + "manifest.json");
+    await sheet.evaluate(() => {
+      localStorage.clear();
+      ["onboardingSeen", "boardTipsSeen"].forEach((k) => localStorage.setItem("poolMasterCounter." + k + ".v1", "1"));
+      localStorage.setItem("poolMasterCounter.contacts.v1", JSON.stringify({ Ana: { email: "", phone: "" }, Bo: { email: "", phone: "" } }));
+    });
+    await sheet.goto(BASE + "play#contact-sheet", { waitUntil: "networkidle2" });
+    await sleep(1200);
+    const typeNumber = async (who, number) => {
+      const box = await sheet.$('#contact-sheet-list li[data-name="' + who + '"] input[type=tel]');
+      await sheet.evaluate((el) => { el.value = ""; el.focus(); }, box);
+      await sheet.keyboard.type(number);
+      const shown = await sheet.evaluate((el) => el.value, box);
+      await sheet.evaluate((el) => el.dispatchEvent(new Event("change", { bubbles: true })), box);
+      await sleep(300);
+      const saved = await sheet.evaluate((who) => (JSON.parse(localStorage.getItem("poolMasterCounter.contacts.v1"))[who] || {}).phone || "", who);
+      return { shown, saved, digits: saved.replace(/\D/g, "") };
+    };
+    const na = await typeNumber("Ana", "+1 514 555 1234");
+    check("📞 “+1 514 555 1234” typed on the 📇 Contact sheet: shown “" + na.shown + "”, saved with all 11 digits (" + na.digits + ")", na.shown === "+1 (514) 555-1234" && na.digits === "15145551234", na);
+    const fr = await typeNumber("Bo", "+33 6 12 34 56 78");
+    check("...a French number with its +33, the app in English: kept whole (" + fr.shown + ")", fr.digits === "33612345678" && fr.shown.charAt(0) === "+", fr);
+    const local = await typeNumber("Bo", "514 555 1234");
+    check("...a plain 10-digit number: the usual (514) 555-1234", local.shown === "(514) 555-1234" && local.digits === "5145551234", local);
+    await sheet.close();
   } catch (e) {
     check("the probe stopped: " + (e && e.stack || e), false);
   }

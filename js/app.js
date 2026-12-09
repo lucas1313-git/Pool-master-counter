@@ -21327,7 +21327,18 @@
   // string (with its spaces/punctuation) is what gets saved, same as the
   // raw input always was.
   function formatPhoneNumberForActiveLanguage(rawValue) {
-    var digits = (rawValue || "").replace(/\D/g, "");
+    var raw = String(rawValue || "");
+    var digits = raw.replace(/\D/g, "");
+    // Never a digit lost (2026-12-08, the owner: "when I send sms the phones numbers are missing a digit at the end" -
+    // a number with its country code, "+1 514 555 1234", was cut to the local pattern's 10 digits as it was typed or
+    // shown, then saved so): a "+" number keeps its "+" and every digit (North America's +1 laid out the usual way);
+    // a number longer than the language's pattern stays whole, its digits as they are.
+    if (/^\s*\+/.test(raw)) {
+      if (digits.length === 11 && digits.charAt(0) === "1") return "+1 (" + digits.slice(1, 4) + ") " + digits.slice(4, 7) + "-" + digits.slice(7);
+      return "+" + digits;
+    }
+    if (activeLanguageCode === "english" && digits.length === 11 && digits.charAt(0) === "1") return "1 (" + digits.slice(1, 4) + ") " + digits.slice(4, 7) + "-" + digits.slice(7);
+    if (digits.length > expectedPhoneDigitLength()) return digits;
     if (activeLanguageCode === "english") {
       // US: (XXX) XXX-XXXX
       digits = digits.slice(0, 10);
@@ -21384,11 +21395,13 @@
 
   // Email/phone are optional everywhere they appear - an empty field is
   // always valid, only a non-empty one that isn't actually a usable
-  // phone number/email is rejected.
+  // phone number/email is rejected. A phone: 7 to 15 digits, the server's
+  // own rule (accounts/src/validate.ts) - not only the language's own
+  // length, which turned away a number with its country code (2026-12-08).
   function isValidPhoneNumber(rawValue) {
     var digits = (rawValue || "").replace(/\D/g, "");
     if (!digits) return true;
-    return digits.length === expectedPhoneDigitLength();
+    return digits.length >= 7 && digits.length <= 15;
   }
 
   function isValidEmail(rawValue) {
@@ -31007,14 +31020,27 @@
   // a selected player's email and phone to write to: this sheet's - what it lacks, from the Club shown's roster
   function contactForSending(name) {
     var c = getPlayerContact(name), out = { email: c.email || "", phone: c.phone || "" }, shown = contactSheetClubShown();
-    if (shown && (!out.email || !out.phone)) {
+    if (shown) {
       var k = clubKey(name), p = shown.players.filter(function (x) { return clubKey(x.name) === k; })[0];
       if (p && p.contact) {
         if (!out.email) out.email = p.contact.email || "";
         if (!out.phone) out.phone = p.contact.phone || "";
+        // (this sheet's number cut short by the old formatter - the roster's starts with its digits and has more: the
+        // roster's, saved back here too - 2026-12-08, "the phones numbers are missing a digit at the end")
+        else if (phoneCutShortOf(out.phone, p.contact.phone)) {
+          out.phone = p.contact.phone;
+          setPlayerContact(name, { phone: p.contact.phone });
+        }
       }
     }
     return out;
+  }
+  // a number cut short from another: its digits the other's first ones, one to five fewer (the old formatter kept the
+  // language's 8 to 11) - "5145551234" of "15145551234" isn't: the last digit's what's missing, not the first
+  function phoneCutShortOf(cut, full) {
+    var a = String(cut || "").replace(/\D/g, ""), b = String(full || "").replace(/\D/g, "");
+    if (!a || b.length <= a.length || b.length - a.length > 5) return false;
+    return b.indexOf(a) === 0 || (b.charAt(0) === "1" && b.slice(1).indexOf(a) === 0 && a.length < b.length - 1);
   }
   function contactSheetClubRender() {
     var row = document.getElementById("contact-sheet-club-row"), shareRow = document.getElementById("contact-sheet-share-row");
