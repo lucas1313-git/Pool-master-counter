@@ -27,6 +27,9 @@ export type ErrorCode =
   | 'quota_exceeded'
   | 'storage_full'
   | 'busy'
+  // 🚫 the super admin's brakes (2026-12-09): one Club waiting for approval per account; super managers aren't disabled
+  | 'club_waiting'
+  | 'cannot_disable'
   // passkeys - see docs/passkeys.md
   | 'passkey_failed'
   | 'passkey_expired'

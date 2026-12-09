@@ -325,6 +325,8 @@
       var li = el("li", "plain"), b = el("button", "open-row");
       b.type = "button";
       var main = add(el("span", "row-main"), el("bdi", "row-title", s.name), S.roleBadge(s.role));
+      // (🔔 who came in by its code, or asked, that I haven't marked seen - a Club I own or manage: 2026-12-09)
+      if (typeof s.newJoins === "number" && s.newJoins > 0) main.appendChild(S.say(el("span", "badge state-pending"), "manage.newJoinsBadge", "🆕 {{n}}", { n: s.newJoins }));
       var sub = el("span", "row-sub");
       var n = Number(s.memberCount) || 0;
       sub.appendChild(S.say(el("span"), n === 1 ? "manage.memberCountOne" : "manage.memberCount", n === 1 ? "1 member" : "{{n}} members", { n: n }));
@@ -961,6 +963,14 @@
     var body = { inviteCode: jf.field("inviteCode").value.trim() };
     if (as === "manager") body.as = "manager";
     return A.api("POST", "spaces/join", body).then(function (r) {
+      // (🚪 a Club whose new members by code need approval: a join request waits - 2026-12-09)
+      if (r.ok && r.data.waiting === true) {
+        jf.field("inviteCode").value = "";
+        $("alsoManager").checked = false;
+        var asked = r.data.request && typeof r.data.request.spaceName === "string" ? r.data.request.spaceName : "";
+        S.note($("joinStatus"), "ok", ["manage.joinWaiting", "Your request to join {{name}} is waiting: its owner or a manager lets you in.", { name: S.who(asked) }]);
+        return refresh();
+      }
       if (r.ok) {
         jf.field("inviteCode").value = "";
         $("alsoManager").checked = false;

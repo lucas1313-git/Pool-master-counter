@@ -188,6 +188,9 @@
     cannot_decide_own_request: ["manage.errOwnRequest", "Someone else has to answer your own request."],
     // (2026-12-08: Club admins and super managers create Clubs)
     cannot_create_club: ["manage.createAdminsOnly", "Only Club admins create Clubs. Join a Club with its invite code; its owner can make you a manager."],
+    // (2026-12-09, the signed-in night test: one Club waiting for approval per account; super managers aren't disabled)
+    club_waiting: ["manage.errClubWaiting", "One of your Clubs is still waiting for a super manager's approval. You can create another once it's approved."],
+    cannot_disable: ["admin.errCannotDisable", "A super manager can't be disabled - not you, not another one. Remove them as a super manager first."],
     not_found: ["manage.errNotFound", "That isn't there any more - it may have been answered, removed or deleted."],
     conflict: ["manage.errConflict", "Something changed in the meantime. Here's how it stands now - please try again."],
     not_pending: ["manage.errNotPending", "That was already answered."],
@@ -697,6 +700,11 @@
     block("invite", "manage.inviteTitle", "Invite by email");
     block("settings", "manage.settingsTitle", "The Club itself");
     block("activity", "manage.activityTitle", "Activity");
+    // (🔔 who came in by the code, or asked, that I haven't marked seen: a count beside the Members title - 2026-12-09)
+    var membersNew = el("span", "badge state-pending");
+    membersNew.hidden = true;
+    B.members.h.__mt = null;
+    add(clear(B.members.h), say(el("span"), "manage.membersTitle", "Members"), document.createTextNode(" "), membersNew);
 
     function notes(blockName, kind, w) {
       Object.keys(B).forEach(function (k) { note(B[k].status, "", null); });
@@ -1622,7 +1630,9 @@
       var b = B.members, body = clear(b.body);
       var list = Array.isArray(v.members) ? v.members : null;
       b.sec.hidden = !list;
+      membersNew.hidden = true;
       if (!list) return;
+      renderJoinNotices(v, c, body);
       if (c.members) body.appendChild(say(el("p", "help"), "manage.membersHelp", "Link each member to their name on the scoreboard, so the app knows which player they are."));
       var datalist = el("datalist");
       datalist.id = opts.prefix + "-roster";
@@ -1684,6 +1694,38 @@
         ul.appendChild(li);
       });
       body.appendChild(ul);
+    }
+    // 🔔 Who came in by the invite code - or asked, the Club's new members needing approval - in the last 7 days, until
+    // I mark it seen (2026-12-09, the signed-in night test: "always notify managers in-app when someone joins with the
+    // code"): the count beside Members, the list at its top, ✓ Seen. In these pages only - no email.
+    function renderJoinNotices(v, c, body) {
+      var fresh = c.members && Array.isArray(v.joinNotices) ? v.joinNotices.filter(function (n) { return n && (n.how === "joined" || n.how === "asked"); }) : [];
+      if (!fresh.length) return;
+      say(membersNew, "manage.newJoinsBadge", "🆕 {{n}}", { n: fresh.length });
+      membersNew.hidden = false;
+      var box = el("div", "offer");
+      box.id = opts.prefix + "-join-notices";
+      box.appendChild(say(el("p"), "manage.newJoinsTitle", "🔔 New by the invite code, the last 7 days:"));
+      var ul = el("ul", "rows");
+      fresh.forEach(function (n) {
+        var name = personName(n), li = el("li");
+        add(li, add(el("div", "row-main"), el("bdi", "row-title", name), n.how === "asked"
+          ? say(el("span", "badge state-pending"), "manage.newJoinAsked", "Asked to join")
+          : say(el("span", "badge state-approved"), "manage.newJoinJoined", "Joined with the code")));
+        var sub = el("div", "row-sub");
+        if (n.name && n.email) add(sub, el("bdi", null, n.email), document.createTextNode(" · "));
+        if (typeof n.at === "number") sub.appendChild(el("span", null, moment(n.at)));
+        li.appendChild(sub);
+        ul.appendChild(li);
+      });
+      box.appendChild(ul);
+      var row = el("div", "row-actions");
+      var seen = button("small-btn", "manage.newJoinsSeen", "✓ Seen");
+      seen.addEventListener("click", function () {
+        change(seen, "members", "POST", path("spaces", id, "joins", "seen"), {}, ["manage.newJoinsSeenDone", "Marked as seen. Anyone who joins next shows here again."]);
+      });
+      box.appendChild(add(row, seen));
+      body.appendChild(box);
     }
     // the player name a member is on the scoreboard - suggestions from this session's own players
     function linkEditor(row, m, name, members) {
@@ -1772,7 +1814,10 @@
       var b = B.code, body = clear(b.body);
       b.sec.hidden = !c.members || typeof v.inviteCode !== "string";
       if (b.sec.hidden) return;
-      body.appendChild(say(el("p", "help"), "manage.codeHelpOpen", "Anyone with this code can join as a player right away. Share it with your players only; a new code shuts out a leaked one."));
+      var approval = v.joinApproval === true;
+      body.appendChild(approval
+        ? say(el("p", "help"), "manage.codeHelpApproval", "Anyone with this code can ask to join: you or another manager approve or deny them under “Waiting for an answer”. A new code shuts out a leaked one.")
+        : say(el("p", "help"), "manage.codeHelpOpen", "Anyone with this code can join as a player right away. Share it with your players only; a new code shuts out a leaked one."));
       var code = el("p", "code", v.inviteCode);
       code.id = opts.prefix + "-code";
       body.appendChild(code);
@@ -1800,6 +1845,22 @@
       });
       add(row, copy, fresh);
       body.appendChild(row);
+      // 🚪 "New members by code need approval" (2026-12-09, the signed-in night test: a posted invite code let anyone in) -
+      // off by default; on, the code makes a join request the owner or a manager approves or denies
+      if (c.dead) return;
+      var gate = el("label", "check-line");
+      var tick = el("input");
+      tick.type = "checkbox";
+      tick.id = opts.prefix + "-join-approval";
+      tick.checked = approval;
+      add(gate, tick, document.createTextNode(" "), say(el("span"), "manage.joinApproval", "New members by code need approval"));
+      tick.addEventListener("change", function () {
+        var on = tick.checked;
+        change(tick, "code", "POST", path("spaces", id, "join-approval"), { on: on }, on
+          ? ["manage.joinApprovalOn", "From now on, whoever types the code asks to join and waits for your approval."]
+          : ["manage.joinApprovalOff", "Anyone with the code can join right away again."]).then(function (r) { if (!r || !r.ok) tick.checked = !on; });
+      });
+      body.appendChild(gate);
     }
 
     // -- invitations by email: send, the ones waiting, take one back --

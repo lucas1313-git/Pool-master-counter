@@ -21,7 +21,7 @@ import type { Hono } from 'hono';
 import type { AppEnv, Ctx, Deps } from './app.ts';
 import type { Config } from './config.ts';
 import { formatInviteCode, isId, isSpaceId, isWellFormedToken, newToken, normaliseInviteCode, sha256Hex } from './crypto.ts';
-import { inviteRequestEmail, managerRequestEmail, spaceInviteEmail } from './email.ts';
+import { clubWaitingEmail, inviteRequestEmail, managerRequestEmail, spaceInviteEmail, starterNamedEmail } from './email.ts';
 import { ApiError, forbidden, invalidInput, notFound, rateLimited } from './errors.ts';
 import { hitRateLimit, RATE_LIMITS, type RateLimitBucket } from './rate-limit.ts';
 import { clubFlags, clubPlayersImpact, clubSignals, formatSerial, graveyardOfClub, graveyardStatements, parseSerial, restoreGraveyardOfClub } from './club-store.ts';
@@ -82,6 +82,18 @@ import {
   findSpaceByInviteCode,
   findSpaceWithRole,
   isPrivateDocKey,
+  isStarterDocKey,
+  isStarterDocPart,
+  joinNoticeCounts,
+  joinNotices,
+  markJoinsSeen,
+  noNewClubs,
+  ownedCountedClubs,
+  ownsPendingClub,
+  setAccountDisabled,
+  setJoinApproval,
+  setNoNewClubs,
+  wasRemovedSinceCode,
   leaveSpace,
   listInvitesForEmail,
   listMyRequests,
@@ -126,7 +138,7 @@ import {
   type SpaceRole,
   type SpaceRow,
 } from './space-store.ts';
-import type { SessionWithUser, UserRow } from './store.ts';
+import { deleteUserSessions, retirePasswordResets, type SessionWithUser, type UserRow } from './store.ts';
 import {
   allowOnly,
   docKeyProblem,
@@ -264,12 +276,16 @@ function viaSiteManager(a: Access, perm: Perm): boolean {
 }
 
 /**
- * May this account create a Club: CLUB_CREATION "anyone", a super manager, or the owner or a manager of a Club
- * (2026-12-08, the owner: "admins can admin their clubs, they can also create clubs").
+ * May this account create a Club: a super manager always; never an account a super manager said "🚫 No new Clubs" of
+ * (2026-12-09, the signed-in night test); otherwise CLUB_CREATION "anyone", or the owner or a manager of a Club that
+ * counts for ratings and that someone else created (2026-12-08, the owner: "admins can admin their clubs, they can also
+ * create clubs" - space-store.ts adminOfAClub says which).
  */
 async function mayCreateClub(c: Ctx, who: Who): Promise<boolean> {
   const d = c.get('deps');
-  return d.config.clubCreation === 'anyone' || who.actor.siteManager || (await adminOfAClub(d.db, who.user.id));
+  if (who.actor.siteManager) return true;
+  if (await noNewClubs(d.db, who.user.id)) return false;
+  return d.config.clubCreation === 'anyone' || (await adminOfAClub(d.db, who.user.id));
 }
 
 /** ⏳ A new Club's ratings (NEW_CLUB_RATINGS "approval"): waiting for a super manager's approval - a super manager's own count at once. */
@@ -279,6 +295,20 @@ function newClubRatingsMode(config: Config, who: Who): 'counted' | 'pending' {
 
 function cannotCreateClub(): ApiError {
   return new ApiError(403, 'cannot_create_club', 'Only Club admins can create a Club. Ask to join a Club, or ask its owner to make you a manager.');
+}
+
+/**
+ * ⏳ At most one Club waiting for approval per account (2026-12-09, the signed-in night test): a new Club that would wait
+ * too, while one of theirs still does, is refused - 409 club_waiting. Super managers' Clubs count at once (exempt).
+ * (createSpace checks it again in its insert: two at once can't both pass.)
+ */
+async function oneClubWaiting(c: Ctx, who: Who): Promise<void> {
+  const d = c.get('deps');
+  if (newClubRatingsMode(d.config, who) === 'pending' && (await ownsPendingClub(d.db, who.user.id))) throw clubWaiting();
+}
+
+function clubWaiting(): ApiError {
+  return new ApiError(409, 'club_waiting', "One of your Clubs is still waiting for a super manager's approval. You can create another once it's approved.");
 }
 
 function raced(): ApiError {
@@ -450,6 +480,97 @@ export function querySearch(c: Ctx, name = 'q'): string {
   return q;
 }
 
+// ---- 🎱 a game starter's documents ------------------------------------------------------------
+// (2026-12-09, the signed-in night test: a game starter could overwrite the Club's shared stats, ratings and history
+// documents.) A game starter writes only what their board saves while it runs a night - the scoreboard's state and the
+// day each player was first added (space-store.ts STARTER_DOC_KEYS) - whole, in the shape the app saves, and no bigger
+// than a real night's needs by far. Everything else is for the owner and managers; a game starter's device sends
+// nothing else (js/cloud-sync.js STARTER_DOCS keeps the rest on the device).
+
+/** The scoreboard's state from a game starter: a real night's is tens of kilobytes; the Club's room is 50 MiB. */
+export const MAX_STARTER_STATE_BYTES = 1_000_000;
+/** The days players were added (name -> ISO time): ~60 bytes a player. */
+export const MAX_STARTER_ADDED_BYTES = 200_000;
+const MAX_STARTER_PLAYERS = 5_000;
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
+const stringsOrNone = (v: unknown) => v === undefined || v === null || (Array.isArray(v) && v.every((x) => typeof x === 'string'));
+const idsOrNone = (v: unknown) => v === undefined || v === null || (Array.isArray(v) && v.every((x) => typeof x === 'string' || typeof x === 'number'));
+const countsOrNone = (v: unknown) => v === undefined || (isPlainObject(v) && Object.values(v).every((n) => typeof n === 'number' && Number.isFinite(n)));
+
+/**
+ * What's wrong with a scoreboard state (`poolMasterCounter.state.v2`, parsed), or null: the fields the app's saveState
+ * always writes - its players (each an id and a name), the current game, the race's game history and wins - with the
+ * types the app reads them as (js/app.js loadState, cloudValidState).
+ */
+export function boardStateProblem(v: unknown): string | null {
+  if (!isPlainObject(v)) return 'The board is a JSON object.';
+  const players = v.players;
+  if (!Array.isArray(players) || players.length > MAX_STARTER_PLAYERS) return `players is a list of at most ${MAX_STARTER_PLAYERS} players.`;
+  for (const p of players) {
+    if (!isPlainObject(p) || typeof p.name !== 'string' || p.name.length > 200 || (typeof p.id !== 'string' && typeof p.id !== 'number')) {
+      return 'Each player has an id and a name (at most 200 characters).';
+    }
+  }
+  if (!isPlainObject(v.currentGame)) return 'currentGame is an object.';
+  if (!Array.isArray(v.gameHistory)) return 'gameHistory is a list.';
+  for (const e of v.gameHistory) {
+    if (typeof e === 'string') continue;
+    if (!isPlainObject(e) || (e.ts !== undefined && typeof e.ts !== 'string') || !stringsOrNone(e.winnerNames) || !stringsOrNone(e.opponentNames) || !idsOrNone(e.winnerIds) || !stringsOrNone(e.tags)) {
+      return "Each game in gameHistory is one the app saves (ts, winnerNames, opponentNames, winnerIds, tags).";
+    }
+    if (e.raceTeams !== undefined && e.raceTeams !== null && !Array.isArray(e.raceTeams)) return "A game's raceTeams is a list.";
+  }
+  if (!isPlainObject(v.playerWins) || !countsOrNone(v.playerWins)) return 'playerWins counts each player\'s wins.';
+  for (const f of ['teamWins', 'teamMvpWins']) if (!countsOrNone(v[f])) return `${f} counts wins.`;
+  if (v.queue !== undefined && !Array.isArray(v.queue)) return 'queue is a list.';
+  if (v.rotation !== undefined && !isPlainObject(v.rotation)) return 'rotation is an object.';
+  if (v.gamesPlayedCount !== undefined && (typeof v.gamesPlayedCount !== 'number' || !Number.isFinite(v.gamesPlayedCount))) return 'gamesPlayedCount is a number.';
+  return null;
+}
+
+/** What's wrong with the days players were added (`poolMasterCounter.playerAdded.v1`, parsed): name -> ISO time. */
+export function playerAddedProblem(v: unknown): string | null {
+  if (!isPlainObject(v)) return 'The days players were added are a JSON object.';
+  for (const [name, at] of Object.entries(v)) {
+    if (name.length > 200 || typeof at !== 'string' || at.length > 40) return 'Each player name (at most 200 characters) has the time it was added (an ISO date).';
+  }
+  return null;
+}
+
+/**
+ * A game starter's batch: their two documents only - whole, as the text the app saved (a JSON string holding the
+ * object), the shape checked, under its size cap - and the parts of an older big value of them, to delete. Throws the
+ * refusal: 403 for any other document or for deleting the board, 413 past the cap, 400 for a shape the app doesn't save.
+ */
+function starterOps(ops: DocOp[]): void {
+  const notTheirs = () =>
+    forbidden("A game starter's board writes only the scoreboard and the days players were added: the Club's stats, ratings and history are for its owner and managers.");
+  ops.forEach((op, i) => {
+    if (op.text === null) {
+      if (isStarterDocPart(op.key)) return;
+      throw isStarterDocKey(op.key) ? forbidden("A game starter can't delete the Club's board.") : notTheirs();
+    }
+    if (!isStarterDocKey(op.key)) throw notTheirs();
+    const at = `ops[${i}].value`;
+    const state = op.key === 'poolMasterCounter.state.v2';
+    const cap = state ? MAX_STARTER_STATE_BYTES : MAX_STARTER_ADDED_BYTES;
+    if (op.bytes > cap) throw new ApiError(413, 'payload_too_large', `This document can be at most ${cap} bytes from a game starter.`, { field: at });
+    let value: unknown;
+    try {
+      const stored: unknown = JSON.parse(op.text);
+      value = typeof stored === 'string' ? JSON.parse(stored) : undefined;
+    } catch {
+      value = undefined;
+    }
+    if (value === undefined) throw invalidInput(at, 'Send the document as the text the app saves (a JSON string holding an object).');
+    const problem = state ? boardStateProblem(value) : playerAddedProblem(value);
+    if (problem) throw invalidInput(at, problem);
+  });
+}
+
 // ---- the routes ------------------------------------------------------------------------------
 
 // (the Hono app's exact type - its base path - doesn't matter here)
@@ -563,6 +684,16 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
         canDecide: r.user_id !== a.user.id && can(a, r.kind === 'manager' ? 'managers' : 'members'),
       }));
       view.invites = (await pendingInvites(db(c), s.id, now(c))).map(inviteJson);
+      // (🚪 new members by code need approval; 🔔 who came in by the code, or asked, in the last 7 days that I haven't
+      // marked seen - 2026-12-09)
+      view.joinApproval = s.join_approval === 1;
+      view.joinNotices = (await joinNotices(db(c), s.id, a.user.id, now(c))).map((r) => ({
+        userId: r.user_id,
+        email: r.email,
+        name: r.name,
+        how: r.type === 'member_joined' ? 'joined' : 'asked',
+        at: r.created_at,
+      }));
     }
     return view;
   }
@@ -589,10 +720,12 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
 
   // ---- my spaces, requests and invitations (static paths before /spaces/:spaceId) ---------------
 
-  // POST /spaces { name } - a new, empty space; its creator is the owner.
+  // POST /spaces { name } - a new, empty space; its creator is the owner. ⏳ One that waits for approval: every super
+  // manager hears of it (notifyClubWaiting), and its owner can't make another until it's approved (409 club_waiting).
   app.post('/spaces', async (c) => {
     const who = await signedIn(c);
     if (!(await mayCreateClub(c, who))) throw cannotCreateClub();
+    await oneClubWaiting(c, who);
     await h.limit(c, ['spaceCreateIp', h.ipSubject(c)], ['spaceCreateUser', who.user.id]);
     const body = await input(c, ['name']);
     const name = readSpaceName(body);
@@ -600,15 +733,60 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     if ((await countMemberships(d.db, who.user.id)) >= MAX_MEMBERSHIPS_PER_USER) {
       throw limitReached(`You are in ${MAX_MEMBERSHIPS_PER_USER} Clubs already. Leave one first.`);
     }
-    const id = await createSpace(d.db, { name, userId: who.user.id, now: d.now(), maxOwned: d.config.maxSpacesPerUser, ratingsMode: newClubRatingsMode(d.config, who) });
+    const ratingsMode = newClubRatingsMode(d.config, who);
+    const id = await createSpace(d.db, { name, userId: who.user.id, now: d.now(), maxOwned: d.config.maxSpacesPerUser, ratingsMode });
     if (!id) {
+      await oneClubWaiting(c, who); // (another one made a moment ago, waiting too)
       throw limitReached(
         `You can own at most ${d.config.maxSpacesPerUser} Clubs (deleted ones count until they are purged, 30 days after). Delete or hand one over first.`,
       );
     }
     await audit(c, { type: 'space_created', spaceId: id, actorUserId: who.user.id });
+    if (ratingsMode === 'pending') notifyClubWaiting(c, id);
     return c.json({ space: await freshView(c, who, id) }, 201);
   });
+
+  /**
+   * ⏳ Emails every super manager whose rights are on that a new Club waits for their approval (2026-12-09, the signed-in
+   * night test: "nobody alerted the super admin") - once, when it's made; its number and the way to 🌐 All Clubs, no
+   * name (email.ts clubWaitingEmail). After the answer; at most 30 a day per super manager, the rest wait on /manage.
+   */
+  function notifyClubWaiting(c: Ctx, spaceId: string): void {
+    const d = h.deps(c);
+    h.afterAnswer(c, 'Club waiting notice', async () => {
+      const rules = d.rateLimits ?? RATE_LIMITS;
+      const row = await d.db.prepare('SELECT serial, ratings_mode FROM spaces WHERE id = ?1 AND deleted_at IS NULL').bind(spaceId).first<{ serial: number | null; ratings_mode: string }>();
+      if (!row || row.ratings_mode !== 'pending') return;
+      for (const to of await activeSuperManagerEmails(d.db, d.config)) {
+        if (!(await hitRateLimit(d.db, 'clubWaitingNoticeAdmin', to, d.now(), rules)).allowed) continue;
+        await d.email.send(clubWaitingEmail(to, `${d.config.appOrigin}/manage#allCard`, formatSerial(row.serial)));
+      }
+    });
+  }
+
+  /**
+   * 🎱 Emails the Club's owner that a manager named a game starter (2026-12-09, the signed-in night test: "a manager could
+   * invite sock-puppet game starters") - each time a manager does it (an invitation as one, a player made one, someone let
+   * in as one); the owner or a super manager naming one sends nothing. The Club's number and the role only, and the way
+   * to /manage (email.ts starterNamedEmail). After the answer; at most 20 a day per Club.
+   */
+  function notifyStarterNamed(c: Ctx, a: Access): void {
+    if (a.role !== 'manager' || a.actor.siteManager) return;
+    const d = h.deps(c);
+    const spaceId = a.space.id;
+    const serial = formatSerial(a.space.serial);
+    h.afterAnswer(c, 'game starter notice', async () => {
+      if (!(await hitRateLimit(d.db, 'starterNoticeSpace', spaceId, d.now(), d.rateLimits ?? RATE_LIMITS)).allowed) return;
+      const owner = await d.db
+        .prepare(
+          `SELECT u.email FROM space_members m JOIN users u ON u.id = m.user_id
+           WHERE m.space_id = ?1 AND m.role = 'owner' AND u.disabled_at IS NULL AND u.email_verified_at IS NOT NULL`,
+        )
+        .bind(spaceId)
+        .first<{ email: string }>();
+      if (owner) await d.email.send(starterNamedEmail(owner.email.toLowerCase(), `${d.config.appOrigin}/manage`, serial));
+    });
+  }
 
   // GET /spaces - the spaces I'm in, with my role (email invitations to my address joined first).
   app.get('/spaces', async (c) => {
@@ -616,11 +794,13 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     await readLimits(c, who);
     await joinInvitedSpaces(h.deps(c), who.user);
     const rows = await listMySpaces(db(c), who.user.id);
+    // (🔔 a Club I own or manage: how many came in by its code, or asked, that I haven't marked seen - its 🆕 on /manage)
+    const fresh = await joinNoticeCounts(db(c), who.user.id, now(c));
     return c.json({
       siteManager: who.actor.siteManager,
       superManager: who.actor.siteManager,
       canCreateClub: await mayCreateClub(c, who),
-      spaces: rows.map(summaryJson),
+      spaces: rows.map((r) => (r.role === 'owner' || r.role === 'manager' ? { ...summaryJson(r), newJoins: fresh.get(r.id) ?? 0 } : summaryJson(r))),
     });
   });
 
@@ -645,6 +825,9 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
   // (2026-12-07, the owner: "with an invite code, someone should be able to join right away"): 200 { space, role }
   // - the same answer for someone already in it. `as: 'manager'`: in as a player too (anyone with the code is),
   // and a manager request for the owner or a site manager to answer: 202 { request, space, role }.
+  // 🚪 A Club whose new members by code need approval (2026-12-09, the signed-in night test: a posted invite code let
+  // anyone in): someone not in it yet asks instead - a join request its owner and managers approve or deny as any
+  // other, whatever `as` says: 202 { waiting: true, request } (no space: they aren't in it).
   app.post('/spaces/join', async (c) => {
     const who = await signedIn(c);
     // Counted before the code is looked up: every code tried counts.
@@ -667,11 +850,19 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
         throw limitReached(`You are in ${MAX_MEMBERSHIPS_PER_USER} Clubs already. Leave one first.`);
       }
       if ((await countMembers(db(c), space.id)) >= MAX_MEMBERS_PER_SPACE) throw limitReached('This Club is full.');
+      // (🚪 approval needed: a join request - not for someone removed since the code was made, who gets the wrong code's 404)
+      const askToJoin = async () => {
+        if (await wasRemovedSinceCode(db(c), space.id, who.user.id)) throw noSuchCode();
+        return makeRequest(c, who, space, 'join', { waiting: true });
+      };
+      if (space.join_approval === 1) return askToJoin();
       const joined = await joinWithCode(db(c), { spaceId: space.id, code, userId: who.user.id, now: now(c) });
       role = await memberRole(db(c), space.id, who.user.id);
-      // (not in after all: the code was replaced, or the space deleted or filled, a moment ago)
+      // (not in after all: the code was replaced, or the space deleted or filled, a moment ago - or approval switched on)
       if (role === null) {
         if ((await countMembers(db(c), space.id)) >= MAX_MEMBERS_PER_SPACE) throw limitReached('This Club is full.');
+        const again = await findSpaceByInviteCode(db(c), code);
+        if (again && again.id === space.id && again.join_approval === 1) return askToJoin();
         throw noSuchCode();
       }
       if (joined) await audit(c, { type: 'member_joined', spaceId: space.id, actorUserId: who.user.id, targetUserId: who.user.id, detail: 'code' });
@@ -987,6 +1178,36 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     return c.json({ inviteCode: formatInviteCode(code) });
   });
 
+  // POST /spaces/:spaceId/join-approval { on: boolean } - 🚪 "New members by code need approval" (2026-12-09, the signed-in
+  // night test: a posted invite code let anyone in). Owner and managers. On: the code makes a join request (POST
+  // /spaces/join); off (the default): in at once, as before.
+  app.post('/spaces/:spaceId/join-approval', async (c) => {
+    const who = await signedIn(c);
+    await manageLimits(c, who);
+    const a = await access(c, who);
+    need(a, 'members');
+    const body = await input(c, ['on']);
+    if (typeof body.on !== 'boolean') throw invalidInput('on', 'on is true or false.');
+    if ((a.space.join_approval === 1) !== body.on) {
+      if (!(await setJoinApproval(db(c), a.space.id, body.on, a.actor, now(c)))) throw raced();
+      await audit(c, { type: 'join_approval_changed', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: viaSiteManager(a, 'members'), detail: body.on ? 'on' : 'off' });
+    }
+    return c.json({ joinApproval: body.on });
+  });
+
+  // POST /spaces/:spaceId/joins/seen - 🔔 the owner or a manager has seen who came in by the code, or asked: their notice
+  // (the space view's joinNotices, GET /spaces' newJoins) starts again from now. A super manager who isn't a member has
+  // nothing to keep: 200 all the same.
+  app.post('/spaces/:spaceId/joins/seen', async (c) => {
+    const who = await signedIn(c);
+    await manageLimits(c, who);
+    const a = await access(c, who);
+    need(a, 'members');
+    await input(c, []);
+    if (a.role !== null) await markJoinsSeen(db(c), a.space.id, who.user.id, now(c));
+    return c.json({ ok: true });
+  });
+
   // POST /spaces/:spaceId/transfer { userId } - offers the space to another member (a manager or player). Owner or
   // site manager. It waits for their Accept (security review 2026-12-07, finding 6): 202 { handover, space }.
   app.post('/spaces/:spaceId/transfer', async (c) => {
@@ -1151,6 +1372,7 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
       targetUserId: request.user_id,
       detail: request.kind,
     });
+    if (joinRole === 'starter') notifyStarterNamed(c, a);
     return c.json({ request: { id: request.id, kind: request.kind, status: approve ? 'approved' : 'denied' } });
   }
 
@@ -1192,6 +1414,7 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
         targetUserId: target.userId,
         detail: `${target.role}->${role}`,
       });
+      if (role === 'starter') notifyStarterNamed(c, a);
     }
     return c.json({ member: { userId: target.userId, role } });
   });
@@ -1272,6 +1495,7 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     const invite = await upsertInvite(db(c), { spaceId: a.space.id, email, role, actor: a.actor, now: now(c), playerName });
     if (!invite) throw raced();
     await audit(c, { type: 'invite_created', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: viaSiteManager(a, perm), detail: role });
+    if (role === 'starter') notifyStarterNamed(c, a);
     // Sent whether or not the address has an account (the answer is the same either way); at most 3 a day to one address.
     const d = h.deps(c);
     h.afterAnswer(c, 'invitation email', async () => {
@@ -1378,7 +1602,7 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
   });
 
   // POST /spaces/:spaceId/docs/write { ops: [{ key, baseVersion, value } | { key, baseVersion, delete: true }] }
-  // - all or nothing. Owner, managers, site managers.
+  // - all or nothing. Owner, managers, site managers; 🎱 game starters only their board's two documents (starterOps).
   app.post('/spaces/:spaceId/docs/write', async (c) => {
     const who = await signedIn(c);
     await h.limit(c, ['spaceWriteIp', h.ipSubject(c)], ['spaceWriteUser', who.user.id]);
@@ -1388,6 +1612,7 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     const ops = readOps(body);
     // (🔒 a managers-only document among them - contacts, camera samples, Recover Data copies: never a game starter's)
     if (ops.some((o) => isPrivateDocKey(o.key))) need(a, 'private');
+    if (!can(a, 'write')) starterOps(ops);
     const d = h.deps(c);
     const outcome = await writeDocs(d.db, {
       spaceId: a.space.id,
@@ -1679,6 +1904,9 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
         createdAt: u.created_at,
         ownedSpaces: u.owned,
         memberships: u.memberships,
+        // (🚫 "No new Clubs"; the Clubs it owns that count - what "Disable account" would set ⏳: 2026-12-09)
+        noNewClubs: u.no_new_clubs_at !== null,
+        countedClubs: u.owned_counted,
       })),
       cursor: rows.length === limit && last ? encodeCursor([last.email.toLowerCase()]) : null,
     });
@@ -1690,7 +1918,7 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     const id = param(c, 'userId');
     const user = isId(id)
       ? await db(c)
-          .prepare('SELECT id, email, name, email_verified_at, disabled_at, password_reset_at, created_at, phone FROM users WHERE id = ?1')
+          .prepare('SELECT id, email, name, email_verified_at, disabled_at, password_reset_at, created_at, phone, no_new_clubs_at FROM users WHERE id = ?1')
           .bind(id)
           .first<{
             id: string;
@@ -1701,6 +1929,7 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
             password_reset_at: number | null;
             created_at: number;
             phone: string | null;
+            no_new_clubs_at: number | null;
           }>()
       : null;
     if (!user) throw notFound('account');
@@ -1719,9 +1948,78 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
         createdAt: user.created_at,
         // (the one place besides the person's own GET /me: the site manager's lookup of one account)
         phone: user.phone ?? null,
+        noNewClubs: user.no_new_clubs_at !== null,
       },
       spaces: spaces.map((s) => ({ id: s.space_id, name: s.space_name, role: s.role, deletedAt: s.deleted_at })),
     });
+  });
+
+  // ---- 🚫 a super manager's brakes on an account (2026-12-09, the signed-in night test: "accounts couldn't be disabled,
+  // and nobody alerted the super admin") - super managers only, each audited (no space; target: the account) ----
+
+  /** The account in the path - 404 when there's none. */
+  async function adminAccount(c: Ctx): Promise<{ id: string; email: string; disabled_at: number | null }> {
+    const id = param(c, 'userId');
+    const user = isId(id) ? await db(c).prepare('SELECT id, email, disabled_at FROM users WHERE id = ?1').bind(id).first<{ id: string; email: string; disabled_at: number | null }>() : null;
+    if (!user) throw notFound('account');
+    return user;
+  }
+
+  // POST /admin/accounts/:userId/disable - 🚫 signs them out everywhere (every session ended, their reset links with them),
+  // and sign-in - password, passkey, a reset - answers them as a wrong password does (app.ts, passkeys.ts: no way to tell);
+  // every Club they own that counts goes ⏳ waiting for approval. Never yourself, never a super manager (ADMIN_EMAILS or
+  // named: remove them as one first) - 403 cannot_disable. 200 { userId, disabled: true, clubsWaiting, ratingsPending }.
+  app.post('/admin/accounts/:userId/disable', async (c) => {
+    const who = await siteManager(c);
+    await input(c, []);
+    const user = await adminAccount(c);
+    const d = h.deps(c);
+    if (user.id === who.user.id) throw new ApiError(403, 'cannot_disable', "You can't disable your own account.");
+    const named = await d.db.prepare('SELECT 1 AS x FROM super_managers WHERE user_id = ?1').bind(user.id).first();
+    if (named || d.config.adminEmails.includes(user.email.toLowerCase())) {
+      throw new ApiError(403, 'cannot_disable', "A super manager can't be disabled: remove them as a super manager first.");
+    }
+    const at = d.now();
+    const changed = await setAccountDisabled(d.db, user.id, at, at);
+    // (signed out everywhere - whatever it was before: a session made a moment before still goes)
+    await deleteUserSessions(d.db, user.id);
+    await retirePasswordResets(d.db, user.id, at);
+    let waiting = 0;
+    if (changed) {
+      for (const spaceId of await ownedCountedClubs(d.db, user.id)) {
+        if (!(await setRatingsMode(d.db, spaceId, 'pending', at))) continue;
+        waiting += 1;
+        await audit(c, { type: 'space_ratings_changed', spaceId, actorUserId: who.user.id, viaSiteManager: true, targetUserId: user.id, detail: 'counted->pending' });
+      }
+      await audit(c, { type: 'account_disabled', spaceId: null, actorUserId: who.user.id, viaSiteManager: true, targetUserId: user.id, detail: String(waiting) });
+    }
+    const settled = waiting ? await settleRatings(d.db, d.now()) : { done: true };
+    return c.json({ userId: user.id, disabled: true, clubsWaiting: waiting, ratingsPending: !settled.done });
+  });
+
+  // POST /admin/accounts/:userId/enable - they can sign in again. Their Clubs stay ⏳: each one counts again only when a
+  // super manager approves it (POST /admin/spaces/:id/ratings). 200 { userId, disabled: false }.
+  app.post('/admin/accounts/:userId/enable', async (c) => {
+    const who = await siteManager(c);
+    await input(c, []);
+    const user = await adminAccount(c);
+    if (await setAccountDisabled(db(c), user.id, null, now(c))) {
+      await audit(c, { type: 'account_enabled', spaceId: null, actorUserId: who.user.id, viaSiteManager: true, targetUserId: user.id });
+    }
+    return c.json({ userId: user.id, disabled: false });
+  });
+
+  // POST /admin/accounts/:userId/no-new-clubs { on: boolean } - 🚫 "No new Clubs": creating one answers them 403
+  // cannot_create_club, whatever else they are (super managers aside). 200 { userId, noNewClubs }.
+  app.post('/admin/accounts/:userId/no-new-clubs', async (c) => {
+    const who = await siteManager(c);
+    const body = await input(c, ['on']);
+    if (typeof body.on !== 'boolean') throw invalidInput('on', 'on is true or false.');
+    const user = await adminAccount(c);
+    if (await setNoNewClubs(db(c), user.id, body.on ? now(c) : null, now(c))) {
+      await audit(c, { type: body.on ? 'account_no_new_clubs' : 'account_new_clubs_allowed', spaceId: null, actorUserId: who.user.id, viaSiteManager: true, targetUserId: user.id });
+    }
+    return c.json({ userId: user.id, noNewClubs: body.on });
   });
 
   // GET /admin/events?spaceId=&before=&limit= - the audit trail, of one space or all.
@@ -1738,14 +2036,23 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     h,
     signedIn,
     access,
-    audit,
+    audit: async (c: Ctx, event: Omit<SpaceEvent, 'ip'>) => {
+      await audit(c, event);
+      if (event.type === 'space_created' && event.spaceId) notifyClubWaiting(c, event.spaceId);
+    },
     input,
     can,
     need,
     viaSiteManager,
     superManager: siteManager,
     newClubRatingsMode,
-    mayCreateClub,
+    // (a Club made by an import's merge keeps the same rules as POST /spaces: ⏳ one waiting at most per account -
+    // refused with 409 club_waiting before it's made - and every super manager told of one that waits)
+    mayCreateClub: async (c: Ctx, who: Who) => {
+      const ok = await mayCreateClub(c, who);
+      if (ok) await oneClubWaiting(c, who);
+      return ok;
+    },
     cannotCreateClub,
     readLimits,
     manageLimits,

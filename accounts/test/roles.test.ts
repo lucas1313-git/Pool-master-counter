@@ -72,9 +72,11 @@ describe('🎱 a game starter', () => {
     expectStatus(await w.starter.client.post(`/spaces/${w.spaceId}/players/${w.ana}/update`, { name: 'Anna' }), 403, 'a rename');
   });
 
-  it("writes the Club's documents, never the managers-only ones", async () => {
+  it("writes the Club's board, never the managers-only documents", async () => {
     const w = await startersWorld();
-    const ok = await w.starter.client.post(`/spaces/${w.spaceId}/docs/write`, { ops: [{ key: 'poolMasterCounter.board.v1', baseVersion: 0, value: { racks: 3 } }] });
+    // (2026-12-09: only the board's two documents - test/starter-docs.test.ts has the rest of that rule)
+    const board = JSON.stringify({ players: [{ id: 'p1', name: 'Ana' }], currentGame: { gameType: '8ball' }, gameHistory: [], playerWins: { p1: 3 } });
+    const ok = await w.starter.client.post(`/spaces/${w.spaceId}/docs/write`, { ops: [{ key: 'poolMasterCounter.state.v2', baseVersion: 0, value: board }] });
     expectStatus(ok, 200, 'the board');
     const no = await w.starter.client.post(`/spaces/${w.spaceId}/docs/write`, { ops: [{ key: 'private:poolMasterCounter.contacts.v1', baseVersion: 0, value: {} }] });
     expectStatus(no, 403, 'the contacts');
@@ -187,9 +189,13 @@ describe('🏛 who may create a Club (CLUB_CREATION "admins")', () => {
     assert.equal((await fresh.client.get('/spaces')).json.canCreateClub, true);
     const own = await fresh.client.post('/spaces', { name: 'Mine' });
     expectStatus(own, 201, 'a manager');
-    // (the owner of that one now: still allowed with the first one left)
+    // (the owner of that one now - but a Club she made herself gives no right to create Clubs: 2026-12-09, the signed-in
+    // night test - so with the first one left, no more; test/admin-brakes.test.ts has the rest of that rule)
     expectStatus(await fresh.client.post(`/spaces/${id}/leave`, {}), 204, 'leave the first');
-    expectStatus(await fresh.client.post('/spaces', { name: 'Second' }), 201, 'an owner');
+    const second = await fresh.client.post('/spaces', { name: 'Second' });
+    expectStatus(second, 403, 'the owner of a Club of her own making');
+    assert.equal(second.json.error, 'cannot_create_club');
+    assert.equal((await fresh.client.get('/spaces')).json.canCreateClub, false);
   });
 });
 

@@ -894,7 +894,7 @@ describe('site managers manage every space', () => {
     assert.equal(r.status, 200);
     assert.equal(r.json.accounts.length, 2);
     for (const a of r.json.accounts) {
-      assert.deepEqual(Object.keys(a).sort(), ['createdAt', 'disabled', 'email', 'emailVerified', 'memberships', 'name', 'ownedSpaces', 'siteManager', 'superManager', 'userId']);
+      assert.deepEqual(Object.keys(a).sort(), ['countedClubs', 'createdAt', 'disabled', 'email', 'emailVerified', 'memberships', 'name', 'noNewClubs', 'ownedSpaces', 'siteManager', 'superManager', 'userId']);
     }
     let seen = r.json.accounts.length;
     let cursor = r.json.cursor;
