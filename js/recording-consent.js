@@ -23,8 +23,11 @@
   }
   function loadTexts() {
     if (textsLoaded) return textsLoaded;
-    var code = "english";
-    try { code = localStorage.getItem(LANGUAGE_KEY) || "english"; } catch (e) {}
+    var code = "";
+    try { code = localStorage.getItem(LANGUAGE_KEY) || ""; } catch (e) {}
+    // (none picked: the language the page is in - the device's own, js/app.js deviceLanguageCode /
+    // js/camera-i18n.js - 2026-12-09, the review: a French iPad opened in English)
+    if (!code) code = (root.PMCCameraI18n && root.PMCCameraI18n.code) || { fr: "french", es: "spanish", tl: "tagalog", yue: "cantonese" }[document.documentElement.lang] || "english";
     function file(name) {
       return fetch("languages/" + name + ".json", { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : {}; }).catch(function () { return {}; });
     }

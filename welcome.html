@@ -150,15 +150,15 @@ if ((window.matchMedia && matchMedia("(display-mode: standalone)").matches) || n
   <a class="what-is" id="welcome-what-is" href="rack-em/" data-i18n="welcome.whatIs">❓ What is Pool Master Counter?</a>
   <p class="more"><a id="welcome-about" href="about" data-i18n="welcome.about">What it does</a></p>
 </main>
-<script src="js/camera-i18n.js?v=20261206acct"></script>
+<script src="js/camera-i18n.js?v=20261209g2"></script>
 <!-- 📊 usage tracking here too - the site's first page (the page views and named clicks: js/analytics.js) -->
 <script>window.PMC_PAGE = "home";</script>
-<script src="js/analytics.js?v=20261209r"></script>
+<script src="js/analytics.js?v=20261209g10"></script>
 <script>
-// (the About page in the app's language)
+// (the About page in the app's language - the one picked, else the device's: js/camera-i18n.js)
 (function () {
-  var ABOUT = { french: "about.fr", spanish: "about.es", tagalog: "about.tl", cantonese: "about.zh-yue" }, code = null;
-  try { code = localStorage.getItem("poolMasterCounter.language.v1"); } catch (e) {}
+  var ABOUT = { french: "about.fr", spanish: "about.es", tagalog: "about.tl", cantonese: "about.zh-yue" };
+  var code = window.PMCCameraI18n ? window.PMCCameraI18n.code : null;
   if (ABOUT[code]) document.getElementById("welcome-about").setAttribute("href", ABOUT[code]);
 })();
 // 👤 Signed in already? One quiet question to the accounts backend (same site - its cookie is HttpOnly, only it

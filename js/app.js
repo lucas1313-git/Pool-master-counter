@@ -3042,12 +3042,47 @@
 
   var languageSelect = document.getElementById("language-select");
 
+  // 🌐 The language: the one picked on this device - else the device's own (2026-12-09, the review: Sofía's
+  // Spanish phone and Gérard's French iPad both opened in English, "The app ignores the phone/browser
+  // language"). The device's is never saved: only a pick is, so a pick always wins and a device whose language
+  // changes later follows it. js/camera-i18n.js (the front page, the account pages, camera.html) reads it the
+  // same way.
   function loadLanguageCodeFromStorage() {
+    var saved = null;
     try {
-      return localStorage.getItem(LANGUAGE_KEY) || DEFAULT_LANGUAGE_CODE;
+      saved = localStorage.getItem(LANGUAGE_KEY);
     } catch (e) {
-      return DEFAULT_LANGUAGE_CODE;
+      saved = null;
     }
+    return saved || deviceLanguageCode();
+  }
+
+  // The first of the device's languages (navigator.languages, in its own order) the app speaks: fr-* French,
+  // es-* Spanish, tl / fil Tagalog, yue / zh-HK / zh-MO / zh-Hant (not Taiwan's) Cantonese, en-* English;
+  // none of them: English. (Mandarin - zh, zh-CN, zh-TW - isn't Cantonese: on to the next.)
+  function deviceLanguageCode() {
+    var list = [];
+    try {
+      list = (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language]) || [];
+    } catch (e) {
+      list = [];
+    }
+    for (var i = 0; i < list.length; i++) {
+      var code = languageCodeForTag(list[i]);
+      if (code) return code;
+    }
+    return DEFAULT_LANGUAGE_CODE;
+  }
+  function languageCodeForTag(tag) {
+    var t = String(tag || "").toLowerCase().replace(/_/g, "-");
+    var base = t.split("-")[0];
+    if (base === "en") return "english";
+    if (base === "fr") return "french";
+    if (base === "es") return "spanish";
+    if (base === "tl" || base === "fil") return "tagalog";
+    if (base === "yue") return "cantonese";
+    if (base === "zh" && (/-(hk|mo|yue)(-|$)/.test(t) || t === "zh-hant")) return "cantonese";
+    return null;
   }
 
   function saveLanguageCodeToStorage(code) {
@@ -3204,8 +3239,11 @@
       LANG_DICT_EN = dicts[0] || {};
       LANG_DICT_ACTIVE = dicts[1] || LANG_DICT_EN;
       populateLanguageSelect();
+      // (the page says which language it's in: a screen reader reads French as French)
+      document.documentElement.lang = HTML_LANG_CODES[activeLanguageCode] || "en";
     });
   });
+  var HTML_LANG_CODES = { english: "en", french: "fr", spanish: "es", tagalog: "tl", cantonese: "yue" };
 
   languageSelect.addEventListener("change", function () {
     saveLanguageCodeToStorage(languageSelect.value);
