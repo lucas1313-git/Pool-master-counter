@@ -827,6 +827,12 @@ Not part of the app - helpers for testing and for running this machine's own cop
   with no network at all opens all the same; the server back, the new worker takes over
   with its cache whole and the old one goes. Its own file server on 4311:
   `node tests/probe_update_bad_network.js`.
+- **probe_report_preview.js** — 👁 Publish Daily Report › Preview of the message (2026-12-09, "preview the message
+  while I'll select compact table or detailed"): three racks, then under Report format the very text the buttons
+  send - Table and Compact: 📋 Copy's grid in fixed-width letters, and the plain list Email / Text / Share send
+  (with why); Detailed: one message for all, no choice; a note typed is in it; the format kept after a reload; a
+  390px phone: the window no wider than the panel. Its own file server on 5241:
+  `node tests/probe_report_preview.js [shots]`.
 - **probe_hold_to_score.js** — ✋ hold to score (2026-12-09, "a timeout of 1/2 second on clicking score so I
   don't pocket click"): on a phone (390x844, touch) in a rack game a quick tap on + wins nothing and says so, a
   finger kept down fills the card and wins the rack at half a second (once - lifting adds nothing), lifted early

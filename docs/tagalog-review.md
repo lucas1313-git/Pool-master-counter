@@ -6,7 +6,7 @@ Some are English on purpose - the app's Taglish keeps a few pool and app words a
 practice, Winner stays, bracket). Keep those where they read naturally; translate the rest.
 Written by `node tests/tagalog_review.js` - run it again after changes.
 
-## Identical to English (291)
+## Identical to English (292)
 
 | Key | English (= Tagalog now) |
 |---|---|
@@ -293,6 +293,7 @@ Written by `node tests/tagalog_review.js` - run it again after changes.
 | `board.quickSettings` | Quick settings |
 | `welcome.tournament` | 🏆 Tournament |
 | `welcome.league` | 🏅 League |
+| `wizard.summaryWinnerStays` | 🎱 Winner Stays |
 | `cloud.summaryOnline` | Online: (). |
 | `cloud.online` | ☁️ Online |
 | `cloud.roleManager` | Manager |
@@ -302,7 +303,7 @@ Written by `node tests/tagalog_review.js` - run it again after changes.
 | `club.lbPickLabel` | 🏛 Club |
 | `club.historyRating` | Rating → |
 
-## Mostly English words (18)
+## Mostly English words (19)
 
 | Key | English | Tagalog now |
 |---|---|---|
@@ -324,3 +325,4 @@ Written by `node tests/tagalog_review.js` - run it again after changes.
 | `race2.nowTwo` | 🏁 Race 2 now: (race to ) | 🏁 Race 2 ngayon: (race to ) |
 | `common.logoAria` | Pool Master Counter logo | Logo ng Pool Master Counter |
 | `tournament.bracketTvButton` | 📺 Full-screen bracket | 📺 Full-screen na bracket |
+| `dayNotes.previewSend` | 📧 Email · 📱 Text · 📤 Share | 📧 Email · 📱 Text · 📤 I-share |

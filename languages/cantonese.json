@@ -4550,5 +4550,12 @@
   "club.ratingsTaken": "{{count}} 個球員用咗網上資料庫嘅評分（所有球會嘅波）。",
   "club.ratingsTakenOne": "{{count}} 個球員用咗網上資料庫嘅評分（所有球會嘅波）。",
   "manage.rosterRatingsHint": "評分同紀錄計網上資料庫入面嘅波。要加入呢個球會以前嘅波：喺計分板，☁️ 你啲資料放喺邊 › 🏛 送呢個球會以前嘅波。",
-  "toast.holdToScore": "撳住半秒先計分"
+  "toast.holdToScore": "撳住半秒先計分",
+  "dayNotes.previewTitle": "👁 訊息預覽",
+  "dayNotes.previewTabsAria": "預覽邊個訊息",
+  "dayNotes.previewCopy": "📋 複製",
+  "dayNotes.previewSend": "📧 電郵 · 📱 短訊 · 📤 分享",
+  "dayNotes.previewNoteCopy": "「📋 複製報告」複製嘅內容。喺每個字一樣闊嘅地方，啲欄先會對齊。",
+  "dayNotes.previewNoteSend": "電郵、短訊同分享會傳送嘅內容。表格啲欄喺訊息入面對唔齊，所以呢個格式會用簡單列表送出 - 揀「詳細」就會用返佢自己嘅版面。",
+  "dayNotes.previewNoteSame": "複製、電郵、短訊同分享都係傳送呢個內容。"
 }

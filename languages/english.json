@@ -4550,5 +4550,12 @@
   "club.ratingsTaken": "{{count}} players took their rating from the online database (every Club's games).",
   "club.ratingsTakenOne": "{{count}} player took their rating from the online database (every Club's games).",
   "manage.rosterRatingsHint": "Ratings and histories count the games in the online database. To bring in this Club's earlier games: on the scoreboard, ☁️ Where your data lives › 🏛 Send this Club's past games.",
-  "toast.holdToScore": "Hold for half a second to score"
+  "toast.holdToScore": "Hold for half a second to score",
+  "dayNotes.previewTitle": "👁 Preview of the message",
+  "dayNotes.previewTabsAria": "Which message to preview",
+  "dayNotes.previewCopy": "📋 Copy",
+  "dayNotes.previewSend": "📧 Email · 📱 Text · 📤 Share",
+  "dayNotes.previewNoteCopy": "What 📋 Copy Report copies. Its columns line up where the letters are all the same width.",
+  "dayNotes.previewNoteSend": "What Email, Text and Share send. A table's columns don't line up in a message, so this format goes out as a plain list - pick Detailed to send its own layout.",
+  "dayNotes.previewNoteSame": "What Copy, Email, Text and Share all send."
 }

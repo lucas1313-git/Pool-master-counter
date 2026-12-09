@@ -941,6 +941,22 @@
           <option value="detailed" data-i18n="dayNotes.formatDetailed">Detailed</option>
         </select>
       </div>
+      <!-- 👁 the message as it will go out, for the format and the day chosen (2026-12-09, the owner: "I would like to
+           be able to preview the message while I'll select compact table or detailed. Give me a little preview window
+           ... what will be the message depending on my selection"): 📋 Copy Report keeps the format's own layout;
+           Email, Text and Share send Table and Compact as a plain layout (their columns don't line up in a message) -
+           both shown, one at a time (js/app.js renderDayReportPreview) -->
+      <div class="day-report-preview" id="day-report-preview">
+        <div class="day-report-preview-head">
+          <span class="day-report-preview-title" data-i18n="dayNotes.previewTitle">👁 Preview of the message</span>
+          <div class="day-report-preview-tabs" id="day-report-preview-tabs" role="group" data-i18n-aria-label="dayNotes.previewTabsAria" aria-label="Which message to preview">
+            <button type="button" class="day-report-preview-tab" id="btn-day-report-preview-copy" aria-pressed="true" data-i18n="dayNotes.previewCopy">📋 Copy</button>
+            <button type="button" class="day-report-preview-tab" id="btn-day-report-preview-send" aria-pressed="false" data-i18n="dayNotes.previewSend">📧 Email · 📱 Text · 📤 Share</button>
+          </div>
+        </div>
+        <p class="player-stats-note day-report-preview-note" id="day-report-preview-note"></p>
+        <pre class="day-report-preview-text" id="day-report-preview-text" tabindex="0" dir="auto"></pre>
+      </div>
       <label class="checkbox-row" id="day-report-attach-backup-row">
         <input type="checkbox" id="day-report-attach-backup-checkbox">
         <span data-i18n="dayNotes.attachBackup">📎 Attach a backup file when sharing (games and stats — no contacts, camera data or photos)</span>

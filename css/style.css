@@ -14734,3 +14734,68 @@ body.bar-mode .player-panel.card-v2 .bar-guest-tag {
   font-weight: 700;
   pointer-events: none;
 }
+
+/* 👁 Publish Daily Report › Preview of the message (js/app.js renderDayReportPreview): the text the buttons send, in
+   a small window under Report format - fixed-width letters for Copy Report's table, the app's own for a message */
+.day-report-preview {
+  margin: 4px 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-card);
+  padding: 10px 12px 12px;
+}
+.day-report-preview-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.day-report-preview-title {
+  font-weight: 700;
+}
+.day-report-preview-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.day-report-preview-tab {
+  font: inherit;
+  font-size: 0.92rem;
+  min-height: 40px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.day-report-preview-tab[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--text);
+  background: rgba(232, 185, 35, 0.12);
+}
+.day-report-preview-note {
+  margin: 0 0 8px;
+}
+.day-report-preview-text {
+  margin: 0;
+  max-height: 320px;
+  overflow: auto;
+  padding: 10px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.3);
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 0.82rem;
+  line-height: 1.35;
+  white-space: pre;
+  -webkit-overflow-scrolling: touch;
+}
+.day-report-preview-text.is-message {
+  font-family: inherit;
+  font-size: 0.95rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

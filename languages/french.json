@@ -4550,5 +4550,12 @@
   "club.ratingsTaken": "{{count}} joueurs ont pris leur cote dans la base de données en ligne (les parties de tous les clubs).",
   "club.ratingsTakenOne": "{{count}} joueur a pris sa cote dans la base de données en ligne (les parties de tous les clubs).",
   "manage.rosterRatingsHint": "Les cotes et les historiques comptent les parties de la base de données en ligne. Pour y mettre les parties passées de ce club : sur le tableau de pointage, ☁️ Où vivent vos données › 🏛 Envoyer les parties passées du club.",
-  "toast.holdToScore": "Maintenez une demi-seconde pour marquer"
+  "toast.holdToScore": "Maintenez une demi-seconde pour marquer",
+  "dayNotes.previewTitle": "👁 Aperçu du message",
+  "dayNotes.previewTabsAria": "Quel message afficher",
+  "dayNotes.previewCopy": "📋 Copier",
+  "dayNotes.previewSend": "📧 E-mail · 📱 SMS · 📤 Partager",
+  "dayNotes.previewNoteCopy": "Ce que 📋 Copier le rapport copie. Ses colonnes s'alignent là où les lettres ont toutes la même largeur.",
+  "dayNotes.previewNoteSend": "Ce qu'envoient E-mail, SMS et Partager. Les colonnes d'un tableau ne s'alignent pas dans un message : ce format part donc en simple liste - choisissez Détaillé pour envoyer sa propre mise en page.",
+  "dayNotes.previewNoteSame": "Ce qu'envoient Copier, E-mail, SMS et Partager."
 }
