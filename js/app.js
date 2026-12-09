@@ -34692,6 +34692,13 @@
       return contactSheetSelected[n];
     });
     contactSheetSelectedSummary.textContent = TP("contactSheet.selectedCount", names.length, { count: names.length });
+    // (🔎 ticked, then hidden by the find box: still selected - said, so a text or an email to them is no surprise)
+    if (contactSheetFindText()) {
+      var found = Object.create(null);
+      contactSheetFoundNames().forEach(function (n) { found[n] = true; });
+      var hidden = names.filter(function (n) { return !found[n]; }).length;
+      if (hidden) contactSheetSelectedSummary.textContent += " " + T("contactSheet.findHiddenSelected", { count: hidden });
+    }
   }
 
   function contactSheetFieldWrap(labelKey, input) {
@@ -35017,6 +35024,63 @@
     return li;
   }
 
+  // 📇 🔎 Find (2026-12-08, the owner: "add a find in my contact players one by one"): the rows shown narrowed as it's
+  // typed - every word somewhere in the name, the nickname, the email or the phone, in any letters, accents or not;
+  // digits in the phone's digits however it's written ("5145550123" finds "+1 (514) 555-0123"). With 🏛 Show it
+  // narrows that Club's players (their roster's email and phone count too, only read); ✅ Select All picks the rows
+  // it shows; one ticked and then hidden by it stays ticked - said under the count. (js/spaces-client.js findMatch
+  // finds the same way in 🛠 Manage Clubs' contacts.)
+  function contactSheetFindFold(s) {
+    return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+      .replace(/ø/g, "o").replace(/ł/g, "l").replace(/đ/g, "d").replace(/ß/g, "ss").replace(/æ/g, "ae").replace(/œ/g, "oe").replace(/ı/g, "i")
+      .replace(/\s+/g, " ").trim();
+  }
+  function contactSheetFindText() {
+    var input = document.getElementById("contact-sheet-find");
+    return input ? contactSheetFindFold(input.value) : "";
+  }
+  function contactSheetFindMatch(q, name) {
+    if (!q) return true;
+    var c = getPlayerContact(name), emails = [c.email || ""], phones = [c.phone || ""], shown = contactSheetClubShown();
+    if (shown) {
+      var k = clubKey(name), p = shown.players.filter(function (x) { return clubKey(x.name) === k; })[0];
+      if (p && p.contact) { emails.push(p.contact.email || ""); phones.push(p.contact.phone || ""); }
+    }
+    var hay = [name, c.nickname || ""].concat(emails, phones).map(contactSheetFindFold).join("\n");
+    if (q.split(" ").every(function (w) { return hay.indexOf(w) !== -1; })) return true;
+    var digits = q.replace(/\D/g, "");
+    return !!digits && /^[\d\s+().\/-]+$/.test(q) && phones.some(function (ph) { return String(ph).replace(/\D/g, "").indexOf(digits) !== -1; });
+  }
+  // the names the find box shows, of those 🏛 Show shows (all of them when it's empty)
+  function contactSheetFoundNames(names) {
+    var q = contactSheetFindText();
+    names = names || contactSheetShownNames();
+    return q ? names.filter(function (n) { return contactSheetFindMatch(q, n); }) : names;
+  }
+  // the rows drawn, narrowed to the find box's: the others hidden (kept as they are - a box being typed in, a tick),
+  // "N of M shown" or "No one matches" under it
+  function contactSheetFindApply() {
+    var rows = contactSheetList.querySelectorAll("li.contact-sheet-row"), q = contactSheetFindText(), shown = 0;
+    Array.prototype.forEach.call(rows, function (li) {
+      var on = !q || contactSheetFindMatch(q, li.dataset.name);
+      li.classList.toggle("hidden", !on);
+      if (on) shown++;
+    });
+    var none = document.getElementById("contact-sheet-find-none");
+    if (q && rows.length && !shown) {
+      if (!none) {
+        none = document.createElement("li");
+        none.id = "contact-sheet-find-none";
+        none.className = "empty-hint";
+        contactSheetList.appendChild(none);
+      }
+      none.textContent = T("contactSheet.findNone", { text: document.getElementById("contact-sheet-find").value.trim() });
+    } else if (none) none.parentNode.removeChild(none);
+    var count = document.getElementById("contact-sheet-find-count");
+    if (count) count.textContent = q && rows.length ? T("contactSheet.findCount", { shown: shown, count: rows.length }) : "";
+    updateContactSheetSelectedSummary();
+  }
+
   function renderContactSheetPage() {
     var names = contactSheetShownNames();
     contactSheetLocalKeys = null;
@@ -35040,12 +35104,16 @@
         contactSheetList.appendChild(contactSheetRow(n));
       });
     }
-    updateContactSheetSelectedSummary();
+    // (🔎 the find box's words kept: the rows drawn again, narrowed again)
+    contactSheetFindApply();
     contactSheetClubRender();
   }
 
   function openContactSheetPage(skipHistory) {
     if (!contactSheetAllowed()) { showToast(T("contactSheet.managersOnly"), "📇 "); return; }
+    // (🔎 opened from a button - the menu's 📇, a player's 📇 Email & phone (their row brought into view): the whole
+    // list, the find box emptied; back on it through the history, what was found is kept)
+    if (!skipHistory) { var findBox = document.getElementById("contact-sheet-find"); if (findBox) findBox.value = ""; }
     renderContactSheetPage();
     appRoot.classList.add("hidden");
     allPlayersPageView.classList.add("hidden");
@@ -51566,8 +51634,11 @@
     e.preventDefault();
     contactSheetAddPlayer();
   });
+  // (🔎 the rows the find box shows: ✅ Select All picks those, and only those)
+  document.getElementById("contact-sheet-find").addEventListener("input", contactSheetFindApply);
+  document.getElementById("contact-sheet-find").addEventListener("search", contactSheetFindApply);
   btnContactSheetSelectAll.addEventListener("click", function () {
-    var names = contactSheetShownNames();
+    var names = contactSheetFoundNames();
     var allSelected = names.length > 0 && names.every(function (n) {
       return !!contactSheetSelected[n];
     });

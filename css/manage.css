@@ -119,6 +119,22 @@ form.contacts-form { gap: 8px; }
 /* ➕ Add players: the add form (form.add-player, below), then the contacts */
 h4.sub { margin: 18px 0 6px; font-size: 1rem; }
 .contact-none, .contact-onlist { font-style: italic; }
+/* 🔎 Find a contact, ➕ add them one by one (2026-12-08, the owner: "add a find in my contact players one by one"):
+   the find box over the list - the add form's box, as wide as a name and an email; each row's ➕ Add at its end
+   (44px, like every button here), how it went under the name; a row added: no box to tick, its result in place */
+.contacts-find { margin: 0 0 12px; max-width: 26rem; }
+.contacts-find input[type="search"] { -webkit-appearance: none; appearance: none; min-height: 48px; font-size: 1.05rem; }
+.contacts-find input[type="search"]::-webkit-search-decoration { -webkit-appearance: none; }
+.contacts-find-count:empty { display: none; }
+ul.contact-list > li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; min-width: 0; padding: 2px 0; border-top: 1px solid var(--border); }
+ul.contact-list > li:first-child { border-top: 0; }
+ul.contact-list > li > .check-line { flex: 1 1 12rem; min-width: 0; }
+ul.contact-list button.contact-add { flex: 0 0 auto; margin-left: auto; }
+.contact-result { flex: 1 0 100%; margin: 0 0 6px 32px; font-weight: 700; font-size: 0.95rem; overflow-wrap: anywhere; }
+.contact-result.ok { color: var(--ok); }
+.contact-result.error { color: var(--error); }
+.contact-result.info { color: var(--accent); }
+li.contact-done > .contact-words { flex: 1 1 12rem; padding: 10px 0 2px 32px; }
 
 /* the invite code: big, spaced, easy to read out at the table */
 .code {

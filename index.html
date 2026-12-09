@@ -2846,6 +2846,14 @@
     <p class="player-stats-note" data-i18n="fargo.enabledHint">Looks up players on FargoRate.com's public player search (no account needed) so you can link a player's real Fargo ID and compare it to this app's own local rating. This uses an unofficial public lookup, not an official FargoRate service.</p>
   </section>
 
+  <!-- 🔎 Find (2026-12-08, the owner: "add a find in my contact players one by one" - js/app.js contactSheetFindApply):
+       the rows shown narrowed as it's typed - a name, an email or a phone; with 🏛 Show too; ✅ Select All picks the
+       rows shown -->
+  <div class="row contact-sheet-find-row" id="contact-sheet-find-row">
+    <label for="contact-sheet-find" class="contact-sheet-find-label" data-i18n="contactSheet.find">🔎 Find</label>
+    <input type="search" id="contact-sheet-find" maxlength="100" autocomplete="off" spellcheck="false" autocapitalize="none" enterkeyhint="search" data-i18n-placeholder="contactSheet.findPlaceholder" placeholder="Name, email or phone" aria-describedby="contact-sheet-find-count">
+    <p id="contact-sheet-find-count" class="player-stats-note contact-sheet-find-count" aria-live="polite"></p>
+  </div>
   <ul id="contact-sheet-list" class="contact-sheet-list"></ul>
 
   <div id="fargo-search-overlay" class="confirm-modal-overlay hidden">
