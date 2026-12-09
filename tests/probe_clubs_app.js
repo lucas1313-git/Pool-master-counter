@@ -803,9 +803,9 @@ const byName = (list, n) => list.find((p) => p.name === n) || {};
     await openApp(b1, "#settings/online");
     await b1.evaluate(() => document.getElementById("cloud-where-online").click());
     await until(() => b1.evaluate(() => !!document.querySelector("#cloud-sessions .cloud-use-btn")), 10000);
-    await b1.evaluate(() => document.querySelector("#cloud-sessions .cloud-use-btn").click());
-    await sleep(300);
-    await Promise.all([b1.waitForNavigation({ waitUntil: "networkidle2", timeout: 30000 }).catch(() => {}), b1.evaluate(() => document.getElementById("btn-cloud-use-no-backup").click())]);
+    // (an empty device: switched at once, no backup question since 2026-12-09 - nothing to lose)
+    await Promise.all([b1.waitForNavigation({ waitUntil: "networkidle2", timeout: 30000 }).catch(() => {}), b1.evaluate(() => document.querySelector("#cloud-sessions .cloud-use-btn").click())]);
+    check("B's empty device: no “save a backup first?” question", !(await b1.evaluate(() => !!document.getElementById("btn-cloud-use-no-backup")).catch(() => false)));
     await booted(b1);
     const bs = await until(async () => { const s = await cloud(b1); return s.mode === "online" && s.readOnly && s.phase === "synced" && s; }, 30000, 300);
     check("B's device works from Bill's Club, view only", !!bs && bs.space.id === bill, bs);

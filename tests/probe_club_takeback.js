@@ -3,7 +3,7 @@
 // silently), js/app.js clubOutboxError - against the REAL accounts backend (its Node server, started here; port 5772 or
 // TAKEBACK_PORT, this probe's ports 5770-5779, never 4173/4174):
 // - the owner's device makes the Club "Gus Bar" with Luc and Bob seated; Stella joins and is made a 🎱 game starter;
-// - Stella's device picks the Club and wins a rack for Luc - it reaches the Club;
+// - Stella's empty device picks the Club (no backup question: nothing to lose) and wins a rack for Luc - it reaches it;
 // - she wins the next for Bob and at once takes Luc's back with the card's − (asked, OK): the take-back is refused (403)
 //   and said - "That rack still counts in Gus Bar…: a manager has to take it back there." - and Bob's rack, waiting
 //   beside it, still reaches the Club (2 games, none voided);
@@ -183,7 +183,9 @@ async function signUpConfirmed(email) {
     await openApp(s1, "");
     await until(() => s1.evaluate((id) => { const s = document.getElementById("board-club-pick"); return s && [...s.options].some((o) => o.value === id); }, club), 15000, 300);
     await s1.evaluate((id) => { const s = document.getElementById("board-club-pick"); s.value = id; s.dispatchEvent(new Event("change", { bubbles: true })); }, club);
-    await until(() => s1.evaluate(() => { const b = document.getElementById("btn-cloud-use-no-backup"); if (b) { b.click(); return true; } return false; }), 8000, 200);
+    // (an empty device: no backup question - nothing to lose, since 2026-12-09)
+    const askedBackup = await until(() => s1.evaluate(() => !!document.getElementById("btn-cloud-use-no-backup")).catch(() => false), 2500, 200);
+    check("Stella's empty device picks Gus Bar: no “save a backup first?” question", !askedBackup, askedBackup);
     await sleep(1500);
     await booted(s1).catch(() => {});
     const inClub = await synced(s1);

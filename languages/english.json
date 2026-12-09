@@ -2783,6 +2783,8 @@
   "manage.evInviteDeclined": "{{actor}} declined an invitation",
   "manage.evInviteRevoked": "{{actor}} took back an email invitation",
   "manage.evInvitedManager": "{{actor}} invited someone by email as a manager",
+  "manage.evMadeStarter": "{{actor}} made {{target}} a 🎱 game starter",
+  "manage.evInvitedStarter": "{{actor}} invited someone by email as a 🎱 game starter",
   "manage.evInvitedPlayer": "{{actor}} invited someone by email as a player",
   "manage.evJoined": "{{actor}} joined with the invite code",
   "manage.evLeft": "{{actor}} left the Club",

@@ -359,11 +359,15 @@
     super_manager_removed: ["admin.evSuperRemoved", "{{actor}} removed {{target}} as a super manager"]
   };
   var BY_DETAIL = {
-    member_role_changed: { "player->manager": ["manage.evMadeManager", "{{actor}} made {{target}} a manager"], "manager->player": ["manage.evMadePlayer", "{{actor}} made {{target}} a player"] },
+    // (🎱 game starters since 2026-12-08 - said in words, never the bare "member_role_changed" / "invite_created" the
+    // signed-in test of 2026-12-09 found in Activity)
+    member_role_changed: { "player->manager": ["manage.evMadeManager", "{{actor}} made {{target}} a manager"], "manager->player": ["manage.evMadePlayer", "{{actor}} made {{target}} a player"],
+      "player->starter": ["manage.evMadeStarter", "{{actor}} made {{target}} a 🎱 game starter"], "manager->starter": ["manage.evMadeStarter", "{{actor}} made {{target}} a 🎱 game starter"],
+      "starter->manager": ["manage.evMadeManager", "{{actor}} made {{target}} a manager"], "starter->player": ["manage.evMadePlayer", "{{actor}} made {{target}} a player"] },
     request_created: { join: ["manage.evAskedJoin", "{{actor}} asked to join"], manager: ["manage.evAskedManager", "{{actor}} asked to be a manager"] },
     request_approved: { join: ["manage.evApprovedJoin", "{{actor}} let {{target}} join"], manager: ["manage.evApprovedManager", "{{actor}} made {{target}} a manager, as asked"] },
     request_denied: { join: ["manage.evDeniedJoin", "{{actor}} turned down {{target}}'s request to join"], manager: ["manage.evDeniedManager", "{{actor}} turned down {{target}}'s request to be a manager"] },
-    invite_created: { player: ["manage.evInvitedPlayer", "{{actor}} invited someone by email as a player"], manager: ["manage.evInvitedManager", "{{actor}} invited someone by email as a manager"] },
+    invite_created: { player: ["manage.evInvitedPlayer", "{{actor}} invited someone by email as a player"], manager: ["manage.evInvitedManager", "{{actor}} invited someone by email as a manager"], starter: ["manage.evInvitedStarter", "{{actor}} invited someone by email as a 🎱 game starter"] },
     club_player_added: { "new": ["manage.evPlayerAddedNew", "{{actor}} added a new player to the roster"], existing: ["manage.evPlayerAddedExisting", "{{actor}} added a known player to the roster"], auto: ["manage.evPlayerAddedAuto", "{{actor}} added a player matched by email and phone"] },
     club_player_updated: { name: ["manage.evPlayerRenamed", "{{actor}} renamed a player"], active: ["manage.evPlayerBack", "{{actor}} put a player back on the roster"], inactive: ["manage.evPlayerOff", "{{actor}} took a player off the roster"], contact: ["manage.evPlayerContact", "{{actor}} changed a player's contact details"] }
   };

@@ -935,6 +935,10 @@ Not part of the app - helpers for testing and for running this machine's own cop
   owner's device makes "Gus Bar", a 🎱 game starter's device scores Luc's rack (sent), then Bob's, and takes Luc's back
   with the card's − - refused and said ("That rack still counts in Gus Bar…: a manager has to take it back there"), and
   Bob's rack still reaches the Club. `node tests/probe_club_takeback.js`.
+- **probe_leaderboard_autoshow.js** — 🏆 the Leaderboard never opens by itself over a night being played (2026-12-09,
+  the signed-in night test), its own server on 4796: 12 games tonight and the Leaderboard last shown long ago - the app
+  opens on the board; the same games last night - on the Leaderboard, as before; a list of names with ratings has the
+  comma against the number. `node tests/probe_leaderboard_autoshow.js [screenshot dir]`.
 - **probe_night_play.js** — ▶ Play in 🧊 The night in 3D (2026-12-04, "what we need is the actual
   visualisations to be drawn progressively and animated"; "the 3d animation is going too fast"; then
   2026-12-05, game by game: "the 3d animation should show every game ... the game number ... 0 of 5 1 of

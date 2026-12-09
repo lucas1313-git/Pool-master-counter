@@ -233,6 +233,14 @@ function game(min, w, l) {
       });
       return pg;
     }
+    // after "Use on this device": "Use it without a backup" when asked - a device with nothing on it is switched at once,
+    // with no question (since 2026-12-09) - then the page again
+    async function switchedNoBackup(pg) {
+      const nav = pg.waitForNavigation({ waitUntil: "networkidle2", timeout: 30000 }).catch(() => {});
+      const asked = await until(() => pg.evaluate(() => !!document.getElementById("btn-cloud-use-no-backup")).catch(() => false), 1500, 150);
+      if (asked) await pg.click("#btn-cloud-use-no-backup").catch(() => {});
+      await nav;
+    }
     const booted = (pg) => pg.waitForFunction(() => { const l = document.getElementById("cloud-where-local"); return !!(l && l.__wired); }, { timeout: 20000 });
     async function seed(pg, origin, items) {
       await pg.goto(origin + "/manifest.json");
@@ -656,7 +664,7 @@ function game(min, w, l) {
     await until(() => c.evaluate(() => !!document.getElementById("btn-cloud-use-0")), 8000);
     await c.click("#btn-cloud-use-0");
     await sleep(300);
-    await Promise.all([c.waitForNavigation({ waitUntil: "networkidle2", timeout: 30000 }), c.click("#btn-cloud-use-no-backup")]);
+    await switchedNoBackup(c);
     await booted(c);
     await synced(c);
     const cNow = await c.evaluate(() => ({ viewOnly: document.body.classList.contains("cloud-view-only"), role: window.PMCCloud.status().space.role }));
@@ -800,7 +808,7 @@ function game(min, w, l) {
     await until(() => b.evaluate(() => !!document.getElementById("btn-cloud-use-1")), 8000);
     await b.click("#btn-cloud-use-1");
     await sleep(300);
-    await Promise.all([b.waitForNavigation({ waitUntil: "networkidle2", timeout: 30000 }), b.click("#btn-cloud-use-no-backup")]);
+    await switchedNoBackup(b);
     await booted(b);
     await synced(b);
     const bOld0 = await b.evaluate((k) => localStorage.getItem(k), CONTACTS);
@@ -821,7 +829,7 @@ function game(min, w, l) {
     await until(() => c.evaluate(() => !!document.getElementById("btn-cloud-use-1")), 8000);
     await c.click("#btn-cloud-use-1");
     await sleep(300);
-    await Promise.all([c.waitForNavigation({ waitUntil: "networkidle2", timeout: 30000 }), c.click("#btn-cloud-use-no-backup")]);
+    await switchedNoBackup(c);
     await booted(c);
     const moved = await until(async () => {
       const d = await serverDocs(A, old.id);

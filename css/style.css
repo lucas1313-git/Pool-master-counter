@@ -15213,6 +15213,11 @@ body.bar-mode .bar-tools .bar-next:not(.hidden) {
 .rating-pronostic {
   cursor: help;
 }
+/* a list of names with their ratings ("Ann 400, Cy 435"): the comma hugs the badge - its right margin (above) spaced
+   "Ann 400 , Cy 435" (2026-12-09, the signed-in test) */
+.value-list .rating-badge {
+  margin-right: 0;
+}
 
 /* 👁 Publish Daily Report › Preview of the message (js/app.js renderDayReportPreview): the text the buttons send, in
    a small window under Report format - fixed-width letters for Copy Report's table, the app's own for a message */

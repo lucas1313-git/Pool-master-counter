@@ -2783,6 +2783,8 @@
   "manage.evInviteDeclined": "Tinanggihan ni {{actor}} ang isang imbitasyon",
   "manage.evInviteRevoked": "Binawi ni {{actor}} ang isang imbitasyon sa email",
   "manage.evInvitedManager": "Nag-imbita si {{actor}} ng isang tao sa email bilang manager",
+  "manage.evMadeStarter": "Ginawa ni {{actor}} si {{target}} na 🎱 game starter",
+  "manage.evInvitedStarter": "Nag-imbita si {{actor}} ng isang tao sa email bilang 🎱 game starter",
   "manage.evInvitedPlayer": "Nag-imbita si {{actor}} ng isang tao sa email bilang manlalaro",
   "manage.evJoined": "Sumali si {{actor}} gamit ang invite code",
   "manage.evLeft": "Umalis si {{actor}} sa club",

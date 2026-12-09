@@ -2783,6 +2783,8 @@
   "manage.evInviteDeclined": "{{actor}} 拒絕咗邀請",
   "manage.evInviteRevoked": "{{actor}} 撤回咗一個電郵邀請",
   "manage.evInvitedManager": "{{actor}} 用電郵邀請咗人做管理員",
+  "manage.evMadeStarter": "{{actor}} 將 {{target}} 設為 🎱 開局員",
+  "manage.evInvitedStarter": "{{actor}} 用電郵邀請咗一個人做 🎱 開局員",
   "manage.evInvitedPlayer": "{{actor}} 用電郵邀請咗人做球員",
   "manage.evJoined": "{{actor}} 用邀請碼加入咗",
   "manage.evLeft": "{{actor}} 離開咗呢個球會",

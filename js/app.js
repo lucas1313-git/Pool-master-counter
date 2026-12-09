@@ -10253,9 +10253,13 @@
     document.getElementById("account-menu-storage-now").textContent = sp
       ? T("acctMenu.storageOnline", { club: clubNameWithSerial(sp) })
       : T("acctMenu.storageLocal");
-    document.getElementById("account-menu-invite").setAttribute("href", sp && clubAdminHere()
+    var invite = document.getElementById("account-menu-invite");
+    invite.setAttribute("href", sp && clubAdminHere()
       ? "manage.html?club=" + encodeURIComponent(sp.id) + "&show=invite"
       : "manage.html");
+    // (not for a 🎱 game starter or a player of this Club: they can't invite - it only opened the Clubs page; 2026-12-09,
+    // the signed-in test)
+    invite.classList.toggle("hidden", !!sp && !clubAdminHere());
   }
   function closeBoardTips() {
     document.getElementById("board-tips").classList.add("hidden");
@@ -10373,6 +10377,15 @@
       : sides.map(function (s) { return s.name + " " + s.n; }).join(" · ");
     var when = played.length ? new Date(played[0].ts) : new Date();
     return { score: score, today: localDateStrFromTs(when) === todayDateStr(), when: when };
+  }
+  // this page load is a reload (location.reload - a Club picked, an update - or the browser's own)
+  function pageWasReloaded() {
+    try {
+      var nav = performance.getEntriesByType && performance.getEntriesByType("navigation")[0];
+      return !!nav && nav.type === "reload";
+    } catch (e) {
+      return false;
+    }
   }
   function startFrontPageGame(gameType, bar) {
     setBarMode(!!bar);
@@ -32336,7 +32349,17 @@
       whenSent();
       return;
     }
+    // (nothing here to lose - no games, no stats, no real players, no contacts: no backup to ask about; 2026-12-09, the
+    // signed-in test: an empty tablet was asked to save a backup before its first Club)
+    if (deviceHasNothingToLose()) {
+      go(false);
+      return;
+    }
     askBackup();
+  }
+  function deviceHasNothingToLose() {
+    var realPlayers = state.players.filter(function (p) { return !isPlaceholderName(p.name); });
+    return !state.gameHistory.length && !realPlayers.length && !Object.keys(PLAYER_STATS).length && !Object.keys(PLAYER_CONTACTS).length;
   }
   // 📱 Back to this device: the syncing stops, everything stays here, the
   // session stays online (Leave is in its row, for a manager or a player).
@@ -43093,16 +43116,27 @@
     }
   }
 
-  function maybeAutoShowLeaderboard() {
+  // atLaunch: the app just opened (the 12-hour reason alone); else the 5-minute check.
+  // (2026-12-09, the signed-in night test: on a new tablet it opened over the first race, and again right after the
+  // Club was picked - so never over a sheet or a popup; at launch, never over a game going on tonight nor after the page
+  // reloaded itself (a Club picked, an update); and every 5 minutes, the 12-hour reason waits for the board to have been
+  // left alone LEADERBOARD_QUIET_MS - a night being played is never interrupted)
+  var LEADERBOARD_QUIET_MS = 10 * 60 * 1000;
+  function maybeAutoShowLeaderboard(atLaunch) {
     // Only interrupt the main screen - never pop the leaderboard over a
     // page the player is already actively using (mid-tournament, editing
     // contacts, etc.).
-    if (appRoot.classList.contains("hidden")) return;
+    if (appRoot.classList.contains("hidden") || topDialog()) return;
     var now = Date.now();
     var lastShown = parseInt(localStorage.getItem(LEADERBOARD_LAST_SHOWN_KEY) || "0", 10);
     var shownLongAgo = now - lastShown >= LEADERBOARD_AUTO_SHOW_MS;
     var idleLongEnough = now - lastActivityTs >= LEADERBOARD_IDLE_SHOW_MS;
-    if (!shownLongAgo && !idleLongEnough) return;
+    if (atLaunch === true) {
+      var going = boardGameGoing();
+      if (!shownLongAgo || (going && going.today) || pageWasReloaded()) return;
+    } else if (!idleLongEnough && !(shownLongAgo && now - lastActivityTs >= LEADERBOARD_QUIET_MS)) {
+      return;
+    }
     // Whatever period the page will actually open to (see
     // renderLeaderboardPage), so this gate can't wrongly skip - or
     // wrongly show an empty board for - a period that isn't "all".
@@ -54396,11 +54430,11 @@
   analyticsWatchReset(); // (📊 the board as the app opened - what changes from here is told)
   loadSavedUndo(); // (↩ kept through the reload - saveUndoSoon)
   if (startIntent) runStartIntent(startIntent);
-  if (!navStart() && !startIntent) maybeAutoShowLeaderboard();
+  if (!navStart() && !startIntent) maybeAutoShowLeaderboard(true);
   releaseAnalyticsLoadView(); // (📊 the page's own page view, with the screen just opened)
   // Also re-check periodically so a session left open continuously for
   // 12+ hours still gets the pop-up, not just a fresh app launch.
-  setInterval(maybeAutoShowLeaderboard, 5 * 60 * 1000);
+  setInterval(function () { maybeAutoShowLeaderboard(false); }, 5 * 60 * 1000);
 
   checkPendingWizardReopen();
   checkLoadSettingUrlParam();

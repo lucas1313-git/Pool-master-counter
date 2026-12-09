@@ -2783,6 +2783,8 @@
   "manage.evInviteDeclined": "{{actor}} rechazó una invitación",
   "manage.evInviteRevoked": "{{actor}} retiró una invitación por correo",
   "manage.evInvitedManager": "{{actor}} invitó a alguien por correo como encargado",
+  "manage.evMadeStarter": "{{actor}} nombró a {{target}} 🎱 iniciador de partidas",
+  "manage.evInvitedStarter": "{{actor}} invitó a alguien por correo como 🎱 iniciador de partidas",
   "manage.evInvitedPlayer": "{{actor}} invitó a alguien por correo como jugador",
   "manage.evJoined": "{{actor}} se unió con el código de invitación",
   "manage.evLeft": "{{actor}} salió del club",
