@@ -930,6 +930,11 @@ Not part of the app - helpers for testing and for running this machine's own cop
   last first in line, said; 44 px buttons) and its summary says Winner Stays; a Winner Stays race won lists everyone who
   played by wins ("Cy 3 · Ann 1 · Bob 0 · Dee 0"), "🏁 The race" not "Tournament goal", no toast over the trophy.
   `node tests/probe_tier1_rest.js [screenshot dir]`.
+- **probe_club_takeback.js** — ⚠️ a game starter's take-back in a Club (2026-12-09, the signed-in night test: a refused
+  void threw away every game still waiting), against the real accounts backend on 5772 (TAKEBACK_PORT, 5770-5779): the
+  owner's device makes "Gus Bar", a 🎱 game starter's device scores Luc's rack (sent), then Bob's, and takes Luc's back
+  with the card's − - refused and said ("That rack still counts in Gus Bar…: a manager has to take it back there"), and
+  Bob's rack still reaches the Club. `node tests/probe_club_takeback.js`.
 - **probe_night_play.js** — ▶ Play in 🧊 The night in 3D (2026-12-04, "what we need is the actual
   visualisations to be drawn progressively and animated"; "the 3d animation is going too fast"; then
   2026-12-05, game by game: "the 3d animation should show every game ... the game number ... 0 of 5 1 of

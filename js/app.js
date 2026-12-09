@@ -33550,12 +33550,23 @@
       clubOutboxSave(o);
       return true;
     }
+    if ((status === 404 || status === 403) && e.void) {
+      // A take-back refused (2026-12-09, the signed-in test: a 🎱 game starter may record games but not void them - the
+      // server's void needs a manager): only this take-back leaves the outbox, never the games waiting beside it, and
+      // it's said - the rack still counts in the Club until a manager takes it back there.
+      clubOutboxRemove(e, "void " + (code || status));
+      showToast(T("club.voidNeedsManager", { name: clubNameFor(e.spaceId) }), "⚠️ ");
+      return false;
+    }
     if (status === 404 || status === 403) {
-      // (the Club is gone, or this account can't record there any more: what waits for it can't go)
+      // (the Club is gone, or this account can't record there any more: what waits for it can't go - said, with how
+      // many; before 2026-12-09 a refused take-back landed here too and silently threw away every game still waiting)
       var o2 = clubOutbox(), n = o2.games.length;
       o2.games = o2.games.filter(function (x) { return x.spaceId !== e.spaceId; });
-      o2.dropped = (o2.dropped || 0) + (n - o2.games.length);
+      var lost = n - o2.games.length;
+      o2.dropped = (o2.dropped || 0) + lost;
       clubOutboxSave(o2);
+      if (lost) showToast(TP("club.gamesNotSent", lost, { n: lost, name: clubNameFor(e.spaceId) }), "⚠️ ");
       return false;
     }
     if (code === "quota_exceeded") {
@@ -33659,8 +33670,12 @@
   }
 
   function clubFullText(spaceId) {
+    return T("club.gamesFull", { name: clubNameFor(spaceId) });
+  }
+  // a Club as the board says it: "Le Bar du Coin · C-000001" when it's this device's Club, else "that Club"
+  function clubNameFor(spaceId) {
     var sp = clubSpaceNow();
-    return T("club.gamesFull", { name: sp && sp.id === spaceId ? clubNameWithSerial(sp) : T("club.thatClub") });
+    return sp && sp.id === spaceId ? clubNameWithSerial(sp) : T("club.thatClub");
   }
   // ---- the status: the ☁️ panel's line, the players' buttons ----
   function renderClubBits() {
