@@ -104,6 +104,9 @@ const LEAGUE = {
 
     // next week
     await host.click("#btn-league-next-week");
+    await sleep(300);
+    // (asked first)
+    await host.evaluate(() => document.getElementById("btn-confirm-modal-ok").click());
     await sleep(1200);
     const wk = [await host.evaluate(() => document.getElementById("league-season-week").textContent), await guest.evaluate(() => document.getElementById("league-season-week").textContent)];
     await enter(guest, { a: "Ben", b: "Dan", kind: "played", sa: 5, sb: 1 });

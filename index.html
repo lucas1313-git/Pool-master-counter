@@ -80,7 +80,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
-<link rel="stylesheet" href="css/style.css?v=20261209f">
+<link rel="stylesheet" href="css/style.css?v=20261209g">
 <script>
   // Applied synchronously, before the stylesheet paints, so a saved theme
   // never flashes the default look first.
@@ -3416,6 +3416,26 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
           <option value="fargo" data-i18n="league.sortByFargo">Fargo Rating</option>
         </select>
       </div>
+      <!-- 🏆 the teams first, when the league has teams -->
+      <div id="league-team-standings-wrap" class="league-team-standings-wrap hidden">
+        <h4 class="league-team-standings-heading" data-i18n="league.teamStandingsHeading">Teams</h4>
+        <div class="league-standings-table-wrap">
+          <table class="league-standings-table league-team-standings-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th data-i18n="league.colTeam">Team</th>
+                <th data-i18n="league.colTeamMatches">Team matches</th>
+                <th data-i18n="league.colMatches">Matches</th>
+                <th data-i18n="league.colRacks">Racks</th>
+                <th data-i18n="league.colPoints">Points</th>
+              </tr>
+            </thead>
+            <tbody id="league-team-standings-body"></tbody>
+          </table>
+        </div>
+        <h4 class="league-team-standings-heading" data-i18n="league.playerStandingsHeading">Players</h4>
+      </div>
       <div class="league-standings-table-wrap">
         <table class="league-standings-table" id="league-standings-table">
           <thead>
@@ -3431,8 +3451,6 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
           <tbody id="league-standings-body"></tbody>
         </table>
       </div>
-      <h4 class="league-team-standings-heading" data-i18n="league.teamStandingsHeading">Teams</h4>
-      <ol id="league-team-standings" class="league-team-standings hidden"></ol>
     </div>
 
     <!-- ➕ a result typed in (P23): played, a forfeit or a no-show -->
@@ -3695,39 +3713,39 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
 
 <div id="day-report-print-view" class="hidden"></div>
 
-<script src="js/analytics.js?v=20261209f"></script>
-<script src="js/pairing.js?v=20261209f"></script>
-<script src="js/big-store.js?v=20261209f"></script>
+<script src="js/analytics.js?v=20261209g"></script>
+<script src="js/pairing.js?v=20261209g"></script>
+<script src="js/big-store.js?v=20261209g"></script>
 <script src="js/cloud-sync.js?v=20261208roles1"></script>
-<script src="js/mp4-clip.js?v=20261209f"></script>
-<script src="js/recording-consent.js?v=20261209f"></script>
-<script src="js/local-recorder.js?v=20261209f"></script>
-<script src="js/lib/pool-day.js?v=20261209f"></script>
-<script src="js/lib/race-math.js?v=20261209f"></script>
-<script src="js/lib/leaderboard-methods.js?v=20261209f"></script>
-<script src="js/lib/pdf-images.js?v=20261209f"></script>
-<script src="js/lib/history-charts.js?v=20261209f"></script>
-<script src="js/lib/handicaps.js?v=20261209f"></script>
-<script src="js/lib/brackets.js?v=20261209f"></script>
-<script src="js/lib/league.js?v=20261209f"></script>
-<script src="js/lib/events.js?v=20261209f"></script>
-<script src="js/lib/chips.js?v=20261209f"></script>
-<script src="js/lib/highlights.js?v=20261209f"></script>
-<script src="js/lib/score-bug.js?v=20261209f"></script>
-<script src="js/lib/payouts.js?v=20261209f"></script>
-<script src="js/lib/night-timeline.js?v=20261209f"></script>
-<script src="js/lib/day-races.js?v=20261209f"></script>
-<script src="js/night-map.js?v=20261209f"></script>
-<script src="js/night-braid.js?v=20261209f"></script>
-<script src="js/night-play.js?v=20261209f"></script>
+<script src="js/mp4-clip.js?v=20261209g"></script>
+<script src="js/recording-consent.js?v=20261209g"></script>
+<script src="js/local-recorder.js?v=20261209g"></script>
+<script src="js/lib/pool-day.js?v=20261209g"></script>
+<script src="js/lib/race-math.js?v=20261209g"></script>
+<script src="js/lib/leaderboard-methods.js?v=20261209g"></script>
+<script src="js/lib/pdf-images.js?v=20261209g"></script>
+<script src="js/lib/history-charts.js?v=20261209g"></script>
+<script src="js/lib/handicaps.js?v=20261209g"></script>
+<script src="js/lib/brackets.js?v=20261209g"></script>
+<script src="js/lib/league.js?v=20261209g"></script>
+<script src="js/lib/events.js?v=20261209g"></script>
+<script src="js/lib/chips.js?v=20261209g"></script>
+<script src="js/lib/highlights.js?v=20261209g"></script>
+<script src="js/lib/score-bug.js?v=20261209g"></script>
+<script src="js/lib/payouts.js?v=20261209g"></script>
+<script src="js/lib/night-timeline.js?v=20261209g"></script>
+<script src="js/lib/day-races.js?v=20261209g"></script>
+<script src="js/night-map.js?v=20261209g"></script>
+<script src="js/night-braid.js?v=20261209g"></script>
+<script src="js/night-play.js?v=20261209g"></script>
 <script src="js/lib/rating.js?v=20261207rating1"></script>
-<script src="js/app.js?v=20261209f"></script>
-<script src="js/camera-client.js?v=20261209f"></script>
-<script src="js/voice.js?v=20261209f"></script>
+<script src="js/app.js?v=20261209g"></script>
+<script src="js/camera-client.js?v=20261209g"></script>
+<script src="js/voice.js?v=20261209g"></script>
 <script>
   // The app opens with no network (sw.js, P21) - on http(s) only, not in the iOS app
   if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol) && !(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) {
-    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261209f").catch(function () {}); });
+    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261209g").catch(function () {}); });
   }
 </script>
 </body>

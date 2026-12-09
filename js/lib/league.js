@@ -13,11 +13,12 @@
   // A league saved before every match was kept may count more than its
   // list: that difference is taken once as a baseline (season 1) and
   // kept, so nobody loses what they had.
-  function leagueMatchSums(league, season) {
+  function leagueMatchSums(league, season, week) {
     var sums = {};
     (league.members || []).forEach(function (mem) { sums[mem.name] = { played: 0, won: 0, points: 0 }; });
     (league.matches || []).forEach(function (m) {
       if (season && (m.season || 1) !== season) return;
+      if (week && (m.week || 1) !== week) return;
       [["playerA", "leaguePointsA"], ["playerB", "leaguePointsB"]].forEach(function (side) {
         var s = sums[m[side[0]]];
         if (!s) return;
@@ -52,10 +53,10 @@
     });
   }
 
-  // One season's standings rows (members with that season's counts only)
-  function leagueSeasonRows(league, season) {
-    var sums = leagueMatchSums(league, season);
-    var base = season === 1 ? league.standingsBaseline || {} : {};
+  // One season's (or one week's) standings rows (members with those counts only)
+  function leagueSeasonRows(league, season, week) {
+    var sums = leagueMatchSums(league, season, week);
+    var base = season === 1 && !week ? league.standingsBaseline || {} : {};
     return (league.members || []).map(function (mem) {
       var s = sums[mem.name], b = base[mem.name] || {};
       return Object.assign({}, mem, { matchesPlayed: (b.played || 0) + s.played, matchesWon: (b.won || 0) + s.won, leaguePoints: (b.points || 0) + s.points });
@@ -73,6 +74,89 @@
         points: mine.reduce(function (a, r) { return a + r.leaguePoints; }, 0)
       };
     }).sort(function (a, b) { return b.points - a.points || b.won - a.won || a.name.localeCompare(b.name); });
+  }
+
+  // ---- Team matches (a team night on one table: Team A v Team B) ----
+  // league.teamMatches: { id, season, week, table, teamA, teamB, planned,
+  // startedAt, endedAt }. Each individual match played for it carries its
+  // teamMatchId; the team's score is the individual matches its players won.
+  function teamMatchSide(league, tm, name) {
+    var t = leagueTeamForMember(league, name);
+    if (!t) return null;
+    if (t.id === tm.teamA) return "a";
+    if (t.id === tm.teamB) return "b";
+    return null;
+  }
+
+  // { winsA, winsB, racksA, racksB, played, planned, done, winner } -
+  // winner: tm.teamA / tm.teamB, "tie", or null while it's still going
+  function teamMatchResult(league, tm) {
+    var r = { winsA: 0, winsB: 0, racksA: 0, racksB: 0, played: 0, planned: tm.planned || 0, done: !!tm.endedAt, winner: null };
+    (league.matches || []).forEach(function (m) {
+      if (m.teamMatchId !== tm.id) return;
+      r.played += 1;
+      var winSide = teamMatchSide(league, tm, m.winner);
+      if (winSide === "a") r.winsA += 1;
+      else if (winSide === "b") r.winsB += 1;
+      [["playerA", "scoreA"], ["playerB", "scoreB"]].forEach(function (k) {
+        var side = teamMatchSide(league, tm, m[k[0]]);
+        if (side === "a") r.racksA += m[k[1]] || 0;
+        else if (side === "b") r.racksB += m[k[1]] || 0;
+      });
+    });
+    if (r.done) r.winner = r.winsA > r.winsB ? tm.teamA : r.winsB > r.winsA ? tm.teamB : "tie";
+    return r;
+  }
+
+  // Teams' standings for a season (and week), from the matches: team
+  // matches (nights) won, lost and tied, individual matches won and lost,
+  // racks for and against, and league points. Ranked by team matches won
+  // (a tie half a win), then individual matches won, then points, then
+  // the rack difference. A team match counts once it's over.
+  function leagueTeamStandings(league, season, week) {
+    var inPeriod = function (x) {
+      return (!season || (x.season || 1) === season) && (!week || (x.week || 1) === week);
+    };
+    var rows = {};
+    (league.teams || []).forEach(function (team) {
+      rows[team.id] = { id: team.id, name: team.name, nightsWon: 0, nightsLost: 0, nightsTied: 0, matchesWon: 0, matchesLost: 0, racksFor: 0, racksAgainst: 0, points: 0 };
+    });
+    (league.matches || []).forEach(function (m) {
+      if (!inPeriod(m)) return;
+      [["playerA", "scoreA", "leaguePointsA", "scoreB"], ["playerB", "scoreB", "leaguePointsB", "scoreA"]].forEach(function (k) {
+        var t = leagueTeamForMember(league, m[k[0]]);
+        var row = t && rows[t.id];
+        if (!row) return;
+        if (m.winner === m[k[0]]) row.matchesWon += 1;
+        else row.matchesLost += 1;
+        row.racksFor += m[k[1]] || 0;
+        row.racksAgainst += m[k[3]] || 0;
+        row.points += m[k[2]] || 0;
+      });
+    });
+    (league.teamMatches || []).forEach(function (tm) {
+      if (!tm.endedAt || !inPeriod(tm)) return;
+      var r = teamMatchResult(league, tm);
+      if (!r.played) return;
+      var a = rows[tm.teamA], b = rows[tm.teamB];
+      if (r.winner === "tie") { if (a) a.nightsTied += 1; if (b) b.nightsTied += 1; }
+      else if (r.winner === tm.teamA) { if (a) a.nightsWon += 1; if (b) b.nightsLost += 1; }
+      else { if (b) b.nightsWon += 1; if (a) a.nightsLost += 1; }
+    });
+    return Object.keys(rows).map(function (id) { return rows[id]; }).sort(function (a, b) {
+      return (b.nightsWon * 2 + b.nightsTied) - (a.nightsWon * 2 + a.nightsTied) ||
+        b.matchesWon - a.matchesWon || b.points - a.points ||
+        (b.racksFor - b.racksAgainst) - (a.racksFor - a.racksAgainst) || a.name.localeCompare(b.name);
+    });
+  }
+
+  // A season's weeks that have a match or a team match, in order
+  function leagueWeeksPlayed(league, season) {
+    var weeks = {};
+    (league.matches || []).concat(league.teamMatches || []).forEach(function (x) {
+      if ((x.season || 1) === season) weeks[x.week || 1] = true;
+    });
+    return Object.keys(weeks).map(Number).sort(function (a, b) { return a - b; });
   }
 
   // Merges a league file into this device's copy of the same league (P23):
@@ -103,6 +187,14 @@
     (incoming.teams || []).forEach(function (team) {
       if (!(local.teams || []).some(function (x) { return x.id === team.id; })) (local.teams = local.teams || []).push(team);
     });
+    // team matches by id (an ended copy wins over one still going)
+    var tmById = {};
+    (local.teamMatches || []).forEach(function (tm) { tmById[tm.id] = tm; });
+    (incoming.teamMatches || []).forEach(function (tm) {
+      var mine = tmById[tm.id];
+      if (!mine || (tm.endedAt && !mine.endedAt)) tmById[tm.id] = tm;
+    });
+    local.teamMatches = Object.keys(tmById).map(function (id) { return tmById[id]; }).sort(function (a, b) { return (a.startedAt || "").localeCompare(b.startedAt || ""); });
     var base = local.standingsBaseline || {};
     Object.keys(incoming.standingsBaseline || {}).forEach(function (n) { if (!base[n]) base[n] = incoming.standingsBaseline[n]; });
     local.standingsBaseline = base;
@@ -132,6 +224,9 @@
     leagueSeasonRows: leagueSeasonRows,
     leagueTeamRows: leagueTeamRows,
     leagueTeamForMember: leagueTeamForMember,
+    teamMatchResult: teamMatchResult,
+    leagueTeamStandings: leagueTeamStandings,
+    leagueWeeksPlayed: leagueWeeksPlayed,
     mergeLeagueInto: mergeLeagueInto
   };
   root.PMCLib = root.PMCLib || {};

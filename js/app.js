@@ -16918,6 +16918,9 @@
     if (typeof l.season !== "number" || l.season < 1) l.season = 1;
     if (typeof l.week !== "number" || l.week < 1) l.week = 1;
     if (!Array.isArray(l.matches)) l.matches = [];
+    // team matches (a team night on one table) and each table's current one
+    if (!Array.isArray(l.teamMatches)) l.teamMatches = [];
+    if (!l.tableTeamMatch || typeof l.tableTeamMatch !== "object") l.tableTeamMatch = {};
     // matches deleted here, so a merged import doesn't bring them back
     if (!Array.isArray(l.deletedMatchIds)) l.deletedMatchIds = [];
     if (!l.standingsFromMatches) takeLeagueStandingsBaseline(l);
@@ -16939,6 +16942,12 @@
   function leagueSeasonRows() { return PMCLib.league.leagueSeasonRows.apply(null, arguments); } // (js/lib/league.js)
 
   function leagueTeamRows() { return PMCLib.league.leagueTeamRows.apply(null, arguments); } // (js/lib/league.js)
+
+  function teamMatchResult() { return PMCLib.league.teamMatchResult.apply(null, arguments); } // (js/lib/league.js)
+
+  function leagueTeamStandings() { return PMCLib.league.leagueTeamStandings.apply(null, arguments); } // (js/lib/league.js)
+
+  function leagueWeeksPlayed() { return PMCLib.league.leagueWeeksPlayed.apply(null, arguments); } // (js/lib/league.js)
 
   function mergeLeagueInto() { return PMCLib.league.mergeLeagueInto.apply(null, arguments); } // (js/lib/league.js)
 
@@ -17569,7 +17578,7 @@
     return league.format === "apa9ball" ? "league.pointsRuleApa9" : "league.pointsRuleApa8";
   }
 
-  function recordLeagueMatch(league, nameA, targetA, scoreA, nameB, targetB, scoreB) {
+  function recordLeagueMatch(league, nameA, targetA, scoreA, nameB, targetB, scoreB, teamMatchId) {
     var memberA = league.members.filter(function (m) {
       return m.name === nameA;
     })[0];
@@ -17594,7 +17603,8 @@
       scoreB: scoreB,
       winner: aWon ? nameA : nameB,
       leaguePointsA: aWon ? pts.winnerPoints : pts.loserPoints,
-      leaguePointsB: aWon ? pts.loserPoints : pts.winnerPoints
+      leaguePointsB: aWon ? pts.loserPoints : pts.winnerPoints,
+      teamMatchId: teamMatchId || undefined
     }, true);
     // (📊 who beat whom, by their codes, and the score - the winner's first)
     trackAction("league_match_recorded", function () {
@@ -17653,7 +17663,15 @@
     if (m.kind) pts = { winnerPoints: pts.winnerPoints, loserPoints: 0 };
     m.leaguePointsA = aWon ? pts.winnerPoints : pts.loserPoints;
     m.leaguePointsB = aWon ? pts.loserPoints : pts.winnerPoints;
+    // (between two teams with a team match going this week: it counts for it,
+    // a forfeit included)
+    var tm = (m.week || league.week) === league.week ? openTeamMatchFor(league, r.a, r.b) : null;
+    if (tm) m.teamMatchId = tm.id;
     addLeagueMatch(league, m, !m.kind);
+    if (tm && maybeEndTeamMatch(league, tm)) {
+      saveLeaguesToStorage(LEAGUES);
+      announceTeamMatchEnd(league, tm);
+    }
     trackAction("league_match_recorded", function () {
       return { kind: analyticsWord(league.handicapSystem), via: m.kind ? analyticsWord(m.kind) : "typed", winner_ref: analyticsPlayerRef(m.winner), loser_ref: analyticsPlayerRef(aWon ? r.b : r.a),
         race_score: aWon ? analyticsScorePair(m.scoreA, m.scoreB) : analyticsScorePair(m.scoreB, m.scoreA) };
@@ -17670,6 +17688,12 @@
 
   // (rows: a season's standings rows, see leagueSeasonRows - or the league's own)
   var leagueSeasonFilter = "all";
+  // "all", "2" (season 2) or "2:3" (season 2, week 3)
+  function leagueFilterParts() {
+    if (leagueSeasonFilter === "all") return { season: null, week: null };
+    var parts = String(leagueSeasonFilter).split(":");
+    return { season: parseInt(parts[0], 10) || null, week: parts[1] ? parseInt(parts[1], 10) || null : null };
+  }
   function leagueStandingsSorted(league, rows) {
     return (rows || league.members).slice().sort(function (a, b) {
       if (leagueStandingsSortMode === "name") return a.name.localeCompare(b.name);
@@ -17982,6 +18006,108 @@
     return { pairs: pairs, cursor: 0 };
   }
 
+  // ---- Team matches: Team A v Team B on one table, one night ----
+  // Opened when a table gets its two teams, over once its planned number
+  // of individual matches is played (each player once in rotating lines,
+  // every pairing in a round robin - or what the organizer set on the
+  // table's card). The team's score is the individual matches it won.
+  function leagueTeamMatchById(league, id) {
+    return (league.teamMatches || []).filter(function (tm) { return tm.id === id; })[0] || null;
+  }
+  function currentTeamMatchForTable(league, table) {
+    var id = (league.tableTeamMatch || {})[tableQueueKey(table)];
+    return id ? leagueTeamMatchById(league, id) : null;
+  }
+  function teamMatchPlannedCount(league, teamIdA, teamIdB) {
+    var present = function (id) {
+      var t = findLeagueTeamById(league, id);
+      return t ? t.memberNames.filter(function (n) { return leagueMemberPlayingTonight(league, n); }).length : 0;
+    };
+    var na = present(teamIdA), nb = present(teamIdB);
+    return league.teamRotationMode === "roundRobin" ? na * nb : Math.max(na, nb);
+  }
+  // closed early (the table re-paired, a new week): over with what it had,
+  // or gone if nothing was played for it
+  function closeTeamMatch(league, tm) {
+    if (!tm || tm.endedAt) return;
+    if (!teamMatchResult(league, tm).played) {
+      league.teamMatches = league.teamMatches.filter(function (x) { return x.id !== tm.id; });
+    } else {
+      tm.endedAt = new Date().toISOString();
+    }
+  }
+  // The table's team match for its two teams this week - the same one
+  // while the teams and the week stay (over or not), else a new one.
+  function syncTableTeamMatch(league, key) {
+    var assignment = league.tableTeamAssignment[key];
+    var both = !!(assignment && assignment.a && assignment.b);
+    var cur = league.tableTeamMatch[key] ? leagueTeamMatchById(league, league.tableTeamMatch[key]) : null;
+    if (cur && both && cur.teamA === assignment.a && cur.teamB === assignment.b && (cur.season || 1) === league.season && (cur.week || 1) === league.week) {
+      if (!cur.plannedByHand && !cur.endedAt) cur.planned = teamMatchPlannedCount(league, cur.teamA, cur.teamB);
+      return cur;
+    }
+    if (cur) closeTeamMatch(league, cur);
+    delete league.tableTeamMatch[key];
+    if (!both) return null;
+    var tm = {
+      id: "tm-" + uid(),
+      season: league.season,
+      week: league.week,
+      table: key,
+      teamA: assignment.a,
+      teamB: assignment.b,
+      planned: teamMatchPlannedCount(league, assignment.a, assignment.b),
+      startedAt: new Date().toISOString(),
+      endedAt: null
+    };
+    league.teamMatches = league.teamMatches.concat([tm]);
+    league.tableTeamMatch[key] = tm.id;
+    return tm;
+  }
+  // over once its planned matches are in; true when this call ended it
+  function maybeEndTeamMatch(league, tm) {
+    if (!tm || tm.endedAt || !tm.planned) return false;
+    if (teamMatchResult(league, tm).played < tm.planned) return false;
+    tm.endedAt = new Date().toISOString();
+    return true;
+  }
+  // "Les Requins 3 – 2 Cue Brothers"
+  function teamMatchScoreLine(league, tm) {
+    var r = teamMatchResult(league, tm);
+    var a = findLeagueTeamById(league, tm.teamA), b = findLeagueTeamById(league, tm.teamB);
+    return T("league.teamMatchScore", { teamA: a ? a.name : "?", teamB: b ? b.name : "?", a: r.winsA, b: r.winsB });
+  }
+  // "🏆 Les Requins win the team match 3–2 over Cue Brothers" / a tie
+  function teamMatchResultLine(league, tm) {
+    var r = teamMatchResult(league, tm);
+    var a = findLeagueTeamById(league, tm.teamA), b = findLeagueTeamById(league, tm.teamB);
+    var an = a ? a.name : "?", bn = b ? b.name : "?";
+    if (r.winner === "tie") return T("league.teamMatchTied", { teamA: an, teamB: bn, score: r.winsA + "–" + r.winsB });
+    var aWon = r.winner === tm.teamA;
+    return T("league.teamMatchWon", { winner: aWon ? an : bn, loser: aWon ? bn : an, score: Math.max(r.winsA, r.winsB) + "–" + Math.min(r.winsA, r.winsB) });
+  }
+  function announceTeamMatchEnd(league, tm) {
+    playWinSound();
+    alertModal(teamMatchResultLine(league, tm), function () {
+      renderLeaguePage();
+    });
+  }
+  // a typed-in result between two teams that have a team match going this
+  // week counts for it
+  function openTeamMatchFor(league, nameA, nameB) {
+    var ta = leagueTeamForMember(league, nameA), tb = leagueTeamForMember(league, nameB);
+    if (!ta || !tb || ta.id === tb.id) return null;
+    return (league.teamMatches || []).filter(function (tm) {
+      return !tm.endedAt && (tm.season || 1) === league.season && (tm.week || 1) === league.week &&
+        ((tm.teamA === ta.id && tm.teamB === tb.id) || (tm.teamA === tb.id && tm.teamB === ta.id));
+    })[0] || null;
+  }
+  // ➕ Next week / 🆕 New season: every team match still going is over
+  function closeOpenTeamMatches(league) {
+    (league.teamMatches || []).slice().forEach(function (tm) { closeTeamMatch(league, tm); });
+    league.tableTeamMatch = {};
+  }
+
   // Rebuilds whatever team-vs-table state this table needs after its
   // assignment changed (a side assigned/unassigned, or the league's
   // rotation style changed): a fresh rotating-lines pair of queues, a
@@ -17992,6 +18118,7 @@
     var assignment = league.tableTeamAssignment[key];
     delete league.tableTeamQueues[key];
     delete league.tableRoundRobin[key];
+    syncTableTeamMatch(league, key);
     if (!assignment || (!assignment.a && !assignment.b)) {
       delete league.tableTeamAssignment[key];
       delete league.tableQueues[key];
@@ -18143,6 +18270,17 @@
     tq[side].push(name);
   }
 
+  // ↑ in a team's lineup: who plays when (the captain's order)
+  function moveNameUpInTeamLine(league, table, side, name) {
+    var tq = league.tableTeamQueues[tableQueueKey(table)];
+    if (!tq) return;
+    var idx = tq[side].indexOf(name);
+    if (idx <= 0) return;
+    tq[side].splice(idx, 1);
+    tq[side].splice(idx - 1, 0, name);
+    saveLeaguesToStorage(LEAGUES);
+  }
+
   function addNameToTeamLine(league, table, side, name) {
     var tq = league.tableTeamQueues[tableQueueKey(table)];
     if (!tq || tq[side].indexOf(name) !== -1) return;
@@ -18221,7 +18359,13 @@
       scoreB: 0,
       startedAt: new Date().toISOString()
     };
-    if (teamRotationMode) active.teamRotationMode = teamRotationMode;
+    if (teamRotationMode) {
+      active.teamRotationMode = teamRotationMode;
+      // (part of the table's team match while it's going - an extra match
+      // after it's over counts for the players only)
+      var tm = isTableInTeamMode(league, table) ? syncTableTeamMatch(league, tableQueueKey(table)) : null;
+      if (tm && !tm.endedAt) active.teamMatchId = tm.id;
+    }
     league.activeMatches = league.activeMatches.concat([active]);
     league.focusedTable = "all";
     saveLeaguesToStorage(LEAGUES);
@@ -18351,7 +18495,9 @@
 
     if (delta > 0 && next >= active[targetKey]) {
       playWinSound(voice);
-      recordLeagueMatch(league, active.nameA, active.targetA, active.scoreA, active.nameB, active.targetB, active.scoreB);
+      recordLeagueMatch(league, active.nameA, active.targetA, active.scoreA, active.nameB, active.targetB, active.scoreB, active.teamMatchId);
+      var endedTm = active.teamMatchId ? leagueTeamMatchById(league, active.teamMatchId) : null;
+      var teamMatchJustEnded = maybeEndTeamMatch(league, endedTm);
       var table = active.table;
       var idx = league.activeMatches.indexOf(active);
       if (idx !== -1) league.activeMatches.splice(idx, 1);
@@ -18370,7 +18516,9 @@
       saveLeaguesToStorage(LEAGUES);
       renderLeaguePage();
       window.scrollTo(0, scrollY);
-      if (league.queueMode !== "none") proposeNextMatchIfQueued(league, table);
+      // the team match's last one: its result, and no next pair proposed
+      if (teamMatchJustEnded) announceTeamMatchEnd(league, endedTm);
+      else if (league.queueMode !== "none") proposeNextMatchIfQueued(league, table);
       return;
     } else if (delta > 0) {
       playPositiveSound(voice);
@@ -18391,10 +18539,22 @@
     var panel = document.createElement("div");
     panel.className = "player-panel";
 
+    // the name alone, big enough for the room - the team (and the Skill
+    // Level, with the handicap on) small under it, never cutting it short
     var nameEl = document.createElement("div");
     nameEl.className = "player-name";
-    nameEl.textContent = leagueNameWithTeam(league, name) + " (SL " + skillLevel + ")";
+    nameEl.textContent = name;
     panel.appendChild(nameEl);
+    var boardTeam = leagueTeamForMember(league, name);
+    var subParts = [];
+    if (boardTeam) subParts.push(boardTeam.name);
+    if (league.useHandicap) subParts.push("SL " + skillLevel);
+    if (subParts.length) {
+      var subEl = document.createElement("div");
+      subEl.className = "league-board-sub";
+      subEl.textContent = subParts.join(" · ");
+      panel.appendChild(subEl);
+    }
 
     var block = document.createElement("div");
     block.className = "stat-block";
@@ -18491,6 +18651,14 @@
     // the handicapped race, A's number first: "Race 5–4" / "Points 55–46"
     headerParts.push(T(league.format === "apa9ball" ? "league.boardPoints" : "league.boardRace", { a: active.targetA, b: active.targetB }));
     banner.textContent = headerParts.join(" — ");
+    var boardTm = active.teamMatchId ? leagueTeamMatchById(league, active.teamMatchId) : null;
+    if (boardTm) {
+      var tmLine = document.createElement("div");
+      tmLine.className = "league-team-match-score league-board-team-score";
+      var boardTmResult = teamMatchResult(league, boardTm);
+      tmLine.textContent = teamMatchScoreLine(league, boardTm) + " · " + T("league.teamMatchProgress", { n: boardTmResult.played + 1, of: boardTm.planned });
+      cardWrap.appendChild(tmLine);
+    }
     cardWrap.appendChild(banner);
 
     var board = document.createElement("div");
@@ -18766,6 +18934,13 @@
       summary.className = "league-table-slot-summary";
       summary.textContent =
         leagueNameWithTeam(league, active.nameA) + " vs " + leagueNameWithTeam(league, active.nameB) + " — " + active.scoreA + "/" + active.targetA + " : " + active.scoreB + "/" + active.targetB;
+      var liveTm = active.teamMatchId ? leagueTeamMatchById(league, active.teamMatchId) : null;
+      if (liveTm) {
+        var liveTmLine = document.createElement("div");
+        liveTmLine.className = "league-team-match-score";
+        liveTmLine.textContent = teamMatchScoreLine(league, liveTm) + " · " + T("league.teamMatchProgress", { n: teamMatchResult(league, liveTm).played + 1, of: liveTm.planned });
+        card.appendChild(liveTmLine);
+      }
       card.appendChild(summary);
 
       var jumpBtn = document.createElement("button");
@@ -18880,6 +19055,53 @@
         vsLabel.textContent = T("league.teamVsLabel", { teamA: teamA ? teamA.name : "?", teamB: teamB ? teamB.name : "?" });
         card.appendChild(vsLabel);
 
+        // the team match: its score and how far along it is (the number of
+        // matches it runs to, changeable here), or - once over - its result
+        var idleTmBefore = league.tableTeamMatch[tableQueueKey(tableNum)];
+        var idleTm = syncTableTeamMatch(league, tableQueueKey(tableNum));
+        if ((idleTm ? idleTm.id : undefined) !== idleTmBefore) saveLeaguesToStorage(LEAGUES);
+        if (idleTm) {
+          var idleR = teamMatchResult(league, idleTm);
+          var tmBox = document.createElement("div");
+          tmBox.className = "league-team-match-box" + (idleTm.endedAt ? " is-over" : "");
+          var tmScore = document.createElement("div");
+          tmScore.className = "league-team-match-score";
+          tmScore.textContent = idleTm.endedAt ? teamMatchResultLine(league, idleTm) : teamMatchScoreLine(league, idleTm);
+          tmBox.appendChild(tmScore);
+          if (!idleTm.endedAt) {
+            var tmProgress = document.createElement("div");
+            tmProgress.className = "row league-team-match-progress";
+            var tmLabel = document.createElement("span");
+            tmLabel.textContent = T("league.teamMatchPlayedOf", { n: idleR.played, of: idleTm.planned });
+            var stepper = function (delta, label, aria) {
+              var b = document.createElement("button");
+              b.type = "button";
+              b.className = "btn btn-ghost league-team-match-step";
+              b.textContent = label;
+              b.setAttribute("aria-label", aria);
+              b.disabled = delta < 0 && idleTm.planned <= Math.max(1, idleR.played);
+              b.addEventListener("click", function () {
+                idleTm.planned = Math.max(Math.max(1, idleR.played), idleTm.planned + delta);
+                idleTm.plannedByHand = true;
+                if (maybeEndTeamMatch(league, idleTm)) announceTeamMatchEnd(league, idleTm);
+                saveLeaguesToStorage(LEAGUES);
+                renderLeaguePage();
+              });
+              return b;
+            };
+            tmProgress.appendChild(stepper(-1, "−", T("league.teamMatchFewerAria")));
+            tmProgress.appendChild(tmLabel);
+            tmProgress.appendChild(stepper(1, "+", T("league.teamMatchMoreAria")));
+            tmBox.appendChild(tmProgress);
+          } else {
+            var overHint = document.createElement("div");
+            overHint.className = "empty-hint";
+            overHint.textContent = T("league.teamMatchOverHint");
+            tmBox.appendChild(overHint);
+          }
+          card.appendChild(tmBox);
+        }
+
         if (league.teamRotationMode === "roundRobin") {
           var schedule = league.tableRoundRobin[tableQueueKey(tableNum)];
           var rrCard = document.createElement("div");
@@ -18924,11 +19146,23 @@
               lineEmpty.textContent = T("league.queueEmptyHint");
               lineList.appendChild(lineEmpty);
             } else {
-              lineNames.forEach(function (name) {
+              lineNames.forEach(function (name, lineIdx) {
                 var li = document.createElement("li");
                 var span = document.createElement("span");
                 span.textContent = name;
                 li.appendChild(span);
+                // ↑ one place earlier in the lineup
+                var upBtn = document.createElement("button");
+                upBtn.type = "button";
+                upBtn.className = "btn btn-ghost league-line-up";
+                upBtn.textContent = "↑";
+                upBtn.disabled = lineIdx === 0;
+                upBtn.setAttribute("aria-label", T("league.moveUpInLineupAria", { name: name }));
+                upBtn.addEventListener("click", function () {
+                  moveNameUpInTeamLine(league, tableNum, side, name);
+                  renderLeaguePage();
+                });
+                li.appendChild(upBtn);
                 var removeBtn = document.createElement("button");
                 removeBtn.type = "button";
                 removeBtn.className = "btn btn-ghost";
@@ -18981,7 +19215,8 @@
         var startTeamMatchBtn = document.createElement("button");
         startTeamMatchBtn.type = "button";
         startTeamMatchBtn.className = "btn btn-primary";
-        startTeamMatchBtn.textContent = T("league.startNextTeamMatchButton");
+        startTeamMatchBtn.textContent = idleTm && idleTm.endedAt ? T("league.extraMatchButton") : T("league.startNextTeamMatchButton");
+        if (idleTm && idleTm.endedAt) startTeamMatchBtn.className = "btn btn-ghost";
         startTeamMatchBtn.disabled = !nextTeamPairForTable(league, tableNum);
         startTeamMatchBtn.addEventListener("click", function () {
           proposeNextMatchIfQueued(league, tableNum);
@@ -19389,7 +19624,8 @@
     var pointsColShowsRating = leagueHandicapUsesRating(league.handicapSystem);
     leagueColPointsHeader.textContent = T(pointsColShowsRating ? "common.rating" : "league.colPoints");
     leagueStandingsBody.innerHTML = "";
-    var seasonRows = leagueSeasonFilter === "all" ? null : leagueSeasonRows(league, parseInt(leagueSeasonFilter, 10));
+    var filterParts = leagueFilterParts();
+    var seasonRows = filterParts.season ? leagueSeasonRows(league, filterParts.season, filterParts.week) : null;
     var sorted = leagueStandingsSorted(league, seasonRows);
     renderLeagueSeasonBar(league, seasonRows);
     if (sorted.length === 0) {
@@ -19453,8 +19689,16 @@
           removeBtn.textContent = "✕";
           removeBtn.setAttribute("aria-label", T("league.removeMemberAria", { name: m.name }));
           removeBtn.addEventListener("click", function () {
-            removeLeagueMember(league, m.name);
-            renderLeaguePage();
+            // (asked first once they've played - their matches stay in the list)
+            if (!m.matchesPlayed) {
+              removeLeagueMember(league, m.name);
+              renderLeaguePage();
+              return;
+            }
+            confirmModal(T("league.removeMemberConfirm", { name: m.name, count: m.matchesPlayed }), function () {
+              removeLeagueMember(league, m.name);
+              renderLeaguePage();
+            });
           });
           removeCell.appendChild(removeBtn);
           row.appendChild(removeCell);
@@ -19534,21 +19778,55 @@
     all.value = "all";
     all.textContent = T("league.allSeasons");
     sel.appendChild(all);
+    var values = { all: true };
     Object.keys(seasons).map(Number).sort(function (a, b) { return a - b; }).forEach(function (n) {
       var o = document.createElement("option");
       o.value = String(n);
       o.textContent = T("league.seasonN", { season: n });
       sel.appendChild(o);
+      values[o.value] = true;
+      // ... and each of its weeks with something played: one week's standings
+      leagueWeeksPlayed(league, n).forEach(function (w) {
+        var ow = document.createElement("option");
+        ow.value = n + ":" + w;
+        ow.textContent = T("league.seasonWeekOption", { season: n, week: w });
+        sel.appendChild(ow);
+        values[ow.value] = true;
+      });
     });
-    sel.value = seasons[leagueSeasonFilter] || leagueSeasonFilter === "all" ? leagueSeasonFilter : "all";
-    var teamsEl = document.getElementById("league-team-standings");
-    var teamRows = leagueTeamRows(league, seasonRows || league.members);
-    teamsEl.innerHTML = "";
-    teamsEl.classList.toggle("hidden", !teamRows.length);
-    teamRows.forEach(function (tr, i) {
-      var li = document.createElement("li");
-      li.textContent = (i + 1) + ". " + tr.name + " — " + T("league.teamStandingsLine", { points: tr.points, won: tr.won, lost: tr.played - tr.won });
-      teamsEl.appendChild(li);
+    if (!values[leagueSeasonFilter]) leagueSeasonFilter = "all";
+    sel.value = leagueSeasonFilter;
+    renderLeagueTeamStandings(league);
+  }
+
+  // 🏆 The teams' table, above the players' when the league has teams: team
+  // matches won-lost(-tied), individual matches, racks, points - for what
+  // the Show filter picks (everything, a season, a week)
+  function renderLeagueTeamStandings(league) {
+    var wrap = document.getElementById("league-team-standings-wrap");
+    var body = document.getElementById("league-team-standings-body");
+    if (!wrap || !body) return;
+    var f = leagueFilterParts();
+    var rows = league.teams.length && !league.isOpen ? leagueTeamStandings(league, f.season, f.week) : [];
+    wrap.classList.toggle("hidden", !rows.length);
+    body.innerHTML = "";
+    rows.forEach(function (r, i) {
+      var tr = document.createElement("tr");
+      var cells = [
+        String(i + 1),
+        r.name,
+        r.nightsWon + "–" + r.nightsLost + (r.nightsTied ? "–" + r.nightsTied : ""),
+        r.matchesWon + "–" + r.matchesLost,
+        r.racksFor + "–" + r.racksAgainst,
+        String(r.points)
+      ];
+      cells.forEach(function (text, ci) {
+        var td = document.createElement("td");
+        td.textContent = text;
+        if (ci === 1) td.className = "league-team-standings-name";
+        tr.appendChild(td);
+      });
+      body.appendChild(tr);
     });
   }
 
@@ -19655,6 +19933,10 @@
   function leagueDeleteMatch(league, m) {
     retractRatingsAt(m.ts);
     league.matches = league.matches.filter(function (x) { return x !== m; });
+    // (a team match that ended on this one goes on again, if it's still its
+    // table's current one)
+    var tm = m.teamMatchId ? leagueTeamMatchById(league, m.teamMatchId) : null;
+    if (tm && tm.endedAt && league.tableTeamMatch[tm.table] === tm.id && teamMatchResult(league, tm).played < tm.planned) tm.endedAt = null;
     league.deletedMatchIds = (league.deletedMatchIds || []).concat([m.id]);
     recomputeLeagueStandings(league);
     [m.playerA, m.playerB].forEach(function (n) {
@@ -52292,10 +52574,14 @@
   document.getElementById("btn-league-next-week").addEventListener("click", function () {
     var league = findLeagueById(activeLeagueId);
     if (!league) return;
-    league.week += 1;
-    resetLeagueSessionGameCounts(league);
-    saveLeaguesToStorage(LEAGUES);
-    renderLeaguePage();
+    // asked first: a stray tap would file tonight's matches under next week
+    confirmModal(T("league.nextWeekConfirm", { week: league.week + 1 }), function () {
+      league.week += 1;
+      closeOpenTeamMatches(league);
+      resetLeagueSessionGameCounts(league);
+      saveLeaguesToStorage(LEAGUES);
+      renderLeaguePage();
+    });
   });
   document.getElementById("btn-league-new-season").addEventListener("click", function () {
     var league = findLeagueById(activeLeagueId);
@@ -52303,6 +52589,7 @@
     confirmModal(T("league.newSeasonConfirm", { season: league.season + 1 }), function () {
       league.season += 1;
       league.week = 1;
+      closeOpenTeamMatches(league);
       leagueSeasonFilter = String(league.season);
       saveLeaguesToStorage(LEAGUES);
       renderLeaguePage();

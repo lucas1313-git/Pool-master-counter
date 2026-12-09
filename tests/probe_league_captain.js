@@ -38,7 +38,12 @@ const LKEY = "poolMasterCounter.leagues.v1";
   await page.setViewport({ width: 1180, height: 820, isMobile: true, hasTouch: true });
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  const shot = async (n) => { if (OUT) await page.screenshot({ path: path.join(OUT, n + ".png") }); };
+  // (sel: scrolled to the top of the screen first)
+  const shot = async (n, sel) => {
+    if (!OUT) return;
+    if (sel) { await page.evaluate((sel) => { const e = document.querySelector(sel); if (e) e.scrollIntoView({ block: "start" }); }, sel); await sleep(250); }
+    await page.screenshot({ path: path.join(OUT, n + ".png") });
+  };
   const stored = () => page.evaluate((k) => JSON.parse(localStorage.getItem(k) || "[]")[0], LKEY);
   const firstRunOpen = () => page.evaluate(() => !document.getElementById("first-run-overlay").classList.contains("hidden"));
   const tapEl = async (sel) => {
@@ -162,6 +167,89 @@ const LKEY = "poolMasterCounter.leagues.v1";
   const present = await page.evaluate((k) => JSON.parse(localStorage.getItem(k))[0].tonightRoster, LKEY);
   check("… and marked present", ["Celine", "Kevin"].every((n) => present.indexOf(n) !== -1), present);
   await shot("cap-03-wizard");
+
+  // 6. A team match: Les Requins v Cue Brothers on table 1, 3 a side, race to 2
+  await tapEl("#btn-league-wizard-cancel").catch(() => {});
+  await page.evaluate(() => { const c = document.getElementById("btn-league-wizard-cancel") || document.querySelector("#league-wizard-overlay .board-sheet-close"); if (c && c.offsetParent) c.click(); });
+  const tm = { id: "lgt", name: "Mercredi", isOrganizer: true, format: "apa8ball", handicapSystem: "apa", useHandicap: false, handicapBaseGames: 2, queueMode: "perTable", tableCount: 1, teamRotationMode: "rotatingLines",
+    members: ["Marc", "Julie", "Patrice", "Ben", "Karim", "Sophie"].map(member),
+    teams: [{ id: "t1", name: "Les Requins", memberNames: ["Marc", "Julie", "Patrice"], captainName: "Marc" }, { id: "t2", name: "Cue Brothers", memberNames: ["Ben", "Karim", "Sophie"], captainName: null }],
+    matches: [], activeMatches: [] };
+  await page.goto(BASE + "manifest.json");
+  await page.evaluate((k, l) => { localStorage.clear(); localStorage.setItem("poolMasterCounter.onboardingSeen.v1", "1"); localStorage.setItem(k, JSON.stringify([l])); }, LKEY, tm);
+  await page.goto(BASE + "#league", { waitUntil: "networkidle2" });
+  await sleep(900);
+  const tableSelects = () => page.evaluate(() => { const card = document.querySelector(".league-table-slot"); return [...card.querySelectorAll(".league-team-slots-row select")].map((s) => "#" + (s.id || "")); });
+  await page.evaluate(() => { const sels = document.querySelectorAll(".league-table-slot .league-team-slots-row select"); sels[0].value = "t1"; sels[0].dispatchEvent(new Event("change")); });
+  await sleep(300);
+  await page.evaluate(() => { const sels = document.querySelectorAll(".league-table-slot .league-team-slots-row select"); sels[1].value = "t2"; sels[1].dispatchEvent(new Event("change")); });
+  await sleep(400);
+  let card = await page.evaluate(() => document.querySelector(".league-table-slot").innerText);
+  check("the table card: the team match, 0 – 0, played 0 of 3", /Les Requins 0 – 0 Cue Brothers/.test(card) && /Played: 0 of 3/.test(card), card.slice(0, 300));
+  // ↑: Patrice up the lineup, before Julie
+  await page.evaluate(() => { const li = [...document.querySelectorAll(".league-table-slot .league-queue-list li")].find((x) => x.querySelector("span").textContent === "Patrice"); li.querySelector(".league-line-up").click(); });
+  await sleep(300);
+  let lineA = (await page.evaluate((k) => JSON.parse(localStorage.getItem(k))[0].tableTeamQueues["1"].a, LKEY));
+  check("↑ moves Patrice up the lineup", lineA.join() === "Marc,Patrice,Julie", lineA);
+  await shot("cap-04-table-card", ".league-table-slot");
+  const startNext = async () => {
+    await page.evaluate(() => { const b = [...document.querySelectorAll(".league-table-slot button")].find((x) => /Start Next|Extra match/.test(x.textContent)); b.click(); });
+    await sleep(400);
+    await page.evaluate(() => document.getElementById("btn-confirm-modal-ok").click());
+    await sleep(500);
+  };
+  const plusFor = async (name) => {
+    await page.evaluate((name) => { const panel = [...document.querySelectorAll("#league-current-match-panel .player-panel")].find((p) => p.querySelector(".player-name").textContent === name); panel.querySelector(".btn-ball.plus").click(); }, name);
+    await sleep(350);
+  };
+  await startNext();
+  const boardTop = await page.evaluate(() => ({ score: (document.querySelector("#league-current-match-panel .league-board-team-score") || {}).textContent, names: [...document.querySelectorAll("#league-current-match-panel .player-name")].map((x) => x.textContent), subs: [...document.querySelectorAll("#league-current-match-panel .league-board-sub")].map((x) => x.textContent) }));
+  check("the board: the team score above, 'match 1 of 3'", /Les Requins 0 – 0 Cue Brothers · match 1 of 3/.test(boardTop.score || ""), boardTop);
+  check("the board: the name alone, big; the team small under it, no SL with the handicap off", boardTop.names.join() === "Marc,Ben" && boardTop.subs.join() === "Les Requins,Cue Brothers", boardTop);
+  await shot("cap-05-board", "#league-current-match-panel");
+  // Marc beats Ben 2-1
+  await plusFor("Marc"); await plusFor("Ben"); await plusFor("Marc");
+  let proposed = await confirmShown();
+  check("after match 1: the next pair proposed (Patrice v Karim)", !!proposed && /Patrice.*Karim/.test(proposed), proposed);
+  await page.evaluate(() => document.getElementById("btn-confirm-modal-ok").click()); await sleep(500);
+  // Karim beats Patrice 2-0
+  await plusFor("Karim"); await plusFor("Karim");
+  await page.evaluate(() => document.getElementById("btn-confirm-modal-ok").click()); await sleep(500);
+  card = await page.evaluate(() => document.querySelector(".league-table-slot").innerText);
+  check("the live table card shows the team score 1 – 1, match 3 of 3", /Les Requins 1 – 1 Cue Brothers · match 3 of 3/.test(card), card.slice(0, 300));
+  // Julie beats Sophie 2-0: the team match is over, Les Requins 2-1
+  await plusFor("Julie"); await plusFor("Julie");
+  const over = await page.evaluate(() => { const b = document.getElementById("btn-confirm-modal-ok"); return b && b.getBoundingClientRect().width > 0 ? b.closest(".confirm-modal-card").innerText : null; });
+  check("the last match: '🏆 Les Requins win the team match 2–1 over Cue Brothers', no next pair", !!over && /Les Requins win the team match 2–1 over Cue Brothers/.test(over) && !/Next up/.test(over), over);
+  await shot("cap-06-team-match-won");
+  await page.evaluate(() => document.getElementById("btn-confirm-modal-ok").click()); await sleep(500);
+  check("nothing proposed after it", !(await confirmShown()));
+  card = await page.evaluate(() => document.querySelector(".league-table-slot").innerText);
+  check("the table card: the result, and an extra match (players only)", /win the team match 2–1/.test(card) && /Extra match/.test(card), card.slice(0, 400));
+  const teamTable = await page.evaluate(() => [...document.querySelectorAll("#league-team-standings-body tr")].map((tr) => [...tr.children].map((td) => td.textContent).join("|")));
+  check("team standings: Les Requins 1–0 (team matches), 2–1 matches, 4–3 racks", teamTable[0] === "1|Les Requins|1–0|2–1|4–3|" + teamTable[0].split("|")[5] && teamTable[1].indexOf("|Cue Brothers|0–1|1–2|3–4|") === 1, teamTable);
+  const teamsFirst = await page.evaluate(() => { const t = document.getElementById("league-team-standings-wrap"), p = document.getElementById("league-standings-table"); return !t.classList.contains("hidden") && !!(t.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING); });
+  check("the teams' table comes before the players'", teamsFirst);
+  const weekOpt = await page.evaluate(() => [...document.getElementById("league-season-select").options].map((o) => o.value + "=" + o.textContent));
+  check("Show offers 'Season 1 · Week 1'", weekOpt.indexOf("1:1=Season 1 · Week 1") !== -1, weekOpt);
+  await shot("cap-07-team-standings", "#league-team-standings-wrap");
+  // ➕ Next week asks first
+  await page.evaluate(() => document.getElementById("btn-league-next-week").click()); await sleep(300);
+  const nw = await confirmShown();
+  check("➕ Next week asks first", !!nw && /Start week 2/.test(nw), nw);
+  await page.evaluate(() => document.getElementById("btn-confirm-modal-cancel").click()); await sleep(300);
+  check("… Cancel: still week 1", (await page.evaluate((k) => JSON.parse(localStorage.getItem(k))[0].week, LKEY)) === 1);
+  // a typed-in forfeit in a team match still going counts for it: a new team match next week
+  await page.evaluate(() => document.getElementById("btn-league-next-week").click()); await sleep(300);
+  await page.evaluate(() => document.getElementById("btn-confirm-modal-ok").click()); await sleep(500);
+  const tms = await page.evaluate((k) => JSON.parse(localStorage.getItem(k))[0].teamMatches.map((t) => t.week + ":" + (t.endedAt ? "over" : "on")), LKEY);
+  check("week 2: week 1's team match over, a new one for the same two teams", tms.join() === "1:over,2:on", tms);
+  await page.evaluate(() => { const set = (id, v) => { const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event("change")); }; set("league-result-kind", "forfeit"); set("league-result-a", "Ben"); set("league-result-b", "Marc"); });
+  await sleep(200);
+  await page.evaluate(() => { const w = document.getElementById("league-result-winner"); w.value = "Ben"; document.getElementById("btn-league-result-save").click(); });
+  await sleep(500);
+  const tm2 = await page.evaluate((k) => { const l = JSON.parse(localStorage.getItem(k))[0]; const m = l.matches[l.matches.length - 1]; return { tmId: m.teamMatchId, open: l.teamMatches.filter((t) => !t.endedAt).map((t) => t.id) }; }, LKEY);
+  check("a typed-in forfeit between the two teams counts for their team match", tm2.tmId && tm2.open.indexOf(tm2.tmId) !== -1, tm2);
 
   check("no page errors", errors.length === 0, errors);
   await browser.close();

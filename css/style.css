@@ -9887,6 +9887,9 @@ body.network-guest-mode #header-group-start {
 
 .league-table-slot.is-occupied {
   border-color: var(--accent);
+  /* (its own height, not stretched to the next card's - a live table's
+     card is short) */
+  align-self: start;
 }
 
 .league-table-slot-heading {
@@ -13260,10 +13263,67 @@ body.network-guest-mode #league-add-member-contact-fields {
   gap: 10px;
   align-items: center;
 }
-.league-team-standings {
-  margin: 6px 0 14px;
-  padding-left: 0;
-  list-style: none;
+/* 🏆 Teams first: the team standings table above the players' */
+.league-team-standings-wrap {
+  margin: 6px 0 4px;
+}
+.league-team-standings-table td {
+  font-variant-numeric: tabular-nums;
+}
+.league-team-standings-table td.league-team-standings-name {
+  font-weight: 800;
+  font-size: 1.1rem;
+}
+.league-team-standings-table tbody tr:first-child td {
+  color: var(--accent);
+}
+
+/* A team match on a table card and above its board: the team score */
+.league-team-match-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.league-team-match-box.is-over {
+  border-color: var(--accent);
+}
+.league-team-match-score {
+  font-weight: 800;
+  font-size: 1.15rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.league-team-match-progress {
+  align-items: center;
+  gap: 10px;
+}
+.league-team-match-step {
+  min-width: 44px;
+  min-height: 44px;
+}
+.league-board-team-score {
+  text-align: center;
+  color: var(--accent);
+  font-size: clamp(1.2rem, 2.6vw, 1.8rem);
+  margin-bottom: 4px;
+}
+/* the team (and SL) under a league board's big name */
+.league-board-sub {
+  text-align: center;
+  color: var(--text-dim);
+  font-weight: 700;
+  font-size: clamp(0.95rem, 1.8vw, 1.2rem);
+  margin-top: -4px;
+}
+.league-line-up {
+  margin-left: auto;
+  min-width: 40px;
+}
+.league-line-up + .btn {
+  margin-left: 0;
 }
 .league-result-form {
   margin: 16px 0;

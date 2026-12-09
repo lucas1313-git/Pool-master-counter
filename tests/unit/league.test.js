@@ -78,3 +78,55 @@ test("a team's points are its members' points", () => {
   assert.equal(t.points, 4);
   assert.equal(L.leagueTeamForMember(l, "Cat").name, "Sharks");
 });
+
+// ---- Team matches (a team night on one table) ----
+const teamLeague = () => {
+  const l = { id: "t", members: ["Ann", "Ben", "Cat", "Dan", "Eve", "Fay"].map(member), deletedMatchIds: [],
+    teams: [{ id: "A", name: "Aces", memberNames: ["Ann", "Ben"] }, { id: "B", name: "Bulls", memberNames: ["Cat", "Dan"] }, { id: "C", name: "Cues", memberNames: ["Eve", "Fay"] }],
+    teamMatches: [{ id: "tm1", season: 1, week: 1, table: "1", teamA: "A", teamB: "B", planned: 2, startedAt: "2026-10-21T20:00:00.000Z", endedAt: null }],
+    matches: [] };
+  l.matches.push(match("Ann", "Cat", "Ann", 3, 0, { scoreA: 2, scoreB: 0, teamMatchId: "tm1" }));
+  return l;
+};
+test("a team match's score: individual matches won, racks, still going", () => {
+  const l = teamLeague();
+  const r = L.teamMatchResult(l, l.teamMatches[0]);
+  assert.deepEqual([r.winsA, r.winsB, r.racksA, r.racksB, r.played, r.planned, r.done, r.winner], [1, 0, 2, 0, 1, 2, false, null]);
+});
+test("an ended team match has a winner - or a tie", () => {
+  const l = teamLeague();
+  l.matches.push(match("Dan", "Ben", "Dan", 2, 1, { scoreA: 2, scoreB: 1, teamMatchId: "tm1" }));
+  l.teamMatches[0].endedAt = "2026-10-21T22:00:00.000Z";
+  assert.equal(L.teamMatchResult(l, l.teamMatches[0]).winner, "tie");
+  l.matches[1].winner = "Ben";
+  assert.equal(L.teamMatchResult(l, l.teamMatches[0]).winner, "A");
+});
+test("team standings: team matches won first, then individual matches, then points", () => {
+  const l = teamLeague();
+  l.matches.push(match("Ben", "Dan", "Ben", 2, 0, { scoreA: 2, scoreB: 0, teamMatchId: "tm1" }));
+  l.teamMatches[0].endedAt = "2026-10-21T22:00:00.000Z";
+  // a week-2 match for the Cues (no team match ended): individual wins only
+  l.matches.push(match("Eve", "Cat", "Eve", 3, 0, { scoreA: 2, scoreB: 0, week: 2 }));
+  l.matches.push(match("Fay", "Dan", "Fay", 3, 0, { scoreA: 2, scoreB: 0, week: 2 }));
+  l.matches.push(match("Eve", "Dan", "Eve", 3, 0, { scoreA: 2, scoreB: 0, week: 2 }));
+  const rows = L.leagueTeamStandings(l, 1);
+  assert.deepEqual(rows.map((r) => r.name + ":" + r.nightsWon + "-" + r.nightsLost + "/" + r.matchesWon + "-" + r.matchesLost + "/" + r.racksFor + "-" + r.racksAgainst), ["Aces:1-0/2-0/4-0", "Cues:0-0/3-0/6-0", "Bulls:0-1/0-5/0-10"]);
+  const week2 = L.leagueTeamStandings(l, 1, 2);
+  assert.equal(week2[0].name, "Cues");
+  assert.equal(week2.find((r) => r.name === "Aces").matchesWon, 0);
+  assert.deepEqual(L.leagueWeeksPlayed(l, 1), [1, 2]);
+});
+test("a week's player sums", () => {
+  const l = teamLeague();
+  l.matches.push(match("Ann", "Dan", "Dan", 0, 2, { week: 2 }));
+  assert.equal(L.leagueMatchSums(l, 1, 2).Ann.played, 1);
+  assert.equal(L.leagueMatchSums(l, 1, 1).Ann.won, 1);
+});
+test("merging keeps both devices' team matches, an ended copy winning", () => {
+  const a = teamLeague(), b = clone(a);
+  b.teamMatches[0].endedAt = "2026-10-21T22:00:00.000Z";
+  b.teamMatches.push({ id: "tm2", season: 1, week: 1, table: "2", teamA: "C", teamB: "B", planned: 2, startedAt: "2026-10-21T20:05:00.000Z", endedAt: null });
+  L.mergeLeagueInto(a, b);
+  assert.equal(a.teamMatches.length, 2);
+  assert.ok(a.teamMatches.find((t) => t.id === "tm1").endedAt);
+});
