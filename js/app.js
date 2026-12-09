@@ -3199,15 +3199,19 @@
       });
   }
 
+  // (the header's picker - ☰ Menu copies it - and 🌐 on the first "Let's play" window, the same list)
   function populateLanguageSelect() {
-    languageSelect.innerHTML = "";
-    LANG_MANIFEST.forEach(function (entry) {
-      var opt = document.createElement("option");
-      opt.value = entry.code;
-      opt.textContent = entry.flag + " " + entry.label;
-      languageSelect.appendChild(opt);
+    [languageSelect, document.getElementById("first-run-language")].forEach(function (sel) {
+      if (!sel) return;
+      sel.innerHTML = "";
+      LANG_MANIFEST.forEach(function (entry) {
+        var opt = document.createElement("option");
+        opt.value = entry.code;
+        opt.textContent = entry.flag + " " + entry.label;
+        sel.appendChild(opt);
+      });
+      sel.value = activeLanguageCode;
     });
-    languageSelect.value = activeLanguageCode;
   }
 
   // Loads the manifest, then English (always, as the fallback dict) and
@@ -3249,6 +3253,17 @@
     saveLanguageCodeToStorage(languageSelect.value);
     location.reload();
   });
+  // 🌐 on the first window: picked, kept, and the page again in it (the first window too - nothing typed yet
+  // is lost but the two names)
+  (function () {
+    var firstRunLanguage = document.getElementById("first-run-language");
+    if (!firstRunLanguage) return;
+    firstRunLanguage.addEventListener("change", function () {
+      if (firstRunLanguage.value === activeLanguageCode) return;
+      saveLanguageCodeToStorage(firstRunLanguage.value);
+      location.reload();
+    });
+  })();
 
   // ---------------------------------------------------------------------
   // DOM refs
@@ -8995,7 +9010,9 @@
         { icon: "🛠", key: "menu.manageSessions", feature: "onlineData", when: function () { return accountsHere; }, run: function () { closeBoardMenu(); location.href = "manage.html"; } },
         { icon: "🔊", key: "menu.sounds", feature: "looks", page: "sounds" },
         { icon: "🎨", key: "menu.theme", feature: "looks", select: "theme-select" },
-        { icon: "🌐", key: "menu.language", feature: "looks", select: "language-select" }
+        // (🌐 always here, whatever 🧩 Features hides - 2026-12-09, the review: in Basic, Gérard had no way to
+        // French but 🧩 Features itself)
+        { icon: "🌐", key: "menu.language", select: "language-select" }
       ] },
       { key: "menu.secData", items: [
         { icon: "💾", key: "menu.backup", feature: "backup", run: panel("backup-panel") },

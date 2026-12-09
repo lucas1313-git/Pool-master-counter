@@ -12976,6 +12976,38 @@ body.bar-mode .player-panel.card-v2 .player-name-text::after {
   font-size: clamp(1.6rem, 4vw, 2.2rem);
   color: var(--accent);
 }
+/* 🌐 the language first, big enough to find and tap (2026-12-09, the review: Gérard, 71, weak eyes) */
+.first-run-prefs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px 14px;
+}
+.lang-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+.lang-pick-icon {
+  font-size: 1.6rem;
+  line-height: 1;
+}
+.lang-pick-select {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 52px;
+  padding: 0 12px;
+  border-radius: 14px;
+  border: 2px solid var(--border);
+  background: var(--bg-panel);
+  color: var(--text);
+  font-size: 1.15rem;
+  font-weight: 700;
+}
 .first-run-names {
   display: flex;
   align-items: center;
