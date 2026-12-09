@@ -878,6 +878,12 @@ Not part of the app - helpers for testing and for running this machine's own cop
   board the button asked for; 🆕 New game starts a new one); last week's game - 🆕 New game first, a tap beside keeps
   it; the next popup's OK is OK again; ⚙️ Quick settings › 🍺 Bar mode keeps the game; no page errors.
   `node tests/probe_front_continue.js [screenshot dir]`.
+- **probe_names_fix.js** — ✏️ names that never glue and a typo fixed for real (2026-12-09, the review: "Marco" fixed
+  to "Mark" made a new player; "GérardRoger"), its own server on 4793, a phone: a new name typed over someone with
+  games asks ✏️ Rename / ⇄ sits in (Rename: the card, wins, games under the new name; sits in: the old player waiting
+  with theirs; Escape: nothing); the wizard's and the Players panel's Add on a name on the list empty the box and say
+  why (the wizard takes them in) - the next name never runs into it; the 👥 Players sheet says a Graveyard name in
+  words; no page errors. `node tests/probe_names_fix.js [screenshot dir]`.
 - **probe_night_play.js** — ▶ Play in 🧊 The night in 3D (2026-12-04, "what we need is the actual
   visualisations to be drawn progressively and animated"; "the 3d animation is going too fast"; then
   2026-12-05, game by game: "the 3d animation should show every game ... the game number ... 0 of 5 1 of

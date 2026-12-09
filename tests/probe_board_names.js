@@ -6,7 +6,8 @@
 //   "Maya" + Enter: the same seat renamed - no "Player 1" left on the roster, "Player 1 is Maya now.";
 // - "Player 2" → "Jordan", kept by a tap elsewhere;
 // - a number key while typing types (no rack scored); Escape puts the name back;
-// - a rack for Maya, then "Maia" over her: someone new sits in, Maya waits with her win;
+// - a rack for Maya, then "Maia" over her: asked (✏️ Rename / ⇄ sits in, since 2026-12-09) - ⇄: someone new sits in,
+//   Maya waits with her win;
 // - the usual name list under the box: those waiting (Maya), not those at the table; a pick sits Maya in for Jordan;
 // - a name already at the table: "… is already playing", nothing changes;
 // - 📋 Standings: "Maia and Maya are tied on 1 win.", each row's wins and losses ("Maya 1 W · 1 L");
@@ -131,8 +132,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await typeOver("Maia");
     await page.keyboard.press("Enter");
     await sleep(600);
+    // (2026-12-09, the review: a new name over someone with games is asked - ✏️ Rename (a typo) or ⇄ sits in;
+    // tests/probe_names_fix.js has the rename)
+    const asked = await page.evaluate(() => ({ open: !document.getElementById("confirm-modal-overlay").classList.contains("hidden"), ok: document.getElementById("btn-confirm-modal-ok").textContent, extra: document.getElementById("btn-confirm-modal-extra").textContent }));
+    check("...“Maia” over Maya (she has a game now): asked - " + asked.ok + " / " + asked.extra, asked.open && asked.ok === "✏️ Rename to Maia" && asked.extra === "⇄ Maia sits in", asked);
+    await page.click("#btn-confirm-modal-extra");
+    await sleep(600);
     b = await board();
-    check("...“Maia” over Maya (she has a game now): someone new sits in, Maya waits with her win - " + b.cards.join(" v ") + ", roster " + b.roster.join(", "),
+    check("...⇄ Maia sits in: someone new sits in, Maya waits with her win - " + b.cards.join(" v ") + ", roster " + b.roster.join(", "),
       b.cards.join() === "Maia,Jordan" && b.roster.indexOf("Maya") !== -1 && b.wins.Maya === 1 && b.roster.indexOf("Maia*") !== -1, b);
 
     // the usual name list: those waiting, not those at the table; a pick sits them in

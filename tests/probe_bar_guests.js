@@ -89,6 +89,11 @@ function game(winner, loser, minutesAgo) {
     await sleep(300);
     await ph.keyboard.type("Zed");
     await ph.keyboard.press("Enter");
+    // (Bob has games: asked since 2026-12-09 - ⇄ Zed sits in first, a name nothing like Bob's; Enter takes it)
+    await sleep(500);
+    const asked = await ph.evaluate(() => ({ open: !document.getElementById("confirm-modal-overlay").classList.contains("hidden"), ok: document.getElementById("btn-confirm-modal-ok").textContent }));
+    check("(“Zed” over Bob, who has games: asked, “⇄ Zed sits in” first)", asked.open && asked.ok === "⇄ Zed sits in", asked);
+    await ph.keyboard.press("Enter");
     await sleep(800);
     check("🕐 “Zed” typed over Bob (a name new here): a guest - “🕐 0/3” on his card, in barGuests", (await guests(ph)).join() === "zed" && (await tags(ph)).join() === "Ann:,Zed:🕐 0/3", { guests: await guests(ph), tags: await tags(ph) });
     if (OUT) { fs.mkdirSync(OUT, { recursive: true }); await ph.screenshot({ path: path.join(OUT, "bar_guest.png") }); }

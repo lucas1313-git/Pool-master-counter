@@ -4178,12 +4178,12 @@
     openConfirmModal(message, true, false);
   }
 
-  // Two named choices, one of which keeps things as they are (the front page's "▶ Continue / 🆕 New game" over a game
-  // on the board): the first button (Enter) runs onFirst, the second onSecond. A tap beside the popup and Escape always
-  // keep - onFirst, or onSecond when secondKeeps (the first button being the change) - never a change nobody chose.
-  function keepOrChangeModal(message, firstLabel, onFirst, secondLabel, onSecond, secondKeeps) {
+  // Two named choices, no Cancel (the front page's "▶ Continue / 🆕 New game" over a game on the board, the board's
+  // "✏️ Rename / ⇄ sits in"): the first button (Enter) runs onFirst, the second onSecond. A tap beside the popup and
+  // Escape run onDismiss - what keeps things as they are - or onFirst when there's none: never a change nobody chose.
+  function keepOrChangeModal(message, firstLabel, onFirst, secondLabel, onSecond, onDismiss) {
     confirmModalOnConfirm = onFirst;
-    confirmModalOnCancel = secondKeeps ? onSecond : onFirst;
+    confirmModalOnCancel = onDismiss || onFirst;
     confirmModalOnExtra = onSecond;
     btnConfirmModalOk.textContent = firstLabel;
     btnConfirmModalExtra.textContent = secondLabel;
@@ -6886,7 +6886,7 @@
     var placeholder = isPlaceholderName(player.name);
     // (🕐 a name new here, on the bar board: a guest of the night - barGuests)
     var newGuest = barMode && !known && !nameKnownHere(resolved);
-    if (!known && (placeholder || !boardNameHasRecord(player))) {
+    var rename = function () {
       var oldName = player.name;
       var error = renamePlayerEverywhere(oldName, resolved);
       if (error) {
@@ -6900,20 +6900,56 @@
       trackAction("player_renamed_on_board", function () { return { choice: placeholder ? "placeholder" : "regular" }; });
       renderAll();
       showBannerNotice(T("board.nameChanged", { old: oldName, name: player.name }));
+    };
+    var sitIn = function () {
+      var blocked = !other ? playerNameBlockedReason(resolved) : "";
+      if (blocked) {
+        showToast(playerNameBlockedText(resolved, blocked), "⚠️ ");
+        renderScoreboard();
+        return;
+      }
+      var drop = placeholder && !boardNameHasRecord(player);
+      if (newGuest) markBarGuest(resolved);
+      var into = other || addPlayerByHand(resolved);
+      if (!into) { if (newGuest) unmarkBarGuest(resolved); renderScoreboard(); return; }
+      swapSeat(player.id, into.id);
+      if (drop) removePlayer(player.id);
+    };
+    if (!known && (placeholder || !boardNameHasRecord(player))) {
+      rename();
       return;
     }
-    var blocked = !other ? playerNameBlockedReason(resolved) : "";
-    if (blocked) {
-      showToast(blocked, "⚠️ ");
+    if (!known) {
+      // A new name over someone with games: asked (2026-12-09, the review: Kayla fixed "Marco" to "Mark" after two
+      // racks and got a new player - the racks stayed with the typo, and Winner Stays later rotated the typo back onto
+      // the table). ✏️ Rename: a typo fixed - the same player, their games, stats and rating with the new name; ⇄ sits
+      // in: someone new at the table, as before. First (Enter) the likelier one: Rename for a name a slip away from the
+      // old one ("Marco" → "Mark", "Ana" → "Anna"), sits in otherwise (a newcomer typed over the loser's card, the bar
+      // board's every evening). A tap beside or Escape: nothing changes.
       renderScoreboard();
+      var askRename = [T("board.renameIt", { name: resolved }), rename], askSitIn = [T("board.sitsIn", { name: resolved }), sitIn];
+      var order = nameLooksLikeSlip(player.name, resolved) ? [askRename, askSitIn] : [askSitIn, askRename];
+      keepOrChangeModal(T("board.renameOrSitIn", { old: player.name, name: resolved }), order[0][0], order[0][1], order[1][0], order[1][1], renderScoreboard);
       return;
     }
-    var drop = placeholder && !boardNameHasRecord(player);
-    if (newGuest) markBarGuest(resolved);
-    var into = other || addPlayerByHand(resolved);
-    if (!into) { if (newGuest) unmarkBarGuest(resolved); renderScoreboard(); return; }
-    swapSeat(player.id, into.id);
-    if (drop) removePlayer(player.id);
+    sitIn();
+  }
+  // Two names a slip of the fingers apart - a letter or two changed, added or left out, accents and case aside
+  // ("Marco"/"Mark", "Ana"/"Anna", "Gerard"/"Gérard"), or one the start of the other ("Big"/"Big Mike"): the edit
+  // distance of their name keys at most 2, and at most half the shorter one ("Bob"/"Zed" is 3 - someone else)
+  function nameLooksLikeSlip(a, b) {
+    var x = normalizeNameKey(a), y = normalizeNameKey(b);
+    if (!x || !y) return false;
+    if (x.indexOf(y) === 0 || y.indexOf(x) === 0) return true;
+    var prev = [], cur, i, j;
+    for (j = 0; j <= y.length; j++) prev[j] = j;
+    for (i = 1; i <= x.length; i++) {
+      cur = [i];
+      for (j = 1; j <= y.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (x.charAt(i - 1) === y.charAt(j - 1) ? 0 : 1));
+      prev = cur;
+    }
+    var d = prev[y.length];
+    return d <= 2 && d <= Math.min(x.length, y.length) / 2;
   }
   // 🏛 renamed on the board in a Club: its roster entry renamed too (a placeholder put on the roster), or the name
   // put on it
@@ -10054,7 +10090,7 @@
         keepOrChangeModal(T("start.gameGoing", { score: going.score }), T("start.continue"), keep, T("start.newGame"), fresh);
       } else {
         var day = going.when.toLocaleDateString(reportLocale(), { weekday: "short", day: "numeric", month: "short" });
-        keepOrChangeModal(T("start.gameGoingOld", { score: going.score, date: day }), T("start.newGame"), fresh, T("start.continue"), keep, true);
+        keepOrChangeModal(T("start.gameGoingOld", { score: going.score, date: day }), T("start.newGame"), fresh, T("start.continue"), keep, keep);
       }
       return;
     }
@@ -10534,7 +10570,9 @@
       var existingId = getPlayerIdByName(resolvePlayerName(raw));
       var blocked = existingId ? null : playerNameBlockedReason(raw);
       if (blocked) {
-        showToast(blocked, "👥 ");
+        // (emptied: the next name never runs into it - addTakenName)
+        input.value = "";
+        showToast(playerNameBlockedText(raw, blocked), "👥 ");
         return;
       }
       if (!existingId && !addPlayerByHand(raw)) return;
@@ -11032,14 +11070,20 @@
     if (isPlayerGraveyarded(resolvePlayerName(name))) return "graveyard";
     return null;
   }
+  // playerNameBlockedReason said in words (never the bare "graveyard" - the 👥 Players sheet and the board showed it)
+  function playerNameBlockedText(name, reason) {
+    return T(reason === "graveyard" ? "players.graveyardedNameHint" : "players.duplicateNameHint", { name: capitalizeName(String(name || "").trim()) });
+  }
 
   // Live-updates the Add button + the red requirement note as the name
-  // field changes, so a duplicate (or empty) name can never be submitted.
-  // The note only shows when there's an actual conflict to report.
+  // field changes. The note only shows when there's an actual conflict to
+  // report; Add stays usable then (2026-12-09, the review: greyed, with the
+  // name left in the box, the next name typed ran into it - "GérardRoger"),
+  // and a press on it empties the box and says why (addTakenName).
   function validateNewPlayerNameInput() {
     var trimmed = newPlayerName.value.trim();
     var reason = trimmed ? playerNameBlockedReason(trimmed) : null;
-    btnAddPlayer.disabled = !trimmed || !!reason;
+    btnAddPlayer.disabled = !trimmed;
     if (reason) {
       newPlayerNameRequirement.textContent = T(
         reason === "graveyard" ? "players.graveyardedNameHint" : "players.duplicateNameHint",
@@ -28412,7 +28456,7 @@
   function validateWizardNewPlayerNameInput() {
     var trimmed = wizardNewPlayerName.value.trim();
     var reason = trimmed ? playerNameBlockedReason(trimmed) : null;
-    btnWizardAddPlayer.disabled = !trimmed || !!reason;
+    btnWizardAddPlayer.disabled = !trimmed; // (a taken name: addTakenName - see validateNewPlayerNameInput)
     if (reason) {
       wizardNewPlayerNameRequirement.textContent = T(
         reason === "graveyard" ? "players.graveyardedNameHint" : "players.duplicateNameHint",
@@ -49365,11 +49409,31 @@
     return contactSheetVisibleNames();
   });
 
+  // A taken name pressed Add (or Enter) in an add box (2026-12-09, the review: Gérard typed "Gérard", already on the
+  // list, then "Roger" - and "GérardRoger" was created): the box emptied, so the next name never runs into it, and
+  // why said - on the list already (sitIn: what the box does with them then - the wizard sits them down for
+  // tonight), or in the Graveyard (brought back from there, never by typing).
+  function addTakenName(input, reason, validate, sitIn) {
+    var typed = input.value.trim();
+    input.value = "";
+    validate();
+    var existing = reason === "duplicate" ? getPlayer(getPlayerIdByName(resolvePlayerName(typed))) : null;
+    if (existing && sitIn && sitIn(existing)) showToast(T("players.alreadyOnListIn", { name: existing.name }), "👥 ");
+    else showToast(playerNameBlockedText(typed, reason), "⚠️ ");
+    renderAll();
+    try { input.focus({ preventScroll: true }); } catch (e) {}
+  }
+
   addPlayerForm.addEventListener("submit", function (e) {
     e.preventDefault();
     var trimmed = newPlayerName.value.trim();
-    if (!trimmed || playerNameBlockedReason(trimmed)) {
+    if (!trimmed) {
       validateNewPlayerNameInput();
+      return;
+    }
+    var taken = playerNameBlockedReason(trimmed);
+    if (taken) {
+      addTakenName(newPlayerName, taken, validateNewPlayerNameInput, null);
       return;
     }
     var starting = parseStartingRatingInput(newPlayerRatingInput);
@@ -52388,8 +52452,23 @@
   wizardAddPlayerForm.addEventListener("submit", function (e) {
     e.preventDefault();
     var trimmed = wizardNewPlayerName.value.trim();
-    if (!trimmed || playerNameBlockedReason(trimmed)) {
+    if (!trimmed) {
       validateWizardNewPlayerNameInput();
+      return;
+    }
+    var taken = playerNameBlockedReason(trimmed);
+    if (taken) {
+      // (on the list already: in for tonight, as the wizard's Add does for someone new - Playing, or in the line
+      // with Winner Stays and two at the table)
+      addTakenName(wizardNewPlayerName, taken, validateWizardNewPlayerNameInput, function (p) {
+        if (!p.playing && !(state.currentGame.queueEnabled && activePlayers().length >= 2)) {
+          p.playing = true;
+          if (!p.teamId) p.teamId = "A";
+          delete p.away;
+          saveState();
+        }
+        return true;
+      });
       return;
     }
     var starting = parseStartingRatingInput(wizardNewPlayerRatingInput);

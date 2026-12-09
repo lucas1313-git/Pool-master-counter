@@ -98,7 +98,7 @@ function teamPoints() {
   check("the top bar: ⚙️ Quick settings and 🔍 Show all beside it (and the line), its drop-down closed", JSON.stringify(barButtons) === '["btn-quick-settings","btn-board-show-all"]' && /Quick settings/.test(await page.evaluate(() => document.getElementById("btn-quick-settings").textContent)) && !closed.open && closed.expanded === "false", { barButtons, closed });
   await page.click("#btn-quick-settings");
   const opened = await panel();
-  check("...opened: (🎤 Voice Control first, where speech is understood) ☰ Menu, ↩ Undo, 👥 Players, 📋 Current Session, 🎱 Current game settings, 🎱 Winner Stays", opened.open && opened.expanded === "true" && opened.items.join("|").replace(/^🎤 Voice Control\|/, "") === "☰Menu|↩ Undo|👥Players|📋Current Session|🎱Current game settings|🎱 Winner Stays - the loser goes to the back of the line", opened);
+  check("...opened: (🎤 Voice Control first, where speech is understood) ☰ Menu, ↩ Undo, 👥 Players, 🍺 Bar mode, 📋 Current Session, 🎱 Current game settings, 🎱 Winner Stays", opened.open && opened.expanded === "true" && opened.items.join("|").replace(/^🎤 Voice Control\|/, "").replace(/\|⏹ Stop the race$/, "") === "☰Menu|↩ Undo|👥Players|🍺Bar mode|📋Current Session|🎱Current game settings|🎱 Winner Stays - the loser goes to the back of the line", opened);
   const mic = await page.evaluate(() => document.getElementById("btn-voice-hold").textContent.trim());
   check("...🎤 says \"🎤 Voice Control\" there (shown where speech is understood)", mic === "🎤 Voice Control", mic);
   if (OUT) await page.screenshot({ path: path.join(OUT, "board_quick_settings.png") });
