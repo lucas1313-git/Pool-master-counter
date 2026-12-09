@@ -1085,21 +1085,25 @@ export interface HeldImportRow {
   import_id: string;
   recorded_by: string | null;
   games: number;
+  held: number;
   first_at: number;
   last_at: number;
   sent_at: number;
 }
 
-/** The backups ⏳ waiting for a Club's owner, one row per import: who sent it, its games' dates, how many. */
-export async function heldImports(db: SqlDatabase, spaceId: string): Promise<HeldImportRow[]> {
+/**
+ * The backups merged into a Club, one row per import (its games not taken back): who sent it, its games' dates, how
+ * many, how many ⏳ wait for the owner - `onlyHeld`: the ones waiting (the owner's "Imports to approve").
+ */
+export async function clubImports(db: SqlDatabase, spaceId: string, onlyHeld: boolean): Promise<HeldImportRow[]> {
   const { results } = await db
     .prepare(
-      `SELECT g.import_id, MIN(g.recorded_by) AS recorded_by, COUNT(*) AS games, MIN(g.played_at) AS first_at, MAX(g.played_at) AS last_at,
-         MIN(g.recorded_at) AS sent_at
-       FROM games g WHERE g.space_id = ?1 AND g.held = 'import' AND g.voided_at IS NULL AND g.import_id IS NOT NULL
+      `SELECT g.import_id, MIN(g.recorded_by) AS recorded_by, COUNT(*) AS games, SUM(CASE WHEN g.held = 'import' THEN 1 ELSE 0 END) AS held,
+         MIN(g.played_at) AS first_at, MAX(g.played_at) AS last_at, MIN(g.recorded_at) AS sent_at
+       FROM games g WHERE g.space_id = ?1 AND g.voided_at IS NULL AND g.import_id IS NOT NULL AND (?2 = 0 OR g.held = 'import')
        GROUP BY g.import_id ORDER BY sent_at LIMIT 100`,
     )
-    .bind(spaceId)
+    .bind(spaceId, onlyHeld ? 1 : 0)
     .all<HeldImportRow>();
   return results;
 }

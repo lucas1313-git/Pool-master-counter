@@ -474,9 +474,10 @@ export function readGame(body: JsonObject, now: number): GameInput {
   };
 }
 
+/** The device's time zone: an IANA name's shape, or 400; one this runtime doesn't know is left out (never a real game refused for it). */
 function readTimeZone(body: JsonObject): string | null {
-  if (body.timeZone === undefined || body.timeZone === null) return null;
-  const tz = cleanTimeZone(body.timeZone);
-  if (tz === null) throw invalidInput('timeZone', 'timeZone is an IANA time zone, e.g. "America/Toronto".');
-  return tz;
+  const v = body.timeZone;
+  if (v === undefined || v === null) return null;
+  if (typeof v !== 'string' || v.length === 0 || v.length > 64 || !/^[A-Za-z0-9_+\-/]+$/.test(v)) throw invalidInput('timeZone', 'timeZone is an IANA time zone, e.g. "America/Toronto".');
+  return cleanTimeZone(v);
 }

@@ -71,7 +71,8 @@ import {
   type GamePick,
   heldGameIds,
   heldGames,
-  heldImports,
+  clubImports,
+  type HeldImportRow,
   openVoidRequest,
   openVoidRequests,
   recordChanges,
@@ -1276,28 +1277,40 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     if (!t.can(a, 'owner')) throw forbidden("Only the Club's owner or a super manager decides on games waiting for them.");
   }
 
+  async function importsJson(c: Ctx, rows: HeldImportRow[]) {
+    const names = await userNames(db(c), rows.map((i) => i.recorded_by));
+    return rows.map((i) => ({
+      importId: i.import_id,
+      uploadedBy: i.recorded_by ? { userId: i.recorded_by, name: names.get(i.recorded_by) ?? '' } : null,
+      games: i.games,
+      held: i.held,
+      firstPlayedAt: i.first_at,
+      lastPlayedAt: i.last_at,
+      sentAt: i.sent_at,
+    }));
+  }
+
   // GET /spaces/:spaceId/held-games - ⏳ what waits for the owner: { late: [game] (late and burst ones, oldest sent
-  // first, ≤ 200), imports: [{ importId, uploadedBy, games, firstPlayedAt, lastPlayedAt, sentAt }] }. The owner and
-  // super managers (403 for the others).
+  // first, ≤ 200), imports: [{ importId, uploadedBy, games, held, firstPlayedAt, lastPlayedAt, sentAt }] }. The owner
+  // and super managers (403 for the others).
   app.get('/spaces/:spaceId/held-games', async (c) => {
     const who = await t.signedIn(c);
     await t.readLimits(c, who);
     const a = await t.access(c, who);
     heldOwner(a);
     const late = await heldGames(db(c), a.space.id, MAX_HELD_LISTED);
-    const imports = await heldImports(db(c), a.space.id);
-    const names = await userNames(db(c), imports.map((i) => i.recorded_by));
-    return c.json({
-      late: await gamesJson(db(c), late, gameView(a)),
-      imports: imports.map((i) => ({
-        importId: i.import_id,
-        uploadedBy: i.recorded_by ? { userId: i.recorded_by, name: names.get(i.recorded_by) ?? '' } : null,
-        games: i.games,
-        firstPlayedAt: i.first_at,
-        lastPlayedAt: i.last_at,
-        sentAt: i.sent_at,
-      })),
-    });
+    return c.json({ late: await gamesJson(db(c), late, gameView(a)), imports: await importsJson(c, await clubImports(db(c), a.space.id, true)) });
+  });
+
+  // GET /spaces/:spaceId/game-imports - the backups merged into the Club (games not taken back), for 🧹 Clean up's
+  // "from a backup": { imports: [{ importId, uploadedBy, games, held, firstPlayedAt, lastPlayedAt, sentAt }] }. The
+  // owner, managers and super managers.
+  app.get('/spaces/:spaceId/game-imports', async (c) => {
+    const who = await t.signedIn(c);
+    await t.readLimits(c, who);
+    const a = await t.access(c, who);
+    t.need(a, 'write');
+    return c.json({ imports: await importsJson(c, await clubImports(db(c), a.space.id, false)) });
   });
 
   // POST /spaces/:spaceId/held-games/count { gameIds } | { importId } - ⏳ Count them: they count from now on (as the

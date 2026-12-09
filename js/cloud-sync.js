@@ -2145,8 +2145,17 @@
         return g ? idOf(g.id) : null;
       });
     },
-    voidGame: function (spaceId, gameId) {
-      return call("POST", clubPath(spaceId, "/games/" + encodeURIComponent(gameId) + "/void"), {});
+    // a take-back, with why (2026-12-09: "board:undo", "board:fix", "board:winner", "board:reset" - the server needs one)
+    // -> { requested: true, needs } when it waits for a manager (202: not this account's to take back alone), else
+    // { requested: false }. A server from before then refuses the reason field: it's sent again without one.
+    voidGame: function (spaceId, gameId, reason) {
+      var p = clubPath(spaceId, "/games/" + encodeURIComponent(gameId) + "/void");
+      var asked = function (d) { return { requested: !!(d && d.requested === true), needs: d && d.needs === "owner" ? "owner" : "manager" }; };
+      if (!reason) return call("POST", p, {}).then(asked);
+      return call("POST", p, { reason: reason }).then(asked, function (err) {
+        if (err && err.status === 400 && err.field === "reason" && err.code === "invalid_input") return call("POST", p, {}).then(asked);
+        throw err;
+      });
     },
     // a Club's Leaderboard over [from, to) (this Club's, or `spaceId`'s - one of mine) - each player's games for the
     // other ranking methods with it, and `club`: the rating from that Club's games alone (null from a server before it)

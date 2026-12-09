@@ -33,7 +33,8 @@
 //   sentence(el, key, english, vars) (who() values in <bdi>), sayAttr(el, attr, key, english, vars),
 //   words(err, ctx) → [key, english, vars], note(statusEl, kind, words), busy(btn, on), day(ms), moment(ms),
 //   poolDay("YYYY-MM-DD"), serial(s) → "C-000123"|null, copyText(text, node, done(ok)),
-//   roleBadge(role), stateBadge(status), personName(p), eventLine(event) → <li>, confirm(placeAfter, opts),
+//   roleBadge(role), stateBadge(status), personName(p), eventLine(event) → <li>, flagBadge(code, flagDetails) → <span>|null,
+//   confirm(placeAfter, opts),
 //   closeConfirm(), toSignIn(), spaceId(id) → id|null, path(...segments), onLanguage (a page's own, after the words),
 //   panel(card, opts) → { open(id, note), reload(), note(kind, words), view(), id() }
 // }
@@ -256,7 +257,8 @@
 
   // ---- "are you sure?", in the page, right after placeAfter (one at a time) ----
   // opts: { words: [key, english, vars], yes: [key, english], danger (true unless false), typeName (the text to
-  //   type first), body (a node under the question - e.g. what an import's merge will do), onYes() → Promise }
+  //   type first), body (a node under the question - e.g. what an import's merge will do), needs ({ input, ok() }: a
+  //   field in the body to fill first - a take-back's reason), onYes() → Promise }
   var openBox = null;
   function closeConfirm() {
     if (openBox && openBox.parentNode) openBox.parentNode.removeChild(openBox);
@@ -294,10 +296,14 @@
     var no = button("small-btn", "manage.cancel", "Cancel");
     add(row, yes, no);
     box.appendChild(row);
-    var matches = function () { return !input || norm(input.value).toLowerCase() === norm(o.typeName).toLowerCase(); };
+    var matches = function () { return (!o.needs || o.needs.ok()) && (!input || norm(input.value).toLowerCase() === norm(o.typeName).toLowerCase()); };
     if (input) {
       yes.disabled = true;
       input.addEventListener("input", function () { yes.disabled = !matches(); });
+    }
+    if (o.needs) {
+      yes.disabled = !matches();
+      o.needs.input.addEventListener("input", function () { yes.disabled = !matches(); });
     }
     var done = function () {
       closeConfirm();
@@ -317,7 +323,7 @@
     });
     placeAfter.parentNode.insertBefore(box, placeAfter.nextSibling);
     openBox = box;
-    (input || yes).focus();
+    (input || (o.needs && o.needs.input) || yes).focus();
     return box;
   }
 
@@ -405,6 +411,114 @@
     li.appendChild(t);
     return li;
   }
+
+  // ---- ↩ a Club's games in words (2026-12-09, the signed-in night test: "Raf took back a game" - which, whose, why?
+  // accounts/src/game-events.ts hangs the game's players, date, reason and role on each event as ev.info) ----
+  // A take-back's reason: the scoreboard's and the owner's codes in words, anything else as typed (a name-like <bdi>).
+  var REASONS = {
+    "board:undo": ["manage.reasonUndo", "↩ Undo on the scoreboard"],
+    "board:fix": ["manage.reasonFix", "✏️ a score fixed on the scoreboard"],
+    "board:winner": ["manage.reasonWinner", "✏️ another winner on the scoreboard"],
+    "board:reset": ["manage.reasonReset", "the scoreboard's games reset"],
+    "held:late": ["manage.reasonHeldLate", "⏳ sent too late, not counted"],
+    "held:burst": ["manage.reasonHeldBurst", "⏳ too many in an hour, not counted"],
+    "held:import": ["manage.reasonHeldImport", "⏳ a backup not approved"]
+  };
+  function reasonWords(r) {
+    if (typeof r !== "string" || !r) return words_("manage.reasonNone", "no reason given");
+    return Object.prototype.hasOwnProperty.call(REASONS, r) ? words_(REASONS[r][0], REASONS[r][1]) : who(r);
+  }
+  // ⏳ why a game waits for the Club's owner
+  var HELD = {
+    late: ["manage.heldLate", "⏳ Sent late - waiting for the owner"],
+    burst: ["manage.heldBurst", "⏳ Over 60 in an hour - waiting for the owner"],
+    "import": ["manage.heldImport", "⏳ From a backup - waiting for the owner"]
+  };
+  function heldBadge(h) {
+    return Object.prototype.hasOwnProperty.call(HELD, h) ? say(el("span", "badge state-pending"), HELD[h][0], HELD[h][1]) : null;
+  }
+  // a time of day ("3:33 AM"); another day than `sameDayAs`: with its date
+  function clock(ms, sameDayAs) {
+    if (typeof ms !== "number") return "";
+    if (typeof sameDayAs === "number" && new Date(ms).toDateString() !== new Date(sameDayAs).toDateString()) return moment(ms);
+    return fmt(ms, { hour: "numeric", minute: "2-digit" });
+  }
+  // an event's game: its winners, its losers (with the score after them when both are known)
+  function infoGame(info) {
+    var list = info && Array.isArray(info.players) ? info.players.filter(function (p) { return p && typeof p.name === "string"; }) : [];
+    var w = list.filter(function (p) { return p.won === true; }), l = list.filter(function (p) { return p.won !== true; });
+    if (!w.length || !l.length) return null;
+    var names = function (side) { return side.map(function (p) { return p.name; }).join(", "); };
+    var score = typeof w[0].score === "number" && typeof l[0].score === "number" ? " " + w[0].score + "–" + l[0].score : "";
+    return { winners: who(names(w)), losers: who(names(l) + score), when: typeof info.playedAt === "number" ? moment(info.playedAt) : "" };
+  }
+  function gameVars(ev, someone, more) {
+    var g = infoGame(ev.info);
+    if (!g) return null;
+    var vars = { actor: someone(ev.actor), winners: g.winners, losers: g.losers, when: g.when };
+    Object.keys(more || {}).forEach(function (k) { vars[k] = more[k]; });
+    return vars;
+  }
+  EVENT_INFO.game_recorded = function (ev, someone) {
+    var v = gameVars(ev, someone);
+    if (!v) return null;
+    return ev.info.held ? ["manage.evGameRecordedHeld", "{{actor}} recorded a game played {{when}}: {{winners}} beat {{losers}} - ⏳ waiting for the owner", v]
+      : ["manage.evGameRecordedInfo", "{{actor}} recorded a game: {{winners}} beat {{losers}}", v];
+  };
+  EVENT_INFO.game_voided = function (ev, someone) {
+    var v = gameVars(ev, someone, { reason: reasonWords(ev.info.reason) });
+    return v && ["manage.evGameVoidedInfo", "{{actor}} took back a game ({{winners}} beat {{losers}}, {{when}}) · {{reason}}", v];
+  };
+  EVENT_INFO.game_restored = function (ev, someone) {
+    var v = gameVars(ev, someone);
+    return v && ["manage.evGameRestoredInfo", "{{actor}} put back a game ({{winners}} beat {{losers}}, {{when}})", v];
+  };
+  EVENT_INFO.game_void_requested = function (ev, someone) {
+    var v = gameVars(ev, someone, { reason: reasonWords(ev.info.reason) });
+    return v && ["manage.evVoidAskedInfo", "{{actor}} asked to take back a game ({{winners}} beat {{losers}}, {{when}}) · {{reason}}", v];
+  };
+  EVENT_INFO.game_void_approved = function (ev, someone) {
+    var v = gameVars(ev, someone, { requester: someone(ev.info.requester), reason: reasonWords(ev.info.reason) });
+    return v && ["manage.evVoidApprovedInfo", "{{actor}} took back a game {{requester}} asked about ({{winners}} beat {{losers}}, {{when}}) · {{reason}}", v];
+  };
+  EVENT_INFO.game_void_declined = function (ev, someone) {
+    var v = gameVars(ev, someone, { requester: someone(ev.info.requester) });
+    return v && ["manage.evVoidDeclinedInfo", "{{actor}} kept a game {{requester}} asked to take back ({{winners}} beat {{losers}}, {{when}})", v];
+  };
+  // (their plain lines, when the server says no more - a game since purged, an older server)
+  EVENTS.game_recorded = ["manage.evGameRecorded", "{{actor}} recorded a game"];
+  EVENTS.game_restored = ["manage.evGameRestored", "{{actor}} put back a game that was taken back"];
+  EVENTS.game_void_requested = ["manage.evVoidAsked", "{{actor}} asked to take back a game"];
+  EVENTS.game_void_approved = ["manage.evVoidApproved", "{{actor}} took back a game, as asked"];
+  EVENTS.game_void_declined = ["manage.evVoidDeclined", "{{actor}} kept a game someone asked to take back"];
+  EVENTS.held_games_counted = ["manage.evHeldCounted", "{{actor}} counted games that waited for the owner"];
+  EVENTS.held_games_taken_back = ["manage.evHeldTakenBack", "{{actor}} took back games that waited for the owner"];
+  BY_DETAIL.club_player_added["import"] = ["manage.evPlayerAddedImport", "{{actor}} added a player from a backup"];
+
+  // 🚩 what some flags say beyond their code (GET /admin/spaces and a super manager's GET /spaces/:id flagDetails -
+  // accounts/src/club-store.ts clubFlagDetails): a badge, or null for a flag this doesn't say
+  function flagBadge(code, details) {
+    var d = details && typeof details === "object" && details[code] && typeof details[code] === "object" ? details[code] : null;
+    if (code === "backdated") {
+      var names = d && Array.isArray(d.recorders) ? d.recorders.filter(function (n) { return typeof n === "string" && n; }) : [];
+      var n = d ? Number(d.count) || 0 : 0;
+      return names.length ? sentence(el("span", "badge all-flag"), "manage.flagBackdated", "🚩 Games dated before the Club existed: {{n}}, recorded by {{names}}", { n: n, names: who(names.join(", ")) })
+        : say(el("span", "badge all-flag"), "manage.flagBackdatedCount", "🚩 Games dated before the Club existed: {{n}}", { n: n });
+    }
+    if (code === "held_games") {
+      return say(el("span", "badge state-pending"), "manage.flagHeldGames", "⏳ Waiting for the owner: {{n}} (late {{late}}, bursts {{burst}}, backups {{imports}})",
+        { n: d ? Number(d.count) || 0 : 0, late: d ? Number(d.late) || 0 : 0, burst: d ? Number(d.burst) || 0 : 0, imports: d ? Number(d["import"]) || 0 : 0 });
+    }
+    return null;
+  }
+  // (the others, on a Club's own page - manage.html's 🌐 All Clubs says them the same way, ALL_FLAGS)
+  var FLAG_WORDS = {
+    no_contacts: ["manage.flagNoContacts", "🚩 No contact details"],
+    burst: ["manage.flagBurst", "🚩 Many games in one hour"],
+    one_winner: ["manage.flagOneWinner", "🚩 One player wins almost everything"],
+    isolated: ["manage.flagIsolated", "🚩 Nobody plays anywhere else"],
+    new_busy: ["manage.flagNewBusy", "🚩 New and very busy"]
+  };
 
   // ---- what a session's players are called on its scoreboard: the "players" of its state document ----
   // (a value written by another manager's app: only its players' names are read, checked one by one)
@@ -630,6 +744,9 @@
     // its Leaderboard (read when asked for); the add-player and new-session forms kept while the Club is open
     var players = null, sessions = null, sessionsCursor = null, openGames = {}, board = null, boardOpen = false;
     var addForm = null, sessionForm = null, clubTicket = 0;
+    // ↩ take-backs waiting for this account's answer (GET void-requests), ⏳ what waits for the owner (GET held-games),
+    // the sessions with no counted game shown or not, 🧹 Clean up's form (2026-12-09)
+    var voidAsks = null, held = null, showEmpty = false, cleanForm = null;
 
     var head = el("div", "space-head");
     var nav = el("div", "toolbar");
@@ -786,6 +903,11 @@
       // (⏳ / 🚫 its games and ratings - 2026-12-09: a new Club counts once a super manager approves it)
       if (v.ratingsMode === "pending") add(facts, say(el("span", "badge state-pending"), "manage.ratingsPending", "⏳ Waiting for approval: games don't count for ratings yet"));
       else if (v.ratingsMode === "excluded") add(facts, say(el("span", "badge state-denied"), "manage.ratingsExcluded", "🚫 Not counted for ratings"));
+      // (🚩 a super manager's - GET /spaces/:id gives them flags and flagDetails, as 🌐 All Clubs does: 2026-12-09)
+      (Array.isArray(v.flags) ? v.flags : []).forEach(function (f) {
+        var b = flagBadge(f, v.flagDetails) || (Object.prototype.hasOwnProperty.call(FLAG_WORDS, f) ? say(el("span", "badge all-flag"), FLAG_WORDS[f][0], FLAG_WORDS[f][1]) : null);
+        if (b) add(facts, b);
+      });
       renderYou(v, c);
       renderRequests(v, c);
       renderRoster(v, c);
@@ -924,7 +1046,24 @@
     function loadClub() {
       if (!view || typeof view.deletedAt === "number") return Promise.resolve();
       var mine = ++clubTicket;
-      return Promise.all([loadPlayers(mine), loadSessions(false, mine), boardOpen ? loadBoard(null, mine) : null]);
+      return Promise.all([loadPlayers(mine), loadSessions(false, mine), boardOpen ? loadBoard(null, mine) : null, loadTrust(mine)]);
+    }
+    // ↩ the take-backs this account decides (owner, managers) and ⏳ the games waiting for the owner (the owner, super
+    // managers) - drawn at the top of Sessions and games
+    function loadTrust(mine) {
+      var space = id, c = caps(view);
+      mine = mine || clubTicket;
+      var asks = c.members ? A.api("GET", path("spaces", space, "void-requests")) : Promise.resolve(null);
+      var waits = c.owner ? A.api("GET", path("spaces", space, "held-games")) : Promise.resolve(null);
+      return Promise.all([asks, waits]).then(function (r) {
+        if (!current(mine, space)) return;
+        voidAsks = r[0] && r[0].ok && Array.isArray(r[0].data.requests) ? r[0].data.requests.filter(function (q) { return q && isId(q.id) && q.game && isId(q.game.id); }) : [];
+        held = r[1] && r[1].ok && r[1].data ? {
+          late: (Array.isArray(r[1].data.late) ? r[1].data.late : []).filter(function (g) { return g && isId(g.id); }),
+          imports: (Array.isArray(r[1].data.imports) ? r[1].data.imports : []).filter(function (i) { return i && isId(i.importId); })
+        } : null;
+        renderSessions(view, caps(view));
+      });
     }
     function current(mine, space) { return mine === clubTicket && space === id; }
     function loadPlayers(mine) {
@@ -1379,17 +1518,282 @@
       b.sec.hidden = c.dead;
       if (b.sec.hidden) return;
       body.appendChild(say(el("p", "help"), "manage.sessionsHelp", "Each day or event of play in this Club, with its games."));
+      // (first what waits for an answer: take-backs asked for, ⏳ games waiting for the owner)
+      if (c.members && voidAsks && voidAsks.length) body.appendChild(voidAsksList(c));
+      if (c.owner && held && held.late.length) body.appendChild(heldLateList(c));
+      if (c.owner && held && held.imports.length) body.appendChild(heldImportsList(c));
       if (c.members) body.appendChild(newSessionForm());
+      if (c.members) body.appendChild(cleanUpBox());
       if (sessions === null) { body.appendChild(say(el("p", "empty"), "acct.loading", "Loading…")); return; }
       if (!sessions.length) { body.appendChild(say(el("p", "empty"), "manage.sessionsEmpty", "No sessions yet: the first game recorded starts one.")); return; }
-      var ul = el("ul", "rows sessions");
-      sessions.forEach(function (s) { ul.appendChild(sessionRow(s, c)); });
-      body.appendChild(ul);
+      // (2026-12-09, A12.3: a session with no game that counts - all taken back, or waiting - hidden unless asked for)
+      var shown = sessions.filter(function (s) { return showEmpty || Number(s.gameCount) > 0 || openGames[s.id]; });
+      var hidden = sessions.length - shown.length;
+      if (shown.length) {
+        var ul = el("ul", "rows sessions");
+        shown.forEach(function (s) { ul.appendChild(sessionRow(s, c)); });
+        body.appendChild(ul);
+      } else body.appendChild(say(el("p", "empty"), "manage.sessionsAllEmpty", "No session has a game that counts."));
+      var foot = el("div", "row-actions");
+      if (hidden || showEmpty) {
+        var empties = showEmpty ? button("small-btn", "manage.hideEmptySessions", "Hide empty sessions")
+          : say(el("button", "small-btn"), hidden === 1 ? "manage.showEmptySessionOne" : "manage.showEmptySessions", hidden === 1 ? "Show the empty session" : "Show empty sessions ({{n}})", { n: hidden });
+        empties.type = "button";
+        empties.setAttribute("aria-pressed", showEmpty ? "true" : "false");
+        empties.addEventListener("click", function () { showEmpty = !showEmpty; renderSessions(view, caps(view)); });
+        foot.appendChild(empties);
+      }
       if (sessionsCursor) {
         var more = button("small-btn", "manage.showMore", "Show more");
         more.addEventListener("click", function () { busy(more, true); loadSessions(true).then(function () { busy(more, false); }); });
-        body.appendChild(add(el("div", "row-actions"), more));
+        foot.appendChild(more);
       }
+      if (foot.firstChild) body.appendChild(foot);
+    }
+
+    // -- ↩ what waits for an answer, and the reason a take-back asks for (2026-12-09, the signed-in night test) --
+    // a "Why?" field for a take-back's confirm box: { node, input, ok(), value() }
+    function reasonField() {
+      var f = el("div", "field"), lab = el("label"), input = el("input");
+      input.type = "text";
+      input.id = opts.prefix + "-reason-" + (++seq);
+      input.maxLength = 200;
+      input.autocomplete = "off";
+      lab.htmlFor = input.id;
+      say(lab, "manage.voidReasonLabel", "Why? (the players of the game see it)");
+      add(f, lab, input);
+      return { node: f, input: input, ok: function () { return norm(input.value).length > 0; }, value: function () { return norm(input.value).slice(0, 200); } };
+    }
+    // a take-back's answer said: done, or asked of the owner / a manager (202)
+    function voidSaid(r, n) {
+      if (r.status === 202 && r.data && r.data.requested) {
+        return r.data.needs === "manager" ? ["manage.voidAskedManager", "Asked a manager: the game counts until one takes it back."] : ["manage.voidAskedOwner", "Asked the owner: the game counts until they take it back."];
+      }
+      return ["manage.voided", "Game taken back: it doesn't count any more."];
+    }
+    // the game in a line of its own: "Ana beat Bo 3–1", its date
+    function gameText(game) {
+      var winners = sideNames(game.winners, game.isTeam), losers = sideNames(game.losers, game.isTeam);
+      var w0 = Array.isArray(game.winners) && game.winners[0], l0 = Array.isArray(game.losers) && game.losers[0];
+      var score = w0 && l0 && typeof w0.score === "number" && typeof l0.score === "number" ? " " + w0.score + "–" + l0.score : "";
+      return { winners: who(winners), losers: who(losers + score), when: moment(game.playedAt) };
+    }
+    function trustBox(titleKey, titleEnglish, helpKey, helpEnglish) {
+      var box = el("div", "trust-box");
+      add(box, say(el("h4"), titleKey, titleEnglish), helpKey ? say(el("p", "help"), helpKey, helpEnglish) : null);
+      return box;
+    }
+    // ↩ take-backs asked for: one tap each - Take back / Keep it
+    function voidAsksList(c) {
+      var box = trustBox("manage.voidAsksTitle", "↩ Take-backs asked for", "manage.voidAsksHelp", "Each game still counts until you answer.");
+      var ul = el("ul", "games");
+      voidAsks.forEach(function (q) {
+        var li = el("li"), g = gameText(q.game);
+        li.appendChild(sentence(el("div", "game-line"), "manage.voidAskLine", "{{name}} asks to take back: {{winners}} beat {{losers}}", { name: who(q.requestedBy ? q.requestedBy.name : ""), winners: g.winners, losers: g.losers }));
+        li.appendChild(sentence(el("div", "row-sub"), "manage.voidAskSub", "played {{when}} · asked {{asked}} · {{reason}}", { when: g.when, asked: clock(q.requestedAt, Date.now()), reason: reasonWords(q.reason) }));
+        var row = el("div", "row-actions");
+        var yes = button("small-btn danger", "manage.voidAskYes", "Take back");
+        var no = button("small-btn", "manage.voidAskNo", "Keep it");
+        var answer = function (btn, how, w) {
+          notes("sessions", "", null);
+          busy(btn, true);
+          return A.api("POST", path("spaces", id, "void-requests", q.id, how), {}).then(function (r) {
+            busy(btn, false);
+            if (!r.ok) { if (signedOut(r)) return toSignIn(); notes("sessions", "error", words(r.error, "void")); return loadClub(); }
+            return Promise.all([load(), loadClub()]).then(function () { notes("sessions", "ok", w); });
+          });
+        };
+        yes.addEventListener("click", function () { answer(yes, "approve", ["manage.voided", "Game taken back: it doesn't count any more."]); });
+        no.addEventListener("click", function () { answer(no, "decline", ["manage.voidKept", "Kept: the game still counts."]); });
+        li.appendChild(add(row, yes, no));
+        ul.appendChild(li);
+      });
+      box.appendChild(ul);
+      return box;
+    }
+    // ⏳ late games (and bursts): Count them / Take them back - the ones listed
+    function heldLateList(c) {
+      var box = trustBox("manage.heldLateTitle", "⏳ Late games", "manage.heldLateHelp", "Sent more than 12 hours after they were played, or more than 60 in an hour by one person: they count for nothing until you count them.");
+      var ul = el("ul", "games");
+      held.late.forEach(function (game) {
+        var li = el("li"), g = gameText(game);
+        var line = sentence(el("div", "game-line"), "manage.gameBeat", "{{winners}} beat {{losers}}", { winners: g.winners, losers: g.losers });
+        add(line, heldBadge(game.held));
+        li.appendChild(line);
+        li.appendChild(game.recordedBy ? sentence(el("div", "row-sub"), "manage.heldGameSub", "played {{when}} · recorded by {{name}} · sent {{sent}}", { when: g.when, name: who(game.recordedBy.name), sent: clock(game.recordedAt, game.playedAt) })
+          : say(el("div", "row-sub"), "manage.heldGameSubNoName", "played {{when}} · sent {{sent}}", { when: g.when, sent: clock(game.recordedAt, game.playedAt) }));
+        ul.appendChild(li);
+      });
+      box.appendChild(ul);
+      box.appendChild(heldActions(box, { gameIds: held.late.map(function (g) { return g.id; }) }, held.late.length));
+      return box;
+    }
+    // ⏳ backups to approve: one block each - who sent it, its games' dates, how many
+    function heldImportsList(c) {
+      var box = trustBox("manage.heldImportsTitle", "⏳ Imports to approve", "manage.heldImportsHelp", "Backups merged into this Club by someone else (or a second one the same day): their games count once you count them.");
+      held.imports.forEach(function (im) {
+        var item = el("div", "trust-item"), n = Number(im.games) || 0;
+        item.appendChild(sentence(el("p", "row-title"), n === 1 ? "manage.heldImportLineOne" : "manage.heldImportLine", n === 1 ? "{{name}}'s backup: 1 game, played {{from}}" : "{{name}}'s backup: {{n}} games, played {{from}} – {{to}}",
+          { name: who(im.uploadedBy ? im.uploadedBy.name : ""), n: n, from: day(im.firstPlayedAt), to: day(im.lastPlayedAt) }));
+        item.appendChild(say(el("p", "row-sub"), "manage.heldImportSent", "sent {{date}}", { date: moment(im.sentAt) }));
+        item.appendChild(heldActions(item, { importId: im.importId }, n));
+        box.appendChild(item);
+      });
+      return box;
+    }
+    function heldActions(placeIn, pick, n) {
+      var row = el("div", "row-actions");
+      var yes = button("small-btn go", "manage.heldCount", "Count them");
+      var no = button("small-btn danger", "manage.heldTakeBack", "Take them back…");
+      var send = function (btn, how, okWords) {
+        notes("sessions", "", null);
+        busy(btn, true);
+        return A.api("POST", path("spaces", id, "held-games", how), pick).then(function (r) {
+          busy(btn, false);
+          if (!r.ok) { if (signedOut(r)) return toSignIn(); notes("sessions", "error", words(r.error)); return loadClub(); }
+          return Promise.all([load(), loadClub()]).then(function () { notes("sessions", "ok", okWords(r.data)); });
+        });
+      };
+      yes.addEventListener("click", function () {
+        send(yes, "count", function (d) { var k = Number(d && d.counted) || 0; return k === 1 ? ["manage.heldCountedOne", "1 game counts now - ratings worked out again."] : ["manage.heldCounted", "{{n}} games count now - ratings worked out again.", { n: k }]; });
+      });
+      no.addEventListener("click", function () {
+        confirmBox(row, {
+          words: n === 1 ? ["manage.heldTakeBackConfirmOne", "Take back this game? It never counted, and won't."] : ["manage.heldTakeBackConfirm", "Take back these {{n}} games? They never counted, and won't.", { n: n }],
+          yes: ["manage.heldTakeBackYes", "Take them back"],
+          onYes: function () { return send(no, "take-back", function (d) { var k = Number(d && d.takenBack) || 0; return k === 1 ? ["manage.heldTakenBackOne", "1 game taken back."] : ["manage.heldTakenBack", "{{n}} games taken back.", { n: k }]; }); }
+        });
+      });
+      return add(row, yes, no);
+    }
+
+    // -- 🧹 Clean up (A12.3): games picked by who recorded them, a backup, before the Club existed, when they were sent -
+    // counted first, taken back once asked --
+    function cleanUpBox() {
+      var wrap = el("div", "clean-up");
+      var toggle = button("small-btn", cleanForm ? "manage.cleanUpClose" : "manage.cleanUpOpen", cleanForm ? "Close Clean up" : "🧹 Clean up…");
+      toggle.setAttribute("aria-expanded", cleanForm ? "true" : "false");
+      toggle.addEventListener("click", function () {
+        if (cleanForm) cleanForm = null;
+        else { cleanForm = cleanUpForm(); cleanForm.recount(); }
+        renderSessions(view, caps(view));
+      });
+      wrap.appendChild(add(el("div", "row-actions"), toggle));
+      if (cleanForm) wrap.appendChild(cleanForm.node);
+      return wrap;
+    }
+    function cleanUpForm() {
+      var f = el("form", "add-session clean-up-form");
+      f.noValidate = true;
+      f.appendChild(say(el("p", "help"), "manage.cleanUpHelp", "Pick games still counted by one thing or more; the count shows before anything is taken back."));
+      var pick = function (name, labelKey, labelEnglish) {
+        var fld = el("div", "field"), lab = say(el("label"), labelKey, labelEnglish), sel = el("select");
+        sel.id = opts.prefix + "-clean-" + name;
+        lab.htmlFor = sel.id;
+        var any = el("option");
+        any.value = "";
+        say(any, "manage.cleanAny", "Any");
+        sel.appendChild(any);
+        add(f, add(fld, lab, sel));
+        return sel;
+      };
+      var by = pick("by", "manage.cleanBy", "Recorded by");
+      (Array.isArray(view.members) ? view.members : []).forEach(function (m) {
+        if (!m || typeof m.userId !== "string") return;
+        var o = el("option", null, personName(m));
+        o.value = m.userId;
+        by.appendChild(o);
+      });
+      var from = pick("import", "manage.cleanImport", "From a backup");
+      A.api("GET", path("spaces", id, "game-imports")).then(function (r) {
+        if (!r.ok || !Array.isArray(r.data.imports)) return;
+        r.data.imports.forEach(function (im) {
+          if (!im || !isId(im.importId)) return;
+          var o = el("option");
+          o.value = im.importId;
+          var k = Number(im.games) || 0;
+          say(o, k === 1 ? "manage.cleanImportOptionOne" : "manage.cleanImportOption", k === 1 ? "{{name}}: 1 game, sent {{date}}" : "{{name}}: {{n}} games, sent {{date}}", { name: im.uploadedBy ? im.uploadedBy.name : "", n: k, date: day(im.sentAt) });
+          from.appendChild(o);
+        });
+      });
+      var beforeLine = el("label", "check-line"), before = el("input");
+      before.type = "checkbox";
+      add(beforeLine, before, say(el("span"), "manage.cleanBefore", "Played before the Club existed"));
+      f.appendChild(beforeLine);
+      var when = function (name, labelKey, labelEnglish) {
+        var fld = el("div", "field"), lab = say(el("label"), labelKey, labelEnglish), input = el("input");
+        input.type = "datetime-local";
+        input.id = opts.prefix + "-clean-" + name;
+        lab.htmlFor = input.id;
+        add(f, add(fld, lab, input));
+        return input;
+      };
+      var after = when("after", "manage.cleanSentAfter", "Sent from");
+      var until = when("until", "manage.cleanSentBefore", "Sent until");
+      var said = el("p", "status");
+      said.setAttribute("role", "status");
+      said.setAttribute("aria-live", "polite");
+      f.appendChild(said);
+      var go = say(el("button", "danger-solid"), "manage.cleanGo", "🗑 Take them back…");
+      go.type = "submit";
+      go.disabled = true;
+      var row = add(el("div", "row-actions"), go);
+      f.appendChild(row);
+      var body = function () {
+        var b = {};
+        if (by.value) b.recordedBy = by.value;
+        if (from.value) b.importId = from.value;
+        if (before.checked) b.beforeClubExisted = true;
+        var ms = function (input) { var t = input.value ? new Date(input.value).getTime() : NaN; return isFinite(t) ? t : null; };
+        if (ms(after) !== null) b.sentAfter = ms(after);
+        if (ms(until) !== null) b.sentBefore = ms(until);
+        return b;
+      };
+      var last = null, ticket = 0;
+      var recount = function () {
+        var b = body(), mine = ++ticket;
+        last = null;
+        go.disabled = true;
+        if (!Object.keys(b).length) { say(said, "manage.cleanPickOne", "Pick at least one thing."); said.className = "status info"; return; }
+        b.dryRun = true;
+        A.api("POST", path("spaces", id, "games", "void-many"), b).then(function (r) {
+          if (mine !== ticket) return;
+          if (!r.ok) { if (signedOut(r)) return toSignIn(); note(said, "error", words(r.error)); return; }
+          last = r.data;
+          var n = Number(r.data.games) || 0, asks = Number(r.data.requested) || 0;
+          note(said, "info", n === 0 ? ["manage.cleanNone", "No game still counted matches."]
+            : asks ? ["manage.cleanCountAsks", "Games that match: {{n}} - {{asks}} of them would be asked of the owner.", { n: n, asks: asks }]
+            : n === 1 ? ["manage.cleanCountOne", "1 game matches."] : ["manage.cleanCount", "Games that match: {{n}}", { n: n }]);
+          go.disabled = n === 0;
+        });
+      };
+      [by, from, before, after, until].forEach(function (x) { x.addEventListener("change", recount); });
+      f.addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        if (!last || !last.games) return;
+        var reason = reasonField(), b = body(), n = Number(last.games) || 0;
+        confirmBox(row, {
+          words: n === 1 ? ["manage.cleanConfirmOne", "Take back the game that matches? It stops counting for the Leaderboard and the ratings."] : ["manage.cleanConfirm", "Take back the {{n}} games that match? They stop counting for the Leaderboard and the ratings.", { n: n }],
+          yes: ["manage.voidYes", "Take it back"],
+          body: reason.node,
+          needs: reason,
+          onYes: function () {
+            b.reason = reason.value();
+            return A.api("POST", path("spaces", id, "games", "void-many"), b).then(function (r) {
+              if (!r.ok) { if (signedOut(r)) return toSignIn(); note(said, "error", words(r.error, "void")); return; }
+              cleanForm = null;
+              return Promise.all([load(), loadClub()]).then(function () { notes("sessions", "ok", manyWords(r.data)); });
+            });
+          }
+        });
+      });
+      return { node: f, recount: recount };
+    }
+    // a bulk take-back's answer in words
+    function manyWords(d) {
+      var v = Number(d && d.voided) || 0, q = Number(d && d.requested) || 0;
+      if (q) return ["manage.voidManyAsked", "Taken back: {{n}}. Asked of the owner: {{asks}} (they count until the owner answers).", { n: v, asks: q }];
+      return v === 1 ? ["manage.voidManyDoneOne", "1 game taken back."] : ["manage.voidManyDone", "{{n}} games taken back.", { n: v }];
     }
     function sessionRow(s, c) {
       var li = el("li");
@@ -1420,6 +1824,29 @@
         var rename = button("small-btn", "manage.sessionLabelEdit", "Label…");
         rename.addEventListener("click", function () { labelEditor(row, s); });
         row.appendChild(rename);
+      }
+      // 🗑 all its games at once (A12.3) - a manager's own of the day go, the others are asked of the owner
+      if (c.members && n > 0) {
+        var all = say(el("button", "small-btn danger"), n === 1 ? "manage.voidAllOne" : "manage.voidAll", n === 1 ? "🗑 Take back its game…" : "🗑 Take back all {{n}} games…", { n: n });
+        all.type = "button";
+        all.addEventListener("click", function () {
+          var reason = reasonField();
+          confirmBox(row, {
+            words: n === 1 ? ["manage.voidAllConfirmOne", "Take back this session's game? It stops counting for the Leaderboard and the ratings."]
+              : ["manage.voidAllConfirm", "Take back this session's {{n}} games? They stop counting for the Leaderboard and the ratings.", { n: n }],
+            yes: ["manage.voidYes", "Take it back"],
+            body: reason.node,
+            needs: reason,
+            onYes: function () {
+              notes("sessions", "", null);
+              return A.api("POST", path("spaces", id, "games", "void-many"), { sessionId: s.id, reason: reason.value() }).then(function (r) {
+                if (!r.ok) { if (signedOut(r)) return toSignIn(); notes("sessions", "error", words(r.error, "void")); return loadClub(); }
+                return Promise.all([load(), loadClub()]).then(function () { notes("sessions", "ok", manyWords(r.data)); });
+              });
+            }
+          });
+        });
+        row.appendChild(all);
       }
       li.appendChild(row);
       if (g) li.appendChild(gamesList(s, g, c));
@@ -1452,6 +1879,7 @@
       var w0 = Array.isArray(game.winners) && game.winners[0], l0 = Array.isArray(game.losers) && game.losers[0];
       if (w0 && l0 && typeof w0.score === "number" && typeof l0.score === "number") line.appendChild(el("span", "score", w0.score + "–" + l0.score));
       if (game.voided) line.appendChild(say(el("span", "badge state-deleted"), "manage.gameVoided", "Taken back"));
+      else add(line, heldBadge(game.held));
       li.appendChild(line);
       var type = typeof game.gameLabel === "string" && game.gameLabel ? game.gameLabel : typeof game.gameType === "string" ? game.gameType : "";
       var meta = el("div", "row-sub");
@@ -1459,29 +1887,60 @@
       var t = el("time", null, moment(game.playedAt));
       if (typeof game.playedAt === "number") t.dateTime = new Date(game.playedAt).toISOString();
       meta.appendChild(t);
+      // (who sent it, and when it reached the server - 2026-12-09: "recorded by Raf · sent 3:33 AM"; the owner and managers see it)
+      if (game.recordedBy && typeof game.recordedBy.name === "string") {
+        add(meta, document.createTextNode(" · "), sentence(el("span"), "manage.gameRecordedBy", "recorded by {{name}} · sent {{sent}}", { name: who(game.recordedBy.name), sent: clock(game.recordedAt, game.playedAt) }));
+      }
       li.appendChild(meta);
-      if (c.members && !game.voided) {
-        var row = el("div", "row-actions");
+      if (game.voided) {
+        li.appendChild(game.voidedBy && typeof game.voidedBy.name === "string"
+          ? sentence(el("div", "row-sub"), "manage.gameVoidedBy", "taken back by {{name}} · {{when}} · {{reason}}", { name: who(game.voidedBy.name), when: clock(game.voidedAt, Date.now()), reason: reasonWords(game.voidReason) })
+          : sentence(el("div", "row-sub"), "manage.gameVoidedWhen", "taken back {{when}} · {{reason}}", { when: clock(game.voidedAt, Date.now()), reason: reasonWords(game.voidReason) }));
+      }
+      var row = el("div", "row-actions");
+      // ↩ taken back with a reason - by the owner at once; by a manager or a game starter at once when it's their own of
+      // the day, else asked of the owner / a manager (the server decides: 200 or 202)
+      if (c.games && !game.voided) {
         var undo = button("small-btn danger", "manage.voidGame", "Take back…");
         undo.addEventListener("click", function () {
+          var reason = reasonField();
           confirmBox(row, {
             words: ["manage.voidConfirm", "Take back this game - {{winners}} beat {{losers}}? It stops counting for the Leaderboard and the ratings.", { winners: who(winners), losers: who(losers) }],
             yes: ["manage.voidYes", "Take it back"],
+            body: reason.node,
+            needs: reason,
             onYes: function () {
               notes("sessions", "", null);
-              return A.api("POST", path("spaces", id, "games", game.id, "void"), {}).then(function (r) {
+              return A.api("POST", path("spaces", id, "games", game.id, "void"), { reason: reason.value() }).then(function (r) {
                 if (!r.ok) {
                   if (signedOut(r)) return toSignIn();
                   notes("sessions", "error", words(r.error, "void"));
                   return loadClub();
                 }
-                return Promise.all([load(), loadClub()]).then(function () { notes("sessions", "ok", ["manage.voided", "Game taken back: it doesn't count any more."]); });
+                return Promise.all([load(), loadClub()]).then(function () { notes("sessions", "ok", voidSaid(r)); });
               });
             }
           });
         });
-        li.appendChild(add(row, undo));
+        row.appendChild(undo);
       }
+      // ↺ put back - the owner and super managers
+      if (c.owner && game.voided) {
+        var back = button("small-btn", "manage.restoreGame", "↺ Put it back");
+        back.addEventListener("click", function () {
+          notes("sessions", "", null);
+          busy(back, true);
+          A.api("POST", path("spaces", id, "games", game.id, "restore"), {}).then(function (r) {
+            busy(back, false);
+            if (!r.ok) { if (signedOut(r)) return toSignIn(); notes("sessions", "error", words(r.error)); return loadClub(); }
+            return Promise.all([load(), loadClub()]).then(function () {
+              notes("sessions", "ok", r.data && r.data.game && r.data.game.counted ? ["manage.gamePutBack", "Game put back: it counts again."] : ["manage.gamePutBackWaits", "Game put back - it still waits before it counts."]);
+            });
+          });
+        });
+        row.appendChild(back);
+      }
+      if (row.firstChild) li.appendChild(row);
       return li;
     }
     // ＋ a session (a day's - found or made, one per day -, a race, a tournament...), with its label
@@ -2527,6 +2986,10 @@
         boardOpen = false;
         addForm = null;
         sessionForm = null;
+        voidAsks = null;
+        held = null;
+        showEmpty = false;
+        cleanForm = null;
         clubTicket++;
         if (rosterId !== id) { roster = null; rosterId = null; }
         title.textContent = "";
@@ -2560,7 +3023,7 @@
     el: el, add: add, clear: clear, button: button, who: who, say: say, sentence: sentence, sayAttr: sayAttr,
     words: words, note: note, busy: busy, day: day, moment: moment, poolDay: poolDay, serial: serial, copyText: copyText,
     roleBadge: roleBadge, stateBadge: stateBadge,
-    personName: personName, eventLine: eventLine, confirm: confirmBox, closeConfirm: closeConfirm,
+    personName: personName, eventLine: eventLine, flagBadge: flagBadge, confirm: confirmBox, closeConfirm: closeConfirm,
     toSignIn: toSignIn, signedOut: signedOut, spaceId: spaceId, isId: isId, path: path, norm: norm, chars: chars,
     panel: panel, onLanguage: null
   };

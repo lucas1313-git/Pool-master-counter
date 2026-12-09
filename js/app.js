@@ -12335,7 +12335,7 @@
     saveRatingsToStorage(PLAYER_RATINGS);
     saveState();
     // (🏛 the game this action made, gone with it: not sent to the Club - or voided there)
-    if (snap.createdTs && !state.gameHistory.some(function (g) { return g && g.ts === snap.createdTs; })) clubGamesTakenBack([snap.createdTs]);
+    if (snap.createdTs && !state.gameHistory.some(function (g) { return g && g.ts === snap.createdTs; })) clubGamesTakenBack([snap.createdTs], "board:undo");
     syncGameTypeUI();
     renderAll();
     renderBoardUndo();
@@ -12414,7 +12414,7 @@
     state.gameHistory.shift();
     state.gamesPlayedCount = Math.max(0, state.gamesPlayedCount - 1);
     applyRotationIfDue();
-    clubGamesTakenBack([entry.ts]); // (🏛 not sent to the Club - or voided there)
+    clubGamesTakenBack([entry.ts], "board:undo"); // (🏛 not sent to the Club - or voided there)
     return entry;
   }
 
@@ -13525,7 +13525,7 @@
       Object.keys(prunedSessions).forEach(function (k) {
         prunedSessions[k].forEach(function (s) { (s.games || []).forEach(function (g) { if (g && g.ts && todaysTs.indexOf(g.ts) === -1) todaysTs.push(g.ts); }); });
       });
-      clubGamesTakenBack(todaysTs);
+      clubGamesTakenBack(todaysTs, "board:reset");
 
       saveResetSnapshot("todayStats", T("resetSnapshot.todayStatsLabel", { date: today }), {
         date: today,
@@ -17035,7 +17035,7 @@
         });
         if (sessions.length) pruned[key] = sessions;
       });
-      var taken = removeGamesEverywhere(tsList);
+      var taken = removeGamesEverywhere(tsList, "board:reset");
       saveResetSnapshot("todayStats", T("resetSnapshot.raceResetLabel", words), {
         date: dateStr,
         prunedSessions: pruned,
@@ -33269,10 +33269,14 @@
       console.warn("Could not queue the game for the Club.", e);
     }
   }
-  // ↩ Games taken back (by their times): never sent if still waiting here; voided on the server if they were
-  function clubGamesTakenBack(tsList) {
+  // ↩ Games taken back (by their times): never sent if still waiting here; voided on the server if they were - with
+  // why, as the server wants it since 2026-12-09 (the signed-in night test: take-backs nobody could explain): the board
+  // action's code, "board:undo" (↩ Undo, −), "board:fix" (✏️ a fix, 🗑), "board:winner" (✏️ another winner),
+  // "board:reset" (a night, a race or a tournament reset) - /manage says them in words
+  function clubGamesTakenBack(tsList, reason) {
     try {
       if (!cloudReady() || !tsList || !tsList.length) return;
+      reason = /^board:(undo|fix|winner|reset)$/.test(reason || "") ? reason : "board:fix";
       var set = Object.create(null);
       tsList.forEach(function (ts) { if (typeof ts === "string") set[ts] = true; });
       var o = clubOutbox(), changed = false, known = Object.create(null);
@@ -33282,7 +33286,7 @@
       });
       o.posted = o.posted.filter(function (p) {
         if (!set[p.ts]) return true;
-        o.games.push({ spaceId: p.spaceId, clientId: p.clientId, ts: p.ts, gameId: p.gameId || null, void: true, at: 0, tries: 0 });
+        o.games.push({ spaceId: p.spaceId, clientId: p.clientId, ts: p.ts, gameId: p.gameId || null, void: true, reason: reason, at: 0, tries: 0 });
         changed = true;
         known[p.ts] = true;
         return false;
@@ -33292,7 +33296,7 @@
       if (sp) {
         Object.keys(set).forEach(function (ts) {
           if (known[ts] || isNaN(Date.parse(ts)) || o.games.some(function (e) { return e.void && e.ts === ts; })) return;
-          o.games.push({ spaceId: sp.id, clientId: "t:" + ts, ts: ts, gameId: null, byTime: true, void: true, at: 0, tries: 0 });
+          o.games.push({ spaceId: sp.id, clientId: "t:" + ts, ts: ts, gameId: null, byTime: true, void: true, reason: reason, at: 0, tries: 0 });
           changed = true;
         });
       }
@@ -33329,7 +33333,7 @@
       });
       o.posted = o.posted.filter(function (p) {
         if (p.ts !== ts) return true;
-        o.games.push({ spaceId: p.spaceId, clientId: p.clientId, ts: ts, gameId: p.gameId || null, void: true, at: 0, tries: 0 });
+        o.games.push({ spaceId: p.spaceId, clientId: p.clientId, ts: ts, gameId: p.gameId || null, void: true, reason: "board:winner", at: 0, tries: 0 });
         o.games.push({ spaceId: p.spaceId, clientId: editId(p.clientId), ts: ts, via: "edit", at: Date.now() - CLUB_SETTLE_MS, snap: fix(p.snap ? JSON.parse(JSON.stringify(p.snap)) : { ts: ts }), tries: 0 });
         changed = known = true;
         return false;
@@ -33337,7 +33341,7 @@
       // (another manager's device sent it - or this one, more than a day ago: the Club's copy found by its time)
       var sp = clubWrites() ? clubSpaceNow() : null;
       if (!known && sp && game && typeof game === "object" && !isNaN(Date.parse(ts))) {
-        o.games.push({ spaceId: sp.id, clientId: "t:" + ts, ts: ts, gameId: null, byTime: true, void: true, at: 0, tries: 0 });
+        o.games.push({ spaceId: sp.id, clientId: "t:" + ts, ts: ts, gameId: null, byTime: true, void: true, reason: "board:winner", at: 0, tries: 0 });
         o.games.push({ spaceId: sp.id, clientId: editId(clubDeviceId() + ":" + ts), ts: ts, via: "edit", at: Date.now() - CLUB_SETTLE_MS, snap: fix(clubSnap(game)), tries: 0 });
         changed = true;
       }
@@ -33378,6 +33382,12 @@
     return out;
   }
   // the contract's game record (docs/clubs-api.md) from the app's entry; null when its sides can't be told apart
+  // this device's IANA time zone as the server takes it ("America/Toronto"), or undefined
+  function clubTimeZone() {
+    var tz = "";
+    try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) {}
+    return /^[A-Za-z0-9_+\-/]{1,64}$/.test(tz) ? tz : undefined;
+  }
   function clubGameBody(g, e, ids) {
     var int = function (v, lo, hi) { return typeof v === "number" && isFinite(v) ? Math.max(lo, Math.min(hi, Math.round(v))) : undefined; };
     var code = function (v, max) { v = typeof v === "number" ? String(v) : v; return typeof v === "string" && v.length && v.length <= max && /^[A-Za-z0-9._:-]+$/.test(v) ? v : undefined; };
@@ -33395,13 +33405,22 @@
     var winners = side(g.winnerNames), losers = side(g.opponentNames);
     if (!winners.length || !losers.length || winners.some(function (id) { return losers.indexOf(id) !== -1; })) return null;
     var inGame = function (id) { return !!id && (winners.indexOf(id) !== -1 || losers.indexOf(id) !== -1); };
+    // (2026-12-09, A14.2 - what the server takes of a real game, accounts/src/club-validate.ts: balls left within the
+    // rack - 9-ball 9, 10-ball 10, the rest 15 -, a target of at most 50 racks or 500 points, scores from 0 - a points
+    // game's fouls can take a score under 0 on the board - to the target, a rack's balls more in points or balls;
+    // kept within them here, so a real game is never refused)
+    var gameType = code(g.gameType, 40) || "custom";
+    var unit = ["rack", "points", "balls"].indexOf(g.unit) !== -1 ? g.unit : undefined;
+    var rack = gameType === "9ball" || gameType === "9ball38" ? 9 : gameType === "10ball" ? 10 : 15;
+    var target = int(g.target, 1, unit === "rack" ? 50 : 500);
+    var scoreMax = target === undefined ? 1000 : unit === "rack" ? Math.max(target, rack) : target + rack;
     var body = {
       clientId: e.clientId,
       ts: g.ts,
-      gameType: code(g.gameType, 40) || "custom",
+      gameType: gameType,
       gameLabel: text(g.gameLabel, 80),
-      unit: ["rack", "points", "balls"].indexOf(g.unit) !== -1 ? g.unit : undefined,
-      target: int(g.target, 1, 100000),
+      unit: unit,
+      target: target,
       winners: winners.slice(0, 16),
       losers: losers.slice(0, 16),
       isTeam: !!g.isTeam,
@@ -33411,10 +33430,12 @@
       wonRace: !!g.wonRace,
       raceCount: int(g.raceCount, 0, 100000),
       durationMs: int(g.durationMs, 0, 7 * 24 * 60 * 60 * 1000),
-      ballsLeftOnTable: int(g.ballsLeftOnTable, 0, 99),
+      ballsLeftOnTable: int(g.ballsLeftOnTable, 0, rack),
       pointsGapAtWin: typeof g.pointsGapAtWin === "number" && isFinite(g.pointsGapAtWin) && g.pointsGapAtWin >= 0 ? Math.min(100000, g.pointsGapAtWin) : undefined,
       skunk: !!g.skunk,
-      day: localDateStrFromTs(g.ts)
+      day: localDateStrFromTs(g.ts),
+      // (this device's time zone: its pool day, for a take-back the same day - accounts/src/clubs.ts fromToday)
+      timeZone: clubTimeZone()
     };
     var mvp = idOf(g.mvpName);
     if (inGame(mvp)) body.mvpId = mvp;
@@ -33430,6 +33451,7 @@
       return any ? out : null;
     };
     var scores = numbers(g.scores), tally = numbers(g.raceTally);
+    if (scores) Object.keys(scores).forEach(function (k) { scores[k] = Math.max(0, Math.min(scoreMax, scores[k])); });
     if (scores) d.scores = scores;
     if (tally) d.raceTally = tally;
     if (g.turns && typeof g.turns === "object") {
@@ -33662,8 +33684,8 @@
         var o = clubOutbox();
         var still = o.games.some(function (x) { return x.clientId === e.clientId && !x.void; });
         o.games = o.games.filter(function (x) { return !(x.clientId === e.clientId && !x.void); });
-        // (taken back while it was on its way: voided at once)
-        if (!still && r.gameId) o.games.push({ spaceId: e.spaceId, clientId: e.clientId, ts: e.ts, gameId: r.gameId, void: true, at: 0, tries: 0 });
+        // (taken back while it was on its way: voided at once - an undo, nearly always, seconds after the rack)
+        if (!still && r.gameId) o.games.push({ spaceId: e.spaceId, clientId: e.clientId, ts: e.ts, gameId: r.gameId, void: true, reason: "board:undo", at: 0, tries: 0 });
         else if (still) o.posted.push({ spaceId: e.spaceId, clientId: e.clientId, ts: e.ts, gameId: r.gameId, at: Date.now(), snap: clubSnap(g) });
         clubOutboxSave(o);
         if (!r.duplicate) {
@@ -33679,13 +33701,20 @@
     var id = e.gameId ? Promise.resolve(e.gameId) : e.byTime ? clubApi().gameIdAt(e.spaceId, Date.parse(e.ts)) : clubApi().gameIdByClientId(e.spaceId, e.clientId);
     return id.then(function (gameId) {
       if (!gameId) return null;
-      return clubApi().voidGame(e.spaceId, gameId).then(function () { return true; }, function (err) {
+      // (with why: the board action's code - an entry queued before 2026-12-09 had none: a fix)
+      return clubApi().voidGame(e.spaceId, gameId, e.reason || "board:fix").then(function (d) { return d && d.requested ? (d.needs === "owner" ? "asked:owner" : "asked:manager") : true; }, function (err) {
         if (err && (err.status === 409 || err.status === 404)) return null; // (voided already - another tab, a retry - or gone)
         throw err;
       });
     }).then(function (did) {
       clubOutboxRemove(e, null);
-      if (did) trackAction("club_game_voided", {});
+      if (did === true) trackAction("club_game_voided", {});
+      // (2026-12-09, A4: not this account's to take back alone - a 🎱 game starter's rack of another day, someone else's:
+      // the Club holds it as a request for its managers, /manage › Sessions and games - said; nothing left to send)
+      if (did === "asked:manager" || did === "asked:owner") {
+        trackAction("club_game_voided", { choice: "asked" });
+        showToast(T(did === "asked:owner" ? "club.voidAskedOwner" : "club.voidAskedManager", { name: clubNameFor(e.spaceId) }), "⏳ ");
+      }
     });
   }
   // before this device leaves the Club it works from: its games sent first - and its documents (docsToo) - for up
@@ -47111,8 +47140,9 @@
   }
   // Takes games (by time) out of the live session and every player's saved
   // log - with their rating changes. Returns the removed live entries and
-  // rating points (for Recover Data).
-  function removeGamesEverywhere(tsList) {
+  // rating points (for Recover Data). `reason`: the Club's take-back code
+  // (clubGamesTakenBack - a fix unless said).
+  function removeGamesEverywhere(tsList, reason) {
     var set = {};
     tsList.forEach(function (ts) {
       if (ts) set[ts] = true;
@@ -47156,7 +47186,7 @@
     if (statsChanged) savePlayerStatsToStorage(PLAYER_STATS);
     saveRatingsToStorage(PLAYER_RATINGS);
     saveState();
-    clubGamesTakenBack(tsList); // (🏛 not sent to the Club - or voided there)
+    clubGamesTakenBack(tsList, reason || "board:fix"); // (🏛 not sent to the Club - or voided there)
     return { live: liveRemoved, ratings: ratingPoints };
   }
   // Every rack of this tournament still on record: kept on its matches,
@@ -47232,7 +47262,7 @@
     else active.bWins = Math.max(0, active.bWins - 1);
     active.aBalls = 0;
     active.bBalls = 0;
-    removeGamesEverywhere([last.ts]);
+    removeGamesEverywhere([last.ts], "board:undo");
     saveTournamentToStorage(t);
     renderTournamentActiveMatch();
     renderAll();
@@ -47245,7 +47275,7 @@
     confirmModal(T("tournament.cancelMatchConfirm"), function () {
       removeGamesEverywhere((active.racks || []).map(function (r) {
         return r.ts;
-      }));
+      }), "board:reset");
       var i = t.activeMatches.indexOf(active);
       if (i !== -1) t.activeMatches.splice(i, 1);
       if (t.focusedTable === active.table) t.focusedTable = "all";
@@ -47687,7 +47717,7 @@
         // Only this tournament's own racks come out - with their rating
         // changes - not games played meanwhile on other tables or in a league.
         if (!isDone) {
-          var taken = removeGamesEverywhere(tournamentRackTs(TOURNAMENT));
+          var taken = removeGamesEverywhere(tournamentRackTs(TOURNAMENT), "board:reset");
           snapshotData.ratingHistory = taken.ratings;
           snapshotData.gameHistory = taken.live;
         }
@@ -52800,7 +52830,7 @@
         ratingHistory: poppedSessionRatingHistory
       });
       // (🏛 the session's games treated as never played: taken back from the Club too)
-      clubGamesTakenBack(state.gameHistory.filter(function (e) { return e && e.ts && !liveTournamentTs[e.ts]; }).map(function (e) { return e.ts; }));
+      clubGamesTakenBack(state.gameHistory.filter(function (e) { return e && e.ts && !liveTournamentTs[e.ts]; }).map(function (e) { return e.ts; }), "board:reset");
     }
     closeSaveSessionPopup();
     startNewSession(false, "skipped");

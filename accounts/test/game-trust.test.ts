@@ -428,6 +428,9 @@ describe('🗑 many games taken back at once (A12.3)', () => {
     h.advance(2 * HOUR);
     await recordOk(w.manager.client, w.spaceId, { ts: iso(h.now - MIN), winners: [w.b], losers: [w.a] });
     await recordOk(w.starter.client, w.spaceId, { ts: iso(h.now - MIN), winners: [w.c], losers: [w.d] });
+    // (the backups to pick from)
+    const imports = (await w.manager.client.get(`/spaces/${w.spaceId}/game-imports`)).json.imports;
+    assert.deepEqual(imports.map((i: any) => [i.importId, i.uploadedBy.name, i.games, i.held]), [[id, 'Olive Owner', 2, 0]]);
     const dry = async (pick: Record<string, unknown>) => (await w.owner.client.post(`/spaces/${w.spaceId}/games/void-many`, { ...pick, dryRun: true })).json.games;
     assert.equal(await dry({ recordedBy: w.manager.user.id }), 2);
     assert.equal(await dry({ importId: id }), 2);
@@ -500,6 +503,7 @@ describe('🔒 who may - the new routes', () => {
       { name: 'held-games', req: (w) => ['GET', `/spaces/${w.spaceId}/held-games`], want: { owner: 200, manager: 403, starter: 403, player: 403, outsider: 404, admin: 200 } },
       { name: 'held-games/count', req: (w, x) => ['POST', `/spaces/${w.spaceId}/held-games/count`, { gameIds: [x.gameId] }], want: { owner: 200, manager: 403, starter: 403, player: 403, outsider: 404, admin: 200 } },
       { name: 'void-requests', req: (w) => ['GET', `/spaces/${w.spaceId}/void-requests`], want: { owner: 200, manager: 200, starter: 403, player: 403, outsider: 404, admin: 200 } },
+      { name: 'game-imports', req: (w) => ['GET', `/spaces/${w.spaceId}/game-imports`], want: { owner: 200, manager: 200, starter: 403, player: 403, outsider: 404, admin: 200 } },
       { name: 'void-many', req: (w, x) => ['POST', `/spaces/${w.spaceId}/games/void-many`, { sessionId: x.sessionId, dryRun: true }], want: { owner: 200, manager: 200, starter: 403, player: 403, outsider: 404, admin: 200 } },
       { name: 'players/me/changes', req: () => ['GET', '/players/me/changes'], want: { owner: 200, manager: 200, starter: 200, player: 200, outsider: 200, admin: 200 } },
     ];

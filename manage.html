@@ -426,7 +426,10 @@
     if (sp.ratingsMode === "pending") marks.appendChild(S.say(el("span", "badge state-pending"), "manage.allPendingBadge", "⏳ Waiting for approval"));
     if (sp.ratingsMode === "excluded") marks.appendChild(S.say(el("span", "badge state-denied"), "manage.allExcludedBadge", "🚫 Not counted for ratings"));
     (Array.isArray(sp.flags) ? sp.flags : []).forEach(function (f) {
-      if (ALL_FLAGS[f]) marks.appendChild(S.say(el("span", "badge all-flag"), ALL_FLAGS[f][0], ALL_FLAGS[f][1]));
+      // (🚩 back-dated games and ⏳ games waiting for the owner say how many, and who: S.flagBadge - 2026-12-09)
+      var said = S.flagBadge(f, sp.flagDetails);
+      if (said) marks.appendChild(said);
+      else if (ALL_FLAGS[f]) marks.appendChild(S.say(el("span", "badge all-flag"), ALL_FLAGS[f][0], ALL_FLAGS[f][1]));
     });
     if (marks.firstChild) li.appendChild(marks);
     var row = el("div", "row-actions");
