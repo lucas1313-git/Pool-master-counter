@@ -1126,7 +1126,8 @@ export async function restoreGraveyardOfClub(db: SqlDatabase, spaceId: string, n
 
 /**
  * 🪦 Graveyard players nothing holds any more (their Club purged: no roster, no game, no import, no merge) removed for
- * good; the others stay in the Graveyard, hidden. One by one: a reference this doesn't know of keeps that one.
+ * good; the others stay in the Graveyard, hidden. One by one: a reference this doesn't know of keeps that one. (A
+ * merge's journal and aliases go with the player - migration 0010, ON DELETE CASCADE - and never keep one here.)
  */
 export async function purgeGraveyardOrphans(db: SqlDatabase): Promise<number> {
   const { results } = await db
@@ -1394,8 +1395,16 @@ export async function headToHeadTotals(
 }
 
 // ---- merging two players ---------------------------------------------------------------------
+// (2026-12-09, the signed-in night test: a manager, "Raf", merged the owner's player into his own and kept their wins;
+// the Activity said "Raf merged two players into one", and nothing could put it back. Now only the owner of every Club
+// involved, or a super manager, merges; never a linked player short of a super manager; each merge leaves a journal
+// (player_merges, migration 0010) that ↺ Un-merge reads back for 30 days, and the merged player's old roster names stay
+// as aliases for the scoreboards.)
 
 export type MergeOutcome = 'merged' | 'played_together' | 'two_accounts' | 'gone';
+
+/** How long a merge can be undone - and its journal kept (the nightly clean-up deletes older rows). */
+export const MERGE_UNDO_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** Whether two players are in the same game (then they can't be one person). */
 export async function playedTogether(db: SqlDatabase, a: string, b: string): Promise<boolean> {
@@ -1407,23 +1416,86 @@ export async function playedTogether(db: SqlDatabase, a: string, b: string): Pro
 }
 
 /**
+ * SQL true when the player `p` (an SQL expression) is linked: to an account (players.user_id), or - by their name on one
+ * of their Clubs' rosters - to a member's scoreboard name there (space_player_links, any case). Only a super manager
+ * merges such a player (their history is someone's own).
+ */
+function linkedSql(p: string): string {
+  return `(EXISTS (SELECT 1 FROM players lkp WHERE lkp.id = ${p} AND lkp.user_id IS NOT NULL)
+    OR EXISTS (SELECT 1 FROM club_players lkc JOIN space_player_links lkl ON lkl.space_id = lkc.space_id AND lkl.player_name = lkc.name COLLATE NOCASE
+               WHERE lkc.player_id = ${p}))`;
+}
+
+/** SQL true when ?<me> owns every Club the players `players` (an SQL list) are on the roster of - a deleted one too. */
+function ownsAllSql(players: string, me: number): string {
+  return `NOT EXISTS (SELECT 1 FROM club_players oac WHERE oac.player_id IN (${players})
+    AND NOT EXISTS (SELECT 1 FROM space_members oam WHERE oam.space_id = oac.space_id AND oam.user_id = ?${me} AND oam.role = 'owner'))`;
+}
+
+/** Whether a player is linked to an account or to a member's scoreboard name (see linkedSql). */
+export async function playerLinked(db: SqlDatabase, playerId: string): Promise<boolean> {
+  const row = await db.prepare(`SELECT ${linkedSql('?1')} AS linked`).bind(playerId).first<{ linked: number }>();
+  return row?.linked === 1;
+}
+
+/** The roster rows of `p` as the journal keeps them (JSON). */
+function rosterRowsJson(p: string): string {
+  return `(SELECT json_group_array(json_object('space', jcp.space_id, 'name', jcp.name, 'nameKey', jcp.name_key, 'active', jcp.active,
+      'addedBy', jcp.added_by, 'addedAt', jcp.added_at, 'updatedAt', jcp.updated_at)) FROM club_players jcp WHERE jcp.player_id = ${p})`;
+}
+
+/**
  * `from` is found to be `into` (the route checks who may): every game of theirs follows - their moves cleared, to
  * be worked out again by settleRatings from the first of either's games -, their places on rosters (one per Club:
  * into's name kept where both were; active if either was), the account link (if into had none), the contact details
- * into lacks; `from` stays as a pointer (merged_into) with its contact details cleared. One transaction.
+ * into lacks; `from` stays as a pointer (merged_into) with its contact details cleared, its roster names as aliases.
+ * One transaction, which first writes the journal (player_merges) of what it moves - refused as a whole ('gone') when
+ * either was merged meanwhile or, short of a super manager, the actor no longer owns every Club of both or one of them
+ * is linked now (the route checked; this checks again in the same statement).
  */
-export async function mergePlayers(db: SqlDatabase, input: { from: string; into: string; now: number }): Promise<MergeOutcome> {
-  const { from, into, now } = input;
+export async function mergePlayers(db: SqlDatabase, input: { from: string; into: string; actor: Actor; now: number }): Promise<{ outcome: MergeOutcome; id: string | null }> {
+  const { from, into, actor, now } = input;
   const a = await findPlayer(db, from);
   const b = await findPlayer(db, into);
-  if (!a || !b || a.merged_into || b.merged_into || a.id === b.id) return 'gone';
-  if (a.user_id && b.user_id && a.user_id !== b.user_id) return 'two_accounts';
-  if (await playedTogether(db, from, into)) return 'played_together';
+  if (!a || !b || a.merged_into || b.merged_into || a.id === b.id) return { outcome: 'gone', id: null };
+  if (a.user_id && b.user_id && a.user_id !== b.user_id) return { outcome: 'two_accounts', id: null };
+  if (await playedTogether(db, from, into)) return { outcome: 'played_together', id: null };
+  const id = newId();
   const { results: rows } = await db
     .prepare('SELECT space_id, player_id, name, name_key, active FROM club_players WHERE player_id IN (?1, ?2)')
     .bind(from, into)
     .all<{ space_id: string; player_id: string; name: string; name_key: string; active: number }>();
-  const statements: SqlStatement[] = [];
+  const statements: SqlStatement[] = [
+    // the journal first, as everything stands the moment before (an un-merge puts it back); its merged_at NULL - the
+    // whole merge refused - when either was merged meanwhile or the actor's right went
+    db
+      .prepare(
+        `INSERT INTO player_merges (id, from_player_id, into_player_id, from_name, into_name, from_games, into_games, clubs, game_ids, mvp_game_ids,
+           import_maps, from_rosters, into_rosters, from_user_id, from_email, from_phone, into_user_id, into_email, into_phone, merged_by, merged_at)
+         SELECT ?1, f.id, k.id, f.display_name, k.display_name,
+           (SELECT COUNT(*) FROM game_players gp WHERE gp.player_id = ?2 AND gp.counted = 1),
+           (SELECT COUNT(*) FROM game_players gp WHERE gp.player_id = ?3 AND gp.counted = 1),
+           (SELECT json_group_array(DISTINCT cp.space_id) FROM club_players cp WHERE cp.player_id IN (?2, ?3)),
+           (SELECT json_group_array(gp.game_id) FROM game_players gp WHERE gp.player_id = ?2),
+           (SELECT json_group_array(g.id) FROM games g WHERE g.mvp_player_id = ?2),
+           (SELECT json_group_array(json_array(ip.import_id, ip.name_key)) FROM import_players ip WHERE ip.mapped_player_id = ?2),
+           ${rosterRowsJson('?2')}, ${rosterRowsJson('?3')},
+           f.user_id, f.email_norm, f.phone_norm, k.user_id, k.email_norm, k.phone_norm, ?4,
+           CASE WHEN f.merged_into IS NULL AND k.merged_into IS NULL
+             AND (?6 = 1 OR (${ownsAllSql('?2, ?3', 4)} AND NOT ${linkedSql('?2')} AND NOT ${linkedSql('?3')}))
+           THEN ?5 END
+         FROM (SELECT 1) AS one LEFT JOIN players f ON f.id = ?2 LEFT JOIN players k ON k.id = ?3`,
+      )
+      .bind(id, from, into, actor.userId, now, sm(actor)),
+    // from's names on its rosters, kept as aliases for the scoreboards that still have them
+    db
+      .prepare(
+        `INSERT INTO player_aliases (space_id, player_id, name, name_key, merge_id, merged_at)
+         SELECT cp.space_id, cp.player_id, cp.name, cp.name_key, ?2, ?3 FROM club_players cp WHERE cp.player_id = ?1
+         ON CONFLICT (space_id, player_id) DO UPDATE SET name = excluded.name, name_key = excluded.name_key, merge_id = excluded.merge_id, merged_at = excluded.merged_at`,
+      )
+      .bind(from, id, now),
+  ];
   const bySpace = new Map<string, { from?: (typeof rows)[number]; into?: (typeof rows)[number] }>();
   for (const r of rows) {
     const e = bySpace.get(r.space_id) ?? {};
@@ -1485,10 +1557,166 @@ export async function mergePlayers(db: SqlDatabase, input: { from: string; into:
     await db.batch(statements);
   } catch (err) {
     // (they ended up in one game a moment ago, or into's name was taken meanwhile)
-    if (isUnique(err)) return 'played_together';
+    if (isUnique(err)) return { outcome: 'played_together', id: null };
+    // (the journal's guard: one of them merged meanwhile, or the actor's right went)
+    if (err instanceof Error && /NOT NULL constraint failed/i.test(err.message)) return { outcome: 'gone', id: null };
     throw err;
   }
-  return 'merged';
+  return { outcome: 'merged', id };
+}
+
+/** A merge as its journal keeps it (player_merges, migration 0010). */
+export interface MergeRow {
+  id: string;
+  from_player_id: string;
+  into_player_id: string;
+  from_name: string;
+  into_name: string;
+  from_games: number;
+  into_games: number;
+  clubs: string;
+  game_ids: string;
+  mvp_game_ids: string;
+  import_maps: string;
+  from_rosters: string;
+  into_rosters: string;
+  from_user_id: string | null;
+  from_email: string | null;
+  from_phone: string | null;
+  into_user_id: string | null;
+  into_email: string | null;
+  into_phone: string | null;
+  merged_by: string | null;
+  merged_at: number;
+  undone_by: string | null;
+  undone_at: number | null;
+}
+
+export async function findMerge(db: SqlDatabase, id: string): Promise<MergeRow | null> {
+  return db.prepare('SELECT * FROM player_merges WHERE id = ?1').bind(id).first<MergeRow>();
+}
+
+export type UnmergeOutcome = 'undone' | 'changed';
+
+/**
+ * ↺ A merge undone (the route checks who may, and that it can still be): the games it moved go back to the old player -
+ * games recorded on the kept player since stay theirs -, with the MVP marks and the staged imports' choices; the old
+ * player's roster rows come back (inactive where an active player has their name now), and the kept player's go back to
+ * what they were wherever they're still what the merge made them; the contact details and the account link the merge
+ * copied go back while the kept player still has them (the old player's own others come back as they were). Their
+ * aliases go; every move of both is worked out again. One transaction - refused as a whole ('changed') when it was
+ * undone meanwhile, either player moved on or the kept player's details changed since they were read here, or the
+ * actor's right went.
+ */
+export async function undoMerge(db: SqlDatabase, input: { merge: MergeRow; actor: Actor; now: number }): Promise<UnmergeOutcome> {
+  const { merge: m, actor, now } = input;
+  const from = m.from_player_id;
+  const into = m.into_player_id;
+  const kept = await findPlayer(db, into);
+  const old = await findPlayer(db, from);
+  if (!kept || !old || kept.merged_into !== null || old.merged_into !== into) return 'changed';
+  // (a value the merge copied onto the kept player - they had none - goes back while they still have it; one they
+  // changed since stays theirs, and the old player goes without; the old player's own others come back as they were.
+  // The account link: only ever copied - the unique players_user index - so the kept player's is cleared first)
+  const back = (fromValue: string | null, intoBefore: string | null, keptNow: string | null) =>
+    fromValue !== null && intoBefore === null ? (keptNow === fromValue ? { kept: null, old: fromValue } : { kept: keptNow, old: null }) : { kept: keptNow, old: fromValue };
+  const user = back(m.from_user_id, m.into_user_id, kept.user_id);
+  const email = back(m.from_email, m.into_email, kept.email_norm);
+  const phone = back(m.from_phone, m.into_phone, kept.phone_norm);
+  const both = [from, into];
+  const statements: SqlStatement[] = [
+    // (the guards: merged_at NULL - everything refused - unless it's still undone by no one, the old player still points
+    // at the kept one, who is no one else's now and has the details read above, and the actor may; then the epoch,
+    // moved on only if that row is still there and now undone by this call)
+    db
+      .prepare(
+        `UPDATE player_merges SET undone_at = ?2, undone_by = ?3,
+           merged_at = CASE WHEN player_merges.undone_at IS NULL
+             AND EXISTS (SELECT 1 FROM players uf WHERE uf.id = player_merges.from_player_id AND uf.merged_into = player_merges.into_player_id)
+             AND EXISTS (SELECT 1 FROM players uk WHERE uk.id = player_merges.into_player_id AND uk.merged_into IS NULL
+                         AND uk.user_id IS ?4 AND uk.email_norm IS ?5 AND uk.phone_norm IS ?6)
+             AND (?7 = 1 OR ${ownsAllSql('player_merges.into_player_id', 3)})
+           THEN player_merges.merged_at END
+         WHERE id = ?1`,
+      )
+      .bind(m.id, now, actor.userId, kept.user_id, kept.email_norm, kept.phone_norm, sm(actor)),
+    db
+      .prepare(
+        `UPDATE counters SET value = CASE WHEN EXISTS (SELECT 1 FROM player_merges WHERE id = ?1 AND undone_at = ?2 AND undone_by = ?3) THEN value + 1 END
+         WHERE name = 'ratings_epoch'`,
+      )
+      .bind(m.id, now, actor.userId),
+    // every move of both is worked out again, then the games the merge moved go back
+    db
+      .prepare(
+        `UPDATE game_players SET rating_before = NULL, rating_after = NULL, games_before = NULL, delta = NULL
+         WHERE player_id IN (?1, ?2) AND counted = 1`,
+      )
+      .bind(from, into),
+    db.prepare('UPDATE game_players SET player_id = ?1 WHERE player_id = ?2 AND game_id IN (SELECT j.value FROM json_each(?3) AS j)').bind(from, into, m.game_ids),
+    db.prepare('UPDATE games SET mvp_player_id = ?1 WHERE mvp_player_id = ?2 AND id IN (SELECT j.value FROM json_each(?3) AS j)').bind(from, into, m.mvp_game_ids),
+    db
+      .prepare(
+        `UPDATE import_players SET mapped_player_id = ?1
+         WHERE mapped_player_id = ?2 AND (import_id, name_key) IN (SELECT json_extract(j.value, '$[0]'), json_extract(j.value, '$[1]') FROM json_each(?3) AS j)`,
+      )
+      .bind(from, into, m.import_maps),
+    // the kept player's rows the merge made (they weren't on that roster) and nobody changed since, with no game of
+    // theirs there now: gone again
+    db
+      .prepare(
+        `DELETE FROM club_players
+         WHERE player_id = ?1 AND added_by IS NULL AND added_at = ?2 AND updated_at = ?2
+           AND space_id IN (SELECT json_extract(r.value, '$.space') FROM json_each(?3) AS r)
+           AND space_id NOT IN (SELECT json_extract(i.value, '$.space') FROM json_each(?4) AS i)
+           AND NOT EXISTS (SELECT 1 FROM game_players gp JOIN games g ON g.id = gp.game_id WHERE gp.player_id = ?1 AND g.space_id = club_players.space_id)`,
+      )
+      .bind(into, m.merged_at, m.from_rosters, m.into_rosters),
+    // ...and the ones it made active under the old player's name (the old player was the active one there): as they were
+    db
+      .prepare(
+        `UPDATE club_players SET active = 0, name = json_extract(i.value, '$.name'), name_key = json_extract(i.value, '$.nameKey'), updated_at = ?4
+         FROM json_each(?2) AS i, json_each(?3) AS r
+         WHERE club_players.player_id = ?1 AND club_players.space_id = json_extract(i.value, '$.space')
+           AND json_extract(r.value, '$.space') = json_extract(i.value, '$.space')
+           AND json_extract(i.value, '$.active') = 0 AND json_extract(r.value, '$.active') = 1
+           AND club_players.active = 1 AND club_players.updated_at = ?5 AND club_players.name_key = json_extract(r.value, '$.nameKey')`,
+      )
+      .bind(into, m.into_rosters, m.from_rosters, now, m.merged_at),
+    // the old player back on their rosters (a Club purged since: not that one), inactive where an active player has
+    // their name now
+    db
+      .prepare(
+        `INSERT INTO club_players (space_id, player_id, name, name_key, active, added_by, added_at, updated_at)
+         SELECT json_extract(r.value, '$.space'), ?1, json_extract(r.value, '$.name'), json_extract(r.value, '$.nameKey'),
+           CASE WHEN json_extract(r.value, '$.active') = 1 AND NOT EXISTS (SELECT 1 FROM club_players o
+             WHERE o.space_id = json_extract(r.value, '$.space') AND o.name_key = json_extract(r.value, '$.nameKey') AND o.active = 1) THEN 1 ELSE 0 END,
+           (SELECT u.id FROM users u WHERE u.id = json_extract(r.value, '$.addedBy')), json_extract(r.value, '$.addedAt'), ?3
+         FROM json_each(?2) AS r
+         WHERE EXISTS (SELECT 1 FROM spaces s WHERE s.id = json_extract(r.value, '$.space'))
+         ON CONFLICT (space_id, player_id) DO NOTHING`,
+      )
+      .bind(from, m.from_rosters, now),
+    db.prepare('DELETE FROM player_aliases WHERE player_id = ?1 AND merge_id = ?2').bind(from, m.id),
+    // the details: the kept player's first (the account link's unique index), then the old player's, no longer merged
+    db.prepare('UPDATE players SET user_id = ?2, email_norm = ?3, phone_norm = ?4, updated_at = ?5 WHERE id = ?1').bind(into, user.kept, email.kept, phone.kept, now),
+    db
+      .prepare(
+        `UPDATE players SET merged_into = NULL, merged_at = NULL, user_id = ?3, email_norm = ?4, phone_norm = ?5, updated_at = ?6
+         WHERE id = ?1 AND merged_into = ?2`,
+      )
+      .bind(from, into, user.old, email.old, phone.old, now),
+    // (a game counts again, or stops, as the players now in it say - the kept player sent to the 🪦 Graveyard since)
+    ...recountStatements(db, PLAYERS_SCOPE, [JSON.stringify(both)]),
+    refreshPlayerRatings(db, both, now),
+  ];
+  try {
+    await db.batch(statements);
+  } catch (err) {
+    if (err instanceof Error && /constraint failed/i.test(err.message)) return 'changed';
+    throw err;
+  }
+  return 'undone';
 }
 
 /** For the answers: a game's time both ways. */

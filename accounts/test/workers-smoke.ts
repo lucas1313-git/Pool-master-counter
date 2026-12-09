@@ -578,6 +578,28 @@ try {
   assert.equal(r.json.games, 3);
   step('a hand-over offered and accepted; the imported Club deleted - its games stop counting, ratings replayed');
 
+  // 🔀 a merge and its ↺ un-merge (2026-12-09: the journal's json_group_array, UPDATE ... FROM two json_each, the
+  // aliases' recursive chain, the guards' NOT NULL trick - on D1)
+  const sam = (await addP({ name: 'Sam Smoke' })).player.playerId;
+  const raf = (await addP({ name: 'Raf Smoke' })).player.playerId;
+  assert.equal((await call('POST', `${S}/games`, { ts: tsAt(40), gameType: '8ball', winners: [sam], losers: [luc] })).status, 201);
+  assert.equal((await call('POST', `${S}/games`, { ts: tsAt(50), gameType: '8ball', winners: [raf], losers: [bob] })).status, 201);
+  r = await call('POST', '/players/merge', { fromPlayerId: sam, intoPlayerId: raf });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  const mergeId = r.json.mergeId as string;
+  assert.equal((await call('GET', '/admin/ratings/check')).json.ok, true);
+  r = await call('GET', `${S}/players`);
+  assert.deepEqual((r.json.aliases as Array<{ name: string; intoPlayerId: string }>).map((a) => [a.name, a.intoPlayerId]), [['Sam Smoke', raf]]);
+  assert.equal((r.json.players as Array<{ playerId: string; mergedFrom: unknown[] }>).find((p) => p.playerId === raf)!.mergedFrom.length, 1);
+  r = await call('GET', `${S}/events`);
+  assert.equal((r.json.events as Array<{ type: string; info?: { fromName: string } }>).find((e) => e.type === 'players_merged')?.info?.fromName, 'Sam Smoke');
+  r = await call('POST', `/players/merge/${mergeId}/undo`, {});
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal((await call('POST', `/players/merge/${mergeId}/undo`, {})).status, 409);
+  assert.equal((await call('GET', '/admin/ratings/check')).json.ok, true);
+  assert.deepEqual((await call('GET', `${S}/players`)).json.aliases, []);
+  step('🔀 two players merged (journal, alias, "merged from", the Activity line) and ↺ un-merged - ratings replayed both times');
+
   const logBefore = devLog.length;
   const cron = await fetch(`${BASE}/cdn-cgi/local/scheduled?cron=${encodeURIComponent('17 3 * * *')}`);
   assert.equal(cron.status, 200);

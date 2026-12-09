@@ -935,6 +935,13 @@ Not part of the app - helpers for testing and for running this machine's own cop
   owner's device makes "Gus Bar", a 🎱 game starter's device scores Luc's rack (sent), then Bob's, and takes Luc's back
   with the card's − - refused and said ("That rack still counts in Gus Bar…: a manager has to take it back there"), and
   Bob's rack still reaches the Club. `node tests/probe_club_takeback.js`.
+- **probe_merge_safety.js** — 🔀 safe player merges on 🛠 Manage Clubs (2026-12-09, the signed-in night test: a manager
+  merged the owner's player into his own), against the real accounts backend on 5800 (MERGE_PORT, 5800-5819): the
+  owner's Merge… starts with no player picked, shows both players' games, rating and Clubs, asks a second time naming
+  both and only then merges; "merged from Sam by Olive Owner · ↺ Un-merge" under the kept player; Activity "Olive Owner
+  merged Sam (2 games) into Raf (3 games)"; ↺ Un-merge (asked in the page) gives Sam back his games and rating, Activity
+  says so; the manager's Merge… says "ask the owner, Olive Owner" (and the server 403 owner_only); 390px, no page errors.
+  `node tests/probe_merge_safety.js [screenshot dir]`.
 - **probe_leaderboard_autoshow.js** — 🏆 the Leaderboard never opens by itself over a night being played (2026-12-09,
   the signed-in night test), its own server on 4796: 12 games tonight and the Leaderboard last shown long ago - the app
   opens on the board; the same games last night - on the Leaderboard, as before; a list of names with ratings has the

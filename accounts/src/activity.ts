@@ -192,18 +192,15 @@ export async function nameReserved(
     .bind(input.spaceId, key, input.playerId, since)
     .first<{ x: number }>();
   if (removed) return 'recently_removed';
-  // (a merged player's roster row is gone, but their games here moved to whoever they were merged into and keep the
-  // name they were recorded under: that name, on the kept player's games, from a merge of the last 30 days. Renaming
-  // the kept player themselves to it is fine - they're that person now.)
+  // (a player merged away from this Club: their name here kept as an alias - src/player-merges.ts, migration 0010 -
+  // while the merge stands; renaming the kept player themselves to it is fine - they're that person now)
   const merged = await db
     .prepare(
-      `SELECT 1 AS x FROM players p
-       WHERE p.merged_into IS NOT NULL AND p.merged_at >= ?3 AND p.merged_into <> ?4
-         AND EXISTS (SELECT 1 FROM game_players gp JOIN games g ON g.id = gp.game_id
-                     WHERE g.space_id = ?1 AND gp.player_id = p.merged_into AND gp.name = ?2 COLLATE NOCASE)
+      `SELECT 1 AS x FROM player_aliases pa JOIN players p ON p.id = pa.player_id
+       WHERE pa.space_id = ?1 AND pa.name_key = ?2 AND pa.merged_at >= ?3 AND p.merged_into IS NOT NULL AND p.merged_into <> ?4
        LIMIT 1`,
     )
-    .bind(input.spaceId, input.name, since, input.playerId)
+    .bind(input.spaceId, key, since, input.playerId)
     .first<{ x: number }>();
   return merged ? 'recently_merged' : null;
 }

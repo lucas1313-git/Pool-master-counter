@@ -548,7 +548,7 @@ describe("a player's history across Clubs (decision 4)", () => {
 });
 
 describe('merging two players', () => {
-  it('a super manager, or whoever manages every Club of both; never two who played each other or two accounts', async () => {
+  it('a super manager, or the owner of every Club of both (2026-12-09); never two who played each other or two accounts', async () => {
     const w = await clubWorld(h);
     const a = await addPlayer(w.owner.client, w.spaceId, 'Ann');
     const a2 = await addPlayer(w.barOwner.client, w.barId, 'Annie');
@@ -560,8 +560,12 @@ describe('merging two players', () => {
     assert.equal((await w.manager.client.post('/players/merge', { fromPlayerId: a2, intoPlayerId: a })).status, 404);
     // the bar's owner sees Annie, not Ann
     assert.equal((await w.barOwner.client.post('/players/merge', { fromPlayerId: a2, intoPlayerId: a })).status, 404);
-    // Joe's owner manages both Clubs: fine
-    const r = await w.owner.client.post('/players/merge', { fromPlayerId: a2, intoPlayerId: a });
+    // Joe's owner only manages the bar: not enough any more (test/merge-safety.test.ts)
+    const mine = await w.owner.client.post('/players/merge', { fromPlayerId: a2, intoPlayerId: a });
+    assert.equal(mine.status, 403);
+    assert.equal(mine.json.error, 'owner_only');
+    // a super manager: fine
+    const r = await w.admin.client.post('/players/merge', { fromPlayerId: a2, intoPlayerId: a });
     expectStatus(r, 200);
     assert.equal(r.json.player.playerId, a);
     assert.equal(r.json.player.ratingGames, 2);
@@ -569,10 +573,11 @@ describe('merging two players', () => {
     // the old id leads to the one who stays
     assert.equal((await w.owner.client.get(`/players/${a2}`)).json.player.playerId, a);
     // played each other: never one person
-    const m = await w.owner.client.post('/players/merge', { fromPlayerId: b, intoPlayerId: a });
+    const m = await w.admin.client.post('/players/merge', { fromPlayerId: b, intoPlayerId: a });
     assert.equal(m.status, 409);
-    const ev = await h.db.prepare("SELECT target_player_id, detail, space_id FROM space_events WHERE type = 'players_merged'").first<any>();
-    assert.deepEqual({ ...ev }, { target_player_id: a, detail: `from:${a2}`, space_id: null });
+    // (in the Activity of both Clubs, by the merge's journal id - no Club-less event any more)
+    const { results: evs } = await h.db.prepare("SELECT target_player_id, detail, space_id FROM space_events WHERE type = 'players_merged' ORDER BY space_id").all<any>();
+    assert.deepEqual(evs.map((e: any) => ({ ...e })), [w.spaceId, w.barId].sort().map((space_id) => ({ target_player_id: a, detail: `merge:${r.json.mergeId}`, space_id })));
     await assertRatingsReplay(h, 'merged');
   });
 });

@@ -37,11 +37,29 @@ the code.
 > The owner can widen point 1 again later (e.g. other-Club history for managers of a Club where the player has
 > actually played, or with the player's consent): it is one function, `historyScope` in `accounts/src/club-store.ts`.
 
-Code: `accounts/src/clubs.ts` (routes), `club-store.ts` (players, rosters, sessions, games, queries, merges),
+> **Changed 2026-12-09 - safe merges** (the signed-in night test: a manager, "Raf", merged the owner's player into his
+> own and kept their wins; the Activity said only "Raf merged two players into one"):
+>
+> 1. **Only the owner of every Club involved, or a super manager, merges** (`403 owner_only` for anyone else - the
+>    page says "Ask the owner"), and **never a linked player** short of a super manager (`403 player_linked`).
+> 2. **Every merge is journaled for 30 days and can be undone**: `POST /players/merge/:mergeId/undo` (↺ Un-merge).
+>    The merge's answer has `mergeId`.
+> 3. `players_merged` is now written **in every live Club either player was on** (`detail: "merge:<id>"`), and the
+>    trail answers both names and both game counts as the event's `info`; a new `players_unmerged`.
+> 4. The roster (`GET /spaces/:id/players`) has `mergedFrom` on each entry for the Club's admins, and - for every
+>    member - `aliases` (names merged away here, and who they are now) and `removed` (players taken off), so a
+>    scoreboard renames the one and never makes either again; `POST /spaces/:id/players` with a name merged away here
+>    answers `409 merged_name` with the player it is now.
+>
+> Schema: `accounts/migrations/0010_merge_journal.sql` (`player_merges`, `player_aliases`) - **migrate before deploying**.
+
+Code: `accounts/src/clubs.ts` (routes), `club-store.ts` (players, rosters, sessions, games, queries, merges and
+un-merges), `player-merges.ts` (a merge's journal and aliases read back), `merge-events.ts` (its Activity lines),
 `club-ratings.ts` (the rating replay), `club-import.ts` (backups), `club-validate.ts` (input checks),
 `super-managers.ts`; hand-overs and serials in `space-store.ts` / `spaces.ts`. Schema:
-`accounts/migrations/0006_clubs.sql`. Tests: `accounts/test/clubs.test.ts`, `club-ratings.test.ts`,
-`club-imports.test.ts`, `club-permissions.test.ts`, and the Clubs part 2 steps of `test/workers-smoke.ts` (D1).
+`accounts/migrations/0006_clubs.sql` (`0010_merge_journal.sql`: the merges' journal and aliases). Tests:
+`accounts/test/clubs.test.ts`, `club-ratings.test.ts`, `club-imports.test.ts`, `club-permissions.test.ts`,
+`merge-safety.test.ts`, and the Clubs part 2 steps of `test/workers-smoke.ts` (D1).
 
 ## To deploy (the owner)
 
@@ -94,7 +112,8 @@ email_not_verified` everywhere.
 | Games: record, void | ✅ | ✅ | ❌ | 🚫 | ✅ |
 | Club Leaderboard | ✅ | ✅ | ✅ | 🚫 | ✅ |
 | A player's summary / history / head-to-head | their own Clubs' games ¹ | their own Clubs' games ¹ | their own Clubs' games ¹ | 🚫 ³ | every Club ² |
-| Merge two players | ✅ if they manage every Club of both | same | 🚫 | 🚫 | ✅ |
+| Merge two players | ✅ if they own every Club of both (a deleted one waiting for its purge too), neither of them linked ⁴ | ❌ `owner_only` | 🚫 | 🚫 | ✅ |
+| ↺ Un-merge (30 days) | ✅ if they own every Club the kept player is on now | ❌ `owner_only` | 🚫 | 🚫 | ✅ |
 | Unlink an account from a player | ❌ | ❌ | ❌ | ❌ | ✅ |
 | `GET /players/me` | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Imports: create, list mine | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -112,6 +131,9 @@ email_not_verified` everywhere.
 2. The player themselves (the account linked to them) and every super manager see every Club (`scope: "all"`).
 3. Someone with no Club in common with the player (and not them, not a super manager): `404`, the same body as an
    unknown player id.
+4. 2026-12-09 (the signed-in night test): it was "manages every Club of both". **Linked**: the player is linked to an
+   account (`players.user_id`), or their name on one of their Clubs' rosters is a member's scoreboard name there
+   (`space_player_links`, any case) - `403 player_linked`; only a super manager merges such a player.
 
 Always: roles, owners, Club ids, player ids of other Clubs never come from a body to grant anything; every write that
 depends on a role checks it again in its own SQL statement.
@@ -144,12 +166,26 @@ depends on a role checks it again in its own SQL statement.
   phone - if both have one - is the account's. Never by a manager (a manager could otherwise link their own account to
   someone else's history). One player per account. A super manager can take a wrong link back
   (`POST /players/:id/unlink`; the next `GET /players/me` links again while the address still matches - change it first).
-- **Merging** two players (`POST /players/merge`): a super manager, or someone who owns or manages every Club each of
-  them is on the roster of. Refused (`409 conflict`) when they played in the same game, or are linked to two different
-  accounts. History follows (every game, the MVP marks, the roster places - one per Club, the one who stays keeps their
-  name where both were, active if either was), the account link and missing contact details move over, ratings are
-  worked out again from the first of either's games. The old id keeps pointing at the one who stays (`GET /players/:old`
-  answers the merged player).
+- **Merging** two players (`POST /players/merge`): a super manager, or the owner of every Club either of them is on
+  the roster of (active or not, a deleted Club waiting for its purge included) - since 2026-12-09, no longer a manager
+  (`403 owner_only`) - and never a player linked to an account or to a member's scoreboard name short of a super
+  manager (`403 player_linked`). Refused (`409 conflict`) when they played in the same game, or are linked to two
+  different accounts. History follows (every game, the MVP marks, the roster places - one per Club, the one who stays
+  keeps their name where both were, active if either was), the account link and missing contact details move over,
+  ratings are worked out again from the first of either's games. The old id keeps pointing at the one who stays
+  (`GET /players/:old` answers the merged player); its names on rosters stay as **aliases** (below). Both checks run
+  again inside the merge's own transaction.
+- **Un-merging** (`POST /players/merge/:mergeId/undo`, 2026-12-09): every merge keeps a journal for 30 days (the moved
+  games, MVP marks and staged imports' choices, both players' roster rows, their account links and contact details as
+  they were). Within those 30 days a super manager, or the owner of every Club the kept player is on now, puts it back:
+  the games the merge moved go back to the old player (games recorded on the kept player since stay theirs); the old
+  player's roster rows come back (**inactive** where an active player has their name now); the kept player's rows go
+  back to what they were wherever they are still what the merge made them (a row the merge made, never changed since
+  and with no game of theirs there now, goes again); the contact details and account link the merge copied go back
+  while the kept player still has them - a detail changed since stays with the kept player; ratings are worked out
+  again (after a merge and its un-merge they are exactly what they were). Refused: `409 conflict` with `reason:
+  "undone"` (already), `"merged_again"` (the kept player was merged into someone else since: un-merge that one first)
+  or `"expired"` (more than 30 days). One transaction, guarded against a second un-merge at the same moment.
 
 ## Objects
 
@@ -158,8 +194,20 @@ depends on a role checks it again in its own SQL statement.
 { "playerId": "…uuid…", "name": "Luc", "active": true, "addedAt": 1796558400000,
   "rating": 412, "ratingGames": 7, "provisional": true,
   "member": false,                                   // an account linked to this player is a member of this Club
-  "contact": { "email": "luc@example.com", "phone": "+15550101234" } }   // owner, managers, super managers only
+  "contact": { "email": "luc@example.com", "phone": "+15550101234" },    // owner, managers, super managers only
+  "mergedFrom": [ { "mergeId": "…uuid…", "name": "Sam", "by": "Raf", "at": 1796558400000, "canUndo": true } ] }
 ```
+`mergedFrom` (2026-12-09; the roster list only, for the owner, managers and super managers - `[]` when none): the merges
+into this player these 30 days, not undone - the old player's name on this roster if they were on it (else their first
+name), who merged them (their name, else their email), when, and whether the caller may ↺ un-merge it (a super manager,
+or the owner of every Club the kept player is on).
+
+**The roster list's names for scoreboards** (2026-12-09, "one merge must hold everywhere"; every member who reads the
+roster): `aliases: [{ name, playerId, intoPlayerId, intoName, at }]` - every name merged away on **this** Club's roster
+and not un-merged, **with no time limit** (a board can come back months later): the old player's name here and id, and
+who they are now - the end of the `merged_into` chain - with that player's name here (`at`: when merged); an un-merge
+takes its alias away. `removed: [{ name, playerId, at }]` - the players taken off this roster (`active: false`; `at`: when).
+A board renames an alias to `intoName` in its own data and never re-creates either kind of name.
 
 **Player summary** (`GET /players/me`, `/players/:id`, inside a history):
 `{ playerId, name, rating, ratingGames, provisional, clubs: [{ id, name, serial, playerName, active }], me, contact? }` -
@@ -251,9 +299,9 @@ email_not_verified`, `403 origin_not_allowed`, `413`, `415`, `429` and `500` can
 
 | Method and path | Who | Body | Answers |
 |---|---|---|---|
-| `GET /spaces/:id/players?inactive=1` | members | | **`200 { players: [roster entry] }`** - active ones, by name (`inactive=1`: those taken off too) |
+| `GET /spaces/:id/players?inactive=1` | members | | **`200 { players: [roster entry], aliases, removed }`** - active ones, by name (`inactive=1`: those taken off too); `aliases` and `removed`: see above (2026-12-09) |
 | `POST /spaces/:id/players/candidates` | owner, managers | `{ name?, email?, phone? }` (one at least) | **`200 { candidates: [ { playerId, name, match, automatic, onThisRoster, clubs (the caller's Clubs only), contact, rating, ratingGames, provisional } ] }`** - at most 20, only players the caller may see. `name`: their name in one of the caller's own Clubs (super managers: their first name - changed 2026-12-07). `automatic`: email and phone both match (adding with them would be this player) |
-| `POST /spaces/:id/players` | owner, managers | `{ name, email?, phone? }` or `{ name, playerId }` | **`201 { player, matched: "new" }`** · **`200 { player, matched: "auto" }`** (the same email and phone as a player anywhere) · **`200 { player, matched: "existing" }`** (by id - one the caller may see; one already here keeps their name here). `404` (a `playerId` the caller can't see), `409 conflict` (`field: "name"`: another active player here has the name), `409 limit_reached` (2,000 on a roster) |
+| `POST /spaces/:id/players` | owner, managers | `{ name, email?, phone? }` or `{ name, playerId }` | **`201 { player, matched: "new" }`** · **`200 { player, matched: "auto" }`** (the same email and phone as a player anywhere) · **`200 { player, matched: "existing" }`** (by id - one the caller may see; one already here keeps their name here). `404` (a `playerId` the caller can't see), `409 conflict` (`field: "name"`: another active player here has the name), **`409 merged_name`** (`field: "name"`, `player: { playerId, name }` - a name merged away here, without a `playerId`: the player it is now, with their name here - 2026-12-09), `409 limit_reached` (2,000 on a roster) |
 | `POST /spaces/:id/players/:playerId/update` | owner, managers | `{ name?, active?, email?, phone? }` (`null` clears a contact) | **`200 { player }`**. `404` (not on this Club's roster), `403` (contact details of a player in a Club the caller doesn't manage), `409 conflict` (name taken) |
 
 ### Players across Clubs
@@ -264,7 +312,8 @@ email_not_verified`, `403 origin_not_allowed`, `413`, `415`, `429` and `500` can
 | `GET /players/:playerId` | see the matrix | **`200 { player: summary, scope: "all" \| "clubs" }`**. `404` |
 | `GET /players/:playerId/history?cursor=&limit=` | see the matrix | **`200 { player, scope, games: [history game], cursor }`** - newest first, `limit` 1-100 (50); pass `cursor` back (null at the end). `404` |
 | `GET /players/:playerId/head-to-head/:otherId?cursor=&limit=` | see the matrix (on the first player) | **`200 { player: { playerId, name }, other: { playerId, name }, totals: { games, wins, losses, together, togetherWins }, games, cursor }`** - `games/wins/losses`: against each other (from the first player's side); `together`: on one side. Only within the caller's scope of the first player's history - for anyone but the player and super managers, the caller's own Clubs (2026-12-07); `player.name` as in the summary |
-| `POST /players/merge` `{ fromPlayerId, intoPlayerId }` | see the rules | **`200 { player: summary of into (as the caller may see them: their own Clubs unless the player or a super manager), ratingsPending }`**. `404` (a player the caller can't see), `403` (one of them in a Club the caller doesn't manage), `409 conflict` (played together; two accounts) |
+| `POST /players/merge` `{ fromPlayerId, intoPlayerId }` | the owner of every Club of both, super managers | **`200 { player: summary of into (as the caller may see them: their own Clubs unless the player or a super manager), mergeId, ratingsPending }`**. `404` (a player the caller can't see), `403 owner_only` (not the owner of every Club either is on - a manager: "Ask the owner"), `403 player_linked` (one of them linked to an account or a member's scoreboard name; a super manager may), `409 conflict` (played together; two accounts; changed meanwhile) |
+| `POST /players/merge/:mergeId/undo` `{}` | the owner of every Club the kept player is on, super managers - 30 days | **`200 { from: summary of the old player, into: summary of the kept one (each as the caller may see them), ratingsPending }`**. `404` (no such merge, its journal gone after 30 days, or a kept player the caller can't see), `403 owner_only`, `409 conflict` with `reason`: `"undone"`, `"merged_again"` (un-merge the later merge first), `"expired"`; without one: changed meanwhile, try again |
 | `POST /players/:playerId/unlink` `{}` | super managers | **`200 { ok: true }`**. `404` (not linked) |
 
 ### Sessions
@@ -446,7 +495,7 @@ Rate limits (per user unless said; `429` + `Retry-After`):
 | Imports: started / batches / merges | 10 a day / 400 an hour / 20 a day |
 | Imports: automatic matches looked up | 2,000 contact pairs a day (6,000 per IP) |
 | Naming super managers | 20 a day |
-| Roster changes, sessions, voids, merges, hand-overs, discards | 120 per 10 minutes (with the other management actions) |
+| Roster changes, sessions, voids, merges and un-merges, hand-overs, discards | 120 per 10 minutes (with the other management actions) |
 | Reads (rosters, games, sessions, Leaderboard, histories, imports) | 900 per 5 minutes (3,000 per IP), with the other reads |
 | `/admin/*` | 600 per 10 minutes |
 
@@ -456,10 +505,16 @@ New event types (in `space_events`; a player only ever by id, `target_player_id`
 number or a token): `handover_offered` / `handover_declined` / `handover_cancelled` (the acceptance is
 `owner_transferred`, its actor now the new owner, `detail: "previous:<userId>"`), `club_player_added` (`detail`:
 `new` / `existing` / `auto`), `club_player_updated` (`name` / `active` / `inactive` / `contact`), `players_merged`
-(no Club; `target_player_id` who stays, `detail: "from:<id>"`), `player_account_linked`, `player_account_unlinked`,
+(since 2026-12-09 one in **each live Club either player was on**, `target_player_id` who stays, `detail: "merge:<id>"`;
+before, one with no Club and `detail: "from:<id>"`), `players_unmerged` (2026-12-09: the same Clubs, `target_player_id`
+the player back, `detail: "merge:<id>"`), `player_account_linked`, `player_account_unlinked`,
 `game_voided` (`detail: "game:<id>"`), `import_created`, `import_merged` (the Club), `import_discarded`,
 `super_manager_named`, `super_manager_removed` (no Club; the account as target), and `space_created` with
-`detail: "import:<id>"` for a Club an import made. Events answers have `targetPlayerId`. Recorded games aren't audit
+`detail: "import:<id>"` for a Club an import made. Events answers have `targetPlayerId`. **`info`** (2026-12-09,
+`accounts/src/event-extras.ts`): what a feature adds when the trail is read - for `players_merged` / `players_unmerged`,
+while the merge's journal is there (30 days), `{ mergeId, fromName, intoName, fromGames, intoGames, undoneAt }`: each
+name the player's on that event's Club roster when merged (else their first name), the counted games each had then,
+when it was undone (or `null`) - "Raf merged Sam (2 games) into Raf (14 games)". Names stay out of `space_events`. Recorded games aren't audit
 events (each keeps who recorded it, `recorded_by`).
 
 ## For the app (the next step)
@@ -513,7 +568,10 @@ events (each keeps who recorded it, `recorded_by`).
    about the other Club).
 5. **Merges and contact edits**: "manages every Club of the player" (`managesAllClubsOf`) - roster rows in deleted
    Clubs, inactive rows, a player with no roster (refused: they must be visible), races between a merge and a game
-   insert (the insert's roster guard), merges of linked players.
+   insert (the insert's roster guard), merges of linked players. Since 2026-12-09: "owns every Club of both"
+   (`ownsAllClubsOf`, re-checked in the journal's own INSERT with the linked-player rule), the un-merge's guards (a second
+   un-merge at once, the kept player's details changed since they were read, a later merge), what an un-merge gives back
+   when rosters, names or contact details changed in between, and the aliases' chain.
 6. **Imports**: the parser against hostile backups (prototype keys, huge names, deep JSON - the shape check runs first,
    the parser copies named fields only), the staged-bytes accounting and the global storage cap, someone else's import
    ids, retries after partial merges, the mapping (`playerId` must be visible or the automatic match).
