@@ -435,7 +435,8 @@ Not part of the app - helpers for testing and for running this machine's own cop
   and the rotation's timeline: nothing past the right edge; the top bar one row (⚙️ Quick settings and
   the line) at iPad/laptop widths; the board's cards fit the height
   (two players, a phone's two rows); name, score and + inside each card; iPad landscape keeps its
-  130+ px +. `node tests/probe_board_fit.js [screenshot dir]`.
+  130+ px +. `--text=large` / `--text=larger`: the same at 🔠 A+ / A++.
+  `node tests/probe_board_fit.js [screenshot dir] [--text=larger]`.
 - `probe_board_tier2.js` - the board, tier 2 of the review of 2026-12-09 (4810), at 390x844, 820x1180 and
   1440x900: a rack won is a toast at the foot ("Kim won rack 1 · 1–0 · ↩ Undo · More · ✕", over a phone's bottom
   bar), over no name or ⇄, every button 44+ px; More: Change winner, 🎱 Balls left (− + ✔ OK), each saved; ↩ takes
@@ -494,12 +495,24 @@ Not part of the app - helpers for testing and for running this machine's own cop
   names, 8/9/10/Straight/One Pocket chips, race 5), no email/phone/rating; "Kim", "Jo", Start = a
   scorable 8-Ball race to 5 in 1 tap; two tips once (beside the + and ⚙️ Quick settings), not again after a restart; 9-Ball + race 6 in 3 taps; nothing typed = Player 1 v
   Player 2; More setups opens the wizard, Restore a backup the restore; the wizard in ☰ Menu ›
-  More; a player's page has 📇 Email & phone. `node tests/probe_first_launch.js [screenshot dir]`.
+  More; a player's page has 📇 Email & phone (all on 🧩 Full); a brand-new device starts on 🌱 Basic -
+  said on the first screen with ✨ Show everything (also in ☰ Menu), no More setups, no tips; a device
+  with players keeps Full. `node tests/probe_first_launch.js [screenshot dir]`.
 - `probe_end_night.js` - end of the night (4271): a race to 5 plus 3 racks with no file download;
-  ⚙️ › ☰ Menu › 🌙 End night › 📤 Share in 4 taps (10 games, MVP Kim 7–3, standings with rating
+  ⚙️ › ☰ Menu › 🌙 End night › 📤 Share in 4 taps (10 games, the winner of the night Kim 7–3 and the rule, standings with rating
   changes, "Kim 7 – 3 Jo"; text + picture card, no backup); tonight archived; the Leaderboard says
   7 wins in 10 games like the Day Report; resets only in Backup & Restore; a Straight Pool game's
   100–87 in Recent Games and the Day Report. `node tests/probe_end_night.js [screenshot dir]`.
+- `probe_language_readability.js` - 🌐 language and readability, the review's tier 3 (4830): a first start
+  in the device's language (fr-CA, es-ES, zh-HK, fil-PH; de-DE and zh-TW English), front page and app, a
+  pick winning; 🌐 on the front page and the first window (flags, native names, no menu); 🔊 the score in
+  the language's own voice (mocked voices: es-ES Mónica, fr-CA Amélie, Daniel in English, none - French
+  still asked, Audio Score's note); 🔠 A++ from ☰ Menu at 390x844 and 820x1180 (130 %, the board fits,
+  Help 19 px+, A again); contrast from getComputedStyle in all 19 themes (Hall of Fame, its subtitle,
+  Help); 🏆 one "who won tonight" rule - Tony's night (Deb's tournament over Big Ed's 9-2) and Gérard's
+  afternoon (Marcel 5-2 over Gérard 5-3) the same in 🌙 End night, its share, the Day Report's panel,
+  📋 Copy and the 🎨 colourful report; the clicker line in words; no key missing. ~3 min.
+  `node tests/probe_language_readability.js [screenshot dir]`.
 - `probe_stream_overlay.js` - the stream overlay, `overlay.html` (4270, 4271): a read-only relay
   guest for an OBS Browser Source. Its own file server with a fake relay on /ws answering the
   overlay's hello with a made-up snapshot (state + the host's board summary): at 1920x1080
