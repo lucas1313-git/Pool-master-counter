@@ -453,7 +453,11 @@ try {
   assert.equal((await call('POST', `/admin/spaces/${spaceId}/restore`, {})).status, 200);
   cookie = playerCookie;
   assert.equal((await call('GET', S)).json.space.me.playerName, 'Pat');
-  step('roster link; soft delete hides the space; the site manager lists and restores it');
+  // (B5.2, 2026-12-09: "Pat" wasn't on the roster - a new roster player, linked to the member's account)
+  cookie = ownerCookie;
+  const patRow = ((await call('GET', `${S}/players`)).json.players as Array<{ name: string; member: boolean; memberRole?: string }>).find((p) => p.name === 'Pat');
+  assert.deepEqual([patRow?.member, patRow?.memberRole], [true, 'player']);
+  step('roster link (the name onto the roster, linked to the member); soft delete hides the space; the site manager lists and restores it');
 
   // ---- Clubs part 2 (migration 0006): every new SQL shape on D1 ----
   cookie = ownerCookie;
@@ -467,14 +471,17 @@ try {
     assert.ok(res.status === 201 || res.status === 200, JSON.stringify(res.json));
     return res.json as { player: { playerId: string }; matched: string };
   };
-  const luc = (await addP({ name: 'Luc', email: 'player@example.com', phone: '+1 555 010 0000' })).player.playerId;
+  // (the player's account has its player since the roster link above - "Pat": the same email and phone are that player)
+  const lucAdd = await addP({ name: 'Luc', email: 'player@example.com', phone: '+1 555 010 0000' });
+  assert.equal(lucAdd.matched, 'auto');
+  const luc = lucAdd.player.playerId;
   const bob = (await addP({ name: 'Bob' })).player.playerId;
   const cora = (await addP({ name: 'Cora' })).player.playerId;
   // the same email AND phone at another Club: the same player, automatically (the json_each / UNION shapes on D1)
   r = await call('POST', `/spaces/${third}/players`, { name: 'Lucky', email: 'PLAYER@example.com', phone: '+15550100000' });
   assert.equal(r.json.matched, 'auto', JSON.stringify(r.json));
   assert.equal(r.json.player.playerId, luc);
-  r = await call('POST', `${S}/players/candidates`, { name: 'luc' });
+  r = await call('POST', `${S}/players/candidates`, { name: 'pat' });
   assert.equal(r.json.candidates[0].playerId, luc);
   step('roster: new players; the same email and phone in another Club -> the same player (auto); candidates');
 
@@ -540,7 +547,7 @@ try {
   assert.equal(r.json.scope, 'all');
   assert.deepEqual([...new Set((r.json.games as Array<{ club: { serial: string } }>).map((g) => g.club.serial))].sort(), ['C-000001', 'C-000003']);
   assert.equal(JSON.stringify(r.json).includes('5550100000'), false);
-  step('the player\'s account linked from its side (its confirmed address); their history across both Clubs, no contact details');
+  step('the player\'s account linked (its roster name, B5.2); their history across both Clubs, no contact details');
 
   // a local backup imported as a new Club
   cookie = ownerCookie;
@@ -642,6 +649,39 @@ try {
   assert.equal((await call('GET', '/admin/ratings/check')).json.ok, true);
   assert.deepEqual((await call('GET', `${S}/players`)).json.aliases, []);
   step('🔀 two players merged (journal, alias, "merged from", the Activity line) and ↺ un-merged - ratings replayed both times');
+
+  // 🔐 a player's identity (migration 0012, 2026-12-09): a new email waits for its link; a player of another Club joins
+  // a roster once that Club's owner accepts - their games there uncounted until then (the trigger), recounted after
+  const hal = (await addP({ name: 'Hal', email: 'hal@example.com', phone: '+1 555 010 5151' })).player.playerId;
+  r = await call('POST', `${S}/players/${hal}/update`, { email: 'hal.new@example.com' });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(r.json.emailPending.to, 'h***@example.com');
+  assert.equal(r.json.player.contact.email, 'hal@example.com', 'not before its link');
+  const halLink = await latestLink('hal.new@example.com', 'player-email-confirm');
+  assert.equal((await call('POST', '/players/email/confirm', { token: halLink.searchParams.get('token') })).status, 200);
+  r = await call('GET', `${S}/players`);
+  assert.equal((r.json.players as Array<{ playerId: string; contact: { email: string } }>).find((p) => p.playerId === hal)?.contact.email, 'hal.new@example.com');
+  r = await call('GET', `${S}/events`);
+  const contactEv = (r.json.events as Array<{ type: string; info?: { field?: string; from: string; to: string; state: string } }>).find((e) => e.type === 'club_player_updated' && e.info?.field === 'email');
+  assert.deepEqual([contactEv?.info?.from, contactEv?.info?.to, contactEv?.info?.state], ['h***@example.com', 'h***@example.com', 'confirmed']);
+  const gamesBefore = (await call('GET', '/admin/ratings/check')).json.games as number;
+  cookie = playerCookie; // (the owner of the third Club now, not a super manager)
+  r = await call('POST', `/spaces/${third}/players`, { name: 'Hal', email: 'hal.new@example.com', phone: '+15550105151' });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.deepEqual([r.json.matched, r.json.pending, r.json.player.rating], ['auto', true, null]);
+  const dee = ((await call('GET', `/spaces/${third}/players`)).json.players as Array<{ playerId: string; name: string }>).find((p) => p.name === 'Dee')!.playerId;
+  r = await call('POST', `/spaces/${third}/games`, { ts: tsAt(40), gameType: '8ball', winners: [hal], losers: [dee] });
+  assert.equal(r.status, 201, JSON.stringify(r.json));
+  assert.equal(r.json.game.counted, false, 'Hal waits for approval: the game is stored uncounted');
+  cookie = ownerCookie;
+  r = await call('GET', '/players/requests');
+  assert.deepEqual((r.json.rosterRequests as Array<{ as: string; playerName: string }>).map((q) => [q.as, q.playerName]), [['owner', 'Hal']]);
+  r = await call('POST', `/players/${hal}/roster-requests/${third}/accept`, {});
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  r = await call('GET', '/admin/ratings/check');
+  assert.equal(r.json.ok, true, JSON.stringify(r.json));
+  assert.equal(r.json.games, gamesBefore + 1, 'counted once accepted');
+  step('🔐 a new email confirmed from its link (masked in the Activity); a player of another Club waits for its owner - the game uncounted, then counted');
 
   const logBefore = devLog.length;
   const cron = await fetch(`${BASE}/cdn-cgi/local/scheduled?cron=${encodeURIComponent('17 3 * * *')}`);

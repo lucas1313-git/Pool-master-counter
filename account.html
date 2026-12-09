@@ -39,6 +39,17 @@
     </div>
   </section>
 
+  <!-- 🎱 Your player (2026-12-09, the signed-in night test: a manager's sock puppet linked itself to a player's history;
+       players were pulled into Clubs without being asked): GET /api/account/players/me and /players/requests -
+       the player linked to this account and the Clubs they play in ("Remove me from this roster" for a Club I'm not a
+       member of); or "🔗 Is this you?" (Yes - a manager of that Club confirms; No); and "Raf wants to add you to
+       Le Bar du Coin" (Accept / Decline). Hidden when there's none of these -->
+  <section class="card" id="playerCard" aria-labelledby="playerTitle" hidden>
+    <h2 id="playerTitle" data-i18n="acct.myPlayerTitle">🎱 Your player</h2>
+    <p class="status" id="playerStatus" role="status" aria-live="polite"></p>
+    <div id="playerBody"></div>
+  </section>
+
   <!-- 📞 the phone number (2026-12-07): an account made before sign-up asked for it gets "Add your phone number",
        with the same notice as sign-up; POST /api/account/phone/change -->
   <section class="card" id="phoneCard" aria-labelledby="phoneTitle" hidden>
@@ -155,6 +166,7 @@
       if (user.error) { $("loading").hidden = true; show("error", A.message(user.error)); return; }
       render(user);
       loadPasskeys();
+      loadPlayer();
       // (🔒 "Password and security" from the scoreboard's 👤 My account - account.html#security: there once it shows)
       if (location.hash === "#security") {
         $("passwordCard").scrollIntoView({ block: "start" });
@@ -395,8 +407,122 @@
       pk.status("error", A.message(r.error));
     });
   });
+  // ---- 🎱 your player ----
+  var mine = { player: null, suggestion: null, requests: [] };
+  var playerStatus = function (kind, w) { $("playerStatus").className = "status " + kind; A.say($("playerStatus"), w); };
+  function loadPlayer() {
+    return Promise.all([A.api("GET", "players/me"), A.api("GET", "players/requests")]).then(function (rs) {
+      if (rs.some(function (r) { return !r.ok && (r.error.error === "not_signed_in" || r.error.error === "email_not_verified"); })) { toLogin(); return; }
+      if (!rs[0].ok) return; // (a backend without Clubs: no card - the rest of the page works)
+      mine.player = rs[0].data.player && typeof rs[0].data.player === "object" ? rs[0].data.player : null;
+      mine.suggestion = rs[0].data.suggestion && typeof rs[0].data.suggestion === "object" ? rs[0].data.suggestion : null;
+      mine.requests = rs[1].ok && Array.isArray(rs[1].data.rosterRequests) ? rs[1].data.rosterRequests.filter(function (q) { return q && q.as === "player" && typeof q.clubName === "string"; }) : [];
+      drawPlayer();
+    });
+  }
+  // (every name here was typed by someone else - a Club's, a player's, a manager's: as text only)
+  function clubLabel(c) { return c.name + (typeof c.serial === "string" && c.serial ? " (№ " + c.serial + ")" : ""); }
+  function drawPlayer() {
+    var body = $("playerBody");
+    body.textContent = "";
+    var p = mine.player, sg = mine.suggestion;
+    $("playerCard").hidden = !p && !sg && !mine.requests.length && !$("playerStatus").textContent;
+    mine.requests.forEach(function (q) { body.appendChild(requestItem(q)); });
+    if (p) {
+      body.appendChild(el("p", "pk-name", T("acct.myPlayerLine", "You play as {{name}} - rating {{rating}}.", { name: p.name || "", rating: Math.round(Number(p.rating) || 0) })));
+      var ul = el("ul", "passkey-list");
+      (Array.isArray(p.clubs) ? p.clubs : []).forEach(function (c) { if (c && typeof c.name === "string") ul.appendChild(clubItem(c)); });
+      if (ul.firstChild) body.appendChild(ul);
+    } else if (sg && sg.club && typeof sg.club.name === "string") {
+      body.appendChild(suggestionItem(sg));
+    }
+  }
+  function clubItem(c) {
+    var li = el("li", "passkey");
+    li.appendChild(el("p", "pk-name", clubLabel(c)));
+    li.appendChild(el("p", "pk-meta", (c.member ? T("acct.myPlayerMember", "You're a member of this Club.") : T("acct.myPlayerNotMember", "You're on its roster, not a member.")) +
+      (typeof c.playerName === "string" && c.playerName ? " · " + T("acct.myPlayerNameThere", "Your name there: {{name}}", { name: c.playerName }) : "")));
+    // ("Remove me from this roster" - a Club I'm not a member of: asked first, right there)
+    if (c.member === false && typeof c.id === "string") {
+      var below = el("div", "pk-actions");
+      var ask = button("secondary small danger", "acct.myPlayerRemove", "Remove me from this roster", function () {
+        below.textContent = "";
+        below.className = "pk-confirm";
+        below.appendChild(el("p", "", T("acct.myPlayerRemoveConfirm", "Take your player off {{club}}'s roster? Your games there stay. If they put you back, you'll be asked first.", { club: c.name })));
+        var row = el("div", "pk-actions");
+        var yes = button("secondary small danger", "acct.myPlayerRemoveYes", "Yes, remove me", function () {
+          if (yes.disabled) return;
+          yes.disabled = true;
+          A.api("POST", "players/me/clubs/" + encodeURIComponent(c.id) + "/leave", {}).then(function (r) {
+            if (r.ok) { playerStatus("ok", ["acct.myPlayerRemoved", "You're off {{club}}'s roster.", { club: c.name }]); return loadPlayer(); }
+            yes.disabled = false;
+            playerStatus("error", A.message(r.error));
+          });
+        });
+        row.appendChild(yes);
+        row.appendChild(button("secondary small", "acct.cancel", "Cancel", drawPlayer));
+        below.appendChild(row);
+        yes.focus();
+      });
+      below.appendChild(ask);
+      li.appendChild(below);
+    }
+    return li;
+  }
+  // 🔗 "Is this you?" - a player whose address is this account's: ask a manager of that Club to link them (or say no)
+  function suggestionItem(sg) {
+    var box = el("div", "pk-confirm");
+    box.appendChild(el("p", "pk-name", T("acct.myPlayerIsThisYou", "🔗 Is this you? {{name}} at {{club}}", { name: sg.name || "", club: clubLabel(sg.club) })));
+    if (sg.requested) {
+      box.appendChild(el("p", "pk-meta", T("acct.myPlayerAsked", "Asked: a manager of {{club}} confirms it's you, then your player shows here.", { club: sg.club.name })));
+      return box;
+    }
+    box.appendChild(el("p", "pk-meta", T("acct.myPlayerIsThisYouHelp", "A manager of that Club entered your email for this player. Say yes and a manager of the Club confirms it.")));
+    var row = el("div", "pk-actions");
+    var send = function (btn, what, w) {
+      if (btn.disabled) return;
+      btn.disabled = true;
+      A.api("POST", "players/" + encodeURIComponent(sg.playerId) + "/" + what, {}).then(function (r) {
+        btn.disabled = false;
+        if (r.ok) { playerStatus("ok", w); return loadPlayer(); }
+        playerStatus("error", A.message(r.error));
+      });
+    };
+    var yes = button("secondary small", "acct.myPlayerYes", "Yes, that's me", function () { send(yes, "claim", ["acct.myPlayerAskedNow", "Asked. A manager of the Club confirms it's you."]); });
+    var no = button("secondary small", "acct.myPlayerNo", "No, that's not me", function () { send(no, "not-me", ["acct.myPlayerNotMe", "Got it: we won't offer that player again."]); });
+    row.appendChild(yes);
+    row.appendChild(no);
+    box.appendChild(row);
+    return box;
+  }
+  // ⏳ "Raf wants to add you to Le Bar du Coin": Accept (my games there count) or Decline (off that roster for good)
+  function requestItem(q) {
+    var box = el("div", "pk-confirm");
+    var by = q.requestedBy && typeof q.requestedBy.name === "string" && q.requestedBy.name ? q.requestedBy.name : T("acct.myPlayerSomeone", "Someone");
+    box.appendChild(el("p", "pk-name", T("acct.myPlayerWantsToAdd", "{{who}} wants to add you to {{club}}", { who: by, club: clubLabel({ name: q.clubName, serial: q.serial }) })));
+    box.appendChild(el("p", "pk-meta", T("acct.myPlayerWantsHelp", "Until you accept, your games there don't count and it isn't one of your Clubs.")));
+    var row = el("div", "pk-actions");
+    var base = "players/" + encodeURIComponent(q.playerId) + "/roster-requests/" + encodeURIComponent(q.spaceId) + "/";
+    var answer = function (btn, how, w) {
+      if (btn.disabled) return;
+      btn.disabled = true;
+      A.api("POST", base + how, {}).then(function (r) {
+        btn.disabled = false;
+        if (r.ok) { playerStatus("ok", w); return loadPlayer(); }
+        playerStatus("error", A.message(r.error));
+        return loadPlayer();
+      });
+    };
+    var yes = button("secondary small", "acct.myPlayerAccept", "Accept", function () { answer(yes, "accept", ["acct.myPlayerAccepted", "You're on {{club}}'s roster now.", { club: q.clubName }]); });
+    var no = button("secondary small danger", "acct.myPlayerDecline", "Decline", function () { answer(no, "decline", ["acct.myPlayerDeclined", "Declined: you're not on {{club}}'s roster.", { club: q.clubName }]); });
+    row.appendChild(yes);
+    row.appendChild(no);
+    box.appendChild(row);
+    return box;
+  }
+
   // (dates and the words written here, again in the user's language once its file is in)
-  A.onLanguage = drawPasskeys;
+  A.onLanguage = function () { drawPasskeys(); drawPlayer(); };
 
   $("signOutBtn").addEventListener("click", function () {
     var b = $("signOutBtn");

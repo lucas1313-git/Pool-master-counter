@@ -259,12 +259,17 @@ const poolDay = (ms) => new Date(ms - 5 * 3600 * 1000).toISOString().slice(0, 10
     await type(b, "#sp-add-email", "luc@example.com");
     await type(b, "#sp-add-phone", "+1 (555) 010-1234");
     await b.click("#spaceCard form.add-player button[type=submit]");
-    s = await blockNote(b, "contacts", /on the roster now/);
+    // (2026-12-09, A6.1: Luc plays at Bob's, which Bill doesn't manage - his place waits for Bob's Accept)
+    s = await blockNote(b, "contacts", /asked/);
     let rows = await rosterRows(b);
-    const lucas = rows.find((x) => x.name === "Lucas");
-    check("➕ add “Lucas” with Luc's email and phone (he plays at Bob's): no candidates to pick from (Bob's Club isn't Bill's) - the same player automatically: “…the same email and phone as a player already known, so their history comes along.”",
-      s === "Lucas is on the roster now: the same email and phone as a player already known, so their history comes along." && lucas && lucas.id === lucB && !(await b.$("#spaceCard .picker")), { s, rows });
-    check("…his row: the contact details the server gives the Club's managers (luc@example.com · +15550101234); the form emptied", lucas && lucas.contact === "luc@example.com · +15550101234" && !(await b.$eval("#sp-add-name", (i) => i.value)), lucas);
+    let lucas = rows.find((x) => x.name === "Lucas");
+    check("➕ add “Lucas” with Luc's email and phone (he plays at Bob's): no candidates to pick from (Bob's Club isn't Bill's) - the same player, ⏳ waiting: “Lucas plays in another Club: asked…”, no contact details meanwhile",
+      s === "Lucas plays in another Club: asked. They join this roster once they - or that Club's owner - accept." && lucas && lucas.id === lucB && /⏳ Waiting for their Accept/.test(lucas.text) && lucas.contact === null && !(await b.$("#spaceCard .picker")), { s, rows });
+    const accepted = await call(bob, "POST", "players/" + lucB + "/roster-requests/" + A.id + "/accept", {});
+    await b.evaluate(() => [...document.querySelectorAll("#spaceCard button")].find((x) => x.textContent === "🔄 Refresh").click());
+    await b.waitForFunction(() => [...document.querySelectorAll("#spaceCard [data-block=roster] ul.roster > li")].some((li) => /Lucas/.test(li.textContent) && /luc@example\.com/.test(li.textContent)), { timeout: 8000 }).catch(() => {});
+    lucas = (await rosterRows(b)).find((x) => x.name === "Lucas");
+    check("…Bob accepts: his row has the contact details the server gives the Club's managers (luc@example.com · +15550101234); the form emptied", accepted.status === 200 && lucas && lucas.contact === "luc@example.com · +15550101234" && !(await b.$eval("#sp-add-name", (i) => i.value)), { accepted, lucas });
     // a name matching a player of Bill's other Club: the candidates
     await type(b, "#sp-add-name", "Dana");
     await b.click("#spaceCard form.add-player button[type=submit]");
@@ -299,7 +304,8 @@ const poolDay = (ms) => new Date(ms - 5 * 3600 * 1000).toISOString().slice(0, 10
     // (each one on the Club's scoreboard list too - its state document's players - as the app adds one: off the table)
     const stateDoc = (await call(bill, "POST", "spaces/" + A.id + "/docs/get", { keys: ["poolMasterCounter.state.v2"] })).data.docs.find((d) => d.key === "poolMasterCounter.state.v2");
     const boardPlayers = stateDoc && !stateDoc.deleted ? JSON.parse(stateDoc.value).players : [];
-    check("…each one added is on the Club's scoreboard too (its players: Lucas, Dana, Eve, the hostile name - off the table, no team)", ["Lucas", "Dana", "Eve", HOSTILE_PLAYER].every((n) => boardPlayers.some((p) => p.name === n && p.playing === false && p.teamId === null)) && boardPlayers.filter((p) => p.name === "Eve").length === 1, boardPlayers.map((p) => p.name));
+    // (Lucas, who waited for Bob's Accept, isn't put on the board by the add - 2026-12-09)
+    check("…each one added is on the Club's scoreboard too (its players: Dana, Eve, the hostile name - off the table, no team)", ["Dana", "Eve", HOSTILE_PLAYER].every((n) => boardPlayers.some((p) => p.name === n && p.playing === false && p.teamId === null)) && boardPlayers.filter((p) => p.name === "Eve").length === 1, boardPlayers.map((p) => p.name));
 
     // ---- ✏️ contact details: allowed (Bill manages every Club Dana is in) and refused (Lucas also plays at Bob's) ----
     await rosterButton(b, "Dana", "Edit…");
@@ -308,7 +314,16 @@ const poolDay = (ms) => new Date(ms - 5 * 3600 * 1000).toISOString().slice(0, 10
     await b.click("#spaceCard form.player-edit button[type=submit]");
     s = await blockNote(b, "roster", /saved/);
     rows = await rosterRows(b);
-    check("✏️ Dana's email changed (Bill manages both of her Clubs): “Dana: saved.” - her row shows the new address", s === "Dana: saved." && rows.find((x) => x.name === "Dana").contact === "dana.new@example.com", { s, dana: rows.find((x) => x.name === "Dana") });
+    // (2026-12-09, A5.2: a new email counts once the link sent to it is confirmed)
+    check("✏️ Dana's email changed (Bill manages both of her Clubs): “Dana: saved. … waiting for confirmation at d***@example.com.” - her row says so",
+      s === "Dana: saved. The new email counts once it's confirmed: waiting for confirmation at d***@example.com." && rows.find((x) => x.name === "Dana").contact === "dana@example.com" && /Waiting for confirmation at d\*\*\*@example\.com/.test(rows.find((x) => x.name === "Dana").text), { s, dana: rows.find((x) => x.name === "Dana") });
+    let danaLink = null;
+    for (let i = 0; i < 40 && !danaLink; i++) {
+      const m = (await (await fetch(API + "/dev/outbox?to=dana.new%40example.com")).json()).messages.find((x) => x.kind === "player-email-confirm");
+      if (m) danaLink = m.link; else await sleep(100);
+    }
+    const confirmed = await call(null, "POST", "players/email/confirm", { token: new URL(danaLink).searchParams.get("token") });
+    check("…its link confirmed: the new address is hers", confirmed.status === 200 && (await call(bill, "GET", "spaces/" + A.id + "/players")).data.players.find((x) => x.name === "Dana").contact.email === "dana.new@example.com", confirmed);
     await rosterButton(b, "Lucas", "Edit…");
     await b.waitForSelector("#spaceCard form.player-edit", { timeout: 5000 }).catch(() => {});
     const editHint = await b.$eval("#spaceCard form.player-edit .hint", (e) => e.textContent).catch(() => "");
@@ -316,7 +331,7 @@ const poolDay = (ms) => new Date(ms - 5 * 3600 * 1000).toISOString().slice(0, 10
     await b.click("#spaceCard form.player-edit button[type=submit]");
     s = await waitText(b, "#spaceCard form.player-edit p.status", /super manager/);
     check("✏️ Lucas's phone (he also plays at Bob's): refused in the form - “This player also plays in Clubs you don't manage: only a super manager can change their contact details.” (the hint said so)",
-      s === "This player also plays in Clubs you don't manage: only a super manager can change their contact details." && /if you manage all of their Clubs/.test(editHint), { s, editHint });
+      s === "This player also plays in Clubs you don't manage: only a super manager can change their contact details." && /only the owner of all their Clubs/.test(editHint), { s, editHint });
     check("…his phone unchanged (the API)", (await call(bill, "GET", "spaces/" + A.id + "/players")).data.players.find((x) => x.playerId === lucB).contact.phone === "+15550101234");
     await clickButton(b, "#spaceCard form.player-edit", "Cancel");
     await rosterButton(b, "Lucas", "Edit…");

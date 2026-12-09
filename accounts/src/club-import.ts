@@ -522,13 +522,17 @@ export interface VisibleRosterRow {
   phone_norm: string | null;
 }
 
-/** Every roster place in the live Clubs this user owns or manages (what their import's candidates come from). */
+/**
+ * Every roster place in the live Clubs this user owns or manages (what their import's candidates come from) - places
+ * the players hold only: one waiting for approval, declined or left shows nothing of them (2026-12-09).
+ */
 export async function managedRosters(db: SqlDatabase, userId: string): Promise<VisibleRosterRow[]> {
   const { results } = await db
     .prepare(
       `SELECT cp.player_id, cp.space_id, s.name AS space_name, s.serial, cp.name, cp.name_key, cp.active, p.display_name, p.email_norm, p.phone_norm
        FROM space_members m JOIN spaces s ON s.id = m.space_id AND s.deleted_at IS NULL
-       JOIN club_players cp ON cp.space_id = m.space_id JOIN players p ON p.id = cp.player_id AND p.merged_into IS NULL
+       JOIN club_players cp ON cp.space_id = m.space_id AND cp.pending_since IS NULL AND cp.left_at IS NULL
+       JOIN players p ON p.id = cp.player_id AND p.merged_into IS NULL
        WHERE m.user_id = ?1 AND m.role IN ('owner', 'manager')
        ORDER BY s.created_at, s.id, cp.name_key LIMIT 20000`,
     )
@@ -646,6 +650,8 @@ export async function stagedGames(db: SqlDatabase, importId: string, afterTs: nu
  * The players the merge decided on, in one transaction: the new ones made (with the imported contact details), each
  * imported player's mapping kept (a retried merge reuses it), and everyone put on the target Club's roster (a
  * player already there keeps their name there). Owner, manager or super manager of a live target: checked in SQL.
+ * A roster row with `pending`: a player of Clubs the uploader doesn't manage (their automatic match) - their place
+ * ⏳ waits for approval, as when they're added one by one (2026-12-09).
  */
 export async function applyPlayerMapping(
   db: SqlDatabase,
@@ -656,7 +662,7 @@ export async function applyPlayerMapping(
     now: number;
     created: Array<{ key: string; id: string; name: string; email: string | null; phone: string | null }>;
     mapped: Array<{ key: string; id: string }>;
-    roster: Array<{ id: string; name: string; nameKey: string }>;
+    roster: Array<{ id: string; name: string; nameKey: string; pending?: boolean }>;
   },
 ): Promise<boolean> {
   const { importId, spaceId, actor, now } = input;
@@ -692,13 +698,18 @@ export async function applyPlayerMapping(
     statements.push(
       db
         .prepare(
-          `INSERT INTO club_players (space_id, player_id, name, name_key, active, added_by, added_at, updated_at)
-           SELECT ?2, json_extract(j.value, '$.id'), json_extract(j.value, '$.name'), json_extract(j.value, '$.nameKey'), 1, ?4, ?5, ?5
+          `INSERT INTO club_players (space_id, player_id, name, name_key, active, added_by, added_at, updated_at, pending_since, pending_by)
+           SELECT ?2, json_extract(j.value, '$.id'), json_extract(j.value, '$.name'), json_extract(j.value, '$.nameKey'), 1, ?4, ?5, ?5,
+             CASE WHEN json_extract(j.value, '$.pending') = 1 THEN ?5 END, CASE WHEN json_extract(j.value, '$.pending') = 1 THEN ?4 END
            FROM json_each(?1) AS j WHERE ${allowed}
              AND EXISTS (SELECT 1 FROM players p WHERE p.id = json_extract(j.value, '$.id') AND p.merged_into IS NULL)
-           ON CONFLICT (space_id, player_id) DO UPDATE SET active = 1, updated_at = excluded.updated_at`,
+           ON CONFLICT (space_id, player_id) DO UPDATE SET active = 1, updated_at = excluded.updated_at,
+             pending_since = CASE WHEN ?3 = 0 AND (club_players.declined_at IS NOT NULL OR club_players.left_at IS NOT NULL)
+                                  THEN COALESCE(club_players.pending_since, excluded.updated_at) ELSE club_players.pending_since END,
+             pending_by = CASE WHEN ?3 = 0 AND (club_players.declined_at IS NOT NULL OR club_players.left_at IS NOT NULL) THEN excluded.added_by ELSE club_players.pending_by END,
+             declined_at = NULL`,
         )
-        .bind(JSON.stringify(input.roster.slice(i, i + 300)), spaceId, sm, actor.userId, now),
+        .bind(JSON.stringify(input.roster.slice(i, i + 300).map((r) => ({ ...r, pending: r.pending ? 1 : 0 }))), spaceId, sm, actor.userId, now),
     );
   }
   if (statements.length === 0) return true;

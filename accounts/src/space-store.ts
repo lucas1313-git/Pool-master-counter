@@ -1634,7 +1634,8 @@ export type SpaceEventType =
   | 'handover_cancelled'
   /** a player put on the roster (detail "new" | "existing" | "auto" - the same person by email and phone) */
   | 'club_player_added'
-  /** renamed in the Club, taken off or put back on its roster, contact details changed (detail: "name", "inactive", "active", "contact") */
+  /** renamed in the Club, taken off or put back on its roster, contact details changed (detail: "name", "inactive", "active",
+   * "contact" - since 2026-12-09 "contact:<change id>", one per email or phone changed: src/player-identity.ts) */
   | 'club_player_updated'
   /** two players found to be one (target_player_id: who stays). Since 2026-12-09 one per live Club either was on, detail
    * "merge:<id>" (the journal, player_merges: names and game counts for the trail - src/merge-events.ts); before, one
@@ -1670,7 +1671,19 @@ export type SpaceEventType =
   | 'game_void_declined'
   /** ⏳ games that waited for the owner counted, or taken back (detail "games:<n>" - the late ones listed - or "import:<id>") */
   | 'held_games_counted'
-  | 'held_games_taken_back';
+  | 'held_games_taken_back'
+  // 🔐 2026-12-09, a player's identity (migration 0012 - src/player-identity.ts):
+  /** a player of another Club asked onto this roster, ⏳ waiting (detail in the asking Club: "auto" | "existing" |
+   * "asked"; in each of the player's own Clubs: "from:<the asking Club's id>"), then accepted or declined (detail in
+   * the asking Club: who answered - "player" | "owner"; in the player's own Clubs: "from:<id>") */
+  | 'roster_request_created'
+  | 'roster_request_accepted'
+  | 'roster_request_declined'
+  /** a linked player took herself off the roster of a Club she never joined ("Remove me from this roster") */
+  | 'club_player_left'
+  /** 🔗 "Is this you?" - an account asked to be linked to its player (in each of the player's Clubs), a manager turned it down */
+  | 'player_link_requested'
+  | 'player_link_declined';
 
 export interface SpaceEvent {
   type: SpaceEventType;

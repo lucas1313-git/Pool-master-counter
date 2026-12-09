@@ -84,7 +84,14 @@ describe('one player across Clubs (decision 1)', () => {
     assert.equal(r.json.matched, 'auto');
     assert.equal(r.json.player.playerId, luc);
     assert.equal(r.json.player.name, 'Lucky');
-    assert.equal(r.json.player.ratingGames, 1);
+    // (2026-12-09, A6.1: Luc plays at Joe's, which the bar's owner doesn't manage - his place waits for Joe's owner's
+    // Accept, and shows nothing of him meanwhile: no rating, no contact details)
+    assert.equal(r.json.pending, true);
+    assert.equal(r.json.player.rating, null);
+    assert.equal(r.json.player.contact, undefined);
+    expectStatus(await w.owner.client.post(`/players/${luc}/roster-requests/${w.barId}/accept`, {}), 200);
+    const accepted = (await w.barOwner.client.get(`/spaces/${w.barId}/players`)).json.players.find((p: any) => p.playerId === luc);
+    assert.deepEqual([accepted.pending, accepted.ratingGames], [false, 1]);
     // only the email (or only the phone) matching: a new player - and nothing said about the other one
     const e = await w.barOwner.client.post(`/spaces/${w.barId}/players`, { name: 'Other', email: 'luc@example.com', phone: '+15550109999' });
     expectStatus(e, 201);
@@ -101,11 +108,12 @@ describe('one player across Clubs (decision 1)', () => {
     await addPlayer(w.owner.client, w.spaceId, 'Secret Sam', { email: 'sam@example.com', phone: '+15550102222' });
     const stranger = await person(h);
     const mine = await createSpace(stranger.client, 'Mine');
-    // a manager elsewhere asks about Sam's email, phone and name: nothing
-    for (const body of [{ email: 'sam@example.com' }, { phone: '+15550102222' }, { name: 'secret  SAM' }, { email: 'sam@example.com', phone: '+15550102222' }]) {
+    // a manager elsewhere asks about Sam's email, phone and name: by a name, nothing; by an email or a phone, only that
+    // such a player exists - "ask to add them?" (2026-12-09, A6.3) - never who, where, their rating or contact details
+    for (const [body, match] of [[{ email: 'sam@example.com' }, ['email']], [{ phone: '+15550102222' }, ['phone']], [{ name: 'secret  SAM' }, null], [{ email: 'sam@example.com', phone: '+15550102222' }, ['email', 'phone']]] as const) {
       const r = await stranger.client.post(`/spaces/${mine.id}/players/candidates`, body);
       expectStatus(r, 200);
-      assert.deepEqual(r.json.candidates, [], JSON.stringify(body));
+      assert.deepEqual(r.json.candidates, match ? [{ playerId: null, exists: true, match, automatic: match.length === 2, askToAdd: true }] : [], JSON.stringify(body));
     }
     // Joe's owner sees Sam by each of them (with the contact details), the bar's owner doesn't
     const byName = await w.owner.client.post(`/spaces/${w.barId}/players/candidates`, { name: 'Secret Sam' });
@@ -143,6 +151,7 @@ describe('one player across Clubs (decision 1)', () => {
     expectStatus(await w.manager.client.post(`/spaces/${w.spaceId}/players/${id}/update`, { phone: '+15550104444' }), 200);
     // at the bar too now: the bar's owner doesn't manage Joe's - refused; Joe's owner manages both - fine
     expectStatus(await w.barOwner.client.post(`/spaces/${w.barId}/players`, { name: 'Cora B', email: 'cora@example.com', phone: '+15550104444' }), 200);
+    expectStatus(await w.owner.client.post(`/players/${id}/roster-requests/${w.barId}/accept`, {}), 200);
     assert.equal((await w.barOwner.client.post(`/spaces/${w.barId}/players/${id}/update`, { email: 'evil@example.com' })).status, 403);
     assert.equal((await w.manager.client.post(`/spaces/${w.spaceId}/players/${id}/update`, { email: 'evil@example.com' })).status, 403);
     expectStatus(await w.owner.client.post(`/spaces/${w.spaceId}/players/${id}/update`, { email: null }), 200);
@@ -396,6 +405,8 @@ describe('🏛 Every Club: GET /leaderboard - the games of every Club I am in, t
     const secret = await createSpace(w.barOwner.client, 'Secret Club');
     expectStatus(await w.barOwner.client.post(`/spaces/${secret.id}/players`, { name: 'Luc', playerId: luc }), 200);
     expectStatus(await w.barOwner.client.post(`/spaces/${secret.id}/players`, { name: 'Bob', playerId: bob }), 200);
+    // (they play at Joe's too, which the bar's owner doesn't manage: Joe's owner says yes - 2026-12-09)
+    for (const id of [luc, bob]) expectStatus(await w.owner.client.post(`/players/${id}/roster-requests/${secret.id}/accept`, {}), 200);
     await recordOk(w.manager.client, w.spaceId, { winners: [bob], losers: [luc] });
     await recordOk(w.manager.client, w.spaceId, { winners: [bob], losers: [kim], wonRace: true });
     await recordOk(w.owner.client, w.barId, { winners: [luc], losers: [bob] });
@@ -488,6 +499,12 @@ describe("a player's history across Clubs (decision 4)", () => {
     expectStatus(add, 200);
     assert.equal(add.json.matched, 'auto');
     assert.equal(add.json.player.playerId, luc);
+    // (2026-12-09, A6.1: Luc plays in Clubs Eve doesn't manage - he's asked first, and says yes; until then she sees nothing)
+    assert.equal(add.json.pending, true);
+    assert.equal((await eve.client.get(`/players/${luc}`)).status, 404);
+    const asked = (await w.player.client.get('/players/requests')).json.rosterRequests;
+    assert.deepEqual(asked.map((q: any) => [q.as, q.clubName, q.playerId]), [['player', 'Eve Club', luc]]);
+    expectStatus(await w.player.client.post(`/players/${luc}/roster-requests/${evesClub.id}/accept`, {}), 200);
     const mo = await addPlayer(eve.client, evesClub.id, 'Mo');
     await recordOk(eve.client, evesClub.id, { winners: [luc], losers: [mo] });
     const leaks = (json: unknown) => {
@@ -588,13 +605,19 @@ describe('merging two players', () => {
 });
 
 describe('the account\'s own player', () => {
-  it('linked from the account\'s side only - its confirmed address, a phone that doesn\'t contradict; never by a manager', async () => {
+  it('never linked by a typed address: the account is offered "Is this you?" (its confirmed address, a phone that doesn\'t contradict) and a manager confirms', async () => {
     const w = await clubWorld(h);
-    // a manager enters someone else's address for a player: that person's account links - the manager's doesn't
+    // a manager enters someone else's address for a player (with a phone that contradicts the account's): nothing
     const p = await addPlayer(w.owner.client, w.spaceId, 'Pat', { email: w.player.user.email, phone: '+15559999999' });
-    // (the player's account phone is +15550100000: contradicting - no link)
-    assert.deepEqual((await w.player.client.get('/players/me')).json, { player: null });
+    // (the player's account phone is +15550100000: contradicting - no link, not even a suggestion)
+    assert.deepEqual((await w.player.client.get('/players/me')).json, { player: null, suggestion: null });
     expectStatus(await w.owner.client.post(`/spaces/${w.spaceId}/players/${p}/update`, { phone: null }), 200);
+    // (2026-12-09, A5.3: offered, never linked by itself)
+    const offered = (await w.player.client.get('/players/me')).json;
+    assert.equal(offered.player, null);
+    assert.equal(offered.suggestion.playerId, p);
+    expectStatus(await w.player.client.post(`/players/${p}/claim`, {}), 202);
+    expectStatus(await w.owner.client.post(`/spaces/${w.spaceId}/players/${p}/link-requests/${w.player.user.id}/confirm`, {}), 200);
     assert.equal((await w.player.client.get('/players/me')).json.player.playerId, p);
     assert.equal((await w.owner.client.get('/players/me')).json.player, null);
     // the super manager can take a wrong link back
@@ -718,6 +741,8 @@ describe('a shared player whose other Club waits for its purge (security review 
     const evesClub = await createSpace(eve.client, 'Eve');
     const add = await eve.client.post(`/spaces/${evesClub.id}/players`, { name: 'V', email: 'victor@example.com', phone: '+15550001111' });
     assert.equal(add.json.player.playerId, victor);
+    // (2026-12-09: Joe's owner lets him join Eve's roster)
+    expectStatus(await w.owner.client.post(`/players/${victor}/roster-requests/${evesClub.id}/accept`, {}), 200);
     expectStatus(await w.owner.client.post(`/spaces/${w.spaceId}/delete`, {}), 200);
     // Joe's waits for its purge: Eve now manages Victor's only live Club - still not enough
     const edit = await eve.client.post(`/spaces/${evesClub.id}/players/${victor}/update`, { email: 'eve@example.com', phone: null });

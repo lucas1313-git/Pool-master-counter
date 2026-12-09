@@ -8,6 +8,7 @@ import type { SqlDatabase } from './db.ts';
 import { ACTIVITY_ENRICHERS } from './activity.ts';
 import { gameEvents } from './game-events.ts';
 import { mergeEvents } from './merge-events.ts';
+import { identityEvents } from './player-identity.ts';
 
 /** An event as the trail answers it (src/spaces.ts eventJson), with what a feature adds. */
 export interface EventOut {
@@ -24,7 +25,7 @@ export interface EventOut {
 export type EventEnricher = (db: SqlDatabase, events: EventOut[]) => Promise<void>;
 
 /** One per feature - add yours here (each one adds to an event's info, never replaces what another put there). */
-const ENRICHERS: EventEnricher[] = [...ACTIVITY_ENRICHERS, mergeEvents, gameEvents];
+const ENRICHERS: EventEnricher[] = [...ACTIVITY_ENRICHERS, mergeEvents, identityEvents, gameEvents];
 
 export async function enrichEvents(db: SqlDatabase, events: EventOut[]): Promise<void> {
   if (events.length === 0) return;

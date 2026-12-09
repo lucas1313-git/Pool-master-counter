@@ -8,13 +8,14 @@
 <meta name="referrer" content="strict-origin">
 <script>
 // (the code from the email's link out of the address bar - the history, analytics, a copied address never
-// see it; kept for this tab only, js/account-client.js - linkToken("verify"))
+// see it; kept for this tab only, js/account-client.js - linkToken("verify"), or "player" for a player's new email:
+// ?for=player stays in the address)
 (function () {
   try {
     var u = new URL(location.href), t = u.searchParams.get("token");
     if (!t) return;
     window.PMCAccountLinkToken = t;
-    try { sessionStorage.setItem("pmcAccount.token.verify", t); } catch (e) {}
+    try { sessionStorage.setItem("pmcAccount.token." + (u.searchParams.get("for") === "player" ? "player" : "verify"), t); } catch (e) {}
     u.searchParams.delete("token");
     history.replaceState(null, "", u.pathname + u.search + u.hash);
   } catch (e) {}
@@ -30,7 +31,9 @@
 <!-- 👤 Confirming the email address from the emailed link (verify-email?token=...): only the "Confirm my
      email" button POSTs /api/account/email/verify - opening the link does nothing (a mail scanner checking
      it mustn't confirm for the person). Confirmed: sign in (confirming signs nobody in - whoever signed up
-     may not own the address). A link that's no good: a new one from here (POST email/resend { email }) -->
+     may not own the address). A link that's no good: a new one from here (POST email/resend { email }).
+     🔐 verify-email?for=player&token=... (2026-12-09): a player's new email, entered by a Club's manager - "Confirm this
+     email" POSTs /api/account/players/email/confirm (no sign-in: the link proves the mailbox); nothing to resend -->
 <header class="acct-top">
   <p class="brand">🎱 Pool Master Counter</p>
   <a class="btn" href="index.html" data-i18n="acct.backToScoreboard">← Back to the scoreboard</a>
@@ -68,7 +71,15 @@
   var A = window.PMCAccount;
   var $ = function (id) { return document.getElementById(id); };
   var statusEl = $("status"), confirmBtn = $("confirmBtn"), resendForm = $("resendForm");
-  var token = A.linkToken("verify");
+  var forPlayer = false;
+  try { forPlayer = new URLSearchParams(location.search).get("for") === "player"; } catch (e) {}
+  var kind = forPlayer ? "player" : "verify";
+  var token = A.linkToken(kind);
+  if (forPlayer) {
+    // (a player's email, not an account's: its own words, no "new link" form - the Club's manager sends another)
+    [["title", "acct.playerEmailTitle", "Confirm this email for a player"], ["intro", "acct.playerEmailIntro", "A manager of a Pool Master Counter Club entered this address as a player's email. Confirm it if it's yours and you play there."],
+      ["confirmBtn", "acct.playerEmailButton", "Confirm this email"]].forEach(function (x) { $(x[0]).setAttribute("data-i18n", x[1]); A.say($(x[0]), x[1], x[2]); });
+  }
   var f = A.form(resendForm, $("resendStatus"));
   var LOAD_ERROR = ["acct.errTurnstileLoad", "The security check couldn't load. Check your connection (or a content blocker), then reload the page."];
   var resend = A.resender($("turnstile"), function () { f.status("error", LOAD_ERROR); });
@@ -88,6 +99,7 @@
   function confirmed() {
     $("intro").hidden = true;
     $("confirmRow").hidden = true;
+    if (forPlayer) { show("ok", ["acct.playerEmailDone", "Thank you: this email is the player's now. The Club reaches them at this address."]); return Promise.resolve(); }
     show("ok", ["acct.verifyDoneSignIn", "Your email address is confirmed. You can sign in now."]);
     return onward("signInNow").then(function () {
       var next = document.querySelector("#signInNow:not([hidden]) a, #toAccount:not([hidden]) a");
@@ -99,6 +111,7 @@
     $("intro").hidden = true;
     $("confirmRow").hidden = true;
     show("error", msg);
+    if (forPlayer) return Promise.resolve(); // (no new link from here: the Club's manager can change it again)
     resendForm.hidden = false;
     resend.start();
     return onward("toLogin");
@@ -108,12 +121,12 @@
     if (confirmBtn.disabled) return;
     confirmBtn.disabled = true;
     show("info", ["acct.verifying", "Confirming your email address…"]);
-    A.api("POST", "email/verify", { token: token }).then(function (r) {
+    A.api("POST", forPlayer ? "players/email/confirm" : "email/verify", { token: token }).then(function (r) {
       confirmBtn.disabled = false;
-      if (r.ok) { A.dropLinkToken("verify"); return confirmed(); }
+      if (r.ok) { A.dropLinkToken(kind); return confirmed(); }
       if (r.error.error === "invalid_token") {
-        A.dropLinkToken("verify");
-        return noGood(A.message(r.error)).then(function () { f.field("email").focus(); });
+        A.dropLinkToken(kind);
+        return noGood(A.message(r.error)).then(function () { if (!forPlayer) f.field("email").focus(); });
       }
       // (no answer, too many tries, the server...: said; the button stays for another try)
       show("error", A.message(r.error));
