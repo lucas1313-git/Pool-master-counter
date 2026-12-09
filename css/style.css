@@ -7878,6 +7878,12 @@ body.network-guest-mode #header-group-start {
   flex-wrap: wrap;
 }
 
+/* ✏️ "(was Denis)" next to a Club player's new name for a week (finding A13) */
+.leaderboard-was-name {
+  color: var(--text-dim, #9aa4b2);
+  font-size: 0.85em;
+}
+
 .leaderboard-name-btn {
   background: none;
   border: none;

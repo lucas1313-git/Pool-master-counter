@@ -234,6 +234,9 @@ async function signIn(u) {
         if (!sel) return false;
         sel.value = role;
         sel.dispatchEvent(new Event("change", { bubbles: true }));
+        // (a role asks first since 2026-12-09, the signed-in night test: "Make Kim a manager of …?" - yes)
+        const yes = c.querySelector("form.confirm button[type=submit]");
+        if (yes) yes.click();
         return true;
       }, card, title, role);
     }
@@ -789,12 +792,13 @@ async function signIn(u) {
     check("…Manager picked: “Ivy Invitee is a manager now.”", s === "Ivy Invitee is a manager now.", s);
     await clickButton(ad, "#spaceCard [data-block=activity]", "Show the activity");
     await ad.waitForFunction(() => document.querySelectorAll("#spaceCard ul.events li").length > 3, { timeout: 8000 }).catch(() => {});
-    const acts = await ad.$$eval("#spaceCard ul.events li", (lis) => lis.map((li) => li.textContent));
+    // (🔎 repeats grouped since 2026-12-09: a group line stands for data-count events, its lines inside until "show")
+    const acts = await ad.$$eval("#spaceCard [data-block=activity] ul.events > li", (lis) => lis.flatMap((li) => Array(Number(li.getAttribute("data-count")) || 1).fill(li.textContent)));
     check("…its activity: newest first - “Site Admin made Ivy Invitee a manager (as a super manager)”, the hand-over offered and accepted", /^Site Admin made Ivy Invitee a manager\(as a super manager\)/.test(acts[0]) && acts.some((t) => /Olive Owner offered the Club to Mona Manager/.test(t)) && acts.some((t) => /Mona Manager accepted the hand-over and owns the Club now/.test(t)), acts.slice(0, 8));
     const firstPage = acts.length;
     const moreShown = await clickButton(ad, "#spaceCard [data-block=activity]", "Show more");
-    await ad.waitForFunction((n) => document.querySelectorAll("#spaceCard ul.events li").length > n, { timeout: 8000 }, firstPage).catch(() => {});
-    const allOfIt = await ad.$$eval("#spaceCard ul.events li", (lis) => lis.map((li) => li.textContent));
+    await ad.waitForFunction((n) => [...document.querySelectorAll("#spaceCard [data-block=activity] ul.events > li")].reduce((a, li) => a + (Number(li.getAttribute("data-count")) || 1), 0) > n, { timeout: 8000 }, firstPage).catch(() => {});
+    const allOfIt = await ad.$$eval("#spaceCard [data-block=activity] ul.events > li", (lis) => lis.flatMap((li) => Array(Number(li.getAttribute("data-count")) || 1).fill(li.textContent)));
     check("…25 at a time: Show more - the older ones under them, down to “Olive Owner created the Club”", firstPage === 25 && moreShown && allOfIt.length > 25 && /Olive Owner created the Club/.test(allOfIt[allOfIt.length - 1]) && allOfIt.some((t) => /Pete Player joined with the invite code/.test(t)), { firstPage, moreShown, n: allOfIt.length, last: allOfIt[allOfIt.length - 1] });
     await ad.evaluate(() => document.querySelector("#spaceCard .toolbar .link-btn").click());
     await ad.click("#tabBtn-managers");

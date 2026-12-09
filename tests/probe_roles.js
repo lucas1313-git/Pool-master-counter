@@ -200,12 +200,18 @@ async function resetPassword(c, email) {
     const sRow = await memberRow(op, "Stella Starter");
     check("...a player's row: a role drop list Manager / 🎱 Game starter / Player, on Player",
       sRow && JSON.stringify(sRow.options) === JSON.stringify(["manager:Manager", "starter:🎱 Game starter", "player:Player"]) && sRow.value === "player", sRow);
-    await op.evaluate(() => {
+    // (asked first since 2026-12-09, the signed-in night test: "Make Stella Starter a 🎱 game starter of Olive's Thursday?")
+    const stellaAsked = await op.evaluate(() => {
       const li = Array.from(document.querySelectorAll("#spaceCard [data-block=members] li")).find((x) => x.querySelector(".row-title") && x.querySelector(".row-title").textContent.trim() === "Stella Starter");
       const sel = li.querySelector("select.role-pick");
       sel.value = "starter";
       sel.dispatchEvent(new Event("change", { bubbles: true }));
+      const f = document.querySelector("#spaceCard form.confirm");
+      const q = f ? f.querySelector("p").textContent : null;
+      if (f) f.querySelector("button[type=submit]").click();
+      return q;
     });
+    check("...picking a role asks first: “Make Stella Starter a 🎱 game starter of Olive's Thursday?”", stellaAsked === "Make Stella Starter a 🎱 game starter of Olive's Thursday?", stellaAsked);
     await until(async () => ((await memberRow(op, "Stella Starter")) || {}).badge === "🎱 Game starter");
     const after = await memberRow(op, "Stella Starter");
     const said = await op.evaluate(() => Array.from(document.querySelectorAll("#spaceCard .status")).map((s) => s.textContent).join(" | "));
@@ -238,6 +244,7 @@ async function resetPassword(c, email) {
       const sel = li.querySelector("select.role-pick");
       sel.value = "starter";
       sel.dispatchEvent(new Event("change", { bubbles: true }));
+      document.querySelector("#spaceCard form.confirm button[type=submit]").click(); // (its "are you sure?")
     });
     await until(async () => (await olive("GET", "/spaces/" + club.id)).body.space.members.find((m) => m.userId === patId).role === "starter");
     check("...the manager makes Pat a game starter: saved", (await olive("GET", "/spaces/" + club.id)).body.space.members.find((m) => m.userId === patId).role === "starter");
@@ -321,6 +328,7 @@ async function resetPassword(c, email) {
       const sel = li.querySelector("select.role-pick");
       sel.value = "counted";
       sel.dispatchEvent(new Event("change", { bubbles: true }));
+      document.querySelector("#allList form.confirm button[type=submit]").click(); // ("Count Olive's Thursday's 0 games for every rating?" - 2026-12-09)
     });
     await until(() => bp.evaluate(() => /count for ratings now/.test(document.getElementById("allStatus").textContent)));
     check("...✅ picked: “Olive's Thursday's games count for ratings now…” - the server says counted",

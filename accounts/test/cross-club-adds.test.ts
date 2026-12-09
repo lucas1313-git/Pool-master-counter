@@ -142,7 +142,7 @@ describe('A6.2 a ⏳ Club takes no player of another Club; a waiting place freez
     expectStatus(await w.owner.client.post('/players/merge', { fromPlayerId: dup, intoPlayerId: ann }), 200);
     const r = await raf.client.post(`/spaces/${coin.id}/players/${ann}/update`, { email: 'raf.sock@example.test' });
     expectStatus(r, 403);
-    assert.equal(r.json.error, 'contact_owner_only');
+    assert.equal(r.json.error, 'owner_only');
     assert.equal((await raf.client.get(`/players/${ann}`)).status, 404, 'nor does it show him anything of her');
   });
 });

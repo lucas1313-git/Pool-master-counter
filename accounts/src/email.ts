@@ -11,7 +11,7 @@
 import type { Config, EnvVars } from './config.ts';
 
 export interface EmailMessage {
-  kind: 'verify-email' | 'reset-password' | 'manager-request' | 'space-invite' | 'invite-request' | 'passkey-added' | 'player-email-confirm' | 'player-email-notice';
+  kind: 'verify-email' | 'reset-password' | 'manager-request' | 'space-invite' | 'invite-request' | 'passkey-added' | 'club-flags' | 'player-email-confirm' | 'player-email-notice';
   to: string;
   subject: string;
   text: string;
@@ -380,6 +380,48 @@ export function playerEmailNoticeEmail(to: string, link: string, serial: string 
     subject: removed ? 'Your email was removed from a player - Pool Master Counter' : "Your player's email is being changed - Pool Master Counter",
     text: `${GREETING}\n\n${lines.join('\n\n')}\n\nPool Master Counter:\n${link}\n\n${after}\n\nPool Master Counter`,
     html: layout(title, GREETING, lines, 'Open Pool Master Counter', link, after),
+    link,
+  };
+}
+
+/** 🚩 The flags in the daily email's words (src/club-flags.ts; a code without words here is said as its code). */
+const FLAG_WORDS: Readonly<Record<string, string>> = {
+  no_contacts: 'no contact details',
+  burst: 'many games an hour per table',
+  one_winner: 'one player wins almost everything',
+  isolated: 'nobody plays anywhere else',
+  new_busy: 'new and very busy',
+  backup_merged: 'a backup merged',
+  voids_of_others: "games taken back by someone who didn't record them",
+  identity_changes: 'players merged or contact details changed',
+  starter_new_names: 'a game starter added more than 5 new names in one night',
+};
+
+/**
+ * 🚩 "New flags on Clubs" (2026-12-09, the signed-in night test - the owner: "email every super manager once a day when
+ * a 🚩 flag is new"): to every super manager, at most once a day, the Clubs whose flags are new since the last one. A
+ * Club only by its number (C-000123) and each flag in our own words - never a Club's name, a person's name or anything
+ * else someone typed: anyone can make a Club called anything and make this go out. The link is just the admin page.
+ */
+export function clubFlagsEmail(to: string, link: string, clubs: Array<{ serial: string | null; flags: string[] }>): EmailMessage {
+  const title = 'New 🚩 flags on Clubs';
+  const shown = clubs.slice(0, 40);
+  const lines = [
+    clubs.length === 1 ? 'A Club has a new 🚩 flag since the last email:' : `${clubs.length} Clubs have new 🚩 flags since the last email:`,
+    ...shown.map((c) => {
+      const words = c.flags.map((f) => (Object.prototype.hasOwnProperty.call(FLAG_WORDS, f) ? FLAG_WORDS[f]! : f.replace(/[^a-z0-9_]/g, '')));
+      return `Club № ${c.serial ?? '(no number)'}: ${words.join('; ')}.`;
+    }),
+    ...(clubs.length > shown.length ? [`And ${clubs.length - shown.length} more Clubs.`] : []),
+    'Sign in and open 🛡 Site admin to see who is behind each flag, and mark the ones you looked at.',
+  ];
+  const after = 'You get this as a super manager of Pool Master Counter, at most once a day, only when a flag is new.';
+  return {
+    kind: 'club-flags',
+    to,
+    subject: 'New 🚩 flags on Pool Master Counter Clubs',
+    text: `${GREETING}\n\n${lines.join('\n\n')}\n\n${link}\n\n${after}\n\nPool Master Counter`,
+    html: layout(title, GREETING, lines, 'Open 🛡 Site admin', link, after),
     link,
   };
 }

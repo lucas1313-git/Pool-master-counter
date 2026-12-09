@@ -153,7 +153,8 @@ describe('one rating everywhere = replaying every game with js/lib/rating.js', (
     const extra = await addPlayer(w.owner.client, w.spaceId, 'Luc Again');
     await recordOk(w.manager.client, w.spaceId, { ts: nextTs(Date.UTC(2026, 10, 7, 20, 0, 0)), winners: [extra], losers: [joe[9]!] });
     await assertRatingsReplay(h, 'before the merge');
-    expectStatus(await w.owner.client.post('/players/merge', { fromPlayerId: extra, intoPlayerId: joe[0] }), 200, 'merge');
+    // (Luc also plays at the bar, which Joe's owner only manages: a super manager merges - 2026-12-09, safe merges)
+    expectStatus(await w.admin.client.post('/players/merge', { fromPlayerId: extra, intoPlayerId: joe[0] }), 200, 'merge');
     await assertRatingsReplay(h, 'merged');
   });
 

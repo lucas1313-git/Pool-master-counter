@@ -34,7 +34,7 @@ const tokenOf = (to: string) => {
 };
 
 describe('A5.1 a played or linked player\'s email and phone: the owner of every Club they play in', () => {
-  it('a manager gets 403 contact_owner_only once the player has a game (counted or not) - the owner and a super manager may', async () => {
+  it('a manager gets 403 owner_only once the player has a game (counted or not) - the owner and a super manager may', async () => {
     const w = await clubWorld(h);
     const kayla = await addPlayer(w.owner.client, w.spaceId, 'Kayla', KAYLA);
     const bo = await addPlayer(w.owner.client, w.spaceId, 'Bo');
@@ -46,10 +46,8 @@ describe('A5.1 a played or linked player\'s email and phone: the owner of every 
     for (const body of [{ email: 'raf.sock@example.test' }, { phone: '+1 514 555 0199' }, { email: null }]) {
       const r = await w.manager.client.post(`/spaces/${w.spaceId}/players/${kayla}/update`, body);
       expectStatus(r, 403, JSON.stringify(body));
-      assert.equal(r.json.error, 'contact_owner_only');
+      assert.equal(r.json.error, 'owner_only');
     }
-    // a rename is still the manager's
-    expectStatus(await w.manager.client.post(`/spaces/${w.spaceId}/players/${kayla}/update`, { name: 'Kay' }), 200);
     expectStatus(await w.owner.client.post(`/spaces/${w.spaceId}/players/${kayla}/update`, { phone: '+1 514 555 0103' }), 200);
     expectStatus(await w.admin.client.post(`/spaces/${w.spaceId}/players/${kayla}/update`, { phone: '+1 514 555 0104' }), 200);
     assert.equal((await contactOf(w.owner.client, w.spaceId, kayla)).contact.phone, '+15145550104');
@@ -66,7 +64,7 @@ describe('A5.1 a played or linked player\'s email and phone: the owner of every 
       const space = who === w.barOwner ? w.barId : w.spaceId;
       const r = await who.client.post(`/spaces/${space}/players/${kayla}/update`, { email: 'raf.sock@example.test' });
       expectStatus(r, 403);
-      assert.equal(r.json.error, 'contact_owner_only');
+      assert.equal(r.json.error, 'owner_only');
     }
     expectStatus(await w.admin.client.post(`/spaces/${w.barId}/players/${kayla}/update`, { phone: '+1 514 555 0105' }), 200);
     // linked, no game: the owner's too
@@ -75,7 +73,7 @@ describe('A5.1 a played or linked player\'s email and phone: the owner of every 
     expectStatus(await lee.client.post(`/players/${leeP}/claim`, {}), 202);
     expectStatus(await w.manager.client.post(`/spaces/${w.spaceId}/players/${leeP}/link-requests/${lee.user.id}/confirm`, {}), 200);
     const r = await w.manager.client.post(`/spaces/${w.spaceId}/players/${leeP}/update`, { phone: '+1 514 555 0106' });
-    assert.equal(r.json.error, 'contact_owner_only');
+    assert.equal(r.json.error, 'owner_only');
     expectStatus(await w.owner.client.post(`/spaces/${w.spaceId}/players/${leeP}/update`, { phone: '+1 514 555 0106' }), 200);
   });
 });

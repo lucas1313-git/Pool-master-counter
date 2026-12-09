@@ -553,6 +553,29 @@ try {
   assert.equal((await call('GET', '/admin/ratings/check')).json.ok, true);
   step('a backup staged, suggested (the automatic match), merged into a new Club C-000004 - old games first, ratings replayed');
 
+  // 🚩 the flags on D1 (migration 0015, 2026-12-09): the backup just merged points at whoever uploaded it; ✓ Looked at it
+  // hides it (the daily sweep and email run with the cron below)
+  r = await call('GET', '/admin/spaces?deleted=none');
+  const fromPhone = (r.json.spaces as Array<{ id: string; flags: string[]; flagDetails: Record<string, { count: number; people: unknown[] }> }>).find((s) => s.id === importedClub)!;
+  assert.ok(fromPhone.flags.includes('backup_merged'), JSON.stringify(fromPhone));
+  assert.equal(fromPhone.flagDetails.backup_merged!.count, 3);
+  assert.equal(fromPhone.flagDetails.backup_merged!.people.length, 1);
+  // (the nightly sweep on D1: the new flag written down, the super managers told once - the dev outbox prints it -, not
+  // twice in a day)
+  const cronUrl = `${BASE}/cdn-cgi/local/scheduled?cron=${encodeURIComponent('17 3 * * *')}`;
+  let sweptFrom = devLog.length;
+  assert.equal((await fetch(cronUrl)).status, 200);
+  for (let i = 0; i < 30 && !devLog.slice(sweptFrom).includes('New 🚩 flags'); i++) await new Promise((done) => setTimeout(done, 200));
+  assert.match(devLog.slice(sweptFrom), /to=worker@example\.com subject="New 🚩 flags on Pool Master Counter Clubs"/);
+  sweptFrom = devLog.length;
+  assert.equal((await fetch(cronUrl)).status, 200);
+  await new Promise((done) => setTimeout(done, 1500));
+  assert.doesNotMatch(devLog.slice(sweptFrom), /New 🚩 flags|Uncaught|Error|failed/i);
+  r = await call('POST', `/admin/spaces/${importedClub}/flags/backup_merged/review`, {});
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.ok(r.json.reviewedFlags.includes('backup_merged') && !r.json.flags.includes('backup_merged'), JSON.stringify(r.json));
+  step('🚩 flags on D1: the merged backup points at its uploader; the nightly sweep emails the super manager once; ✓ Looked at it hides it');
+
   // super managers: named (the same answer for any address), the reset proof first, removed
   r = await call('POST', '/admin/super-managers', { email: 'player@example.com' });
   assert.equal(r.status, 202);
@@ -585,6 +608,28 @@ try {
   assert.equal(r.json.games, 3);
   step('a hand-over offered and accepted; the imported Club deleted - its games stop counting, ratings replayed');
 
+  // 🔀 a merge and its ↺ un-merge (2026-12-09: the journal's json_group_array, UPDATE ... FROM two json_each, the
+  // aliases' recursive chain, the guards' NOT NULL trick - on D1)
+  const sam = (await addP({ name: 'Sam Smoke' })).player.playerId;
+  const raf = (await addP({ name: 'Raf Smoke' })).player.playerId;
+  assert.equal((await call('POST', `${S}/games`, { ts: tsAt(40), gameType: '8ball', winners: [sam], losers: [luc] })).status, 201);
+  assert.equal((await call('POST', `${S}/games`, { ts: tsAt(50), gameType: '8ball', winners: [raf], losers: [bob] })).status, 201);
+  r = await call('POST', '/players/merge', { fromPlayerId: sam, intoPlayerId: raf });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  const mergeId = r.json.mergeId as string;
+  assert.equal((await call('GET', '/admin/ratings/check')).json.ok, true);
+  r = await call('GET', `${S}/players`);
+  assert.deepEqual((r.json.aliases as Array<{ name: string; intoPlayerId: string }>).map((a) => [a.name, a.intoPlayerId]), [['Sam Smoke', raf]]);
+  assert.equal((r.json.players as Array<{ playerId: string; mergedFrom: unknown[] }>).find((p) => p.playerId === raf)!.mergedFrom.length, 1);
+  r = await call('GET', `${S}/events`);
+  assert.equal((r.json.events as Array<{ type: string; info?: { fromName: string } }>).find((e) => e.type === 'players_merged')?.info?.fromName, 'Sam Smoke');
+  r = await call('POST', `/players/merge/${mergeId}/undo`, {});
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal((await call('POST', `/players/merge/${mergeId}/undo`, {})).status, 409);
+  assert.equal((await call('GET', '/admin/ratings/check')).json.ok, true);
+  assert.deepEqual((await call('GET', `${S}/players`)).json.aliases, []);
+  step('🔀 two players merged (journal, alias, "merged from", the Activity line) and ↺ un-merged - ratings replayed both times');
+
   // 🔐 a player's identity (migration 0012, 2026-12-09): a new email waits for its link; a player of another Club joins
   // a roster once that Club's owner accepts - their games there uncounted until then (the trigger), recounted after
   const hal = (await addP({ name: 'Hal', email: 'hal@example.com', phone: '+1 555 010 5151' })).player.playerId;
@@ -597,8 +642,9 @@ try {
   r = await call('GET', `${S}/players`);
   assert.equal((r.json.players as Array<{ playerId: string; contact: { email: string } }>).find((p) => p.playerId === hal)?.contact.email, 'hal.new@example.com');
   r = await call('GET', `${S}/events`);
-  const contactEv = (r.json.events as Array<{ type: string; info?: { from: string; to: string; state: string } }>).find((e) => e.type === 'club_player_updated' && e.info);
+  const contactEv = (r.json.events as Array<{ type: string; info?: { field?: string; from: string; to: string; state: string } }>).find((e) => e.type === 'club_player_updated' && e.info?.field === 'email');
   assert.deepEqual([contactEv?.info?.from, contactEv?.info?.to, contactEv?.info?.state], ['h***@example.com', 'h***@example.com', 'confirmed']);
+  const gamesBefore = (await call('GET', '/admin/ratings/check')).json.games as number;
   cookie = playerCookie; // (the owner of the third Club now, not a super manager)
   r = await call('POST', `/spaces/${third}/players`, { name: 'Hal', email: 'hal.new@example.com', phone: '+15550105151' });
   assert.equal(r.status, 200, JSON.stringify(r.json));
@@ -614,7 +660,7 @@ try {
   assert.equal(r.status, 200, JSON.stringify(r.json));
   r = await call('GET', '/admin/ratings/check');
   assert.equal(r.json.ok, true, JSON.stringify(r.json));
-  assert.equal(r.json.games, 4, 'counted once accepted');
+  assert.equal(r.json.games, gamesBefore + 1, 'counted once accepted');
   step('🔐 a new email confirmed from its link (masked in the Activity); a player of another Club waits for its owner - the game uncounted, then counted');
 
   const logBefore = devLog.length;
