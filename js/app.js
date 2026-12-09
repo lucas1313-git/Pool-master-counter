@@ -4099,7 +4099,13 @@
     confirmModalOnConfirm = null;
     confirmModalOnCancel = null;
     confirmModalOnExtra = null;
+    // (keepOrChangeModal's own labels: OK is OK again for the next popup)
+    if (confirmModalOkRelabelled) {
+      confirmModalOkRelabelled = false;
+      btnConfirmModalOk.textContent = T("common.ok");
+    }
   }
+  var confirmModalOkRelabelled = false;
 
   // message is normally a plain string, set via textContent so nothing
   // in it (a player's own name, say) is ever parsed as markup. It can
@@ -4172,6 +4178,19 @@
     openConfirmModal(message, true, false);
   }
 
+  // Two named choices, one of which keeps things as they are (the front page's "▶ Continue / 🆕 New game" over a game
+  // on the board): the first button (Enter) runs onFirst, the second onSecond. A tap beside the popup and Escape always
+  // keep - onFirst, or onSecond when secondKeeps (the first button being the change) - never a change nobody chose.
+  function keepOrChangeModal(message, firstLabel, onFirst, secondLabel, onSecond, secondKeeps) {
+    confirmModalOnConfirm = onFirst;
+    confirmModalOnCancel = secondKeeps ? onSecond : onFirst;
+    confirmModalOnExtra = onSecond;
+    btnConfirmModalOk.textContent = firstLabel;
+    btnConfirmModalExtra.textContent = secondLabel;
+    confirmModalOkRelabelled = true;
+    openConfirmModal(message, false, false);
+  }
+
   // Replaces `prompt(msg, defaultValue)`. onSubmit receives the entered
   // string, plus - only when showObfuscate is true - the obfuscate
   // checkbox's state as a second argument (every other caller's
@@ -4229,6 +4248,13 @@
       btnConfirmModalOk.click();
     } else if (e.key === "Escape") {
       e.preventDefault();
+      if (confirmModalOkRelabelled && btnConfirmModalCancel.classList.contains("hidden")) {
+        // (keepOrChangeModal: Escape keeps, whichever button that is)
+        var cb = confirmModalOnCancel;
+        closeConfirmModal();
+        if (cb) cb();
+        return;
+      }
       (btnConfirmModalCancel.classList.contains("hidden") ? btnConfirmModalOk : btnConfirmModalCancel).click();
     }
   });
@@ -10007,7 +10033,29 @@
   function runStartIntent(want) {
     if (want === "counter" || want === "8ball" || want === "bar") {
       if (cloudViewOnly()) return; // (a player's device in a Club: the board as it is)
-      startFrontPageGame(want === "counter" ? "custom" : "8ball", want === "bar");
+      var gameType = want === "counter" ? "custom" : "8ball", bar = want === "bar";
+      var going = boardGameGoing();
+      if (!going) {
+        startFrontPageGame(gameType, bar);
+        return;
+      }
+      // A game on the board: asked, never wiped (2026-12-09, the review). ▶ Continue keeps it - on the board the
+      // button asked for (🍺: the bar board; Play: the usual one) - and is what Enter, Escape and a tap beside the
+      // popup do; 🆕 New game is the front page's start as before. A game from an earlier pool day (last week's
+      // 2–1 left on the board) has New game first - but still never without asking.
+      var keep = function () {
+        if (bar !== barMode) setBarMode(bar);
+        setFocusMode(true);
+        renderAll();
+        markOnboardingSeen();
+      };
+      var fresh = function () { startFrontPageGame(gameType, bar); };
+      if (going.today) {
+        keepOrChangeModal(T("start.gameGoing", { score: going.score }), T("start.continue"), keep, T("start.newGame"), fresh);
+      } else {
+        var day = going.when.toLocaleDateString(reportLocale(), { weekday: "short", day: "numeric", month: "short" });
+        keepOrChangeModal(T("start.gameGoingOld", { score: going.score, date: day }), T("start.newGame"), fresh, T("start.continue"), keep, true);
+      }
       return;
     }
     var feature = want === "tournament" ? "tournaments" : "leagues";
@@ -10034,6 +10082,28 @@
     }
     var seated = activePlayers();
     return seated.length >= 2 && seated[0].id !== seated[1].id ? [seated[0], seated[1]] : null;
+  }
+  // A game on the board, as the front page's question tells it (2026-12-09, the review: Kayla opened "🍺 Play in a
+  // bar" from the front page again mid-night and her 2–0 went back to 0–0, twice - a front-page start is a new game,
+  // and a new game files the night's games away and clears the board): { score: "Ana 2–0 Bob" (the sides at the
+  // table as their cards read - racks won, or a points board's points; three or more "Ana 2 · Bob 1 · Cy 0"),
+  // today: its last game this pool day (5 a.m. to 5 a.m.), when: that game's moment }. null - nothing played on the
+  // board yet (no game in its history, no ball on a points board), so nothing to lose.
+  function boardGameGoing() {
+    var played = state.gameHistory.filter(function (g) { return g && typeof g === "object" && g.ts; });
+    var midRack = activePlayers().some(function (p) { return (p.balls || 0) > 0; });
+    if (!played.length && !midRack) return null;
+    var points = state.currentGame.unit === "points" || state.currentGame.unit === "balls";
+    var sides = state.currentGame.mode === "teams"
+      ? (teamWinnerStaysOn() ? seatedTeamIds() : TEAM_IDS.filter(function (id) { return teamMembersLive(id).length > 0; })).map(function (id) {
+          return { name: spokenTeamName(id), n: state.teamWins[id] || 0 };
+        })
+      : activePlayers().map(function (p) { return { name: shortDisplayNameForPlayer(p), n: points ? p.balls || 0 : state.playerWins[p.id] || 0 }; });
+    var score = sides.length === 2
+      ? sides[0].name + " " + sides[0].n + "–" + sides[1].n + " " + sides[1].name
+      : sides.map(function (s) { return s.name + " " + s.n; }).join(" · ");
+    var when = played.length ? new Date(played[0].ts) : new Date();
+    return { score: score, today: localDateStrFromTs(when) === todayDateStr(), when: when };
   }
   function startFrontPageGame(gameType, bar) {
     setBarMode(!!bar);
@@ -10294,6 +10364,8 @@
       window.scrollTo(0, 0);
     });
     document.getElementById("btn-bar-exit").addEventListener("click", function () { setBarMode(false); renderAll(); });
+    // (⚙️ Quick settings › 🍺 Bar mode: back to it, the game as it is)
+    document.getElementById("btn-board-bar-mode").addEventListener("click", function () { setBarMode(true); renderAll(); });
     document.addEventListener("change", function (e) {
       if (e.target && e.target.matches && e.target.matches("select.club-picker")) chooseClub(e.target.value, e.target.dataset.reopen || "");
     });

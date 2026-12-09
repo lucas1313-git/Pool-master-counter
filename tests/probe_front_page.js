@@ -19,8 +19,9 @@
 // - a device in use: ▶ Play - the board at once (and with games but nobody on the roster too);
 //   🏆 Tournament with a bracket kept - the bracket, not the setup; 🏅 League with a league - its page,
 //   no wizard;
-// - kept: Kim and Jo with two games tonight, then Just a counter - the games filed into their stats, and the
-//   group going on seated again (the last game's two, Jo v Kim - since 2026-12-08, not Player 1 and Player 2);
+// - kept: Kim and Jo with two games tonight, then Just a counter - asked first (▶ Continue / 🆕 New game, since
+//   2026-12-09 - tests/probe_front_continue.js has the rest), then on 🆕 New game the games filed into their stats,
+//   and the group going on seated again (the last game's two, Jo v Kim - since 2026-12-08, not Player 1 and Player 2);
 // - offline with the website's service worker (PAGE "play"): play?start=8ball still opens the app and starts;
 // - no page errors.
 // Its own file server on 5217.
@@ -373,6 +374,11 @@ const BUTTONS = [["welcome-play", "play", "welcome.play"], ["welcome-bar", "play
       s.playerWins = { k: 1, j: 1 };
       await seed(page, Object.assign({ "poolMasterCounter.state.v2": s }, IN_USE));
       await go(page, "welcome-counter");
+      // (2026-12-09, the review: a game on the board is asked about first - ▶ Continue or 🆕 New game; New game here)
+      const asked = await page.evaluate(() => ({ open: !document.getElementById("confirm-modal-overlay").classList.contains("hidden"), text: document.getElementById("confirm-modal-message").textContent, ok: document.getElementById("btn-confirm-modal-ok").textContent, extra: document.getElementById("btn-confirm-modal-extra").textContent }));
+      check("...Kim and Jo with two games tonight, Just a counter: asked first - “" + asked.text + "” ▶ Continue / 🆕 New game", asked.open && /Kim 1–1 Jo/.test(asked.text) && asked.ok === "▶ Continue" && asked.extra === "🆕 New game", asked);
+      await page.click("#btn-confirm-modal-extra");
+      await sleep(900);
       const a = await app(page);
       const stats = await page.evaluate(() => window.PMCBigStore.load("playerStats", null).then((all) => {
         const n = (name) => { const e = all && all[name]; return e ? e.sessions.reduce((t, x) => t + (x.games || []).length, 0) : 0; };

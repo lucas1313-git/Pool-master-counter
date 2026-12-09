@@ -872,6 +872,12 @@ Not part of the app - helpers for testing and for running this machine's own cop
   show their setup on a new device and the board, the bracket or the league on one in use; 🧩 Features
   hiding them switched back on; play?start=8ball offline with the website's service worker; no page errors.
   `node tests/probe_front_page.js [screenshot dir]`.
+- **probe_front_continue.js** — ▶ Continue or 🆕 New game (2026-12-09, the review: a front-page "🍺 Play in a bar"
+  mid-night wiped a 2–0 to 0–0), its own server on 4791, a phone: nothing played - ?start=bar starts at once; a game
+  today - asked "A game is on the board: Ana 2–0 Bob." with ▶ Continue first (Continue, Enter, Escape keep it, on the
+  board the button asked for; 🆕 New game starts a new one); last week's game - 🆕 New game first, a tap beside keeps
+  it; the next popup's OK is OK again; ⚙️ Quick settings › 🍺 Bar mode keeps the game; no page errors.
+  `node tests/probe_front_continue.js [screenshot dir]`.
 - **probe_night_play.js** — ▶ Play in 🧊 The night in 3D (2026-12-04, "what we need is the actual
   visualisations to be drawn progressively and animated"; "the 3d animation is going too fast"; then
   2026-12-05, game by game: "the 3d animation should show every game ... the game number ... 0 of 5 1 of
