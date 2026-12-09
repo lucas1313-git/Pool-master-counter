@@ -5,6 +5,7 @@
 // time the trail is shown to someone allowed to see it - never stored in space_events, whose detail stays a short
 // code: never text a user typed, never a contact detail (src/space-store.ts SpaceEvent).
 import type { SqlDatabase } from './db.ts';
+import { gameEvents } from './game-events.ts';
 
 /** An event as the trail answers it (src/spaces.ts eventJson), with what a feature adds. */
 export interface EventOut {
@@ -21,7 +22,7 @@ export interface EventOut {
 export type EventEnricher = (db: SqlDatabase, events: EventOut[]) => Promise<void>;
 
 /** One per feature - add yours here. */
-const ENRICHERS: EventEnricher[] = [];
+const ENRICHERS: EventEnricher[] = [gameEvents];
 
 export async function enrichEvents(db: SqlDatabase, events: EventOut[]): Promise<void> {
   if (events.length === 0) return;

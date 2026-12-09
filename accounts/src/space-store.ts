@@ -1653,7 +1653,18 @@ export type SpaceEventType =
   | 'space_ratings_changed'
   | 'players_graveyarded'
   | 'players_restored'
-  | 'space_purged_now';
+  | 'space_purged_now'
+  /** ↩ 2026-12-09 (migration 0011) - each "game:<id>"; the names, scores, reasons and roles stay on the game's own rows,
+   * read when the trail is shown (src/game-events.ts): a game recorded live, put back by the owner, a take-back asked
+   * for (a manager's or a game starter's), allowed, turned down */
+  | 'game_recorded'
+  | 'game_restored'
+  | 'game_void_requested'
+  | 'game_void_approved'
+  | 'game_void_declined'
+  /** ⏳ games that waited for the owner counted, or taken back (detail "games:<n>" - the late ones listed - or "import:<id>") */
+  | 'held_games_counted'
+  | 'held_games_taken_back';
 
 export interface SpaceEvent {
   type: SpaceEventType;
@@ -1686,6 +1697,34 @@ export async function recordSpaceEvent(db: SqlDatabase, event: SpaceEvent, now: 
       event.targetPlayerId ?? null,
     )
     .run();
+}
+
+/** Many events in one transaction (a bulk take-back's game_voided lines - 2026-12-09), 100 rows a statement. */
+export async function recordSpaceEvents(db: SqlDatabase, events: SpaceEvent[], now: number): Promise<void> {
+  const statements = [];
+  for (let i = 0; i < events.length; i += 100) {
+    const rows = events.slice(i, i + 100).map((e) => ({
+      s: e.spaceId,
+      t: e.type,
+      a: e.actorUserId,
+      v: e.viaSiteManager ? 1 : 0,
+      u: e.targetUserId ?? null,
+      d: e.detail ?? null,
+      i: e.ip ?? null,
+      p: e.targetPlayerId ?? null,
+    }));
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO space_events (created_at, space_id, type, actor_user_id, via_site_manager, target_user_id, detail, ip, target_player_id)
+           SELECT ?1, json_extract(j.value, '$.s'), json_extract(j.value, '$.t'), json_extract(j.value, '$.a'), json_extract(j.value, '$.v'),
+             json_extract(j.value, '$.u'), json_extract(j.value, '$.d'), json_extract(j.value, '$.i'), json_extract(j.value, '$.p')
+           FROM json_each(?2) AS j ORDER BY j.key`,
+        )
+        .bind(now, JSON.stringify(rows)),
+    );
+  }
+  if (statements.length) await db.batch(statements);
 }
 
 export interface SpaceEventView {

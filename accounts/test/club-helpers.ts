@@ -30,10 +30,21 @@ export async function addPlayer(by: Client, spaceId: string, name: string, conta
   return r.json.player.playerId as string;
 }
 
-let clock = Date.UTC(2026, 10, 20, 20, 0, 0); // (the harness says 2026-12-06: within the 30 days a game can be recorded one by one)
+// (the harness says 2026-12-06 12:00: the games start 11.5 hours before - since 2026-12-09 one sent more than 12 hours
+// after it was played waits for the Club's owner, src/clubs.ts LATE_GAME_MS - and never pass "now"; at the end of the
+// window they start over, a second later each time, so no two games of a file share a time. A test that wants a game
+// played long before says so: nextTs(at).)
+const CLOCK_START = Date.UTC(2026, 11, 6, 0, 30, 0);
+const CLOCK_END = Date.UTC(2026, 11, 6, 12, 0, 0);
+let clock = CLOCK_START;
+let laps = 0;
 /** A fresh game time (ISO), a minute after the last one (or `at`). */
 export function nextTs(at?: number): string {
-  clock = at ?? clock + 60_000;
+  if (at !== undefined) clock = at;
+  else {
+    clock += 60_000;
+    if (clock >= CLOCK_END && clock < CLOCK_END + 60_000) clock = CLOCK_START + ++laps * 1000;
+  }
   return new Date(clock).toISOString();
 }
 

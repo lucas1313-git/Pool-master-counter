@@ -478,7 +478,9 @@ try {
   assert.equal(r.json.candidates[0].playerId, luc);
   step('roster: new players; the same email and phone in another Club -> the same player (auto); candidates');
 
-  // (ten days ago, at a whole minute: a game can be recorded one by one up to 30 days after it was played)
+  // (ten days ago, at a whole minute: a game can be recorded one by one up to 30 days after it was played - and, since
+  // 2026-12-09, not before its Club existed: these Clubs began 40 days ago)
+  wrangler(['d1', 'execute', 'DB', '--local', '--persist-to', persist, '--command', `UPDATE spaces SET created_at = created_at - ${40 * 86_400_000}`]);
   const t0 = Math.floor((Date.now() - 10 * 86_400_000) / 60_000) * 60_000;
   const day0 = new Date(t0).toISOString().slice(0, 10);
   const tsAt = (min: number) => new Date(t0 + min * 60_000).toISOString();
@@ -507,10 +509,28 @@ try {
   assert.equal(lucRow.methodGames.length, 3);
   r = await call('GET', `${S}/sessions`);
   assert.ok((r.json.sessions as Array<{ day: string }>).some((s) => s.day === day0));
-  r = await call('POST', `${S}/games/${firstGame}/void`, {});
+  r = await call('POST', `${S}/games/${firstGame}/void`, { reason: 'smoke test' });
   assert.equal(r.status, 200, JSON.stringify(r.json));
   assert.equal((await call('GET', '/admin/ratings/check')).json.ok, true);
   step('the Club Leaderboard (its own games, the methods\' games); sessions by day; a game voided - ratings replayed');
+
+  // (2026-12-09, migration 0011 on D1: a take-back put back and taken back again, ⏳ held games counted and taken back -
+  // none waits here, the statements run all the same -, a bulk take-back's dry run, the Activity's words)
+  r = await call('POST', `${S}/games/${firstGame}/restore`, {});
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(r.json.game.counted, true);
+  assert.equal((await call('GET', '/admin/ratings/check')).json.ok, true);
+  assert.equal((await call('POST', `${S}/held-games/count`, { gameIds: [firstGame] })).json.counted, 0);
+  assert.equal((await call('POST', `${S}/held-games/take-back`, { gameIds: [firstGame] })).json.takenBack, 0);
+  r = await call('POST', `${S}/games/void-many`, { recordedBy: (await call('GET', '/me')).json.user.id, dryRun: true });
+  assert.equal(r.json.games, 3, JSON.stringify(r.json));
+  r = await call('GET', `${S}/events?limit=30`);
+  const restored = (r.json.events as Array<{ type: string; info?: { role: string; players: unknown[] } }>).find((e) => e.type === 'game_restored');
+  assert.equal(restored?.info?.role, 'owner', JSON.stringify(restored));
+  r = await call('POST', `${S}/games/${firstGame}/void`, { reason: 'smoke test again' });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal((await call('GET', '/admin/ratings/check')).json.ok, true);
+  step('a game put back and taken back again; held games counted / taken back (none); a bulk take-back counted first; the Activity says whose');
 
   cookie = playerCookie;
   r = await call('GET', '/players/me');

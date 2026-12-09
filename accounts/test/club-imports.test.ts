@@ -115,8 +115,9 @@ describe('importing a backup', () => {
     const w = await clubWorld(h);
     const luc = await addPlayer(w.manager.client, w.spaceId, 'Lucas', { email: 'luc@example.com', phone: '+15550101234' });
     const bob = await addPlayer(w.manager.client, w.spaceId, 'Bob');
-    // one of the backup's games was recorded live already (same time, same players)
-    await recordOk(w.manager.client, w.spaceId, { ts: at(3, 20), winners: [luc], losers: [bob] });
+    // one of the backup's games was recorded live already (same time, same players - by the owner: a manager's, sent
+    // this late, would wait for the owner since 2026-12-09)
+    await recordOk(w.owner.client, w.spaceId, { ts: at(3, 20), winners: [luc], losers: [bob] });
     const id = await staged(w);
     // a player I can't see (a Club I don't manage) isn't mine to choose
     const stranger = await person(h);

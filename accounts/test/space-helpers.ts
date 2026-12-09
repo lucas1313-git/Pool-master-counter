@@ -9,6 +9,13 @@ import { Harness, type Client, type HarnessOptions, type Reply } from './helpers
 export const ADMIN_EMAIL = 'boss@example.com';
 export const SPACE_NAME = "Tuesday 8-Ball at Joe's";
 
+/**
+ * How long before it was made a Club made with createSpace (below) began: 66 days. The tests record games one by one
+ * from 2026-11-07 on (test/club-helpers.ts nextTs), "now" being 2026-12-06, and since 2026-12-09 a game dated before
+ * its Club existed is refused (src/clubs.ts) - a test that needs a Club made now (🚩 "new and busy") says so.
+ */
+export const CLUBS_BEGAN_EARLIER_MS = 66 * 86_400_000;
+
 export function spaceHarness(options: HarnessOptions = {}): Harness {
   return new Harness({ ...options, env: { ADMIN_EMAILS: `Someone@Elsewhere.example, ${ADMIN_EMAIL.toUpperCase()}`, ...options.env } });
 }
@@ -66,6 +73,8 @@ export function expectStatus(r: Reply, status: number, label = ''): void {
 export async function createSpace(client: Client, name = SPACE_NAME): Promise<{ id: string; inviteCode: string; reply: Reply }> {
   const reply = await client.post('/spaces', { name });
   expectStatus(reply, 201, 'create space');
+  // (began 66 days ago: CLUBS_BEGAN_EARLIER_MS)
+  await client.harness.db.prepare('UPDATE spaces SET created_at = created_at - ?2 WHERE id = ?1').bind(reply.json.space.id, CLUBS_BEGAN_EARLIER_MS).run();
   return { id: reply.json.space.id, inviteCode: reply.json.space.inviteCode, reply };
 }
 

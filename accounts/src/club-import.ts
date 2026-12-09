@@ -21,9 +21,13 @@ import {
   isDay,
   own,
   LEAGUE_FORMATS,
+  MAX_LEAGUE_RACKS,
   MAX_SIDE_PLAYERS,
+  maxScore,
+  maxTarget,
   nameKey,
   poolDay,
+  rackBalls,
   softEmail,
   softPhone,
   tsToMs,
@@ -144,12 +148,18 @@ export function parseImportBatch(body: Obj, now: number, timeZone: string): Pars
     const type = code(e.gameType, 40) ?? (label ? own(GAME_TYPE_BY_LABEL, label.toLowerCase()) : null);
     const team = e.isTeam === true;
     const everyone = new Set([...w, ...l]);
+    const unit = typeof e.unit === 'string' && (UNITS as readonly string[]).includes(e.unit) ? e.unit : null;
+    // (2026-12-09, A14.2: what a real game can hold - an old backup's odd value is left out, never the whole game: a
+    // target past 50 racks / 500 points, balls left past the rack, a score under 0 or past the target)
+    const rawTarget = intIn(e.target, 1, 100_000);
+    const target = rawTarget !== null && rawTarget <= maxTarget(unit, type) ? rawTarget : null;
+    const scoreMax = maxScore(type, unit, target);
     let scores: Record<string, number> | null = null;
     if (isObj(e.scores)) {
       const kept: Array<[string, number]> = [];
       for (const [n, v] of Object.entries(e.scores)) {
         const k = cleanName(n) === null ? null : nameKey(cleanName(n)!);
-        const s = numIn(v, -1_000_000, 1_000_000);
+        const s = numIn(v, 0, scoreMax);
         if (k !== null && s !== null && everyone.has(k) && !kept.some(([x]) => x === k)) kept.push([k, s]);
       }
       // (fromEntries defines own keys: a player called "__proto__" keeps their score instead of it vanishing into
@@ -164,8 +174,8 @@ export function parseImportBatch(body: Obj, now: number, timeZone: string): Pars
       l,
       type,
       label,
-      unit: typeof e.unit === 'string' && (UNITS as readonly string[]).includes(e.unit) ? e.unit : null,
-      target: intIn(e.target, 1, 100_000),
+      unit,
+      target,
       team,
       rot: team && e.rotatingTeams === true,
       race: code(e.raceId, 64),
@@ -174,7 +184,7 @@ export function parseImportBatch(body: Obj, now: number, timeZone: string): Pars
       raceCount: intIn(e.raceCount, 0, 100_000),
       mvp: mvp !== null && everyone.has(mvp) ? mvp : null,
       dur: intIn(e.durationMs, 0, 7 * DAY),
-      balls: intIn(e.ballsLeftOnTable, 0, 99),
+      balls: intIn(e.ballsLeftOnTable, 0, rackBalls(type)),
       gap: numIn(e.pointsGapAtWin, 0, 100_000),
       skunk: e.skunk === true,
       scores,
@@ -254,7 +264,8 @@ export function parseImportBatch(body: Obj, now: number, timeZone: string): Pars
           const winner = player(m.winner);
           const scoreA = intIn(m.scoreA, 0, 10_000);
           const scoreB = intIn(m.scoreB, 0, 10_000);
-          if (ts === null || a === null || b === null || a === b || winner === null || (winner !== a && winner !== b) || scoreA === null || scoreB === null) {
+          // (a league match of more than 200 racks in all is made up: skipped, counted - 2026-12-09, A14.2)
+          if (ts === null || a === null || b === null || a === b || winner === null || (winner !== a && winner !== b) || scoreA === null || scoreB === null || scoreA + scoreB > MAX_LEAGUE_RACKS) {
             skipped += 1;
             continue;
           }
@@ -707,6 +718,21 @@ export async function finishImport(db: SqlDatabase, input: { importId: string; u
       .bind(input.importId, input.userId, input.spaceId, JSON.stringify(input.result), input.now),
     db.prepare('DELETE FROM import_games WHERE import_id = ?1').bind(input.importId),
   ]);
+}
+
+/**
+ * Backups merged into a Club since `since` whose games counted at once (not ⏳ held for its owner) - `except` aside (a
+ * retried merge's own import). A10 (2026-12-09): "1 backup merge a day into a counted Club without owner review".
+ */
+export async function ownMergesSince(db: SqlDatabase, spaceId: string, since: number, except: string): Promise<number> {
+  const row = await db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM imports
+       WHERE target_space_id = ?1 AND status = 'merged' AND merged_at > ?2 AND id <> ?3 AND COALESCE(json_extract(result, '$.heldForOwner'), 0) = 0`,
+    )
+    .bind(spaceId, since, except)
+    .first<{ n: number }>();
+  return row?.n ?? 0;
 }
 
 export async function setImportTarget(db: SqlDatabase, importId: string, userId: string, spaceId: string): Promise<void> {

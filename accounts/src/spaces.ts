@@ -24,7 +24,7 @@ import { formatInviteCode, isId, isSpaceId, isWellFormedToken, newToken, normali
 import { inviteRequestEmail, managerRequestEmail, spaceInviteEmail } from './email.ts';
 import { ApiError, forbidden, invalidInput, notFound, rateLimited } from './errors.ts';
 import { hitRateLimit, RATE_LIMITS, type RateLimitBucket } from './rate-limit.ts';
-import { clubFlags, clubPlayersImpact, clubSignals, formatSerial, graveyardOfClub, graveyardStatements, parseSerial, restoreGraveyardOfClub } from './club-store.ts';
+import { clubFlagDetails, clubFlags, clubPlayersImpact, clubSignals, formatSerial, graveyardOfClub, graveyardStatements, parseSerial, restoreGraveyardOfClub } from './club-store.ts';
 import { settleRatings } from './club-ratings.ts';
 import { optionalText } from './club-validate.ts';
 import { registerClubRoutes } from './clubs.ts';
@@ -548,6 +548,13 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     if (s.deleted_at !== null) {
       view.deletedAt = s.deleted_at;
       view.purgeAt = s.deleted_at + PURGE_AFTER_MS;
+    }
+    // (🚩 for super managers on the Club's own page too, as on 🌐 All Clubs - 2026-12-09: "Games dated before the Club
+    // existed (N, recorded by …)")
+    if (a.actor.siteManager) {
+      const sig = (await clubSignals(db(c), [s.id]))[0];
+      view.flags = sig ? clubFlags(sig, s.created_at, now(c)) : [];
+      view.flagDetails = sig ? clubFlagDetails(sig) : {};
     }
     // Players see the space; the owner, managers and site managers also see who is in it.
     if (can(a, 'members')) {
@@ -1473,6 +1480,8 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
         deletedReason: s.deleted_reason,
         graveyardCount: s.graveyard_count,
         flags: signals.has(s.id) ? clubFlags(signals.get(s.id)!, s.created_at, now(c)) : [],
+        // (what some flags say beyond their code - 🚩 backdated: how many, who recorded them; ⏳ held_games: by why)
+        flagDetails: signals.has(s.id) ? clubFlagDetails(signals.get(s.id)!) : {},
         owner: s.owner_user_id ? { userId: s.owner_user_id, email: s.owner_email, name: s.owner_name } : null,
         memberCount: s.member_count,
         managerCount: s.manager_count,

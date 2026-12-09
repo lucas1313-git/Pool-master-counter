@@ -51,14 +51,18 @@ describe('🎱 a game starter', () => {
     expectStatus(await w.starter.client.post(`/spaces/${w.spaceId}/sessions/${t.json.session.id}/update`, { label: 'Mine now' }), 403, "a tournament's update");
   });
 
-  it("never sees a contact detail, and can't void a game", async () => {
+  it("never sees a contact detail, and can't take back a game he didn't record himself - it waits for a manager", async () => {
     const w = await startersWorld();
     const list = await w.starter.client.get(`/spaces/${w.spaceId}/players`);
     expectStatus(list, 200);
     assert.equal(list.json.players.length, 2);
     for (const p of list.json.players) assert.equal(p.contact, undefined, `${p.name}'s contact shown to a game starter`);
     const game = await recordOk(w.owner.client, w.spaceId, { winners: [w.ana], losers: [w.bo] });
-    expectStatus(await w.starter.client.post(`/spaces/${w.spaceId}/games/${game.id}/void`, {}), 403, 'void');
+    // (2026-12-09, A4: his own racks of the day he takes back himself - test/game-trust.test.ts; the owner's: a request)
+    const asked = await w.starter.client.post(`/spaces/${w.spaceId}/games/${game.id}/void`, { reason: 'board:undo' });
+    expectStatus(asked, 202, 'void');
+    assert.deepEqual(asked.json, { requested: true, needs: 'manager' });
+    assert.equal((await w.owner.client.get(`/spaces/${w.spaceId}/games/${game.id}`)).json.game.voided, false);
   });
 
   it('puts a new name on the roster to play - but no contact details, nobody from elsewhere', async () => {

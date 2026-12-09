@@ -133,9 +133,14 @@ export function optionalDay(body: JsonObject, field: string): string | null {
 // A game's time, as the app keeps it (ts: ISO 8601 from toISOString, UTC). The earliest and latest accepted.
 const TS_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
 export const EARLIEST_GAME_MS = Date.UTC(2000, 0, 1);
-const FUTURE_SLACK_MS = 24 * 60 * 60 * 1000;
+/**
+ * How far ahead of the server's clock a game may be dated: a device's clock a little fast (2026-12-09, the signed-in
+ * night test: it was a day, and games dated tomorrow sat at the top of everything). Backups too (src/club-import.ts):
+ * a staged game further ahead is skipped.
+ */
+export const FUTURE_SLACK_MS = 10 * 60 * 1000;
 
-/** The game time in ms from an app ts, or null when it isn't one (or is before 2000, or more than a day ahead of now). */
+/** The game time in ms from an app ts, or null when it isn't one (or is before 2000, or more than 10 minutes ahead of now). */
 export function tsToMs(v: unknown, now: number): number | null {
   if (typeof v !== 'string' || !TS_RE.test(v)) return null;
   const ms = Date.parse(v);
@@ -216,6 +221,44 @@ export const GAME_TYPE_BY_LABEL: Readonly<Record<string, string>> = {
 };
 
 export const UNITS = ['rack', 'points', 'balls'] as const;
+
+// ---- what a real game can hold (2026-12-09, A14.2 - the signed-in night test's made-up games: 99 balls left on a
+// 9-ball table, races to 100,000, league matches of 10,000 racks) ----
+
+/** A game type's rack: a win's balls left can't be more - 9-ball 9, 10-ball 10, 8-ball, straight pool and the rest 15. */
+export function rackBalls(gameType: string | null): number {
+  if (gameType === '9ball' || gameType === '9ball38') return 9;
+  if (gameType === '10ball') return 10;
+  return 15;
+}
+export const MAX_TARGET_RACKS = 50;
+export const MAX_TARGET_POINTS = 500;
+/** A league match's racks in all (scoreA + scoreB). */
+export const MAX_LEAGUE_RACKS = 200;
+/** A score when the game has no target. */
+export const MAX_SCORE_NO_TARGET = 1000;
+
+/** The unit a game is counted in: its own, else its type's usual one (null: unknown - a custom type). */
+function unitOf(unit: string | null, gameType: string | null): string | null {
+  return unit ?? (gameType ? own(GAME_TYPE_UNITS, gameType) : null);
+}
+
+/** A target's ceiling by its unit: 50 racks, or 500 points (or balls). */
+export function maxTarget(unit: string | null, gameType: string | null): number {
+  return unitOf(unit, gameType) === 'rack' ? MAX_TARGET_RACKS : MAX_TARGET_POINTS;
+}
+
+/**
+ * A player's score's ceiling: the target (the racks of a race - a rack's balls at least, the score of a one-rack game
+ * being its balls), a rack's balls more in points or balls (the last shot can pass it: the 9 in 38-point 9-ball is
+ * worth two), 1000 with no target. Never below 0 (a points game's fouls can take a score under 0 on the board: the app
+ * sends 0 - js/app.js clubGameBody).
+ */
+export function maxScore(gameType: string | null, unit: string | null, target: number | null): number {
+  if (target === null) return MAX_SCORE_NO_TARGET;
+  return unitOf(unit, gameType) === 'rack' ? Math.max(target, rackBalls(gameType)) : target + rackBalls(gameType);
+}
+
 export const MAX_SIDE_PLAYERS = 16;
 export const MAX_DETAILS_BYTES = 4096;
 export const LEAGUE_FORMATS = ['apa9ball', 'apa8ball', 'races', 'other'] as const;
@@ -246,6 +289,8 @@ export interface GameInput {
   /** A league match (rated by its racks: js/lib/rating.js leagueMatchWeight). */
   league: { format: string; scoreA: number; scoreB: number } | null;
   details: Record<string, unknown> | null;
+  /** The device's IANA time zone (its pool day, for a take-back on the same day - 2026-12-09). */
+  timeZone: string | null;
 }
 
 const GAME_FIELDS = [
@@ -272,6 +317,7 @@ const GAME_FIELDS = [
   'skunk',
   'league',
   'details',
+  'timeZone',
 ] as const;
 
 function readSide(body: JsonObject, field: 'winners' | 'losers'): string[] {
@@ -287,25 +333,26 @@ function readSide(body: JsonObject, field: 'winners' | 'losers'): string[] {
 
 const DETAIL_KEYS = ['scores', 'raceTally', 'turns', 'tags', 'teamCredit', 'timedSession', 'timedMinutes', 'fixedAfter', 'raceInterrupted', 'breakerId', 'tournamentId'] as const;
 
-/** A map of the game's player ids to numbers (scores, the race tally). */
-function playerNumbers(v: unknown, field: string, players: Set<string>): Record<string, number> {
+/** A map of the game's player ids to numbers (scores, the race tally) - each from `min` to `max`. */
+function playerNumbers(v: unknown, field: string, players: Set<string>, min = -1_000_000, max = 1_000_000): Record<string, number> {
   if (v === null || typeof v !== 'object' || Array.isArray(v)) throw invalidInput(field, `${field} maps the game's player ids to numbers.`);
   const out: Record<string, number> = {};
   for (const [k, n] of Object.entries(v as JsonObject)) {
     if (!players.has(k)) throw invalidInput(field, `${field} names a player who isn't in this game.`);
     if (typeof n !== 'number' || !Number.isFinite(n) || Math.abs(n) > 1_000_000) throw invalidInput(field, `${field} holds numbers.`);
+    if (n < min || n > max) throw invalidInput(field, `${field} holds numbers from ${min} to ${max} (the game's target).`);
     out[k] = n;
   }
   return out;
 }
 
-function readDetails(v: unknown, players: Set<string>): Record<string, unknown> | null {
+function readDetails(v: unknown, players: Set<string>, scoreMax: number): Record<string, unknown> | null {
   if (v === undefined || v === null) return null;
   if (typeof v !== 'object' || Array.isArray(v)) throw invalidInput('details', 'details is an object.');
   const d = v as JsonObject;
   allowOnlyAt(d, DETAIL_KEYS, 'details');
   const out: Record<string, unknown> = {};
-  if (d.scores !== undefined && d.scores !== null) out.scores = playerNumbers(d.scores, 'details.scores', players);
+  if (d.scores !== undefined && d.scores !== null) out.scores = playerNumbers(d.scores, 'details.scores', players, 0, scoreMax);
   if (d.raceTally !== undefined && d.raceTally !== null) out.raceTally = playerNumbers(d.raceTally, 'details.raceTally', players);
   if (d.turns !== undefined && d.turns !== null) {
     const t = d.turns;
@@ -366,7 +413,7 @@ function allowOnlyAt(body: JsonObject, allowed: readonly string[], at: string): 
 export function readGame(body: JsonObject, now: number): GameInput {
   allowOnly(body, GAME_FIELDS);
   const playedAt = tsToMs(body.ts, now);
-  if (playedAt === null) throw invalidInput('ts', 'ts is the game time as ISO 8601 in UTC (toISOString), after 2000 and not in the future.');
+  if (playedAt === null) throw invalidInput('ts', 'ts is the game time as ISO 8601 in UTC (toISOString), after 2000 and at most 10 minutes ahead of the server\'s clock.');
   const gameType = optionalCode(body, 'gameType', 40);
   if (gameType === null) throw invalidInput('gameType', 'gameType is the game type id (e.g. "8ball").');
   const unitRaw = body.unit;
@@ -394,8 +441,11 @@ export function readGame(body: JsonObject, now: number): GameInput {
     const scoreB = optionalInt(lo, 'scoreB', 0, 10_000);
     if (scoreA === null || scoreB === null) throw invalidInput('league', 'league needs scoreA and scoreB.');
     if (winners.length !== 1 || losers.length !== 1) throw invalidInput('league', 'A league match is one player against one.');
+    if (scoreA + scoreB > MAX_LEAGUE_RACKS) throw invalidInput('league', `A league match is at most ${MAX_LEAGUE_RACKS} racks in all (scoreA + scoreB).`);
     league = { format, scoreA, scoreB };
   }
+  const target = optionalInt(body, 'target', 1, 100_000);
+  if (target !== null && target > maxTarget(unit, gameType)) throw invalidInput('target', `target is at most ${MAX_TARGET_RACKS} racks, or ${MAX_TARGET_POINTS} points or balls.`);
   return {
     clientId: optionalCode(body, 'clientId', 64),
     sessionId: optionalId(body, 'sessionId'),
@@ -404,7 +454,7 @@ export function readGame(body: JsonObject, now: number): GameInput {
     gameType,
     gameLabel: optionalText(body, 'gameLabel', 80),
     unit,
-    target: optionalInt(body, 'target', 1, 100_000),
+    target,
     winners,
     losers,
     isTeam,
@@ -415,10 +465,18 @@ export function readGame(body: JsonObject, now: number): GameInput {
     raceCount: optionalInt(body, 'raceCount', 0, 100_000),
     mvpId,
     durationMs: optionalInt(body, 'durationMs', 0, 7 * 24 * 60 * 60 * 1000),
-    ballsLeftOnTable: optionalInt(body, 'ballsLeftOnTable', 0, 99),
+    ballsLeftOnTable: optionalInt(body, 'ballsLeftOnTable', 0, rackBalls(gameType)),
     pointsGapAtWin: optionalNumber(body, 'pointsGapAtWin', 0, 100_000),
     skunk: optionalBool(body, 'skunk') ?? false,
     league,
-    details: readDetails(body.details, everyone),
+    details: readDetails(body.details, everyone, maxScore(gameType, unit, target)),
+    timeZone: readTimeZone(body),
   };
+}
+
+function readTimeZone(body: JsonObject): string | null {
+  if (body.timeZone === undefined || body.timeZone === null) return null;
+  const tz = cleanTimeZone(body.timeZone);
+  if (tz === null) throw invalidInput('timeZone', 'timeZone is an IANA time zone, e.g. "America/Toronto".');
+  return tz;
 }

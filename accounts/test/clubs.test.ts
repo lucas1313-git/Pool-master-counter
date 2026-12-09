@@ -266,10 +266,14 @@ describe('recording games', () => {
     assert.equal((await w.outsider.client.get(`/spaces/${w.spaceId}/games/${g.id}`)).status, 404);
     // another Club's game through my own Club: 404
     assert.equal((await w.barOwner.client.get(`/spaces/${w.barId}/games/${g.id}`)).status, 404);
-    assert.equal((await w.barOwner.client.post(`/spaces/${w.barId}/games/${g.id}/void`, {})).status, 404);
-    assert.equal((await w.player.client.post(`/spaces/${w.spaceId}/games/${g.id}/void`, {})).status, 403);
-    expectStatus(await w.manager.client.post(`/spaces/${w.spaceId}/games/${g.id}/void`, {}), 200);
-    assert.equal((await w.manager.client.post(`/spaces/${w.spaceId}/games/${g.id}/void`, {})).status, 409);
+    assert.equal((await w.barOwner.client.post(`/spaces/${w.barId}/games/${g.id}/void`, { reason: 'x' })).status, 404);
+    assert.equal((await w.player.client.post(`/spaces/${w.spaceId}/games/${g.id}/void`, { reason: 'x' })).status, 403);
+    // (2026-12-09: a manager's take-back of a game someone else recorded waits for the owner)
+    const asked = await w.manager.client.post(`/spaces/${w.spaceId}/games/${g.id}/void`, { reason: 'wrong winner' });
+    expectStatus(asked, 202);
+    assert.deepEqual(asked.json, { requested: true, needs: 'owner' });
+    expectStatus(await w.owner.client.post(`/spaces/${w.spaceId}/games/${g.id}/void`, { reason: 'wrong winner' }), 200);
+    assert.equal((await w.owner.client.post(`/spaces/${w.spaceId}/games/${g.id}/void`, { reason: 'again' })).status, 409);
     // a voided game: gone for players, there for managers who ask
     assert.equal((await w.player.client.get(`/spaces/${w.spaceId}/games/${g.id}`)).status, 404);
     assert.equal((await w.player.client.get(`/spaces/${w.spaceId}/games?voided=1`)).json.games.length, 0);
@@ -345,12 +349,13 @@ describe('the Club Leaderboard (decision 3): its own games, the one rating', () 
     // at Joe's, Bob beats Luc twice and Kim once; at the bar, Luc beats Bob three times
     const day = 24 * 60 * 60 * 1000;
     const at = (n: number) => new Date(h.now - (10 - n) * day).toISOString();
-    await recordOk(w.manager.client, w.spaceId, { winners: [bob], losers: [luc], ts: at(1) });
-    await recordOk(w.owner.client, w.barId, { winners: [luc], losers: [bob], ts: at(2) });
-    await recordOk(w.manager.client, w.spaceId, { winners: [bob], losers: [luc], ts: at(3) });
-    await recordOk(w.owner.client, w.barId, { winners: [luc], losers: [bob], ts: at(4) });
-    await recordOk(w.owner.client, w.barId, { winners: [luc], losers: [bob], ts: at(5) });
-    await recordOk(w.manager.client, w.spaceId, { winners: [bob], losers: [kim], ts: at(6) });
+    // (sent days later, by each Club's owner: a manager's would wait for the owner - 2026-12-09)
+    await recordOk(w.owner.client, w.spaceId, { winners: [bob], losers: [luc], ts: at(1) });
+    await recordOk(w.barOwner.client, w.barId, { winners: [luc], losers: [bob], ts: at(2) });
+    await recordOk(w.owner.client, w.spaceId, { winners: [bob], losers: [luc], ts: at(3) });
+    await recordOk(w.barOwner.client, w.barId, { winners: [luc], losers: [bob], ts: at(4) });
+    await recordOk(w.barOwner.client, w.barId, { winners: [luc], losers: [bob], ts: at(5) });
+    await recordOk(w.owner.client, w.spaceId, { winners: [bob], losers: [kim], ts: at(6) });
     const joe = new Map((await w.owner.client.get(`/spaces/${w.spaceId}/leaderboard`)).json.players.map((p: any) => [p.playerId, p])) as Map<string, any>;
     const bar = new Map((await w.owner.client.get(`/spaces/${w.barId}/leaderboard`)).json.players.map((p: any) => [p.playerId, p])) as Map<string, any>;
     // the same games replayed by the app's rules, one Club's alone
