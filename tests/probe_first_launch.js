@@ -9,6 +9,9 @@
 // - under it: More setups opens the Setup Wizard, Restore a backup opens the restore;
 // - the wizard is in ☰ Menu › More; a player's page offers 📇 Email & phone (the Contact Sheet, at
 //   their row);
+// - (the checks above on 🧩 Full; since 2026-12-09 a new device starts on 🌱 Basic:) the first screen says so
+//   with ✨ Show everything, no More setups, no tips on the board; ✨ Show everything - Full, More setups back;
+//   a device with players already keeps Full;
 // - no page errors.
 // Its own file server on 4269.
 // usage: node tests/probe_first_launch.js [screenshot dir]
@@ -38,13 +41,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const browser = await puppeteer.launch({ executablePath: EXE, headless: "new" });
   const errors = [];
   let page = null, taps = 0;
-  const open = async () => {
+  // (full: 🧩 Full picked already - the whole app's first launch; else a brand-new device, on 🌱 Basic)
+  const open = async (basic) => {
     if (page) await page.close();
     page = await browser.newPage();
     page.on("pageerror", (e) => errors.push(e.message));
     await page.setViewport({ width: 1180, height: 820, hasTouch: true });
     await page.goto(BASE + "manifest.json");
-    await page.evaluate(() => localStorage.clear());
+    await page.evaluate((basic) => { localStorage.clear(); if (!basic) localStorage.setItem("poolMasterCounter.features.v1", JSON.stringify({ preset: "full", off: [] })); }, !!basic);
     await page.goto(BASE, { waitUntil: "networkidle2" });
     await sleep(1200);
     taps = 0;
@@ -153,6 +157,45 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await sleep(600);
   const contact = await page.evaluate(() => ({ sheet: !document.getElementById("view-contact-sheet-page").classList.contains("hidden"), row: [...document.querySelectorAll(".contact-sheet-row")].some((li) => li.dataset.name === "Player 1") }));
   check("a player's page: 📇 Email & phone opens the Contact Sheet at their row", onPage && contact.sheet && contact.row, { onPage, contact });
+
+  // ---- 🌱 a brand-new device starts on Basic ----
+  await open(true);
+  const simple = await page.evaluate(() => ({
+    preset: JSON.parse(localStorage.getItem("poolMasterCounter.features.v1") || "{}").preset,
+    note: !document.getElementById("first-run-simple-note").classList.contains("hidden") && document.getElementById("first-run-simple-note").textContent,
+    everything: document.getElementById("btn-first-run-everything").getClientRects().length > 0,
+    more: document.getElementById("btn-first-run-more").getClientRects().length > 0
+  }));
+  check("a brand-new device: 🌱 Basic - the first screen says so, ✨ Show everything under Start, no More setups", simple.preset === "basic" && /starts simple/.test(simple.note || "") && simple.everything && !simple.more, simple);
+  await page.type("#first-run-p1", "Kim");
+  await page.type("#first-run-p2", "Jo");
+  await page.click("#btn-first-run-start");
+  await sleep(900);
+  const basicBoard = await page.evaluate(() => ({ tips: !document.getElementById("board-tips").classList.contains("hidden"), names: [...document.querySelectorAll("#scoreboard .player-name-text")].map((n) => n.textContent) }));
+  await page.click("#btn-quick-settings"); await page.click("#btn-board-menu");
+  await sleep(300);
+  const menuKeys = await page.evaluate(() => [...document.querySelectorAll("#board-menu-list .board-menu-row")].map((b) => b.dataset.menuKey).filter(Boolean));
+  check("...Start: the board (Kim v Jo), no tips; ☰ Menu has ✨ Show everything, 🌐 Language and 🔠 Text size", !basicBoard.tips && basicBoard.names.join() === "Kim,Jo" && menuKeys.indexOf("menu.showEverything") !== -1 && !!(await page.$("#menu-language-select")) && !!(await page.$("#board-menu-list .text-size-pick")), { basicBoard, menuKeys });
+  await page.evaluate(() => [...document.querySelectorAll("#board-menu-list .board-menu-row")].find((b) => b.dataset.menuKey === "menu.showEverything").click());
+  await sleep(400);
+  const full = await page.evaluate(() => ({ preset: JSON.parse(localStorage.getItem("poolMasterCounter.features.v1")).preset, leaderboard: document.getElementById("btn-open-leaderboard") && getComputedStyle(document.getElementById("btn-open-leaderboard")).display !== "none" }));
+  check("...✨ Show everything: 🧩 Full", full.preset === "full", full);
+  await open(true);
+  await page.click("#btn-first-run-everything");
+  await sleep(400);
+  const fromFirst = await page.evaluate(() => ({ preset: JSON.parse(localStorage.getItem("poolMasterCounter.features.v1")).preset, more: document.getElementById("btn-first-run-more").getClientRects().length > 0, note: document.getElementById("first-run-simple-note").classList.contains("hidden") }));
+  check("...or on the first screen: ✨ Show everything - Full, More setups back, the note gone", fromFirst.preset === "full" && fromFirst.more && fromFirst.note, fromFirst);
+  // (a device in use - players, but never past the first screen: its own way, Full)
+  if (page) await page.close();
+  page = await browser.newPage();
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.setViewport({ width: 1180, height: 820 });
+  await page.goto(BASE + "manifest.json");
+  await page.evaluate(() => { localStorage.clear(); localStorage.setItem("poolMasterCounter.state.v2", JSON.stringify({ players: [{ id: "a", name: "Ann", playing: true, balls: 0 }, { id: "b", name: "Bob", playing: true, balls: 0 }], playerWins: {}, teamWins: {}, teamMvpWins: {}, gameHistory: [], gamesPlayedCount: 0, currentGame: { gameType: "8ball", target: 1, unit: "rack", mode: "individual" }, raceToWinsTarget: 5, rotation: { enabled: false, order: [], every: 1 } })); });
+  await page.goto(BASE, { waitUntil: "networkidle2" });
+  await sleep(1200);
+  const inUse = await page.evaluate(() => JSON.parse(localStorage.getItem("poolMasterCounter.features.v1") || "null"));
+  check("a device with players already: not switched to Basic", !inUse || inUse.preset === "full", inUse);
 
   check("no page errors", errors.length === 0, errors);
   await browser.close();

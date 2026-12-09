@@ -13090,8 +13090,11 @@ body.bar-mode .player-panel.card-v2 .player-name-text::after {
   text-align: center;
 }
 .first-run-vs {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--bg-card);
   font-weight: 800;
-  color: var(--text-dim);
+  color: var(--text);
 }
 .first-run-games {
   justify-content: center;
@@ -13109,8 +13112,26 @@ body.bar-mode .player-panel.card-v2 .player-name-text::after {
   flex-direction: column;
   gap: 8px;
 }
+/* (--text on the cards' own --bg-card: --text-dim on the window's own red was 2.1-4.2:1 in most themes, and
+   even --text is under 4.5:1 on a light felt - 2026-12-09, the review) */
 .first-run-more .btn {
   min-height: 48px;
+  background: var(--bg-card);
+  color: var(--text);
+}
+/* 🌱 a new device starts simple - said, with ✨ Show everything under it */
+.first-run-simple-note {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--bg-card);
+  color: var(--text);
+  font-size: 1rem;
+  line-height: 1.35;
+}
+.first-run-more .first-run-everything {
+  border-color: var(--accent);
+  font-weight: 800;
 }
 
 /* ---- Three tips on the board, once (see showBoardTips) ---- */

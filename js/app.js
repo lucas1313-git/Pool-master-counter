@@ -203,11 +203,14 @@
   // ---------------------------------------------------------------------
   var FEATURES_KEY = "poolMasterCounter.features.v1";
   // ⬇ THE SWITCH for new visitors. false: everyone starts on Full - the whole
-  // app, as it has always been (the browser tests start from empty storage
-  // and expect it). true: a new visitor - nothing on this device yet, the
-  // first-launch screen showing - starts on Basic. A device already in use
-  // keeps its own choice either way (none made: Full).
-  var BASIC_FOR_NEW_VISITORS = false;
+  // app, as it has always been. true: a new visitor - nothing on this device
+  // yet, the first-launch screen showing - starts on Basic. A device already in
+  // use keeps its own choice either way (none made: Full). On since 2026-12-09
+  // (the review: Gérard, 71 - "The app starts in Complete mode (Simple hidden)",
+  // and 🌱 Basic was "exactly his level"; the owner agreed): the first window
+  // and ☰ Menu each have ✨ Show everything, one tap to Full.
+  // (The browser tests set onboardingSeen before they start, so they keep Full.)
+  var BASIC_FOR_NEW_VISITORS = true;
   // The switches, in their groups, in order. Each box's id is "feature-" +
   // its id, so Usage tracking's setting_change says which ones get turned off.
   var FEATURE_GROUPS = [
@@ -9055,6 +9058,8 @@
         { icon: "✨", key: "menu.highlights", feature: "recording", run: openHighlightsSheet }
       ] },
       { key: "menu.secSettings", items: [
+        // ✨ everything in one tap, while some of it is hidden (a new device starts on 🌱 Basic - BASIC_FOR_NEW_VISITORS)
+        { icon: "✨", key: "menu.showEverything", when: function () { return featureSetup.preset !== "full"; }, run: function () { closeBoardMenu(); pickFeaturePreset("full"); } },
         // 🧩 what the app shows: Basic / Full / Custom - always here, the way back
         { icon: "🧩", key: "menu.features", run: function () { closeBoardMenu(); openFeaturesPanel(); } },
         // (2026-12-04, the user: "the term "voice" should be "Audio Score" and the button that get
@@ -10057,9 +10062,20 @@
     document.getElementById("first-run-p1").value = "";
     document.getElementById("first-run-p2").value = "";
     document.getElementById("first-run-race").value = 5;
+    renderFirstRunEverything();
     firstRunOverlay.classList.remove("hidden");
     fillClubPickers();
   }
+  // 🌱 / ✨ on the first window: said and offered while some of the app is hidden (a new device: 🌱 Basic)
+  function renderFirstRunEverything() {
+    var simple = featureSetup.preset !== "full";
+    document.getElementById("first-run-simple-note").classList.toggle("hidden", !simple);
+    document.getElementById("btn-first-run-everything").classList.toggle("hidden", !simple);
+  }
+  document.getElementById("btn-first-run-everything").addEventListener("click", function () {
+    pickFeaturePreset("full");
+    renderFirstRunEverything();
+  });
   function closeFirstRun() {
     firstRunOverlay.classList.add("hidden");
     markOnboardingSeen();
