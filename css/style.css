@@ -14349,3 +14349,35 @@ body.bar-mode .player-panel.card-v2 {
 .bar-tools .bar-club-pick.hidden + .bar-signin.hidden + .bar-tool-btn {
   margin-left: auto;
 }
+
+/* ✋ Hold to score (js/app.js startScoreHold - the bar board, and a phone on the usual board): while the finger
+   is down on what wins the rack, a bar fills across the card's foot in the half second it takes */
+.player-panel.card-v2.hold-arming::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 8px;
+  width: 100%;
+  border-radius: 0 0 var(--radius) var(--radius);
+  background: var(--accent, #e8b923);
+  transform-origin: left center;
+  animation: hold-to-score-fill 0.5s linear forwards;
+  pointer-events: none;
+}
+[dir="rtl"] .player-panel.card-v2.hold-arming::after { transform-origin: right center; }
+@keyframes hold-to-score-fill {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+/* (a held finger selects no text and opens no callout on the cards) */
+#scoreboard .player-panel.card-v2 {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+#scoreboard .player-panel.card-v2 input,
+#scoreboard .player-panel.card-v2 [contenteditable] {
+  -webkit-user-select: text;
+  user-select: text;
+}

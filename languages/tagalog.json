@@ -4312,5 +4312,6 @@
   "club.recomputeNote": "Sa isang club, kukunin ng bawat player ang rating niya sa online database (mga laro ng lahat ng club) kapag mas maraming laro ang bilang nito.",
   "club.ratingsTaken": "{{count}} player ang kumuha ng rating nila sa online database (mga laro ng lahat ng club).",
   "club.ratingsTakenOne": "{{count}} player ang kumuha ng rating niya sa online database (mga laro ng lahat ng club).",
-  "manage.rosterRatingsHint": "Binibilang ng ratings at history ang mga laro sa online database. Para maidagdag ang mga nakaraang laro ng club na ito: sa scoreboard, ☁️ Kung saan nakatira ang data mo › 🏛 Ipadala ang mga nakaraang laro ng club."
+  "manage.rosterRatingsHint": "Binibilang ng ratings at history ang mga laro sa online database. Para maidagdag ang mga nakaraang laro ng club na ito: sa scoreboard, ☁️ Kung saan nakatira ang data mo › 🏛 Ipadala ang mga nakaraang laro ng club.",
+  "toast.holdToScore": "Pindutin nang kalahating segundo para mag-iskor"
 }

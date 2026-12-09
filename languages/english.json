@@ -4312,5 +4312,6 @@
   "club.recomputeNote": "In a Club, each player then takes their rating from the online database (every Club's games) when it counts more games.",
   "club.ratingsTaken": "{{count}} players took their rating from the online database (every Club's games).",
   "club.ratingsTakenOne": "{{count}} player took their rating from the online database (every Club's games).",
-  "manage.rosterRatingsHint": "Ratings and histories count the games in the online database. To bring in this Club's earlier games: on the scoreboard, ☁️ Where your data lives › 🏛 Send this Club's past games."
+  "manage.rosterRatingsHint": "Ratings and histories count the games in the online database. To bring in this Club's earlier games: on the scoreboard, ☁️ Where your data lives › 🏛 Send this Club's past games.",
+  "toast.holdToScore": "Hold for half a second to score"
 }
