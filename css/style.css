@@ -733,6 +733,23 @@ html[data-text-size="large"] {
 html[data-text-size="larger"] {
   font-size: 130%;
 }
+/* (the score cards' names and + are sized by their card, already read from across the room: at A+ / A++ they
+   keep A's sizes - in px, the same numbers - so a name isn't cut short on a phone's narrow card; everything
+   around them grows) */
+html[data-text-size] #app.focus-mode .player-panel.card-v2 .player-name {
+  font-size: clamp(32px, min(16cqw, 15cqh), 96px);
+}
+html[data-text-size] #app.focus-mode .card-plus-zone .btn-ball.plus {
+  font-size: clamp(48px, min(22cqw, 12cqh), 104px);
+}
+@container (max-height: 460px) {
+  html[data-text-size] #app.focus-mode .player-panel.card-v2 .player-name {
+    font-size: clamp(20px, min(16cqw, 11cqh), 96px);
+  }
+  html[data-text-size] #app.focus-mode .card-plus-zone .btn-ball.plus {
+    font-size: clamp(32px, min(22cqw, 12cqh), 104px);
+  }
+}
 
 body {
   margin: 0;
