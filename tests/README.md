@@ -1193,3 +1193,16 @@ Not part of the app - helpers for testing and for running this machine's own cop
   for the super manager only; a member's role asks “Make Kim Starter a manager of Le Bar du Coin?”; 390px; no page
   errors. `node tests/probe_flags_admin.js [screenshot dir]` (once: `cd accounts && npm ci`; NODE_PATH as above in a
   worktree).
+- **probe_admin_brakes.js** — 🚫 the super admin's brakes, a game starter's documents and the Club's door (2026-12-09,
+  the signed-in night test), against the real accounts backend on 5860 (BRAKES_PORT, 5860-5879; CLUB_CREATION admins,
+  NEW_CLUB_RATINGS approval, EMAIL_PROVIDER log): a 🎱 game starter's device runs a night in the super manager's Club -
+  3 racks and a player added with 👋 Welcome New Player, every docs/write 200 and only the board's two documents, nothing
+  waiting, its ratings kept on the device, the Club's untouched; its own playerStats write 403; 👋 step 2 on the
+  starter's device asks for the name alone, on a device of its own the Starting rating box starts empty, 50 is refused,
+  900 stays 900; ⏳ the super manager emailed when Raf's Club starts waiting (№, /manage#allCard, no name), his second
+  409 club_waiting; /admin › Accounts: “Disable Raf Rider? They're signed out everywhere and their 2 Clubs stop
+  counting.” - signed out, his password answered as a wrong one, both Clubs ⏳, his /manage off to sign in; 🚪 “New
+  members by code need approval” ticked on /manage, Nia's code: “Your request to join Brakes Bar is waiting…”; the
+  owner's 🆕 on the row, the request, 🆕 beside Members with “Nia New - Asked to join”, ✓ Seen; no email for it; no
+  page errors. (A NOTE line lists the starter's refused players/candidates - the roster adds' own fix.)
+  `node tests/probe_admin_brakes.js [screenshot dir]` (once: `cd accounts && npm ci`).

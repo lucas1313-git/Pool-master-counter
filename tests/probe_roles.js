@@ -305,19 +305,18 @@ async function resetPassword(c, email) {
 
     // ---- 🛡 the guard: ⏳ approval, 🗑 a Club deleted with its made-up players, the 🪦 Graveyard ----
     const anaId = roster.find((p) => p.name === "Ana").playerId;
-    const fakeClub = (await olive("POST", "/spaces", { name: "Fake Club" })).body.space;
-    await olive("POST", "/spaces/" + fakeClub.id + "/players", { name: "Ana", playerId: anaId });
-    await olive("POST", "/spaces/" + fakeClub.id + "/players", { name: "Fake One" });
-    await olive("POST", "/spaces/" + fakeClub.id + "/players", { name: "Fake Two" });
+    // (one Club waiting for approval per account - 2026-12-09, the signed-in night test: Olive's next one waits for it)
+    const tooSoon = await olive("POST", "/spaces", { name: "Fake Club" });
+    check("🛡 Olive's second Club while Olive's Thursday waits: 409 club_waiting", tooSoon.status === 409 && tooSoon.body.error === "club_waiting", tooSoon);
     await bp.goto(ORIGIN + "/manage", { waitUntil: "networkidle2" });
-    await until(() => bp.evaluate(() => !document.getElementById("allCard").hidden && document.querySelectorAll("#allList > li").length >= 3));
+    await until(() => bp.evaluate(() => !document.getElementById("allCard").hidden && document.querySelectorAll("#allList > li").length >= 2));
     const clubRowOf = (name) => bp.evaluate((name) => {
       const li = [...document.querySelectorAll("#allList > li")].find((x) => (x.querySelector(".row-title") || {}).textContent === name);
       return li ? { text: li.textContent, mode: (li.querySelector("select.role-pick") || {}).value } : null;
     }, name);
     const waitingRow = await clubRowOf("Olive's Thursday");
-    check("🛡 🏛 Every Club: Olive's Thursday “⏳ Waiting for approval” (its ratings drop list on it), the line “⏳ 2 Clubs wait for your approval…”",
-      waitingRow && /⏳ Waiting for approval/.test(waitingRow.text) && waitingRow.mode === "pending" && /2 Clubs wait for your approval/.test(await bp.evaluate(() => document.getElementById("allStatus").textContent)), { waitingRow, status: await bp.evaluate(() => document.getElementById("allStatus").textContent) });
+    check("🛡 🏛 Every Club: Olive's Thursday “⏳ Waiting for approval” (its ratings drop list on it), the line “⏳ 1 Club waits for your approval…”",
+      waitingRow && /⏳ Waiting for approval/.test(waitingRow.text) && waitingRow.mode === "pending" && /1 Club waits for your approval/.test(await bp.evaluate(() => document.getElementById("allStatus").textContent)), { waitingRow, status: await bp.evaluate(() => document.getElementById("allStatus").textContent) });
     await bp.evaluate(() => {
       const li = [...document.querySelectorAll("#allList > li")].find((x) => (x.querySelector(".row-title") || {}).textContent === "Olive's Thursday");
       const sel = li.querySelector("select.role-pick");
@@ -328,6 +327,13 @@ async function resetPassword(c, email) {
     await until(() => bp.evaluate(() => /count for ratings now/.test(document.getElementById("allStatus").textContent)));
     check("...✅ picked: “Olive's Thursday's games count for ratings now…” - the server says counted",
       (await boss("GET", "/spaces/" + club.id)).body.space.ratingsMode === "counted" && /Olive's Thursday's games count for ratings now/.test(await bp.evaluate(() => document.getElementById("allStatus").textContent)));
+    // (approved: her next one may wait now - a made-up Club with made-up players and one real one)
+    const fakeClub = (await olive("POST", "/spaces", { name: "Fake Club" })).body.space;
+    await olive("POST", "/spaces/" + fakeClub.id + "/players", { name: "Ana", playerId: anaId });
+    await olive("POST", "/spaces/" + fakeClub.id + "/players", { name: "Fake One" });
+    await olive("POST", "/spaces/" + fakeClub.id + "/players", { name: "Fake Two" });
+    await bp.goto(ORIGIN + "/manage", { waitUntil: "networkidle2" });
+    await until(() => bp.evaluate(() => !document.getElementById("allCard").hidden && [...document.querySelectorAll("#allList > li")].some((x) => (x.querySelector(".row-title") || {}).textContent === "Fake Club")));
     await bp.evaluate(() => [...document.querySelectorAll("#allList > li")].find((x) => (x.querySelector(".row-title") || {}).textContent === "Fake Club").querySelector("button.danger").click());
     await until(() => bp.evaluate(() => document.querySelectorAll("#allList form.all-delete input[type=checkbox]").length === 3));
     const groups = await bp.evaluate(() => {

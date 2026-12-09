@@ -2015,8 +2015,9 @@
       box.appendChild(say(el("p"), "manage.newJoinsTitle", "🔔 New by the invite code, the last 7 days:"));
       var ul = el("ul", "rows");
       fresh.forEach(function (n) {
+        // (the name bold, not a .row-title: these rows aren't the members' own rows below)
         var name = personName(n), li = el("li");
-        add(li, add(el("div", "row-main"), el("bdi", "row-title", name), n.how === "asked"
+        add(li, add(el("div", "row-main"), add(el("strong"), el("bdi", null, name)), n.how === "asked"
           ? say(el("span", "badge state-pending"), "manage.newJoinAsked", "Asked to join")
           : say(el("span", "badge state-approved"), "manage.newJoinJoined", "Joined with the code")));
         var sub = el("div", "row-sub");
