@@ -597,21 +597,72 @@
 :root[data-theme="water-glass"] .confirm-modal-card {
   border-width: 1px;
 }
-/* buttons, pickers and boxes: capsules and soft squares, as the system draws them */
+/* 💧 the buttons: glass, never a solid block of blue (2026-12-09, the owner: "Can we have these water style buttons
+   and animations? The buttons should not be solid blue") - a clear capsule with light on its upper edge and a tint
+   pooling at its foot; what a button is for shows in its lettering and that tint (blue: the main one, red: one
+   that removes), not in a filled colour. Each has two layers: the glass, and over it a ripple of light that
+   spreads from where it was touched (--water-x/-y set by js/app.js, --water-r/-a run by the water-ripple
+   animation below; a browser without @property simply shows no ripple). */
+@property --water-r {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+@property --water-a {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
 :root[data-theme="water-glass"] .btn,
-:root[data-theme="water-glass"] .board-topbar-btn {
+:root[data-theme="water-glass"] .board-topbar-btn,
+:root[data-theme="water-glass"] .bar-tool-btn,
+:root[data-theme="water-glass"] .card-swap-btn,
+:root[data-theme="water-glass"] .btn-ball,
+:root[data-theme="water-glass"] .day-report-preview-tab {
+  --glass-tint: 255, 255, 255;
+  --glass-glow: 18, 62, 112;
+  background-color: transparent;
+  background-image:
+    radial-gradient(circle at var(--water-x, 50%) var(--water-y, 50%), rgba(96, 174, 255, var(--water-a)) 0%, rgba(255, 255, 255, 0) var(--water-r)),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.86) 0%, rgba(var(--glass-tint), 0.62) 100%);
+  color: var(--text);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    inset 0 -10px 14px -10px rgba(var(--glass-glow), 0.22),
+    0 4px 14px rgba(18, 62, 112, 0.12),
+    0 1px 2px rgba(18, 62, 112, 0.08);
+}
+:root[data-theme="water-glass"] .btn,
+:root[data-theme="water-glass"] .board-topbar-btn,
+:root[data-theme="water-glass"] .bar-tool-btn {
   border-radius: 999px;
 }
+/* the main button: blue in its words and in the water at its foot */
 :root[data-theme="water-glass"] .btn-primary {
-  border-color: rgba(255, 255, 255, 0.35);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 4px 14px rgba(10, 108, 220, 0.28);
+  --glass-tint: 196, 224, 253;
+  --glass-glow: 10, 108, 220;
+  color: var(--accent-dark);
+  font-weight: 700;
 }
-:root[data-theme="water-glass"] .btn-ghost,
-:root[data-theme="water-glass"] .board-topbar-btn {
-  background: rgba(255, 255, 255, 0.7);
+:root[data-theme="water-glass"] .btn-primary:hover {
+  filter: none;
+}
+:root[data-theme="water-glass"] .btn-danger {
+  --glass-tint: 255, 214, 210;
+  --glass-glow: 209, 40, 31;
+  color: var(--danger-dark);
+}
+:root[data-theme="water-glass"] .btn-ghost {
   color: var(--text);
-  border-color: rgba(255, 255, 255, 0.9);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 2px 8px rgba(18, 62, 112, 0.1);
+}
+:root[data-theme="water-glass"] .day-report-preview-tab[aria-pressed="true"] {
+  --glass-tint: 196, 224, 253;
+  --glass-glow: 10, 108, 220;
+  color: var(--accent-dark);
+}
+:root[data-theme="water-glass"] button:disabled {
+  opacity: 0.55;
 }
 :root[data-theme="water-glass"] input[type="text"],
 :root[data-theme="water-glass"] input[type="number"],
@@ -623,25 +674,139 @@
   border-radius: 14px;
   background: rgba(255, 255, 255, 0.86);
 }
-/* the score cards: the + a deep-blue lozenge with light on its upper edge, ⇄ a glass capsule */
+/* the score cards: the + a wide lozenge of blue-tinted glass, its sign the deep blue of the digits (--plus-fg, 7:1
+   on every part of it); − and ⇄ clear glass */
 :root[data-theme="water-glass"] .btn-ball {
   border-radius: 18px;
 }
 :root[data-theme="water-glass"] .btn-ball.plus {
-  /* (never lighter than --plus-bg: its white + reads at 7:1 on every part of it) */
-  background: linear-gradient(180deg, var(--plus-bg) 0%, color-mix(in srgb, var(--plus-bg) 84%, #000000) 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 6px 18px rgba(8, 84, 171, 0.25);
+  --glass-tint: 190, 221, 253;
+  --glass-glow: 10, 108, 220;
+  color: var(--plus-fg);
 }
 :root[data-theme="water-glass"] .card-plus-zone .btn-ball.plus {
-  border-radius: 26px;
-}
-:root[data-theme="water-glass"] .card-swap-btn {
-  background: rgba(255, 255, 255, 0.72);
-  border-color: rgba(255, 255, 255, 0.95);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 2px 8px rgba(18, 62, 112, 0.12);
+  border-radius: 28px;
 }
 :root[data-theme="water-glass"] .win-banner {
   border-radius: 22px;
+}
+/* the buttons the other themes fill with their accent - the one to press next (↩ Undo in the banner, 🎱 Back to the
+   board, ☰ Menu's main row...) and the ones that are on (a period picked, Playing, a text size) - are glass here
+   too: the first with the main button's blue water, the second with more of it and darker words. */
+:root[data-theme="water-glass"] #btn-rotation-add.rotation-add-ready,
+:root[data-theme="water-glass"] .win-banner-quick .btn.win-banner-undo,
+:root[data-theme="water-glass"] #app:not(.focus-mode) > .back-to-board-btn,
+:root[data-theme="water-glass"] .board-menu-row.is-primary,
+:root[data-theme="water-glass"] .lrec-group .btn.lrec-ready,
+:root[data-theme="water-glass"] .lrec-actions .btn.lrec-ready,
+:root[data-theme="water-glass"] .recorder-cue-btn,
+:root[data-theme="water-glass"] .btn-ball.league-nine-ball,
+:root[data-theme="water-glass"] .group-session-install-link,
+:root[data-theme="water-glass"] .btn-playing.is-on,
+:root[data-theme="water-glass"] .team-toggle button.is-selected,
+:root[data-theme="water-glass"] .player-page-panel-chip.is-active,
+:root[data-theme="water-glass"] .period-btn.is-active,
+:root[data-theme="water-glass"] .lrec-speed .btn.is-on,
+:root[data-theme="water-glass"] .win-banner-more-body .btn-ghost.is-on,
+:root[data-theme="water-glass"] .text-size-btn[aria-pressed="true"],
+:root[data-theme="water-glass"] .win-banner-tag.is-on {
+  --glass-tint: 196, 224, 253;
+  --glass-glow: 10, 108, 220;
+  background-color: transparent;
+  background-image:
+    radial-gradient(circle at var(--water-x, 50%) var(--water-y, 50%), rgba(96, 174, 255, var(--water-a)) 0%, rgba(255, 255, 255, 0) var(--water-r)),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.86) 0%, rgba(var(--glass-tint), 0.62) 100%);
+  color: var(--accent-dark);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    inset 0 -10px 14px -10px rgba(var(--glass-glow), 0.26),
+    0 4px 14px rgba(18, 62, 112, 0.12),
+    0 1px 2px rgba(18, 62, 112, 0.08);
+}
+:root[data-theme="water-glass"] .btn-playing.is-on,
+:root[data-theme="water-glass"] .team-toggle button.is-selected,
+:root[data-theme="water-glass"] .player-page-panel-chip.is-active,
+:root[data-theme="water-glass"] .period-btn.is-active,
+:root[data-theme="water-glass"] .lrec-speed .btn.is-on,
+:root[data-theme="water-glass"] .win-banner-more-body .btn-ghost.is-on,
+:root[data-theme="water-glass"] .text-size-btn[aria-pressed="true"],
+:root[data-theme="water-glass"] .win-banner-tag.is-on {
+  --glass-tint: 168, 208, 252;
+  color: #053a78;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    inset 0 -12px 16px -9px rgba(10, 108, 220, 0.42),
+    0 0 0 1.5px rgba(10, 108, 220, 0.35),
+    0 3px 10px rgba(10, 108, 220, 0.18);
+}
+/* 💧 the motion: a press sinks the glass and it springs back past its size before settling; the ripple of light;
+   a dialog and an opened section rise into place. None of it for someone who asked for less motion. */
+@keyframes water-ripple {
+  from {
+    --water-r: 0%;
+    --water-a: 0.75;
+  }
+  to {
+    --water-r: 170%;
+    --water-a: 0;
+  }
+}
+@keyframes water-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.9) translateY(10px);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.02) translateY(0);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+@keyframes water-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-theme="water-glass"] button {
+    transition: transform 0.5s cubic-bezier(0.2, 1.8, 0.35, 1), box-shadow 0.3s ease, filter 0.15s ease;
+  }
+  :root[data-theme="water-glass"] button:active {
+    transform: scale(0.94);
+    transition-duration: 0.09s, 0.09s, 0.09s;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.98),
+      inset 0 -12px 18px -10px rgba(var(--glass-glow, 18, 62, 112), 0.34),
+      0 1px 4px rgba(18, 62, 112, 0.14);
+  }
+  :root[data-theme="water-glass"] .water-tap {
+    animation: water-ripple 0.7s ease-out;
+  }
+  :root[data-theme="water-glass"] .confirm-modal-card {
+    animation: water-pop 0.42s cubic-bezier(0.2, 0.9, 0.3, 1);
+  }
+  :root[data-theme="water-glass"] .panel:not(.collapsed) > .panel-body {
+    animation: water-reveal 0.38s cubic-bezier(0.2, 0.9, 0.3, 1);
+  }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  :root[data-theme="water-glass"] .btn:hover:not(:active):not(:disabled),
+  :root[data-theme="water-glass"] .board-topbar-btn:hover:not(:active):not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.98),
+      inset 0 -10px 14px -10px rgba(var(--glass-glow, 18, 62, 112), 0.26),
+      0 8px 20px rgba(18, 62, 112, 0.16),
+      0 1px 2px rgba(18, 62, 112, 0.08);
+  }
 }
 @supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
   :root[data-theme="water-glass"] {
@@ -653,11 +818,13 @@
     -webkit-backdrop-filter: blur(22px) saturate(170%);
     backdrop-filter: blur(22px) saturate(170%);
   }
-  :root[data-theme="water-glass"] .btn-ghost,
-  :root[data-theme="water-glass"] .board-topbar-btn {
-    background: rgba(255, 255, 255, 0.55);
-    -webkit-backdrop-filter: blur(14px) saturate(170%);
-    backdrop-filter: blur(14px) saturate(170%);
+  :root[data-theme="water-glass"] .btn,
+  :root[data-theme="water-glass"] .board-topbar-btn,
+  :root[data-theme="water-glass"] .bar-tool-btn,
+  :root[data-theme="water-glass"] .card-swap-btn,
+  :root[data-theme="water-glass"] .btn-ball {
+    -webkit-backdrop-filter: blur(14px) saturate(180%);
+    backdrop-filter: blur(14px) saturate(180%);
   }
 }
 
@@ -813,7 +980,9 @@
   /* (the card itself whiter than the theme's felt - glass with light in it: more room for the dark digits, not less) */
   --card-top: #fbfdff;
   --card-bottom: #e4f0fb;
-  --plus-bg: #0854ab;
+  /* (the + is glass here, not a filled block: its sign is the dark one - the digits' blue on near-white) */
+  --plus-bg: #dcebfb;
+  --plus-fg: #043062;
   --score-fg: #043062;
   --card-label: #273240;
 }

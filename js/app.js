@@ -3011,6 +3011,22 @@
     }
   }
 
+  // 💧 Water's ripple (2026-12-09, the owner: "Can we have these water style buttons and animations?"): where a
+  // button was touched - a light spreads from there across its glass (css water-ripple, the Water theme only).
+  document.addEventListener("pointerdown", function (e) {
+    if (document.documentElement.getAttribute("data-theme") !== "water-glass" || !e.target || !e.target.closest) return;
+    var b = e.target.closest("button");
+    if (!b || b.disabled) return;
+    var r = b.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    b.style.setProperty("--water-x", Math.round((e.clientX - r.left) / r.width * 100) + "%");
+    b.style.setProperty("--water-y", Math.round((e.clientY - r.top) / r.height * 100) + "%");
+    b.classList.remove("water-tap");
+    void b.offsetWidth; // (the animation from its start, on a second touch too)
+    b.classList.add("water-tap");
+    setTimeout(function () { b.classList.remove("water-tap"); }, 750);
+  }, true);
+
   applyTheme(document.documentElement.getAttribute("data-theme") || "crimson-felt", false);
   themeSelect.value = document.documentElement.getAttribute("data-theme") || "crimson-felt";
   themeSelect.addEventListener("change", function () {
