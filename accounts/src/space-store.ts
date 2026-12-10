@@ -1840,6 +1840,9 @@ export type SpaceEventType =
   | 'roster_request_declined'
   /** a linked player took herself off the roster of a Club she never joined ("Remove me from this roster") */
   | 'club_player_left'
+  /** 🔤 2026-12-09: a player's name refused - a word mixing Latin with Cyrillic or Greek letters (detail "mixed"), or a
+   * look-alike of another player's on the roster (detail "lookalike", target_player_id: that player). Never the name. */
+  | 'name_lookalike_refused'
   /** 🔗 "Is this you?" - an account asked to be linked to its player (in each of the player's Clubs), a manager turned it down */
   | 'player_link_requested'
   | 'player_link_declined'

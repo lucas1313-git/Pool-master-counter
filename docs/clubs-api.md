@@ -96,6 +96,30 @@ the code.
 >    askToAdd: true }`); an import's automatic match too (`automatic.askToAdd`). `POST /imports`: owners and managers
 >    of a Club, and super managers, only.
 
+> **Changed 2026-12-09 - 🔤 look-alike names** (the signed-in night test: "Zое" - with a Cyrillic о and е - sat next to
+> "Zoe" at #3 on the Leaderboard, and searching "Zo" didn't find it; "BigEd" was accepted next to "Big Ed" without a
+> question - the owner's A8). One set of rules, `js/lib/name-lookalikes.js`, for the server, the pages and the app:
+>
+> 1. **A word mixing Latin letters with Cyrillic or Greek ones is refused** wherever a player's name is read
+>    (`400 invalid_input`, the name's field, **`reason: "mixed_scripts"`**).
+> 2. **A name that looks like another active player's on the Club's roster is refused** - the same *skeleton* (NFKC,
+>    the letters of other scripts that pass for Latin ones folded into those, lower case, invisible marks gone), not
+>    the same name: **`409 name_lookalike`**, `like: "<the roster's name>"`, message "Zое looks like Zoe" - on adding
+>    (`POST /spaces/:id/players`), renaming or putting back (`.../update`), a backup's merge (`field:
+>    "players[i].name"`) and a member's "Player name…" (`field: "playerName"`). A name that both mixes alphabets and
+>    looks like a roster name is said as the look-alike. The same name in another case is still `409 conflict`.
+> 3. Each refusal is in the Club's Activity: **`name_lookalike_refused`**, `detail: "mixed" | "lookalike"` (never the
+>    name typed; a look-alike's `target_player_id`: the player it looks like), in the `roster` filter - and behind the
+>    new **🚩 `lookalike_names`** flag.
+> 4. **👥 Every player** (`GET /admin/players?q=`) finds a name by its skeleton too: "Zo" finds "Zое".
+> 5. **Candidates** (`POST /spaces/:id/players/candidates`) include the players **near** the name - the same once case,
+>    spaces, hyphens, apostrophes, accents and look-alike letters are left out ("BigEd" → "Big Ed", "Marc Andre" →
+>    "Marc-André") - on the rosters of the caller's own Clubs and this one: `match: ["name"]`, **`near: true`**, `name`
+>    the roster name they were found under. The pages and the app ask "Did you mean Big Ed?" before adding.
+>
+> Schema: `accounts/migrations/0016_name_skeletons.sql` (`players.name_skel`, `club_players.name_skel` and two triggers)
+> - **migrate before deploying**.
+
 > **Changed 2026-12-09 - 🎱 virtual tables** (the owner: "if 2 players start a game in the same club, they should not be
 > able to use the same players, they will get a virtual new pool table, so clubs could have multiple tables but not
 > share active players"; the signed-in night test's C1 and C4 - two tables and two managers collided on one live
@@ -124,9 +148,11 @@ un-merges), `player-merges.ts` (a merge's journal and aliases read back), `merge
 `game-events.ts` (a game's Activity lines), `club-ratings.ts` (the rating replay), `club-import.ts` (backups),
 `club-validate.ts` (input checks), `super-managers.ts`; hand-overs and serials in `space-store.ts` / `spaces.ts`; a
 player's identity (contact changes, link requests, roster requests - 2026-12-09) in `player-identity.ts` and
-`identity-routes.ts`. Schema: `accounts/migrations/0006_clubs.sql` (`0010_merge_journal.sql`: the merges' journal and
+`identity-routes.ts`; look-alike names in `name-lookalikes.ts` (the rules: `js/lib/name-lookalikes.js`). Schema:
+`accounts/migrations/0006_clubs.sql` (`0010_merge_journal.sql`: the merges' journal and
 aliases; `0011_game_trust.sql`: held games, take-backs' reasons, requests, record changes; `0012_player_identity.sql`:
-a player's identity). Tests: `accounts/test/clubs.test.ts`, `club-ratings.test.ts`, `club-imports.test.ts`,
+a player's identity; `0016_name_skeletons.sql`: the names' skeletons). Tests: `accounts/test/clubs.test.ts`,
+`club-ratings.test.ts`, `club-imports.test.ts`, `name-lookalikes.test.ts`,
 `club-permissions.test.ts`, `merge-safety.test.ts`, `contact-safety.test.ts`, `cross-club-adds.test.ts`,
 `game-trust.test.ts`, and the Clubs part 2 steps of `test/workers-smoke.ts` (D1).
 
@@ -432,9 +458,9 @@ email_not_verified`, `403 origin_not_allowed`, `413`, `415`, `429` and `500` can
 | Method and path | Who | Body | Answers |
 |---|---|---|---|
 | `GET /spaces/:id/players?inactive=1` | members | | **`200 { players: [roster entry], aliases, removed }`** - active ones, by name (`inactive=1`: those taken off too); `aliases` and `removed`: see above (2026-12-09) |
-| `POST /spaces/:id/players/candidates` | owner, managers | `{ name?, email?, phone? }` (one at least) | **`200 { candidates: [ { playerId, name, match, automatic, onThisRoster, clubs (the caller's Clubs only), contact, rating, ratingGames, provisional } ] }`** - at most 20, only players the caller may see. `name`: their name in one of the caller's own Clubs (super managers: their first name - changed 2026-12-07). `automatic`: email and phone both match (adding with them would be this player). **2026-12-09**: plus, when the email or phone matches a player the caller can't see, `{ playerId: null, exists: true, match, automatic, askToAdd: true }` (nothing else) |
-| `POST /spaces/:id/players` | owner, managers | `{ name, email?, phone? }`, `{ name, playerId }` or `{ name, email?, phone?, ask: true }` | **`201 { player, matched: "new" }`** · **`200 { player, matched: "auto" }`** (the same email and phone as a player anywhere) · **`200 { player, matched: "existing" }`** (by id - one the caller may see; one already here keeps their name here) · **`200 { player, matched: "asked" }`** (`ask: true`: the player "a player with this email exists" meant - 2026-12-09). Any of the last three gets **`pending: true`** (and `player.pending`) when the player plays in a Club the caller doesn't manage: the place waits for an Accept. A new player made with the confirmed address of an account already a member here is linked to it (B5.1). `404` (a `playerId` the caller can't see; `ask` with nobody to ask for), `403 club_pending_approval` (a ⏳ Club adding a player of another Club), `409 conflict` (`field: "name"`: another active player here has the name), **`409 merged_name`** (`field: "name"`, `player: { playerId, name }` - a name merged away here, without a `playerId`: the player it is now, with their name here - 2026-12-09), `409 limit_reached` (2,000 on a roster) |
-| `POST /spaces/:id/players/:playerId/update` | owner, managers | `{ name?, active?, email?, phone? }` (`null` clears a contact) | **`200 { player, emailPending? }`** - `emailPending: { to: "r***@example.test", expiresAt }`: a new email waits for its link (2026-12-09). `404` (not on this Club's roster), `403 forbidden` (contact details of a player in a Club the caller doesn't manage), `403 owner_only` (their email or phone, for a player with games or an account: the owner of every Club they play in only; a rename of a player with games here: the Club's owner only), `409 name_reserved` (a name kept from reuse), `409 conflict` (name taken). Putting back a player who took herself off the roster: she's asked again (`pending`) |
+| `POST /spaces/:id/players/candidates` | owner, managers | `{ name?, email?, phone? }` (one at least) | **`200 { candidates: [ { playerId, name, match, automatic, onThisRoster, clubs (the caller's Clubs only), contact, rating, ratingGames, provisional } ] }`** - at most 20, only players the caller may see. `name`: their name in one of the caller's own Clubs (super managers: their first name - changed 2026-12-07). `automatic`: email and phone both match (adding with them would be this player). **2026-12-09**: plus, when the email or phone matches a player the caller can't see, `{ playerId: null, exists: true, match, automatic, askToAdd: true }` (nothing else). **🔤 2026-12-09**: plus the players **near** the name on the rosters of the caller's own Clubs and this one (places they hold) - `match: ["name"]`, **`near: true`**, `name`: the roster name they were found under (at most 10). `400 invalid_input` `reason: "mixed_scripts"` (a word of the name mixes alphabets - recorded), **`409 name_lookalike`** (one that also looks like a roster name) |
+| `POST /spaces/:id/players` | owner, managers | `{ name, email?, phone? }`, `{ name, playerId }` or `{ name, email?, phone?, ask: true }` | **`201 { player, matched: "new" }`** · **`200 { player, matched: "auto" }`** (the same email and phone as a player anywhere) · **`200 { player, matched: "existing" }`** (by id - one the caller may see; one already here keeps their name here) · **`200 { player, matched: "asked" }`** (`ask: true`: the player "a player with this email exists" meant - 2026-12-09). Any of the last three gets **`pending: true`** (and `player.pending`) when the player plays in a Club the caller doesn't manage: the place waits for an Accept. A new player made with the confirmed address of an account already a member here is linked to it (B5.1). `404` (a `playerId` the caller can't see; `ask` with nobody to ask for), `403 club_pending_approval` (a ⏳ Club adding a player of another Club), `409 conflict` (`field: "name"`: another active player here has the name), **`409 merged_name`** (`field: "name"`, `player: { playerId, name }` - a name merged away here, without a `playerId`: the player it is now, with their name here - 2026-12-09), `409 limit_reached` (2,000 on a roster), **`409 name_lookalike`** (`field: "name"`, `like`: the active roster player's name it looks like - "Zое looks like Zoe", 2026-12-09), **`400 invalid_input` `reason: "mixed_scripts"`** (a word mixing Latin with Cyrillic or Greek letters). Both refusals recorded (`name_lookalike_refused`) |
+| `POST /spaces/:id/players/:playerId/update` | owner, managers | `{ name?, active?, email?, phone? }` (`null` clears a contact) | **`200 { player, emailPending? }`** - `emailPending: { to: "r***@example.test", expiresAt }`: a new email waits for its link (2026-12-09). `404` (not on this Club's roster), `403 forbidden` (contact details of a player in a Club the caller doesn't manage), `403 owner_only` (their email or phone, for a player with games or an account: the owner of every Club they play in only; a rename of a player with games here: the Club's owner only), `409 name_reserved` (a name kept from reuse), `409 conflict` (name taken), **`409 name_lookalike`** (renamed onto - or put back on the roster under - a name that looks like another active player's; `like`), **`400 invalid_input` `reason: "mixed_scripts"`** (2026-12-09). Putting back a player who took herself off the roster: she's asked again (`pending`) |
 
 ### Players across Clubs
 
@@ -483,7 +509,7 @@ name there (B5.4: `player_linked`, detail `own`).
 | Method and path | Who | Body | Answers |
 |---|---|---|---|
 | `POST /spaces/:id/games/:gameId/update` | the account that recorded it (owner, managers, game starters), or the owner, a manager or a super manager | `{ ballsLeftOnTable?, skunk? }` (one at least; `null` clears the balls left; balls left 0 to the rack) | **`200 { game }`** - 🎱 C4 (2026-12-09): what's typed in after a game went - only those two fields, on its own pool day (as a take-back's: under 12 hours old, or the pool day of now in the zone it was sent with). The ratings don't move: a game's weight comes from its type, target and unit alone. `400`, `403` (a player; someone else's game; another day), `404`, `409 conflict` (taken back) |
-| `POST /spaces/:id/games` | owner, managers, game starters | a game record | **`201 { game, ratingsPending }`** · **`409 duplicate` `{ gameId }`** (🎱 2026-12-09, C1.2: the same rack already scored on another device - the same players (whoever won) and either the same `raceId` and `rackNo` or the same session within 5 seconds, not taken back, from a device whose `clientId` differs before its first `:` - the stored game's id; the losing device takes its own rack back) · **`409 player_at_other_table` `{ players: [{ playerId, name, table: { id, number, scorer: { name } \| null, device } }] }`** (a game with `tableId`: a player Playing at another table when it was played) (`game.held`: ⏳ `"late"` - sent more than 12 hours after it was played, the owner's and super managers' aside - or `"burst"` - the sender's 61st in an hour in this Club, by `recordedAt`, super managers aside - in a Club whose games count for ratings: counted for nothing until the owner counts it - 2026-12-09) · **`200 { game, duplicate: true }`** (the same `clientId` in this Club, or the same game - time and players - already here) · **`200 { game: null, duplicate: true }`** (the same game is stored in another Club: never twice, and never which). `400` (`field`: a player not on the roster, a bad time - `ts` before the Club existed, more than 10 minutes ahead -, a value past what a real game holds, ...), `409 limit_reached` (100,000 games in the Club), `413 quota_exceeded` (the Club's games are as big as they may be: `{ quotaBytes, gamesBytes, adding }` - 2026-12-07), `507 storage_full`. Each game recorded leaves a `game_recorded` in the Club's Activity |
+| `POST /spaces/:id/games` | owner, managers, game starters | a game record | **`201 { game, ratingsPending }`** · **`409 duplicate` `{ gameId }`** (🎱 2026-12-09, C1.2: the same rack already scored on another device - the same players (whoever won) and either the same `raceId` and `rackNo` or the same session within 5 seconds, not taken back, from a device whose `clientId` differs before its first `:` (a game sent without a `clientId` isn't checked) - the stored game's id; the losing device takes its own rack back) · **`409 player_at_other_table` `{ players: [{ playerId, name, table: { id, number, scorer: { name } \| null, device } }] }`** (a game with `tableId`: a player Playing at another table when it was played) (`game.held`: ⏳ `"late"` - sent more than 12 hours after it was played, the owner's and super managers' aside - or `"burst"` - the sender's 61st in an hour in this Club, by `recordedAt`, super managers aside - in a Club whose games count for ratings: counted for nothing until the owner counts it - 2026-12-09) · **`200 { game, duplicate: true }`** (the same `clientId` in this Club, or the same game - time and players - already here) · **`200 { game: null, duplicate: true }`** (the same game is stored in another Club: never twice, and never which). `400` (`field`: a player not on the roster, a bad time - `ts` before the Club existed, more than 10 minutes ahead -, a value past what a real game holds, ...), `409 limit_reached` (100,000 games in the Club), `413 quota_exceeded` (the Club's games are as big as they may be: `{ quotaBytes, gamesBytes, adding }` - 2026-12-07), `507 storage_full`. Each game recorded leaves a `game_recorded` in the Club's Activity |
 | `GET /spaces/:id/games?sessionId=&from=&to=&clientId=&voided=1&cursor=&limit=` | members | | **`200 { games, cursor }`** - newest first, `limit` ≤ 200; `from`/`to` Unix ms (`to` exclusive); `clientId`: that one game (or none); `voided=1`: voided ones too (owner, managers, super managers); ⏳ held ones for those who record games (owner, managers, game starters, super managers) - never for players |
 | `GET /spaces/:id/games/:gameId` | members | | **`200 { game }`**. `404` (another Club's; a voided or held one for a player) |
 | `POST /spaces/:id/games/:gameId/void` | owner, managers, game starters | `{ reason }` (1-200 characters of plain text - the app sends `board:undo`, `board:fix`, `board:winner` or `board:reset`) | **`200 { game, ratingsPending }`** - it stops counting at once (the app's "take back a win"); kept, marked `voided`, with `voidReason`, `voidRole`, `voidedBy`; each player gets a "Changes to my record" line. At once for the owner and super managers (any game), and for a manager or a game starter taking back **a game he recorded himself on today's pool day** - the pool day of now in the time zone the game was sent with, against its session's day - **or under 12 hours old**. Anything else: **`202 { requested: true, needs: "owner" \| "manager" }`** - a request (a manager's waits for the owner or a super manager, a game starter's for any manager); asking again answers the request already waiting. `400 invalid_input` (`field: "reason"`), `403` (a player), `409 conflict` (already taken back) |
@@ -582,6 +608,7 @@ local time) - the device sends them as `from` / `to`.
 | `POST /admin/super-managers/:userId/remove` `{}` | **`200 { ok: true }`**. `404`, `409 conflict` (an ADMIN_EMAILS one - take it out of the setting; or the last super manager whose rights are on) |
 | `POST /admin/ratings/settle` `{}` | **`200 { done, walked, recomputed }`** - works out rating moves still pending now |
 | `GET /admin/ratings/check` | **`200 { ok, games, players, differences }`** - replays every counted game with js/lib/rating.js and compares with what is stored (reads every game: an occasional check) |
+| `GET /admin/players?q=&cursor=&limit=` | **`200 { players: [ { playerId, name, contact: { email, phone }, hasAccount, rating, games, clubs: [ { id, name, serial, rosterName, active } ] } ], cursor }`** - 👥 Every player: each player on a live Club's roster once, by name (2026-12-08). `q` finds a name (theirs or a roster's), an email, a phone number's digits (3 or more) or a Club's name - and, **🔤 since 2026-12-09, a name by what it looks like** (its skeleton: "Zo" finds "Zое"; the skeletons an older row lacks are filled first) |
 
 ### Hand-overs (changed) and the rest
 
@@ -741,6 +768,7 @@ the evidence is no more than it was then.
 | `starter_new_names` | a member whose role is 🎱 game starter put more than 5 players on the roster in one night - within 12 hours (the server doesn't know a Club's time zone, so a pool day's 5 a.m. can't be placed), in 30 days | `count` (the most names in one night), `at` (ms: that night's last); `people`: the starters | `roster` | the newest name that made a night go over |
 | `backdated` | games not taken back dated before the Club existed - a backup its creator or owner merged aside ("Games dated before the Club existed: N, recorded by Raf" - 2026-12-09, A2) | `count` (games); `people`: who recorded them | `recorded` | the newest of them sent |
 | `held_games` | ⏳ games waiting for the owner (2026-12-09, A2, A10) | `count`, `late`, `burst`, `import`; `people`: who sent them | `recorded` | the newest of them sent |
+| `lookalike_names` | 🔤 player names refused in 30 days - a look-alike of another player's on the roster, or a word mixing alphabets (2026-12-09, A8: "Zое" next to "Zoe") - not a super manager's | `count` (tries), `lookalike`, `mixed`; `people`: who tried | `roster` | the newest try |
 
 A code added elsewhere in the server shows up the same way: its details' `evidence`, else their `count`, is its
 evidence; the pages show a code whose words they don't know by its code.
@@ -824,6 +852,11 @@ off), `player_link_requested` (in each of the player's Clubs), `player_link_decl
 written into each of the player's Clubs (actor: the manager who confirmed); `player_linked` with `detail: "own"`
 (`info.own`) for B5.4. Each of these events' `info.playerName` is the player's name in that event's Club.
 
+🔤 2026-12-09 (look-alike names): `name_lookalike_refused` - a player's name refused, `detail: "lookalike"` (it looked
+like another active player's on the roster - `target_player_id` that player, so `info.playerName` names them) or
+`"mixed"` (a word mixing Latin with Cyrillic or Greek letters - `target_player_id` the player being renamed, if any).
+The name typed is never kept. In the `roster` filter; the 🚩 `lookalike_names` flag counts them.
+
 ## For the app (the next step)
 
 - Keep a name → player id map per Club from `GET /spaces/:id/players`; add new names with `POST /spaces/:id/players`
@@ -835,6 +868,17 @@ written into each of the player's Clubs (actor: the manager who confirmed); `pla
 - The Leaderboard in a Club: `GET /spaces/:id/leaderboard?from=&to=&games=1` (🏛 another of my Clubs: its id; 🏛 Every Club: `GET /leaderboard`), then the app's own ranking.
 - A player's page: `GET /players/:id/history` (paged), `GET /players/:id/head-to-head/:other`.
 - 💾 Restore while online → the import flow, then `/manage` for the mapping and the merge.
+- **The board trusts the Club** (2026-12-09, the signed-in night test's B1, B2, B4, B6, C2 - js/app.js): at each roster
+  read the board follows `aliases` (a merged name becomes the kept player's in its state, contacts, ratings and
+  history) and `removed` (to its 🪦 Graveyard - not while seated: that player's games wait and the board asks to play
+  them as a guest tonight); a player graveyarded on an admin's board is taken off the roster (`active: false`), ♻️
+  Reactivate puts them back; the 📇 Contact sheet's 🔀 merges two roster players with `POST /players/merge` first
+  (`403 owner_only`: nothing merged on the board either); every rating shown is the Club's own (the Leaderboard's
+  `club`, all time), "All Clubs" labelled where both show, re-synced into the ratings document after each take-back,
+  merge and game settled; games a manager took back (`voidedAt`, a reason not `board:…`) leave the shared history; the
+  Contact sheet reads and writes a roster player's email and phone through `POST .../players/:id/update`; in a Club
+  any name not on the roster is a 🕐 guest of the night; a 🎱 game starter's board adds names alone, never asks for
+  candidates; `POST /spaces/join`'s `202 { waiting: true }` is said as "Your request to join is waiting for a manager".
 
 ## Decisions taken for the owner (2026-12-07, while he slept)
 

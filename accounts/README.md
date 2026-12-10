@@ -492,6 +492,12 @@ code live before it keeps working on it; the new code writes the new columns wit
 an owner or manager last marked "who came in by the code" seen). "🚫 Disable account" is the existing
 `users.disabled_at`. Only adds defaulted or nullable columns: the code live before it keeps working on it.
 
+`migrations/0016_name_skeletons.sql` (2026-12-09, 🔤 look-alike names - A8): `players.name_skel` and
+`club_players.name_skel`, each name's skeleton (js/lib/name-lookalikes.js: "Zое" and "Zoe" are both `zoe`) - written with
+every name the server writes, NULL for older rows and for a name a merge or an un-merge changed (two triggers forget a
+stale one) until `fillNameSkeletons` fills them in batches (the nightly job, and 👥 Every player's first search that
+finds some missing). Only nullable columns, partial indexes and triggers: the code live before it keeps working on it.
+
 Isolation: everything a customer owns hangs off `accounts(id)` with `ON DELETE CASCADE`.
 `account_data` has the account id as the first part of its primary key, and `src/account-data.ts`
 (the only code that touches it) takes the account id as a required first argument and filters every
@@ -595,6 +601,11 @@ adds nullable columns, two tables and a trigger that leaves today's games alone)
 site (manage.html, account.html, verify-email.html, js/spaces-client.js). Nothing links an account to a player by
 itself from (2) on: a player who expected it sees "🔗 Is this you?" on the account page once (3) is out.
 
+**Look-alike names (0016, 2026-12-09)** - (1) `npx wrangler d1 migrations apply DB --remote` **before** deploying: the new
+code writes `name_skel` with every player and roster name (the migration only adds nullable columns and triggers);
+(2) `npx wrangler deploy` - the existing rows' skeletons fill in that night (or at the first 👥 Every player search);
+(3) the site (manage.html, admin.html, index.html with js/lib/name-lookalikes.js, js/spaces-client.js, js/app.js).
+
 ## Files
 
 ```
@@ -639,6 +650,10 @@ src/rate-limit.ts          D1 counters      src/email.ts            senders and 
 src/turnstile.ts           siteverify       src/config.ts           env variables
 src/ip.ts                  what a per-IP limit counts (IPv6 by /64)
 src/rating.ts              the app's rating rules (../js/lib/rating.js), by player id
+src/name-lookalikes.ts     🔤 look-alike names (../js/lib/name-lookalikes.js): refused on the roster, near ones as
+                           candidates, the skeletons kept and filled (2026-12-09)
+migrations/0016_name_skeletons.sql  players' and roster names' skeletons (name_skel), and the triggers that forget a
+                           stale one
 src/validate.ts, errors.ts, crypto.ts, db.ts
 src/worker.ts              Cloudflare Workers entry (D1 binding DB, cron cleanup)
 src/node/                  Node entry: cli.ts, server.ts, sqlite.ts (adapter + migrations), static.ts

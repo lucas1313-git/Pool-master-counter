@@ -12,10 +12,11 @@
 // - 📋 the day session made on the server, shown in the Current Session panel;
 // - ➕ Create new Club while in a Club: "Bar Night" starts clean on the device (a fresh session, no games, no
 //   players; the contact sheet carried over) - Bill's Club keeps its documents, games and roster online;
-// - 👥 adding players in Bar Night: Luc by hand (his email and phone - the same player automatically), Bob by hand
-//   (a candidate from Bill's Club picked in the dialog), Dana (the same email and phone as a player of C's Club,
-//   which Ann can't see: the server matches her anyway), Zed (new); 🏛 Add from your Clubs brings Kim from Bill's
-//   Club - each the same player id as in the other Club;
+// - 👥 adding players in Bar Night: Luc, Bob, Dana and Zed typed in by hand are 🕐 guests of the night, off its roster
+//   (C2, 2026-12-09); 📇 › 🏛 Share with a Club puts them on it - Luc and Bob by id (the same players as in Bill's
+//   Club), Dana (the same email and phone as a player of C's Club, which Ann can't see: the server matches her anyway),
+//   Zed (new) - and they're guests no more; 🏛 Add from your Clubs brings Kim from Bill's Club - each the same player id
+//   as in the other Club;
 // - 🏆 the Leaderboard in Bar Night ranks the server's numbers (the one rating, every Club's games) and says so; 📊
 //   Luc's page lists his games in both Clubs, each with its Club's name and serial, and head-to-head with Bob across
 //   both; only what the server returns is shown (a history answer whose game has no Club shows no Club);
@@ -379,26 +380,29 @@ const byName = (list, n) => list.find((p) => p.name === n) || {};
       }, name);
       await sleep(400);
     };
+    // (C2, 2026-12-09, the owner: "In a Club, any name not on the roster is a guest of the night ... Players › Add":
+    // typed in by hand, Luc, Bob, Dana and Zed are 🕐 guests of the night, off Bar Night's roster; put on it on purpose -
+    // 📇 Contact sheet › 🏛 Share with a Club - they're the Club's: Luc and Bob by id, Dana by her email and phone, Zed new)
     await openApp(a1, "#settings/players");
-    await addByHand("Luc");
-    let barRoster = await until(async () => { const r = await roster(A, barNight); return byName(r, "Luc").playerId && r; }, 15000, 400);
-    check("Luc added by hand: his email and phone match - the same player as in Bill's Club, automatically", !!barRoster && byName(barRoster, "Luc").playerId === lucId, barRoster);
-    await addByHand("Bob");
-    const dialog = await until(() => a1.evaluate(() => {
-      const o = document.getElementById("club-dialog-overlay");
-      return o && { title: o.querySelector(".confirm-modal-message").textContent, first: (document.getElementById("btn-club-candidate-0") || {}).innerText || "", newBtn: !!document.getElementById("btn-club-candidate-new") };
-    }), 15000, 300);
-    check("Bob added by hand (no email or phone): the dialog asks who he is - \"" + (dialog && dialog.title) + "\" - Bob of Bill's Club (" + billSerial + ") or a new player",
-      !!dialog && /Is Bob someone who already plays in your Clubs/.test(dialog.title) && /Bob/.test(dialog.first) && dialog.first.indexOf("Bill's Club · " + billSerial) !== -1 && /same name/.test(dialog.first) && dialog.newBtn, dialog);
-    await a1.evaluate(() => document.getElementById("btn-club-candidate-0").click());
-    barRoster = await until(async () => { const r = await roster(A, barNight); return byName(r, "Bob").playerId && r; }, 15000, 400);
-    check("...picked: Bob is the same player in both Clubs", !!barRoster && byName(barRoster, "Bob").playerId === bobId, barRoster);
-    await addByHand("Dana");
-    barRoster = await until(async () => { const r = await roster(A, barNight); return byName(r, "Dana").playerId && r; }, 15000, 400);
+    for (const n of ["Luc", "Bob", "Dana", "Zed"]) await addByHand(n);
+    const guestsNow = await until(() => a1.evaluate(() => { const g = JSON.parse(localStorage.getItem("poolMasterCounter.barGuests.v1") || "{}"); return ["luc", "bob", "dana", "zed"].every((k) => g[k]) && Object.keys(g); }), 10000, 300);
+    await sleep(1500);
+    let barRoster = await roster(A, barNight);
+    check("C2: Luc, Bob, Dana and Zed added by hand in Bar Night - 🕐 guests of the night (" + (guestsNow || []).join(", ") + "), none on its roster", !!guestsNow && !barRoster.some((p) => ["Luc", "Bob", "Dana", "Zed"].includes(p.name)), { guestsNow, barRoster });
+    await openApp(a1, "#contact-sheet");
+    await until(() => a1.evaluate(() => ["Luc", "Bob", "Dana", "Zed"].every((n) => document.querySelector('#contact-sheet-list li[data-name="' + n + '"]'))), 10000, 300);
+    await a1.evaluate(() => ["Luc", "Bob", "Dana", "Zed"].forEach((n) => document.querySelector('#contact-sheet-list li[data-name="' + n + '"] input[type=checkbox]').click()));
+    await a1.evaluate(() => { document.getElementById("contact-sheet-more").open = true; document.getElementById("btn-contact-sheet-share-club").click(); });
+    await until(() => a1.evaluate(() => !!document.getElementById("club-dialog-overlay")), 10000, 200);
+    await a1.evaluate(() => [...document.querySelectorAll("#club-dialog-overlay .club-choice")].find((b) => b.textContent.includes("Bar Night")).click());
+    barRoster = await until(async () => { const r = await roster(A, barNight); return ["Luc", "Bob", "Dana", "Zed"].every((n) => byName(r, n).playerId) && r; }, 15000, 400);
+    check("...shared with Bar Night: Luc the same player as in Bill's Club (by id)", !!barRoster && byName(barRoster, "Luc").playerId === lucId, barRoster);
+    check("...Bob the same player in both Clubs", !!barRoster && byName(barRoster, "Bob").playerId === bobId, barRoster);
     check("Dana (the same email and phone as a player of a Club Ann can't see): the server's automatic match - the same player", !!barRoster && byName(barRoster, "Dana").playerId === dana.playerId, { barRoster, dana });
-    await addByHand("Zed");
-    barRoster = await until(async () => { const r = await roster(A, barNight); return byName(r, "Zed").playerId && r; }, 15000, 400);
     check("Zed (nobody like him anywhere Ann sees): a new player", !!barRoster && !billRoster.some((p) => p.playerId === byName(barRoster, "Zed").playerId));
+    await openApp(a1, "");
+    const noGuests = await until(() => a1.evaluate(() => { const g = JSON.parse(localStorage.getItem("poolMasterCounter.barGuests.v1") || "{}"); return !["luc", "bob", "zed"].some((k) => g[k]) && Object.keys(g); }), 10000, 300);
+    check("...on its roster now: no longer guests on the board (" + JSON.stringify(noGuests) + ")", !!noGuests, noGuests);
     // 🏛 Add from your Clubs: Kim from Bill's Club
     await openApp(a1, "#players");
     const clubBtn = await a1.evaluate(() => { const b = document.getElementById("btn-players-sheet-club"); return b && !b.classList.contains("hidden"); });
@@ -619,17 +623,20 @@ const byName = (list, n) => list.find((p) => p.name === n) || {};
     const lucRated = (pg) => pg.evaluate((k) => { const r = JSON.parse(localStorage.getItem(k) || "{}"); const e = r.Luc || r.luc; return e ? { rating: Math.round(e.rating), games: e.gamesPlayed } : null; }, RATINGS);
     await a1.evaluate((k) => { localStorage.setItem(k, "{}"); localStorage.removeItem("poolMasterCounter.clubRoster.v1"); }, RATINGS);
     await openApp(a1);
-    const lucTook = await until(async () => { const e = await lucRated(a1); return e && e.games === lucAfter.ratingGames && e; }, 15000, 300);
-    check("🏛 Bar Night's ratings here emptied (a Club started clean): Luc takes his one rating on the next start - " + JSON.stringify(lucTook) + " (the server: " + Math.round(lucAfter.rating) + ", " + lucAfter.ratingGames + " games)",
-      !!lucTook && lucTook.rating === Math.round(lucAfter.rating), { lucTook, lucAfter });
+    // (B4, 2026-12-09: one rating per place - the Club's own, its games alone: the Leaderboard's `club`)
+    const lucClub = lucAfter.club;
+    const lucTook = await until(async () => { const e = await lucRated(a1); return e && e.games === lucClub.ratingGames && e; }, 15000, 300);
+    check("🏛 Bar Night's ratings here emptied (a Club started clean): Luc takes the Club's rating on the next start - " + JSON.stringify(lucTook) + " (the server: " + Math.round(lucClub.rating) + ", " + lucClub.ratingGames + " games)",
+      !!lucTook && lucTook.rating === Math.round(lucClub.rating), { lucTook, lucAfter });
     await a1.evaluate(() => document.getElementById("btn-recompute-all-ratings").click());
     const recomputeSaid = await until(() => a1.evaluate(() => { const o = document.getElementById("confirm-modal-overlay"); return o && !o.classList.contains("hidden") && o.querySelector(".confirm-modal-message").textContent; }), 5000, 100);
     await confirmOk(a1);
     await confirmOk(a1);
-    const tookToast = await until(() => a1.evaluate(() => { const t = document.getElementById("page-toast").textContent; return /took their rating from the online database/.test(t) && t; }), 15000, 200);
+    // (a toast only when someone took the Club's rating again - this device's own replay may already be it)
+    const tookToast = await until(() => a1.evaluate(() => { const t = document.getElementById("page-toast").textContent; return /took their rating from the Club/.test(t) && t; }), 6000, 200);
     const lucAgain = await lucRated(a1);
-    check("...🔧 Recompute All Ratings in a Club says the one rating comes after, then “" + tookToast + "” - Luc still " + JSON.stringify(lucAgain),
-      /In a Club, each player then takes their rating from the online database/.test(recomputeSaid || "") && !!tookToast && !!lucAgain && lucAgain.rating === Math.round(lucAfter.rating) && lucAgain.games === lucAfter.ratingGames, { recomputeSaid, tookToast, lucAgain });
+    check("...🔧 Recompute All Ratings in a Club says the Club's rating comes after, then “" + tookToast + "” - Luc still " + JSON.stringify(lucAgain),
+      /In a Club, each player then takes their rating as the Club has it/.test(recomputeSaid || "") && !!lucAgain && lucAgain.rating === Math.round(lucClub.rating) && lucAgain.games === lucClub.ratingGames, { recomputeSaid, tookToast, lucAgain });
 
     // ==== 📇 the Contact sheet and the add boxes in the online database (2026-12-07, the owner: "in the contact sheet i
     // want to be able to select people from a club, when i select multiple people i want to be able to send them sms or
@@ -645,9 +652,14 @@ const byName = (list, n) => list.find((p) => p.name === n) || {};
     }), 10000, 300);
     check("👥 Players in a Club: the name box offers my Clubs' players not on the board - Moe of Bill's Club, nobody else", !!offered && offered.join() === "Moe", offered);
     await a1.evaluate(() => { document.getElementById("players-sheet-add-name").value = "Nia"; document.getElementById("players-sheet-add-form").requestSubmit(); });
-    const niaSaid = await until(() => a1.evaluate(() => /Nia is on Bar Night's roster now\./.test(document.body.innerText)), 15000, 200);
+    // (C2, 2026-12-09: a name the roster doesn't know is 🕐 a guest of the night - until a manager puts her on it, here
+    // through the API as /manage's ➕ Add players does)
+    const niaGuest = await until(() => a1.evaluate(() => !!JSON.parse(localStorage.getItem("poolMasterCounter.barGuests.v1") || "{}").nia), 10000, 200);
+    await sleep(1500);
+    check("...someone new typed there (Nia): 🕐 a guest of the night, not on Bar Night's roster (C2)", !!niaGuest && !byName(await roster(A, barNight), "Nia").playerId);
+    await A("POST", "/spaces/" + barNight + "/players", { name: "Nia" });
     const niaRoster = await until(async () => { const r = await roster(A, barNight); return byName(r, "Nia").playerId && r; }, 15000, 400);
-    check("...someone new typed there (Nia): on Bar Night's roster, and said so - “Nia is on Bar Night's roster now.”", !!niaSaid && !!niaRoster);
+    check("...put on its roster by a manager: Bar Night's", !!niaRoster);
     await a1.evaluate(() => document.getElementById("btn-players-sheet-done").click());
 
     // ✏️ a name tapped on the board in a Club (2026-12-08, the owner: "use drop list if there are already players in the
@@ -699,10 +711,12 @@ const byName = (list, n) => list.find((p) => p.name === n) || {};
     }), 10000, 300);
     check("...Bill's Club: “" + (shownBill && shownBill.note) + "” - Bob, Kim, Luc, Moe (Moe from its roster), not Dana, Zed or Nia",
       !!shownBill && shownBill.names.join() === "Bob,Kim,Luc,Moe" && shownBill.note === "Showing Bill's Club's players (4). ✅ Select All picks them all.", shownBill);
+    await a1.evaluate(() => { document.getElementById("contact-sheet-more").open = true; }); // (📇 the bulk actions folded under More… - B6)
     await a1.click("#btn-contact-sheet-select-all");
     await sleep(200);
     const ticked = await a1.evaluate(() => [...document.querySelectorAll("#contact-sheet-list > li.contact-sheet-row")].filter((li) => li.querySelector("input[type=checkbox]").checked).map((li) => li.dataset.name));
     check("...✅ Select All picks those four", ticked.join() === "Bob,Kim,Luc,Moe", ticked);
+    await a1.evaluate(() => { document.getElementById("contact-sheet-more").open = true; }); // (📇 the bulk actions folded under More… - B6)
     await a1.click("#btn-contact-sheet-sms");
     await sleep(600);
     const smsHref = navs.filter((u) => u.startsWith("sms:")).pop() || "";
@@ -717,8 +731,10 @@ const byName = (list, n) => list.find((p) => p.name === n) || {};
       await until(() => a1.evaluate(() => /Showing/.test(document.getElementById("contact-sheet-club-note").textContent)), 10000, 200);
     };
     await billPicked();
+    await a1.evaluate(() => { document.getElementById("contact-sheet-more").open = true; }); // (📇 the bulk actions folded under More… - B6)
     await a1.click("#btn-contact-sheet-select-all");
     await sleep(200);
+    await a1.evaluate(() => { document.getElementById("contact-sheet-more").open = true; }); // (📇 the bulk actions folded under More… - B6)
     await a1.click("#btn-contact-sheet-email");
     await sleep(800);
     const mailHref = navs.filter((u) => u.startsWith("mailto:")).pop() || "";
@@ -732,6 +748,7 @@ const byName = (list, n) => list.find((p) => p.name === n) || {};
     check("...🏛 Show: everyone on this sheet again (" + (everyone || []).join(", ") + ") - Moe not on it: Bill's Club's roster shown left nothing behind on this device (" + whereMoe.join(", ") + ")", !!everyone && ["Dana", "Zed", "Nia", "Luc"].every((n) => everyone.includes(n)) && !everyone.includes("Moe") && !whereMoe.length, { everyone, whereMoe });
     await a1.evaluate(() => ["Dana", "Zed", "Nia"].forEach((n) => { const b = document.querySelector('#contact-sheet-list li[data-name="' + n + '"] input[type=checkbox]'); if (b) b.click(); }));
     const shareShown = await a1.evaluate(() => !document.getElementById("contact-sheet-share-row").classList.contains("hidden"));
+    await a1.evaluate(() => { document.getElementById("contact-sheet-more").open = true; }); // (📇 the bulk actions folded under More… - B6)
     await a1.click("#btn-contact-sheet-share-club");
     const shareDialog = await until(() => a1.evaluate(() => {
       const o = document.getElementById("club-dialog-overlay");
@@ -747,6 +764,7 @@ const byName = (list, n) => list.find((p) => p.name === n) || {};
       // she isn't Ann's to share by id: found by the sheet's email and phone instead, she's asked for Bill's Club too)
       /Shared with Bill's Club: 2 added, 0 already there\. Asked Dana to accept Bill's Club first\./.test(sharedToast || "") && ["Dana", "Zed", "Nia"].every((n) => byName(billAfter, n).playerId && byName(billAfter, n).playerId === byName(barAfter, n).playerId) && byName(billAfter, "Dana").playerId === dana.playerId, { sharedToast, billAfter });
     await a1.evaluate(() => { document.querySelector('#contact-sheet-list li[data-name="Luc"] input[type=checkbox]').click(); });
+    await a1.evaluate(() => { document.getElementById("contact-sheet-more").open = true; }); // (📇 the bulk actions folded under More… - B6)
     await a1.click("#btn-contact-sheet-share-club");
     await until(() => a1.evaluate(() => !!document.getElementById("club-dialog-overlay")), 10000, 200);
     await a1.evaluate(() => [...document.querySelectorAll("#club-dialog-overlay .club-choice")].find((b) => b.textContent.includes("Bill's Club")).click());

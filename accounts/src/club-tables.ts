@@ -209,12 +209,14 @@ export async function playerAtOtherTable(db: SqlDatabase, spaceId: string, claim
  * client id's device part differs - a device's own racks never collide: an undo's take-back goes ahead of its new
  * rack), with the same players (whoever won: two taps of one rack can name different winners), and either the same
  * race and rack number, or the same session within 5 seconds. (The same race and rack number with other players is
- * another rack - two tables that still shared one board -, never refused.) The game being stored is given as SQL
+ * another rack - two tables that still shared one board -, never refused. A game sent without a client id - a script,
+ * not a board: the app always sends one - says no device, and isn't checked.) The game being stored is given as SQL
  * expressions (a row of json_each in insertGames, bound values in sameRackElsewhere).
  */
 export function sameRackSql(e: { space: string; at: string; device: string; race: string; rack: string; session: string; players: string }): string {
   return `dg.space_id = ${e.space} AND dg.voided_at IS NULL
-      AND (${e.device} IS NULL OR dg.client_id IS NULL OR instr(dg.client_id, ':') = 0 OR substr(dg.client_id, 1, instr(dg.client_id, ':') - 1) <> ${e.device})
+      AND ${e.device} IS NOT NULL
+      AND (dg.client_id IS NULL OR instr(dg.client_id, ':') = 0 OR substr(dg.client_id, 1, instr(dg.client_id, ':') - 1) <> ${e.device})
       AND ((${e.race} IS NOT NULL AND ${e.rack} IS NOT NULL AND dg.played_at BETWEEN ${e.at} - ${RACE_WINDOW_MS} AND ${e.at} + ${RACE_WINDOW_MS}
             AND dg.race_id = ${e.race} AND dg.rack_no = ${e.rack})
         OR (dg.played_at BETWEEN ${e.at} - ${DUPLICATE_WINDOW_MS} AND ${e.at} + ${DUPLICATE_WINDOW_MS} AND dg.session_id IS ${e.session}))

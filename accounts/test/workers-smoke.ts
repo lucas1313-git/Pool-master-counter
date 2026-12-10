@@ -722,12 +722,26 @@ try {
   assert.equal((await call('GET', '/admin/ratings/check')).json.ok, true);
   step('🎱 tables on D1: Table 1 and 2, a player held at one refused at the other, a duplicate rack, balls left after, a take-over, an end');
 
+  // 🔤 look-alike names on D1 (migration 0016, 2026-12-09): "Dее" (a Cyrillic е twice) refused next to Dee; then every
+  // skeleton forgotten, as an older database has them - the cron below writes them again (src/name-lookalikes.ts)
+  r = await call('POST', `/spaces/${third}/players`, { name: 'D\u0435\u0435' });
+  assert.equal(r.status, 409, JSON.stringify(r.json));
+  assert.deepEqual([r.json.error, r.json.like], ['name_lookalike', 'Dee']);
+  wrangler(['d1', 'execute', 'DB', '--local', '--persist-to', persist, '--command', 'UPDATE players SET name_skel = NULL']);
+  wrangler(['d1', 'execute', 'DB', '--local', '--persist-to', persist, '--command', 'UPDATE club_players SET name_skel = NULL']);
+  step('🔤 a look-alike of a roster name refused on D1 (409 name_lookalike, like: Dee)');
+
   const logBefore = devLog.length;
   const cron = await fetch(`${BASE}/cdn-cgi/local/scheduled?cron=${encodeURIComponent('17 3 * * *')}`);
   assert.equal(cron.status, 200);
   await new Promise((done) => setTimeout(done, 1500));
   assert.doesNotMatch(devLog.slice(logBefore), /Uncaught|Error|failed/i);
   step('the daily cron (accounts + spaces clean-up) runs on D1 without an error');
+  const unfilled = JSON.parse(
+    wrangler(['d1', 'execute', 'DB', '--local', '--persist-to', persist, '--json', '--command', 'SELECT (SELECT COUNT(*) FROM players WHERE name_skel IS NULL) + (SELECT COUNT(*) FROM club_players WHERE name_skel IS NULL) AS n, (SELECT name_skel FROM club_players WHERE name = \'Dee\') AS dee']),
+  ) as Array<{ results: Array<{ n: number; dee: string }> }>;
+  assert.deepEqual(unfilled[0]?.results[0], { n: 0, dee: 'dee' });
+  step('...and fills every name skeleton again (none left, Dee is "dee")');
 
   console.log('Workers smoke test passed.');
 } catch (err) {

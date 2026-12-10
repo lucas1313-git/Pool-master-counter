@@ -948,6 +948,17 @@ Not part of the app - helpers for testing and for running this machine's own cop
   merged Sam (2 games) into Raf (3 games)"; ↺ Un-merge (asked in the page) gives Sam back his games and rating, Activity
   says so; the manager's Merge… says "ask the owner, Olive Owner" (and the server 403 owner_only); 390px, no page errors.
   `node tests/probe_merge_safety.js [screenshot dir]`.
+- **probe_board_truth.js** — 🏛 the board trusts the Club (2026-12-09, the signed-in night test: B1, B2, B4, B6, C2, X2),
+  against the real accounts backend on 6020 (BOARD_TRUTH_PORT, 6020-6039): BigEd merged into Big Ed in the Club - the
+  board reloaded seats Big Ed, his rack goes to the kept player, no BigEd made again; his card shows the Club's own
+  rating, its tap "All Clubs: …"; Denis taken off the roster while seated - his rack isn't sent, "Denis was taken off Le
+  Bar du Coin. Play them as a guest tonight?", 🕐 yes: a guest, the rack waiting; Players › Add "Zoe" a guest of the
+  night, off the roster; the 📇 Contact sheet - Find and the list first, no ID column, "Merge selected (pick 2) · N
+  selected", a phone typed goes to the roster; 🗑️ "Send Marc-André to the Graveyard?" then ↩ Undo - off the Club's
+  roster, /manage "Off the roster", the Club's rating with "All Clubs" on its roster, its tab "🪦 Deleted Clubs"; put
+  back there: Standby on the board, Bob taken off there: in the board's Graveyard, a game the owner took back gone from
+  the board's history; a Club whose code joins need approval: "Your request to join is waiting for a manager"; no page
+  errors. `node tests/probe_board_truth.js`.
 - **probe_leaderboard_autoshow.js** — 🏆 the Leaderboard never opens by itself over a night being played (2026-12-09,
   the signed-in night test), its own server on 4796: 12 games tonight and the Leaderboard last shown long ago - the app
   opens on the board; the same games last night - on the Leaderboard, as before; a list of names with ratings has the
@@ -1187,6 +1198,15 @@ Not part of the app - helpers for testing and for running this machine's own cop
   ("Manny Manager took 3 players off the roster" · show → each line names the player); filters by kind and by person;
   a 🚩 flag's link (/manage?club=&show=activity&kind=&actor=) opening the Activity filtered, the address cleaned; a
   manager renaming a played player told to ask the owner; no page errors. ~30 s. `node tests/probe_activity.js`.
+- **probe_name_lookalikes.js** — 🔤 look-alike names refused, near ones asked about (2026-12-09, the signed-in night
+  test: "Zое" - a Cyrillic о and е - next to "Zoe" at #3, "Zo" not finding it, "BigEd" accepted next to "Big Ed"; A8),
+  against the real accounts backend (port 5920 or LOOKALIKES_PORT; 5920-5939): the server's 409 name_lookalike ("Zое
+  looks like Zoe") and 400 mixed_scripts; /manage's ➕ Add a player saying both under the name, "Did you mean Big Ed?"
+  (Use Big Ed: "on this roster already"; "Marc Andre" next to Marc-André - No, add: a new player); /admin's Club row
+  "🚩 Look-alike player names tried 4 times (…): Manny Manager (2), Olive Owner (2)"; 👥 Every player's "Zo" finding an
+  old "Zое" row put straight into the database; the board from the same server - ▶️ New game "BigEd" v Ana asked "Did
+  you mean Big Ed?" (Use: nobody new), 👥 Players › Add refusing "Zое" and "Bobо" in words and asking about "Marc
+  Andre"; no page errors. ~30 s. `node tests/probe_name_lookalikes.js [shots]` (once: `cd accounts && npm ci`).
 - **probe_flags_admin.js** — 🚩 the super admin's one home (2026-12-09, the signed-in night test: flags that cried wolf,
   two admin pages with no links between them, a Club approved in one unconfirmed click), against the real accounts
   backend on 5880 (FLAGS_PORT, 5880-5899; CLUB_CREATION anyone, NEW_CLUB_RATINGS approval, EMAIL_PROVIDER log): /admin's

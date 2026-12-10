@@ -333,6 +333,8 @@ describe('the same rack scored twice (C1.2)', () => {
     expectStatus(await game(w.starter.client, w, { winners: [w.ann], losers: [w.bo], ts: iso(t + 6000), clientId: `${DEV_C}:d`, day: '2026-12-06' }), 201, '6 s later: another rack');
     expectStatus(await game(w.starter.client, w, { winners: [w.ann], losers: [w.cy], ts: iso(t + 7000), clientId: `${DEV_C}:e`, day: '2026-12-06' }), 201, 'other players');
     expectStatus(await game(w.starter.client, w, { winners: [w.ann], losers: [w.bo], ts: iso(t + 8000), clientId: `${DEV_C}:f`, day: '2026-12-05' }), 201, 'another session');
+    // (a game sent without a client id - a script, not a board - says no device: not checked)
+    expectStatus(await game(w.owner.client, w, { winners: [w.ann], losers: [w.bo], ts: iso(t + 1000), day: '2026-12-06' }), 201, 'no client id');
     // the same clientId again is still the stored game (200), not a duplicate refusal
     const again = await game(w.owner.client, w, { winners: [w.ann], losers: [w.bo], ts: iso(t), clientId: `${DEV_A}:a`, day: '2026-12-06' });
     expectStatus(again, 200, 'the same clientId');
