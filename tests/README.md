@@ -930,6 +930,19 @@ Not part of the app - helpers for testing and for running this machine's own cop
   last first in line, said; 44 px buttons) and its summary says Winner Stays; a Winner Stays race won lists everyone who
   played by wins ("Cy 3 · Ann 1 · Bob 0 · Dee 0"), "🏁 The race" not "Tournament goal", no toast over the trophy.
   `node tests/probe_tier1_rest.js [screenshot dir]`.
+- **probe_table_ui.js** — at the table (2026-12-09, the signed-in night test: C1 part 4, C3, C5, C6, C7, C8 parts 2-6),
+  its own server on 5962 (TABLE_UI_PORT) and the real accounts backend on 5963 (TABLE_UI_BACKEND_PORT; range
+  5960-5979): the wizard's step 3 a draft (the board untouched, the list never moving) and 🎱 Start Game a fresh race
+  (0–0, two races in the Day Report); 🎱 Current game settings asks "Start a new race (0–0) or keep the score?"; ▶️ New
+  game's game chips (the last game played picked), full-width names, four suggestions over nothing, Start above Cancel,
+  the order typed on the cards, a clean line (gone-home players stay home, last week's line not carried over); ⏹ a tie
+  stopped: "Stopped 1–1: no winner", no trophy, one report line; "Denis & Raf win"; − on a card with no win: "↩ Undo the
+  last rack?" puts both players and the line back (with ↩'s snapshots gone too); ✏️ Fix a score at 390 px; whole names
+  on the cards at 390x844 and 1366x768 (and teams', both + on a phone's screen); 👥 Players without those gone home
+  unless searched; the top bar on one row at 820 px / A++ with a Club, 👤 and a "Table 3"; the tour's Next above the
+  +; "🕐 Guest · 0/3 games"; the website asks none of the computer's server addresses; in a Club: ▶️ New game suggests
+  its active roster only, a player added on /manage lands gone home, the Club picker "🏛 Le Bar du Coin"; no page
+  errors. `node tests/probe_table_ui.js [screenshot dir] [--no-backend]` (the backend part: `cd accounts && npm ci`).
 - **probe_club_takeback.js** — ⚠️ a game starter's take-back in a Club (2026-12-09, the signed-in night test: a refused
   void threw away every game still waiting), against the real accounts backend on 5772 (TAKEBACK_PORT, 5770-5779): the
   owner's device makes "Gus Bar", a 🎱 game starter's device scores Luc's rack (sent), then Bob's, and takes Luc's back
