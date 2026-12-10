@@ -32,6 +32,8 @@ export const ACTIVITY_KINDS = {
   members: `(e.type LIKE 'member\\_%' ESCAPE '\\' OR e.type LIKE 'invite\\_%' ESCAPE '\\' OR e.type LIKE 'request\\_%' ESCAPE '\\'
      OR e.type IN ('player_linked', 'player_unlinked'))`,
   club: `(e.type LIKE 'space\\_%' ESCAPE '\\' OR e.type LIKE 'handover\\_%' ESCAPE '\\' OR e.type = 'owner_transferred')`,
+  // (🎱 virtual tables, 2026-12-09 - a table taken over, closed by a manager, a player freed: src/club-tables.ts)
+  tables: `e.type LIKE 'table\\_%' ESCAPE '\\'`,
 } as const;
 export type ActivityKind = keyof typeof ACTIVITY_KINDS;
 

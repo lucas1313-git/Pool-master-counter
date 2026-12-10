@@ -1254,6 +1254,18 @@ Not part of the app - helpers for testing and for running this machine's own cop
   owner's 🆕 on the row, the request, 🆕 beside Members with “Nia New - Asked to join”, ✓ Seen; no email for it; no
   page errors. (A NOTE line lists the starter's refused players/candidates - the roster adds' own fix.)
   `node tests/probe_admin_brakes.js [screenshot dir]` (once: `cd accounts && npm ci`).
+- **probe_tables.js** — 🎱 virtual tables, the board's owner, a rack scored twice and racks sent at once (2026-12-09,
+  the owner: "they will get a virtual new pool table"; the signed-in night test's C1 and C4), two pages scoring at once
+  against the real accounts backend (port 5940 or TABLES_PORT; ports 5940-5959): Olga's first rack goes at once (no
+  6 s wait) and opens "🎱 Table 1" - the game carries its table and rack number -, her balls left follow as an update;
+  Gus's same rack, scored offline, is refused as a duplicate and taken back ("Ann's rack was already scored on another
+  device"), the Club holding it once; Gus's device sees "🎱 Olga Owner is scoring this table" (view only), a tap asks
+  "Take over from Olga Owner?", 👀 Watch folds the banner, Take over makes him the scorer and Olga's device watches at
+  its next sync; a merge that benched a player on each side keeps two seated; 🎱 Start another table: Table 2, a fresh
+  board of its own, Ann refused there ("Ann is playing at Table 1 (Gus Starter's computer)"), Cy and Di sit, their rack
+  carries Table 2; a rack waiting out a failure goes when the page is hidden, with fetch keepalive; /manage's "🎱 Tables
+  now" with Free this player and Close this table, the Activity's 🎱 Tables; 🌙 End night's Done ends the table; no page
+  errors. ~1 min. `node tests/probe_tables.js` (once: `cd accounts && npm ci`).
 - **probe_players_joining.js** — 🎱 players and joining (2026-12-09, the signed-in night test, E1-E8), against the real
   accounts backend on 6010 (PJ_PORT, 6000-6019; CLUB_CREATION anyone, NEW_CLUB_RATINGS counted, EMAIL_PROVIDER log): the
   invitation emails say the Club's №, the role in our words, "The owner of Club № …", what to do (a player: in at sign-in;

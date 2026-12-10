@@ -312,7 +312,12 @@ function collect<R extends { space_id: string; user_id: string | null; name: str
 
 // ---- the Club's own flags, with their details ----
 
-/** 'burst': the hour with the most games per table, its tables and recorders; the evidence, the newest hour over. */
+/**
+ * 'burst': the hour with the most games per table, its tables and recorders; the evidence, the newest hour over.
+ * (2026-12-09, migration 0017: games now carry their 🎱 virtual table - games.table_id, src/club-tables.ts - so a
+ * "table" here could become COUNT(DISTINCT COALESCE(g.table_id, g.recorded_by)): one per real table, a manager scoring
+ * two in turn counted twice. Left as it is until the boards in use send their table: older games have none.)
+ */
 async function burstDetail(db: SqlDatabase, spaceId: string): Promise<{ detail: FlagDetail; evidence: number } | null> {
   const { results } = await db
     .prepare(

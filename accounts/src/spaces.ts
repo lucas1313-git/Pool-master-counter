@@ -96,6 +96,7 @@ import {
   findSpaceByInviteCode,
   findSpaceWithRole,
   isPrivateDocKey,
+  isBoardDocKey,
   isStarterDocKey,
   isStarterDocPart,
   joinNoticeCounts,
@@ -599,7 +600,7 @@ function starterOps(ops: DocOp[]): void {
     }
     if (!isStarterDocKey(op.key)) throw notTheirs();
     const at = `ops[${i}].value`;
-    const state = op.key === 'poolMasterCounter.state.v2';
+    const state = isBoardDocKey(op.key); // (the scoreboard's, or a 🎱 table's - Table 2's on: src/space-store.ts)
     const cap = state ? MAX_STARTER_STATE_BYTES : MAX_STARTER_ADDED_BYTES;
     if (op.bytes > cap) throw new ApiError(413, 'payload_too_large', `This document can be at most ${cap} bytes from a game starter.`, { field: at });
     let value: unknown;

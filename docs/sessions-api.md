@@ -461,7 +461,8 @@ one **document** of the space: a key and a JSON value.
 - 🎱 **A game starter's documents** (2026-12-09, the signed-in night test: a game starter overwrote the Club's shared
   stats, ratings and history): a game starter writes **only** `poolMasterCounter.state.v2` (the board) and
   `poolMasterCounter.playerAdded.v1` (the day each player was first added) - what their board saves while it runs a
-  night. Anything else in the batch - the stats (`idb:pmc-big:playerStats`), ratings, rated games, 🪦 graveyard and
+  night. (🎱 Since 2026-12-09, each virtual table's board too: Table 2's on are `poolMasterCounter.state.v2.t2` to
+  `.t50` - docs/clubs-api.md "Tables" -, checked as the board is.) Anything else in the batch - the stats (`idb:pmc-big:playerStats`), ratings, rated games, 🪦 graveyard and
   removed players, the report archive, histories, any other key, a `private:` one - is **`403 forbidden`** and nothing
   is written (checked again in the write's SQL: a manager made a game starter while the batch was on its way lands
   none of it). Their two documents go **whole** and **as the app saves them**: a JSON string holding an object (the
