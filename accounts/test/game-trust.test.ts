@@ -156,7 +156,8 @@ describe('⏳ late games wait for the owner (A2.2)', () => {
     assert.equal(back.json.takenBack, 1);
     const voided = (await w.owner.client.get(`/spaces/${w.spaceId}/games?voided=1`)).json.games.find((x: any) => x.id === g.id);
     assert.deepEqual([voided.voided, voided.voidReason, voided.voidRole, voided.voidedBy.name], [true, 'held:late', 'owner', 'Olive Owner']);
-    assert.equal(await count(h, 'SELECT COUNT(*) AS n FROM record_changes'), 0);
+    // (no take-back line: it never counted - the line saying it was sent with an earlier date stays: 2026-12-09, D4)
+    assert.equal(await count(h, "SELECT COUNT(*) AS n FROM record_changes WHERE kind = 'voided'"), 0);
     assert.deepEqual((await w.owner.client.get(`/spaces/${w.spaceId}/held-games`)).json.late, []);
     assert.equal((await w.owner.client.get(`/spaces/${w.spaceId}`)).json.space.gameCount, 0);
   });
@@ -349,7 +350,7 @@ describe('↩ taking a game back (A3)', () => {
         ['voided', w.spaceId, 'C-000001', 'Olive Owner', 'owner', 'Pat was at work', g.id, 'Ana', 'Pat'],
       ],
     );
-    assert.deepEqual((await w.manager.client.get('/players/me/changes')).json, { player: null, changes: [] });
+    assert.deepEqual((await w.manager.client.get('/players/me/changes')).json, { player: null, changes: [], unseen: 0, seenAt: null });
     // the last 60 days
     await h.db.prepare('UPDATE record_changes SET created_at = created_at - ?1').bind(61 * 24 * HOUR).run();
     assert.deepEqual((await w.player.client.get('/players/me/changes')).json.changes, []);

@@ -40,6 +40,10 @@ export type ErrorCode =
   // 🚫 the super admin's brakes (2026-12-09): one Club waiting for approval per account; super managers aren't disabled
   | 'club_waiting'
   | 'cannot_disable'
+  // 🔔 the end of the evening (2026-12-09): a manager may not turn back on the results emails a player turned off
+  // herself; a player with no account can't be emailed by the Club
+  | 'player_choice'
+  | 'not_linked'
   // passkeys - see docs/passkeys.md
   | 'passkey_failed'
   | 'passkey_expired'

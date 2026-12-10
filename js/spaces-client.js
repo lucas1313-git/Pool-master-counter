@@ -423,7 +423,7 @@
   var BY_PREFIX = {
     owner_transferred: { previous: ["manage.evHandoverAccepted", "{{actor}} accepted the hand-over and owns the Club now"] },
     // (🔐 since 2026-12-09 one line per email or phone changed: "contact:<change id>")
-    club_player_updated: { contact: ["manage.evPlayerContact", "{{actor}} changed a player's contact details"] },
+    club_player_updated: { contact: ["manage.evPlayerContact", "{{actor}} changed a player's contact details"], report: ["manage.evPlayerReport", "{{actor}} changed a player's 🔔 report"] },
     space_created: { "import": ["manage.evCreatedFromImport", "{{actor}} created the Club from a backup"] }
   };
   // (2026-12-09: events the server says more about - ev.info, accounts/src/event-extras.ts: whose game, which players,
@@ -447,6 +447,11 @@
       }
       // (🔐 2026-12-09: a contact change named - the field, both values masked: accounts/src/player-identity.ts)
       if (kind === "contact" && (i.field === "email" || i.field === "phone") && infoName(ev)) return contactWords(ev, someone);
+      // (🔔 2026-12-09, D2.1: a player's report by email turned on or off - "report:on" / "report:off")
+      if (kind === "report" && infoName(ev)) {
+        return /:on$/.test(ev.detail) ? ["manage.evReportOnNamed", "{{actor}} turned on 🔔 report for {{player}}", { actor: someone(ev.actor), player: who(infoName(ev)) }]
+          : ["manage.evReportOffNamed", "{{actor}} turned off 🔔 report for {{player}}", { actor: someone(ev.actor), player: who(infoName(ev)) }];
+      }
       var n = infoName(ev), w = n ? {
         name: ["manage.evRenamedOne", "{{actor}} renamed {{player}}"],
         active: ["manage.evBackNamed", "{{actor}} put {{player}} back on the roster"],
@@ -640,6 +645,26 @@
   EVENTS.game_void_declined = ["manage.evVoidDeclined", "{{actor}} kept a game someone asked to take back"];
   EVENTS.held_games_counted = ["manage.evHeldCounted", "{{actor}} counted games that waited for the owner"];
   EVENTS.held_games_taken_back = ["manage.evHeldTakenBack", "{{actor}} took back games that waited for the owner"];
+  // (🌙 2026-12-09, the end of the evening: a night closed or opened again, its results emailed, a game's winner
+  // changed, a player saying a change to their record is wrong)
+  EVENTS.session_closed = ["manage.evNightClosed", "{{actor}} closed the night"];
+  EVENTS.session_reopened = ["manage.evNightReopened", "{{actor}} opened the night again"];
+  EVENTS.night_emailed = ["manage.evNightEmailed", "{{actor}} emailed the night's results"];
+  EVENTS.game_winner_changed = ["manage.evWinnerChanged", "{{actor}} changed a game's winner"];
+  EVENTS.record_disputed = ["manage.evRecordDisputed", "A player said a change to their record is wrong"];
+  EVENT_INFO.game_winner_changed = function (ev, someone) {
+    var v = gameVars(ev, someone, { reason: reasonWords(ev.info.reason) });
+    return v && ["manage.evWinnerChangedInfo", "{{actor}} changed a game's winner: now {{winners}} beat {{losers}} ({{when}}) · {{reason}}", v];
+  };
+  EVENT_INFO.session_closed = function (ev, someone) {
+    if (typeof ev.info.day !== "string") return null;
+    return ev.actor ? ["manage.evNightClosedDay", "{{actor}} closed the night of {{day}}", { actor: someone(ev.actor), day: who(ev.info.day) }]
+      : ["manage.evNightClosedAuto", "The night of {{day}} closed at 5 a.m.", { day: who(ev.info.day) }];
+  };
+  EVENT_INFO.session_reopened = function (ev, someone) {
+    if (typeof ev.info.day !== "string") return null;
+    return ["manage.evNightReopenedDay", "{{actor}} opened the night of {{day}} again · {{reason}}", { actor: someone(ev.actor), day: who(ev.info.day), reason: reasonWords(ev.info.reason) }];
+  };
   BY_DETAIL.club_player_added["import"] = ["manage.evPlayerAddedImport", "{{actor}} added a player from a backup"];
 
   // 🔎 repeats grouped (finding A7: "Sam took back 79 games · show" - not 79 lines): a run of at least 3 lines in a row by
@@ -973,6 +998,9 @@
     // ↩ take-backs waiting for this account's answer (GET void-requests), ⏳ what waits for the owner (GET held-games),
     // the sessions with no counted game shown or not, 🧹 Clean up's form (2026-12-09)
     var voidAsks = null, held = null, showEmpty = false, cleanForm = null;
+    // 🌙 Tonight: the night shown (the newest day session, or the one an emailed link names), its summary from the
+    // server (GET .../sessions/:sid/night), "Email me a copy" ticked or not, and the one to bring into view once drawn
+    var tonight = null, tonightFor = null, tonightCopy = false, tonightWanted = null;
 
     var head = el("div", "space-head");
     var nav = el("div", "toolbar");
@@ -1031,6 +1059,7 @@
     }
     block("you", "manage.youTitle", "Your role");
     block("requests", "manage.requestsTitle", "Waiting for an answer");
+    block("tonight", "manage.tonightTitle", "🌙 Tonight");
     block("roster", "manage.rosterTitle", "Players");
     block("contacts", "manage.addPlayersTitle", "➕ Add players");
     block("sessions", "manage.sessionsTitle", "Sessions and games");
@@ -1073,6 +1102,11 @@
       if (name && typeof name === "object" && name.block === "activity" && B.activity && !B.activity.sec.hidden) {
         B.activity.sec.scrollIntoView({ block: "start" });
         return true;
+      }
+      // (🌙 the night's results email's link - show=tonight&session=<id>: brought into view once it's drawn)
+      if (name && typeof name === "object" && name.block === "tonight") {
+        tonightWanted = { session: name.session || null };
+        return false;
       }
       if (name !== "invite" || !B.invite || B.invite.sec.hidden) return false;
       (B.code && !B.code.sec.hidden ? B.code : B.invite).sec.scrollIntoView({ block: "start" });
@@ -1140,6 +1174,7 @@
       else if (v.ratingsMode === "excluded") add(facts, say(el("span", "badge state-denied"), "manage.ratingsExcluded", "🚫 Not counted for ratings"));
       renderYou(v, c);
       renderRequests(v, c);
+      renderTonight(v, c);
       renderRoster(v, c);
       renderSessions(v, c);
       renderLeaderboard(v, c);
@@ -1318,6 +1353,7 @@
         var got = (Array.isArray(r.data.sessions) ? r.data.sessions : []).filter(function (s) { return s && isId(s.id); });
         sessions = more && sessions ? sessions.concat(got) : got;
         sessionsCursor = typeof r.data.cursor === "string" ? r.data.cursor : null;
+        if (!more) loadTonight(mine);
         // (the sessions opened stay open - their games read again)
         var reads = [];
         Object.keys(openGames).forEach(function (sid) {
@@ -1692,6 +1728,18 @@
       var phone = hasContact ? field("edit", "phone", "manage.playerPhone", "Phone", { type: "tel", max: 40, value: p.contact.phone || "" }) : null;
       add(f, add(el("div", "fields"), name.box, email && email.box, phone && phone.box));
       if (hasContact) f.appendChild(say(el("p", "hint"), "manage.playerContactHint", "The contact details are the player's in every Club. Once they have games or an account, only the owner of all their Clubs changes them; a new email counts once its owner confirms it."));
+      // 🔔 report (2026-12-09, D2.1): a player linked to an account gets the night's results from the server - on or
+      // off here (their own "no" is theirs: the server says so); someone not linked - the scoreboard's 📇 Contact sheet
+      var report = null;
+      if (p.reportEmail === true || p.reportEmail === false) {
+        var rl = el("label", "check-line");
+        report = el("input");
+        report.type = "checkbox";
+        report.checked = p.reportEmail === true;
+        add(rl, report, document.createTextNode(" "), say(el("span"), "manage.playerReport", "🔔 report: gets the night's results by email"));
+        f.appendChild(rl);
+        if (p.reportEmailBy === "player" && p.reportEmail === false) f.appendChild(say(el("p", "hint"), "manage.playerReportTheirs", "They turned it off themselves: only they can turn it back on."));
+      }
       var st = el("p", "status");
       st.setAttribute("role", "status");
       f.appendChild(st);
@@ -1718,6 +1766,7 @@
           if (fld === "name") return name.error(words(r.error, "player"));
           if (fld === "email" && email) return email.error(words(r.error));
           if (fld === "phone" && phone) return phone.error(words(r.error));
+          if (r.error && r.error.error === "player_choice") return note(st, "error", ["manage.playerReportTheirs", "They turned it off themselves: only they can turn it back on."]);
           if (r.status === 403) return note(st, "error", words(r.error, body.email !== undefined || body.phone !== undefined ? "contact" : null));
           closeConfirm();
           return failed("roster", r);
@@ -1735,6 +1784,7 @@
           if (em !== (p.contact.email || "")) body.email = em || null;
           if (ph !== (p.contact.phone || "")) body.phone = ph || null;
         }
+        if (report && report.checked !== (p.reportEmail === true)) body.reportEmail = report.checked;
         if (!Object.keys(body).length) { closeConfirm(); return; }
         send(save, body, ["manage.playerSaved", "{{name}}: saved.", { name: who(n) }]);
       });
@@ -1960,6 +2010,240 @@
       if (foot.firstChild) body.appendChild(foot);
     }
 
+    // -- 🌙 Tonight (2026-12-09, the signed-in night test, D1: End night closed nothing, the server never emailed the
+    // results; the scoreboard's 🌙 End night has the same panel for the board): the Club's newest day session - or the
+    // one the results email's link names - for its owner and managers: its standings from the server, 🌙 Close the
+    // night (the server emails each player their own night then) or Open it again (with why), 📧 Email the night's
+    // results (sent by the server to the Club's players who get it - counts and the Club's number only - and "Email me
+    // a copy"), Download the night (CSV), and what changed after it was closed, each with its reason. Each game's
+    // "Change winner…" is beside its "Take back…" in Sessions and games. --
+    function tonightSession() {
+      var list = sessions || [];
+      var wanted = tonightWanted && tonightWanted.session ? list.filter(function (s) { return s.id === tonightWanted.session; })[0] : null;
+      return wanted || list.filter(function (s) { return s.kind === "day"; })[0] || null;
+    }
+    function loadTonight(mine) {
+      var space = id, s = tonightSession();
+      mine = mine || clubTicket;
+      if (!view || !caps(view).members || !s) { tonight = null; tonightFor = null; renderTonight(view, caps(view)); return Promise.resolve(); }
+      return A.api("GET", path("spaces", space, "sessions", s.id, "night")).then(function (r) {
+        if (!current(mine, space)) return;
+        tonightFor = s;
+        tonight = r.ok && r.data ? r.data : { error: r.error || {} };
+        renderTonight(view, caps(view));
+        if (tonightWanted) {
+          tonightWanted = null;
+          if (!B.tonight.sec.hidden) B.tonight.sec.scrollIntoView({ block: "start" });
+        }
+      });
+    }
+    function renderTonight(v, c) {
+      var b = B.tonight, body = clear(b.body), s = tonightFor;
+      b.sec.hidden = c.dead || !c.members || !s;
+      if (b.sec.hidden) return;
+      var closed = typeof s.endedAt === "number";
+      var head = sentence(el("p", "row-title"), closed ? "manage.tonightClosedLine" : "manage.tonightOpenLine",
+        closed ? "The night of {{day}} - closed {{when}}" : "The night of {{day}} - still open", { day: poolDay(s.day) || who(s.day || ""), when: closed ? moment(s.endedAt) : "" });
+      body.appendChild(head);
+      if (!tonight) { body.appendChild(say(el("p", "empty"), "acct.loading", "Loading…")); return; }
+      if (tonight.error) { body.appendChild(sentence(el("p", "status error"), words(tonight.error))); return; }
+      var n = num(tonight.games), list = Array.isArray(tonight.players) ? tonight.players.filter(function (p) { return p && typeof p.name === "string"; }) : [];
+      body.appendChild(say(el("p", "help"), n === 1 ? "manage.tonightCountsOne" : "manage.tonightCounts", n === 1 ? "1 game · {{players}} players" : "{{n}} games · {{players}} players", { n: n, players: list.length }));
+      if (list.length) {
+        var ul = el("ul", "rows tonight-standings");
+        list.forEach(function (p) {
+          var li = el("li");
+          var line = el("span", "row-title");
+          line.appendChild(el("bdi", null, p.name));
+          line.appendChild(document.createTextNode(" " + num(p.wins) + "–" + num(p.losses)));
+          li.appendChild(line);
+          var sub = [];
+          if (typeof p.ratingBefore === "number" && typeof p.ratingAfter === "number") sub.push(Math.round(p.ratingBefore) + " → " + Math.round(p.ratingAfter));
+          if (num(p.racesWon)) sub.push("🏆 " + num(p.racesWon));
+          if (num(p.bestStreak) > 1) sub.push("🔥 " + num(p.bestStreak));
+          if (sub.length) li.appendChild(el("span", "row-sub", sub.join(" · ")));
+          ul.appendChild(li);
+        });
+        body.appendChild(ul);
+      }
+      var row = el("div", "row-actions");
+      if (!closed) {
+        var close = button("small-btn go", "manage.tonightClose", "🌙 Close the night");
+        close.addEventListener("click", function () {
+          confirmBox(row, {
+            danger: false,
+            words: ["manage.tonightCloseConfirm", "Close the night of {{day}}? Each player linked to an account gets their own night by email. Changes after this need a reason, and are listed here.", { day: poolDay(s.day) || who(s.day || "") }],
+            yes: ["manage.tonightCloseYes", "Close the night"],
+            onYes: function () {
+              notes("tonight", "", null);
+              return A.api("POST", path("spaces", id, "sessions", s.id, "update"), { endedAt: Date.now() }).then(function (r) {
+                if (!r.ok) { if (signedOut(r)) return toSignIn(); notes("tonight", "error", words(r.error)); return; }
+                return loadSessions(false).then(function () { notes("tonight", "ok", ["manage.tonightClosed", "The night is closed. Each player linked to an account gets their own night by email."]); });
+              });
+            }
+          });
+        });
+        row.appendChild(close);
+      } else {
+        var reopen = button("small-btn", "manage.tonightReopen", "Open it again…");
+        reopen.addEventListener("click", function () {
+          var reason = reasonField();
+          confirmBox(row, {
+            danger: false,
+            words: ["manage.tonightReopenConfirm", "Open the night of {{day}} again? Say why: it's listed with the night.", { day: poolDay(s.day) || who(s.day || "") }],
+            yes: ["manage.tonightReopenYes", "Open it again"],
+            body: reason.node,
+            needs: reason,
+            onYes: function () {
+              notes("tonight", "", null);
+              return A.api("POST", path("spaces", id, "sessions", s.id, "update"), { endedAt: null, reason: reason.value() }).then(function (r) {
+                if (!r.ok) { if (signedOut(r)) return toSignIn(); notes("tonight", "error", words(r.error)); return; }
+                return loadSessions(false).then(function () { notes("tonight", "ok", ["manage.tonightReopened", "The night is open again."]); });
+              });
+            }
+          });
+        });
+        row.appendChild(reopen);
+      }
+      // 📧 by the server - "Email me a copy" beside it
+      var mail = button("small-btn", "manage.tonightEmail", "📧 Email the night's results");
+      var copyLine = el("label", "check-line"), copyBox = el("input");
+      copyBox.type = "checkbox";
+      copyBox.checked = tonightCopy;
+      copyBox.addEventListener("change", function () { tonightCopy = copyBox.checked; });
+      add(copyLine, copyBox, document.createTextNode(" "), say(el("span"), "manage.tonightEmailCopy", "Email me a copy"));
+      mail.addEventListener("click", function () {
+        notes("tonight", "", null);
+        busy(mail, true);
+        A.api("POST", path("spaces", id, "sessions", s.id, "email"), copyBox.checked ? { copyToMe: true } : {}).then(function (r) {
+          busy(mail, false);
+          if (!r.ok) { if (signedOut(r)) return toSignIn(); notes("tonight", "error", words(r.error)); return; }
+          var sent = num(r.data.sent);
+          return loadTonight().then(function () {
+            notes("tonight", "ok", sent === 1 ? ["manage.tonightEmailedOne", "Sent to 1 player{{copy}}.", { copy: r.data.copy ? words_("manage.tonightEmailedCopy", " and to you") : "" }]
+              : ["manage.tonightEmailed", "Sent to {{n}} players{{copy}}.", { n: sent, copy: r.data.copy ? words_("manage.tonightEmailedCopy", " and to you") : "" }]);
+          });
+        });
+      });
+      var csv = button("small-btn", "manage.tonightCsv", "Download the night (CSV)");
+      csv.addEventListener("click", function () { downloadNight(csv, s); });
+      add(row, mail, csv);
+      body.appendChild(row);
+      body.appendChild(copyLine);
+      if (typeof tonight.recipients === "number") {
+        body.appendChild(say(el("p", "hint"), tonight.recipients === 1 ? "manage.tonightRecipientsOne" : "manage.tonightRecipients",
+          tonight.recipients === 1 ? "1 player gets the results email: linked to an account, with 🔔 on." : "{{n}} players get the results email: linked to an account, with 🔔 on.", { n: tonight.recipients }));
+      }
+      if (tonight.emailed && typeof tonight.emailed.lastAt === "number") {
+        body.appendChild(say(el("p", "hint"), "manage.tonightEmailedBefore", "Last emailed {{when}}.", { when: moment(tonight.emailed.lastAt) }));
+      }
+      // what changed after the night was closed, each with who and why
+      var changes = Array.isArray(tonight.changes) ? tonight.changes.filter(function (x) { return x && typeof x.kind === "string" && typeof x.at === "number"; }) : [];
+      if (changes.length) {
+        body.appendChild(say(el("h4"), "manage.tonightChangesTitle", "Changed after the night was closed"));
+        var cl = el("ul", "games");
+        changes.forEach(function (x) {
+          var w = TONIGHT_CHANGES[x.kind] || ["manage.tonightChangeOther", "{{actor}} changed the night"];
+          var li = el("li");
+          li.appendChild(sentence(el("div", "game-line"), w[0], w[1], { actor: x.by && typeof x.by.name === "string" ? who(x.by.name) : words_("manage.someone", "Someone") }));
+          li.appendChild(sentence(el("div", "row-sub"), "manage.tonightChangeSub", "{{when}} · {{reason}}", { when: moment(x.at), reason: reasonWords(x.reason) }));
+          cl.appendChild(li);
+        });
+        body.appendChild(cl);
+      }
+    }
+    var TONIGHT_CHANGES = {
+      reopened: ["manage.tonightChangeReopened", "{{actor}} opened the night again"],
+      added: ["manage.tonightChangeAdded", "{{actor}} recorded a game after the close"],
+      voided: ["manage.tonightChangeVoided", "{{actor}} took back a game"],
+      restored: ["manage.tonightChangeRestored", "{{actor}} put back a game"],
+      edited: ["manage.tonightChangeEdited", "{{actor}} changed a game's winner"]
+    };
+    // Download the night (CSV): every game of the session the server shows this account, by time - one row each,
+    // names as typed (a name starting = + - @ goes in as text: a spreadsheet would run it)
+    function downloadNight(btn, s) {
+      var space = id, all = [];
+      busy(btn, true);
+      var page = function (cursor, n) {
+        return A.api("GET", path("spaces", space, "games") + "?sessionId=" + encodeURIComponent(s.id) + "&limit=200" + (cursor ? "&cursor=" + encodeURIComponent(cursor) : "")).then(function (r) {
+          if (!r.ok) throw r;
+          all = all.concat((Array.isArray(r.data.games) ? r.data.games : []).filter(function (g) { return g && isId(g.id) && !g.voided && !g.held; }));
+          return typeof r.data.cursor === "string" && n < 25 ? page(r.data.cursor, n + 1) : null;
+        });
+      };
+      page(null, 0).then(function () {
+        busy(btn, false);
+        var cell = function (v) {
+          var t = v === null || v === undefined ? "" : String(v);
+          if (typeof v !== "number" && /^[=+\-@\t\r]/.test(t)) t = "'" + t;
+          return /[",\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+        };
+        var rows = [["time", "winners", "losers", "score", "game", "race", "rating change"]];
+        all.sort(function (a, b) { return a.playedAt - b.playedAt; }).forEach(function (g) {
+          var w = Array.isArray(g.winners) ? g.winners : [], l = Array.isArray(g.losers) ? g.losers : [];
+          var score = w[0] && l[0] && typeof w[0].score === "number" && typeof l[0].score === "number" ? w[0].score + "-" + l[0].score : "";
+          rows.push([
+            typeof g.playedAt === "number" ? new Date(g.playedAt).toISOString() : "", sideNames(w, g.isTeam), sideNames(l, g.isTeam), score,
+            typeof g.gameLabel === "string" && g.gameLabel ? g.gameLabel : g.gameType || "", g.wonRace ? "won race to " + (g.raceTarget || "") : "",
+            w.concat(l).map(function (p) { return typeof p.delta === "number" ? (p.name || "") + " " + (p.delta > 0 ? "+" : "") + p.delta : ""; }).filter(Boolean).join("; ")
+          ]);
+        });
+        var text = "﻿" + rows.map(function (r) { return r.map(cell).join(","); }).join("\r\n") + "\r\n";
+        var a = el("a");
+        a.href = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
+        a.download = "pool-master-counter-night-" + (serial(view && view.serial) || "club") + "-" + (s.day || "session") + ".csv";
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      }, function (r) {
+        busy(btn, false);
+        if (signedOut(r)) return toSignIn();
+        notes("tonight", "error", words(r.error));
+      });
+    }
+    // "Change winner…" (beside "Take back…"): who won instead - the other side, or in a free-for-all any of the others
+    // alone - and why. The same rights as a take-back: done at once, or asked of the owner / a manager (202)
+    function changeWinnerBox(row, game) {
+      var w = Array.isArray(game.winners) ? game.winners.filter(function (p) { return p && isId(p.playerId); }) : [];
+      var l = Array.isArray(game.losers) ? game.losers.filter(function (p) { return p && isId(p.playerId); }) : [];
+      var choices = [];
+      if (game.isTeam || l.length === 1) choices.push({ label: sideNames(l, game.isTeam), winners: l, losers: w });
+      else l.forEach(function (p) { choices.push({ label: p.name || "", winners: [p], losers: w.concat(l.filter(function (q) { return q.playerId !== p.playerId; })) }); });
+      if (!choices.length) return;
+      var pick = el("div", "field"), chosen = 0;
+      choices.forEach(function (ch, i) {
+        var lab = el("label", "check-line"), r = el("input");
+        r.type = "radio";
+        r.name = opts.prefix + "-winner-" + game.id;
+        r.checked = i === 0;
+        r.addEventListener("change", function () { if (r.checked) chosen = i; });
+        add(lab, r, document.createTextNode(" "), sentence(el("span"), "manage.changeWinnerIs", "{{names}} won", { names: who(ch.label) }));
+        pick.appendChild(lab);
+      });
+      var reason = reasonField();
+      var bodyBox = add(el("div"), pick, reason.node);
+      confirmBox(row, {
+        danger: false,
+        words: ["manage.changeWinnerConfirm", "Change the winner of this game - {{winners}} beat {{losers}}? It's kept taken back, with a corrected copy at the same time.", { winners: who(sideNames(w, game.isTeam)), losers: who(sideNames(l, game.isTeam)) }],
+        yes: ["manage.changeWinnerYes", "Change the winner"],
+        body: bodyBox,
+        needs: reason,
+        onYes: function () {
+          var ch = choices[chosen];
+          notes("sessions", "", null);
+          return A.api("POST", path("spaces", id, "games", game.id, "change-winner"), {
+            reason: reason.value(), winners: ch.winners.map(function (p) { return p.playerId; }), losers: ch.losers.map(function (p) { return p.playerId; })
+          }).then(function (r) {
+            if (!r.ok) { if (signedOut(r)) return toSignIn(); notes("sessions", "error", words(r.error, "void")); return loadClub(); }
+            var said = r.status === 202 && r.data && r.data.requested
+              ? (r.data.needs === "manager" ? ["manage.changeWinnerAskedManager", "Asked a manager: the game stays as it is until one answers."] : ["manage.changeWinnerAskedOwner", "Asked the owner: the game stays as it is until they answer."])
+              : ["manage.winnerChanged", "Winner changed: the game is taken back and its corrected copy counts."];
+            return Promise.all([load(), loadClub()]).then(function () { notes("sessions", "ok", said); });
+          });
+        }
+      });
+    }
+
     // -- ↩ what waits for an answer, and the reason a take-back asks for (2026-12-09, the signed-in night test) --
     // a "Why?" field for a take-back's confirm box: { node, input, ok(), value() }
     function reasonField() {
@@ -1998,10 +2282,14 @@
       var ul = el("ul", "games");
       voidAsks.forEach(function (q) {
         var li = el("li"), g = gameText(q.game);
-        li.appendChild(sentence(el("div", "game-line"), "manage.voidAskLine", "{{name}} asks to take back: {{winners}} beat {{losers}}", { name: who(q.requestedBy ? q.requestedBy.name : ""), winners: g.winners, losers: g.losers }));
+        // (✏️ a change of winner asked for - its correction: the new winning side - 2026-12-09, D1.4)
+        var fix = q.correction && Array.isArray(q.correction.winners) && Array.isArray(q.correction.losers) ? q.correction : null;
+        li.appendChild(fix
+          ? sentence(el("div", "game-line"), "manage.winnerAskLine", "{{name}} asks to change the winner: {{winners}} beat {{losers}} → {{newWinners}} won", { name: who(q.requestedBy ? q.requestedBy.name : ""), winners: g.winners, losers: g.losers, newWinners: who(sideNames(fix.winners, q.game.isTeam)) })
+          : sentence(el("div", "game-line"), "manage.voidAskLine", "{{name}} asks to take back: {{winners}} beat {{losers}}", { name: who(q.requestedBy ? q.requestedBy.name : ""), winners: g.winners, losers: g.losers }));
         li.appendChild(sentence(el("div", "row-sub"), "manage.voidAskSub", "played {{when}} · asked {{asked}} · {{reason}}", { when: g.when, asked: clock(q.requestedAt, Date.now()), reason: reasonWords(q.reason) }));
         var row = el("div", "row-actions");
-        var yes = button("small-btn danger", "manage.voidAskYes", "Take back");
+        var yes = fix ? button("small-btn danger", "manage.winnerAskYes", "Change the winner") : button("small-btn danger", "manage.voidAskYes", "Take back");
         var no = button("small-btn", "manage.voidAskNo", "Keep it");
         var answer = function (btn, how, w) {
           notes("sessions", "", null);
@@ -2012,7 +2300,7 @@
             return Promise.all([load(), loadClub()]).then(function () { notes("sessions", "ok", w); });
           });
         };
-        yes.addEventListener("click", function () { answer(yes, "approve", ["manage.voided", "Game taken back: it doesn't count any more."]); });
+        yes.addEventListener("click", function () { answer(yes, "approve", fix ? ["manage.winnerChanged", "Winner changed: the game is taken back and its corrected copy counts."] : ["manage.voided", "Game taken back: it doesn't count any more."]); });
         no.addEventListener("click", function () { answer(no, "decline", ["manage.voidKept", "Kept: the game still counts."]); });
         li.appendChild(add(row, yes, no));
         ul.appendChild(li);
@@ -2332,19 +2620,36 @@
           });
         });
         row.appendChild(undo);
+        // ✏️ the winner was the other one (2026-12-09, D1.4): beside the take-back, the same rights
+        var change = button("small-btn", "manage.changeWinner", "Change winner…");
+        change.addEventListener("click", function () { changeWinnerBox(row, game); });
+        row.appendChild(change);
       }
       // ↺ put back - the owner and super managers
       if (c.owner && game.voided) {
         var back = button("small-btn", "manage.restoreGame", "↺ Put it back");
-        back.addEventListener("click", function () {
+        var putBack = function (body) {
           notes("sessions", "", null);
           busy(back, true);
-          A.api("POST", path("spaces", id, "games", game.id, "restore"), {}).then(function (r) {
+          return A.api("POST", path("spaces", id, "games", game.id, "restore"), body).then(function (r) {
             busy(back, false);
             if (!r.ok) { if (signedOut(r)) return toSignIn(); notes("sessions", "error", words(r.error)); return loadClub(); }
             return Promise.all([load(), loadClub()]).then(function () {
               notes("sessions", "ok", r.data && r.data.game && r.data.game.counted ? ["manage.gamePutBack", "Game put back: it counts again."] : ["manage.gamePutBackWaits", "Game put back - it still waits before it counts."]);
             });
+          });
+        };
+        back.addEventListener("click", function () {
+          // (🌙 its night closed: why, kept with the night - 2026-12-09, D1.1)
+          if (typeof s.endedAt !== "number") return putBack({});
+          var reason = reasonField();
+          confirmBox(row, {
+            danger: false,
+            words: ["manage.restoreAfterClose", "The night of this game is closed: say why it's put back - it's listed with the night."],
+            yes: ["manage.restoreGame", "↺ Put it back"],
+            body: reason.node,
+            needs: reason,
+            onYes: function () { return putBack({ reason: reason.value() }); }
           });
         });
         row.appendChild(back);
@@ -3475,6 +3780,9 @@
         held = null;
         showEmpty = false;
         cleanForm = null;
+        tonight = null;
+        tonightFor = null;
+        tonightWanted = null;
         clubTicket++;
         if (rosterId !== id) { roster = null; rosterId = null; }
         title.textContent = "";
@@ -3542,6 +3850,11 @@
     held_games: function (d, people) {
       return ["manage.flagHeldGames", "⏳ Waiting for the owner: {{n}} (late {{late}}, bursts {{burst}}, backups {{imports}}), sent by {{people}}",
         { n: num(d.count), late: num(d.late), burst: num(d.burst), imports: num(d["import"]), people: people }];
+    },
+    // (2026-12-09, D4: "🚩 This is wrong" on a player's "Changes to my record")
+    player_disputes: function (d, people) {
+      return num(d.count) === 1 ? ["manage.flagPlayerDisputesOne", "🚩 {{people}} said a change to their record is wrong", { people: people }]
+        : ["manage.flagPlayerDisputes", "🚩 {{people}} said {{n}} changes to their record are wrong", { n: num(d.count), people: people }];
     }
   };
   // (a flag without details - before the server sent any: its short words, as on the first 🚩 list)

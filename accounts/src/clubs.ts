@@ -81,7 +81,6 @@ import {
   type HeldImportRow,
   openVoidRequest,
   openVoidRequests,
-  recordChanges,
   requestVoids,
   restoreGame,
   shortName,
@@ -160,6 +159,24 @@ import {
   waitingEmailsOf,
 } from './player-identity.ts';
 import { aliasesOf, liveClubsOf, mergedIntoRoster, mergedName, removedOf, type MergedFromRow } from './player-merges.ts';
+import { registerNightRoutes } from './night-routes.ts';
+import {
+  changeWinner,
+  gameNightClosed,
+  nightChangesStatement,
+  noteNightChanges,
+  noteReopened,
+  parseCorrection,
+  poolDayStartMs,
+  queueNightResults,
+  readCorrection,
+  reportEmailsOf,
+  sendNightResults,
+  sessionJson,
+  setReportEmailByManager,
+  type ChangeWinnerOutcome,
+} from './nights.ts';
+import { changeStatement, gameChangeStatement, importChangesStatement, recordChange } from './record-changes.ts';
 import { DEFAULT_RATING, gameWeight, leagueMatchWeight, replayRatings } from './rating.ts';
 import { hasGamesHere, nameReserved, renameStatement, wasNames } from './activity.ts';
 import { managesAnyClub, createSpace, countMemberships, listMySpaces, MAX_MEMBERSHIPS_PER_USER, recordSpaceEvents, storageUsed, type SpaceEvent, type SpaceRole } from './space-store.ts';
@@ -288,21 +305,13 @@ function rosterJson(r: RosterRow, extras: RosterExtras | null) {
     ...(extras && extras.emailPending ? { emailPending: extras.emailPending } : {}),
     ...(extras && extras.linkRequests?.length ? { linkRequests: extras.linkRequests } : {}),
     ...(extras && extras.mergedFrom ? { mergedFrom: extras.mergedFrom } : {}),
+    // (🔔 the Club's night results by email - 2026-12-09, D2.1: on unless turned off, for a player linked to an account;
+    // null for one who isn't - the scoreboard's own contact flag is theirs; and who set it last)
+    ...(extras ? { reportEmail: r.user_id ? r.report_email !== 0 : null, reportEmailBy: r.user_id ? r.report_email_by : null } : {}),
   };
 }
 
-function sessionJson(s: SessionRow) {
-  return {
-    id: s.id,
-    kind: s.kind,
-    label: s.label,
-    day: s.day,
-    startedAt: s.started_at,
-    endedAt: s.ended_at,
-    fromImport: s.import_id !== null,
-    gameCount: s.game_count ?? 0,
-  };
-}
+// (sessionJson: src/nights.ts - the night's routes answer sessions too)
 
 function parseDetails(text: string | null): Record<string, unknown> | null {
   if (!text) return null;
@@ -368,6 +377,8 @@ async function gamesJson(db: SqlDatabase, rows: GameRow[], view: { seesPeople: b
       voidedBy: g.voided_at === null ? null : person(g.voided_by),
       voidReason: g.voided_at === null ? null : g.void_reason,
       voidRole: g.voided_at === null ? null : g.void_role,
+      // (✏️ the game a "Change winner…" replaced with this one - 2026-12-09)
+      correctedFrom: g.corrected_from,
       details: details && Object.keys(details).length ? details : null,
       winners: side(1),
       losers: side(0),
@@ -438,6 +449,13 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
   const now = (c: Ctx) => h.deps(c).now();
   // (🔐 a player's identity - its static paths, /players/requests and the like, before /players/:playerId)
   registerIdentityRoutes(app, t);
+  // (🌙 the end of the evening - a night's numbers and emails, my last night, "Changes to my record": 2026-12-09)
+  registerNightRoutes(app, t);
+
+  /** The role a change is said to be made in, on a player's record: the owner, a super manager, else the member's role. */
+  function roleWord(a: Access): string | null {
+    return a.role === 'owner' ? 'owner' : a.actor.siteManager ? 'super' : a.role;
+  }
 
   async function cursorOf(c: Ctx, shape: 'nn' | 'ns'): Promise<Array<string | number> | null> {
     return t.decodeCursor(c, shape);
@@ -691,6 +709,8 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
       }
     } else {
       await t.audit(c, { type: 'club_player_added', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: via, targetPlayerId: playerId, detail: how === 'asked' ? 'existing' : how });
+      // (an existing player put on a roster: a line of their "Changes to my record" - 2026-12-09, D4; a new one has none yet)
+      if (how !== 'new') await recordChange(d.db, { playerIds: [playerId], spaceId: a.space.id, gameId: null, kind: 'roster_added', actorUserId: who.user.id, role: roleWord(a), now: d.now() });
     }
     if (linkedTo) await t.audit(c, { type: 'player_account_linked', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: via, targetUserId: linkedTo, targetPlayerId: playerId });
     const pending = entry.pending_since !== null;
@@ -709,14 +729,24 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     await t.manageLimits(c, who);
     const a = await t.access(c, who);
     t.need(a, 'members');
-    const body = await t.input(c, ['name', 'active', 'email', 'phone']);
+    const body = await t.input(c, ['name', 'active', 'email', 'phone', 'reportEmail']);
     const target = await rosterTarget(c, a);
     const name = body.name === undefined ? null : readPlayerName(body, 'name');
     const active = optionalBool(body, 'active');
     const contactChange = body.email !== undefined || body.phone !== undefined;
     const email = body.email === undefined ? undefined : optionalEmail(body, 'email');
     const phone = body.phone === undefined ? undefined : optionalPhone(body, 'phone');
+    const reportEmail = optionalBool(body, 'reportEmail');
     const d = h.deps(c);
+    // 🔔 the Club's night results by email (2026-12-09, D2.1 - /manage › Edit…'s "🔔 report"): only for a player linked
+    // to an account (the others keep the scoreboard's own contact flag), and never turned back on by a manager once the
+    // player turned it off herself - checked before anything else changes.
+    if (reportEmail !== null) {
+      if (target.user_id === null) throw new ApiError(409, 'not_linked', "This player has no account: the Club can't email them. The scoreboard's contact sheet keeps their own choice.", { field: 'reportEmail' });
+      if (reportEmail && target.report_email === 0 && target.report_email_by === 'player') {
+        throw new ApiError(409, 'player_choice', 'This player turned the results emails off themselves: only they can turn them back on.', { field: 'reportEmail' });
+      }
+    }
     if (contactChange && !a.actor.siteManager) {
       const guarded = target.user_id !== null || (await hasGames(d.db, target.player_id));
       if (guarded && !(await ownsAllClubsOf(d.db, who.user.id, target.player_id))) {
@@ -753,12 +783,22 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
         if (err instanceof NameTakenError) throw new ApiError(409, 'conflict', 'Another player in this Club has that name.', { field: 'name' });
         throw err;
       }
+      // (each a line of the player's "Changes to my record" too - renamed, taken off, put back: 2026-12-09, D4)
+      const line = { playerIds: [target.player_id], spaceId: a.space.id, gameId: null, actorUserId: who.user.id, role: roleWord(a), now: d.now() };
       if (renamed) {
         const kept = renameStatement(d.db, { spaceId: a.space.id, playerId: target.player_id, oldName: target.name, newName: name, by: who.user.id, now: d.now() });
-        await kept.statement.run();
+        await d.db.batch([kept.statement, changeStatement(d.db, { ...line, kind: 'renamed', refId: kept.id })]);
         details.push(`name;rename:${kept.id}`);
       } else if (name !== null) details.push('name');
       if (active !== null) details.push(active ? 'active' : 'inactive');
+      if (active !== null && active !== (target.active === 1)) await recordChange(d.db, { ...line, kind: active ? 'roster_added' : 'roster_removed' });
+    }
+    if (reportEmail !== null) {
+      const set = await setReportEmailByManager(d.db, { spaceId: a.space.id, playerId: target.player_id, on: reportEmail, actor: a.actor });
+      if (set === 'player_choice') throw new ApiError(409, 'player_choice', 'This player turned the results emails off themselves: only they can turn them back on.', { field: 'reportEmail' });
+      if (set === 'not_linked') throw new ApiError(409, 'not_linked', "This player has no account: the Club can't email them.", { field: 'reportEmail' });
+      if (set === 'gone') throw t.raced();
+      details.push(reportEmail ? 'report:on' : 'report:off');
     }
     let emailPending: { to: string | null; expiresAt: number } | null = null;
     if (contactChange) {
@@ -816,33 +856,11 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     }
     const summary = await playerSummary(c, who, player, 'all');
     const mine = new Set((await listMySpaces(db(c), who.user.id)).map((s) => s.id));
-    return c.json({ player: { ...summary, clubs: summary.clubs.map((x) => ({ ...x, member: mine.has(x.id) })) }, suggestion: null });
-  });
-
-  // GET /players/me/changes - "Changes to my record" (finding D4; 2026-12-09, the signed-in night test: a rival's real
-  // losses taken back with nobody told): the games of my player's taken back or put back in the last 60 days, newest
-  // first - which Club, who did it (their name), why, the game's players and date. { player: null, changes: [] } when
-  // no player is linked to my account (GET /players/me links one).
-  app.get('/players/me/changes', async (c) => {
-    const who = await t.signedIn(c);
-    await t.readLimits(c, who);
-    const mine = await db(c).prepare('SELECT id FROM players WHERE user_id = ?1 AND merged_into IS NULL ORDER BY created_at, id LIMIT 1').bind(who.user.id).first<{ id: string }>();
-    if (!mine) return c.json({ player: null, changes: [] });
-    const rows = await recordChanges(db(c), mine.id, now(c) - RECORD_CHANGES_MS, 200);
-    const players = await playersOfGames(db(c), [...new Set(rows.map((r) => r.game_id))]);
-    const side = (gameId: string, won: number) => (players.get(gameId) ?? []).filter((p) => p.won === won).map((p) => ({ playerId: p.player_id, name: p.name }));
+    // (🔔 reportEmail: the Club's night results by email for my place there - on unless I turned it off: 2026-12-09, D2.1)
+    const report = await reportEmailsOf(db(c), player.id);
     return c.json({
-      player: { playerId: mine.id },
-      changes: rows.map((r) => ({
-        id: r.id,
-        kind: r.kind,
-        at: r.created_at,
-        club: { id: r.space_id, name: r.club_name, serial: formatSerial(r.serial) },
-        actor: r.actor_user_id ? { userId: r.actor_user_id, name: shortName(r.actor_name, r.actor_email) } : null,
-        role: r.role,
-        reason: r.reason,
-        game: { id: r.game_id, ts: msToTs(r.played_at), playedAt: r.played_at, winners: side(r.game_id, 1), losers: side(r.game_id, 0) },
-      })),
+      player: { ...summary, clubs: summary.clubs.map((x) => ({ ...x, member: mine.has(x.id), reportEmail: report.get(x.id) !== false })) },
+      suggestion: null,
     });
   });
 
@@ -930,6 +948,8 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     const merge = await findMerge(d.db, id);
     for (const spaceId of merge ? await liveClubsOf(d.db, merge) : []) {
       await t.audit(c, { type: 'players_merged', spaceId, actorUserId: who.user.id, viaSiteManager: who.actor.siteManager && !owner, targetPlayerId: into.id, detail: `merge:${id}` });
+      // (the kept player's "Changes to my record", in each of those Clubs - 2026-12-09, D4)
+      await recordChange(d.db, { playerIds: [into.id], spaceId, gameId: null, kind: 'merged', actorUserId: who.user.id, role: owner ? 'owner' : 'super', refId: id, now: d.now() });
     }
     const settled = await settleRatings(d.db, d.now());
     const fresh = await currentPlayer(d.db, into.id);
@@ -963,6 +983,8 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     if ((await undoMerge(d.db, { merge, actor: who.actor, now: d.now() })) !== 'undone') throw t.raced();
     for (const spaceId of await liveClubsOf(d.db, merge)) {
       await t.audit(c, { type: 'players_unmerged', spaceId, actorUserId: who.user.id, viaSiteManager: who.actor.siteManager && !owner, targetPlayerId: merge.from_player_id, detail: `merge:${merge.id}` });
+      // (both players' "Changes to my record" - 2026-12-09, D4)
+      await recordChange(d.db, { playerIds: [merge.from_player_id, merge.into_player_id], spaceId, gameId: null, kind: 'unmerged', actorUserId: who.user.id, role: owner ? 'owner' : 'super', refId: merge.id, now: d.now() });
     }
     const settled = await settleRatings(d.db, d.now());
     const back = await currentPlayer(d.db, merge.from_player_id);
@@ -1056,13 +1078,17 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     });
   });
 
-  // POST /spaces/:spaceId/sessions/:sessionId/update { label?, endedAt? } (null clears). Owner, managers, super managers.
+  // POST /spaces/:spaceId/sessions/:sessionId/update { label?, endedAt?, reason? } (null clears). Owner, managers, super
+  // managers (a day's, a race's or practice: game starters too). 🌙 Close the night (2026-12-09, D1.1): endedAt on an
+  // open session ends it - a day session's players linked to an account get "Your night at Club № ..." once (src/nights.ts),
+  // and the Club's Activity says session_closed. Opening a closed night again (endedAt null) says why (`reason`, needed):
+  // kept with the night's later changes, session_reopened.
   app.post('/spaces/:spaceId/sessions/:sessionId/update', async (c) => {
     const who = await t.signedIn(c);
     await t.manageLimits(c, who);
     const a = await t.access(c, who);
     t.need(a, 'games');
-    const body = await t.input(c, ['label', 'endedAt']);
+    const body = await t.input(c, ['label', 'endedAt', 'reason']);
     const id = param(c, 'sessionId');
     const s = isId(id) ? await findSession(db(c), a.space.id, id) : null;
     if (!s) throw notFound('session');
@@ -1075,9 +1101,29 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     else if (!Number.isSafeInteger(body.endedAt) || (body.endedAt as number) < s.started_at || (body.endedAt as number) > now(c) + 86_400_000) {
       throw invalidInput('endedAt', 'endedAt is a time (Unix ms) after the session started and not in the future.');
     } else endedAt = body.endedAt as number;
+    const closing = endedAt !== undefined && endedAt !== null && s.ended_at === null;
+    const reopening = endedAt === null && s.ended_at !== null;
+    const reason = body.reason === undefined || body.reason === null || body.reason === '' ? null : readReason(body);
+    if (reopening && !reason) throw invalidInput('reason', `Say why the night is opened again (1-${MAX_REASON} characters).`);
     if (!(await updateSession(db(c), { spaceId: a.space.id, sessionId: s.id, kind: s.kind, label, endedAt, actor: a.actor }))) {
       t.need(await t.access(c, who), sessionPerm);
       throw t.raced();
+    }
+    const d = h.deps(c);
+    const via = t.viaSiteManager(a, sessionPerm);
+    if (closing) {
+      // (each player of the night linked to an account: "Your night at Club № ..." - once a night, sent after the answer)
+      const queued = s.kind === 'day' ? await queueNightResults(d.db, s, d.now()) : 0;
+      await t.audit(c, { type: 'session_closed', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: via, detail: `session:${s.id}` });
+      if (queued) {
+        await settleRatings(d.db, d.now());
+        h.afterAnswer(c, 'sending email', async () => {
+          await sendNightResults(d.db, d.config, d.email, d.now(), { sessionId: s.id });
+        });
+      }
+    } else if (reopening) {
+      await noteReopened(d.db, { spaceId: a.space.id, sessionId: s.id, actorUserId: who.user.id, reason: reason!, now: d.now() });
+      await t.audit(c, { type: 'session_reopened', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: via, detail: `session:${s.id}` });
     }
     return c.json({ session: sessionJson((await findSession(db(c), a.space.id, s.id))!) });
   });
@@ -1198,6 +1244,14 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
   async function requestsJson(c: Ctx, a: Access, rows: VoidRequestRow[]) {
     const games = new Map((await gamesJson(db(c), await gamesByIds(db(c), rows.map((r) => r.game_id)), gameView(a))).map((g) => [g.id, g]));
     const names = await userNames(db(c), rows.map((r) => r.requested_by));
+    // (✏️ a change of winner asked for: the sides it asks for, by the game's players' names - 2026-12-09, D1.4)
+    const correctionJson = (r: VoidRequestRow) => {
+      const k = parseCorrection(r.correction);
+      const g = games.get(r.game_id);
+      if (!k || !g) return null;
+      const name = (id: string) => [...g.winners, ...g.losers].find((p) => p.playerId === id)?.name ?? '';
+      return { winners: k.winners.map((id) => ({ playerId: id, name: name(id) })), losers: k.losers.map((id) => ({ playerId: id, name: name(id) })) };
+    };
     return rows.map((r) => ({
       id: r.id,
       gameId: r.game_id,
@@ -1207,6 +1261,7 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
       requestedBy: r.requested_by ? { userId: r.requested_by, name: names.get(r.requested_by) ?? '' } : null,
       requestedAt: r.created_at,
       game: games.get(r.game_id) ?? null,
+      correction: correctionJson(r),
     }));
   }
 
@@ -1277,6 +1332,16 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     // (who recorded which game, and when it reached the server, in the Club's Activity - its players and date come from
     // the games row when the trail is read: src/game-events.ts)
     await t.audit(c, { type: 'game_recorded', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: t.viaSiteManager(a, 'games'), detail: `game:${prepared.id}` });
+    // (2026-12-09, the end of the evening: a game dated before the pool day it was sent on - in the device's time zone,
+    // else UTC - is a line of its players' "Changes to my record" (D4); one sent into a night already closed is kept
+    // with that night's later changes (D1.1))
+    const zone = g.timeZone ?? 'UTC';
+    await d.db.batch([
+      ...(poolDay(g.playedAt, zone) < poolDay(d.now(), zone)
+        ? [gameChangeStatement(d.db, { gameId: prepared.id, spaceId: a.space.id, kind: 'backdated', actorUserId: who.user.id, role: roleWord(a), amount: 1, now: d.now() })]
+        : []),
+      nightChangesStatement(d.db, { gameIds: [prepared.id], kind: 'added', actorUserId: who.user.id, reason: null, now: d.now() }),
+    ]);
     const settled = await settleRatings(d.db, d.now(), SETTLE_ON_RECORD);
     const row = await findGame(d.db, a.space.id, prepared.id);
     if (!row) throw t.raced();
@@ -1357,9 +1422,60 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
       throw t.raced();
     }
     await t.audit(c, { type: 'game_voided', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: plan.role === 'super', detail: `game:${row.id}` });
+    // (its night closed already: kept with the night's later changes - 2026-12-09, D1.1)
+    await noteNightChanges(d.db, { gameIds: [row.id], kind: 'voided', actorUserId: who.user.id, reason, now: d.now() });
     const settled = await settleRatings(d.db, d.now());
     return c.json({ game: await oneGame(c, (await findGame(d.db, a.space.id, row.id))!, a), ratingsPending: !settled.done });
   });
+
+  // POST /spaces/:spaceId/games/:gameId/change-winner { reason, winners, losers } - ✏️ Change winner… (2026-12-09, the
+  // owner's D1.4: "a new route that voids the game (reason given) and records the corrected copy (same time, same
+  // session, winners/losers swapped as picked). Same rights as a take-back"): every player of the game on one side,
+  // once. Done at once by whoever may take the game back alone - 200 { game: the corrected copy, replaced, ratingsPending }
+  // - else asked for like a take-back: 202 { requested: true, needs } (the approval makes the change). Each player gets
+  // an "edited" line in "Changes to my record"; game_winner_changed in the Activity.
+  app.post('/spaces/:spaceId/games/:gameId/change-winner', async (c) => {
+    const who = await t.signedIn(c);
+    await t.manageLimits(c, who);
+    const a = await t.access(c, who);
+    t.need(a, 'games');
+    const body = await t.input(c, ['reason', 'winners', 'losers']);
+    const reason = readReason(body);
+    const id = param(c, 'gameId');
+    const row = isId(id) ? await findGame(db(c), a.space.id, id) : null;
+    if (!row) throw notFound('game');
+    if (row.voided_at !== null) throw new ApiError(409, 'conflict', 'This game was already taken back.');
+    const d = h.deps(c);
+    const correction = readCorrection(body, (await playersOfGames(d.db, [row.id])).get(row.id) ?? []);
+    const plan = voidPlan(a, row, d.now());
+    if (!plan) throw forbidden();
+    if (plan.kind === 'request') {
+      const asked = await requestVoids(d.db, { spaceId: a.space.id, gameIds: [row.id], actor: a.actor, role: plan.role, needs: plan.needs, reason, now: d.now(), correction: JSON.stringify(correction) });
+      const open = await openVoidRequest(d.db, a.space.id, row.id);
+      if (!open) {
+        t.need(await t.access(c, who), 'games');
+        throw t.raced();
+      }
+      if (asked.length) await t.audit(c, { type: 'game_void_requested', spaceId: a.space.id, actorUserId: who.user.id, detail: `game:${row.id}` });
+      return c.json({ requested: true, needs: open.needs }, 202);
+    }
+    const outcome = await changeWinner(d.db, { game: row, correction, actor: a.actor, reason, role: plan.role, roles: plan.roles, ownOnly: plan.ownOnly, now: d.now(), maxBytes: d.config.spaceQuotaBytes });
+    const copyId = await changedOrThrow(c, who, outcome);
+    await t.audit(c, { type: 'game_winner_changed', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: plan.role === 'super', detail: `game:${copyId}` });
+    const settled = await settleRatings(d.db, d.now());
+    return c.json({ game: await oneGame(c, (await findGame(d.db, a.space.id, copyId))!, a), replaced: row.id, ratingsPending: !settled.done });
+  });
+
+  /** A change of winner's outcome: the corrected copy's id, or the error it means. */
+  async function changedOrThrow(c: Ctx, who: Who, outcome: ChangeWinnerOutcome): Promise<string> {
+    if (outcome.kind === 'ok') return outcome.id;
+    if (outcome.kind === 'full') throw t.limitReached('This Club has as many games as it can hold.');
+    if (outcome.kind === 'quota') throw new ApiError(413, 'quota_exceeded', 'This Club has no room for more games.');
+    if (outcome.kind === 'conflict') throw new ApiError(409, 'conflict', 'That result is stored already at that time: take this game back instead.');
+    if (outcome.kind === 'taken') throw new ApiError(409, 'conflict', 'This game was taken back meanwhile.');
+    t.need(await t.access(c, who), 'games');
+    throw t.raced();
+  }
 
   // POST /spaces/:spaceId/games/void-many { reason, dryRun?, gameIds?, sessionId?, recordedBy?, importId?,
   // beforeClubExisted?, sentAfter?, sentBefore? } - 🗑 a bulk take-back (A12.3: "Take back all N games" of a session;
@@ -1405,6 +1521,8 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
       ...voided.map((id) => ({ type: 'game_voided' as const, spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: directPlan?.role === 'super', detail: `game:${id}` })),
       ...asked.map((id) => ({ type: 'game_void_requested' as const, spaceId: a.space.id, actorUserId: who.user.id, detail: `game:${id}` })),
     ]);
+    // (those of a night closed already: kept with its later changes - 2026-12-09, D1.1)
+    await noteNightChanges(d.db, { gameIds: voided, kind: 'voided', actorUserId: who.user.id, reason, now: d.now() });
     const settled = voided.length ? await settleRatings(d.db, d.now()) : { done: true };
     return c.json({ voided: voided.length, requested: asked.length, skipped: rows.length - voided.length - asked.length, ratingsPending: !settled.done });
   });
@@ -1443,16 +1561,20 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     await t.manageLimits(c, who);
     const a = await t.access(c, who);
     if (!t.can(a, 'owner')) throw forbidden("Only the Club's owner or a super manager puts a game back.");
-    await t.input(c, []);
+    const body = await t.input(c, ['reason']);
     const id = param(c, 'gameId');
     const row = isId(id) ? await findGame(db(c), a.space.id, id) : null;
     if (!row) throw notFound('game');
     if (row.voided_at === null) throw new ApiError(409, 'conflict', "This game wasn't taken back.");
     const d = h.deps(c);
-    if (!(await restoreGame(d.db, { spaceId: a.space.id, gameId: row.id, actor: a.actor, now: d.now(), role: a.role === 'owner' ? 'owner' : 'super' }))) {
+    // (a game of a night closed already says why it's put back - "Later changes need a reason and are listed": 2026-12-09, D1.1)
+    const reason = body.reason === undefined || body.reason === null || body.reason === '' ? null : readReason(body);
+    if (!reason && (await gameNightClosed(d.db, row.id))) throw invalidInput('reason', `Its night is closed: say why the game is put back (1-${MAX_REASON} characters).`);
+    if (!(await restoreGame(d.db, { spaceId: a.space.id, gameId: row.id, actor: a.actor, now: d.now(), role: a.role === 'owner' ? 'owner' : 'super', reason }))) {
       t.need(await t.access(c, who), 'owner');
       throw t.raced();
     }
+    await noteNightChanges(d.db, { gameIds: [row.id], kind: 'restored', actorUserId: who.user.id, reason, now: d.now() });
     await t.audit(c, { type: 'game_restored', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: t.viaSiteManager(a, 'owner'), detail: `game:${row.id}` });
     const settled = await settleRatings(d.db, d.now());
     return c.json({ game: await oneGame(c, (await findGame(d.db, a.space.id, row.id))!, a), ratingsPending: !settled.done });
@@ -1491,6 +1613,34 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     const r = await requestToDecide(c, a);
     const d = h.deps(c);
     const role: VoidRole = a.role === 'owner' ? 'owner' : a.actor.siteManager ? 'super' : 'manager';
+    // ✏️ a change of winner asked for (2026-12-09, D1.4): allowed, the change is made - the corrected copy answered
+    const correction = parseCorrection(r.correction);
+    if (correction) {
+      const game = await findGame(d.db, a.space.id, r.game_id);
+      if (!game || game.voided_at !== null) throw notFound('request');
+      // (the game's players as they are now - a merge since can have changed them: asked again then)
+      const players = (await playersOfGames(d.db, [game.id])).get(game.id) ?? [];
+      const ids = new Set(players.map((p) => p.player_id));
+      const asked = [...correction.winners, ...correction.losers];
+      if (asked.length !== ids.size || !asked.every((pid) => ids.has(pid))) throw new ApiError(409, 'conflict', "The game's players changed since this was asked: ask again.");
+      const outcome = await changeWinner(d.db, {
+        game,
+        correction,
+        actor: a.actor,
+        reason: r.reason,
+        role,
+        roles: r.needs === 'owner' ? ['owner'] : ['owner', 'manager'],
+        ownOnly: false,
+        requestStatus: 'approved',
+        now: d.now(),
+        maxBytes: d.config.spaceQuotaBytes,
+      });
+      const copyId = await changedOrThrow(c, who, outcome);
+      await t.audit(c, { type: 'game_void_approved', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: role === 'super', detail: `game:${r.game_id}` });
+      await t.audit(c, { type: 'game_winner_changed', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: role === 'super', detail: `game:${copyId}` });
+      const settled = await settleRatings(d.db, d.now());
+      return c.json({ game: await oneGame(c, (await findGame(d.db, a.space.id, copyId))!, a), replaced: r.game_id, ratingsPending: !settled.done });
+    }
     const done = await voidGames(d.db, {
       spaceId: a.space.id,
       gameIds: [r.game_id],
@@ -1509,6 +1659,7 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
       throw t.raced();
     }
     await t.audit(c, { type: 'game_void_approved', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: role === 'super', detail: `game:${r.game_id}` });
+    await noteNightChanges(d.db, { gameIds: [r.game_id], kind: 'voided', actorUserId: who.user.id, reason: r.reason, now: d.now() });
     const settled = await settleRatings(d.db, d.now());
     return c.json({ game: await oneGame(c, (await findGame(d.db, a.space.id, r.game_id))!, a), ratingsPending: !settled.done });
   });
@@ -2025,6 +2176,7 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     let skipped = 0;
     let afterUpload = 0;
     let after = -1;
+    const mergeStartedAt = d.now();
     for (;;) {
       const page = await stagedGames(d.db, imp.id, after, 1000);
       if (page.length === 0) break;
@@ -2066,6 +2218,19 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
       newClub: createdClub,
       heldForOwner: held !== null,
     };
+    // (each player's games from the backup - played before today's pool day - one line of their "Changes to my record":
+    // 2026-12-09, D4 "games added with a date before tonight")
+    if (added) {
+      await importChangesStatement(d.db, {
+        spaceId,
+        importId: imp.id,
+        actorUserId: who.user.id,
+        role: roleWord(a),
+        since: mergeStartedAt,
+        before: poolDayStartMs(d.now(), cleanTimeZone(imp.time_zone) ?? 'UTC'),
+        now: d.now(),
+      }).run();
+    }
     await finishImport(d.db, { importId: imp.id, userId: who.user.id, spaceId, result, now: d.now() });
     await t.audit(c, { type: 'import_merged', spaceId, actorUserId: who.user.id, viaSiteManager: t.viaSiteManager(a, 'write'), detail: `import:${imp.id}` });
     const settled = await settleRatings(d.db, d.now());

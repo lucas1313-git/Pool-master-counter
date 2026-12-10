@@ -7,7 +7,7 @@
 // - On fire, decided by Kim: the race-won screen for Jo, "⏹ Interrupted by Kim - on fire"; the
 //   session archived; the Day Report: "Interrupted results by Kim: Jo wins the race to 5 (on fire)";
 // - a new race, 1 – 1, stopped from the board's button, No winner by All players: no race-won screen, the session ends; the Day
-//   Report: "Interrupted results by all players: no winner (race to 5)";
+//   Report: "Race to 5 stopped 1–1 by all players, no winner" (2026-12-09, B3: a stopped tie said with its score);
 // - a tournament (single elimination, 4, race to 2), Ann a rack up: ⋯ More › ⏹ Stop and pick the
 //   winner - Most games won (Ann), by Ben: Ann champion, "⏹ Stopped early by Ben - most games won";
 //   the Day Report: "Interrupted results by Ben: Ann wins the Single Elimination tournament ...";
@@ -135,7 +135,7 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
     await sleep(1200);
     const after = await page.evaluate(() => ({ up: !document.getElementById("milestone-overlay").classList.contains("hidden"), games: JSON.parse(localStorage.getItem("poolMasterCounter.state.v2")).gameHistory.length, banner: document.getElementById("win-banner").textContent }));
     text = await report();
-    check("No winner, by All players: no race-won screen, the session ends; the Day Report: \"Interrupted results by all players: no winner (race to 5)\"", !after.up && after.games === 0 && /stopped/.test(after.banner) && /Interrupted results by all players: no winner \(race to 5\)/.test(text), { after, text: text.slice(0, 1200) });
+    check("No winner, by All players: no race-won screen, the session ends; the Day Report: \"Race to 5 stopped 1–1 by all players, no winner\"", !after.up && after.games === 0 && /stopped/.test(after.banner) && /Race to 5 stopped 1–1 by all players, no winner/.test(text), { after, text: text.slice(0, 1200) });
 
     // ---- a tournament ----
     const tap = async (sel) => { await page.waitForSelector(sel, { visible: true, timeout: 5000 }); await page.click(sel); await sleep(350); };

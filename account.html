@@ -50,6 +50,34 @@
     <div id="playerBody"></div>
   </section>
 
+  <!-- 🌙 Your last night (2026-12-09, the signed-in night test, D3.3: players were never told how their night went):
+       GET /api/account/players/me/nights?limit=1 - the Club, the night, games, wins-losses, races won, rating before →
+       after, best streak, and its games. Hidden with no night yet. The "Your night at Club № …" email links here -->
+  <section class="card" id="nightCard" aria-labelledby="nightTitle" hidden>
+    <h2 id="nightTitle" tabindex="-1" data-i18n="acct.lastNightTitle">🌙 Your last night</h2>
+    <div id="nightBody"></div>
+  </section>
+
+  <!-- 🧾 Changes to my record (2026-12-09, D4): GET /api/account/players/me/changes - games taken back, put back or
+       edited, games added with an earlier date, rating moves over 50 points, being added to or taken off a roster,
+       merged or renamed; each with its Club and who did it, and "🚩 This is wrong" (the super admin is told). Seen when
+       shown (the dot on the scoreboard's 👤 My account goes) -->
+  <section class="card" id="changesCard" aria-labelledby="changesTitle" hidden>
+    <h2 id="changesTitle" tabindex="-1" data-i18n="acct.changesTitle">🧾 Changes to my record</h2>
+    <p class="status" id="changesStatus" role="status" aria-live="polite"></p>
+    <ul class="passkey-list" id="changesList"></ul>
+    <p class="hint" id="changesNone" data-i18n="acct.changesNone" hidden>Nothing has changed on your record in the last 60 days.</p>
+  </section>
+
+  <!-- 📧 Emails we send you (2026-12-09, D3.2 / D4): your night after each night ends, a daily note when your record
+       changed - each can be turned off. GET / POST /api/account/players/me/emails -->
+  <section class="card" id="emailsCard" aria-labelledby="emailsTitle" hidden>
+    <h2 id="emailsTitle" tabindex="-1" data-i18n="acct.emailsTitle">📧 Emails we send you</h2>
+    <p class="status" id="emailsStatus" role="status" aria-live="polite"></p>
+    <label class="check-line"><input type="checkbox" id="emailNight"> <span data-i18n="acct.emailNight">Your night, after each night ends (games, wins and losses, your rating)</span></label>
+    <label class="check-line"><input type="checkbox" id="emailChanges"> <span data-i18n="acct.emailChanges">A note when your record changed (once a day at most)</span></label>
+  </section>
+
   <!-- 📞 the phone number (2026-12-07): an account made before sign-up asked for it gets "Add your phone number",
        with the same notice as sign-up; POST /api/account/phone/change -->
   <section class="card" id="phoneCard" aria-labelledby="phoneTitle" hidden>
@@ -167,6 +195,9 @@
       render(user);
       loadPasskeys();
       loadPlayer();
+      loadNight();
+      loadChanges();
+      loadEmails();
       // (🔒 "Password and security" from the scoreboard's 👤 My account - account.html#security: there once it shows)
       if (location.hash === "#security") {
         $("passwordCard").scrollIntoView({ block: "start" });
@@ -442,6 +473,25 @@
     li.appendChild(el("p", "pk-name", clubLabel(c)));
     li.appendChild(el("p", "pk-meta", (c.member ? T("acct.myPlayerMember", "You're a member of this Club.") : T("acct.myPlayerNotMember", "You're on its roster, not a member.")) +
       (typeof c.playerName === "string" && c.playerName ? " · " + T("acct.myPlayerNameThere", "Your name there: {{name}}", { name: c.playerName }) : "")));
+    // 🔔 the Club's night results by email (2026-12-09, D2.1 - the same choice as the scoreboard's "🔔 Send me the day's
+    // report"): on unless I turned it off; POST /players/me/clubs/:id/report
+    if (typeof c.id === "string" && typeof c.reportEmail === "boolean") {
+      var rl = el("label", "check-line"), rb = el("input");
+      rb.type = "checkbox";
+      rb.checked = c.reportEmail;
+      rl.appendChild(rb);
+      rl.appendChild(el("span", "", T("acct.clubReport", "🔔 Email me this Club's night results")));
+      rb.addEventListener("change", function () {
+        rb.disabled = true;
+        A.api("POST", "players/me/clubs/" + encodeURIComponent(c.id) + "/report", { on: rb.checked }).then(function (r) {
+          rb.disabled = false;
+          if (r.ok) { c.reportEmail = r.data.reportEmail === true; rb.checked = c.reportEmail; playerStatus("ok", c.reportEmail ? ["acct.clubReportOn", "{{club}}'s night results will be emailed to you.", { club: c.name }] : ["acct.clubReportOff", "No more night results from {{club}}.", { club: c.name }]); return; }
+          rb.checked = !rb.checked;
+          playerStatus("error", A.message(r.error));
+        });
+      });
+      li.appendChild(rl);
+    }
     // ("Remove me from this roster" - a Club I'm not a member of: asked first, right there)
     if (c.member === false && typeof c.id === "string") {
       var below = el("div", "pk-actions");
@@ -521,8 +571,149 @@
     return box;
   }
 
+  // ---- 🌙 your last night (2026-12-09, the signed-in night test, D3.3) ----
+  // (the server's numbers; names - the Club's, the players' - are other people's typing: as text only)
+  var night = null;
+  function num(v) { return typeof v === "number" && isFinite(v) ? Math.round(v) : null; }
+  function loadNight() {
+    return A.api("GET", "players/me/nights?limit=1").then(function (r) {
+      if (!r.ok) return; // (a backend without nights: no card)
+      var list = Array.isArray(r.data.nights) ? r.data.nights : [];
+      night = list[0] && typeof list[0] === "object" && list[0].club && typeof list[0].club.name === "string" ? list[0] : null;
+      drawNight();
+      if (location.hash === "#last-night" && night) $("nightCard").scrollIntoView({ block: "start" });
+    });
+  }
+  function drawNight() {
+    var body = $("nightBody");
+    body.textContent = "";
+    $("nightCard").hidden = !night;
+    if (!night) return;
+    var club = clubLabel(night.club);
+    body.appendChild(el("p", "pk-name", T("acct.lastNightClub", "{{club}} - the night of {{day}}", { club: club, day: typeof night.day === "string" ? night.day : "" })));
+    var nums = el("div", "night-numbers");
+    var games = num(night.games) || 0, wins = num(night.wins) || 0, losses = num(night.losses) || 0;
+    nums.appendChild(el("span", "", games === 1 ? T("acct.lastNightGamesOne", "1 game") : T("acct.lastNightGames", "{{n}} games", { n: games })));
+    nums.appendChild(el("span", "", T("acct.lastNightRecord", "{{wins}} won - {{losses}} lost", { wins: wins, losses: losses })));
+    if (num(night.racesWon)) nums.appendChild(el("span", "", num(night.racesWon) === 1 ? T("acct.lastNightRacesOne", "🏆 1 race won") : T("acct.lastNightRaces", "🏆 {{n}} races won", { n: num(night.racesWon) })));
+    if (num(night.ratingBefore) !== null && num(night.ratingAfter) !== null) nums.appendChild(el("span", "", T("acct.lastNightRating", "Rating {{before}} → {{after}}", { before: num(night.ratingBefore), after: num(night.ratingAfter) })));
+    if (num(night.bestStreak) > 1) nums.appendChild(el("span", "", T("acct.lastNightStreak", "🔥 Best streak: {{n}} in a row", { n: num(night.bestStreak) })));
+    body.appendChild(nums);
+    var ul = el("ul", "night-games");
+    (Array.isArray(night.list) ? night.list : []).forEach(function (g) {
+      if (!g || typeof g !== "object") return;
+      var li = el("li");
+      li.appendChild(el("span", g.won ? "won" : "lost", g.won ? T("acct.lastNightWon", "Won") : T("acct.lastNightLost", "Lost")));
+      var names = function (xs) { return (Array.isArray(xs) ? xs : []).filter(function (n) { return typeof n === "string"; }).join(", "); };
+      li.appendChild(el("span", "", T("acct.lastNightAgainst", "against {{names}}", { names: names(g.opponents) }) + (names(g.teammates) ? " · " + T("acct.lastNightWith", "with {{names}}", { names: names(g.teammates) }) : "")));
+      var meta = [];
+      if (typeof g.playedAt === "number") meta.push(when(g.playedAt, true));
+      if (typeof g.gameLabel === "string" && g.gameLabel) meta.push(g.gameLabel);
+      if (num(g.delta) !== null && num(g.delta) !== 0) meta.push((g.delta > 0 ? "▲" : "▼") + Math.abs(num(g.delta)));
+      if (meta.length) li.appendChild(el("span", "pk-meta", meta.join(" · ")));
+      ul.appendChild(li);
+    });
+    if (ul.firstChild) body.appendChild(ul);
+  }
+
+  // ---- 🧾 changes to my record (2026-12-09, D4) ----
+  var changes = { list: [], loaded: false };
+  var changesStatus = function (kind, w) { $("changesStatus").className = "status " + kind; A.say($("changesStatus"), w); };
+  function loadChanges() {
+    return A.api("GET", "players/me/changes").then(function (r) {
+      if (!r.ok || !r.data.player) return; // (no player linked, or a backend without it: no card)
+      changes.list = (Array.isArray(r.data.changes) ? r.data.changes : []).filter(function (c) { return c && typeof c.kind === "string" && c.club && typeof c.club.name === "string"; });
+      changes.loaded = true;
+      drawChanges();
+      if (location.hash === "#changes") $("changesCard").scrollIntoView({ block: "start" });
+      // (shown: seen - the dot on the scoreboard's 👤 My account goes)
+      if (r.data.unseen > 0) A.api("POST", "players/me/changes/seen", {});
+    });
+  }
+  // a game in a line: "Ana beat Bo" (its sides as the server names them)
+  function gameLine(g) {
+    if (!g || typeof g !== "object") return "";
+    var side = function (xs) { return (Array.isArray(xs) ? xs : []).map(function (p) { return p && typeof p.name === "string" ? p.name : ""; }).filter(Boolean).join(", "); };
+    return T("acct.changeGame", "{{winners}} beat {{losers}}", { winners: side(g.winners), losers: side(g.losers) });
+  }
+  function changeWords(c) {
+    var d = c.detail && typeof c.detail === "object" ? c.detail : {}, game = gameLine(c.game);
+    switch (c.kind) {
+      case "voided": return T("acct.changeVoided", "A game was taken back: {{game}}", { game: game });
+      case "restored": return T("acct.changeRestored", "A game was put back: {{game}}", { game: game });
+      case "edited": return T("acct.changeEdited", "A game's winner was changed: {{game}} → {{now}}", { game: game, now: gameLine(d.corrected) });
+      case "backdated": return num(d.games) > 1 ? T("acct.changeBackdatedMany", "{{n}} games were added with an earlier date", { n: num(d.games) }) : T("acct.changeBackdated", "A game was added with an earlier date: {{game}}", { game: game });
+      case "rating_jump": return T("acct.changeRatingJump", "Your rating moved {{delta}} points in one game: {{game}}", { delta: (num(d.delta) > 0 ? "+" : "") + (num(d.delta) || 0), game: game });
+      case "roster_added": return T("acct.changeRosterAdded", "You were put on the roster");
+      case "roster_removed": return T("acct.changeRosterRemoved", "You were taken off the roster");
+      case "merged": return T("acct.changeMerged", "{{from}} was merged into you", { from: typeof d.fromName === "string" ? d.fromName : "" });
+      case "unmerged": return T("acct.changeUnmerged", "A merge was undone: {{from}} is apart from you again", { from: typeof d.fromName === "string" ? d.fromName : "" });
+      case "renamed": return T("acct.changeRenamed", "You were renamed {{old}} → {{new}}", { old: typeof d.oldName === "string" ? d.oldName : "", "new": typeof d.newName === "string" ? d.newName : "" });
+      default: return T("acct.changeOther", "Your record changed");
+    }
+  }
+  function drawChanges() {
+    if (!changes.loaded) return;
+    var ul = $("changesList");
+    ul.textContent = "";
+    $("changesCard").hidden = false;
+    $("changesNone").hidden = changes.list.length > 0;
+    changes.list.forEach(function (c) {
+      var li = el("li", "passkey");
+      var head = el("p", "pk-name", changeWords(c));
+      if (c["new"]) { head.appendChild(document.createTextNode(" ")); head.appendChild(el("span", "badge change-new", T("acct.changeNewBadge", "New"))); }
+      li.appendChild(head);
+      var who = c.actor && typeof c.actor.name === "string" && c.actor.name ? c.actor.name : null;
+      li.appendChild(el("p", "pk-meta", [clubLabel(c.club), who ? T("acct.changeBy", "by {{name}}", { name: who }) : T("acct.changeBySystem", "by the Club's server"), typeof c.at === "number" ? when(c.at, true) : ""]
+        .concat(typeof c.reason === "string" && c.reason && !/^(board|held):/.test(c.reason) ? [T("acct.changeWhy", "why: {{reason}}", { reason: c.reason })] : []).filter(Boolean).join(" · ")));
+      var row = el("div", "pk-actions");
+      if (c.disputed) row.appendChild(el("span", "badge warn", T("acct.changeDisputed", "🚩 You said this is wrong: the site's admin is told")));
+      else if (typeof c.id === "number" || typeof c.id === "string") {
+        var flag = button("secondary small danger", "acct.changeDispute", "🚩 This is wrong", function () {
+          if (flag.disabled) return;
+          flag.disabled = true;
+          A.api("POST", "players/me/changes/" + encodeURIComponent(String(c.id)) + "/dispute", {}).then(function (r) {
+            flag.disabled = false;
+            if (r.ok) { c.disputed = true; drawChanges(); changesStatus("ok", ["acct.changeDisputedNow", "Thanks: the site's admin will look at it."]); return; }
+            changesStatus("error", A.message(r.error));
+          });
+        });
+        row.appendChild(flag);
+      }
+      li.appendChild(row);
+      ul.appendChild(li);
+    });
+  }
+
+  // ---- 📧 emails we send you (2026-12-09, D3.2 / D4) ----
+  function loadEmails() {
+    return A.api("GET", "players/me/emails").then(function (r) {
+      if (!r.ok) return;
+      $("emailNight").checked = r.data.nightEmail !== false;
+      $("emailChanges").checked = r.data.changesEmail !== false;
+      $("emailsCard").hidden = false;
+      if (location.hash === "#emails") $("emailsCard").scrollIntoView({ block: "start" });
+    });
+  }
+  [["emailNight", "nightEmail"], ["emailChanges", "changesEmail"]].forEach(function (pair) {
+    var box = $(pair[0]);
+    box.addEventListener("change", function () {
+      var body = {};
+      body[pair[1]] = box.checked;
+      box.disabled = true;
+      A.api("POST", "players/me/emails", body).then(function (r) {
+        box.disabled = false;
+        var s = $("emailsStatus");
+        if (r.ok) { box.checked = r.data[pair[1]] !== false; s.className = "status ok"; A.say(s, ["acct.emailsSaved", "Saved."]); return; }
+        box.checked = !box.checked;
+        s.className = "status error";
+        A.say(s, A.message(r.error));
+      });
+    });
+  });
+
   // (dates and the words written here, again in the user's language once its file is in)
-  A.onLanguage = function () { drawPasskeys(); drawPlayer(); };
+  A.onLanguage = function () { drawPasskeys(); drawPlayer(); drawNight(); drawChanges(); };
 
   $("signOutBtn").addEventListener("click", function () {
     var b = $("signOutBtn");

@@ -179,7 +179,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await page.click("#btn-end-night-share");
   await sleep(900);
   const frReport = await page.evaluate(() => (window.__shares[window.__shares.length - 1] || {}).text || "");
-  check("...🌙 End night's share in French: \"Kim bat Jo\", the game log titled in French - no \"def.\", \"won\" or \"Game Log\"", /Kim bat Jo/.test(frReport) && /Journal des parties|JOURNAL DES PARTIES|Détail des parties|DÉTAIL DES PARTIES/.test(frReport) && !/ def\. | won |Game Log|No games/.test(frReport), frReport.slice(0, 900));
+  check("...🌙 End night's share in French: \"Kim bat Jo\", the game log titled in French (“Résultats par affrontement” since 2026-12-09, B3) - no \"def.\", \"won\" or \"Game Log\"", /Kim bat Jo/.test(frReport) && /Résultats par affrontement|RÉSULTATS PAR AFFRONTEMENT/.test(frReport) && !/ def\. | won |Game Log|No games/.test(frReport), frReport.slice(0, 900));
 
   // ---- camera.html in French ----
   const cam = await browser.newPage();

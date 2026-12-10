@@ -1841,7 +1841,17 @@ export type SpaceEventType =
   | 'account_disabled'
   | 'account_enabled'
   | 'account_no_new_clubs'
-  | 'account_new_clubs_allowed';
+  | 'account_new_clubs_allowed'
+  // 🌙 2026-12-09, the end of the evening (migration 0018 - src/nights.ts, src/night-events.ts):
+  /** a night closed (detail "session:<id>" - "session:<id>;auto" when the 5 a.m. boundary closed it, with no actor),
+   * opened again (its reason in night_changes), its results emailed to the Club's players */
+  | 'session_closed'
+  | 'session_reopened'
+  | 'night_emailed'
+  /** ✏️ a game's winner changed (detail "game:<the corrected copy's id>": the game it replaced, why - read from the games) */
+  | 'game_winner_changed'
+  /** 🚩 "This is wrong" on a line of a player's record (detail "change:<record_changes id>"; target_player_id: the player) */
+  | 'record_disputed';
 
 export interface SpaceEvent {
   type: SpaceEventType;
