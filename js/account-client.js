@@ -106,6 +106,9 @@
           if (typeof data.message === "string") err.message = data.message;
           if (typeof data.field === "string") err.field = data.field;
           if (typeof data.retryAfter === "number") err.retryAfter = data.retryAfter;
+          // (🔤 2026-12-09: why a name was refused - reason "mixed_scripts" -, and the roster name it looks like - like)
+          if (typeof data.reason === "string" && /^[a-z_]{1,40}$/.test(data.reason)) err.reason = data.reason;
+          if (typeof data.like === "string") err.like = data.like.slice(0, 80);
         } else if (res.status === 429) err = { error: "rate_limited" };
         else if (res.status === 500) err = { error: "server_error" };
         else err = { error: "unavailable" };
