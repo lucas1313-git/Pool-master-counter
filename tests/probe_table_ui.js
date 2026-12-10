@@ -11,7 +11,7 @@
 //   above Cancel; "Bob" typed first sits on card ①; the same group tonight keeps Winner Stays and its line, but Dee,
 //   gone home, stays home; last week's board: no line carried over; Straight Pool from its chip: to 100 points;
 // - ⏹ Stop the race at 1–1: "No winner" picked first; "Most games won" picked anyway: "⏹ Stopped 1–1: no winner", no
-//   trophy, 0–0, one line in the Day Report ("Stopped 1–1: no winner (race to 5)"); a team race won: "… win the race";
+//   trophy, 0–0, one line in the Day Report ("Stopped 1–1: no winner (race to 5)"); a team race won: "Denis & Raf win …" (not "wins");
 // - − on a card with no win just after a Winner Stays rack: "Nothing to take back for Cy - ↩ Undo the last rack?" -
 //   Ann and Bob back at the table, Cy first in line, 0–0; the same with the page reloaded and ↩'s snapshots gone;
 // - ✏️ Fix a score at 390 px: no word broken ("Marc-André", "Jean-Christophe Tremblay"), Zoe under "🏠 Gone home",
@@ -399,7 +399,7 @@ async function signUpConfirmed(email) {
       await teams.evaluate(() => [...document.querySelectorAll("#scoreboard .team-card")][0].querySelector(".card-plus-zone .btn-ball.plus").click());
       await sleep(1500);
       const head = await teams.evaluate(() => document.getElementById("milestone-headline").textContent);
-      check("a team's race won: “" + head + "” (win, not wins)", /Denis & Raf win the race to 2!/.test(head), head);
+      check("a team's race won: “" + head + "” (win, not wins)", /Denis & Raf win\b/.test(head) && !/\bwins\b/.test(head), head);
     }
 
     // ==== ➖ C7.2: − on a card with no win, just after a Winner Stays rack ====
