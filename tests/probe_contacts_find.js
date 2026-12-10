@@ -367,10 +367,11 @@ async function signUpConfirmed(name, email) {
     const appLayout = await a.evaluate(() => {
       const input = document.getElementById("contact-sheet-find"), list = document.getElementById("contact-sheet-list"), panel = document.getElementById("contact-sheet-controls-panel");
       return { label: document.querySelector('label[for="contact-sheet-find"]').textContent, placeholder: input.placeholder, type: input.type,
-        between: !!(panel.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING) && !!(input.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING) && input.parentNode.nextElementSibling === list,
+        // (B6, 2026-12-09: 🔎 Find and the list first - the ticked count between them - the panel with ➕ and More… after)
+        between: !!(input.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING) && !!(input.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING) && input.parentNode.nextElementSibling.nextElementSibling === list && !!(list.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING),
         all: document.querySelectorAll("#contact-sheet-list > li.contact-sheet-row").length, count: document.getElementById("contact-sheet-find-count").textContent };
     });
-    check("📇 the Contact sheet: “🔎 Find” right at the top of the list (“Name, email or phone”), every row shown, no count while it's empty",
+    check("📇 the Contact sheet: “🔎 Find” first, right over the list (“Name, email or phone”), every row shown, no count while it's empty",
       appLayout.label === "🔎 Find" && appLayout.placeholder === "Name, email or phone" && appLayout.type === "search" && appLayout.between && appLayout.all === 7 && appLayout.count === "", appLayout);
     await a.click("#contact-sheet-find");
     await a.keyboard.type("zoe");
@@ -390,6 +391,7 @@ async function signUpConfirmed(name, email) {
     srows = await sheetFind("bob");
     const sheetTicked = () => a.evaluate(() => [...document.querySelectorAll("#contact-sheet-list > li.contact-sheet-row")].filter((li) => li.querySelector("input[type=checkbox]").checked).map((li) => li.dataset.name).sort());
     const summary = () => a.evaluate(() => document.getElementById("contact-sheet-selected-summary").textContent);
+    await a.evaluate(() => { document.getElementById("contact-sheet-more").open = true; }); // (📇 the bulk actions folded under More… - B6)
     await a.click("#btn-contact-sheet-select-all");
     await sleep(200);
     let st = await sheetTicked();
@@ -399,9 +401,11 @@ async function signUpConfirmed(name, email) {
     st = await sheetTicked();
     let sum = await summary();
     check("…“ana”, Ana María ticked: the two Bobs stay ticked, hidden - “3 selected 2 of them hidden by 🔎 Find.”", st.join() === "Ana María,Bob Martin,Bobby Tables" && sum === "3 selected 2 of them hidden by 🔎 Find.", { st, sum });
+    await a.evaluate(() => { document.getElementById("contact-sheet-more").open = true; }); // (📇 the bulk actions folded under More… - B6)
     await a.click("#btn-contact-sheet-select-all");
     await sleep(200);
     check("…✅ Select All with every row shown ticked: none selected", (await sheetTicked()).length === 0 && (await summary()) === "0 selected", { st: await sheetTicked(), sum: await summary() });
+    await a.evaluate(() => { document.getElementById("contact-sheet-more").open = true; }); // (📇 the bulk actions folded under More… - B6)
     await a.click("#btn-contact-sheet-select-all");
     await sleep(200);
     st = await sheetTicked();
@@ -471,6 +475,7 @@ async function signUpConfirmed(name, email) {
     check("…🔎 “5550103333”: Moe - his roster's “+1 555 010 3333”", srows.join() === "Moe Roster", srows);
     srows = await sheetFind("roster");
     check("…🔎 “roster”: Mia and Moe", srows.slice().sort().join() === "Mia Roster,Moe Roster" && (await sheetCount()) === "2 of " + clubShown.length + " shown", { srows, count: await sheetCount() });
+    await a.evaluate(() => { document.getElementById("contact-sheet-more").open = true; }); // (📇 the bulk actions folded under More… - B6)
     await a.click("#btn-contact-sheet-select-all");
     await sleep(200);
     st = await sheetTicked();
@@ -479,7 +484,9 @@ async function signUpConfirmed(name, email) {
     check("…🔎 “zoe” with Find Night shown: nobody (Zoë isn't one of its players)", srows.length === 0, srows);
     srows = await sheetFind("");
     check("…emptied: every one of Find Night's players again", srows.length === clubShown.length, { srows, clubShown });
-    const leftOnDevice = await a.evaluate(() => { const keys = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (/Moe Roster/.test(localStorage.getItem(k) || "")) keys.push(k); } return keys; });
+    // (the board's own roster cache of the Club it plays for - names and ids, no contact details, read afresh at each start
+    // since 2026-12-09's "the board trusts the Club" - is by design; nothing else may keep Moe, nothing his email)
+    const leftOnDevice = await a.evaluate(() => { const keys = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i), v = localStorage.getItem(k) || ""; if ((/Moe Roster/.test(v) && k !== "poolMasterCounter.clubRoster.v1") || /moe\.roster@example\.com/.test(v)) keys.push(k); } return keys; });
     check("…finding wrote nothing on this device (Moe, only on the roster, in none of its storage)", leftOnDevice.length === 0, leftOnDevice);
 
     check("no page errors", errors.length === 0, errors);
