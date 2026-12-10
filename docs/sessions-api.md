@@ -403,8 +403,10 @@ one **document** of the space: a key and a JSON value.
   deleted or never was (it isn't even looked up). A big value's parts (`<key>:part:<gen>:<i>`) start
   with their key, so they're managers-only too. It follows the role on every request: a player made a
   manager reads them from the next request; a manager made a player stops. The app keeps
-  `private:poolMasterCounter.contacts.v1`, `private:idb:pmc-big:cameraEnrollments` and
-  `private:idb:pmc-big:resetSnapshots` (Recover Data copies: deleted players' game logs) there.
+  `private:poolMasterCounter.contacts.v1` and `private:idb:pmc-big:resetSnapshots` (Recover Data
+  copies: deleted players' game logs) there - and kept `private:idb:pmc-big:cameraEnrollments` (the
+  camera's player samples) until player recognition was removed on 2026-12-10: no longer written or
+  read; a session's old copy stays until deleted.
   What a player can still tell: the space's `seq`, `sizeBytes` and `docCount` count these documents
   too - that there's data they can't read, never which keys or what's in them.
 - **JavaScript's reserved names are refused too** (same answer): a key containing `__proto__`, or one
