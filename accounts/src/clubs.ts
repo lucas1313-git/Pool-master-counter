@@ -485,16 +485,37 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
   async function playerSummary(c: Ctx, who: Who, player: PlayerRow, scope: 'all' | string[]) {
     const clubs = await clubsOfPlayer(db(c), player.id, scope === 'all' ? null : scope);
     const r = await ratingOf(db(c), player.id);
+    // (my own player: which of its Clubs I'm a member of, and the ones I left - the player page's "(left)" beside a Club,
+    // "(not on the roster)" from `active`: 2026-12-09, the signed-in night test - "after leaving a Club or being taken
+    // off its roster, the player page still says 'Plays in' it")
+    const mine = player.user_id === who.user.id ? await myClubStanding(c, who.user.id) : null;
     return {
       playerId: player.id,
       // (the name they go by in the caller's own Club when the caller sees only their Clubs: display_name is the name
       // they were first added under - perhaps by another Club, whose naming isn't the caller's to read)
       name: scope === 'all' ? player.display_name : (clubs[0]?.name ?? null),
       ...ratingJson(r.rating, r.games),
-      clubs: clubs.map((x) => ({ id: x.space_id, name: x.space_name, serial: formatSerial(x.serial), playerName: x.name, active: x.active === 1 })),
+      clubs: clubs.map((x) => ({
+        id: x.space_id,
+        name: x.space_name,
+        serial: formatSerial(x.serial),
+        playerName: x.name,
+        active: x.active === 1,
+        ...(mine ? { member: mine.member.has(x.space_id), left: !mine.member.has(x.space_id) && mine.left.has(x.space_id) } : {}),
+      })),
       me: player.user_id === who.user.id,
       ...((await seesContact(c, who, player.id)) ? { contact: { email: player.email_norm, phone: player.phone_norm } } : {}),
     };
+  }
+
+  /** The Clubs I'm a member of, and the ones I left (my own `member_left` in their trail) - see playerSummary. */
+  async function myClubStanding(c: Ctx, userId: string): Promise<{ member: Set<string>; left: Set<string> }> {
+    const member = new Set((await listMySpaces(db(c), userId)).map((s) => s.id));
+    const { results } = await db(c)
+      .prepare("SELECT DISTINCT space_id FROM space_events WHERE actor_user_id = ?1 AND type = 'member_left' AND space_id IS NOT NULL LIMIT 500")
+      .bind(userId)
+      .all<{ space_id: string }>();
+    return { member, left: new Set(results.map((x) => x.space_id)) };
   }
 
   // ---- a Club's roster -----------------------------------------------------------------------
@@ -863,9 +884,9 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
           : null,
       });
     }
+    // (each Club's member / left come from playerSummary - my own player)
     const summary = await playerSummary(c, who, player, 'all');
-    const mine = new Set((await listMySpaces(db(c), who.user.id)).map((s) => s.id));
-    return c.json({ player: { ...summary, clubs: summary.clubs.map((x) => ({ ...x, member: mine.has(x.id) })) }, suggestion: null });
+    return c.json({ player: summary, suggestion: null });
   });
 
   // GET /players/me/changes - "Changes to my record" (finding D4; 2026-12-09, the signed-in night test: a rival's real
@@ -2244,7 +2265,12 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     const q = (c.req.query('q') ?? '').trim().slice(0, 80);
     const limit = t.queryInt(c, 'limit', 100, 1, 200);
     const after = t.decodeCursor(c, 'ss') as [string, string] | null;
-    const { players, clubs } = await adminListPlayers(db(c), { q, after, limit });
+    // (the filters of 👥 Every player - 2026-12-09: a Club, no contact, no games, added in the last 24 h)
+    const clubParam = c.req.query('club') ?? '';
+    const club = isSpaceId(clubParam) ? clubParam : null;
+    const flag = (name: string) => c.req.query(name) === '1';
+    const since = flag('recent') ? now(c) - 24 * 60 * 60 * 1000 : null;
+    const { players, clubs } = await adminListPlayers(db(c), { q, after, limit, club, noContact: flag('noContact'), noGames: flag('noGames'), since });
     const byPlayer = new Map<string, AdminPlayerClubRow[]>();
     for (const r of clubs) byPlayer.set(r.player_id, [...(byPlayer.get(r.player_id) ?? []), r]);
     const last = players[players.length - 1];
@@ -2257,6 +2283,8 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
         rating: p.rating,
         games: p.games ?? 0,
         clubs: (byPlayer.get(p.id) ?? []).map((r) => ({ id: r.space_id, name: r.space_name, serial: formatSerial(r.serial), rosterName: r.name, active: r.active === 1 })),
+        addedAt: p.created_at,
+        addedBy: p.added_by_name || p.added_by_email || null,
       })),
       cursor: players.length === limit && last ? t.encodeCursor([last.name_key, last.id]) : null,
     });

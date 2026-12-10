@@ -126,6 +126,18 @@
   }
   function day(ms) { return fmt(ms, { year: "numeric", month: "short", day: "numeric" }); }
   function moment(ms) { return fmt(ms, { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); }
+  // one date per game, its pool night's (2026-12-09, the signed-in night test: "dates appear twice and disagree" - a game
+  // at 3:24 AM on Dec 9 belongs to the night of Dec 8): "Night of Tue, Dec 8 · 3:24 AM" - the 5 a.m. rule, as everywhere
+  function nightVars(ms) {
+    if (typeof ms !== "number" || !isFinite(ms)) return null;
+    var n = new Date(ms);
+    if (n.getHours() < 5) n.setDate(n.getDate() - 1);
+    return { day: fmt(n.getTime(), { weekday: "short", month: "short", day: "numeric" }), time: fmt(ms, { hour: "numeric", minute: "2-digit" }) };
+  }
+  function night(node, ms) {
+    var v = nightVars(ms);
+    return v ? say(node, "manage.nightOf", "Night of {{day}} · {{time}}", v) : node;
+  }
   // a pool day as the server keeps it ("2026-12-05": a day session's, 5 a.m. to 5 a.m.) - that date, whatever the zone
   function poolDay(s) {
     var m = typeof s === "string" ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(s) : null;
@@ -417,9 +429,10 @@
     member_role_changed: { "player->manager": ["manage.evMadeManager", "{{actor}} made {{target}} a manager"], "manager->player": ["manage.evMadePlayer", "{{actor}} made {{target}} a player"],
       "player->starter": ["manage.evMadeStarter", "{{actor}} made {{target}} a 🎱 game starter"], "manager->starter": ["manage.evMadeStarter", "{{actor}} made {{target}} a 🎱 game starter"],
       "starter->manager": ["manage.evMadeManager", "{{actor}} made {{target}} a manager"], "starter->player": ["manage.evMadePlayer", "{{actor}} made {{target}} a player"] },
-    request_created: { join: ["manage.evAskedJoin", "{{actor}} asked to join"], manager: ["manage.evAskedManager", "{{actor}} asked to be a manager"] },
-    request_approved: { join: ["manage.evApprovedJoin", "{{actor}} let {{target}} join"], manager: ["manage.evApprovedManager", "{{actor}} made {{target}} a manager, as asked"] },
-    request_denied: { join: ["manage.evDeniedJoin", "{{actor}} turned down {{target}}'s request to join"], manager: ["manage.evDeniedManager", "{{actor}} turned down {{target}}'s request to be a manager"] },
+    // (🎱 "Ask to be a game starter" - 2026-12-09)
+    request_created: { join: ["manage.evAskedJoin", "{{actor}} asked to join"], manager: ["manage.evAskedManager", "{{actor}} asked to be a manager"], starter: ["manage.evAskedStarter", "{{actor}} asked to be a 🎱 game starter"] },
+    request_approved: { join: ["manage.evApprovedJoin", "{{actor}} let {{target}} join"], manager: ["manage.evApprovedManager", "{{actor}} made {{target}} a manager, as asked"], starter: ["manage.evApprovedStarter", "{{actor}} made {{target}} a 🎱 game starter, as asked"] },
+    request_denied: { join: ["manage.evDeniedJoin", "{{actor}} turned down {{target}}'s request to join"], manager: ["manage.evDeniedManager", "{{actor}} turned down {{target}}'s request to be a manager"], starter: ["manage.evDeniedStarter", "{{actor}} turned down {{target}}'s request to be a 🎱 game starter"] },
     invite_created: { player: ["manage.evInvitedPlayer", "{{actor}} invited someone by email as a player"], manager: ["manage.evInvitedManager", "{{actor}} invited someone by email as a manager"], starter: ["manage.evInvitedStarter", "{{actor}} invited someone by email as a 🎱 game starter"] },
     club_player_added: { "new": ["manage.evPlayerAddedNew", "{{actor}} added a new player to the roster"], existing: ["manage.evPlayerAddedExisting", "{{actor}} added a known player to the roster"], auto: ["manage.evPlayerAddedAuto", "{{actor}} added a player matched by email and phone"] },
     // (🚪 2026-12-09: "New members by code need approval")
@@ -988,6 +1001,52 @@
     return attempt(3);
   }
 
+  // ---- ✉️ the addresses this device typed for invitations (2026-12-09, the signed-in night test: every waiting invitation
+  // read "l***@gmail.com") - kept here, on the inviter's own device, by invitation, and shown under "Invitations waiting"
+  // to whoever typed them (they know them already). Never sent anywhere: the database keeps only a hash and the masked
+  // hint. Forgotten once the invitation isn't listed any more, or after 15 days ----
+  var TYPED_KEY = "pmcSpaces.typedInvites.v1";
+  function typedInvites() {
+    try {
+      var v = JSON.parse(localStorage.getItem(TYPED_KEY) || "{}");
+      return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+    } catch (e) { return {}; }
+  }
+  function keepTyped(all) {
+    try { localStorage.setItem(TYPED_KEY, JSON.stringify(all)); } catch (e) {}
+  }
+  function rememberTyped(spaceId, invite, email) {
+    if (!invite || !isId(invite.id) || typeof email !== "string" || !email) return;
+    var all = typedInvites(), cut = Date.now() - 15 * 86400000;
+    Object.keys(all).forEach(function (k) { if (!all[k] || !(all[k].at > cut)) delete all[k]; });
+    all[invite.id] = { space: spaceId, email: email.slice(0, 254), at: Date.now() };
+    keepTyped(all);
+  }
+  // (the ones of this Club no longer waiting: forgotten)
+  function forgetTypedExcept(spaceId, ids) {
+    var all = typedInvites(), changed = false;
+    Object.keys(all).forEach(function (k) { if (all[k] && all[k].space === spaceId && ids.indexOf(k) === -1) { delete all[k]; changed = true; } });
+    if (changed) keepTyped(all);
+  }
+
+  // a game's score as a line (2026-12-09, the signed-in night test: team racks read "0–0" - a team game's players have no
+  // points of their own): a team rack "1–0", or the race score at that rack ("3–1", "5–3, race won") when its race tally
+  // came with it; one against one, the points as sent
+  function gameScore(game) {
+    var w = Array.isArray(game.winners) ? game.winners : [], l = Array.isArray(game.losers) ? game.losers : [];
+    if (!w[0] || !l[0]) return "";
+    if (game.isTeam) {
+      var tally = game.details && game.details.raceTally && typeof game.details.raceTally === "object" ? game.details.raceTally : null;
+      var most = function (side) {
+        return side.reduce(function (m, p) { return Math.max(m, tally && p && typeof tally[p.name] === "number" ? tally[p.name] : -1); }, -1);
+      };
+      var a = most(w), b = most(l);
+      if (Number(game.raceTarget) > 1 && a > 0 && b >= 0) return game.wonRace ? T("manage.scoreRaceWon", "{{score}}, race won", { score: a + "–" + b }) : a + "–" + b;
+      return "1–0";
+    }
+    return typeof w[0].score === "number" && typeof l[0].score === "number" ? w[0].score + "–" + l[0].score : "";
+  }
+
   // ---- one session: its people, requests, invitations, code, settings and activity ----
   // opts: { prefix, back: [key, english], viewPath(id), eventsPath(id, before), restorePath(id) (admin),
   //   onBack(), onGone(), onLeft(name), onDeleted(name) }
@@ -1153,7 +1212,9 @@
       var sn = serial(v.serial);
       serialLine.hidden = !sn;
       if (sn) say(serialText, "manage.serialLabel", "Club № {{serial}}", { serial: sn });
-      if (sn && typeof v.gamesBytes === "number" && typeof v.quotaBytes === "number" && v.quotaBytes > 0) say(serialUse, "manage.gamesUse", "games: {{used}} of {{quota}}", { used: bytes(v.gamesBytes), quota: bytes(v.quotaBytes) });
+      // (the room its games take - its owner, managers and super managers only: 2026-12-09, the signed-in night test -
+      // "players see 'games: 0 KB of 50 MB'")
+      if (sn && c.members && typeof v.gamesBytes === "number" && typeof v.quotaBytes === "number" && v.quotaBytes > 0) say(serialUse, "manage.gamesUse", "games: {{used}} of {{quota}}", { used: bytes(v.gamesBytes), quota: bytes(v.quotaBytes) });
       else { serialUse.__mt = null; serialUse.textContent = ""; }
       clear(facts);
       if (c.role) add(facts, roleBadge(c.role));
@@ -1182,7 +1243,8 @@
       renderActivity(v, c);
     }
 
-    // -- you: what your role lets you do; ask to be a manager; leave --
+    // -- you: what your role lets you do; my requests waiting (Take back…); ask to be a 🎱 game starter or a manager;
+    // off the player list ("ask a manager"); leave --
     function renderYou(v, c) {
       var b = B.you, body = clear(b.body);
       b.sec.hidden = false;
@@ -1195,6 +1257,10 @@
       body.appendChild(line);
       if (v.me && typeof v.me.playerName === "string" && v.me.playerName) {
         body.appendChild(sentence(el("p", "help"), "manage.yourPlayerName", "On the scoreboard you're {{name}}.", { name: who(v.me.playerName) }));
+      }
+      // (a member off the Club's player list - 2026-12-09, the signed-in night test)
+      if ((c.role === "player" || c.role === "starter") && v.me && v.me.onRoster === false && !c.dead) {
+        body.appendChild(say(el("p", "hint not-on-roster"), "manage.notOnRoster", "You're a member but not on this Club's player list - ask a manager to add you."));
       }
       if (c.dead) return;
       // 🤝 the Club offered to me (a hand-over waits for my Accept): who offers it - their name when this view lists
@@ -1224,8 +1290,42 @@
         offer.appendChild(orow);
         body.appendChild(offer);
       }
+      // (my own requests waiting here - "Your request is waiting - Take back…", after a reload too: 2026-12-09, the
+      // signed-in night test; a role already asked for isn't offered again)
+      var asked = {};
+      (v.me && Array.isArray(v.me.requests) ? v.me.requests : []).forEach(function (q) {
+        if (!q || !isId(q.id)) return;
+        asked[q.kind] = true;
+        var box = el("div", "offer my-request");
+        box.appendChild(q.kind === "starter"
+          ? say(el("p"), "manage.myRequestStarter", "⏳ Your request to be a 🎱 game starter is waiting (asked {{date}}). The owner or a manager answers it.", { date: day(q.createdAt) })
+          : q.kind === "manager" ? say(el("p"), "manage.myRequestManager", "⏳ Your request to be a manager is waiting (asked {{date}}). The owner or a super manager answers it.", { date: day(q.createdAt) })
+            : say(el("p"), "manage.myRequestJoin", "⏳ Your request to join is waiting (asked {{date}}).", { date: day(q.createdAt) }));
+        var brow = el("div", "row-actions");
+        var take = button("small-btn danger", "manage.takeBack", "Take back…");
+        take.addEventListener("click", function () {
+          confirmBox(brow, {
+            words: ["manage.myRequestTakeBackConfirm", "Take back your request? You can ask again later."],
+            yes: ["manage.cancelYes", "Take it back"],
+            onYes: function () { return change(take, "you", "POST", path("spaces", "requests", q.id, "cancel"), {}, ["manage.cancelled", "Request taken back."]); }
+          });
+        });
+        brow.appendChild(take);
+        box.appendChild(brow);
+        body.appendChild(box);
+      });
       var row = el("div", "row-actions");
-      if (c.role === "player" || c.role === "starter") {
+      // (🎱 a player asks to start and score the Club's games - the owner or a manager answers: 2026-12-09, the signed-in
+      // night test - "A player can't score, and can only ask to be a manager")
+      if (c.role === "player" && !asked.starter) {
+        var askStarter = button("small-btn", "manage.askStarter", "Ask to be a 🎱 game starter");
+        askStarter.addEventListener("click", function () {
+          change(askStarter, "you", "POST", path("spaces", id, "request-manager"), { kind: "starter" }, ["manage.askedStarter", "Your request is waiting for the owner or a manager."], "manager");
+        });
+        row.appendChild(askStarter);
+      }
+      // (a game starter may ask to be a manager too - the server said "You already manage this Club" before)
+      if ((c.role === "player" || c.role === "starter") && !asked.manager) {
         var ask = button("small-btn", "manage.askManager", "Ask to be a manager");
         ask.addEventListener("click", function () {
           change(ask, "you", "POST", path("spaces", id, "request-manager"), {}, ["manage.askedManager", "Your request is waiting for the owner or a super manager."], "manager");
@@ -1236,7 +1336,8 @@
         var leave = button("small-btn danger", "manage.leave", "Leave this Club…");
         leave.addEventListener("click", function () {
           confirmBox(row, {
-            words: ["manage.leaveConfirm", "Leave {{name}}? To come back you'll need the invite code or a new invitation.", { name: who(v.name) }],
+            // (2026-12-09, the signed-in night test: what leaving does to one's games, said first)
+            words: ["manage.leaveConfirm", "Leave {{name}}? Your games there stay in its history and in your rating; you'll stop seeing its board. To come back you'll need the invite code or a new invitation.", { name: who(v.name) }],
             yes: ["manage.leaveYes", "Leave"],
             onYes: function () {
               return A.api("POST", path("spaces", id, "leave"), {}).then(function (r) {
@@ -1264,7 +1365,9 @@
         var li = el("li"), u = rq.user || {}, name = personName(u);
         var main = el("div", "row-main");
         add(main, el("bdi", "row-title", name),
-          rq.kind === "manager" ? say(el("span", "badge role-manager"), "manage.wantsManager", "Wants to be a manager") : say(el("span", "badge role-player"), "manage.wantsJoin", "Wants to join"));
+          rq.kind === "manager" ? say(el("span", "badge role-manager"), "manage.wantsManager", "Wants to be a manager")
+            : rq.kind === "starter" ? say(el("span", "badge role-starter"), "manage.wantsStarter", "Wants to be a 🎱 game starter")
+              : say(el("span", "badge role-player"), "manage.wantsJoin", "Wants to join"));
         var sub = el("div", "row-sub");
         if (u.name && u.email) add(sub, el("bdi", null, u.email), document.createTextNode(" · "));
         sub.appendChild(say(el("span"), "manage.askedOn", "asked {{date}}", { date: day(rq.createdAt) }));
@@ -1275,10 +1378,12 @@
           var no = button("small-btn danger", "manage.deny", "Deny…");
           yes.addEventListener("click", function () {
             change(yes, "requests", "POST", path("spaces", id, "requests", rq.id, "approve"), {},
-              rq.kind === "manager" ? ["manage.approvedManager", "{{name}} is a manager now.", { name: who(name) }] : ["manage.approvedJoin", "{{name}} is in the Club now.", { name: who(name) }]);
+              rq.kind === "manager" ? ["manage.approvedManager", "{{name}} is a manager now.", { name: who(name) }]
+                : rq.kind === "starter" ? ["manage.approvedStarterAsked", "{{name}} is a 🎱 game starter now.", { name: who(name) }]
+                  : ["manage.approvedJoin", "{{name}} is in the Club now.", { name: who(name) }]);
           });
           // (🎱 a "let me in" approved as a game starter - 2026-12-08: "admins ... approve players")
-          if (rq.kind !== "manager") {
+          if (rq.kind === "join") {
             var asStarter = button("small-btn go", "manage.approveStarter", "Approve as 🎱 game starter");
             asStarter.addEventListener("click", function () {
               change(asStarter, "requests", "POST", path("spaces", id, "requests", rq.id, "approve"), { role: "starter" },
@@ -1287,7 +1392,9 @@
           }
           no.addEventListener("click", function () {
             confirmBox(row, {
-              words: rq.kind === "manager" ? ["manage.denyManagerConfirm", "Turn down {{name}}'s request to be a manager?", { name: who(name) }] : ["manage.denyJoinConfirm", "Turn down {{name}}'s request to join?", { name: who(name) }],
+              words: rq.kind === "manager" ? ["manage.denyManagerConfirm", "Turn down {{name}}'s request to be a manager?", { name: who(name) }]
+                : rq.kind === "starter" ? ["manage.denyStarterConfirm", "Turn down {{name}}'s request to be a 🎱 game starter?", { name: who(name) }]
+                  : ["manage.denyJoinConfirm", "Turn down {{name}}'s request to join?", { name: who(name) }],
               yes: ["manage.denyYes", "Turn it down"],
               onYes: function () { return change(no, "requests", "POST", path("spaces", id, "requests", rq.id, "deny"), {}, ["manage.denied", "Turned down."]); }
             });
@@ -2452,15 +2559,15 @@
       var winners = sideNames(game.winners, game.isTeam), losers = sideNames(game.losers, game.isTeam);
       var line = el("div", "game-line");
       line.appendChild(sentence(el("span"), "manage.gameBeat", "{{winners}} beat {{losers}}", { winners: who(winners), losers: who(losers) }));
-      var w0 = Array.isArray(game.winners) && game.winners[0], l0 = Array.isArray(game.losers) && game.losers[0];
-      if (w0 && l0 && typeof w0.score === "number" && typeof l0.score === "number") line.appendChild(el("span", "score", w0.score + "–" + l0.score));
+      var score = gameScore(game);
+      if (score) line.appendChild(el("span", "score", score));
       if (game.voided) line.appendChild(say(el("span", "badge state-deleted"), "manage.gameVoided", "Taken back"));
       else add(line, heldBadge(game.held));
       li.appendChild(line);
       var type = typeof game.gameLabel === "string" && game.gameLabel ? game.gameLabel : typeof game.gameType === "string" ? game.gameType : "";
       var meta = el("div", "row-sub");
       if (type) add(meta, el("bdi", null, type), document.createTextNode(" · "));
-      var t = el("time", null, moment(game.playedAt));
+      var t = night(el("time"), game.playedAt);
       if (typeof game.playedAt === "number") t.dateTime = new Date(game.playedAt).toISOString();
       meta.appendChild(t);
       // (who sent it, and when it reached the server - 2026-12-09: "recorded by Raf · sent 3:33 AM"; the owner and managers see it)
@@ -2973,6 +3080,7 @@
         A.api("POST", path("spaces", id, "invites"), payload).then(function (r) {
           busy(send, false);
           if (r.ok) {
+            rememberTyped(id, r.data && r.data.invite, email);
             input.value = "";
             // (the same words for every address: whether it has an account, or is in the session already, isn't said)
             return load().then(function () {
@@ -2991,13 +3099,17 @@
       var h = say(el("h3"), "manage.pendingInvites", "Invitations waiting");
       h.style.marginTop = "20px";
       body.appendChild(h);
+      forgetTypedExcept(id, list.filter(function (inv) { return inv && isId(inv.id); }).map(function (inv) { return inv.id; }));
       if (!list.length) { body.appendChild(say(el("p", "empty"), "manage.noInvites", "No invitations waiting.")); return; }
+      var typed = typedInvites();
       var ul = el("ul", "rows");
       list.forEach(function (inv) {
         if (!inv || !isId(inv.id)) return;
         var li = el("li");
         var main = el("div", "row-main");
-        add(main, el("bdi", "row-title", inv.emailHint || ""), roleBadge(inv.role));
+        // (the full address when this device typed it - else the masked hint everyone sees)
+        var mine = typed[inv.id] && typed[inv.id].space === id && typeof typed[inv.id].email === "string" ? typed[inv.id].email : "";
+        add(main, el("bdi", "row-title", mine || inv.emailHint || ""), roleBadge(inv.role));
         var sub = say(el("div", "row-sub"), "manage.inviteUntil", "until {{date}}", { date: day(inv.expiresAt) });
         add(li, main, sub);
         if (typeof inv.playerName === "string" && inv.playerName) li.appendChild(sentence(el("div", "row-sub"), "manage.inviteAsName", "as {{player}} on the scoreboard", { player: who(inv.playerName) }));
@@ -3006,7 +3118,7 @@
           var revoke = button("small-btn danger", "manage.revoke", "Take back…");
           revoke.addEventListener("click", function () {
             confirmBox(row, {
-              words: ["manage.revokeConfirm", "Take back the invitation for {{hint}}? Its link stops working.", { hint: who(inv.emailHint || "") }],
+              words: ["manage.revokeConfirm", "Take back the invitation for {{hint}}? Its link stops working.", { hint: who(mine || inv.emailHint || "") }],
               yes: ["manage.revokeYes", "Take it back"],
               onYes: function () { return change(revoke, "invite", "POST", path("spaces", id, "invites", inv.id, "revoke"), {}, ["manage.revoked", "Invitation taken back."]); }
             });
@@ -3122,7 +3234,12 @@
     // how a contact added from its row went, on the row: { kind, words, done } - done: it's out of the "to add" ones
     function contactSaid(said) { return sentence(el("p", "contact-result " + said.kind), said.words); }
     // the email invitation for a contact, as a player under their contact name (Add selected, and a row's ➕ Add)
-    function inviteContact(x) { return A.api("POST", path("spaces", id, "invites"), { email: x.email, playerName: x.contactName }); }
+    function inviteContact(x) {
+      return A.api("POST", path("spaces", id, "invites"), { email: x.email, playerName: x.contactName }).then(function (r) {
+        if (r && r.ok) rememberTyped(id, r.data && r.data.invite, String(x.email || "").trim().toLowerCase());
+        return r;
+      });
+    }
     // ➕ one contact, from its row: what Add selected does for each - onto the roster (rosterContact), onto the
     // scoreboard's list (onBoard), the email invitation when they have an email (inviteContact) - then the list
     // read again and drawn with how it went on that row (and in the block's line, for a screen reader)

@@ -352,7 +352,9 @@ member - /manage's one Players list), `emailPending: { to: "r***@example.test", 
 its link) and `linkRequests: [{ userId, name, email, requestedAt }]` (🔗 accounts asking to be linked to this player).
 Declined entries aren't listed.
 
-**Player summary** (`GET /players/me` - its `clubs[]` also have `member`: am I in that Club -, `/players/:id`, inside a history):
+**Player summary** (`GET /players/me` - its `clubs[]` also have `member`: am I in that Club, and `left`: I left it (my
+own `member_left`) and am not back - , `/players/:id`, inside a history; `member` / `left` whenever it's the caller's own
+player - 2026-12-09, the player page's "(left)" / "(not on the roster)" from `active`):
 `{ playerId, name, rating, ratingGames, provisional, clubs: [{ id, name, serial, playerName, active }], me, contact? }` -
 `clubs` are the live Clubs whose roster the player is on (only the caller's own Clubs when their scope is `clubs`);
 `name`: with scope `all` the name they were first added under, with scope `clubs` **their name in the caller's own
@@ -606,6 +608,7 @@ local time) - the device sends them as `from` / `to`.
 | `GET /admin/super-managers` | **`200 { superManagers: [ { userId, email, name, source: "env" \| "named", namedBy: { userId, email } \| null, namedAt, active, setupNeeded } ] }`** - `active`: the rights are on; `setupNeeded`: named, but the account hasn't set its password with "Forgot password" yet |
 | `POST /admin/super-managers` `{ email }` | **`202 { ok: true, message }`** - **the same answer whether or not the address has an account**: only an existing, enabled account with a confirmed address is named |
 | `POST /admin/super-managers/:userId/remove` `{}` | **`200 { ok: true }`**. `404`, `409 conflict` (an ADMIN_EMAILS one - take it out of the setting; or the last super manager whose rights are on) |
+| `GET /admin/players?q=&club=&noContact=1&noGames=1&recent=1&cursor=&limit=` | **`200 { players: [ { playerId, name, contact: { email, phone }, hasAccount, rating, games, clubs: [ { id, name, serial, rosterName, active } ], addedAt, addedBy } ], cursor }`** - 🌐 every Club's players together, by name. The filters (2026-12-09, 👥 Every player as a table): `club` - on that Club's roster; `noContact` - no email and no phone; `noGames` - no counted game; `recent` - added in the last 24 h. `addedBy`: the name (or address) of the account that added them first |
 | `POST /admin/ratings/settle` `{}` | **`200 { done, walked, recomputed }`** - works out rating moves still pending now |
 | `GET /admin/ratings/check` | **`200 { ok, games, players, differences }`** - replays every counted game with js/lib/rating.js and compares with what is stored (reads every game: an occasional check) |
 | `GET /admin/players?q=&cursor=&limit=` | **`200 { players: [ { playerId, name, contact: { email, phone }, hasAccount, rating, games, clubs: [ { id, name, serial, rosterName, active } ] } ], cursor }`** - 👥 Every player: each player on a live Club's roster once, by name (2026-12-08). `q` finds a name (theirs or a roster's), an email, a phone number's digits (3 or more) or a Club's name - and, **🔤 since 2026-12-09, a name by what it looks like** (its skeleton: "Zo" finds "Zое"; the skeletons an older row lacks are filled first) |

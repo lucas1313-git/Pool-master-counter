@@ -581,8 +581,10 @@ const byName = (list, n) => list.find((p) => p.name === n) || {};
     }), 15000, 400);
     check("📊 Luc's page in a Club: his 5 games from the server, in Bill's Club and Bar Night, each with its Club's name and serial",
       !!hist && hist.items.length === 5 && hist.items.filter((t) => t.indexOf("Bill's Club · " + billSerial) !== -1).length === 2 && hist.items.filter((t) => t.indexOf("Bar Night · " + fresh.space.serial) !== -1).length === 3, hist);
-    check("...each with its date, game, result against whom, session and rating move; the one rating over every Club",
-      !!hist && hist.items.every((t) => /^\d{4}-\d{2}-\d{2} · 8-Ball/.test(t) && /(Won against|Lost to) Bob/.test(t) && /Rating [+−±]\d+ → \d+/.test(t) && /session of \d{4}-\d{2}-\d{2}/.test(t)) && /rated games, every Club: 5/.test(hist.summary) && /Bill's Club/.test(hist.clubs) && /Bar Night/.test(hist.clubs), hist);
+    // (one date per game since 2026-12-09, E7: its night - "Night of Wed, Dec 9 · 5:34 PM", the 5 a.m. rule - and no second
+    // "session of …" date)
+    check("...each with its night and time, game, result against whom and rating move (one date, no “session of”); the one rating over every Club",
+      !!hist && hist.items.every((t) => /^Night of \w{3}, \w{3} \d{1,2} · \d{1,2}:\d{2}\s?[AP]M · 8-Ball/.test(t) && /(Won against|Lost to) Bob/.test(t) && /Rating [+−±]\d+ → \d+/.test(t) && !/session of/.test(t)) && /rated games, every Club: 5/.test(hist.summary) && /Bill's Club/.test(hist.clubs) && /Bar Night/.test(hist.clubs), hist);
     await a1.evaluate((id) => { const s = document.getElementById("club-h2h-select"); s.value = id; s.dispatchEvent(new Event("change")); }, bobId);
     const h2h = await until(() => a1.evaluate(() => { const t = document.querySelector(".club-h2h-totals"); return t && t.textContent; }), 10000);
     check("...🤝 head-to-head with Bob, across both Clubs: \"" + h2h + "\"", !!h2h && /Against Bob: \d won, \d lost \(5 in all\)/.test(h2h), h2h);
@@ -828,9 +830,10 @@ const byName = (list, n) => list.find((p) => p.name === n) || {};
     await login(b1, "ben.player@example.com");
     await openApp(b1, "#settings/online");
     await b1.evaluate(() => document.getElementById("cloud-where-online").click());
-    await until(() => b1.evaluate(() => !!document.querySelector("#cloud-sessions .cloud-use-btn")), 10000);
-    // (an empty device: switched at once, no backup question since 2026-12-09 - nothing to lose)
-    await Promise.all([b1.waitForNavigation({ waitUntil: "networkidle2", timeout: 30000 }).catch(() => {}), b1.evaluate(() => document.querySelector("#cloud-sessions .cloud-use-btn").click())]);
+    await until(() => b1.evaluate(() => !!document.querySelector("#cloud-sessions .cloud-use-btn") || window.PMCCloud.isOnline()), 10000);
+    // (an empty device: switched at once, no backup question since 2026-12-09 - nothing to lose. And since E4.2 (2026-12-09)
+    // an empty device that plays for no Club follows a membership just made by itself - the click only when it hasn't)
+    await Promise.all([b1.waitForNavigation({ waitUntil: "networkidle2", timeout: 30000 }).catch(() => {}), b1.evaluate(() => { const u = document.querySelector("#cloud-sessions .cloud-use-btn"); if (u && !window.PMCCloud.isOnline()) u.click(); }).catch(() => {})]);
     check("B's empty device: no “save a backup first?” question", !(await b1.evaluate(() => !!document.getElementById("btn-cloud-use-no-backup")).catch(() => false)));
     await booted(b1);
     const bs = await until(async () => { const s = await cloud(b1); return s.mode === "online" && s.readOnly && s.phase === "synced" && s; }, 30000, 300);

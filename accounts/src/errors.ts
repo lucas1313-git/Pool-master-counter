@@ -14,7 +14,7 @@ export type ErrorCode =
   | 'payload_too_large'
   | 'not_found'
   | 'server_error'
-  // spaces (shared sessions) - see docs/sessions-api.md
+  // spaces (the pages' Clubs) - see docs/sessions-api.md
   | 'forbidden'
   | 'unsupported_media_type'
   | 'conflict'
@@ -97,7 +97,8 @@ export const invalidToken = () =>
 export const rateLimited = (retryAfter: number) =>
   new ApiError(429, 'rate_limited', 'Too many attempts. Please wait a little and try again.', { retryAfter });
 
-/** A space (or request, invite, member) the caller can't see - the same answer whether it exists or not. */
-export const notFound = (what = 'session') => new ApiError(404, 'not_found', `There is no such ${what}, or you don't have access to it.`);
+/** A space (or request, invite, member) the caller can't see - the same answer whether it exists or not. Said "Club" -
+ * the word on every page since 2026-12-07 ("session" read as a night of play: 2026-12-09, the signed-in night test). */
+export const notFound = (what = 'Club') => new ApiError(404, 'not_found', `There is no such ${what}, or you don't have access to it.`);
 /** A member of the space whose role doesn't allow this. */
-export const forbidden = (message = "Your role in this session doesn't allow that.") => new ApiError(403, 'forbidden', message);
+export const forbidden = (message = "Your role in this Club doesn't allow that.") => new ApiError(403, 'forbidden', message);

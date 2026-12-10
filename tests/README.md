@@ -1253,3 +1253,17 @@ Not part of the app - helpers for testing and for running this machine's own cop
   carries Table 2; a rack waiting out a failure goes when the page is hidden, with fetch keepalive; /manage's "🎱 Tables
   now" with Free this player and Close this table, the Activity's 🎱 Tables; 🌙 End night's Done ends the table; no page
   errors. ~1 min. `node tests/probe_tables.js` (once: `cd accounts && npm ci`).
+- **probe_players_joining.js** — 🎱 players and joining (2026-12-09, the signed-in night test, E1-E8), against the real
+  accounts backend on 6010 (PJ_PORT, 6000-6019; CLUB_CREATION anyone, NEW_CLUB_RATINGS counted, EMAIL_PROVIDER log): the
+  invitation emails say the Club's №, the role in our words, "The owner of Club № …", what to do (a player: in at sign-in;
+  a game starter: Accept), "Hello Zoe Watcher," - never the Club's name; /manage: an invitation hides "You're not in any
+  Club yet"; 🎉 "You joined Le Bar du Coin as a player" once; a player's Club page - no storage line, "…not on this Club's
+  player list - ask a manager…", Ask to be a 🎱 game starter / a manager, Leave says the games stay; asked, "⏳ Your
+  request to be a 🎱 game starter is waiting" after a reload; the owner's "Wants to be a 🎱 game starter", Approve; the
+  address she typed in full under "Invitations waiting"; a game starter asks to be a manager (202); the super manager's
+  setup notice on /manage and /account, forgot-password prefilled; 👥 Every player as a table (Added by, No contact,
+  a sort); Zoe's empty phone follows the new Club by itself, view only: the new 👀 line, "Waiting for a manager or 🎱 game
+  starter…", the 🎉 card, no 🌙 / ⏹ / ✏️, ▶️ New game explains first; a race won on the Club's board: "🎉 You won! 🏆 Zoe
+  won the race to 3 - 3–1", a rack "Ana +1"; the Leaderboard's "Not ranked yet - N games needed" with "Kayla · 1 game · 1
+  win · N to go", the phone's compact header; 🚪 Sign out: "Signed out - this phone is back on its own scoreboard", 🔑
+  Sign in in the corner; no page errors. `node tests/probe_players_joining.js` (once: `cd accounts && npm ci`).
