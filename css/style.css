@@ -7297,6 +7297,14 @@ input[type="number"].title-number-input,
 .contact-sheet-add input { flex: 1 1 160px; min-width: 0; }
 .contact-sheet-add #contact-sheet-add-name { flex-basis: 200px; }
 .contact-sheet-add .player-stats-note { margin: 0; }
+/* 📇 the bulk actions folded under "More…", after the list (B6, 2026-12-09); the ticked count under 🔎 Find; a
+   player's account email shown, never typed in (the account's own) */
+.contact-sheet-more { margin-top: 10px; }
+.contact-sheet-more > summary { list-style: none; display: inline-flex; align-items: center; min-height: 44px; margin-bottom: 10px; cursor: pointer; }
+.contact-sheet-more > summary::-webkit-details-marker { display: none; }
+#contact-sheet-selected-summary { margin: 6px 16px 0; }
+.contact-sheet-account-email { opacity: 0.8; }
+.contact-sheet-email-waiting { margin: 2px 0 0; font-size: 0.9rem; }
 /* 📇 🔎 Find at the top of the list (2026-12-08, the owner: "add a find in my contact players one by one" - js/app.js
    contactSheetFindApply): labelled like 🏛 Show, the box the app's own (its theme's colours), as wide as there's room,
    48px for a finger, 16px+ type (no zoom on a phone); the count under it */
@@ -15405,8 +15413,9 @@ body.bar-mode .player-panel.card-v2 .bar-foot .card-plus-zone .btn-ball.card-min
   cursor: default;
 }
 /* (🕐 a guest of the night: their games against regulars so far - top corner, small; a tap says what it means -
-   js/app.js showExplainBubble - its finger's room 44 px around the small chip) */
-body.bar-mode .player-panel.card-v2 .bar-guest-tag {
+   js/app.js showExplainBubble - its finger's room 44 px around the small chip. Every board in a Club since C2,
+   2026-12-09, not the bar board's alone) */
+.player-panel.card-v2 .bar-guest-tag {
   display: inline-block;
   position: absolute;
   inset-inline-start: 10px;
@@ -15423,7 +15432,7 @@ body.bar-mode .player-panel.card-v2 .bar-guest-tag {
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
-body.bar-mode .player-panel.card-v2 .bar-guest-tag::before {
+.player-panel.card-v2 .bar-guest-tag::before {
   content: "";
   position: absolute;
   inset: -10px -6px;

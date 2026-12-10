@@ -757,6 +757,17 @@ written into each of the player's Clubs (actor: the manager who confirmed); `pla
 - The Leaderboard in a Club: `GET /spaces/:id/leaderboard?from=&to=&games=1` (🏛 another of my Clubs: its id; 🏛 Every Club: `GET /leaderboard`), then the app's own ranking.
 - A player's page: `GET /players/:id/history` (paged), `GET /players/:id/head-to-head/:other`.
 - 💾 Restore while online → the import flow, then `/manage` for the mapping and the merge.
+- **The board trusts the Club** (2026-12-09, the signed-in night test's B1, B2, B4, B6, C2 - js/app.js): at each roster
+  read the board follows `aliases` (a merged name becomes the kept player's in its state, contacts, ratings and
+  history) and `removed` (to its 🪦 Graveyard - not while seated: that player's games wait and the board asks to play
+  them as a guest tonight); a player graveyarded on an admin's board is taken off the roster (`active: false`), ♻️
+  Reactivate puts them back; the 📇 Contact sheet's 🔀 merges two roster players with `POST /players/merge` first
+  (`403 owner_only`: nothing merged on the board either); every rating shown is the Club's own (the Leaderboard's
+  `club`, all time), "All Clubs" labelled where both show, re-synced into the ratings document after each take-back,
+  merge and game settled; games a manager took back (`voidedAt`, a reason not `board:…`) leave the shared history; the
+  Contact sheet reads and writes a roster player's email and phone through `POST .../players/:id/update`; in a Club
+  any name not on the roster is a 🕐 guest of the night; a 🎱 game starter's board adds names alone, never asks for
+  candidates; `POST /spaces/join`'s `202 { waiting: true }` is said as "Your request to join is waiting for a manager".
 
 ## Decisions taken for the owner (2026-12-07, while he slept)
 

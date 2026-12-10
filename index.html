@@ -2876,6 +2876,19 @@
     <h1 data-i18n="contactSheet.heading">Contact Sheet</h1>
   </header>
 
+  <!-- 🔎 Find and the list first (B6 of the signed-in night test, 2026-12-09: the people before the tools), the
+       ticked count under the box; adding, the 🏛 Club shown and the bulk actions under "More…" after the list.
+       Find (2026-12-08, the owner: "add a find in my contact players one by one" - js/app.js contactSheetFindApply):
+       the rows shown narrowed as it's typed - a name, an email or a phone; with 🏛 Show too; ✅ Select All picks the
+       rows shown -->
+  <div class="row contact-sheet-find-row" id="contact-sheet-find-row">
+    <label for="contact-sheet-find" class="contact-sheet-find-label" data-i18n="contactSheet.find">🔎 Find</label>
+    <input type="search" id="contact-sheet-find" maxlength="100" autocomplete="off" spellcheck="false" autocapitalize="none" enterkeyhint="search" data-i18n-placeholder="contactSheet.findPlaceholder" placeholder="Name, email or phone" aria-describedby="contact-sheet-find-count">
+    <p id="contact-sheet-find-count" class="player-stats-note contact-sheet-find-count" aria-live="polite"></p>
+  </div>
+  <p id="contact-sheet-selected-summary" class="player-stats-note"></p>
+  <ul id="contact-sheet-list" class="contact-sheet-list"></ul>
+
   <section class="panel" id="contact-sheet-controls-panel">
     <!-- ➕ a player straight onto the sheet - a name is enough (js/app.js contactSheetAddPlayer); in a Club you manage,
          onto its roster too -->
@@ -2898,56 +2911,50 @@
       <select id="contact-sheet-club-filter"></select>
     </div>
     <p id="contact-sheet-club-note" class="player-stats-note"></p>
-    <div class="row">
-      <button type="button" id="btn-contact-sheet-select-all" class="btn btn-ghost" data-i18n="contactSheet.selectAll">✅ Select All</button>
-      <button type="button" id="btn-contact-sheet-import-rosters" class="btn btn-ghost" data-i18n="contactSheet.importRosters">📥 Import Names From Past Player Lists</button>
-    </div>
-    <div class="row">
-      <button type="button" id="btn-contact-sheet-import-json" class="btn btn-ghost" data-i18n="contactSheet.importJson">📥 Import Contacts From JSON</button>
-      <button type="button" id="btn-contact-sheet-export-json" class="btn btn-ghost" data-i18n="contactSheet.exportJson">📤 Export Contacts To JSON</button>
-      <input type="file" id="contact-sheet-import-json-file-input" accept="application/json" class="hidden">
-    </div>
-    <p id="contact-sheet-selected-summary" class="player-stats-note"></p>
-    <div class="row">
-      <button type="button" id="btn-contact-sheet-email" class="btn btn-primary" data-i18n="contactSheet.emailSelected">✉️ Email Selected</button>
-      <button type="button" id="btn-contact-sheet-sms" class="btn btn-primary" data-i18n="contactSheet.smsSelected">💬 Text Selected</button>
-    </div>
-    <div class="row hidden" id="contact-sheet-share-row">
-      <button type="button" id="btn-contact-sheet-share-club" class="btn btn-ghost" data-i18n="contactSheet.shareClub">🏛 Share with a Club…</button>
-    </div>
-    <div class="row">
-      <button type="button" id="btn-contact-sheet-merge-selected" class="btn btn-ghost" data-i18n="mergePlayers.mergeSelectedButton">🔀 Merge Selected (2)</button>
-    </div>
-    <p class="player-stats-note" data-i18n="mergePlayers.hint">Check exactly two players who are really the same person (e.g. after a name got renamed into a new entry by mistake) to combine their games, rating, and contact info into one.</p>
-    <div class="row">
-      <button type="button" id="btn-contact-sheet-repair-history" class="btn btn-ghost" data-i18n="mergePlayers.repairButton">🩹 Repair Old Name in History</button>
-    </div>
-    <p class="player-stats-note" data-i18n="mergePlayers.repairHint">If a merge or rename happened before this got fixed, an opponent's own past games can still show the old name. Enter that old name (it doesn't need to exist as a player anymore) and which current player it should become, and every past game mentioning it will be corrected.</p>
-    <div class="row">
-      <button type="button" id="btn-contact-sheet-graveyard-selected" class="btn btn-danger" data-i18n="contactSheet.graveyardSelected">🗑️ Send Selected to Graveyard</button>
-    </div>
-    <div class="row">
-      <button type="button" id="btn-contact-sheet-vcard" class="btn btn-primary" data-i18n="contactSheet.exportAddressBook">📇 Export to Address Book</button>
-      <button type="button" id="btn-contact-sheet-import-vcard" class="btn btn-ghost" data-i18n="contactSheet.importVcard">📇 Import From vCard</button>
-      <input type="file" id="contact-sheet-import-vcard-file-input" accept=".vcf,text/vcard" class="hidden">
-    </div>
-    <p class="player-stats-note" data-i18n="contactSheet.importVcardHint">To bring in contacts from your computer: in Contacts, select the people you want and choose File → Export → Export vCard, then import that file here. Existing email/phone/nickname are never overwritten - only blanks get filled in.</p>
-    <label class="fargo-enabled-row">
-      <input type="checkbox" id="fargo-enabled-checkbox">
-      <span data-i18n="fargo.enabledLabel">Use real FargoRate ratings</span>
-    </label>
-    <p class="player-stats-note" data-i18n="fargo.enabledHint">Looks up players on FargoRate.com's public player search (no account needed) so you can link a player's real Fargo ID and compare it to this app's own local rating. This uses an unofficial public lookup, not an official FargoRate service.</p>
+    <!-- the bulk actions, folded (B6): "🔀 Merge selected (pick 2)" says how many are ticked (js/app.js
+         updateContactSheetSelectedSummary) -->
+    <details class="contact-sheet-more" id="contact-sheet-more">
+      <summary class="btn btn-ghost" data-i18n="club.contactMore">More…</summary>
+      <div class="row">
+        <button type="button" id="btn-contact-sheet-select-all" class="btn btn-ghost" data-i18n="contactSheet.selectAll">✅ Select All</button>
+        <button type="button" id="btn-contact-sheet-import-rosters" class="btn btn-ghost" data-i18n="contactSheet.importRosters">📥 Import Names From Past Player Lists</button>
+      </div>
+      <div class="row">
+        <button type="button" id="btn-contact-sheet-import-json" class="btn btn-ghost" data-i18n="contactSheet.importJson">📥 Import Contacts From JSON</button>
+        <button type="button" id="btn-contact-sheet-export-json" class="btn btn-ghost" data-i18n="contactSheet.exportJson">📤 Export Contacts To JSON</button>
+        <input type="file" id="contact-sheet-import-json-file-input" accept="application/json" class="hidden">
+      </div>
+      <div class="row">
+        <button type="button" id="btn-contact-sheet-email" class="btn btn-primary" data-i18n="contactSheet.emailSelected">✉️ Email Selected</button>
+        <button type="button" id="btn-contact-sheet-sms" class="btn btn-primary" data-i18n="contactSheet.smsSelected">💬 Text Selected</button>
+      </div>
+      <div class="row hidden" id="contact-sheet-share-row">
+        <button type="button" id="btn-contact-sheet-share-club" class="btn btn-ghost" data-i18n="contactSheet.shareClub">🏛 Share with a Club…</button>
+      </div>
+      <div class="row">
+        <button type="button" id="btn-contact-sheet-merge-selected" class="btn btn-ghost">🔀 Merge selected (pick 2)</button>
+      </div>
+      <p class="player-stats-note" data-i18n="mergePlayers.hint">Check exactly two players who are really the same person (e.g. after a name got renamed into a new entry by mistake) to combine their games, rating, and contact info into one.</p>
+      <div class="row">
+        <button type="button" id="btn-contact-sheet-repair-history" class="btn btn-ghost" data-i18n="mergePlayers.repairButton">🩹 Repair Old Name in History</button>
+      </div>
+      <p class="player-stats-note" data-i18n="mergePlayers.repairHint">If a merge or rename happened before this got fixed, an opponent's own past games can still show the old name. Enter that old name (it doesn't need to exist as a player anymore) and which current player it should become, and every past game mentioning it will be corrected.</p>
+      <div class="row">
+        <button type="button" id="btn-contact-sheet-graveyard-selected" class="btn btn-danger" data-i18n="contactSheet.graveyardSelected">🗑️ Send Selected to Graveyard</button>
+      </div>
+      <div class="row">
+        <button type="button" id="btn-contact-sheet-vcard" class="btn btn-primary" data-i18n="contactSheet.exportAddressBook">📇 Export to Address Book</button>
+        <button type="button" id="btn-contact-sheet-import-vcard" class="btn btn-ghost" data-i18n="contactSheet.importVcard">📇 Import From vCard</button>
+        <input type="file" id="contact-sheet-import-vcard-file-input" accept=".vcf,text/vcard" class="hidden">
+      </div>
+      <p class="player-stats-note" data-i18n="contactSheet.importVcardHint">To bring in contacts from your computer: in Contacts, select the people you want and choose File → Export → Export vCard, then import that file here. Existing email/phone/nickname are never overwritten - only blanks get filled in.</p>
+      <label class="fargo-enabled-row">
+        <input type="checkbox" id="fargo-enabled-checkbox">
+        <span data-i18n="fargo.enabledLabel">Use real FargoRate ratings</span>
+      </label>
+      <p class="player-stats-note" data-i18n="fargo.enabledHint">Looks up players on FargoRate.com's public player search (no account needed) so you can link a player's real Fargo ID and compare it to this app's own local rating. This uses an unofficial public lookup, not an official FargoRate service.</p>
+    </details>
   </section>
-
-  <!-- 🔎 Find (2026-12-08, the owner: "add a find in my contact players one by one" - js/app.js contactSheetFindApply):
-       the rows shown narrowed as it's typed - a name, an email or a phone; with 🏛 Show too; ✅ Select All picks the
-       rows shown -->
-  <div class="row contact-sheet-find-row" id="contact-sheet-find-row">
-    <label for="contact-sheet-find" class="contact-sheet-find-label" data-i18n="contactSheet.find">🔎 Find</label>
-    <input type="search" id="contact-sheet-find" maxlength="100" autocomplete="off" spellcheck="false" autocapitalize="none" enterkeyhint="search" data-i18n-placeholder="contactSheet.findPlaceholder" placeholder="Name, email or phone" aria-describedby="contact-sheet-find-count">
-    <p id="contact-sheet-find-count" class="player-stats-note contact-sheet-find-count" aria-live="polite"></p>
-  </div>
-  <ul id="contact-sheet-list" class="contact-sheet-list"></ul>
 
   <div id="fargo-search-overlay" class="confirm-modal-overlay hidden">
     <div class="confirm-modal-card">

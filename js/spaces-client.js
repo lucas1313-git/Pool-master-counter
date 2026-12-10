@@ -969,6 +969,7 @@
     // 🏛 the Club's players (GET players?inactive=1), its sessions (page by page) and each one opened with its games,
     // its Leaderboard (read when asked for); the add-player and new-session forms kept while the Club is open
     var players = null, sessions = null, sessionsCursor = null, openGames = {}, board = null, boardOpen = false;
+    var clubRatings = Object.create(null); // (player id -> the Club's own rating - read with the players: B4)
     var addForm = null, sessionForm = null, clubTicket = 0;
     // ↩ take-backs waiting for this account's answer (GET void-requests), ⏳ what waits for the owner (GET held-games),
     // the sessions with no counted game shown or not, 🧹 Clean up's form (2026-12-09)
@@ -1299,9 +1300,16 @@
     function loadPlayers(mine) {
       var space = id;
       mine = mine || clubTicket;
-      return A.api("GET", path("spaces", space, "players") + "?inactive=1").then(function (r) {
+      // (⭐ with each player's rating as the Club has it - its Leaderboard's `club`, over all time: B4, 2026-12-09, one
+      // rating per place, the one from every Club's games labelled "All Clubs")
+      return Promise.all([A.api("GET", path("spaces", space, "players") + "?inactive=1"), A.api("GET", path("spaces", space, "leaderboard"))]).then(function (got) {
+        var r = got[0];
         if (!current(mine, space)) return;
         if (!r.ok) { if (signedOut(r)) return toSignIn(); players = players || []; notes("roster", "error", words(r.error)); return; }
+        clubRatings = Object.create(null);
+        if (got[1].ok && Array.isArray(got[1].data.players)) got[1].data.players.forEach(function (x) {
+          if (x && isId(x.playerId) && x.club && typeof x.club.rating === "number") clubRatings[x.playerId] = { rating: x.club.rating, ratingGames: Number(x.club.ratingGames) || 0, provisional: x.club.provisional === true, games: Number(x.games) || 0 };
+        });
         players = (Array.isArray(r.data.players) ? r.data.players : []).filter(function (p) { return p && isId(p.playerId) && typeof p.name === "string"; });
         players.sort(function (a, b) { return a.name.localeCompare(b.name); });
         renderRoster(view, caps(view));
@@ -1386,6 +1394,14 @@
       };
     }
     function ratingLine(p) {
+      // (⭐ the Club's own rating first, the one from every Club's games labelled "All Clubs: 486" - B4, 2026-12-09; a ⏳
+      // Club's games not counted yet: how many there are, never "0 games")
+      var own = clubRatings[p.playerId], all = Math.round(Number(p.rating) || 0);
+      if (own) {
+        var g = own.ratingGames, here = own.games;
+        if (view && view.ratingsMode === "pending") return say(el("span"), here === 1 ? "manage.ratingClubWaitingOne" : "manage.ratingClubWaiting", here === 1 ? "1 game here, not counted yet · All Clubs: {{all}}" : "{{n}} games here, not counted yet · All Clubs: {{all}}", { n: here, all: all });
+        return say(el("span"), g === 1 ? "manage.ratingClubLineOne" : "manage.ratingClubLine", g === 1 ? "Rating here {{rating}} · 1 game · All Clubs: {{all}}" : "Rating here {{rating}} · {{n}} games · All Clubs: {{all}}", { rating: Math.round(own.rating), n: g, all: all });
+      }
       var n = Number(p.ratingGames) || 0, r = Math.round(Number(p.rating) || 0);
       if (p.provisional === true) return say(el("span"), n === 1 ? "manage.ratingProvisionalOne" : "manage.ratingProvisional", n === 1 ? "Rating {{rating}} (still settling: 1 game)" : "Rating {{rating}} (still settling: {{n}} games)", { rating: r, n: n });
       return say(el("span"), n === 1 ? "manage.ratingLineOne" : "manage.ratingLine", n === 1 ? "Rating {{rating}} · 1 game" : "Rating {{rating}} · {{n}} games", { rating: r, n: n });
@@ -1455,6 +1471,8 @@
           p.pending === true ? say(el("div", "row-sub"), "manage.rosterWaitingHelp", "They play in another Club: they join this roster once they - or that Club's owner - accept. Their games here don't count until then.")
             : add(el("div", "row-sub"), ratingLine(p)));
         if (p.contact && typeof p.contact === "object") li.appendChild(contactLine(p.contact));
+        // (📇 their member account's own email, read only - B6)
+        if (m && typeof m.email === "string" && m.email) li.appendChild(sentence(el("div", "row-sub contact account-email"), "manage.rosterAccountEmail", "Account: {{email}}", { email: who(m.email) }));
         // (🔐 a new email waits for the link sent to it - 2026-12-09)
         if (p.emailPending && typeof p.emailPending.to === "string") li.appendChild(sentence(el("div", "row-sub"), "manage.emailWaiting", "Waiting for confirmation at {{to}}", { to: who(p.emailPending.to) }));
         if (c.members && Array.isArray(p.linkRequests)) p.linkRequests.forEach(function (q) { if (q && isId(q.userId)) li.appendChild(linkRequestRow(p, q)); });
@@ -1691,6 +1709,9 @@
       var email = hasContact ? field("edit", "email", "manage.playerEmail", "Email", { type: "email", max: 254, value: p.contact.email || "" }) : null;
       var phone = hasContact ? field("edit", "phone", "manage.playerPhone", "Phone", { type: "tel", max: 40, value: p.contact.phone || "" }) : null;
       add(f, add(el("div", "fields"), name.box, email && email.box, phone && phone.box));
+      // (📇 the member account linked to them: its own email, shown, never typed in here - B6, 2026-12-09)
+      var account = isId(p.memberUserId) && view && Array.isArray(view.members) ? view.members.filter(function (m) { return m && m.userId === p.memberUserId && typeof m.email === "string"; })[0] : null;
+      if (account) f.appendChild(sentence(el("p", "hint account-email"), "manage.playerAccountEmail", "Account email: {{email}} - their own; only they change it.", { email: who(account.email) }));
       if (hasContact) f.appendChild(say(el("p", "hint"), "manage.playerContactHint", "The contact details are the player's in every Club. Once they have games or an account, only the owner of all their Clubs changes them; a new email counts once its owner confirms it."));
       var st = el("p", "status");
       st.setAttribute("role", "status");
