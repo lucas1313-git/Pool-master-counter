@@ -13,9 +13,10 @@
 //   counts and the Club's number, no names;
 // - D1 (/manage): 🌙 Tonight with the standings; 🌙 Close the night - the session ended, Paul emailed "Your night at
 //   Club № …" (no names); a put-back after it needs a reason;
-// - D2: 📇 Contact sheet - Paul "The Club emails them", 🔔 report on for Bob (typed email); 📧 Email Report: a box per
-//   person and "Email me a copy" - the email app opened with the owner in To and Bob in bcc=; the ✏️ rating popup
-//   saving an email writes no manual rating;
+// - D2: 📇 Contact sheet - "🔕 report" on each row (Bob's needs an email or a phone), 🔔 on for Kim (a contact of this
+//   device's, with her email); "The Club emails: Paul" (linked); 📧 Email Report: a box per person and "Email me a copy"
+//   - the email app opened with the owner in To and Kim in bcc=; the ✏️ rating popup saving an email writes no manual
+//   rating;
 // - D3/D4: Paul's board - a dot on 👤 My account, 🌙 Your last night in its menu; his /account - 🌙 Your last night,
 //   🧾 Changes to my record (the take-back, the change of winner) with 🚩 This is wrong (the change disputed), 📧 the
 //   night email turned off; back on the board the dot is gone;
@@ -200,7 +201,9 @@ function poolDayNow() {
     const o1 = await device("owner");
     await seed(o1, { [STATE]: JSON.stringify({ players: [{ id: "luc", name: "Luc", playing: true, balls: 0 }, { id: "bob", name: "Bob", playing: true, balls: 0 }],
       playerWins: {}, teamWins: {}, teamMvpWins: {}, gameHistory: [], gamesPlayedCount: 0, queue: [],
-      currentGame: { mode: "individual", gameType: "8ball", target: 1, unit: "rack" }, raceToWinsTarget: 9, rotation: { enabled: false, order: [], every: 1 } }) });
+      currentGame: { mode: "individual", gameType: "8ball", target: 1, unit: "rack" }, raceToWinsTarget: 9, rotation: { enabled: false, order: [], every: 1 } }),
+      // (Kim: a contact of this device's, with her email - no player of the Club)
+      "poolMasterCounter.contacts.v1": JSON.stringify({ Kim: { email: "kim@example.com", phone: "", reportOptIn: false, notifyMethod: "email", updatedAt: 1 } }) });
     await openApp(o1, "");
     check("(the owner signs in)", (await login(o1, "olga.owner@example.com")) === 200);
     await openApp(o1, "#settings/online");
@@ -263,16 +266,16 @@ function poolDayNow() {
       return btn && { text: bob.querySelector(".contact-sheet-report").textContent, disabled: btn.disabled };
     }), 15000, 300);
     check("📇 Contact sheet: “🔕 report” on each row - Bob's needs an email or a phone first", !!rows && /🔕 report/.test(rows.text) && /Needs an email or a phone/.test(rows.text) && rows.disabled, rows);
-    await o1.evaluate(() => {
-      const bob = [...document.querySelectorAll(".contact-sheet-row")].find((li) => li.dataset.name === "Bob");
-      const email = bob.querySelector('input[type="email"]');
-      email.value = "bob@example.com";
-      email.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-    await sleep(400);
-    await o1.evaluate(() => { const bob = [...document.querySelectorAll(".contact-sheet-row")].find((li) => li.dataset.name === "Bob"); bob.querySelector(".contact-sheet-report-btn").click(); });
-    const bobOn = await until(() => o1.evaluate(() => { const bob = [...document.querySelectorAll(".contact-sheet-row")].find((li) => li.dataset.name === "Bob"); const b = bob && bob.querySelector(".contact-sheet-report-btn"); return b && b.getAttribute("aria-pressed") === "true"; }), 5000, 200);
-    check("...Bob's email typed, 🔔 report on - on this device", !!bobOn);
+    // (Kim: a contact of this device's only, with her email - not on the Club's roster: her 🔔 is this device's flag; a
+    // roster player's email goes to the roster since B6 and, once they've played, waits for its confirmation)
+    const kimOff = await until(() => o1.evaluate(() => {
+      const kim = [...document.querySelectorAll(".contact-sheet-row")].find((li) => li.dataset.name === "Kim");
+      const b = kim && kim.querySelector(".contact-sheet-report-btn");
+      return b && !b.disabled && b.getAttribute("aria-pressed") === "false";
+    }), 8000, 200);
+    await o1.evaluate(() => { const kim = [...document.querySelectorAll(".contact-sheet-row")].find((li) => li.dataset.name === "Kim"); kim.querySelector(".contact-sheet-report-btn").click(); });
+    const kimOn = await until(() => o1.evaluate(() => { const kim = [...document.querySelectorAll(".contact-sheet-row")].find((li) => li.dataset.name === "Kim"); const b = kim && kim.querySelector(".contact-sheet-report-btn"); return b && b.getAttribute("aria-pressed") === "true"; }), 5000, 200);
+    check("...Kim (her email on this device): 🔕 report, one tap - 🔔 on, on this device", !!kimOff && !!kimOn, { kimOff, kimOn });
     const navs = [];
     const cdp = await o1.target().createCDPSession();
     await cdp.send("Page.enable");
@@ -280,20 +283,20 @@ function poolDayNow() {
     await openApp(o1, "#settings/day-report");
     await until(() => o1.evaluate(() => /Le Bar du Coin/.test(document.getElementById("day-report-preview-text").textContent)), 15000, 300);
     const line = await o1.evaluate(() => document.getElementById("day-report-recipients-line").textContent);
-    check("📝 who gets it: “Emailed to: Bob · The Club emails: Paul”", /Emailed to: Bob/.test(line) && /The Club emails: Paul/.test(line), line);
+    check("📝 who gets it: “Emailed to: Kim · The Club emails: Paul”", /Emailed to: Kim/.test(line) && /The Club emails: Paul/.test(line), line);
     await o1.evaluate(() => document.getElementById("btn-day-report-email").click());
     const sheet = await until(() => o1.evaluate(() => {
       const o = document.querySelector(".report-recipients-overlay");
       return o && { text: o.textContent, boxes: [...o.querySelectorAll("input[type=checkbox]")].map((b) => b.checked) };
     }), 5000, 200);
-    check("📧 Email Report: a box per person (Bob, ticked) and “Email me a copy”", !!sheet && /Bob · bob@example.com/.test(sheet.text) && /Email me a copy \(olga.owner@example.com\)/.test(sheet.text) && sheet.boxes.join() === "true,false", sheet);
+    check("📧 Email Report: a box per person (Kim, ticked) and “Email me a copy”", !!sheet && /Kim · kim@example.com/.test(sheet.text) && /Email me a copy \(olga.owner@example.com\)/.test(sheet.text) && sheet.boxes.join() === "true,false", sheet);
     await o1.evaluate(() => {
       const o = document.querySelector(".report-recipients-overlay");
       o.querySelectorAll("input[type=checkbox]")[1].click();
       o.querySelector(".btn-primary").click();
     });
     const mail = await until(() => navs.filter((u) => u.startsWith("mailto:")).pop(), 5000, 200);
-    check("...the email app: the owner in To, Bob in bcc=, the Club's night in the subject - “" + (mail || "").slice(0, 120) + "…”", !!mail && mail.indexOf("mailto:olga.owner%40example.com?bcc=bob%40example.com&subject=") === 0 && /Le%20Bar%20du%20Coin/.test(mail), mail);
+    check("...the email app: the owner in To, Kim in bcc=, the Club's night in the subject - “" + (mail || "").slice(0, 120) + "…”", !!mail && mail.indexOf("mailto:olga.owner%40example.com?bcc=kim%40example.com&subject=") === 0 && /Le%20Bar%20du%20Coin/.test(mail), mail);
 
     // the ✏️ rating popup: an email saved, no manual rating
     await openApp(o1, "#settings/players");

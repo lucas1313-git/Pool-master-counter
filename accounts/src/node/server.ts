@@ -11,6 +11,7 @@ import { createPasswordHasher, type PasswordHasher } from '../password.ts';
 import { noticeClubFlags } from '../club-flags.ts';
 import { nightSweep } from '../nights.ts';
 import { settleRatings } from '../club-ratings.ts';
+import { fillNameSkeletons } from '../name-lookalikes.ts';
 import { cleanupSpaces } from '../space-store.ts';
 import { cleanup } from '../store.ts';
 import { createTurnstileVerifier, SITEVERIFY_TIMEOUT_MS } from '../turnstile.ts';
@@ -152,6 +153,8 @@ export function startNodeServer(options: NodeServerOptions): Promise<RunningServ
     cleanup(db, now)
       .then(() => cleanupSpaces(db, now))
       .then(() => settleRatings(db, now))
+      // (🔤 the name skeletons still missing - src/name-lookalikes.ts)
+      .then(() => fillNameSkeletons(db))
       // (the 🚩 flags written down; the super managers' email at most once in 20 hours - src/club-flags.ts)
       .then(() => noticeClubFlags(db, config, email, now))
       // (🌙 the nights over closed at their 5 a.m., "Your night at" emails, record digests - src/nights.ts, 2026-12-09)

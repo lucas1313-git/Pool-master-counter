@@ -8,6 +8,7 @@ import { createPasswordHasher } from './password.ts';
 import { noticeClubFlags } from './club-flags.ts';
 import { settleRatings } from './club-ratings.ts';
 import { nightSweep } from './nights.ts';
+import { fillNameSkeletons } from './name-lookalikes.ts';
 import { cleanupSpaces } from './space-store.ts';
 import { cleanup } from './store.ts';
 import { createTurnstileVerifier, SITEVERIFY_TIMEOUT_MS } from './turnstile.ts';
@@ -67,11 +68,12 @@ export default {
   // Daily housekeeping (DAILY_CRON in wrangler.jsonc): expired sessions, old tokens, stale counters; then the
   // spaces' - deleted spaces purged after 30 days, old deletions forgotten, old requests and invitations,
   // expired staged imports and hand-overs; then any rating moves still to work out (src/club-ratings.ts: a long
-  // replay an import left for later carries on here); then the 🚩 flags written down and, when one is new, the super
-  // managers' daily email (src/club-flags.ts - 2026-12-09, the signed-in night test). Every hour (the other cron) and
-  // after the daily work: 🌙 the nights whose pool day is over closed at their 5 a.m., in their own time zone, their
-  // players' "Your night at" emails and the daily digests of changes to their records (src/nights.ts - 2026-12-09, the
-  // end of the evening: once a day, a night in Toronto would have closed 17 hours after its 5 a.m.).
+  // replay an import left for later carries on here); then the 🔤 name skeletons still missing (src/name-lookalikes.ts);
+  // then the 🚩 flags written down and, when one is new, the super managers' daily email (src/club-flags.ts - 2026-12-09,
+  // the signed-in night test). Every hour (the other cron) and after the daily work: 🌙 the nights whose pool day is over
+  // closed at their 5 a.m., in their own time zone, their players' "Your night at" emails and the daily digests of
+  // changes to their records (src/nights.ts - 2026-12-09, the end of the evening: once a day, a night in Toronto would
+  // have closed 17 hours after its 5 a.m.).
   scheduled(event: { cron?: string } | undefined, env: WorkerEnv, ctx: ExecutionContextLike): void {
     const now = Date.now();
     const deps = sharedDeps(env);
@@ -84,6 +86,7 @@ export default {
       cleanup(env.DB, now)
         .then(() => cleanupSpaces(env.DB, now))
         .then(() => settleRatings(env.DB, now))
+        .then(() => fillNameSkeletons(env.DB))
         .then(() => noticeClubFlags(env.DB, deps.config, deps.email, now))
         .then(nights),
     );

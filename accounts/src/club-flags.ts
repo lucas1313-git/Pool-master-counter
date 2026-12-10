@@ -13,7 +13,9 @@
 //   backdated          games dated before the Club existed (a backup of its creator's or owner's aside) - who recorded them;
 //   held_games         ⏳ games waiting for the owner (late, past 60 an hour, a backup) - who sent them;
 //   player_disputes    "🚩 This is wrong" said of a line of "Changes to my record" in 30 days - who said it (2026-12-09,
-//                      the end of the evening: src/record-changes.ts).
+//                      the end of the evening: src/record-changes.ts);
+//   lookalike_names    🔤 player names refused in 30 days for looking like another's ("Zое" next to "Zoe") or mixing
+//                      alphabets in a word - who tried (src/name-lookalikes.ts).
 // Each comes with its details (`flagDetails[code]`: count, people [{ userId, name, count }], the Activity group that
 // shows it, and its own numbers) and its evidence: a number that grows only when something new is behind it (the
 // newest event or game behind it, or a count). "✓ Looked at it" keeps the evidence then (club_flag_state, migration
@@ -282,6 +284,29 @@ async function playerDisputes(db: SqlDatabase, ids: string[], now: number): Prom
   return collect(results, 'player_disputes', () => ({}));
 }
 
+/**
+ * 'lookalike_names' (🔤 A8 - the signed-in night test: "Zое", a Cyrillic о and е, sat next to "Zoe" at #3 on the
+ * Leaderboard): player names refused in the window - a look-alike of another player's on the roster, a word mixing
+ * alphabets (the Activity's name_lookalike_refused, detail "lookalike" | "mixed") - by who tried, with how many of each.
+ * A super manager's tries aside. Its evidence: the newest try.
+ */
+async function lookalikeNames(db: SqlDatabase, ids: string[], now: number): Promise<PersonFlag[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT e.space_id, e.actor_user_id AS user_id, ${NAME_SQL('u')} AS name, COUNT(*) AS n, MAX(e.id) AS newest,
+         SUM(e.detail = 'lookalike') AS lookalike, SUM(e.detail = 'mixed') AS mixed
+       FROM space_events e LEFT JOIN users u ON u.id = e.actor_user_id
+       WHERE e.space_id IN (${IDS}) AND e.type = 'name_lookalike_refused' AND e.created_at >= ?2 AND e.via_site_manager = 0
+       GROUP BY e.space_id, e.actor_user_id`,
+    )
+    .bind(JSON.stringify(ids), now - FLAG_WINDOW_MS)
+    .all<{ space_id: string; user_id: string | null; name: string | null; n: number; newest: number; lookalike: number; mixed: number }>();
+  return collect(results, 'lookalike_names', (rows) => ({
+    lookalike: rows.reduce((s, r) => s + r.lookalike, 0),
+    mixed: rows.reduce((s, r) => s + r.mixed, 0),
+  }));
+}
+
 /** Rows of (Club, person, n, newest) → one flag per Club: its count, its people, its evidence (the newest). */
 function collect<R extends { space_id: string; user_id: string | null; name: string | null; n: number; newest: number }>(
   rows: R[],
@@ -391,6 +416,7 @@ async function rawFlags(db: SqlDatabase, spaces: Array<{ id: string; createdAt: 
     ...(await backdatedGames(db, ids)),
     ...(await heldGamesWaiting(db, ids)),
     ...(await playerDisputes(db, ids, now)),
+    ...(await lookalikeNames(db, ids, now)),
   ];
   for (const f of people) {
     const raw = out.get(f.spaceId);
@@ -420,6 +446,7 @@ function groupOf(code: string): ActivityGroup {
     case 'identity_changes':
       return 'merges';
     case 'starter_new_names':
+    case 'lookalike_names':
     case 'no_contacts':
     case 'isolated':
       return 'roster';

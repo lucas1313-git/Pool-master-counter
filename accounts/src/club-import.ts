@@ -34,6 +34,7 @@ import {
   UNITS,
 } from './club-validate.ts';
 import { gameWeight, leagueMatchWeight } from './rating.ts';
+import { skeleton } from './name-lookalikes.ts';
 import { GAME_TYPE_UNITS } from './club-validate.ts';
 import type { PreparedGame } from './club-store.ts';
 // (GAME_TYPE_UNITS: the weight of a game saved without its unit, as js/app.js ratingWeightFor works it out)
@@ -674,12 +675,13 @@ export async function applyPlayerMapping(
     statements.push(
       db
         .prepare(
-          `INSERT INTO players (id, display_name, name_key, user_id, email_norm, phone_norm, created_by, created_at, updated_at)
+          `INSERT INTO players (id, display_name, name_key, user_id, email_norm, phone_norm, created_by, created_at, updated_at, name_skel)
            SELECT json_extract(j.value, '$.id'), json_extract(j.value, '$.name'), json_extract(j.value, '$.nameKey'), NULL,
-             json_extract(j.value, '$.email'), json_extract(j.value, '$.phone'), ?4, ?5, ?5
+             json_extract(j.value, '$.email'), json_extract(j.value, '$.phone'), ?4, ?5, ?5, json_extract(j.value, '$.skel')
            FROM json_each(?1) AS j WHERE ${allowed}`,
         )
-        .bind(JSON.stringify(input.created.slice(i, i + 300).map((c) => ({ ...c, nameKey: nameKey(c.name) }))), spaceId, sm, actor.userId, now),
+        // (🔤 each name's skeleton with it - migration 0016)
+        .bind(JSON.stringify(input.created.slice(i, i + 300).map((c) => ({ ...c, nameKey: nameKey(c.name), skel: skeleton(c.name) }))), spaceId, sm, actor.userId, now),
     );
   }
   const mapping = [...input.created.map((c) => ({ key: c.key, id: c.id })), ...input.mapped];
@@ -698,9 +700,10 @@ export async function applyPlayerMapping(
     statements.push(
       db
         .prepare(
-          `INSERT INTO club_players (space_id, player_id, name, name_key, active, added_by, added_at, updated_at, pending_since, pending_by)
+          `INSERT INTO club_players (space_id, player_id, name, name_key, active, added_by, added_at, updated_at, pending_since, pending_by, name_skel)
            SELECT ?2, json_extract(j.value, '$.id'), json_extract(j.value, '$.name'), json_extract(j.value, '$.nameKey'), 1, ?4, ?5, ?5,
-             CASE WHEN json_extract(j.value, '$.pending') = 1 THEN ?5 END, CASE WHEN json_extract(j.value, '$.pending') = 1 THEN ?4 END
+             CASE WHEN json_extract(j.value, '$.pending') = 1 THEN ?5 END, CASE WHEN json_extract(j.value, '$.pending') = 1 THEN ?4 END,
+             json_extract(j.value, '$.skel')
            FROM json_each(?1) AS j WHERE ${allowed}
              AND EXISTS (SELECT 1 FROM players p WHERE p.id = json_extract(j.value, '$.id') AND p.merged_into IS NULL)
            ON CONFLICT (space_id, player_id) DO UPDATE SET active = 1, updated_at = excluded.updated_at,
@@ -709,7 +712,7 @@ export async function applyPlayerMapping(
              pending_by = CASE WHEN ?3 = 0 AND (club_players.declined_at IS NOT NULL OR club_players.left_at IS NOT NULL) THEN excluded.added_by ELSE club_players.pending_by END,
              declined_at = NULL`,
         )
-        .bind(JSON.stringify(input.roster.slice(i, i + 300).map((r) => ({ ...r, pending: r.pending ? 1 : 0 }))), spaceId, sm, actor.userId, now),
+        .bind(JSON.stringify(input.roster.slice(i, i + 300).map((r) => ({ ...r, pending: r.pending ? 1 : 0, skel: skeleton(r.name) }))), spaceId, sm, actor.userId, now),
     );
   }
   if (statements.length === 0) return true;
