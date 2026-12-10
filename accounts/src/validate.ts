@@ -1,5 +1,6 @@
 // Input validation for request bodies. Everything that comes in is checked here before use.
 import { invalidInput } from './errors.ts';
+import { mixedScriptsError, mixedScriptWord } from './name-lookalikes.ts';
 
 export type JsonObject = Record<string, unknown>;
 
@@ -182,8 +183,18 @@ export function readSpaceName(body: JsonObject, field = 'name'): string {
   return readLabel(body, field, MAX_SPACE_NAME_LENGTH, 'session name');
 }
 
-/** A roster player's name, same rules. */
+/**
+ * A roster player's name, same rules - and no word mixing Latin letters with Cyrillic or Greek ones (🔤 2026-12-09, the
+ * signed-in night test: "Zое", a Cyrillic о and е, sat next to "Zoe" on the Leaderboard - src/name-lookalikes.ts).
+ */
 export function readPlayerName(body: JsonObject, field = 'playerName'): string {
+  const name = readPlayerNameAsTyped(body, field);
+  if (mixedScriptWord(name) !== null) throw mixedScriptsError(field);
+  return name;
+}
+
+/** The same, its alphabets not checked yet: for a route that says "Zое looks like Zoe" before "it mixes alphabets". */
+export function readPlayerNameAsTyped(body: JsonObject, field = 'playerName'): string {
   return readLabel(body, field, MAX_PLAYER_NAME_LENGTH, 'player name');
 }
 

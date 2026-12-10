@@ -7,6 +7,7 @@ import { OutboxSender, selectEmailSender, type CloudflareEmailBinding } from './
 import { createPasswordHasher } from './password.ts';
 import { noticeClubFlags } from './club-flags.ts';
 import { settleRatings } from './club-ratings.ts';
+import { fillNameSkeletons } from './name-lookalikes.ts';
 import { cleanupSpaces } from './space-store.ts';
 import { cleanup } from './store.ts';
 import { createTurnstileVerifier, SITEVERIFY_TIMEOUT_MS } from './turnstile.ts';
@@ -63,8 +64,9 @@ export default {
   // Daily housekeeping (cron in wrangler.jsonc): expired sessions, old tokens, stale counters; then the
   // spaces' - deleted spaces purged after 30 days, old deletions forgotten, old requests and invitations,
   // expired staged imports and hand-overs; then any rating moves still to work out (src/club-ratings.ts: a long
-  // replay an import left for later carries on here); then the 🚩 flags written down and, when one is new, the super
-  // managers' daily email (src/club-flags.ts - 2026-12-09, the signed-in night test).
+  // replay an import left for later carries on here); then the 🔤 name skeletons still missing (src/name-lookalikes.ts);
+  // then the 🚩 flags written down and, when one is new, the super managers' daily email (src/club-flags.ts - 2026-12-09,
+  // the signed-in night test).
   scheduled(_event: unknown, env: WorkerEnv, ctx: ExecutionContextLike): void {
     const now = Date.now();
     const deps = sharedDeps(env);
@@ -72,6 +74,7 @@ export default {
       cleanup(env.DB, now)
         .then(() => cleanupSpaces(env.DB, now))
         .then(() => settleRatings(env.DB, now))
+        .then(() => fillNameSkeletons(env.DB))
         .then(() => noticeClubFlags(env.DB, deps.config, deps.email, now)),
     );
   },

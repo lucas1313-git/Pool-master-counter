@@ -237,6 +237,9 @@
     if (code === "conflict" && ctx === "unmerge" && err.reason === "undone") return ["manage.errUnmergeUndone", "This merge was already undone."];
     if (code === "conflict" && ctx === "unmerge" && err.reason === "merged_again") return ["manage.errUnmergeAgain", "The player kept was merged into another player since: un-merge that one first."];
     if (code === "conflict" && ctx === "unmerge" && err.reason === "expired") return ["manage.errUnmergeExpired", "This merge is more than 30 days old: it can't be undone any more."];
+    // (🔤 2026-12-09, the signed-in night test: "Zое" - a Cyrillic о and е - next to "Zoe"; a word mixing alphabets)
+    if (code === "name_lookalike") return ["manage.errNameLookalike", "That name looks just like {{like}}, already on the Club's roster: use {{like}}, or a name that looks different.", { like: who(typeof err.like === "string" ? err.like : "") }];
+    if (code === "invalid_input" && err.reason === "mixed_scripts") return ["manage.errNameMixed", "A word in that name mixes alphabets - Latin letters with Cyrillic or Greek ones. Type it in one alphabet."];
     if (code === "conflict" && ctx === "void") return ["manage.errVoided", "That game was already taken back."];
     if (code === "conflict" && ctx === "super") return ["admin.errLastSuper", "This is the last super manager: name another one first."];
     if (code === "not_found" && ctx === "unlink") return ["manage.errNotLinked", "No account is linked to this player."];
@@ -280,6 +283,10 @@
   function isId(id) { return typeof id === "string" && /^[0-9a-f-]{36}$/.test(id); }
   function path() { return Array.prototype.map.call(arguments, function (s) { return encodeURIComponent(String(s)); }).join("/"); }
   function norm(s) { return String(s || "").normalize("NFC").trim().replace(/\s+/g, " "); }
+  // 🔤 look-alike and near names (2026-12-09 - js/lib/name-lookalikes.js, loaded before this file; a page cached from
+  // before it went without: plain text, nothing near)
+  function lookalikes() { return (window.PMCLib && window.PMCLib.nameLookalikes) || null; }
+  function skeletonOf(s) { var L = lookalikes(); return L ? L.skeleton(String(s || "")) : String(s || ""); }
   function chars(s) { return Array.from(s).length; }
 
   // ---- "are you sure?", in the page, right after placeAfter (one at a time) ----
@@ -417,7 +424,10 @@
     club_player_added: { "new": ["manage.evPlayerAddedNew", "{{actor}} added a new player to the roster"], existing: ["manage.evPlayerAddedExisting", "{{actor}} added a known player to the roster"], auto: ["manage.evPlayerAddedAuto", "{{actor}} added a player matched by email and phone"] },
     // (🚪 2026-12-09: "New members by code need approval")
     join_approval_changed: { on: ["manage.evJoinApprovalOn", "{{actor}} made new members by code wait for approval"], off: ["manage.evJoinApprovalOff", "{{actor}} let new members join by code at once"] },
-    club_player_updated: { name: ["manage.evPlayerRenamed", "{{actor}} renamed a player"], active: ["manage.evPlayerBack", "{{actor}} put a player back on the roster"], inactive: ["manage.evPlayerOff", "{{actor}} took a player off the roster"], contact: ["manage.evPlayerContact", "{{actor}} changed a player's contact details"] }
+    club_player_updated: { name: ["manage.evPlayerRenamed", "{{actor}} renamed a player"], active: ["manage.evPlayerBack", "{{actor}} put a player back on the roster"], inactive: ["manage.evPlayerOff", "{{actor}} took a player off the roster"], contact: ["manage.evPlayerContact", "{{actor}} changed a player's contact details"] },
+    // (🔤 2026-12-09: a player's name refused - a look-alike of another's on the roster, or a word mixing alphabets; the
+    // name typed is never kept)
+    name_lookalike_refused: { lookalike: ["manage.evNameLookalikeRefused", "{{actor}} tried a player name that looks like another player's - refused"], mixed: ["manage.evNameMixedRefused", "{{actor}} tried a player name mixing alphabets - refused"] }
   };
   // (details that carry an id after their kind - "previous:<user>", "import:<id>" - by their kind)
   var BY_PREFIX = {
@@ -531,6 +541,11 @@
   };
   EVENT_INFO.player_linked = function (ev, someone) {
     return ev.info.own === true ? ["manage.evLinkedOwn", "{{target}} was linked to their own player's name here", { target: someone(ev.target) }] : null;
+  };
+  // (🔤 a look-alike refused: the player it looked like, by their name here - accounts/src/name-lookalikes.ts)
+  EVENT_INFO.name_lookalike_refused = function (ev, someone) {
+    var n = infoName(ev);
+    return n && detailKind(ev) === "lookalike" ? ["manage.evNameLookalikeNamed", "{{actor}} tried a player name that looks like {{player}} - refused", { actor: someone(ev.actor), player: who(n) }] : null;
   };
   function eventWords(type, detail) {
     detail = detail.split(";")[0]; // (what follows ";" points at the feature's own row - src/event-extras.ts)
@@ -1561,6 +1576,10 @@
           var auto = list.filter(function (x) { return x.automatic === true; })[0];
           if (auto && auto.onThisRoster) return notes("contacts", "info", ["manage.addAlreadyHere", "{{name}} is already on this roster (the same email and phone).", { name: who(auto.name) }]);
           if (auto || (unseen && unseen.automatic === true)) return addNow(q, go);
+          // (🔤 2026-12-09, the signed-in night test: "BigEd" went on next to "Big Ed" without a question - a name only
+          // NEAR one this manager has, case, spaces, hyphens, apostrophes, accents or look-alike letters aside: asked first)
+          var near = list.filter(function (x) { return x.near === true && typeof x.name === "string" && x.name; })[0];
+          if (near) return askNear(n, q, near, list.filter(function (x) { return x !== near; }), unseen);
           if (!unseen && !list.some(function (x) { return !x.onThisRoster; })) return addNow(q, go);
           showPicker(n, q, list, unseen);
         });
@@ -1620,6 +1639,48 @@
       var x = addForm && addForm.queue.shift();
       if (x) showPicker(x.name, x.q, x.list);
     }
+    // 🔤 "Did you mean Big Ed?" [Use Big Ed] [No, add “BigEd”], in the picker's place (2026-12-09). Use: the one near -
+    // on this roster already: said so, and onto the scoreboard's list; in another of my Clubs: added by id, as "This is
+    // them" does. No: the other candidates as before, or a new player
+    function askNear(name, q, near, rest, unseen) {
+      var pk = clear(addForm.picker);
+      closeConfirm();
+      var box = el("div", "confirm calm picker did-you-mean");
+      box.setAttribute("role", "group");
+      var qid = opts.prefix + "-near-q";
+      var ask = sentence(el("p"), "manage.didYouMean", "Did you mean {{name}}?", { name: who(near.name) });
+      ask.id = qid;
+      box.setAttribute("aria-labelledby", qid);
+      box.appendChild(ask);
+      var clubs = near.onThisRoster ? "" : clubList(near.clubs);
+      if (clubs) box.appendChild(sentence(el("p", "row-sub"), "manage.candidateClubs", "Plays in {{clubs}}", { clubs: who(clubs) }));
+      var row = el("div", "row-actions");
+      var use = say(el("button", "small-btn go"), "manage.didYouMeanUse", "Use {{name}}", { name: near.name });
+      use.type = "button";
+      var no = say(el("button", "small-btn"), "manage.didYouMeanAdd", "No, add “{{name}}”", { name: name });
+      no.type = "button";
+      use.addEventListener("click", function () {
+        if (!near.onThisRoster) return addNow({ name: near.name, playerId: near.playerId }, use);
+        busy(use, true);
+        return onBoard([near.name]).then(function (b) {
+          clear(pk);
+          [addForm.name, addForm.email, addForm.phone].forEach(function (x) { x.input.value = ""; x.clear(); });
+          return loadPlayers().then(function () {
+            if (b.ok) notes("contacts", "info", ["manage.didYouMeanHere", "{{name}} is on this roster already.", { name: who(near.name) }]);
+            else rosterFailed(b);
+          });
+        });
+      });
+      no.addEventListener("click", function () {
+        if (!unseen && !rest.some(function (x) { return !x.onThisRoster; })) return addNow(q, no);
+        showPicker(name, q, rest, unseen);
+      });
+      add(row, use, no);
+      box.appendChild(row);
+      pk.appendChild(box);
+      ask.tabIndex = -1;
+      ask.focus();
+    }
     // the candidates: pick one ("This one") or a new player
     function showPicker(name, q, list, unseen) {
       var pk = clear(addForm.picker);
@@ -1636,7 +1697,7 @@
         var li = el("li");
         li.setAttribute("data-candidate", x.playerId);
         var how = (Array.isArray(x.match) ? x.match : []).map(function (m) {
-          return m === "email" ? T("manage.matchEmail", "same email") : m === "phone" ? T("manage.matchPhone", "same phone") : m === "name" ? T("manage.matchName", "same name") : "";
+          return m === "email" ? T("manage.matchEmail", "same email") : m === "phone" ? T("manage.matchPhone", "same phone") : m === "name" && x.near === true ? T("manage.matchNearName", "similar name") : m === "name" ? T("manage.matchName", "same name") : "";
         }).filter(Boolean).join(", ");
         add(li, add(el("div", "row-main"), el("bdi", "row-title", x.name || ""), how ? el("span", "badge state-pending", how) : null));
         var clubs = clubList(x.clubs);
@@ -2859,9 +2920,10 @@
     // the find box keeps its words and the focus for the next one. Kept while the Club is open --
     var contactsFind = { space: null, top: null, box: null, list: null, input: null, count: null, just: Object.create(null), busy: false, refocus: false, apply: null };
     // (text as it's compared: no accents, no case, one space - "Zoë" is "zoe"; the few letters an accent isn't the
-    // difference of, too)
+    // difference of, too; and what it looks like - 🔤 2026-12-09, the signed-in night test: "Zo" didn't find "Zое", a
+    // Cyrillic о and е: its skeleton, js/lib/name-lookalikes.js)
     function findFold(s) {
-      return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+      return skeletonOf(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
         .replace(/ø/g, "o").replace(/ł/g, "l").replace(/đ/g, "d").replace(/ß/g, "ss").replace(/æ/g, "ae").replace(/œ/g, "oe").replace(/ı/g, "i")
         .replace(/\s+/g, " ").trim();
     }
@@ -3542,6 +3604,11 @@
     held_games: function (d, people) {
       return ["manage.flagHeldGames", "⏳ Waiting for the owner: {{n}} (late {{late}}, bursts {{burst}}, backups {{imports}}), sent by {{people}}",
         { n: num(d.count), late: num(d.late), burst: num(d.burst), imports: num(d["import"]), people: people }];
+    },
+    // (🔤 2026-12-09, A8: "Zое" tried next to "Zoe" - look-alike player names, and words mixing alphabets, refused)
+    lookalike_names: function (d, people) {
+      return num(d.count) === 1 ? ["manage.flagLookalikeNamesOne", "🚩 A look-alike player name was tried: {{people}}", { people: people }]
+        : ["manage.flagLookalikeNames", "🚩 Look-alike player names tried {{n}} times (look-alikes {{lookalike}}, mixed alphabets {{mixed}}): {{people}}", { n: num(d.count), lookalike: num(d.lookalike), mixed: num(d.mixed), people: people }];
     }
   };
   // (a flag without details - before the server sent any: its short words, as on the first 🚩 list)

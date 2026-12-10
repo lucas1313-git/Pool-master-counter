@@ -302,6 +302,8 @@
     if (err && typeof err.retryAfter === "number") e.retryAfter = err.retryAfter;
     if (err && Array.isArray(err.conflicts)) e.conflicts = err.conflicts;
     if (err && typeof err.field === "string") e.field = err.field.slice(0, 40);
+    // (🔤 2026-12-09: the roster name a refused one looks like - 409 name_lookalike)
+    if (err && typeof err.like === "string") e.like = err.like.slice(0, 80);
     return e;
   }
   function api(method, path, body) {
@@ -323,6 +325,7 @@
         var err = { error: data && typeof data.error === "string" ? data.error : res.status === 429 ? "rate_limited" : res.status >= 500 ? "server_error" : "unavailable" };
         if (data && typeof data.message === "string") err.message = data.message;
         if (data && typeof data.field === "string") err.field = data.field;
+        if (data && typeof data.like === "string") err.like = data.like;
         if (data && typeof data.retryAfter === "number") err.retryAfter = data.retryAfter;
         if (data && Array.isArray(data.conflicts)) err.conflicts = data.conflicts;
         if (res.status === 429 && err.retryAfter === undefined) {
