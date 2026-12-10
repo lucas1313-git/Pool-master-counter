@@ -5,8 +5,8 @@
 //
 // The model is Depth Anything V2 Small, fine-tuned for indoor rooms in
 // metres (depth-anything/Depth-Anything-V2-Metric-Indoor-Small-hf, trained
-// on Hypersim; Apache-2.0): a DINOv2 ViT-S/14 - the same as camera/dino.js,
-// with its own weights - whose layers 3, 6, 9 and 12 feed a DPT head, which
+// on Hypersim; Apache-2.0): a DINOv2 ViT-S/14 - the same as the room tags'
+// (camera/segment.js), with its own weights - whose layers 3, 6, 9 and 12 feed a DPT head, which
 // turns them back into picture-shaped grids at 4x, 2x, 1x and 1/2 of the
 // patch grid and fuses them, coarsest first, into one map at the picture's
 // own size. Converted once into a small format of our own
