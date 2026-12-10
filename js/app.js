@@ -7113,8 +7113,9 @@
     var sp = clubSpaceNow();
     if (!sp || !clubWrites()) return;
     var mem = clubRosterOf(sp.id), id = clubRosterFind(mem, oldName);
-    // (a 🎱 game starter renames nobody on the roster: the new name goes on it)
-    if (!id || !clubAdminHere()) { clubPlayerAdded(newName, false); return; }
+    // (a 🎱 game starter renames nobody on the roster: the new name is the Club's when it's on the roster, else 🕐 a
+    // guest of the night - C2)
+    if (!id || !clubAdminHere()) { clubBoardNameAdded(newName); return; }
     clubApi().updatePlayer(id, { name: newName }, sp.id).then(function (p) {
       if (p) clubRosterPut(mem, p);
       clubRosterSave(mem);
@@ -7317,27 +7318,12 @@
       foot.appendChild(barMinus);
       foot.appendChild(plusZone);
       panel.appendChild(foot);
-      // (🕐 a guest of the night: how many of their games against regulars so far)
-      var guest = barGuests()[normalizeNameKey(player.name)];
-      if (guest) {
-        // (a tap says what it means - games against regulars before the Club's list - and nothing else: 2026-12-09,
-        // the review - Kayla: "🕐 0/3 guest chip unexplained (hover-only tooltip)")
-        var played = Math.min(GUEST_GAMES, guestGamesVsRegulars(normalizeNameKey(player.name), guest.at, barGuests()));
-        var guestTag = document.createElement("button");
-        guestTag.type = "button";
-        guestTag.className = "bar-guest-tag";
-        guestTag.textContent = "🕐 " + played + "/" + GUEST_GAMES;
-        guestTag.title = T("bar.guestTag", { n: GUEST_GAMES });
-        guestTag.setAttribute("aria-label", guestTag.title);
-        guestTag.addEventListener("click", function (e) {
-          e.stopPropagation();
-          showExplainBubble(guestTag, T("bar.guestExplain", { name: player.name, played: played, n: GUEST_GAMES }));
-        });
-        panel.appendChild(guestTag);
-      }
     } else {
       panel.appendChild(plusZone);
     }
+    // (🕐 a guest of the night - on every board in a Club since C2, 2026-12-09)
+    var guestTag = buildGuestTag(player);
+    if (guestTag) panel.appendChild(guestTag);
 
     var runBadge = buildRunStreakBadge(player);
     if (runBadge) panel.appendChild(runBadge);
@@ -9966,7 +9952,8 @@
     if (newcomer) askAboutNewcomer(into);
   }
 
-  function benchAddByName(raw) {
+  // (asked: the name was asked about already - askNearName)
+  function benchAddByName(raw, asked) {
     var trimmed = (raw || "").trim();
     if (!trimmed) return;
     var blocked = playerNameBlockedReason(trimmed);
@@ -9978,6 +9965,11 @@
     }
     if (!existing && blocked) {
       showToast(playerNameBlockedText(trimmed, blocked), "⇄ ");
+      return;
+    }
+    // (🔤 near a name here - "BigEd" / "Big Ed": asked first, 2026-12-09)
+    if (!existing && !asked) {
+      askNearName(trimmed, function (name) { benchAddByName(name, true); });
       return;
     }
     // (🕐 a name new here, on the bar board: a guest of the night - barGuests)
@@ -10507,13 +10499,17 @@
   function isBarGuest(name) {
     return !!(name && barGuests()[normalizeNameKey(name)]);
   }
-  function markBarGuest(name) {
+  // opts.removed: a player the Club took off its roster, played as a guest tonight (C2) - they never join the roster by
+  // playing; opts.since: their games against regulars counted from then (else from now)
+  function markBarGuest(name, opts) {
     var g = barGuests();
-    g[normalizeNameKey(name)] = { name: name, day: todayDateStr(), at: new Date().toISOString() };
+    g[normalizeNameKey(name)] = { name: name, day: todayDateStr(), at: (opts && opts.since) || new Date().toISOString() };
+    if (opts && opts.removed) g[normalizeNameKey(name)].removed = true;
     saveBarGuests(g);
   }
   function unmarkBarGuest(name) {
     var g = barGuests();
+    if (!clubOwn(g, normalizeNameKey(name))) return;
     delete g[normalizeNameKey(name)];
     saveBarGuests(g);
   }
@@ -10537,18 +10533,51 @@
     }
     return n;
   }
+  // 🕐 In a Club (C2, 2026-12-09: "any name not on the roster is a guest of the night ... on every board"), before
+  // each drawing: a board player the Club's roster doesn't know - put on this board by another device, or before the
+  // roster was read here - is a guest of the night, their games against regulars counted from the night's start; a
+  // guest the roster has now (a manager put them on it, or back) is the Club's again, at once - their waiting games go.
+  var guestPromoting = Object.create(null); // (name key -> when: a regular on their way onto the roster - not a guest again)
+  function clubGuestsFollowRoster(guests) {
+    var sp = clubWrites() ? clubSpaceNow() : null;
+    if (!sp) return false;
+    var mem = clubRosterOf(sp.id), changed = false;
+    if (!mem.at || !mem.players.length) return false;
+    var nightStart = new Date(todayDateStr() + "T" + String(POOL_DAY_START_HOUR).padStart(2, "0") + ":00:00").toISOString();
+    Object.keys(guests).forEach(function (k) {
+      var g = guests[k];
+      if (g && typeof g.name === "string" && clubRosterLook(mem, g.name).kind === "on") { delete guests[k]; changed = true; }
+    });
+    state.players.forEach(function (p) {
+      if (!p || typeof p.name !== "string" || !p.name || /^Player \d+$/.test(p.name)) return;
+      var k = normalizeNameKey(p.name);
+      if (clubOwn(guests, k) || (guestPromoting[k] && Date.now() - guestPromoting[k] < 10 * 60 * 1000)) return;
+      if (clubRosterLook(mem, p.name).kind !== "none") return;
+      guests[k] = { name: p.name, day: todayDateStr(), at: nightStart };
+      changed = true;
+    });
+    if (changed) {
+      saveBarGuests(guests);
+      clubOutboxSchedule(800);
+    }
+    return changed;
+  }
   // after every drawing of the board: a guest with their games played is a regular now; one whose night is over, gone
   var barGuestsChecking = false;
   function barGuestsCheck() {
-    var guests = barGuests(), keys = Object.keys(guests);
-    if (!keys.length || barGuestsChecking) return;
+    if (barGuestsChecking) return;
+    var guests = barGuests();
     barGuestsChecking = true;
     try {
+      clubGuestsFollowRoster(guests);
+      var keys = Object.keys(guests);
+      if (!keys.length) return;
       var today = todayDateStr(), promoted = [], gone = [];
       keys.forEach(function (k) {
         var gst = guests[k];
         if (!gst || typeof gst !== "object" || typeof gst.name !== "string") { delete guests[k]; return; }
-        if (guestGamesVsRegulars(k, gst.at, guests) >= GUEST_GAMES) {
+        // (one the Club took off its roster never joins it by playing: a manager puts them back - C2)
+        if (!gst.removed && guestGamesVsRegulars(k, gst.at, guests) >= GUEST_GAMES) {
           promoted.push(gst.name);
           delete guests[k];
           return;
@@ -10564,18 +10593,38 @@
       if (!promoted.length && !gone.length) return;
       saveBarGuests(guests);
       promoted.forEach(function (n) {
+        guestPromoting[normalizeNameKey(n)] = Date.now();
         clubPlayerAdded(n, false);
         showToast(T("bar.guestRegular", { name: n, n: GUEST_GAMES }), "🎉 ");
       });
       if (promoted.length) clubOutboxSchedule(800);
       if (gone.length) {
         clubDropGuestGames(gone);
-        gone.forEach(sendPlayerToGraveyard);
+        // (this board's alone: nobody to take off the Club's roster - they were never on it)
+        gone.forEach(function (n) { sendPlayerToGraveyard(n, { boardOnly: true }); });
         showToast(T("bar.guestsGone", { names: gone.join(", "), n: GUEST_GAMES }), "🕐 ");
       }
     } finally {
       barGuestsChecking = false;
     }
+  }
+  // 🕐 a guest of the night's tag on their card - every board (C2): how many of their games against regulars so far; a
+  // tap says what it means (2026-12-09, the review - Kayla: "🕐 0/3 guest chip unexplained (hover-only tooltip)")
+  function buildGuestTag(player) {
+    var guests = barGuests(), guest = guests[normalizeNameKey(player.name)];
+    if (!guest) return null;
+    var played = Math.min(GUEST_GAMES, guestGamesVsRegulars(normalizeNameKey(player.name), guest.at, guests));
+    var guestTag = document.createElement("button");
+    guestTag.type = "button";
+    guestTag.className = "bar-guest-tag";
+    guestTag.textContent = "🕐 " + (guest.removed ? T("club.guestTonight") : played + "/" + GUEST_GAMES);
+    guestTag.title = T("bar.guestTag", { n: GUEST_GAMES });
+    guestTag.setAttribute("aria-label", guestTag.title);
+    guestTag.addEventListener("click", function (e) {
+      e.stopPropagation();
+      showExplainBubble(guestTag, guest.removed ? T("club.guestRemovedExplain", { name: player.name }) : T("bar.guestExplain", { name: player.name, played: played, n: GUEST_GAMES }));
+    });
+    return guestTag;
   }
 
   // ---- ❔ Explain on tap: a mark's meaning, said only when it's tapped ----
@@ -10625,7 +10674,11 @@
       e.preventDefault();
       e.stopPropagation();
       if (mark.classList.contains("rating-badge")) {
-        showExplainBubble(mark, T("rating.explain", { name: mark.dataset.name || "", rating: mark.textContent.trim(), start: DEFAULT_RATING }));
+        // (⭐ in a Club: the Club's own rating, the other one labelled - "All Clubs: 486" - B4)
+        var where = mark.dataset.name ? clubRatingNote(mark.dataset.name) : "";
+        var sp = where ? clubSpaceNow() : null;
+        showExplainBubble(mark, (sp ? T("club.ratingExplain", { name: mark.dataset.name, rating: mark.textContent.trim(), club: clubNameWithSerial(sp) })
+          : T("rating.explain", { name: mark.dataset.name || "", rating: mark.textContent.trim(), start: DEFAULT_RATING })) + (where ? " " + where : ""));
       } else {
         var up = mark.querySelector(".is-up"), down = mark.querySelector(".is-down");
         showExplainBubble(mark, T("rating.pronosticExplain", { win: up ? up.textContent.trim() : "", lose: down ? down.textContent.trim() : "" }));
@@ -11046,9 +11099,17 @@
         showToast(playerNameBlockedText(raw, blocked), "👥 ");
         return;
       }
-      if (!existingId && !addPlayerByHand(raw)) return;
-      input.value = "";
-      renderAll();
+      if (existingId) {
+        input.value = "";
+        renderAll();
+        return;
+      }
+      // (🔤 near a name here - "BigEd" / "Big Ed": asked first, 2026-12-09; the one here picked: nobody new)
+      askNearName(raw, function (name) {
+        if (!getPlayerIdByName(resolvePlayerName(name)) && !addPlayerByHand(name)) return;
+        input.value = "";
+        renderAll();
+      });
     });
     document.getElementById("btn-fix-score-close").addEventListener("click", closeFixScoreSheet);
     document.getElementById("btn-fix-score-done").addEventListener("click", closeFixScoreSheet);
@@ -11545,15 +11606,89 @@
   // is free to add. Checked wherever a player is added by manually typing
   // a name; bulk-import flows (loadRosterEntry, importVCardFile, backup
   // restore) call addPlayer directly and skip this on purpose.
+  // Since 2026-12-09 also "lookalike" and "mixed" (typedNameRefusal).
   function playerNameBlockedReason(name) {
     if (!name) return null;
     if (isDuplicatePlayerName(name)) return "duplicate";
     if (isPlayerGraveyarded(resolvePlayerName(name))) return "graveyard";
-    return null;
+    return typedNameRefusal(name);
   }
   // playerNameBlockedReason said in words (never the bare "graveyard" - the 👥 Players sheet and the board showed it)
   function playerNameBlockedText(name, reason) {
-    return T(reason === "graveyard" ? "players.graveyardedNameHint" : "players.duplicateNameHint", { name: capitalizeName(String(name || "").trim()) });
+    var shown = capitalizeName(String(name || "").trim());
+    if (reason === "lookalike") return T("players.lookalikeNameHint", { name: shown, like: lookalikeKnownName(name) || "" });
+    if (reason === "mixed") return T("players.mixedNameHint", { name: shown });
+    return T(reason === "graveyard" ? "players.graveyardedNameHint" : "players.duplicateNameHint", { name: shown });
+  }
+
+  // 🔤 Look-alike and near names (2026-12-09, the signed-in night test: "Zое" - with a Cyrillic о and е - sat next to
+  // "Zoe" at #3 on the Leaderboard; "BigEd" went on next to "Big Ed" without a question): js/lib/name-lookalikes.js, the
+  // rules the accounts server and /manage run too. A typed name is compared with the board's names, this device's
+  // players (the Contact sheet's - the Graveyard aside) and, in a Club, its roster's - kept a moment, as the add boxes
+  // ask at every key press.
+  function nameLookalikes() {
+    return (window.PMCLib && window.PMCLib.nameLookalikes) || null;
+  }
+  var namesToCompareKept = { at: 0, sig: "", list: [] };
+  function namesToCompare() {
+    var sp = clubOn() ? clubSpaceNow() : null;
+    // (kept while the board and the Club's roster stay as they were: a name just added is compared with at once)
+    var sig = state.players.map(function (p) { return p && p.name; }).join("\n") + "|" + (sp ? sp.id + ":" + clubRosterOf(sp.id).at : "");
+    if (sig === namesToCompareKept.sig && Date.now() - namesToCompareKept.at < 1500) return namesToCompareKept.list;
+    var seen = Object.create(null), list = [];
+    var take = function (n) {
+      if (typeof n !== "string" || !n.trim() || isPlaceholderName(n)) return;
+      var k = normalizeNameKey(n);
+      if (seen[k]) return;
+      seen[k] = true;
+      list.push(n);
+    };
+    state.players.forEach(function (p) { take(p && p.name); });
+    if (sp) clubRosterOf(sp.id).players.forEach(function (p) { if (p.active !== false) take(p.name); });
+    contactSheetVisibleNames().forEach(take);
+    namesToCompareKept = { at: Date.now(), sig: sig, list: list };
+    return list;
+  }
+  // a name known here already (any case): that player - never a look-alike of anyone
+  function nameKnownToCompare(name) {
+    var key = normalizeNameKey(name);
+    return namesToCompare().some(function (n) { return normalizeNameKey(n) === key; });
+  }
+  function lookalikeKnownName(name) {
+    var L = nameLookalikes();
+    return L && name && !nameKnownToCompare(name) ? L.lookalikeOf(String(name).trim(), namesToCompare()) : null;
+  }
+  // "lookalike" (it looks like a name here: "Zое" / "Zoe"), "mixed" (a word mixing Latin with Cyrillic or Greek
+  // letters), or null - refused as the Club's server refuses them, a name known here already aside (old data still plays)
+  function typedNameRefusal(name) {
+    var L = nameLookalikes();
+    if (!L || !name || nameKnownToCompare(name)) return null;
+    if (lookalikeKnownName(name)) return "lookalike";
+    return L.mixedScriptWord(String(name)) !== null ? "mixed" : null;
+  }
+  // A name typed in to add, near one here but not it ("BigEd" / "Big Ed", "Marc Andre" / "Marc-André" - case, spaces,
+  // hyphens, apostrophes and accents aside): asked first - "Did you mean Big Ed?" [Use Big Ed] [No, add “BigEd”] (Enter:
+  // the one here; a tap beside or Escape: nobody added, the box as it was). go(name): the name to add.
+  var nearDeclined = Object.create(null); // (club key -> true: "No, add BigEd" said - the Club's "who is it?" doesn't offer the near ones again)
+  function askNearName(typed, go, onDismiss) {
+    var L = nameLookalikes(), name = String(typed || "").trim();
+    var near = L && name && !nameKnownToCompare(name) ? L.nearest(name, namesToCompare()) : null;
+    if (!near) { go(name); return; }
+    keepOrChangeModal(T("players.didYouMean", { name: near }), T("players.useNearName", { name: near }), function () { go(near); },
+      T("players.addAsTyped", { name: capitalizeName(name) }), function () { nearDeclined[clubKey(name)] = true; go(name); }, onDismiss || function () {});
+  }
+  // An add box's name, once asked about (askNearName): go(name) with the name to add - or, when the one picked is on the
+  // list already, what the box does with a taken name (addTakenName)
+  function addTypedName(input, validate, sitIn, go) {
+    askNearName(input.value.trim(), function (name) {
+      var taken = playerNameBlockedReason(name);
+      if (taken) {
+        input.value = name;
+        addTakenName(input, taken, validate, sitIn);
+        return;
+      }
+      go(name);
+    });
   }
 
   // Live-updates the Add button + the red requirement note as the name
@@ -11566,10 +11701,7 @@
     var reason = trimmed ? playerNameBlockedReason(trimmed) : null;
     btnAddPlayer.disabled = !trimmed;
     if (reason) {
-      newPlayerNameRequirement.textContent = T(
-        reason === "graveyard" ? "players.graveyardedNameHint" : "players.duplicateNameHint",
-        { name: capitalizeName(trimmed) }
-      );
+      newPlayerNameRequirement.textContent = playerNameBlockedText(trimmed, reason);
       newPlayerNameRequirement.classList.remove("hidden");
     } else {
       newPlayerNameRequirement.classList.add("hidden");
@@ -11594,7 +11726,8 @@
     state.players.push(player);
     saveState();
     recordPlayerAddedIfNew(name);
-    getOrCreatePlayerLocalId(name);
+    // (🎱 a game starter's device never writes the Club's managers-only contacts for a name it adds - C8, 2026-12-09)
+    if (!(clubWrites() && !clubAdminHere())) getOrCreatePlayerLocalId(name);
     trackPlayerAdded(name);
     clearPlayerRemoved(name);
     reactivatePlayerFromGraveyard(name);
@@ -11603,18 +11736,15 @@
       entry.rating = startingRating;
       saveRatingsToStorage(PLAYER_RATINGS);
     }
-    // (🏛 in a Club: onto its roster too - typed in by hand, who they are is asked when the server knows people like them)
-    clubPlayerAdded(name, clubAskOnAdd);
+    // (🏛 in a Club: someone on its roster is theirs; any other name is 🕐 a guest of the night - C2, clubBoardNameAdded)
+    clubBoardNameAdded(name);
     return player;
   }
-  // a name typed in and added by hand (the Players form, the 👥 Players sheet, the bench, the wizard)
+  // a name typed in and added by hand (the Players form, the 👥 Players sheet, the bench, the wizard). In a Club it
+  // used to ask the server who they might be; since C2 (2026-12-09) a name the roster doesn't know is a guest of the
+  // night like any other - "who is it?" is asked when one joins the roster (clubPlayerAdded)
   function addPlayerByHand(name, startingRating) {
-    clubAskOnAdd = true;
-    try {
-      return addPlayer(name, startingRating);
-    } finally {
-      clubAskOnAdd = false;
-    }
+    return addPlayer(name, startingRating);
   }
 
   // Just takes them off today's active list — their saved career stats
@@ -11819,7 +11949,8 @@
 
   // A toast with one button (↩ Undo) - the button takes taps, the rest
   // of the toast still lets them through to what's under it.
-  function showActionToast(message, actionLabel, onAction) {
+  // (ms: how long it stays - 7 s unless said; the 🪦 Graveyard's ↩ Undo 10 s)
+  function showActionToast(message, actionLabel, onAction, ms) {
     var target = pageToast;
     target.textContent = "";
     var text = document.createElement("span");
@@ -11841,7 +11972,7 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () {
       target.classList.add("hidden");
-    }, 7000);
+    }, ms || 7000);
   }
 
   // Where a toast goes: on the board, right over the top bar's line
@@ -22893,6 +23024,9 @@
   // shows DEFAULT_RATING without creating a stored entry for them.
   function getPlayerRating(name) {
     if (LEADERBOARD_AS_OF) return leaderboardAsOfRating(name).rating;
+    // (⭐ in a Club: the Club's own rating, from the server - never this device's document - B4, clubRatingShown)
+    var club = clubRatingShown(name);
+    if (club !== undefined) return club ? Math.round(club.rating) : DEFAULT_RATING;
     var key = findRatingKey(name);
     return key ? PLAYER_RATINGS[key].rating : DEFAULT_RATING;
   }
@@ -22912,6 +23046,8 @@
   // of Fargo's real algorithm.
   function getPlayerRobustness(name) {
     if (LEADERBOARD_AS_OF) return leaderboardAsOfRating(name).games;
+    var club = clubRatingShown(name);
+    if (club !== undefined) return club ? club.ratingGames || 0 : 0;
     var entry = getPlayerRatingEntry(name);
     return entry ? entry.gamesPlayed || 0 : 0;
   }
@@ -23861,11 +23997,19 @@
   // state.gameHistory untouched — past games (including other players'
   // head-to-head/tournament records that mention this name) stay intact,
   // just with this name shown struck through and no longer linked.
-  function sendPlayerToGraveyard(name) {
+  // In a Club (B2 of the signed-in night test, 2026-12-09: "make deleting a player one thing"), an admin's device takes
+  // them off the Club's roster too (POST .../players/:id/update { active: false }) - every board of the Club follows at
+  // its next roster read (clubFollowRoster), /manage says "Off the roster". opts: fromClub - the Club did it (a roster
+  // read): only this board follows; boardOnly - this board's alone (a guest gone with the night); keepCamera - the
+  // camera's samples kept for now (the ↩ Undo's 10 s - graveyardWithUndo). -> { player, index, wins, mvp } to undo it
+  function sendPlayerToGraveyard(name, opts) {
+    opts = opts || {};
+    var was = { player: null, index: -1 };
     var existing = state.players.filter(function (p) {
       return normalizeNameKey(p.name) === normalizeNameKey(name);
     })[0];
     if (existing) {
+      was = { player: existing, index: state.players.indexOf(existing), wins: state.playerWins[existing.id], mvp: state.teamMvpWins[existing.id] };
       state.players = state.players.filter(function (p) {
         return p.id !== existing.id;
       });
@@ -23876,22 +24020,94 @@
     }
     var key = findGraveyardPlayerKey(name) || name;
     GRAVEYARD_PLAYERS[key] = { removedAt: new Date().toISOString() };
+    // (🏛 the Club's doing - or this admin's, sent to the Club: a manager putting them back there brings them back here)
+    if (opts.fromClub) GRAVEYARD_PLAYERS[key].club = opts.fromClub;
+    else if (!opts.boardOnly) clubRosterActive(name, false, key);
     saveGraveyardPlayersToStorage(GRAVEYARD_PLAYERS);
     // Their camera enrollment goes with them (same-device local store or
     // the relay's file) - a graveyarded player must not be recognized.
-    notifyCameraEnrollDelete(name);
-    notifyCameraRosterChanged();
+    if (!opts.keepCamera) {
+      notifyCameraEnrollDelete(name);
+      notifyCameraRosterChanged();
+    }
+    return was;
+  }
+
+  // 🏛 a player graveyarded or brought back on an admin's device in a Club: taken off its roster, or put back on it
+  // (active false / true). A 🎱 game starter's device can't (the Club's roster is its admins'): said. Someone the Club
+  // doesn't have under that name: nothing to send. graveKey: the 🪦 entry marked as the Club's once it's done.
+  function clubRosterActive(name, active, graveKey) {
+    var sp = clubWrites() ? clubSpaceNow() : null;
+    if (!sp) return;
+    var mem = clubRosterOf(sp.id), look = clubRosterLook(mem, name);
+    if (!look.playerId || look.kind === "alias" || (active ? look.kind !== "removed" : look.kind !== "on")) return;
+    if (!clubAdminHere()) {
+      if (!active) showToast(T("club.graveyardStarter", { name: name, club: clubNameWithSerial(sp) }), "🪦 ");
+      return;
+    }
+    clubApi().updatePlayer(look.playerId, { active: active }, sp.id).then(function (p) {
+      if (p) clubRosterPut(mem, p);
+      clubRosterSave(mem);
+      if (!active && graveKey && GRAVEYARD_PLAYERS[graveKey]) {
+        GRAVEYARD_PLAYERS[graveKey].club = sp.id;
+        saveGraveyardPlayersToStorage(GRAVEYARD_PLAYERS);
+      }
+    }, function (e) {
+      showToast(T(active ? "club.putBackFailed" : "club.takeOffFailed", { name: name, club: clubNameWithSerial(sp) }) + " " + cloudErrorText(e), "⚠️ ");
+    });
+  }
+
+  // The 🗑️ / 🪦 of a player, asked first ("Send Marc-André to the Graveyard?" - B2.4): gone, then 10 s of ↩ Undo - back
+  // where they were, with their wins, and back on the Club's roster when they came off it. The camera's samples go once
+  // the 10 s are over. names: one name or several (✅ selected); then() after it's done and after an undo.
+  function graveyardWithUndo(names, then) {
+    names = [].concat(names);
+    var sp = clubAdminHere() ? clubSpaceNow() : null;
+    var ask = names.length === 1 ? T("club.graveyardConfirm", { name: names[0] }) : TP("club.graveyardConfirmMany", names.length, { count: names.length });
+    if (sp && names.some(function (n) { return clubRosterLook(clubRosterOf(sp.id), n).kind === "on"; })) ask += " " + T("club.graveyardConfirmClub", { club: clubNameWithSerial(sp) });
+    confirmModal(ask, function () {
+      var undone = false, kept = names.map(function (n) { return { name: n, was: sendPlayerToGraveyard(n, { keepCamera: true }) }; });
+      if (then) then();
+      var said = names.length === 1 ? T("club.graveyardDone", { name: names[0] }) : TP("toast.playersSentToGraveyard", names.length, { count: names.length });
+      showActionToast(said, T("undo.button"), function () {
+        undone = true;
+        kept.forEach(function (k) {
+          reactivatePlayerFromGraveyard(k.name, k.was);
+          clubFollowSkip(k.name);
+          clubRosterActive(k.name, true);
+        });
+        if (then) then();
+        renderAll();
+      }, 10000);
+      setTimeout(function () {
+        if (undone) return;
+        kept.forEach(function (k) { notifyCameraEnrollDelete(k.was.player ? k.was.player.name : k.name); });
+        notifyCameraRosterChanged();
+      }, 10500);
+    });
   }
 
   // Called from the Graveyard page's Reactivate button, or automatically
   // whenever a bulk-import flow (roster list load, vCard import, backup
   // restore) brings this name back in — per-name stats/ratings/contacts
-  // were never deleted, so they simply become visible again.
-  function reactivatePlayerFromGraveyard(name) {
+  // were never deleted, so they simply become visible again. They're back on
+  // the board too, as Standby (B2.3, 2026-12-09 - it used to only drop the
+  // Graveyard's entry: "reactivated", and nowhere to be seen): where they
+  // were with their wins when `was` says so (a ↩ Undo), else at the end.
+  function reactivatePlayerFromGraveyard(name, was) {
     var key = findGraveyardPlayerKey(name);
     if (!key) return;
     delete GRAVEYARD_PLAYERS[key];
     saveGraveyardPlayersToStorage(GRAVEYARD_PLAYERS);
+    if (getPlayerIdByName(name)) return;
+    var back = was && was.player ? was.player : { id: uid(), name: capitalizeName(key), voice: state.players.length % VOICE_PITCHES.length, playing: false, teamId: null, balls: 0 };
+    back.playing = !!(was && was.player && was.player.playing);
+    state.players.splice(was && was.index >= 0 ? Math.min(was.index, state.players.length) : state.players.length, 0, back);
+    if (was && was.wins !== undefined) state.playerWins[back.id] = was.wins;
+    if (was && was.mvp !== undefined) state.teamMvpWins[back.id] = was.mvp;
+    clearPlayerRemoved(back.name);
+    saveState();
+    notifyCameraRosterChanged();
   }
 
   function getGraveyardPlayerNames() {
@@ -24140,7 +24356,7 @@
 
   function recomputeAllRatingsFromGameHistoryFlow() {
     var sp = clubSpaceNow(), inClub = !!(sp && clubWrites());
-    confirmModal(T("confirm.recomputeAllRatingsExplain") + (inClub ? " " + T("club.recomputeNote") : ""), function () {
+    confirmModal(T("confirm.recomputeAllRatingsExplain") + (inClub ? " " + T("club.recomputeNoteClub") : ""), function () {
       confirmModal(T("confirm.areYouSure"), function () {
         saveResetSnapshot("allRatings", T("resetSnapshot.allRatingsLabel"), {
           ratings: JSON.parse(JSON.stringify(PLAYER_RATINGS))
@@ -24149,9 +24365,9 @@
         renderAll();
         showToast(TP("toast.allRatingsRecomputed", count, { count: count }));
         if (!inClub) return;
-        // (in a Club: then the one rating - every Club's games - for each player it counts more games for)
-        clubRosterRefresh(sp.id, true).then(function (mem) {
-          if (mem.adopted) showToast(TP("club.ratingsTaken", mem.adopted, { count: mem.adopted }), "🏛 ");
+        // (in a Club: then each player's rating as the Club has it - its own games' - B4, 2026-12-09)
+        clubRosterRefresh(sp.id, true).then(function () { return clubRatingsRefresh(sp.id, true); }).then(function (mem) {
+          if (mem.adopted) showToast(TP("club.ratingsTakenClub", mem.adopted, { count: mem.adopted }), "🏛 ");
         }, function (e) { showToast(cloudErrorText(e), "⚠️ "); });
       });
     });
@@ -24161,7 +24377,7 @@
     ratingEditTargetName = name;
     ratingEditPlayerName.textContent = name;
     ratingEditInput.value = getPlayerRating(name);
-    ratingEditRobustness.textContent = T("common.robustness", { count: getPlayerRobustness(name) });
+    ratingEditRobustness.textContent = ratingGamesText(name);
     var contact = getPlayerContact(name);
     ratingEditEmailInput.value = contact.email || "";
     ratingEditPhoneInput.value = formatPhoneNumberForActiveLanguage(contact.phone || "");
@@ -29363,10 +29579,7 @@
     var reason = trimmed ? playerNameBlockedReason(trimmed) : null;
     btnWizardAddPlayer.disabled = !trimmed; // (a taken name: addTakenName - see validateNewPlayerNameInput)
     if (reason) {
-      wizardNewPlayerNameRequirement.textContent = T(
-        reason === "graveyard" ? "players.graveyardedNameHint" : "players.duplicateNameHint",
-        { name: capitalizeName(trimmed) }
-      );
+      wizardNewPlayerNameRequirement.textContent = playerNameBlockedText(trimmed, reason);
       wizardNewPlayerNameRequirement.classList.remove("hidden");
     } else {
       wizardNewPlayerNameRequirement.classList.add("hidden");
@@ -29726,10 +29939,7 @@
     var reason = trimmed ? playerNameBlockedReason(trimmed) : null;
     btnOnboardingGo.disabled = onboardingStep === 2 && (!trimmed || !!reason);
     if (reason) {
-      onboardingNameRequirement.textContent = T(
-        reason === "graveyard" ? "players.graveyardedNameHint" : "players.duplicateNameHint",
-        { name: capitalizeName(trimmed) }
-      );
+      onboardingNameRequirement.textContent = playerNameBlockedText(trimmed, reason);
       onboardingNameRequirement.classList.remove("hidden");
     } else {
       onboardingNameRequirement.classList.add("hidden");
@@ -30217,7 +30427,28 @@
     queueModeCheckbox.checked = false;
   }
 
+  // 🔤 each name typed (2026-12-09): refused when a word mixes alphabets or it looks like a name here ("Zое" / "Zoe"),
+  // asked about when it's only near one ("Did you mean Big Ed?") - then the game
   function startQuickGame() {
+    var inputs = [quickGamePlayer1Input, quickGamePlayer2Input];
+    for (var i = 0; i < inputs.length; i++) {
+      var typed = inputs[i].value.trim(), odd = typedNameRefusal(typed);
+      if (!odd) continue;
+      quickGameRequirement.textContent = playerNameBlockedText(typed, odd);
+      quickGameRequirement.classList.remove("hidden");
+      inputs[i].focus();
+      return;
+    }
+    askNearName(inputs[0].value, function (a) {
+      inputs[0].value = a;
+      askNearName(inputs[1].value, function (b) {
+        inputs[1].value = b;
+        validateQuickGameInputs();
+        if (!btnQuickGameStart.disabled) startQuickGameNow();
+      });
+    });
+  }
+  function startQuickGameNow() {
     // (what's on the board now goes into the players' stats first - while
     // its own "don't record" setting still applies)
     exportAllPlayerStats();
@@ -30965,6 +31196,13 @@
 
     playerPageSynopsisBody.innerHTML = "";
     playerPageSynopsisBody.appendChild(synopsisStatRow(T("common.rating"), getPlayerRating(currentStatsPlayerName)));
+    // (⭐ in a Club the rating above is the Club's own; the one from every Club's games under it, labelled - B4. A ⏳
+    // Club's games not counted yet: how many there are, never "0 games")
+    var clubRating = clubRatingShown(currentStatsPlayerName);
+    if (clubRating) {
+      if (clubRatingsWaiting()) playerPageSynopsisBody.appendChild(synopsisStatRow(T("club.ratingHereLabel"), TP("club.ratingNotCounted", clubRating.games || 0, { n: clubRating.games || 0 })));
+      playerPageSynopsisBody.appendChild(synopsisStatRow(T("club.ratingAllClubsLabel"), Math.round(clubRating.all)));
+    }
     var ratingDeltaText = formatRatingPeriodDelta(currentStatsPlayerName, currentStatsPeriod);
     if (ratingDeltaText !== null) {
       playerPageSynopsisBody.appendChild(
@@ -32590,7 +32828,7 @@
         renderOnlinePanel(true);
         renderAll();
         // (🏛 the board's players onto the new Club's roster, its day session started)
-        clubReconcileBoard();
+        clubReconcileBoard(true);
         clubSessionStarted();
       }, function (e) {
         cloudBusy = false;
@@ -32611,6 +32849,12 @@
     if (cloudBusy) return;
     window.PMCCloud.join(code).then(function (d) {
       if (input) input.value = "";
+      // (⏳ a Club whose code joins wait for a manager - 202 { waiting: true }: X2, 2026-12-09 - said, not an error)
+      if (d.waiting) {
+        showToast(T("cloud.joinWaiting"), "⏳ ");
+        renderOnlinePanel(true);
+        return;
+      }
       trackAction("club_joined", {});
       showToast(T("cloud.joinedToast", { name: d.space.name }), "🔑 ");
       renderOnlinePanel(true);
@@ -32844,8 +33088,10 @@
   var CLUB_SETTLE_MS = 6000; // a game goes this long after its win - its balls left typed in meanwhile...
   var CLUB_SETTLE_MAX_MS = 5 * 60 * 1000; // ...and after this anyway, banner open or not
   var CLUB_ROSTER_FRESH_MS = 60 * 1000;
+  // (a game about to go: the roster read again past 10 s - a player a manager took off moments ago isn't sent for: C2)
+  var CLUB_ROSTER_GAME_FRESH_MS = 10 * 1000;
   var clubOutboxTimer = null, clubOutboxTimerAt = 0, clubOutboxBusy = false, clubOutboxFailures = 0, clubSettleNow = false;
-  var clubAddQueue = [], clubAddBusy = false, clubAskOnAdd = false;
+  var clubAddQueue = [], clubAddBusy = false;
   var clubRosters = Object.create(null); // space id -> { spaceId, at, players: [{ playerId, name, active, rating, ratingGames }], alias: { name key: player id } }
   var clubFullSaid = Object.create(null); // space id -> true: "this Club's games are full" said (once a page)
 
@@ -32915,16 +33161,23 @@
     var r = clubOwn(all, spaceId) && all[spaceId] && typeof all[spaceId] === "object" ? all[spaceId] : {};
     var alias = Object.create(null);
     if (r.alias && typeof r.alias === "object") Object.keys(r.alias).forEach(function (k) { if (typeof r.alias[k] === "string") alias[k] = r.alias[k]; });
+    var named = function (x) { return x && typeof x.playerId === "string" && typeof x.name === "string"; };
     var mem = {
       spaceId: spaceId,
       at: typeof r.at === "number" ? r.at : 0,
-      players: (Array.isArray(r.players) ? r.players : []).filter(function (p) { return p && typeof p.playerId === "string" && typeof p.name === "string"; }),
-      alias: alias
+      players: (Array.isArray(r.players) ? r.players : []).filter(named),
+      alias: alias,
+      // (the server's: names merged away here and who they are now, the players taken off - never made again)
+      aliases: (Array.isArray(r.aliases) ? r.aliases : []).filter(function (a) { return named(a) && typeof a.intoPlayerId === "string"; }),
+      removed: (Array.isArray(r.removed) ? r.removed : []).filter(named),
+      // (each player's ratings as the Club has them: player id -> { rating, ratingGames, all, allGames, games } - B4)
+      ratings: r.ratings && typeof r.ratings === "object" && r.ratings.byId && typeof r.ratings.byId === "object" ? { at: r.ratings.at || 0, byId: r.ratings.byId } : { at: 0, byId: {} }
     };
     clubRosters[spaceId] = mem;
     return mem;
   }
   function clubRosterSave(mem) {
+    mem.look = null; // (the names' lookups made for the ratings shown: made again)
     var all = clubReadJson(CLUB_ROSTER_KEY) || {};
     var out = {};
     // (this Club's and the four last used: a game queued for a Club left meanwhile still finds its players)
@@ -32932,14 +33185,39 @@
       .sort(function (a, b) { return all[b].at - all[a].at; }).slice(0, 4).forEach(function (k) { out[k] = all[k]; });
     var alias = {};
     Object.keys(mem.alias).forEach(function (k) { alias[k] = mem.alias[k]; });
-    out[mem.spaceId] = { at: mem.at, players: mem.players, alias: alias };
+    out[mem.spaceId] = { at: mem.at, players: mem.players, alias: alias, aliases: mem.aliases, removed: mem.removed, ratings: mem.ratings };
     clubWriteJson(CLUB_ROSTER_KEY, out);
   }
+  // the Club's player a name on this board is - on its roster now, or taken off it - else what it was merged into
+  // (any of them: a history, a rating, "already on the roster"; clubRosterLook says which)
   function clubRosterFind(mem, name) {
+    var look = clubRosterLook(mem, name);
+    return look.playerId;
+  }
+  // What a name is in the Club (2026-12-09, the signed-in night test: boards brought deleted or merged players back):
+  // { kind: "on" } - on its roster (an active place, or one ⏳ waiting for an Accept), or this board's own name for
+  // someone on it (alias); "alias" - merged away here: the kept player (intoName, their name here); "removed" - taken
+  // off the roster by a manager (or herself); "none" - unknown to the Club. Someone on the roster now under the name
+  // comes first: a name freed and given to someone new is theirs.
+  function clubRosterLook(mem, name) {
     var k = clubKey(name);
-    var hit = mem.players.filter(function (p) { return clubKey(p.name) === k; })[0];
-    if (hit) return hit.playerId;
-    return mem.alias[k] || null;
+    var active = mem.players.filter(function (p) { return p.active !== false && clubKey(p.name) === k; })[0];
+    if (active) return { kind: "on", playerId: active.playerId, name: active.name };
+    if (clubOwn(mem.alias, k) && mem.players.some(function (p) { return p.playerId === mem.alias[k] && p.active !== false; })) return { kind: "on", playerId: mem.alias[k], name: name };
+    var merged = (mem.aliases || []).filter(function (a) { return clubKey(a.name) === k && a.intoName; })[0];
+    if (merged) return { kind: "alias", playerId: merged.intoPlayerId, name: merged.intoName };
+    var off = mem.players.filter(function (p) { return clubKey(p.name) === k; })[0] || (mem.removed || []).filter(function (r) { return clubKey(r.name) === k; })[0];
+    if (off) return { kind: "removed", playerId: off.playerId, name: off.name };
+    if (clubOwn(mem.alias, k)) {
+      var to = mem.players.filter(function (p) { return p.playerId === mem.alias[k]; })[0];
+      return { kind: to ? "removed" : "on", playerId: mem.alias[k], name: to ? to.name : name };
+    }
+    return { kind: "none", playerId: null, name: name };
+  }
+  // someone on the roster now under this name (an active or ⏳ waiting place)
+  function clubOnRoster(mem, name) {
+    var k = clubKey(name);
+    return mem.players.some(function (p) { return p.active !== false && clubKey(p.name) === k; });
   }
   // (a roster entry as kept here: with the one rating - every Club's games - when the server gave it)
   function clubRosterEntry(p) {
@@ -32947,35 +33225,201 @@
     return { playerId: p.playerId, name: p.name, active: p.active !== false, rating: rated ? p.rating : null, ratingGames: rated ? p.ratingGames : 0 };
   }
   function clubRosterPut(mem, p) {
+    mem.look = null;
     mem.players = mem.players.filter(function (x) { return x.playerId !== p.playerId; });
     mem.players.push(clubRosterEntry(p));
   }
   function clubRosterRefresh(spaceId, force) {
     var mem = clubRosterOf(spaceId);
     if (!force && mem.at && Date.now() - mem.at < CLUB_ROSTER_FRESH_MS) return Promise.resolve(mem);
-    return clubApi().roster(spaceId, true).then(function (list) {
-      mem.players = list.map(clubRosterEntry);
+    return clubApi().rosterFull(spaceId).then(function (r) {
+      mem.players = r.players.map(clubRosterEntry);
+      mem.aliases = r.aliases;
+      mem.removed = r.removed;
       mem.at = Date.now();
       clubRosterSave(mem);
-      mem.adopted = clubAdoptRatings(mem); // (how many took the one rating just now - Recalculate says so)
+      // (a player refused here, put back on the roster since: their waiting games go - C2)
+      Object.keys(clubRefused).forEach(function (k) {
+        var bar = k.indexOf("|");
+        if (k.slice(0, bar) === spaceId && mem.players.some(function (p) { return p.active !== false && clubKey(p.name) === k.slice(bar + 1); })) delete clubRefused[k];
+      });
+      clubFollowRoster(mem);
+      mem.adopted = clubAdoptRatings(mem); // (how many took the Club's rating just now - Recalculate says so)
+      clubRatingsRefresh(spaceId, false);
       return mem;
     });
   }
-  // ---- the one rating on this device's board ----
-  // (2026-12-07, the owner: "the q-score of the players is still stuck at 400 ... I cannot lose the history and the
-  // score of these players"): in a Club the board's ratings are the device's copy of the Club's own - a Club started
-  // clean has no games in it, so everyone sat at 400, and Recalculate counted the same nothing. Each roster player
-  // whose one rating (the server's, from every Club's games) stands on more games than this device's - or as many, at
-  // another number - takes it: their
-  // rating and games played, with no point added to their history - a game played here later moves it as before,
-  // and an undo takes back only that game's move. Every game with its move: the player's page, 🏛 every Club.
-  // Players' devices get it with the Club's data (they write nothing).
+
+  // ---- 🔀 🪦 what the Club decided, followed on this board ----
+  // (2026-12-09, the signed-in night test: merges and deletions made on /manage never reached the boards, and boards
+  // brought deleted or merged players back - "one merge must hold everywhere", "make deleting a player one thing"):
+  // at each roster read, on a device that plays for the Club -
+  // - a name merged away here (the server's aliases, the merged_into chain followed to its end) becomes the kept
+  //   player's name on this board: its state, contacts, ratings and history (mergePlayersEverywhere) - unless someone
+  //   on the roster has that name now. An un-merge takes the alias away: the board then simply has two players again;
+  // - a player taken off the roster goes to this board's 🪦 Graveyard, marked as the Club's doing - unless they're at
+  //   the table right now (clubEnsurePlayer then asks whether to play them as a guest tonight) or a guest already;
+  // - one the Club put back on its roster, graveyarded here as the Club's doing: ♻️ back on the board, as Standby.
+  var clubFollowSkipped = Object.create(null); // (name key -> true: ♻️ brought back by hand on this page - not graveyarded again)
+  function clubFollowSkip(name) {
+    clubFollowSkipped[normalizeNameKey(name)] = true;
+  }
+  function clubFollowRoster(mem) {
+    var sp = clubSpaceNow();
+    if (!sp || sp.id !== mem.spaceId || !clubWrites()) return false;
+    var changed = false, known = buildNameCasingMap();
+    var onDevice = function (name) {
+      return clubOwn(known, normalizeNameKey(name)) || !!findContactKey(name) || !!findRatingKey(name) || !!findPlayerAddedKey(name);
+    };
+    (mem.aliases || []).forEach(function (a) {
+      if (!a.intoName || clubKey(a.intoName) === clubKey(a.name) || clubOnRoster(mem, a.name) || !onDevice(a.name)) return;
+      if (mergePlayersEverywhere(a.name, a.intoName)) return;
+      unmarkBarGuest(a.name);
+      changed = true;
+    });
+    (mem.removed || []).forEach(function (r) {
+      if (clubOnRoster(mem, r.name) || isPlayerGraveyarded(r.name) || isBarGuest(r.name) || clubFollowSkipped[normalizeNameKey(r.name)] || !onDevice(r.name)) return;
+      var key = normalizeNameKey(r.name);
+      if (state.players.some(function (p) { return p.playing && normalizeNameKey(p.name) === key; })) return;
+      sendPlayerToGraveyard(r.name, { fromClub: mem.spaceId });
+      changed = true;
+    });
+    Object.keys(GRAVEYARD_PLAYERS).forEach(function (k) {
+      var g = GRAVEYARD_PLAYERS[k];
+      if (!g || g.club !== mem.spaceId || !clubOnRoster(mem, k)) return;
+      reactivatePlayerFromGraveyard(k);
+      changed = true;
+    });
+    if (changed) renderAll();
+    return changed;
+  }
+  // ---- ⭐ one rating per place: the Club's own, from the server ----
+  // (B4 of the signed-in night test, 2026-12-09: "the ratings shown disagreed" - the board showed its own ratings
+  // document, the Leaderboard the Club's rating, the player's page every Club's.) On a device in a Club every rating
+  // shown is the Club's own (its Leaderboard's `club`: the Club's games alone, replayed by the same rules), read from
+  // the server; where both appear, the other is labelled "All Clubs: 486". A name the Club doesn't know (a guest of
+  // the night) shows the starting rating. Before the Club's ratings were ever read here, the Club's ratings document
+  // stands in - itself re-synced from the server after every take-back, merge and game settled (clubAdoptRatings).
+  var CLUB_RATINGS_FRESH_MS = 60 * 1000;
+  var clubRatingsLoading = Object.create(null), clubRatingsAgain = Object.create(null);
+  function clubRatingsRefresh(spaceId, force) {
+    var mem = clubRosterOf(spaceId);
+    if (!force && mem.ratings.at && Date.now() - mem.ratings.at < CLUB_RATINGS_FRESH_MS) return Promise.resolve(mem);
+    // (asked again while a read is on its way - a take-back just now: read once more after it)
+    if (clubRatingsLoading[spaceId]) {
+      if (force) clubRatingsAgain[spaceId] = true;
+      return clubRatingsLoading[spaceId];
+    }
+    var done = function () {
+      delete clubRatingsLoading[spaceId];
+      if (clubRatingsAgain[spaceId]) { delete clubRatingsAgain[spaceId]; clubRatingsRefresh(spaceId, true).then(null, function () {}); }
+    };
+    clubRatingsLoading[spaceId] = clubApi().ratings(spaceId).then(function (lb) {
+      var byId = {};
+      lb.players.forEach(function (p) {
+        var own = p.club || p; // (a server from before `club`: the one rating)
+        byId[p.playerId] = { rating: own.rating, ratingGames: own.ratingGames, all: p.rating, allGames: p.ratingGames, games: p.games };
+      });
+      var before = JSON.stringify(mem.ratings.byId);
+      mem.ratings = { at: Date.now(), byId: byId };
+      clubRosterSave(mem);
+      var taken = mem.adopted = clubAdoptRatings(mem);
+      if (!taken && before !== JSON.stringify(byId)) renderAll();
+      done();
+      clubVoidedSync(spaceId).then(null, function () {});
+      return mem;
+    }, function (e) { done(); throw e; });
+    return clubRatingsLoading[spaceId];
+  }
+  // B4.3 (2026-12-09): a game the Club took back - a manager on /manage, a request approved there, a ⏳ held game the
+  // owner took back - leaves the Club's shared history too (its stats and this board's rating moves with it; the
+  // ratings themselves are the server's). Not the board's own take-backs (a reason "board:…" - ↩ Undo, ✏️ a fix, a
+  // reset: gone from it already, or sent again with their new result), nor a time the Club still counts a game at.
+  // Its admins' devices only (they see what was taken back); the others get the history with the Club's data.
+  function clubVoidedSync(spaceId) {
+    var sp = clubAdminHere() ? clubSpaceNow() : null;
+    if (!sp || sp.id !== spaceId || noStatsMode) return Promise.resolve(0);
+    var here = Object.create(null), oldest = null;
+    state.gameHistory.forEach(function (e) {
+      if (!e || typeof e.ts !== "string") return;
+      here[e.ts] = true;
+      if (!oldest || e.ts < oldest) oldest = e.ts;
+    });
+    if (!oldest || isNaN(Date.parse(oldest))) return Promise.resolve(0);
+    var from = Math.max(Date.parse(oldest), Date.now() - 30 * 24 * 60 * 60 * 1000);
+    return clubApi().gamesSince(spaceId, from, 3).then(function (games) {
+      var counted = Object.create(null), drop = [];
+      games.forEach(function (g) { if (!g.voided) counted[g.ts] = true; });
+      games.forEach(function (g) {
+        if (g.voided && here[g.ts] && !counted[g.ts] && !/^board:/.test(g.voidReason || "") && drop.indexOf(g.ts) === -1) drop.push(g.ts);
+      });
+      var sp2 = clubSpaceNow();
+      if (!drop.length || !sp2 || sp2.id !== spaceId) return 0;
+      removeGamesEverywhere(drop, null, true);
+      renderAll();
+      showToast(TP("club.voidedFollowed", drop.length, { n: drop.length, club: clubNameWithSerial(sp2) }), "↩ ");
+      return drop.length;
+    });
+  }
+  // a take-back, a merge, a game the server just settled: the Club's ratings read again soon (one read for a burst)
+  var clubRatingsTimer = null;
+  function clubRatingsSoon(spaceId) {
+    if (!spaceId) return;
+    clearTimeout(clubRatingsTimer);
+    clubRatingsTimer = setTimeout(function () { clubRatingsRefresh(spaceId, true).then(null, function () {}); }, 1200);
+  }
+  // What the board shows for a name in the Club played for: undefined - not in a Club, or its ratings never read here
+  // (the ratings document then); null - a name the Club doesn't rate (a guest of the night: the starting rating); else
+  // { rating, ratingGames, all, allGames, games } - games: theirs here, counted or not
+  function clubRatingShown(name) {
+    var sp = clubRosters && clubOn() ? clubSpaceNow() : null; // (clubRosters: not before this part of the file has run)
+    if (!sp) return undefined;
+    var mem = clubRosterOf(sp.id);
+    if (!mem.ratings.at) return undefined;
+    var k = clubKey(name);
+    if (!mem.look) mem.look = Object.create(null);
+    if (!clubOwn(mem.look, k)) mem.look[k] = clubRosterLook(mem, name).playerId;
+    var id = mem.look[k];
+    return id && clubOwn(mem.ratings.byId, id) ? mem.ratings.byId[id] : null;
+  }
+  // ⏳ the Club this device plays for waits for a super manager's approval: its games don't count for ratings yet
+  function clubRatingsWaiting() {
+    var s = cloudReady() ? window.PMCCloud.status() : null;
+    return !!(s && s.mode === "online" && s.space && s.space.ratingsMode === "pending");
+  }
+  // the line under a rating where both appear: "All Clubs: 486" - in a ⏳ Club "N games here, not counted yet" first
+  // (never "0 games"); "" outside a Club
+  function clubRatingNote(name) {
+    var c = clubRatingShown(name);
+    if (!c) return "";
+    var all = T("club.ratingAllClubs", { rating: Math.round(c.all) });
+    if (clubRatingsWaiting()) return TP("club.ratingNotCounted", c.games || 0, { n: c.games || 0 }) + " · " + all;
+    return all;
+  }
+  // the games a rating stands on, as a board says it ("🛡️ Robustness: 7") - in a ⏳ Club the games here, not counted yet
+  function ratingGamesText(name) {
+    var c = clubRatingShown(name);
+    if (c && clubRatingsWaiting()) return TP("club.ratingNotCounted", c.games || 0, { n: c.games || 0 });
+    return T("common.robustness", { count: getPlayerRobustness(name) });
+  }
+  // The Club's ratings document re-synced from the server (B4: after every take-back, merge and game settled - each
+  // read of the Club's ratings): each roster player's rating and games played are the Club's own, with no point added
+  // to their history - except a player in a game still waiting on this device (its move goes with it, then is read
+  // back). (2026-12-07 this took the one rating, every Club's games, when it stood on more games: a Club's own rating
+  // now, the one rating labelled "All Clubs" where it shows.) Players' devices get it with the Club's data (they write
+  // nothing). -> how many entries changed
   function clubAdoptRatings(mem) {
-    if (!clubWrites() || noStatsMode || !mem) return 0;
-    var byId = Object.create(null);
-    mem.players.forEach(function (p) { if (typeof p.rating === "number" && p.ratingGames > 0) byId[p.playerId] = p; });
+    if (!clubWrites() || noStatsMode || !mem || !mem.ratings.at) return 0;
+    var sp = clubSpaceNow();
+    if (!sp || sp.id !== mem.spaceId) return 0;
+    var waiting = Object.create(null);
+    clubOutbox().games.forEach(function (e) {
+      if (e.void || e.spaceId !== mem.spaceId) return;
+      var g = clubGameNow(e);
+      (g.winnerNames || []).concat(g.opponentNames || []).forEach(function (n) { waiting[clubKey(n)] = true; });
+    });
     var names = [], seen = Object.create(null);
-    mem.players.map(function (p) { return p.name; })
+    mem.players.filter(function (p) { return p.active !== false; }).map(function (p) { return p.name; })
       .concat(state.players.map(function (p) { return p && p.name; }), Object.keys(PLAYER_RATINGS))
       .forEach(function (n) {
         if (typeof n !== "string" || !n || seen[clubKey(n)]) return;
@@ -32984,15 +33428,15 @@
       });
     var taken = 0;
     names.forEach(function (name) {
-      var p = byId[clubRosterFind(mem, name)];
-      if (!p) return;
+      if (waiting[clubKey(name)]) return;
+      var look = clubRosterLook(mem, name);
+      var r = look.kind === "on" && look.playerId && clubOwn(mem.ratings.byId, look.playerId) ? mem.ratings.byId[look.playerId] : null;
+      if (!r || typeof r.rating !== "number") return;
       var key = findRatingKey(name), entry = key ? PLAYER_RATINGS[key] : null;
-      // (more games here: games not sent yet - this device's stands; as many: the server's, every Club's games, when it
-      // says another number - its rules changed since, 2026-12-08's 🛡 newcomer share)
-      if (entry && ((entry.gamesPlayed || 0) > p.ratingGames || ((entry.gamesPlayed || 0) === p.ratingGames && Math.round(entry.rating) === Math.round(p.rating)))) return;
+      if (entry ? entry.rating === r.rating && (entry.gamesPlayed || 0) === r.ratingGames : !r.ratingGames) return;
       if (!entry) entry = PLAYER_RATINGS[name] = { name: name, rating: DEFAULT_RATING, gamesPlayed: 0, history: [] };
-      entry.rating = p.rating;
-      entry.gamesPlayed = p.ratingGames;
+      entry.rating = r.rating;
+      entry.gamesPlayed = r.ratingGames;
       taken++;
     });
     if (taken) {
@@ -33039,6 +33483,34 @@
         showToast(T("club.contactDropped", { name: body.name }), "⚠️ ");
         return send({ name: body.name });
       }
+      // (🔀 a name merged away in this Club - 409 merged_name, with the player it is now: that player, never a new one;
+      // this board's name becomes theirs - 2026-12-09, "one merge must hold everywhere")
+      if (e && e.status === 409 && e.code === "merged_name" && e.player) {
+        mem.aliases = (mem.aliases || []).filter(function (a) { return clubKey(a.name) !== clubKey(body.name); })
+          .concat([{ name: body.name, playerId: e.player.playerId, intoPlayerId: e.player.playerId, intoName: e.player.name, at: Date.now() }]);
+        clubRosterSave(mem);
+        clubFollowName(spaceId, body.name, e.player.name);
+        return { player: { playerId: e.player.playerId, name: e.player.name }, matched: "existing" };
+      }
+      // (🔤 2026-12-09: a name that looks like a player on the Club's roster - "Zое looks like Zoe": a game's player is that
+      // player, what the table saw (this device's name points at them); a name typed in is said, never added. One that
+      // mixes alphabets in a word: said)
+      if (e && e.status === 409 && e.code === "name_lookalike" && !body.playerId) {
+        return clubRosterRefresh(spaceId, true).then(function (m2) {
+          var L = nameLookalikes(), like = e.like || (L && L.lookalikeOf(body.name, m2.players.map(function (p) { return p.name; }))) || "";
+          var id = like ? clubRosterFind(m2, like) : null;
+          if (via !== "game" || !id) {
+            showToast(T("club.nameLookalike", { name: body.name, like: like || "?", club: clubNameFor(spaceId) }), "⚠️ ");
+            throw e;
+          }
+          m2.alias[clubKey(body.name)] = id;
+          clubRosterSave(m2);
+          return { player: { playerId: id, name: like }, matched: "existing" };
+        });
+      }
+      if (e && e.code === "invalid_input" && e.field === "name" && nameLookalikes() && nameLookalikes().mixedScriptWord(body.name) !== null) {
+        showToast(T("club.nameMixed", { name: body.name, club: clubNameFor(spaceId) }), "⚠️ ");
+      }
       // (a new name another player here has already: it's them - the roster read again. Never for someone picked:
       // that name here is somebody else's)
       if (e && e.status === 409 && e.code === "conflict" && !body.playerId) {
@@ -33051,29 +33523,92 @@
       throw e;
     });
   }
-  // a name onto the roster without asking (a game's players, who came onto the board some other way): the same
-  // player automatically when email and phone match one, else a new player (merged on /manage if need be)
+  // 🔀 one name of this board merged away in the Club: the kept player's name everywhere on it, at once (the roster
+  // read does the same for every alias - clubFollowRoster)
+  function clubFollowName(spaceId, oldName, keptName) {
+    var sp = clubSpaceNow();
+    if (!sp || sp.id !== spaceId || !clubWrites() || !keptName || clubKey(oldName) === clubKey(keptName)) return;
+    if (mergePlayersEverywhere(oldName, keptName)) return;
+    unmarkBarGuest(oldName);
+    renderAll();
+    showToast(T("club.mergedNameFollowed", { old: oldName, name: keptName, club: clubNameWithSerial(sp) }), "🔀 ");
+  }
+
+  // A game's player onto the roster, by the time the game goes (its players, who came onto the board some other way):
+  // the player the Club knows by that name - or, merged away, the player they are now - else a new one (the same
+  // player automatically when email and phone match one). Never someone the Club took off its roster (2026-12-09, the
+  // signed-in night test: boards brought deleted players back): refused, and asked whether to play them as a guest
+  // tonight (🕐 - their games then wait, and go nowhere if the night ends first) - clubRefusePlayer.
   function clubEnsurePlayer(spaceId, name) {
-    return clubRosterRefresh(spaceId, false).then(function (mem) {
-      var id = clubRosterFind(mem, name);
-      if (id) return id;
+    var decide = function (mem) {
+      var look = clubRosterLook(mem, name);
+      if (look.kind === "on") return look.playerId;
+      if (look.kind === "alias") { clubFollowName(spaceId, name, look.name); return look.playerId; }
+      return look.kind;
+    };
+    return clubRosterRefresh(spaceId, Date.now() - clubRosterOf(spaceId).at > CLUB_ROSTER_GAME_FRESH_MS).then(function (mem) {
+      var got = decide(mem);
+      if (got !== "removed" && got !== "none") return got;
       return clubRosterRefresh(spaceId, true).then(function (m2) {
-        var again = clubRosterFind(m2, name);
-        if (again) return again;
+        var again = decide(m2);
+        if (again === "removed") throw clubRefusePlayer(spaceId, name);
+        if (again !== "none") return again;
         var sp = clubSpaceNow();
         var body = sp && sp.id === spaceId ? clubNewPlayerBody(name) : { name: String(name).slice(0, 80) };
         return clubAddToRoster(spaceId, m2, body, "game").then(function (r) { return r.player.playerId; });
       });
     });
   }
+  // C2 (2026-12-09): a player a manager took off the roster (or graveyarded), still on this board: never made again.
+  // Their games wait (clubGuestHolds), and once a page the board asks: "Denis was taken off Le Bar du Coin - play him
+  // as a guest tonight?" - 🕐 yes: a guest of the night (barGuests); put back on the roster meanwhile: their games go.
+  var clubRefused = Object.create(null); // "space id|name key" -> true (this page)
+  function clubRefusePlayer(spaceId, name) {
+    var k = spaceId + "|" + clubKey(name), first = !clubRefused[k];
+    clubRefused[k] = true;
+    if (first && !isBarGuest(name)) {
+      showActionToast(T("club.takenOffGuest", { name: name, club: clubNameFor(spaceId) }), T("club.takenOffGuestButton"), function () {
+        markBarGuest(name, { removed: true });
+        renderAll();
+      }, 12000);
+    }
+    var e = new Error("player_removed");
+    e.status = -1;
+    e.code = "player_removed";
+    return e;
+  }
+  function clubIsRefused(spaceId, name) {
+    return !!clubRefused[spaceId + "|" + clubKey(name)];
+  }
 
-  // 👥 A player added on the board, in a Club (addPlayer): onto its roster too - after the board has them, so the
-  // game goes on. Typed in by hand (asked): the server's candidates are offered; added another way (a saved list,
-  // the wizard...): only the automatic match, or a new player when nobody is like them - else a toast offers to say
-  // who they are. ("Player 3"-style names wait for their first game.)
+  // 👥 A name put on the board in a Club (addPlayer, a name typed over a card, the bar board): C2 (2026-12-09, the
+  // owner: "In a Club, any name not on the roster is a guest of the night ... on every board") - someone on the Club's
+  // roster is theirs already; a name merged away there becomes the kept player's; any other name is 🕐 a guest of the
+  // night (barGuests: off the roster, their games waiting until they've played enough against regulars - then on the
+  // roster). A name taken off the roster is a guest too, who never joins it by playing (only a manager puts them back).
+  // While this device has never read the roster, it's read first. ("Player 3"-style names wait for their first game.)
+  function clubBoardNameAdded(name) {
+    var sp = clubWrites() ? clubSpaceNow() : null;
+    if (!sp || !name || /^Player \d+$/.test(name) || isBarGuest(name)) return;
+    var mem = clubRosterOf(sp.id);
+    if (!mem.at) { clubAddQueue.push({ spaceId: sp.id, name: name, board: true }); clubAddNext(); return; }
+    clubBoardNameDecide(sp.id, mem, name);
+  }
+  function clubBoardNameDecide(spaceId, mem, name) {
+    var look = clubRosterLook(mem, name);
+    if (look.kind === "on") return;
+    if (look.kind === "alias") { clubFollowName(spaceId, name, look.name); return; }
+    markBarGuest(name, { removed: look.kind === "removed" });
+  }
+
+  // 👥 A player put on the Club's roster on purpose - ➕ on the 📇 Contact sheet, 🕐 a guest of the night become a
+  // regular, the board's players when a Club is made from this device: after the board has them, so the game goes on.
+  // Typed in by hand (asked) on an admin's device: the server's candidates are offered; otherwise only the automatic
+  // match, or a new player when nobody is like them - else a toast offers to say who they are. A 🎱 game starter's
+  // device puts the name alone on the roster: no candidates (the server keeps them for admins - X1, 2026-12-09), no
+  // contact details, nothing written to the managers-only contacts (C8).
   function clubPlayerAdded(name, asked, done) {
-    // (🕐 a guest of the night stays off the roster until they're a regular - barGuestsCheck)
-    if (!clubWrites() || !name || /^Player \d+$/.test(name) || isBarGuest(name)) return;
+    if (!clubWrites() || !name || /^Player \d+$/.test(name)) return;
     clubAddQueue.push({ spaceId: clubSpaceNow().id, name: name, asked: !!asked, done: done });
     clubAddNext();
   }
@@ -33095,7 +33630,20 @@
   }
   function clubWhoIs(job) {
     return clubRosterRefresh(job.spaceId, false).then(function (mem) {
-      if (clubRosterFind(mem, job.name)) return null;
+      // (a name put on the board before this device had read the roster: decided now - clubBoardNameAdded)
+      if (job.board) { clubBoardNameDecide(job.spaceId, mem, job.name); return null; }
+      var look = clubRosterLook(mem, job.name);
+      if (look.kind === "alias") { clubFollowName(job.spaceId, job.name, look.name); return null; }
+      // (taken off the roster: an admin adding them on purpose puts them back on it; never made again)
+      if (look.kind === "removed") {
+        if (!clubAdminHere() || !look.playerId) return null;
+        return clubApi().updatePlayer(look.playerId, { active: true }, job.spaceId).then(function (p) {
+          if (p) clubRosterPut(mem, p);
+          clubRosterSave(mem);
+          clubSayAdded(job);
+        });
+      }
+      if (look.kind === "on") return null;
       var body = clubNewPlayerBody(job.name);
       var ask = { name: body.name };
       if (body.email) ask.email = body.email;
@@ -33107,7 +33655,13 @@
           else if (job.asked) clubSayAdded(job);
         });
       };
+      // (🎱 a game starter: name only, never the candidates - the server refuses them to starters, 403)
+      if (!clubAdminHere()) return addAsIs();
       return clubApi().candidates(ask).then(function (cands) {
+        // (🔤 a player whose name is only near this one - "Big Ed" for "BigEd" - isn't offered again once "No, add BigEd"
+        // was said on this board)
+        var nearOnly = function (c) { return c.match.length === 1 && c.match[0] === "name" && clubKey(c.name) !== clubKey(job.name); };
+        if (nearDeclined[clubKey(job.name)]) cands = cands.filter(function (c) { return !nearOnly(c); });
         var auto = cands.filter(function (c) { return c.automatic; })[0];
         if ((auto && body.email && body.phone) || !cands.length) return addAsIs();
         if (!job.asked) {
@@ -33120,7 +33674,7 @@
         return new Promise(function (resolve) {
           var choices = cands.map(function (c, i) {
             var where = c.clubs.map(clubNameWithSerial).filter(Boolean).join(", ");
-            var how = c.match.map(function (m) { return T(m === "email" ? "club.matchEmail" : m === "phone" ? "club.matchPhone" : "club.matchName"); }).join(", ");
+            var how = c.match.map(function (m) { return T(m === "email" ? "club.matchEmail" : m === "phone" ? "club.matchPhone" : clubKey(c.name) !== clubKey(job.name) ? "club.matchNearName" : "club.matchName"); }).join(", ");
             return {
               label: "👤 " + c.name,
               detail: [where ? T("club.candidateClubs", { clubs: where }) : "", how, c.onThisRoster ? T("club.candidateHere") : ""].filter(Boolean).join(" · "),
@@ -33357,7 +33911,6 @@
   // when this sheet has none: a Club's managers are sent them); 🏛 Share with a Club puts the selected on another of
   // my Clubs' rosters
   var contactSheetClub = null; // { spaceId, name, players: [roster entry] } while one Club is shown
-  var contactSheetLocalKeys = null; // (while one is: the names this sheet has - the rest are only the roster's)
   function contactSheetClubShown() {
     return contactSheetClub && clubOn() ? contactSheetClub : null;
   }
@@ -33371,6 +33924,51 @@
     Object.keys(onRoster).forEach(function (k) { if (!have[k] && !isPlayerGraveyarded(onRoster[k])) shown.push(onRoster[k]); });
     return shown.sort(function (a, b) { return a.localeCompare(b); });
   }
+  // 📇 One address book (B6 of the signed-in night test, 2026-12-09: "contacts lived in two address books"): when this
+  // device plays for a Club, the email and phone of each player on its roster are read from the roster and written to
+  // it (POST .../players/:id/update - the server's rules: once a player has games or an account, their owner's; a new
+  // email counts once it's confirmed), and a player linked to a member account shows that account's email, read only.
+  // A name the roster doesn't have keeps this device's. The roster, with its contacts and the members, read when the
+  // sheet is drawn (at most every 30 s), then the sheet drawn again.
+  var contactSheetRoster = { spaceId: null, at: 0, loading: false, byKey: Object.create(null), members: Object.create(null) };
+  function contactSheetRosterLoad(force) {
+    var sp = clubAdminHere() ? clubSpaceNow() : null;
+    if (!sp || contactSheetRoster.loading || (!force && contactSheetRoster.spaceId === sp.id && Date.now() - contactSheetRoster.at < 30000)) return;
+    contactSheetRoster.loading = true;
+    Promise.all([clubApi().roster(sp.id, false), clubApi().members(sp.id).then(null, function () { return []; })]).then(function (r) {
+      var byKey = Object.create(null), members = Object.create(null);
+      r[0].forEach(function (p) { if (p.active !== false && p.contact) byKey[clubKey(p.name)] = p; });
+      r[1].forEach(function (m) { members[m.userId] = m; });
+      contactSheetRoster = { spaceId: sp.id, at: Date.now(), loading: false, byKey: byKey, members: members };
+      if (!contactSheetPageView.classList.contains("hidden")) renderContactSheetPage();
+    }, function () { contactSheetRoster.loading = false; contactSheetRoster.at = Date.now(); });
+  }
+  // the roster entry (with its contact) of a name on the roster of the Club this device plays for - else null
+  function contactSheetRosterEntry(name) {
+    var sp = clubAdminHere() ? clubSpaceNow() : null;
+    if (!sp || contactSheetRoster.spaceId !== sp.id) return null;
+    var k = clubKey(name);
+    return clubOwn(contactSheetRoster.byKey, k) ? contactSheetRoster.byKey[k] : null;
+  }
+  // an email or a phone changed on the sheet for a player of the roster: to the roster (null clears it). Done: the
+  // roster's value shown - a new email waiting for its link said, the old one shown meanwhile; refused: said, put back
+  function contactSheetRosterWrite(name, entry, field, value, input, shownBefore) {
+    var sp = clubSpaceNow(), body = {};
+    body[field] = value || null;
+    clubApi().updatePlayer(entry.playerId, body, sp.id).then(function (p) {
+      if (p && p.contact) contactSheetRoster.byKey[clubKey(name)] = p;
+      // (this device's copy follows the roster - the Day Report and the texts read it - once it's the roster's)
+      if (p && p.contact) setPlayerContact(name, field === "email" ? { email: p.contact.email || "" } : { phone: p.contact.phone || "" });
+      if (p && p.emailPending) showToast(T("club.contactEmailWaiting", { name: name, to: p.emailPending }), "✉️ ");
+      else showToast(T("club.contactSaved", { name: name, club: clubNameWithSerial(sp) }), "📇 ");
+      renderContactSheetPage();
+    }, function (e) {
+      input.value = shownBefore;
+      var code = e && e.code;
+      showToast(code === "owner_only" ? T("club.contactOwnerOnly", { name: name }) : code === "forbidden" ? T("club.contactForbidden", { name: name })
+        : code === "invalid_input" ? T(field === "email" ? "contactSheet.invalidEmail" : "contactSheet.invalidPhone") : cloudErrorText(e), "⚠️ ");
+    });
+  }
   // a selected player's email and phone to write to: this sheet's - what it lacks, from the Club shown's roster
   // This device's contact for a name, the Club shown's roster filling what it lacks (2026-12-08, the owner: "I cannot
   // see them in my club contact list" - the numbers added in 🛠 Manage Clubs › From your contacts are on the Club's
@@ -33378,6 +33976,9 @@
   // with its digits and having more: the roster's ("the phones numbers are missing a digit at the end"). Reads only.
   function contactWithClub(name) {
     var c = getPlayerContact(name), out = { email: c.email || "", phone: c.phone || "", fixedPhone: false }, shown = contactSheetClubShown();
+    // (📇 B6: a player of the Club this device plays for - their email and phone are the roster's, never this sheet's)
+    var mine = contactSheetRosterEntry(name);
+    if (mine) return { email: mine.contact.email || "", phone: mine.contact.phone || "", fixedPhone: false, roster: mine };
     if (shown) {
       var k = clubKey(name), p = shown.players.filter(function (x) { return clubKey(x.name) === k; })[0];
       if (p && p.contact) {
@@ -33466,6 +34067,15 @@
     var name = capitalizeName(nameEl.value.trim()).slice(0, 40), email = emailEl.value.trim(), phone = phoneEl.value.trim();
     if (!name) { showToast(T("contactSheet.addNameNeeded"), "📇 "); nameEl.focus(); return; }
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showToast(T("contactSheet.invalidEmail"), "📇 "); emailEl.focus(); return; }
+    // (🔤 2026-12-09: refused when a word mixes alphabets or it looks like a name here; asked about when it's only near
+    // one - "Did you mean Big Ed?")
+    var odd = typedNameRefusal(name);
+    if (odd) { showToast(playerNameBlockedText(name, odd), "📇 "); nameEl.focus(); return; }
+    askNearName(name, function (chosen) { contactSheetAddAs(chosen, email, phone); });
+  }
+  // the Contact sheet's ➕, its name decided (someone on the sheet already: said so, never added twice)
+  function contactSheetAddAs(name, email, phone) {
+    var nameEl = document.getElementById("contact-sheet-add-name"), emailEl = document.getElementById("contact-sheet-add-email"), phoneEl = document.getElementById("contact-sheet-add-phone");
     var key = normalizeNameKey(name);
     var there = contactSheetAllNames().filter(function (n) { return normalizeNameKey(n) === key; })[0];
     if (there && isPlayerGraveyarded(there)) { showToast(T("players.graveyardedNameHint", { name: there }), "📇 "); return; }
@@ -33487,7 +34097,8 @@
       showToast(T("club.addedToClub", { name: name, club: target.name }), "🏛 ");
       refresh();
     }, function (e) {
-      showToast(e && e.status === 409 && e.code === "conflict" ? T("contactSheet.addOnRosterAlready", { name: name, club: target.name }) : cloudErrorText(e), "⚠️ ");
+      showToast(e && e.status === 409 && e.code === "conflict" ? T("contactSheet.addOnRosterAlready", { name: name, club: target.name })
+        : e && e.code === "name_lookalike" ? T("club.nameLookalike", { name: name, like: e.like || "?", club: target.name }) : cloudErrorText(e), "⚠️ ");
       refresh();
     });
   }
@@ -33911,12 +34522,12 @@
     });
   }
   // 🕐 a game with a guest of the night in it: it waits (barGuests)
+  // (...and one with a player the Club took off its roster, not made a guest yet: it waits too - clubRefusePlayer, C2)
   function clubGuestHolds(e) {
     if (e.void) return false;
     var guests = barGuests();
-    if (!Object.keys(guests).length) return false;
     var g = clubGameNow(e);
-    return (g.winnerNames || []).concat(g.opponentNames || []).some(function (n) { return !!guests[normalizeNameKey(n)]; });
+    return (g.winnerNames || []).concat(g.opponentNames || []).some(function (n) { return !!guests[normalizeNameKey(n)] || clubIsRefused(e.spaceId, n); });
   }
   // ...and the guests gone at the night's end: their games never sent
   function clubDropGuestGames(names) {
@@ -33969,6 +34580,10 @@
       o2.dropped = (o2.dropped || 0) + lost;
       clubOutboxSave(o2);
       if (lost) showToast(TP("club.gamesNotSent", lost, { n: lost, name: clubNameFor(e.spaceId) }), "⚠️ ");
+      return false;
+    }
+    if (code === "player_removed") {
+      // (C2: a player the Club took off its roster is in it - it waits, asked once a page: clubRefusePlayer)
       return false;
     }
     if (code === "quota_exceeded") {
@@ -34034,6 +34649,7 @@
         }
         trackAction("club_game_sent", { choice: r.duplicate ? "duplicate" : "stored" });
         renderClubSessionLine(false);
+        clubRatingsSoon(e.spaceId); // (⭐ settled on the server: the Club's ratings read back - B4)
       });
     });
   }
@@ -34048,7 +34664,7 @@
       });
     }).then(function (did) {
       clubOutboxRemove(e, null);
-      if (did === true) trackAction("club_game_voided", {});
+      if (did === true) { trackAction("club_game_voided", {}); clubRatingsSoon(e.spaceId); }
       // (2026-12-09, A4: not this account's to take back alone - a 🎱 game starter's rack of another day, someone else's:
       // the Club holds it as a request for its managers, /manage › Sessions and games - said; nothing left to send)
       if (did === "asked:manager" || did === "asked:owner") {
@@ -34297,7 +34913,10 @@
     body.textContent = "";
     var p = clubHist.player;
     if (p) {
-      body.appendChild(clubText("p", "player-stats-note club-history-summary", T(p.provisional ? "club.historySummaryProvisional" : "club.historySummary", { rating: Math.round(p.rating || 0), games: p.ratingGames })));
+      // (⭐ one rating per place - B4: the Club's own first, every Club's labelled "All Clubs")
+      var own = clubRatingShown(clubHist.name), sp = clubSpaceNow();
+      if (own && sp) body.appendChild(clubText("p", "player-stats-note club-history-own", T("club.historyClubRating", { club: clubNameWithSerial(sp), rating: Math.round(own.rating) }) + (clubRatingsWaiting() ? " · " + TP("club.ratingNotCounted", own.games || 0, { n: own.games || 0 }) : "")));
+      body.appendChild(clubText("p", "player-stats-note club-history-summary", T(p.provisional ? "club.historyAllClubsProvisional" : "club.historyAllClubs", { rating: Math.round(p.rating || 0), games: p.ratingGames })));
       // (each Club, with "(left)" or "(not on the roster)" when that's so - E6.2: "after leaving a Club or being taken off
       // its roster, the player page still says 'Plays in' it")
       if (p.clubs.length) body.appendChild(clubText("p", "player-stats-note club-history-clubs", T("club.historyClubs", { clubs: p.clubs.map(function (c) {
@@ -34508,14 +35127,22 @@
   // The board's players not on the Club's roster yet (a Club made before Clubs part 2, or from this device's data
   // just now; players added while offline): put on it the quiet way (clubPlayerAdded) - at most 30 at a time, the
   // server allowing 200 adds a day
-  function clubReconcileBoard() {
+  // Since C2 (2026-12-09: "any name not on the roster is a guest of the night"), only a Club made from this device just
+  // now (founding) - or one whose roster is still empty - takes the board's players onto its roster; otherwise a name
+  // the roster doesn't know is 🕐 a guest of the night (barGuestsCheck). The roster is read afresh at each start: what
+  // the Club decided meanwhile - merges, players taken off or put back (clubFollowRoster) - is on the board at once.
+  function clubReconcileBoard(founding) {
     var sp = clubSpaceNow();
     if (!sp || !clubWrites()) return;
-    clubRosterRefresh(sp.id, false).then(function (mem) {
+    clubRosterRefresh(sp.id, true).then(function (mem) {
       var sp2 = clubSpaceNow();
       if (!sp2 || sp2.id !== sp.id) return;
       clubAdoptRatings(mem); // (the roster kept here: a start that rebuilt the ratings from this Club's games alone)
-      state.players.filter(function (p) { return p && typeof p.name === "string" && p.name && !clubRosterFind(mem, p.name); }).slice(0, 30).forEach(function (p) {
+      // (⭐ the Club's ratings read afresh too - and with them what it took back meanwhile: B4)
+      clubRatingsRefresh(sp.id, true).then(null, function () {});
+      if (!founding && mem.players.length) { renderAll(); return; } // (the guests marked as the board is drawn)
+      state.players.filter(function (p) { return p && typeof p.name === "string" && p.name && clubRosterLook(mem, p.name).kind === "none"; }).slice(0, 30).forEach(function (p) {
+        guestPromoting[normalizeNameKey(p.name)] = Date.now(); // (on their way onto the roster: not guests meanwhile)
         clubPlayerAdded(p.name, false);
       });
     }, function () {});
@@ -34552,7 +35179,9 @@
     var sp = clubSpaceNow();
     if (!sp) return;
     renderClubSessionLine(true);
-    clubReconcileBoard();
+    clubReconcileBoard(fresh);
+    // (⭐ a player's device, view only, shows the Club's own ratings too: its roster and ratings read - B4)
+    if (!clubWrites()) clubRosterRefresh(sp.id, true).then(null, function () {});
     if (fresh) {
       clubSessionStarted();
       showToast(T("club.freshToast", { name: sp.name }), "🏛 ");
@@ -36390,7 +37019,7 @@
     var robustnessLine = document.createElement("p");
     robustnessLine.className = "player-stats-note";
     robustnessLine.title = T("common.robustnessTitle");
-    robustnessLine.textContent = T("common.robustness", { count: getPlayerRobustness(name) });
+    robustnessLine.textContent = ratingGamesText(name);
     section.appendChild(robustnessLine);
 
     var entry = getPlayerRatingEntry(name);
@@ -37149,6 +37778,8 @@
       return contactSheetSelected[n];
     });
     contactSheetSelectedSummary.textContent = TP("contactSheet.selectedCount", names.length, { count: names.length });
+    // (🔀 the merge button says how many are ticked - it takes exactly 2: B6, 2026-12-09)
+    btnContactSheetMergeSelected.textContent = names.length === 2 ? T("club.contactMergeTwo") : TP("club.contactMergePick", names.length, { count: names.length });
     // (🔎 ticked, then hidden by the find box: still selected - said, so a text or an email to them is no surprise)
     if (contactSheetFindText()) {
       var found = Object.create(null);
@@ -37400,19 +38031,8 @@
     });
     fields.appendChild(contactSheetFieldWrap("contactSheet.name", nameInput));
 
-    // The permanent local id (see getOrCreatePlayerLocalId) - shown
-    // read-only, since nothing should ever be able to edit it: it's
-    // the one anchor that stays the same across a rename or a merge,
-    // independent of the display name.
-    var idInput = document.createElement("input");
-    idInput.type = "text";
-    idInput.readOnly = true;
-    idInput.className = "contact-sheet-id-input";
-    // (🏛 a name only on the Club shown's roster: drawn, nothing written on this device - its sheet syncs to the Club
-    // it's in, another Club's people stay out of it - until it's edited here)
-    idInput.value = contactSheetLocalKeys && !contactSheetLocalKeys[normalizeNameKey(name)] ? "" : getOrCreatePlayerLocalId(name);
-    idInput.setAttribute("aria-label", T("contactSheet.idAria", { name: name }));
-    fields.appendChild(contactSheetFieldWrap("contactSheet.id", idInput));
+    // (The permanent local id - getOrCreatePlayerLocalId - is no longer shown: an internal anchor nobody reads or
+    // types - B6, 2026-12-09.)
 
     var nicknameInput = document.createElement("input");
     nicknameInput.type = "text";
@@ -37436,9 +38056,23 @@
         checkEmailValidity();
         return;
       }
+      // (📇 a player of the Club's roster: written to the roster - B6)
+      if (contact.roster) { contactSheetRosterWrite(name, contact.roster, "email", emailInput.value.trim(), emailInput, contact.email || ""); return; }
       setPlayerContact(name, { email: emailInput.value.trim() });
     });
     fields.appendChild(contactSheetFieldWrap("contactSheet.email", emailInput));
+    if (contact.roster && contact.roster.emailPending) fields.appendChild(clubText("p", "player-stats-note contact-sheet-email-waiting", T("club.contactWaitingAt", { to: contact.roster.emailPending })));
+    // (the member account linked to them: its own email, read only - its owner changes it, on their account page)
+    var account = contact.roster && contact.roster.memberUserId && clubOwn(contactSheetRoster.members, contact.roster.memberUserId) ? contactSheetRoster.members[contact.roster.memberUserId] : null;
+    if (account) {
+      var accountInput = document.createElement("input");
+      accountInput.type = "email";
+      accountInput.readOnly = true;
+      accountInput.className = "contact-sheet-account-email";
+      accountInput.value = account.email;
+      accountInput.title = T("club.contactAccountHelp");
+      fields.appendChild(contactSheetFieldWrap("club.contactAccountEmail", accountInput));
+    }
 
     var phoneInput = document.createElement("input");
     phoneInput.type = "tel";
@@ -37453,6 +38087,7 @@
         checkPhoneValidity();
         return;
       }
+      if (contact.roster) { contactSheetRosterWrite(name, contact.roster, "phone", phoneInput.value.trim(), phoneInput, formatPhoneNumberForActiveLanguage(contact.phone || "")); return; }
       setPlayerContact(name, { phone: phoneInput.value.trim() });
     });
     fields.appendChild(contactSheetFieldWrap("contactSheet.phone", phoneInput));
@@ -37468,12 +38103,11 @@
     removeBtn.setAttribute("aria-label", T("contactSheet.removePlayerAria", { name: name }));
     removeBtn.textContent = "🗑️";
     removeBtn.addEventListener("click", function () {
-      confirmModal(T("confirm.sendPlayerToGraveyard", { name: name }), function () {
-        sendPlayerToGraveyard(name);
+      // (asked by name, then 10 s of ↩ Undo; in a Club off its roster too - B2, graveyardWithUndo)
+      graveyardWithUndo(name, function () {
         delete contactSheetSelected[name];
         renderContactSheetPage();
         renderAll();
-        showToast(T("toast.playerSentToGraveyard", { name: name }));
       });
     });
     li.appendChild(removeBtn);
@@ -37503,6 +38137,9 @@
       var k = clubKey(name), p = shown.players.filter(function (x) { return clubKey(x.name) === k; })[0];
       if (p && p.contact) { emails.push(p.contact.email || ""); phones.push(p.contact.phone || ""); }
     }
+    // (📇 the roster's, for a player of the Club this device plays for - B6)
+    var mine = contactSheetRosterEntry(name);
+    if (mine) { emails.push(mine.contact.email || ""); phones.push(mine.contact.phone || ""); }
     var hay = [name, c.nickname || ""].concat(emails, phones).map(contactSheetFindFold).join("\n");
     if (q.split(" ").every(function (w) { return hay.indexOf(w) !== -1; })) return true;
     var digits = q.replace(/\D/g, "");
@@ -37540,11 +38177,7 @@
 
   function renderContactSheetPage() {
     var names = contactSheetShownNames();
-    contactSheetLocalKeys = null;
-    if (contactSheetClubShown()) {
-      contactSheetLocalKeys = Object.create(null);
-      contactSheetVisibleNames().forEach(function (n) { contactSheetLocalKeys[normalizeNameKey(n)] = true; });
-    }
+    contactSheetRosterLoad(false); // (📇 B6: the roster's emails and phones - drawn again once read)
     // Drop selections for anyone no longer in the list (e.g. after a
     // rename folds two rows into one).
     Object.keys(contactSheetSelected).forEach(function (n) {
@@ -37625,7 +38258,10 @@
       reactivateBtn.className = "btn btn-primary";
       reactivateBtn.textContent = T("graveyard.reactivate");
       reactivateBtn.addEventListener("click", function () {
+        // (♻️ back on the board as Standby - and, in a Club, back on its roster when it was taken off it: B2)
         reactivatePlayerFromGraveyard(name);
+        clubRosterActive(name, true);
+        clubFollowSkip(name);
         renderGraveyardPage();
         renderAll();
         showToast(T("toast.playerReactivated", { name: name }));
@@ -43017,7 +43653,8 @@
         var change = !delta ? T("voice.change.none")
           : delta > 0 ? T("voice.change.up", { n: Math.round(delta) })
           : T("voice.change.down", { n: Math.round(-delta) });
-        return { ok: true, speak: "always", text: T("voice.done.qscore", { name: cmd.name, rating: Math.round(entry.rating), change: change }) };
+        // (⭐ in a Club: the Club's own rating, as every rating shown there - B4)
+        return { ok: true, speak: "always", text: T("voice.done.qscore", { name: cmd.name, rating: Math.round(getPlayerRating(cmd.name)), change: change }) };
       }
       case "score": {
         var playing = activePlayers();
@@ -47543,7 +48180,8 @@
   // log - with their rating changes. Returns the removed live entries and
   // rating points (for Recover Data). `reason`: the Club's take-back code
   // (clubGamesTakenBack - a fix unless said).
-  function removeGamesEverywhere(tsList, reason) {
+  // (fromClub: games the Club took back already - a manager on /manage, B4.3 - nothing to send it)
+  function removeGamesEverywhere(tsList, reason, fromClub) {
     var set = {};
     tsList.forEach(function (ts) {
       if (ts) set[ts] = true;
@@ -47587,7 +48225,7 @@
     if (statsChanged) savePlayerStatsToStorage(PLAYER_STATS);
     saveRatingsToStorage(PLAYER_RATINGS);
     saveState();
-    clubGamesTakenBack(tsList, reason || "board:fix"); // (🏛 not sent to the Club - or voided there)
+    if (!fromClub) clubGamesTakenBack(tsList, reason || "board:fix"); // (🏛 not sent to the Club - or voided there)
     return { live: liveRemoved, ratings: ratingPoints };
   }
   // Every rack of this tournament still on record: kept on its matches,
@@ -50770,19 +51408,22 @@
       addTakenName(newPlayerName, taken, validateNewPlayerNameInput, null);
       return;
     }
-    var starting = parseStartingRatingInput(newPlayerRatingInput);
-    // Only worth a heads-up if they typed something other than the
-    // prefilled default - leaving it at 400 is indistinguishable from
-    // not touching it, so it shouldn't warn on every re-add of an
-    // already-rated name the way an explicit custom number should.
-    var alreadyRated = starting !== null && starting !== DEFAULT_RATING && !!findRatingKey(resolvePlayerName(trimmed));
-    var player = addPlayerByHand(newPlayerName.value, starting === null ? undefined : starting);
-    if (!player) return;
-    newPlayerName.value = "";
-    newPlayerRatingInput.value = String(DEFAULT_RATING);
-    validateNewPlayerNameInput();
-    renderAll();
-    if (alreadyRated) showToast(player.name + " already has a tracked rating — starting rating not applied.");
+    // (🔤 near a name here - "BigEd" / "Big Ed": asked first, 2026-12-09)
+    addTypedName(newPlayerName, validateNewPlayerNameInput, null, function (name) {
+      var starting = parseStartingRatingInput(newPlayerRatingInput);
+      // Only worth a heads-up if they typed something other than the
+      // prefilled default - leaving it at 400 is indistinguishable from
+      // not touching it, so it shouldn't warn on every re-add of an
+      // already-rated name the way an explicit custom number should.
+      var alreadyRated = starting !== null && starting !== DEFAULT_RATING && !!findRatingKey(resolvePlayerName(name));
+      var player = addPlayerByHand(name, starting === null ? undefined : starting);
+      if (!player) return;
+      newPlayerName.value = "";
+      newPlayerRatingInput.value = String(DEFAULT_RATING);
+      validateNewPlayerNameInput();
+      renderAll();
+      if (alreadyRated) showToast(player.name + " already has a tracked rating — starting rating not applied.");
+    });
   });
 
   gameTypeSelect.addEventListener("change", function () {
@@ -53791,24 +54432,30 @@
       validateWizardNewPlayerNameInput();
       return;
     }
+    // (on the list already: in for tonight, as the wizard's Add does for someone new - Playing, or in the line
+    // with Winner Stays and two at the table)
+    var sitIn = function (p) {
+      if (!p.playing && !(state.currentGame.queueEnabled && activePlayers().length >= 2)) {
+        p.playing = true;
+        if (!p.teamId) p.teamId = "A";
+        delete p.away;
+        saveState();
+      }
+      return true;
+    };
     var taken = playerNameBlockedReason(trimmed);
     if (taken) {
-      // (on the list already: in for tonight, as the wizard's Add does for someone new - Playing, or in the line
-      // with Winner Stays and two at the table)
-      addTakenName(wizardNewPlayerName, taken, validateWizardNewPlayerNameInput, function (p) {
-        if (!p.playing && !(state.currentGame.queueEnabled && activePlayers().length >= 2)) {
-          p.playing = true;
-          if (!p.teamId) p.teamId = "A";
-          delete p.away;
-          saveState();
-        }
-        return true;
-      });
+      addTakenName(wizardNewPlayerName, taken, validateWizardNewPlayerNameInput, sitIn);
       return;
     }
+    // (🔤 near a name here - "BigEd" / "Big Ed": asked first, 2026-12-09)
+    addTypedName(wizardNewPlayerName, validateWizardNewPlayerNameInput, sitIn, function (name) { wizardAddNamed(name); });
+  });
+  // the wizard's Add, its name decided: Playing at once (see below)
+  function wizardAddNamed(name) {
     var starting = parseStartingRatingInput(wizardNewPlayerRatingInput);
-    var alreadyRated = starting !== null && starting !== DEFAULT_RATING && !!findRatingKey(resolvePlayerName(trimmed));
-    var player = addPlayerByHand(wizardNewPlayerName.value, starting === null ? undefined : starting);
+    var alreadyRated = starting !== null && starting !== DEFAULT_RATING && !!findRatingKey(resolvePlayerName(name));
+    var player = addPlayerByHand(name, starting === null ? undefined : starting);
     if (!player) return;
     // Someone added while setting up is here to play: Playing at once (with
     // Winner Stays already two at the table, they join the line instead)
@@ -53822,7 +54469,7 @@
     validateWizardNewPlayerNameInput();
     renderAll();
     if (alreadyRated) showToast(player.name + " already has a tracked rating — starting rating not applied.");
-  });
+  }
 
   btnWizardRosterLoad.addEventListener("click", loadSelectedWizardRoster);
 
@@ -54429,14 +55076,10 @@
       showToast(T("contactSheet.noneSelectedForGraveyard"));
       return;
     }
-    confirmModal(TP("confirm.sendSelectedPlayersToGraveyard", names.length, { count: names.length }), function () {
-      names.forEach(function (n) {
-        sendPlayerToGraveyard(n);
-      });
+    graveyardWithUndo(names, function () {
       contactSheetSelected = {};
       renderContactSheetPage();
       renderAll();
-      showToast(TP("toast.playersSentToGraveyard", names.length, { count: names.length }));
     });
   });
   btnContactSheetMergeSelected.addEventListener("click", function () {
@@ -54470,15 +55113,43 @@
       var source = names.filter(function (n) {
         return n !== match;
       })[0];
-      var error = mergePlayersEverywhere(source, match);
-      if (error) {
-        showToast(error);
-        return;
-      }
-      contactSheetSelected = {};
-      renderContactSheetPage();
-      renderAll();
-      showToast(T("mergePlayers.merged", { kept: match, removed: source }));
+      var mergeHere = function () {
+        var error = mergePlayersEverywhere(source, match);
+        if (error) {
+          showToast(error);
+          return false;
+        }
+        contactSheetSelected = {};
+        renderContactSheetPage();
+        renderAll();
+        showToast(T("mergePlayers.merged", { kept: match, removed: source }));
+        return true;
+      };
+      // 🔀 In a Club (B1, 2026-12-09: "one merge must hold everywhere"): two players of its roster are merged in the
+      // Club first (POST /players/merge - its owner only), and only then on this board; every other board follows at
+      // its next roster read. Refused there: nothing merged here either. A name only on this board: merged here, the
+      // Club's name for the other one becoming the kept name (clubBoardRenamed).
+      var sp = clubWrites() ? clubSpaceNow() : null;
+      if (!sp) { mergeHere(); return; }
+      clubRosterRefresh(sp.id, true).then(function (mem) {
+        var from = clubRosterLook(mem, source), into = clubRosterLook(mem, match);
+        var bothThere = from.playerId && into.playerId && from.kind !== "none" && into.kind !== "none";
+        if (bothThere && from.playerId === into.playerId) { mergeHere(); return; }
+        if (!bothThere) {
+          if (mergeHere() && from.kind === "on" && into.kind === "none") clubBoardRenamed(source, match);
+          return;
+        }
+        return clubApi().merge(from.playerId, into.playerId).then(function () {
+          mem.players = mem.players.filter(function (p) { return p.playerId !== from.playerId; });
+          mem.aliases = (mem.aliases || []).concat([{ name: source, playerId: from.playerId, intoPlayerId: into.playerId, intoName: into.name, at: Date.now() }]);
+          clubRosterSave(mem);
+          mergeHere();
+          clubRatingsSoon(sp.id); // (⭐ the merged games' ratings read back from the server - B4)
+        });
+      }).then(null, function (e) {
+        var code = e && e.code;
+        showToast(code === "owner_only" ? T("club.mergeOwnerOnly") : code === "player_linked" ? T("club.mergeLinked") : code === "conflict" ? T("club.mergeConflict") : cloudErrorText(e), "⚠️ ");
+      });
     }, null, names);
   });
   btnContactSheetRepairHistory.addEventListener("click", function () {

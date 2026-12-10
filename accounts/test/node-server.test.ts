@@ -160,7 +160,7 @@ describe('migrations on Node', () => {
   it('apply once, record themselves in d1_migrations like wrangler, and are idempotent', () => {
     const path = join(dir, 'migrate.sqlite');
     const db = new NodeSqliteDatabase(path);
-    assert.deepEqual(applyMigrations(db, MIGRATIONS_DIR), ['0001_init.sql', '0002_spaces.sql', '0003_password_reset_proof.sql', '0004_join_now_and_invite_requests.sql', '0005_user_phone.sql', '0006_clubs.sql', '0007_passkeys.sql', '0008_game_starters.sql', '0009_club_guard.sql', '0010_merge_journal.sql', '0011_game_trust.sql', '0012_player_identity.sql', '0013_roster_renames.sql', '0014_admin_brakes.sql', '0015_flag_reviews.sql', '0019_players_joining.sql']);
+    assert.deepEqual(applyMigrations(db, MIGRATIONS_DIR), ['0001_init.sql', '0002_spaces.sql', '0003_password_reset_proof.sql', '0004_join_now_and_invite_requests.sql', '0005_user_phone.sql', '0006_clubs.sql', '0007_passkeys.sql', '0008_game_starters.sql', '0009_club_guard.sql', '0010_merge_journal.sql', '0011_game_trust.sql', '0012_player_identity.sql', '0013_roster_renames.sql', '0014_admin_brakes.sql', '0015_flag_reviews.sql', '0016_name_skeletons.sql', '0019_players_joining.sql']);
     assert.deepEqual(applyMigrations(db, MIGRATIONS_DIR), []);
     const tables = db.raw
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")

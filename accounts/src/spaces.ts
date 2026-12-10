@@ -39,6 +39,7 @@ import { clubFlagReports, ratingsChanges, reopenFlag, reviewFlag, type FlagRepor
 import { linkMemberToNewPlayer, linkMembershipToOwnPlayer } from './player-identity.ts';
 import { settleRatings } from './club-ratings.ts';
 import { nameKey, optionalText } from './club-validate.ts';
+import { lookalikeError, mixedScriptsError, mixedScriptWord, rosterLookalike } from './name-lookalikes.ts';
 import { registerClubRoutes } from './clubs.ts';
 import { enrichEvents, type EventOut } from './event-extras.ts';
 import { ACTIVITY_KINDS, gamesRecordedBy, readKinds, type EventFilter } from './activity.ts';
@@ -164,6 +165,7 @@ import {
   readEmail,
   readOptionalPlayerName,
   readPlayerName,
+  readPlayerNameAsTyped,
   readSpaceName,
   DOC_KEY,
   type JsonObject,
@@ -1554,7 +1556,20 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
       }
       return c.json({ member: { userId: target.userId, playerName: null } });
     }
-    const playerName = readPlayerName(body);
+    // (🔤 2026-12-09, src/name-lookalikes.ts: a name mixing alphabets in a word, or one B5.2 below would put on the roster
+    // next to a player whose name it looks like - refused, recorded in the Club's Activity, as an Add of it would be)
+    const playerName = readPlayerNameAsTyped(body);
+    const known = await db(c).prepare('SELECT 1 AS x FROM club_players WHERE space_id = ?1 AND name_key = ?2 AND declined_at IS NULL LIMIT 1').bind(a.space.id, nameKey(playerName)).first();
+    const like = known ? null : await rosterLookalike(db(c), a.space.id, playerName);
+    if (like) {
+      await audit(c, { type: 'name_lookalike_refused', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: via, targetPlayerId: like.playerId, detail: 'lookalike' });
+      throw lookalikeError(playerName, like.name, 'playerName');
+    }
+    // (a name on the roster already - one from before this rule - links as it always did)
+    if (!known && mixedScriptWord(playerName) !== null) {
+      await audit(c, { type: 'name_lookalike_refused', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: via, detail: 'mixed' });
+      throw mixedScriptsError('playerName');
+    }
     try {
       if (!(await setPlayerLink(db(c), a.space.id, target.userId, playerName, a.actor, now(c)))) throw raced();
     } catch (err) {

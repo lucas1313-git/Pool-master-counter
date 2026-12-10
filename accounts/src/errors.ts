@@ -34,6 +34,8 @@ export type ErrorCode =
   | 'player_linked'
   | 'merged_name'
   | 'name_reserved'
+  // 🔤 a name that looks like another player's on the roster ("Zое" next to "Zoe" - src/name-lookalikes.ts, 2026-12-09)
+  | 'name_lookalike'
   // 🔐 a player's identity (2026-12-09 - docs/clubs-api.md): a ⏳ Club waiting for approval takes no player of another
   // Club (a played or linked player's email and phone: owner_only, above)
   | 'club_pending_approval'
