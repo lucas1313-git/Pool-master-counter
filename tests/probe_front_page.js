@@ -255,8 +255,8 @@ const BUTTONS = [["welcome-play", "play", "welcome.play"], ["welcome-bar", "play
       if (OUT) await page.screenshot({ path: path.join(OUT, "bar_board.png") });
       // (2026-12-09, the owner: "the switch player button back ... the + and - buttons back": each card's name, score and
       // its foot ⇄ Switch Player · − · +)
-      check("🍺 Play in a bar (an iPhone upright): 8-Ball, the bare board - two cards stacked, only names, scores and ⇄ − + on them (" + b.visibleText.join(" · ") + "), only 🔍 All ↩ ✕ above, no tips, no banner",
-        a.game === "8ball rack 1 individual 1" && b.bar && b.stacked && b.visibleText.join() === "Player 1,0,Switch Player,−,+,Player 2,0,Switch Player,−,+" && b.topbar.join() === "btn-bar-show-all,btn-bar-undo,btn-bar-exit" && b.oneLine && !b.tips && !b.banner && !b.scroll, { a, b });
+      check("🍺 Play in a bar (an iPhone upright): 8-Ball, the bare board - two cards stacked, only names, scores and ⇄ − + on them (" + b.visibleText.join(" · ") + "), only 🔍 All ↩ 🌙 ✕ above (🌙 End night since 2026-12-09), no tips, no banner",
+        a.game === "8ball rack 1 individual 1" && b.bar && b.stacked && b.visibleText.join() === "Player 1,0,Switch Player,−,+,Player 2,0,Switch Player,−,+" && b.topbar.join() === "btn-bar-show-all,btn-bar-undo,btn-bar-end-night,btn-bar-exit" && b.oneLine && !b.tips && !b.banner && !b.scroll, { a, b });
       const pt = await page.evaluate(() => { const r = document.querySelectorAll("#scoreboard .player-panel")[1].querySelector(".card-plus-zone .btn-ball.plus").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
       // (✋ 2026-12-09: on the bar board a rack is won by a finger held half a second on the + - a quick tap wins
       // nothing, the card itself nothing; tests/probe_hold_to_score.js has the rest)
@@ -275,7 +275,7 @@ const BUTTONS = [["welcome-play", "play", "welcome.play"], ["welcome-bar", "play
       await page.reload({ waitUntil: "networkidle2" });
       await sleep(1000);
       b = await bare();
-      check("...a reload keeps the bar board", b.bar && b.topbar.join() === "btn-bar-show-all,btn-bar-undo,btn-bar-exit", b);
+      check("...a reload keeps the bar board", b.bar && b.topbar.join() === "btn-bar-show-all,btn-bar-undo,btn-bar-end-night,btn-bar-exit", b);
       await page.click("#btn-bar-exit");
       await sleep(500);
       b = await bare();

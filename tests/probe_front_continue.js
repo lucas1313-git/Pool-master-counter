@@ -4,7 +4,9 @@
 // - a game today (Ana 2–0 Bob): ?start=bar asks "A game is on the board: Ana 2–0 Bob." - ▶ Continue first; Continue
 //   keeps it on the bar board (2–0, the games kept); Escape keeps it too; 🆕 New game starts a new one (0–0);
 // - ?start=8ball from the bar board, Continue: the usual board, the game kept;
-// - last week's game: "A game from <date> is still on the board" - 🆕 New game first, a tap beside the popup keeps it;
+// - last week's game left alone: closed by itself at the start (🌙 8 hours with nothing played - 2026-12-09); one from an
+//   earlier night still being played (a score an hour ago): "A game from <date> is still on the board" - 🆕 New game
+//   first, a tap beside the popup keeps it;
 // - the popup's OK is "OK" again for the next question (the − card's "Take back…");
 // - ⚙️ Quick settings › 🍺 Bar mode: the bar board, the game kept;
 // - no page errors.
@@ -48,7 +50,7 @@ function board(minutesAgo) {
   try {
     const PHONE = { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
     // a device of its own with this board on it, opened at `query` (bar: the 🍺 bar board kept from before)
-    async function device(game, query, bar) {
+    async function device(game, query, bar, extra) {
       const ctx = await browser.createBrowserContext();
       const page = await ctx.newPage();
       page.on("pageerror", (e) => errors.push(e.message));
@@ -58,7 +60,7 @@ function board(minutesAgo) {
       await page.evaluate((items) => { localStorage.clear(); Object.keys(items).forEach((k) => localStorage.setItem(k, items[k])); }, Object.assign({
         [STATE]: game, "poolMasterCounter.onboardingSeen.v1": "1", "poolMasterCounter.boardTipsSeen.v1": "1", "poolMasterCounter.migratedFromRepo.v1": "1",
         "poolMasterCounter.leaderboardLastShown.v1": String(Date.now() + 86400000)
-      }, bar ? { "poolMasterCounter.barMode.v1": "1" } : {}));
+      }, bar ? { "poolMasterCounter.barMode.v1": "1" } : {}, extra || {}));
       await page.goto(BASE + "index.html" + (query || ""), { waitUntil: "networkidle2" });
       await sleep(1300);
       return page;
@@ -141,8 +143,16 @@ function board(minutesAgo) {
     check("...tapped: the bar board, the game kept (2–0), the panel closed", (await bar(ph)) && (await saved(ph)).ana === 2 && (await ph.evaluate(() => document.getElementById("quick-settings-panel").classList.contains("hidden"))), { bar: await bar(ph), saved: await saved(ph) });
     await ph.browserContext().close();
 
-    // 7. last week's game: New game first, a tap beside keeps
+    // 7. last week's game, left alone for a week: closed by itself at the start (🌙 the owner, 2026-12-09: "If I don't use
+    // the app for 8 hours, no event, consider the day done") - nothing asked, 0–0
     ph = await device(board(7 * 24 * 60), "?start=8ball");
+    p = await popup(ph);
+    check("last week's game, nothing played for 8 hours: closed by itself - 0–0, nothing asked", !p.open && (await saved(ph)).ana === 0 && (await saved(ph)).games === 0, { p, saved: await saved(ph) });
+    await ph.browserContext().close();
+    // 8. a game from an earlier night still being played (a score changed on this device an hour ago): New game first, a
+    // tap beside keeps
+    const recent = { "poolMasterCounter.lastBoardEvent.v1": String(Date.now() - 60 * 60 * 1000) };
+    ph = await device(board(7 * 24 * 60), "?start=8ball", false, recent);
     p = await popup(ph);
     await shot(ph, "fc-05-asked-old");
     check("last week's game: “A game from <date> is still on the board: Ana 2–0 Bob.”, 🆕 New game first", p.open && /A game from .+ is still on the board: Ana 2–0 Bob\./.test(p.text) && p.ok === "🆕 New game" && p.extra === "▶ Continue", p);
@@ -150,13 +160,13 @@ function board(minutesAgo) {
     await sleep(600);
     check("...a tap beside the popup keeps it (2–0)", !(await popup(ph)).open && (await saved(ph)).ana === 2, await saved(ph));
     await ph.browserContext().close();
-    ph = await device(board(7 * 24 * 60), "?start=8ball");
+    ph = await device(board(7 * 24 * 60), "?start=8ball", false, recent);
     await ph.keyboard.press("Escape");
     await sleep(600);
     check("...Escape keeps it too", (await saved(ph)).ana === 2, await saved(ph));
     await ph.click("#btn-confirm-modal-ok").catch(() => {});
     await ph.browserContext().close();
-    ph = await device(board(7 * 24 * 60), "?start=8ball");
+    ph = await device(board(7 * 24 * 60), "?start=8ball", false, recent);
     await ph.click("#btn-confirm-modal-ok");
     await sleep(900);
     check("...its 🆕 New game: 0–0", (await saved(ph)).ana === 0 && (await saved(ph)).games === 0, await saved(ph));

@@ -209,6 +209,7 @@ Never a Club's name or code, a manager's address or a typed name.
 | `online_mode_off` | 📱 back to this device's own data | - |
 | `sync_conflict` | two devices changed the same thing (a copy was kept) | - |
 | `club_game_sent` | 🏛 a finished game reached the Club's database (Clubs part 2: a manager's device, once the server has it) | `choice` (`stored`, `duplicate` - it was there already: a retry, `duplicate_refused` - 🎱 another device scored that rack first: taken back here) |
+| `night_closed` | 🌙 a night closed on the board - its games filed in the players' stats, the board back to 0–0 (2026-12-09, the owner: "if I don't use the app for 8 hours, no event, consider the day done") | `via` (`idle` - 8 hours with nothing played, `end_night` - 🌙 End night's Close the night, `closed` - the Club's Close the night) |
 | `club_game_voided` | 🏛 a game taken back here (undo, ✏️ −, 🗑, a session not saved) was voided in the Club's database - or, past what this device's role may take back alone, asked of a manager or the owner (2026-12-09, A3/A4) | `choice` (`asked` - waiting for a manager's or the owner's OK; absent when voided at once) |
 | `club_game_updated` | ✏️ a game's balls left and skunk, typed in after it went, reached the Club's database (2026-12-09, C4) | - |
 | `club_table_opened` | 🎱 this device scores a table of its own in its Club (2026-12-09) | `choice` (`first` - its first seat or rack of the night, `another` - 🎱 Start another table) |
@@ -495,6 +496,7 @@ own parameters (`commonParams` go with every event); `click_<id>` is a family of
     { "event": "sync_conflict", "params": [] },
     { "event": "club_game_sent", "params": ["choice"] },
     { "event": "club_game_voided", "params": ["choice"] },
+    { "event": "night_closed", "params": ["via"] },
     { "event": "club_game_updated", "params": [] },
     { "event": "club_table_opened", "params": ["choice"] },
     { "event": "club_table_watch", "params": ["choice"] },

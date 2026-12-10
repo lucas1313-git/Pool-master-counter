@@ -778,6 +778,7 @@
   function dataChanged() { dataVersion++; }
 
   function saveState() {
+    noteBoardEventIfScored(); // (🌙 the 8-hour rule's clock)
     dataChanged();
     analyticsWatchSaved(); // (📊 Winner Stays on, the rotation off... - each change told once)
     // Network broadcast and local persistence are separate concerns -
@@ -9496,6 +9497,82 @@
     var data = reportData(endNightDay);
     trackAction("night_ended", function () { return { count: data.games.length, players_count: data.players.length }; });
   }
+  // ---- 🌙 A night that closes itself, or is closed from the board ----
+  // (2026-12-09, the owner: "I was at a bar today and got stuck with the scores of yesterday, could not find the "close
+  // the night" button in the bar. If I don't use the app for 8 hours, no event, consider the day done please".) A night
+  // closed - by hand (🌙 End night's Close the night, on the usual board's ☰ Menu or the 🍺 bar board's strip) or by 8
+  // hours with no rack, point or ↩ on this board - files its games in the players' stats (as ▶️ New game does), sends
+  // tonight's 🕐 guests home, ends this device's 🎱 table, and starts the board again at 0–0: the same players, nobody
+  // waiting in line. (In a Club the server closes its own night at 5 a.m. - this is the board's.)
+  var NIGHT_IDLE_CLOSE_MS = 8 * 60 * 60 * 1000;
+  var BOARD_EVENT_KEY = "poolMasterCounter.lastBoardEvent.v1";
+  var boardEventSig = null;
+  // (saveState's: a change of the scores - a rack, a point, an ↩ - is an event; a setting changed isn't)
+  function noteBoardEventIfScored() {
+    var sig = JSON.stringify([state.playerWins, state.teamWins, (state.gameHistory || []).length, (state.players || []).map(function (p) { return p && p.balls || 0; })]);
+    if (boardEventSig !== null && sig !== boardEventSig) {
+      try { localStorage.setItem(BOARD_EVENT_KEY, String(Date.now())); } catch (e) {}
+    }
+    boardEventSig = sig;
+  }
+  // the board's last event: its newest rack, or the last score change this device saw
+  function lastBoardEventAt() {
+    var at = 0;
+    (state.gameHistory || []).forEach(function (g) {
+      var t = g && typeof g === "object" && g.ts ? Date.parse(g.ts) : NaN;
+      if (t > at) at = t;
+    });
+    try {
+      var kept = Number(localStorage.getItem(BOARD_EVENT_KEY));
+      if (kept > at) at = kept;
+    } catch (e) {}
+    return at;
+  }
+  // the night closed on this board; tonight's 🕐 guests sent home (their names)
+  function closeNightOnBoard(via) {
+    exportAllPlayerStats();
+    var gone = barGuestsSendHome();
+    clubTableEndNight();
+    state.currentGame.queueStreak = null;
+    state.queue = [];
+    state.teamQueue = [];
+    state.teamBenched = {};
+    startNewSession(true, via);
+    return gone;
+  }
+  // 8 hours with no event on a board with a night on it: closed (at the app's start, and every few minutes while it's
+  // left open). Not a board this device only follows (a player's, a 👀 watched table), nor under an open sheet.
+  function maybeCloseIdleNight(atStart) {
+    if (!boardGameGoing()) return false;
+    var last = lastBoardEventAt();
+    if (!last || Date.now() - last < NIGHT_IDLE_CLOSE_MS) return false;
+    if (clubSpaceNow() && (!clubWrites() || clubTableWatching())) return false;
+    if (!atStart && topDialog()) return false;
+    closeNightOnBoard("idle");
+    showToast(T("night.autoClosed"), "🌙 ");
+    trackAction("night_closed", { via: "idle" });
+    return true;
+  }
+  // 🌙 End night's own Close the night, for a night outside a Club's (or before its first game reached the Club)
+  function boardClosePanel() {
+    var box = document.createElement("div");
+    box.className = "end-night-board-close";
+    var b = document.createElement("button");
+    b.type = "button";
+    b.className = "btn btn-primary";
+    b.textContent = T("night.closeBoard");
+    b.addEventListener("click", function () {
+      confirmModal(T("night.closeBoardConfirm"), function () {
+        closeNightOnBoard("closed");
+        closeEndNight();
+        showToast(T("night.closedBoard"), "🌙 ");
+        trackAction("night_closed", { via: "end_night" });
+      });
+    });
+    box.appendChild(b);
+    return box;
+  }
+
   function renderEndNight() {
     var day = endNightDay || reportDayStr();
     var data = reportData(day);
@@ -9566,6 +9643,7 @@
     });
     // 🏛 Tonight in the Club: close it, email its results, its CSV, a game's winner changed or taken back (D1)
     if (data.club && data.session && clubWrites()) body.appendChild(tonightPanel(day, data));
+    else if (boardGameGoing() && (!clubSpaceNow() || (clubWrites() && !clubTableWatching()))) body.appendChild(boardClosePanel());
     document.getElementById("btn-end-night-share").disabled = !data.players.length && !data.tournaments.length && !leagueNights.length;
     // (the picture card is the board's night - none for a league night alone)
     var pictureRow = document.querySelector("#end-night-overlay .end-night-picture");
@@ -9653,7 +9731,8 @@
         confirmModal(T("tonight.closeConfirm", { club: clubNameWithSerial(data.club) }), function () {
           tonightPost(tonightBase(data) + "/update", { endedAt: Date.now() }).then(function (r) {
             if (!r) return;
-            var gone = barGuestsSendHome();
+            // (and on this board: its scores filed, 0–0 for the next night - the owner, 2026-12-09)
+            var gone = boardGameGoing() && !clubTableWatching() ? closeNightOnBoard("closed") : barGuestsSendHome();
             showToast(gone.length ? T("tonight.closedGuests", { names: gone.join(", ") }) : T("tonight.closed"), "🌙 ");
             tonightAfterChange(day);
           });
@@ -11496,6 +11575,8 @@
       window.scrollTo(0, 0);
     });
     document.getElementById("btn-bar-exit").addEventListener("click", function () { setBarMode(false); renderAll(); });
+    // (🌙 End night from the bar board too - 2026-12-09, the owner couldn't find "close the night" there)
+    document.getElementById("btn-bar-end-night").addEventListener("click", openEndNight);
     // (⚙️ Quick settings › 🍺 Bar mode: back to it, the game as it is)
     document.getElementById("btn-board-bar-mode").addEventListener("click", function () { setBarMode(true); renderAll(); });
     document.addEventListener("change", function (e) {
@@ -57583,12 +57664,14 @@
   // just started).
   analyticsWatchReset(); // (📊 the board as the app opened - what changes from here is told)
   loadSavedUndo(); // (↩ kept through the reload - saveUndoSoon)
+  maybeCloseIdleNight(true); // (🌙 8 hours with nothing played: last night closed before anything is asked)
   if (startIntent) runStartIntent(startIntent);
   if (!navStart() && !startIntent) maybeAutoShowLeaderboard(true);
   releaseAnalyticsLoadView(); // (📊 the page's own page view, with the screen just opened)
   // Also re-check periodically so a session left open continuously for
   // 12+ hours still gets the pop-up, not just a fresh app launch.
   setInterval(function () { maybeAutoShowLeaderboard(false); }, 5 * 60 * 1000);
+  setInterval(function () { maybeCloseIdleNight(false); }, 5 * 60 * 1000); // (🌙 a board left open overnight)
 
   checkPendingWizardReopen();
   checkLoadSettingUrlParam();

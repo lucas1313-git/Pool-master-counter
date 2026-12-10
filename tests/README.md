@@ -982,6 +982,10 @@ Not part of the app - helpers for testing and for running this machine's own cop
   back there: Standby on the board, Bob taken off there: in the board's Graveyard, a game the owner took back gone from
   the board's history; a Club whose code joins need approval: "Your request to join is waiting for a manager"; no page
   errors. `node tests/probe_board_truth.js`.
+- **probe_night_idle.js** — 🌙 a night that closes itself (2026-12-09, the owner: "If I don't use the app for 8 hours, no
+  event, consider the day done please"): the last rack 9 hours ago - the app opens at 0–0 with the same two players,
+  "Last night is closed…", the racks filed in their stats; 2 hours ago - as it was; the 🍺 bar board's 🌙 → End night's
+  "🌙 Close the night", asked once → 0–0. Its own file server on 4797. `node tests/probe_night_idle.js [screenshot dir]`.
 - **probe_leaderboard_autoshow.js** — 🏆 the Leaderboard never opens by itself over a night being played (2026-12-09,
   the signed-in night test), its own server on 4796: 12 games tonight and the Leaderboard last shown long ago - the app
   opens on the board; the same games last night - on the Leaderboard, as before; a list of names with ratings has the
