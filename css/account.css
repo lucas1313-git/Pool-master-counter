@@ -165,3 +165,8 @@ button.danger:hover { border-color: var(--error); }
   .acct-top { padding: 8px 12px; }
   .acct-top .brand { font-size: 1.05rem; }
 }
+/* 🛡 a super manager's own address, before its one reset (GET /me's superManagerSetup): how to switch the rights on -
+   on /account and /manage as on /admin (E8.1, 2026-12-09, the signed-in night test) */
+.setup-notice { margin: 12px 0 16px; padding: 14px 16px; border-radius: 12px; border: 2px solid var(--accent); }
+.setup-notice p { margin: 0 0 10px; font-weight: 700; }
+.setup-notice p:last-child { margin: 0; }

@@ -144,7 +144,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await page.evaluate(() => document.getElementById("btn-open-leaderboard").click());
   await sleep(900);
   const lb = await page.evaluate(() => document.body.innerText);
-  check("Leaderboard: Max \"1 win\", Lee \"1 tournament win\"; no \"1 wins\" or \"1 tournament wins\"", /\b1 win\b/.test(lb) && /\b1 tournament win\b/.test(lb) && !/\b1 wins\b/.test(lb) && !/\b1 tournament wins\b/.test(lb), (lb.match(/\b1 (win|wins|tournament wins?)\b/g) || []));
+  // (a race won on the board is a race - "1 race won", not "1 tournament win": E7, 2026-12-09, the signed-in night test)
+  check("Leaderboard: Max \"1 win\", Lee \"1 race won\"; no \"1 wins\" or \"1 races won\"", /\b1 win\b/.test(lb) && /\b1 race won\b/.test(lb) && !/\b1 wins\b/.test(lb) && !/\b1 races won\b/.test(lb), (lb.match(/\b1 (win|wins|races? won|tournament wins?)\b/g) || []));
   if (OUT) await page.screenshot({ path: path.join(OUT, "leaderboard_one_win.png") });
 
   check("no page errors", errors.length === 0, errors);

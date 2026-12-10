@@ -200,9 +200,12 @@ export interface MySpaceRow {
   updated_at: number;
   player_name: string | null;
   member_count: number;
+  /** when I came in (my membership's own date - a role changed later keeps it): the 🎉 "You joined" card's */
+  joined_at: number;
 }
 
 const MY_SPACE_SELECT = `SELECT s.id, s.name, s.serial, m.role, s.seq, s.size_bytes, s.doc_count, s.created_at, s.updated_at, l.player_name,
+    m.created_at AS joined_at,
     (SELECT COUNT(*) FROM space_members c WHERE c.space_id = s.id) AS member_count
   FROM space_members m JOIN spaces s ON s.id = m.space_id
   LEFT JOIN space_player_links l ON l.space_id = m.space_id AND l.user_id = m.user_id`;
@@ -645,7 +648,8 @@ export async function leaveSpace(db: SqlDatabase, spaceId: string, userId: strin
 
 // ---- requests --------------------------------------------------------------------------------
 
-export type RequestKind = 'join' | 'manager';
+/** 'join': let me in; 'manager': make me a manager; 'starter': make me a 🎱 game starter (2026-12-09, migration 0019). */
+export type RequestKind = 'join' | 'manager' | 'starter';
 
 export interface RequestRow {
   id: string;
@@ -754,7 +758,10 @@ export async function findRequest(db: SqlDatabase, spaceId: string, requestId: s
     .first<RequestRow>();
 }
 
-/** Who may decide a request: a join request the owner or a manager, a manager request only the owner (and site managers always). */
+/**
+ * Who may decide a request: a join or 🎱 game-starter request the owner or a manager, a manager request only the owner
+ * (and site managers always).
+ */
 export function deciders(kind: RequestKind): SpaceRole[] {
   return kind === 'manager' ? ['owner'] : ['owner', 'manager'];
 }
@@ -772,7 +779,7 @@ export async function approveRequest(
   /** a "let me in": a player, or a 🎱 game starter when the one approving says so */
   joinRole: 'player' | 'starter' = 'player',
 ): Promise<boolean> {
-  const role = request.kind === 'manager' ? 'manager' : joinRole;
+  const role = request.kind === 'manager' ? 'manager' : request.kind === 'starter' ? 'starter' : joinRole;
   const statements = [
     db
       .prepare(
@@ -791,12 +798,12 @@ export async function approveRequest(
       .bind(request.id, role, actor.userId, now),
   ];
   if (request.kind === 'manager') {
-    // A manager needs no "let me in" any more.
+    // A manager needs no "let me in" any more - nor to be made a 🎱 game starter.
     statements.push(
       db
         .prepare(
           `UPDATE space_requests SET status = 'superseded', decided_at = ?3, decided_by = ?4
-           WHERE space_id = ?1 AND user_id = ?2 AND kind = 'join' AND status = 'pending'
+           WHERE space_id = ?1 AND user_id = ?2 AND kind IN ('join', 'starter') AND status = 'pending'
              AND EXISTS (SELECT 1 FROM space_requests r WHERE r.id = ?5 AND r.status = 'approved' AND r.decided_by = ?4 AND r.decided_at = ?3)`,
         )
         .bind(request.space_id, request.user_id, now, actor.userId, request.id),
@@ -838,6 +845,21 @@ export interface PendingRequestView {
   user_id: string;
   email: string;
   name: string | null;
+}
+
+/**
+ * My own requests waiting in a space I'm in (2026-12-09, the signed-in night test: "a pending manager request vanishes
+ * from the Club page after a reload") - the Club page's "Your request is waiting - Take back…".
+ */
+export async function myPendingRequestsIn(db: SqlDatabase, spaceId: string, userId: string): Promise<Array<{ id: string; kind: RequestKind; created_at: number }>> {
+  const { results } = await db
+    .prepare(
+      `SELECT id, kind, created_at FROM space_requests WHERE space_id = ?1 AND user_id = ?2 AND status = 'pending'
+       ORDER BY created_at, id LIMIT 5`,
+    )
+    .bind(spaceId, userId)
+    .all<{ id: string; kind: RequestKind; created_at: number }>();
+  return results;
 }
 
 export async function pendingRequests(db: SqlDatabase, spaceId: string): Promise<PendingRequestView[]> {
@@ -1452,6 +1474,26 @@ export async function spaceMembers(db: SqlDatabase, spaceId: string): Promise<Me
   return results;
 }
 
+/**
+ * Whether a member is on the Club's player list (2026-12-09, the signed-in night test: "a member who is off the roster
+ * should see 'ask a manager'"): an active, held place there for the player linked to their account, or for the roster
+ * name their membership is linked to.
+ */
+export async function memberOnRoster(db: SqlDatabase, spaceId: string, userId: string): Promise<boolean> {
+  const row = await db
+    .prepare(
+      `SELECT EXISTS (
+         SELECT 1 FROM club_players cp LEFT JOIN players p ON p.id = cp.player_id
+         WHERE cp.space_id = ?1 AND cp.active = 1 AND cp.pending_since IS NULL AND cp.left_at IS NULL
+           AND (p.user_id = ?2
+                OR cp.name = (SELECT l.player_name FROM space_player_links l WHERE l.space_id = ?1 AND l.user_id = ?2) COLLATE NOCASE)
+       ) AS yes`,
+    )
+    .bind(spaceId, userId)
+    .first<{ yes: number }>();
+  return row?.yes === 1;
+}
+
 export async function playerNameOf(db: SqlDatabase, spaceId: string, userId: string): Promise<string | null> {
   const row = await db
     .prepare('SELECT player_name FROM space_player_links WHERE space_id = ?1 AND user_id = ?2')
@@ -1830,6 +1872,9 @@ export type SpaceEventType =
   | 'roster_request_declined'
   /** a linked player took herself off the roster of a Club she never joined ("Remove me from this roster") */
   | 'club_player_left'
+  /** 🔤 2026-12-09: a player's name refused - a word mixing Latin with Cyrillic or Greek letters (detail "mixed"), or a
+   * look-alike of another player's on the roster (detail "lookalike", target_player_id: that player). Never the name. */
+  | 'name_lookalike_refused'
   /** 🔗 "Is this you?" - an account asked to be linked to its player (in each of the player's Clubs), a manager turned it down */
   | 'player_link_requested'
   | 'player_link_declined'
@@ -2120,6 +2165,34 @@ export async function adminUserSpaces(db: SqlDatabase, userId: string): Promise<
     )
     .bind(userId, MAX_MEMBERSHIPS_PER_USER + 50)
     .all<AdminUserSpaceRow>();
+  return results;
+}
+
+export interface AdminRosterOnlyRow {
+  space_id: string;
+  space_name: string;
+  serial: number | null;
+  player_name: string;
+  active: number;
+  deleted_at: number | null;
+}
+
+/**
+ * The Clubs where the account's linked player is on the roster but the account isn't a member (2026-12-09, the
+ * signed-in night test: /admin › Accounts › Their Clubs "shows only memberships") - "plays in, not a member".
+ */
+export async function adminUserRosterOnly(db: SqlDatabase, userId: string): Promise<AdminRosterOnlyRow[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT cp.space_id, s.name AS space_name, s.serial, cp.name AS player_name, cp.active, s.deleted_at
+       FROM players p JOIN club_players cp ON cp.player_id = p.id AND cp.pending_since IS NULL AND cp.left_at IS NULL
+       JOIN spaces s ON s.id = cp.space_id
+       WHERE p.user_id = ?1 AND p.merged_into IS NULL
+         AND NOT EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = cp.space_id AND m.user_id = ?1)
+       ORDER BY s.created_at, s.id LIMIT 300`,
+    )
+    .bind(userId)
+    .all<AdminRosterOnlyRow>();
   return results;
 }
 

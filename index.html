@@ -80,7 +80,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
-<link rel="stylesheet" href="css/style.css?v=20261209z">
+<link rel="stylesheet" href="css/style.css?v=20261209za">
 <script>
   // Applied synchronously, before the stylesheet paints, so a saved theme
   // never flashes the default look first.
@@ -221,30 +221,30 @@
         <button type="button" id="btn-open-all-players" class="btn btn-ghost" data-i18n="header.allStats">📊 All players</button>
       </div>
       <p id="new-player-name-requirement" class="new-player-name-requirement hidden"></p>
-      <form id="add-player-form" class="row">
+      <form id="add-player-form" class="row cloud-change">
         <input type="text" id="new-player-name" maxlength="40" data-i18n-placeholder="players.namePlaceholder" placeholder="Player name" autocomplete="off" required>
         <input type="number" id="new-player-rating" data-feature="ratings" data-i18n-placeholder="players.ratingPlaceholder" placeholder="Starting rating (optional)" min="0" max="900" value="400">
         <button type="submit" id="btn-add-player" class="btn btn-primary" disabled data-i18n="common.add">Add</button>
       </form>
       <!-- 🏛 in a Club (a manager's device): players of this Club's roster and of the manager's other Clubs (js/app.js openClubAddPlayers) -->
-      <div class="row">
+      <div class="row cloud-change">
         <button type="button" id="btn-club-add-players" class="btn btn-ghost hidden" data-i18n="club.addFromClubs">🏛 Add from your Clubs</button>
       </div>
-      <div class="row">
+      <div class="row cloud-change">
         <select id="roster-load-select"></select>
         <button type="button" id="btn-roster-load" class="btn btn-ghost" data-i18n="players.loadPlayerList">Load Player List</button>
       </div>
-      <div class="row">
+      <div class="row cloud-change">
         <button type="button" id="btn-export-roster-lists" class="btn btn-ghost" data-i18n="players.exportLists">Export Player Lists</button>
         <button type="button" id="btn-export-roster-lists-csv" class="btn btn-ghost" data-i18n="players.exportListsCsv">📊 Export as Excel (CSV)</button>
         <button type="button" id="btn-import-roster-lists" class="btn btn-ghost" data-i18n="players.importLists">Import Player Lists</button>
         <input type="file" id="import-roster-lists-file-input" accept="application/json" class="hidden">
       </div>
-      <div class="row mode-row" data-feature="teams">
+      <div class="row mode-row cloud-change" data-feature="teams">
         <label><input type="radio" name="game-mode" value="individual" checked> <span data-i18n="gameSetup.individual">Individual</span></label>
         <label><input type="radio" name="game-mode" value="teams"> <span data-i18n="gameSetup.teams">Teams</span></label>
       </div>
-      <label class="checkbox-row checkbox-row-prominent queue-mode-prominent" id="queue-mode-row" data-feature="winnerStays">
+      <label class="checkbox-row checkbox-row-prominent queue-mode-prominent cloud-change" id="queue-mode-row" data-feature="winnerStays">
         <input type="checkbox" id="queue-mode-checkbox">
         <span data-i18n="players.queueModeEnable">🎱 Winner Stays (queue standby players)</span>
       </label>
@@ -252,7 +252,7 @@
         <input type="checkbox" id="queue-swap-sticky-checkbox">
         <span data-i18n="players.queueSwapStickyLabel">📌 Keep the new-player notice on screen until dismissed (for busy rooms)</span>
       </label>
-      <label class="checkbox-row hidden" id="rotating-teams-row" data-feature="teams">
+      <label class="checkbox-row hidden cloud-change" id="rotating-teams-row" data-feature="teams">
         <input type="checkbox" id="rotating-teams-checkbox">
         <span data-i18n="gameSetup.rotatingTeamsEnable">🔁 Rotating Teams (each team rated by its average; each player's rating moves at their own speed)</span>
       </label>
@@ -483,7 +483,7 @@
           <!-- 🧩 without the full page (Basic): the essentials straight from here - js/app.js wireBoardHome -->
           <button type="button" id="btn-board-fix-score" class="board-topbar-btn" data-feature="fixScore" data-feature-when-off="fullPage"><span aria-hidden="true">✏️</span><span class="board-topbar-label" data-i18n="menu.fixScore">Fix a score</span></button>
           <button type="button" id="btn-board-new-game" class="board-topbar-btn" data-feature-when-off="fullPage"><span aria-hidden="true">▶️</span><span class="board-topbar-label" data-i18n="menu.newGame">New game</span></button>
-          <button type="button" id="btn-board-end-night" class="board-topbar-btn" data-feature="endNight" data-feature-when-off="fullPage"><span aria-hidden="true">🌙</span><span class="board-topbar-label" data-i18n="menu.endNight">End night</span></button>
+          <button type="button" id="btn-board-end-night" class="board-topbar-btn cloud-change" data-feature="endNight" data-feature-when-off="fullPage"><span aria-hidden="true">🌙</span><span class="board-topbar-label" data-i18n="menu.endNight">End night</span></button>
           <!-- 👥 Players: who sits, who's on standby, who plays with whom - a sheet over the board (js/app.js openPlayersSheet) -->
           <button type="button" id="btn-board-players" class="board-topbar-btn" data-i18n-aria-label="board.playersAria" aria-label="Players - who plays, who's on standby, the teams"><span aria-hidden="true">👥</span><span class="board-topbar-label" data-i18n="board.players">Players</span></button>
           <!-- 🍺 the bar board again (2026-12-09, the review: its ✕ led back here and nothing led back there - js/app.js wireBarMode) -->
@@ -518,6 +518,8 @@
                "i also want a logout et un login in it") -->
           <p class="account-menu-who hidden" id="account-menu-who"></p>
           <a class="board-topbar-btn hidden" id="account-menu-signin" href="/signin" data-i18n="acctMenu.signIn">🔑 Sign in</a>
+          <!-- (signed out: only 🔑 Sign in and ✨ Create an account - E6.3, 2026-12-09) -->
+          <a class="board-topbar-btn hidden" id="account-menu-signup" href="/signup" data-i18n="acctMenu.createAccount">✨ Create an account</a>
           <a class="board-topbar-btn" id="account-menu-see" href="account.html" data-i18n="acctMenu.see">👤 See my account</a>
           <a class="board-topbar-btn" id="account-menu-manage" href="manage.html" data-i18n="acctMenu.manage">🛠 Manage Clubs</a>
           <!-- (🛡 super managers only - /me's superManager: one home for the super admin, 2026-12-09) -->
@@ -568,7 +570,7 @@
       <button type="button" id="btn-update-ready" class="btn btn-primary" data-i18n="update.now">🔄 Update now</button>
     </div>
     <!-- ☁️ a player of an online session: they view it, only its managers change it (js/app.js renderCloudStatus) -->
-    <div class="cloud-view-only-line hidden" id="cloud-view-only-line" role="status" data-i18n="cloud.viewOnly">👀 You can view this Club; only its managers can change it.</div>
+    <div class="cloud-view-only-line hidden" id="cloud-view-only-line" role="status" data-i18n="cloud.viewOnly">👀 You can follow this Club; its managers and game starters score.</div>
     <div class="practice-badge hidden" id="practice-badge" data-feature="practice" role="status" data-i18n="practice.badge">PRACTICE · NOT SAVED</div>
     <!-- Winner Stays: the winner's streak and who's next (js/app.js renderWinnerStaysLine) -->
     <div class="winner-stays-line hidden" id="winner-stays-line" data-feature="winnerStays" role="status"></div>
@@ -934,7 +936,7 @@
     </button>
     <p class="panel-summary" id="day-notes-panel-summary"></p>
     <div class="panel-body" id="day-notes-panel-body">
-      <p class="player-stats-note" data-i18n="dayNotes.note">Jot down anything worth remembering about today's live play — who's on fire, funny moments, anything at all. It's saved automatically and folded into the day report below.</p>
+      <p class="player-stats-note cloud-change" data-i18n="dayNotes.note">Jot down anything worth remembering about today's live play — who's on fire, funny moments, anything at all. It's saved automatically and folded into the day report below.</p>
       <p class="player-stats-note run-records-summary hidden" id="run-records-summary"></p>
       <div class="report-calendar" id="report-calendar">
         <div class="report-calendar-head">
@@ -957,10 +959,10 @@
       <!-- 🏁 The day's races, each with ↺ Reset: all its racks out of every record (js/lib/day-races.js) -->
       <div class="day-races hidden" id="day-races">
         <h3 class="day-races-heading" data-i18n="dayRaces.heading">🏁 Races on this day</h3>
-        <p class="player-stats-note" data-i18n="dayRaces.note">A race not recorded right? ↺ Reset takes all its racks out of every record - the players' games and stats, ratings, the report, the race win. Recover Data has them back. A race shown in pieces? 🔗 Join puts them back together.</p>
+        <p class="player-stats-note cloud-change" data-i18n="dayRaces.note">A race not recorded right? ↺ Reset takes all its racks out of every record - the players' games and stats, ratings, the report, the race win. Recover Data has them back. A race shown in pieces? 🔗 Join puts them back together.</p>
         <ul class="day-races-list" id="day-races-list"></ul>
       </div>
-      <textarea id="day-notes-textarea" class="day-notes-textarea" data-i18n-placeholder="dayNotes.placeholder" placeholder="Notes about today's play..." rows="4"></textarea>
+      <textarea id="day-notes-textarea" class="day-notes-textarea cloud-change" data-i18n-placeholder="dayNotes.placeholder" placeholder="Notes about today's play..." rows="4"></textarea>
       <div class="row">
         <label for="day-report-format-select" data-i18n="dayNotes.reportFormat">Report format</label>
         <select id="day-report-format-select">
@@ -1969,23 +1971,23 @@
       <button type="button" class="board-sheet-close" id="btn-players-sheet-close" data-i18n-aria-label="common.close" aria-label="Close">×</button>
     </div>
     <div class="board-sheet-body">
-      <div class="players-sheet-modes">
+      <div class="players-sheet-modes cloud-change">
         <span class="gs-chips" data-feature="teams" role="radiogroup" data-i18n-aria-label="playersSheet.modeAria" aria-label="Individual or teams">
           <label class="gs-chip"><input type="radio" name="players-sheet-mode" value="individual"> <span data-i18n="gameSetup.individual">Individual</span></label>
           <label class="gs-chip"><input type="radio" name="players-sheet-mode" value="teams"> <span data-i18n="gameSetup.teams">Teams</span></label>
         </span>
         <label class="gs-toggle" data-feature="winnerStays"><input type="checkbox" id="players-sheet-winner-stays"> <span data-i18n="board.winnerStaysToggle">🎱 Winner Stays - the loser goes to the back of the line</span></label>
       </div>
-      <p class="gs-note" id="players-sheet-note"></p>
+      <p class="gs-note cloud-change" id="players-sheet-note"></p>
       <ul class="players-sheet-list" id="players-sheet-list"></ul>
-      <form class="bench-add players-sheet-add" id="players-sheet-add-form">
+      <form class="bench-add players-sheet-add cloud-change" id="players-sheet-add-form">
         <input type="text" id="players-sheet-add-name" maxlength="40" data-i18n-placeholder="bench.newPlayerPlaceholder" placeholder="Someone new - their name" autocomplete="off">
         <button type="submit" class="btn btn-ghost" data-i18n="common.add">Add</button>
       </form>
       <!-- 🏛 in a Club: my Clubs' players, offered in this box and the Players panel's (js/app.js clubFillSuggestions) -->
       <datalist id="club-player-options"></datalist>
       <div class="players-sheet-actions">
-        <button type="button" class="btn btn-ghost hidden" id="btn-players-sheet-club" data-i18n="club.addFromClubs">🏛 Add from your Clubs</button>
+        <button type="button" class="btn btn-ghost hidden cloud-change" id="btn-players-sheet-club" data-i18n="club.addFromClubs">🏛 Add from your Clubs</button>
         <button type="button" class="btn btn-ghost" id="btn-players-sheet-more" data-feature="fullPage" data-i18n="playersSheet.more">👥 More player controls…</button>
         <button type="button" class="btn btn-primary" id="btn-players-sheet-done" data-i18n="fix.done">Done</button>
       </div>
@@ -2732,8 +2734,8 @@
     <h1 id="player-page-name"></h1>
     <select id="player-page-switcher" class="player-page-switcher" aria-label="Switch to another player" data-i18n-aria-label="playerPage.switcherAriaLabel"></select>
     <button type="button" id="btn-return-to-global-stats" class="btn btn-ghost" data-i18n="playerPage.globalStats">📊 All players</button>
-    <button type="button" id="btn-player-forget-camera" class="btn btn-ghost" data-i18n="playerPage.forgetCamera">📷 Forget on camera</button>
-    <button type="button" id="btn-player-page-contact" class="btn btn-ghost" data-i18n="playerPage.contact">📇 Email &amp; phone</button>
+    <button type="button" id="btn-player-forget-camera" class="btn btn-ghost cloud-change" data-i18n="playerPage.forgetCamera">📷 Forget on camera</button>
+    <button type="button" id="btn-player-page-contact" class="btn btn-ghost cloud-change" data-i18n="playerPage.contact">📇 Email &amp; phone</button>
     <button type="button" id="btn-open-help-player-page" class="btn btn-ghost" data-i18n="header.help">❓ Help</button>
   </header>
 
@@ -2781,9 +2783,9 @@
 
   <section class="panel" id="player-page-actions-panel">
     <div class="row">
-      <button type="button" id="btn-player-page-export" class="btn btn-ghost" data-i18n="playerPage.exportStats">💾 Save to history</button>
+      <button type="button" id="btn-player-page-export" class="btn btn-ghost cloud-change" data-i18n="playerPage.exportStats">💾 Save to history</button>
       <button type="button" id="btn-player-page-csv" class="btn btn-ghost" data-i18n="playerPage.exportCsv">📊 Export as Excel (CSV)</button>
-      <button type="button" id="btn-player-page-reset" class="btn btn-danger" data-i18n="playerPage.resetStats">Reset Stats</button>
+      <button type="button" id="btn-player-page-reset" class="btn btn-danger cloud-change" data-i18n="playerPage.resetStats">Reset Stats</button>
     </div>
   </section>
 
@@ -2888,6 +2890,19 @@
     <h1 data-i18n="contactSheet.heading">Contact Sheet</h1>
   </header>
 
+  <!-- 🔎 Find and the list first (B6 of the signed-in night test, 2026-12-09: the people before the tools), the
+       ticked count under the box; adding, the 🏛 Club shown and the bulk actions under "More…" after the list.
+       Find (2026-12-08, the owner: "add a find in my contact players one by one" - js/app.js contactSheetFindApply):
+       the rows shown narrowed as it's typed - a name, an email or a phone; with 🏛 Show too; ✅ Select All picks the
+       rows shown -->
+  <div class="row contact-sheet-find-row" id="contact-sheet-find-row">
+    <label for="contact-sheet-find" class="contact-sheet-find-label" data-i18n="contactSheet.find">🔎 Find</label>
+    <input type="search" id="contact-sheet-find" maxlength="100" autocomplete="off" spellcheck="false" autocapitalize="none" enterkeyhint="search" data-i18n-placeholder="contactSheet.findPlaceholder" placeholder="Name, email or phone" aria-describedby="contact-sheet-find-count">
+    <p id="contact-sheet-find-count" class="player-stats-note contact-sheet-find-count" aria-live="polite"></p>
+  </div>
+  <p id="contact-sheet-selected-summary" class="player-stats-note"></p>
+  <ul id="contact-sheet-list" class="contact-sheet-list"></ul>
+
   <section class="panel" id="contact-sheet-controls-panel">
     <!-- ➕ a player straight onto the sheet - a name is enough (js/app.js contactSheetAddPlayer); in a Club you manage,
          onto its roster too -->
@@ -2910,56 +2925,50 @@
       <select id="contact-sheet-club-filter"></select>
     </div>
     <p id="contact-sheet-club-note" class="player-stats-note"></p>
-    <div class="row">
-      <button type="button" id="btn-contact-sheet-select-all" class="btn btn-ghost" data-i18n="contactSheet.selectAll">✅ Select All</button>
-      <button type="button" id="btn-contact-sheet-import-rosters" class="btn btn-ghost" data-i18n="contactSheet.importRosters">📥 Import Names From Past Player Lists</button>
-    </div>
-    <div class="row">
-      <button type="button" id="btn-contact-sheet-import-json" class="btn btn-ghost" data-i18n="contactSheet.importJson">📥 Import Contacts From JSON</button>
-      <button type="button" id="btn-contact-sheet-export-json" class="btn btn-ghost" data-i18n="contactSheet.exportJson">📤 Export Contacts To JSON</button>
-      <input type="file" id="contact-sheet-import-json-file-input" accept="application/json" class="hidden">
-    </div>
-    <p id="contact-sheet-selected-summary" class="player-stats-note"></p>
-    <div class="row">
-      <button type="button" id="btn-contact-sheet-email" class="btn btn-primary" data-i18n="contactSheet.emailSelected">✉️ Email Selected</button>
-      <button type="button" id="btn-contact-sheet-sms" class="btn btn-primary" data-i18n="contactSheet.smsSelected">💬 Text Selected</button>
-    </div>
-    <div class="row hidden" id="contact-sheet-share-row">
-      <button type="button" id="btn-contact-sheet-share-club" class="btn btn-ghost" data-i18n="contactSheet.shareClub">🏛 Share with a Club…</button>
-    </div>
-    <div class="row">
-      <button type="button" id="btn-contact-sheet-merge-selected" class="btn btn-ghost" data-i18n="mergePlayers.mergeSelectedButton">🔀 Merge Selected (2)</button>
-    </div>
-    <p class="player-stats-note" data-i18n="mergePlayers.hint">Check exactly two players who are really the same person (e.g. after a name got renamed into a new entry by mistake) to combine their games, rating, and contact info into one.</p>
-    <div class="row">
-      <button type="button" id="btn-contact-sheet-repair-history" class="btn btn-ghost" data-i18n="mergePlayers.repairButton">🩹 Repair Old Name in History</button>
-    </div>
-    <p class="player-stats-note" data-i18n="mergePlayers.repairHint">If a merge or rename happened before this got fixed, an opponent's own past games can still show the old name. Enter that old name (it doesn't need to exist as a player anymore) and which current player it should become, and every past game mentioning it will be corrected.</p>
-    <div class="row">
-      <button type="button" id="btn-contact-sheet-graveyard-selected" class="btn btn-danger" data-i18n="contactSheet.graveyardSelected">🗑️ Send Selected to Graveyard</button>
-    </div>
-    <div class="row">
-      <button type="button" id="btn-contact-sheet-vcard" class="btn btn-primary" data-i18n="contactSheet.exportAddressBook">📇 Export to Address Book</button>
-      <button type="button" id="btn-contact-sheet-import-vcard" class="btn btn-ghost" data-i18n="contactSheet.importVcard">📇 Import From vCard</button>
-      <input type="file" id="contact-sheet-import-vcard-file-input" accept=".vcf,text/vcard" class="hidden">
-    </div>
-    <p class="player-stats-note" data-i18n="contactSheet.importVcardHint">To bring in contacts from your computer: in Contacts, select the people you want and choose File → Export → Export vCard, then import that file here. Existing email/phone/nickname are never overwritten - only blanks get filled in.</p>
-    <label class="fargo-enabled-row">
-      <input type="checkbox" id="fargo-enabled-checkbox">
-      <span data-i18n="fargo.enabledLabel">Use real FargoRate ratings</span>
-    </label>
-    <p class="player-stats-note" data-i18n="fargo.enabledHint">Looks up players on FargoRate.com's public player search (no account needed) so you can link a player's real Fargo ID and compare it to this app's own local rating. This uses an unofficial public lookup, not an official FargoRate service.</p>
+    <!-- the bulk actions, folded (B6): "🔀 Merge selected (pick 2)" says how many are ticked (js/app.js
+         updateContactSheetSelectedSummary) -->
+    <details class="contact-sheet-more" id="contact-sheet-more">
+      <summary class="btn btn-ghost" data-i18n="club.contactMore">More…</summary>
+      <div class="row">
+        <button type="button" id="btn-contact-sheet-select-all" class="btn btn-ghost" data-i18n="contactSheet.selectAll">✅ Select All</button>
+        <button type="button" id="btn-contact-sheet-import-rosters" class="btn btn-ghost" data-i18n="contactSheet.importRosters">📥 Import Names From Past Player Lists</button>
+      </div>
+      <div class="row">
+        <button type="button" id="btn-contact-sheet-import-json" class="btn btn-ghost" data-i18n="contactSheet.importJson">📥 Import Contacts From JSON</button>
+        <button type="button" id="btn-contact-sheet-export-json" class="btn btn-ghost" data-i18n="contactSheet.exportJson">📤 Export Contacts To JSON</button>
+        <input type="file" id="contact-sheet-import-json-file-input" accept="application/json" class="hidden">
+      </div>
+      <div class="row">
+        <button type="button" id="btn-contact-sheet-email" class="btn btn-primary" data-i18n="contactSheet.emailSelected">✉️ Email Selected</button>
+        <button type="button" id="btn-contact-sheet-sms" class="btn btn-primary" data-i18n="contactSheet.smsSelected">💬 Text Selected</button>
+      </div>
+      <div class="row hidden" id="contact-sheet-share-row">
+        <button type="button" id="btn-contact-sheet-share-club" class="btn btn-ghost" data-i18n="contactSheet.shareClub">🏛 Share with a Club…</button>
+      </div>
+      <div class="row">
+        <button type="button" id="btn-contact-sheet-merge-selected" class="btn btn-ghost">🔀 Merge selected (pick 2)</button>
+      </div>
+      <p class="player-stats-note" data-i18n="mergePlayers.hint">Check exactly two players who are really the same person (e.g. after a name got renamed into a new entry by mistake) to combine their games, rating, and contact info into one.</p>
+      <div class="row">
+        <button type="button" id="btn-contact-sheet-repair-history" class="btn btn-ghost" data-i18n="mergePlayers.repairButton">🩹 Repair Old Name in History</button>
+      </div>
+      <p class="player-stats-note" data-i18n="mergePlayers.repairHint">If a merge or rename happened before this got fixed, an opponent's own past games can still show the old name. Enter that old name (it doesn't need to exist as a player anymore) and which current player it should become, and every past game mentioning it will be corrected.</p>
+      <div class="row">
+        <button type="button" id="btn-contact-sheet-graveyard-selected" class="btn btn-danger" data-i18n="contactSheet.graveyardSelected">🗑️ Send Selected to Graveyard</button>
+      </div>
+      <div class="row">
+        <button type="button" id="btn-contact-sheet-vcard" class="btn btn-primary" data-i18n="contactSheet.exportAddressBook">📇 Export to Address Book</button>
+        <button type="button" id="btn-contact-sheet-import-vcard" class="btn btn-ghost" data-i18n="contactSheet.importVcard">📇 Import From vCard</button>
+        <input type="file" id="contact-sheet-import-vcard-file-input" accept=".vcf,text/vcard" class="hidden">
+      </div>
+      <p class="player-stats-note" data-i18n="contactSheet.importVcardHint">To bring in contacts from your computer: in Contacts, select the people you want and choose File → Export → Export vCard, then import that file here. Existing email/phone/nickname are never overwritten - only blanks get filled in.</p>
+      <label class="fargo-enabled-row">
+        <input type="checkbox" id="fargo-enabled-checkbox">
+        <span data-i18n="fargo.enabledLabel">Use real FargoRate ratings</span>
+      </label>
+      <p class="player-stats-note" data-i18n="fargo.enabledHint">Looks up players on FargoRate.com's public player search (no account needed) so you can link a player's real Fargo ID and compare it to this app's own local rating. This uses an unofficial public lookup, not an official FargoRate service.</p>
+    </details>
   </section>
-
-  <!-- 🔎 Find (2026-12-08, the owner: "add a find in my contact players one by one" - js/app.js contactSheetFindApply):
-       the rows shown narrowed as it's typed - a name, an email or a phone; with 🏛 Show too; ✅ Select All picks the
-       rows shown -->
-  <div class="row contact-sheet-find-row" id="contact-sheet-find-row">
-    <label for="contact-sheet-find" class="contact-sheet-find-label" data-i18n="contactSheet.find">🔎 Find</label>
-    <input type="search" id="contact-sheet-find" maxlength="100" autocomplete="off" spellcheck="false" autocapitalize="none" enterkeyhint="search" data-i18n-placeholder="contactSheet.findPlaceholder" placeholder="Name, email or phone" aria-describedby="contact-sheet-find-count">
-    <p id="contact-sheet-find-count" class="player-stats-note contact-sheet-find-count" aria-live="polite"></p>
-  </div>
-  <ul id="contact-sheet-list" class="contact-sheet-list"></ul>
 
   <div id="fargo-search-overlay" class="confirm-modal-overlay hidden">
     <div class="confirm-modal-card">
@@ -3003,6 +3012,23 @@
 
   <button type="button" id="btn-leaderboard-play-top" class="btn btn-primary leaderboard-play-btn" data-i18n="leaderboard.playButton">▶️ Back to the Game</button>
 
+  <!-- 📱 a phone's compact header (2026-12-09, the signed-in night test: "on a phone no player name is visible on the
+       Leaderboard's first screen"): the period and the method as two selects, the explanations behind ⓘ (js/app.js) -->
+  <div class="leaderboard-phone-bar" id="leaderboard-phone-bar">
+    <select id="leaderboard-period-select" class="leaderboard-phone-select" aria-label="Period" data-i18n-aria-label="leaderboard.periodAria">
+      <option value="week" data-i18n="period.thisWeek">Last 7 Days</option>
+      <option value="month" data-i18n="period.thisMonth">Last 30 Days</option>
+      <option value="all" data-i18n="period.allTime">All Time</option>
+    </select>
+    <select id="leaderboard-method-select" class="leaderboard-phone-select" aria-label="How the leader is picked" data-i18n-aria-label="leaderboard.methodAria">
+      <option value="mvp" data-i18n="leaderboard.methodMvp">⭐ MVP score</option>
+      <option value="performance" data-i18n="leaderboard.methodPerformance">📈 Performance</option>
+      <option value="last10" data-i18n="leaderboard.methodLast10">🔟 Last 10 games</option>
+      <option value="bestNights" data-i18n="leaderboard.methodBestNights">🌙 Best 3 nights</option>
+    </select>
+    <button type="button" class="btn btn-ghost leaderboard-explain-btn" id="btn-leaderboard-explain" aria-expanded="false" aria-label="What these mean" data-i18n-aria-label="leaderboard.explainInfoAria">ⓘ</button>
+  </div>
+
   <!-- 🏛 in a Club: whose Leaderboard - this Club's, or another of mine (each from its own games, its rating too) -->
   <div class="row leaderboard-club-row hidden" id="leaderboard-club-row">
     <label for="leaderboard-club-pick" class="leaderboard-club-label" data-i18n="club.lbPickLabel">🏛 Club</label>
@@ -3044,6 +3070,12 @@
   </div>
 
   <ul id="leaderboard-list" class="leaderboard-list"></ul>
+
+  <!-- 🔟 not ranked yet: who played but hasn't the games yet, and how many to go (js/app.js renderLeaderboardNotRanked) -->
+  <div id="leaderboard-not-ranked" class="leaderboard-not-ranked hidden">
+    <h3 class="leaderboard-not-ranked-title" id="leaderboard-not-ranked-title"></h3>
+    <ul id="leaderboard-not-ranked-list" class="leaderboard-not-ranked-list"></ul>
+  </div>
 
   <p id="leaderboard-empty-hint" class="empty-hint hidden" data-i18n="leaderboard.notEnoughData">Nobody has played enough games yet — everyone needs at least 10 (regular or tournament, combined) before they can be ranked.</p>
 
@@ -3849,39 +3881,40 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
 
 <div id="day-report-print-view" class="hidden"></div>
 
-<script src="js/analytics.js?v=20261209z"></script>
-<script src="js/pairing.js?v=20261209z"></script>
-<script src="js/big-store.js?v=20261209z"></script>
-<script src="js/cloud-sync.js?v=20261209trust1"></script>
-<script src="js/mp4-clip.js?v=20261209z"></script>
-<script src="js/recording-consent.js?v=20261209z"></script>
-<script src="js/local-recorder.js?v=20261209z"></script>
-<script src="js/lib/pool-day.js?v=20261209z"></script>
-<script src="js/lib/race-math.js?v=20261209z"></script>
-<script src="js/lib/leaderboard-methods.js?v=20261209z"></script>
-<script src="js/lib/pdf-images.js?v=20261209z"></script>
-<script src="js/lib/history-charts.js?v=20261209z"></script>
-<script src="js/lib/handicaps.js?v=20261209z"></script>
-<script src="js/lib/brackets.js?v=20261209z"></script>
-<script src="js/lib/league.js?v=20261209z"></script>
-<script src="js/lib/events.js?v=20261209z"></script>
-<script src="js/lib/chips.js?v=20261209z"></script>
-<script src="js/lib/highlights.js?v=20261209z"></script>
-<script src="js/lib/score-bug.js?v=20261209z"></script>
-<script src="js/lib/payouts.js?v=20261209z"></script>
-<script src="js/lib/night-timeline.js?v=20261209z"></script>
-<script src="js/lib/day-races.js?v=20261209z"></script>
-<script src="js/night-map.js?v=20261209z"></script>
-<script src="js/night-braid.js?v=20261209z"></script>
-<script src="js/night-play.js?v=20261209z"></script>
+<script src="js/analytics.js?v=20261209za"></script>
+<script src="js/pairing.js?v=20261209za"></script>
+<script src="js/big-store.js?v=20261209za"></script>
+<script src="js/cloud-sync.js?v=20261209trust2"></script>
+<script src="js/mp4-clip.js?v=20261209za"></script>
+<script src="js/recording-consent.js?v=20261209za"></script>
+<script src="js/local-recorder.js?v=20261209za"></script>
+<script src="js/lib/pool-day.js?v=20261209za"></script>
+<script src="js/lib/race-math.js?v=20261209za"></script>
+<script src="js/lib/leaderboard-methods.js?v=20261209za"></script>
+<script src="js/lib/pdf-images.js?v=20261209za"></script>
+<script src="js/lib/history-charts.js?v=20261209za"></script>
+<script src="js/lib/handicaps.js?v=20261209za"></script>
+<script src="js/lib/brackets.js?v=20261209za"></script>
+<script src="js/lib/league.js?v=20261209za"></script>
+<script src="js/lib/events.js?v=20261209za"></script>
+<script src="js/lib/chips.js?v=20261209za"></script>
+<script src="js/lib/highlights.js?v=20261209za"></script>
+<script src="js/lib/score-bug.js?v=20261209za"></script>
+<script src="js/lib/payouts.js?v=20261209za"></script>
+<script src="js/lib/night-timeline.js?v=20261209za"></script>
+<script src="js/lib/day-races.js?v=20261209za"></script>
+<script src="js/night-map.js?v=20261209za"></script>
+<script src="js/night-braid.js?v=20261209za"></script>
+<script src="js/night-play.js?v=20261209za"></script>
+<script src="js/lib/name-lookalikes.js?v=20261209a8"></script>
 <script src="js/lib/rating.js?v=20261207rating1"></script>
-<script src="js/app.js?v=20261209z"></script>
-<script src="js/camera-client.js?v=20261209z"></script>
-<script src="js/voice.js?v=20261209z"></script>
+<script src="js/app.js?v=20261209za"></script>
+<script src="js/camera-client.js?v=20261209za"></script>
+<script src="js/voice.js?v=20261209za"></script>
 <script>
   // The app opens with no network (sw.js, P21) - on http(s) only, not in the iOS app
   if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol) && !(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) {
-    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261209z").catch(function () {}); });
+    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261209za").catch(function () {}); });
   }
 </script>
 </body>

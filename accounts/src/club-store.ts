@@ -15,6 +15,7 @@ import { newId } from './crypto.ts';
 import type { SqlDatabase, SqlStatement } from './db.ts';
 import { bumpRatingsEpoch, refreshPlayerRatings } from './club-ratings.ts';
 import { msToTs, nameKey } from './club-validate.ts';
+import { fillNameSkeletons, skeleton } from './name-lookalikes.ts';
 import { DEFAULT_RATING, PROVISIONAL_GAMES } from './rating.ts';
 import type { Actor, SpaceRole } from './space-store.ts';
 
@@ -365,17 +366,17 @@ export async function onRoster(db: SqlDatabase, spaceId: string, ids: string[]):
   return new Set(results.map((r) => r.player_id));
 }
 
-/** The statement that makes a player (part of a batch). */
+/** The statement that makes a player (part of a batch) - with the name's 🔤 skeleton (migration 0016). */
 export function insertPlayer(
   db: SqlDatabase,
   p: { id: string; name: string; email: string | null; phone: string | null; createdBy: string; now: number },
 ): SqlStatement {
   return db
     .prepare(
-      `INSERT INTO players (id, display_name, name_key, user_id, email_norm, phone_norm, created_by, created_at, updated_at)
-       VALUES (?1, ?2, ?3, NULL, ?4, ?5, ?6, ?7, ?7)`,
+      `INSERT INTO players (id, display_name, name_key, user_id, email_norm, phone_norm, created_by, created_at, updated_at, name_skel)
+       VALUES (?1, ?2, ?3, NULL, ?4, ?5, ?6, ?7, ?7, ?8)`,
     )
-    .bind(p.id, p.name, nameKey(p.name), p.email, p.phone, p.createdBy, p.now);
+    .bind(p.id, p.name, nameKey(p.name), p.email, p.phone, p.createdBy, p.now, skeleton(p.name));
 }
 
 /**
@@ -393,20 +394,21 @@ export function rosterUpsert(
   const again = '(club_players.declined_at IS NOT NULL OR club_players.left_at IS NOT NULL)';
   return db
     .prepare(
-      `INSERT INTO club_players (space_id, player_id, name, name_key, active, added_by, added_at, updated_at, pending_since, pending_by)
-       SELECT ?1, ?2, ?3, ?4, 1, ?5, ?6, ?6, CASE WHEN ?8 = 1 THEN ?6 END, CASE WHEN ?8 = 1 THEN ?5 END
+      `INSERT INTO club_players (space_id, player_id, name, name_key, active, added_by, added_at, updated_at, pending_since, pending_by, name_skel)
+       SELECT ?1, ?2, ?3, ?4, 1, ?5, ?6, ?6, CASE WHEN ?8 = 1 THEN ?6 END, CASE WHEN ?8 = 1 THEN ?5 END, ?9
        WHERE ${live(1)} AND ${authority(1, 5, 7, input.roles ?? ['owner', 'manager'])}
          AND EXISTS (SELECT 1 FROM players p WHERE p.id = ?2 AND p.merged_into IS NULL)
        ON CONFLICT (space_id, player_id) DO UPDATE SET active = 1, updated_at = excluded.updated_at,
          name = CASE WHEN club_players.active = 1 THEN club_players.name ELSE excluded.name END,
          name_key = CASE WHEN club_players.active = 1 THEN club_players.name_key ELSE excluded.name_key END,
+         name_skel = CASE WHEN club_players.active = 1 THEN club_players.name_skel ELSE excluded.name_skel END,
          pending_since = CASE WHEN ${again} AND ?7 = 0 THEN COALESCE(club_players.pending_since, excluded.updated_at)
                               WHEN ${again} THEN NULL ELSE club_players.pending_since END,
          pending_by = CASE WHEN ${again} AND ?7 = 0 THEN excluded.added_by WHEN ${again} THEN NULL ELSE club_players.pending_by END,
          left_at = CASE WHEN ?7 = 1 THEN NULL ELSE club_players.left_at END,
          declined_at = NULL`,
     )
-    .bind(input.spaceId, input.playerId, input.name, nameKey(input.name), input.actor.userId, input.now, sm(input.actor), input.pending ? 1 : 0);
+    .bind(input.spaceId, input.playerId, input.name, nameKey(input.name), input.actor.userId, input.now, sm(input.actor), input.pending ? 1 : 0, skeleton(input.name));
 }
 
 /** Adds an existing player to the roster (`pending`: ⏳ waiting for approval). False when not allowed (or the Club or player went). */
@@ -455,7 +457,7 @@ export async function updateRoster(
     const r = await db
       .prepare(
         `UPDATE club_players SET
-           name = COALESCE(?3, name), name_key = COALESCE(?4, name_key),
+           name = COALESCE(?3, name), name_key = COALESCE(?4, name_key), name_skel = CASE WHEN ?3 IS NULL THEN name_skel ELSE ?9 END,
            active = COALESCE(?5, active), updated_at = ?6,
            pending_since = CASE WHEN ?5 = 1 AND active = 0 AND left_at IS NOT NULL AND pending_since IS NULL AND ?8 = 0 THEN ?6 ELSE pending_since END,
            pending_by = CASE WHEN ?5 = 1 AND active = 0 AND left_at IS NOT NULL AND pending_since IS NULL AND ?8 = 0 THEN ?7 ELSE pending_by END,
@@ -471,6 +473,7 @@ export async function updateRoster(
         input.now,
         input.actor.userId,
         sm(input.actor),
+        input.name === null ? null : skeleton(input.name),
       )
       .run();
     return changes(r) >= 1;
@@ -2297,6 +2300,10 @@ export interface AdminPlayerRow {
   user_id: string | null;
   rating: number | null;
   games: number | null;
+  /** who added them first, and when (2026-12-09: 👥 Every player's "added by" and "added in the last 24 h") */
+  created_at: number;
+  added_by_name: string | null;
+  added_by_email: string | null;
 }
 
 export interface AdminPlayerClubRow {
@@ -2311,29 +2318,54 @@ export interface AdminPlayerClubRow {
 /**
  * 🌐 Every Club's players together, for a super manager (2026-12-08, the owner: super admins "have access to all
  * teams, players and their info ... manage all clubs together"): each player on a live Club's roster once, by name.
- * `q` finds a name (theirs or a roster's), an email, a phone number's digits or a Club's name.
+ * `q` finds a name (theirs or a roster's), an email, a phone number's digits or a Club's name. A name by what it looks
+ * like too (🔤 2026-12-09, the signed-in night test: "Zo" didn't find "Zое", a Cyrillic о and е): the skeletons kept
+ * (migration 0016) - the ones still missing filled first (fillNameSkeletons; nightly otherwise). The filters (2026-12-09,
+ * the signed-in night test - "👥 Every player is too thin"): `club` - on that Club's roster; `noContact` - no email
+ * and no phone; `noGames` - no counted game; `since` - added since then (the last 24 h).
  */
 export async function adminListPlayers(
   db: SqlDatabase,
-  opts: { q: string; after: [string, string] | null; limit: number },
+  opts: { q: string; after: [string, string] | null; limit: number; club?: string | null; noContact?: boolean; noGames?: boolean; since?: number | null },
 ): Promise<{ players: AdminPlayerRow[]; clubs: AdminPlayerClubRow[] }> {
   const key = opts.q ? nameKey(opts.q) : '';
   const lower = opts.q.toLowerCase();
   const digits = opts.q.replace(/\D/g, '');
+  const skel = opts.q ? skeleton(opts.q) : '';
+  if (skel) await fillNameSkeletons(db, 5_000);
   const { results: players } = await db
     .prepare(
-      `SELECT p.id, p.display_name, p.name_key, p.email_norm, p.phone_norm, p.user_id, pr.rating, pr.games
-       FROM players p LEFT JOIN player_ratings pr ON pr.player_id = p.id
+      `SELECT p.id, p.display_name, p.name_key, p.email_norm, p.phone_norm, p.user_id, pr.rating, pr.games, p.created_at,
+              cu.name AS added_by_name, cu.email AS added_by_email
+       FROM players p LEFT JOIN player_ratings pr ON pr.player_id = p.id LEFT JOIN users cu ON cu.id = p.created_by
        WHERE p.merged_into IS NULL AND NOT EXISTS (SELECT 1 FROM player_graveyard pg WHERE pg.player_id = p.id)
+         AND (?8 IS NULL OR EXISTS (SELECT 1 FROM club_players cf WHERE cf.player_id = p.id AND cf.space_id = ?8))
+         AND (?9 = 0 OR (p.email_norm IS NULL AND p.phone_norm IS NULL))
+         AND (?10 = 0 OR COALESCE(pr.games, 0) = 0)
+         AND (?11 IS NULL OR p.created_at >= ?11)
          AND EXISTS (SELECT 1 FROM club_players cp JOIN spaces s ON s.id = cp.space_id AND s.deleted_at IS NULL WHERE cp.player_id = p.id)
          AND (?1 = '' OR instr(p.name_key, ?1) > 0 OR instr(COALESCE(p.email_norm, ''), ?2) > 0
+              OR (?7 <> '' AND instr(COALESCE(p.name_skel, ''), ?7) > 0)
               OR (length(?3) >= 3 AND instr(COALESCE(p.phone_norm, ''), ?3) > 0)
               OR EXISTS (SELECT 1 FROM club_players cq JOIN spaces sq ON sq.id = cq.space_id AND sq.deleted_at IS NULL
-                         WHERE cq.player_id = p.id AND (instr(cq.name_key, ?1) > 0 OR instr(lower(sq.name), ?2) > 0)))
+                         WHERE cq.player_id = p.id AND (instr(cq.name_key, ?1) > 0 OR instr(lower(sq.name), ?2) > 0
+                           OR (?7 <> '' AND instr(COALESCE(cq.name_skel, ''), ?7) > 0))))
          AND (?4 IS NULL OR p.name_key > ?4 OR (p.name_key = ?4 AND p.id > ?5))
        ORDER BY p.name_key, p.id LIMIT ?6`,
     )
-    .bind(key, lower, digits, opts.after ? opts.after[0] : null, opts.after ? opts.after[1] : null, opts.limit)
+    .bind(
+      key,
+      lower,
+      digits,
+      opts.after ? opts.after[0] : null,
+      opts.after ? opts.after[1] : null,
+      opts.limit,
+      skel,
+      opts.club ?? null,
+      opts.noContact ? 1 : 0,
+      opts.noGames ? 1 : 0,
+      opts.since ?? null,
+    )
     .all<AdminPlayerRow>();
   if (players.length === 0) return { players, clubs: [] };
   const { results: clubs } = await db

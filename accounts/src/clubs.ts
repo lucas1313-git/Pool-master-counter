@@ -162,11 +162,12 @@ import {
 import { aliasesOf, liveClubsOf, mergedIntoRoster, mergedName, removedOf, type MergedFromRow } from './player-merges.ts';
 import { DEFAULT_RATING, gameWeight, leagueMatchWeight, replayRatings } from './rating.ts';
 import { hasGamesHere, nameReserved, renameStatement, wasNames } from './activity.ts';
+import { lookalikeError, looksAlike, mixedScriptsError, mixedScriptWord, nearRosterPlayers, rosterLookalike } from './name-lookalikes.ts';
 import { managesAnyClub, createSpace, countMemberships, listMySpaces, MAX_MEMBERSHIPS_PER_USER, recordSpaceEvents, storageUsed, type SpaceEvent, type SpaceRole } from './space-store.ts';
 import type { Access, Perm, RouteHelpers, Who } from './spaces.ts';
 import { listSuperManagers, nameSuperManager, removeSuperManager, superManagerActive } from './super-managers.ts';
 import type { Config } from './config.ts';
-import { allowOnly, jsonShapeProblem, parseJsonObject, readEmail, readPlayerName, readSpaceName, type JsonObject } from './validate.ts';
+import { allowOnly, jsonShapeProblem, parseJsonObject, readEmail, readPlayerName, readPlayerNameAsTyped, readSpaceName, type JsonObject } from './validate.ts';
 
 /** What spaces.ts lends these routes. */
 export interface ClubTools {
@@ -475,16 +476,37 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
   async function playerSummary(c: Ctx, who: Who, player: PlayerRow, scope: 'all' | string[]) {
     const clubs = await clubsOfPlayer(db(c), player.id, scope === 'all' ? null : scope);
     const r = await ratingOf(db(c), player.id);
+    // (my own player: which of its Clubs I'm a member of, and the ones I left - the player page's "(left)" beside a Club,
+    // "(not on the roster)" from `active`: 2026-12-09, the signed-in night test - "after leaving a Club or being taken
+    // off its roster, the player page still says 'Plays in' it")
+    const mine = player.user_id === who.user.id ? await myClubStanding(c, who.user.id) : null;
     return {
       playerId: player.id,
       // (the name they go by in the caller's own Club when the caller sees only their Clubs: display_name is the name
       // they were first added under - perhaps by another Club, whose naming isn't the caller's to read)
       name: scope === 'all' ? player.display_name : (clubs[0]?.name ?? null),
       ...ratingJson(r.rating, r.games),
-      clubs: clubs.map((x) => ({ id: x.space_id, name: x.space_name, serial: formatSerial(x.serial), playerName: x.name, active: x.active === 1 })),
+      clubs: clubs.map((x) => ({
+        id: x.space_id,
+        name: x.space_name,
+        serial: formatSerial(x.serial),
+        playerName: x.name,
+        active: x.active === 1,
+        ...(mine ? { member: mine.member.has(x.space_id), left: !mine.member.has(x.space_id) && mine.left.has(x.space_id) } : {}),
+      })),
       me: player.user_id === who.user.id,
       ...((await seesContact(c, who, player.id)) ? { contact: { email: player.email_norm, phone: player.phone_norm } } : {}),
     };
+  }
+
+  /** The Clubs I'm a member of, and the ones I left (my own `member_left` in their trail) - see playerSummary. */
+  async function myClubStanding(c: Ctx, userId: string): Promise<{ member: Set<string>; left: Set<string> }> {
+    const member = new Set((await listMySpaces(db(c), userId)).map((s) => s.id));
+    const { results } = await db(c)
+      .prepare("SELECT DISTINCT space_id FROM space_events WHERE actor_user_id = ?1 AND type = 'member_left' AND space_id IS NOT NULL LIMIT 500")
+      .bind(userId)
+      .all<{ space_id: string }>();
+    return { member, left: new Set(results.map((x) => x.space_id)) };
   }
 
   // ---- a Club's roster -----------------------------------------------------------------------
@@ -545,11 +567,16 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     const a = await t.access(c, who);
     t.need(a, 'members');
     const body = await t.input(c, ['name', 'email', 'phone']);
-    const name = body.name === undefined || body.name === null || body.name === '' ? null : readPlayerName(body, 'name');
+    const name = body.name === undefined || body.name === null || body.name === '' ? null : await rosterName(c, a, body, 'name', 'members');
     const email = optionalEmail(body, 'email');
     const phone = optionalPhone(body, 'phone');
     if (!name && !email && !phone) throw invalidInput('name', 'Give a name, an email or a phone number.');
-    const rows = await candidates(db(c), { actor: a.actor, name, email, phone });
+    const found = await candidates(db(c), { actor: a.actor, name, email, phone });
+    // (🔤 2026-12-09, the signed-in night test: "BigEd" went on next to "Big Ed" without a question - the players NEAR the
+    // name - case, spaces, hyphens, apostrophes, accents and look-alike letters aside - on the rosters of the caller's
+    // own Clubs and this one, as name matches marked `near`, under the name they were found by)
+    const near = name ? await nearRosterPlayers(db(c), { userId: who.user.id, spaceId: a.space.id, name, exclude: found.map((r) => r.id) }) : [];
+    const rows = [...found, ...near];
     const here = await onRoster(db(c), a.space.id, rows.map((r) => r.id));
     const ratings = await ratingsOf(db(c), rows.map((r) => r.id));
     const out: Array<Record<string, unknown>> = [];
@@ -560,11 +587,13 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
         if (a.actor.siteManager || (await canManage(c, who, x.space_id))) mine.push({ id: x.space_id, name: x.space_name, serial: formatSerial(x.serial), playerName: x.name, active: x.active === 1 });
       }
       const rt = ratings.get(r.id);
+      const nearName = 'near_name' in r ? r.near_name : null;
       out.push({
         playerId: r.id,
         // (a manager sees them under their name in one of the manager's own Clubs, never another Club's naming)
-        name: a.actor.siteManager ? r.display_name : (mine[0]?.playerName ?? null),
+        name: nearName ?? (a.actor.siteManager ? r.display_name : (mine[0]?.playerName ?? null)),
         match: [...(r.by_email ? ['email'] : []), ...(r.by_phone ? ['phone'] : []), ...(r.by_name ? ['name'] : [])],
+        ...(nearName !== null ? { near: true } : {}),
         // (the same person, automatically, if added with this email and phone)
         automatic: r.by_email === 1 && r.by_phone === 1,
         onThisRoster: here.has(r.id),
@@ -587,6 +616,34 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     }
     return c.json({ candidates: out });
   });
+
+  // 🔤 Look-alike names (2026-12-09, the signed-in night test: "Zое" - a Cyrillic о and е - sat next to "Zoe" at #3 on
+  // the Leaderboard; src/name-lookalikes.ts). Each refusal goes into the Club's Activity (name_lookalike_refused, detail
+  // "mixed" | "lookalike" - never the name typed; a look-alike's target, the player it looks like), and from there into
+  // the 🚩 flag lookalike_names.
+  async function refusedName(c: Ctx, a: Access, kind: 'mixed' | 'lookalike', perm: Perm, targetPlayerId: string | null): Promise<void> {
+    await t.audit(c, { type: 'name_lookalike_refused', spaceId: a.space.id, actorUserId: a.user.id, viaSiteManager: t.viaSiteManager(a, perm), targetPlayerId, detail: kind });
+  }
+  /**
+   * A player's name from the body (readPlayerName's rules). One with a word mixing alphabets is refused - recorded
+   * first: as a look-alike when it looks like another active player's here ("Zое looks like Zoe"), else for mixing
+   * alphabets. `self`: the player it's for (a rename), never "another" - and their name now, `current`, sent back as it
+   * is (one from before this rule) passes.
+   */
+  async function rosterName(c: Ctx, a: Access, body: JsonObject, field: string, perm: Perm, self: string | null = null, current: string | null = null): Promise<string> {
+    const name = readPlayerNameAsTyped(body, field);
+    if (name === current || mixedScriptWord(name) === null) return name;
+    await refuseLookalike(c, a, name, perm, self, field);
+    await refusedName(c, a, 'mixed', perm, self);
+    throw mixedScriptsError(field);
+  }
+  /** 409 name_lookalike - recorded first - when `name` looks like another active player's on the Club's roster. */
+  async function refuseLookalike(c: Ctx, a: Access, name: string, perm: Perm, exceptPlayerId: string | null, field = 'name'): Promise<void> {
+    const like = await rosterLookalike(db(c), a.space.id, name, exceptPlayerId);
+    if (!like) return;
+    await refusedName(c, a, 'lookalike', perm, like.playerId);
+    throw lookalikeError(name, like.name, field);
+  }
 
   async function canManage(c: Ctx, who: Who, spaceId: string): Promise<boolean> {
     const row = await db(c)
@@ -630,7 +687,7 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     const nameOnly = body.email === undefined && body.phone === undefined && body.playerId === undefined && body.ask === undefined;
     const perm = nameOnly && !t.can(a, 'members') ? 'games' : 'members';
     t.need(a, perm);
-    const name = readPlayerName(body, 'name');
+    const name = await rosterName(c, a, body, 'name', perm);
     if (body.ask !== undefined && body.ask !== true) throw invalidInput('ask', 'ask is true or left out.');
     const d = h.deps(c);
     // (🔀 a name merged into another player here is never made again - a scoreboard that kept "BigEd" is told he's "Big
@@ -639,6 +696,8 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
       const kept = await mergedName(d.db, a.space.id, name);
       if (kept) throw new ApiError(409, 'merged_name', 'That name was merged into another player in this Club: use that player.', { field: 'name', details: { player: kept } });
     }
+    // (🔤 never next to a player whose name it looks like: "Zое looks like Zoe")
+    await refuseLookalike(c, a, name, perm, isId(body.playerId) ? body.playerId : null);
     if ((await countRoster(d.db, a.space.id)) >= MAX_ROSTER_PER_CLUB) throw t.limitReached(`A Club's roster holds at most ${MAX_ROSTER_PER_CLUB} players.`);
     let playerId: string | null = null;
     let how: 'new' | 'existing' | 'auto' | 'asked';
@@ -711,7 +770,7 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     t.need(a, 'members');
     const body = await t.input(c, ['name', 'active', 'email', 'phone']);
     const target = await rosterTarget(c, a);
-    const name = body.name === undefined ? null : readPlayerName(body, 'name');
+    const name = body.name === undefined ? null : await rosterName(c, a, body, 'name', 'members', target.player_id, target.name);
     const active = optionalBool(body, 'active');
     const contactChange = body.email !== undefined || body.phone !== undefined;
     const email = body.email === undefined ? undefined : optionalEmail(body, 'email');
@@ -746,6 +805,8 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
         throw new ApiError(409, 'name_reserved', why, { field: 'name', details: { reason: reserved } });
       }
     }
+    // (🔤 renamed, or put back on the roster: never next to a player whose name it looks like - "Zое looks like Zoe")
+    if (renamed || (active === true && target.active === 0)) await refuseLookalike(c, a, name ?? target.name, 'members', target.player_id);
     if (name !== null || active !== null) {
       try {
         if (!(await updateRoster(d.db, { spaceId: a.space.id, playerId: target.player_id, name, active, actor: a.actor, now: d.now() }))) throw t.raced();
@@ -814,9 +875,9 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
           : null,
       });
     }
+    // (each Club's member / left come from playerSummary - my own player)
     const summary = await playerSummary(c, who, player, 'all');
-    const mine = new Set((await listMySpaces(db(c), who.user.id)).map((s) => s.id));
-    return c.json({ player: { ...summary, clubs: summary.clubs.map((x) => ({ ...x, member: mine.has(x.id) })) }, suggestion: null });
+    return c.json({ player: summary, suggestion: null });
   });
 
   // GET /players/me/changes - "Changes to my record" (finding D4; 2026-12-09, the signed-in night test: a rival's real
@@ -1956,6 +2017,8 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     const current = await roster(d.db, spaceId, true);
     const onRosterById = new Map(current.map((r) => [r.player_id, r]));
     const takenBy = new Map(current.filter((r) => r.active === 1).map((r) => [nameKey(r.name), r.player_id]));
+    // (🔤 the names active there, and those this backup puts on: never one that looks like another - src/name-lookalikes.ts)
+    const activeNames = current.filter((r) => r.active === 1).map((r) => ({ id: r.player_id, name: r.name, stored: true }));
     const created: Array<{ key: string; id: string; name: string; email: string | null; phone: string | null }> = [];
     const mapped: Array<{ key: string; id: string }> = [];
     const rosterRows: Array<{ id: string; name: string; nameKey: string; pending?: boolean }> = [];
@@ -1982,6 +2045,19 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
           const i = (body.players as JsonObject[]).findIndex((e) => e.key === key);
           throw new ApiError(409, 'conflict', `"${rosterName}" is another player's name in that Club: map them to that player, or give a name.`, { field: `players[${i}].name` });
         }
+        // (🔤 2026-12-09: a new name with a word mixing alphabets, or one that looks like another active player's there -
+        // "Zое looks like Zoe" - refused, recorded in that Club's Activity: give that player a name)
+        const at = `players[${(body.players as JsonObject[]).findIndex((e) => e.key === key)}].name`;
+        const like = activeNames.find((r) => r.id !== id && looksAlike(rosterName, r.name));
+        if (like) {
+          await refusedName(c, a, 'lookalike', 'write', like.stored ? like.id : null);
+          throw lookalikeError(rosterName, like.name, at);
+        }
+        if (!there && mixedScriptWord(rosterName) !== null) {
+          await refusedName(c, a, 'mixed', 'write', null);
+          throw mixedScriptsError(at);
+        }
+        activeNames.push({ id, name: rosterName, stored: false });
         takenBy.set(nameKey(rosterName), id);
         let pending = false;
         if (choice.kind === 'existing' && !there && !a.actor.siteManager) {
@@ -2134,7 +2210,12 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     const q = (c.req.query('q') ?? '').trim().slice(0, 80);
     const limit = t.queryInt(c, 'limit', 100, 1, 200);
     const after = t.decodeCursor(c, 'ss') as [string, string] | null;
-    const { players, clubs } = await adminListPlayers(db(c), { q, after, limit });
+    // (the filters of 👥 Every player - 2026-12-09: a Club, no contact, no games, added in the last 24 h)
+    const clubParam = c.req.query('club') ?? '';
+    const club = isSpaceId(clubParam) ? clubParam : null;
+    const flag = (name: string) => c.req.query(name) === '1';
+    const since = flag('recent') ? now(c) - 24 * 60 * 60 * 1000 : null;
+    const { players, clubs } = await adminListPlayers(db(c), { q, after, limit, club, noContact: flag('noContact'), noGames: flag('noGames'), since });
     const byPlayer = new Map<string, AdminPlayerClubRow[]>();
     for (const r of clubs) byPlayer.set(r.player_id, [...(byPlayer.get(r.player_id) ?? []), r]);
     const last = players[players.length - 1];
@@ -2147,6 +2228,8 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
         rating: p.rating,
         games: p.games ?? 0,
         clubs: (byPlayer.get(p.id) ?? []).map((r) => ({ id: r.space_id, name: r.space_name, serial: formatSerial(r.serial), rosterName: r.name, active: r.active === 1 })),
+        addedAt: p.created_at,
+        addedBy: p.added_by_name || p.added_by_email || null,
       })),
       cursor: players.length === limit && last ? t.encodeCursor([last.name_key, last.id]) : null,
     });

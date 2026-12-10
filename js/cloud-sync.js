@@ -56,10 +56,10 @@
 //     merge, reload, quiet, onStatus, onNotice, onElsewhere; validate / merge / reload are by local key)
 //   status(), record(), isOnline(), isReadOnly(), available(), me(), api(method, path, body),
 //   spaces(), requests(), join(code) (in at once), requestInvite(managerEmail, playerName), inviteRequests(),
-//   cancelInviteRequest(id), askManager(spaceId), cancelRequest(id), leave(spaceId), forget(),
+//   cancelInviteRequest(id), askManager(spaceId, kind) (kind "starter": 🎱 ask to be a game starter), cancelRequest(id), leave(spaceId), forget(),
 //   create(name, email, onProgress), use(space, email, onProgress), goLocal(), syncNow(),
 //   freshClub(name, email, carry) (🏛 a new, empty Club from a device in another - Clubs part 2),
-//   club.{roster, candidates, addPlayer, updatePlayer, sessions, startSession, postGame, gameIdByClientId, voidGame, leaderboardEvery,
+//   club.{roster, rosterFull, merge, ratings, members, gamesSince, candidates, addPlayer, updatePlayer, sessions, startSession, postGame, gameIdByClientId, voidGame, leaderboardEvery,
 //     leaderboard, history, headToHead, startImport, importPart, discardImport} (docs/clubs-api.md, answers checked),
 //   keptList(), keptGet(id), keptDrop(id), seenConflicts(), lastInput(), rescue(error) (🛟 - app.js, when its
 //   start failed; cfg.rescueWords() gives the bar its words)
@@ -144,7 +144,8 @@
         name: typeof parsed.space.name === "string" ? parsed.space.name.slice(0, 120) : "",
         role: ["owner", "manager", "starter", "player"].indexOf(parsed.space.role) !== -1 ? parsed.space.role : "player",
         siteManager: parsed.space.siteManager === true,
-        serial: serialOf(parsed.space.serial)
+        serial: serialOf(parsed.space.serial),
+        ratingsMode: ["counted", "pending", "excluded"].indexOf(parsed.space.ratingsMode) !== -1 ? parsed.space.ratingsMode : null
       };
     }
     if (!r.space) r.mode = "local";
@@ -302,6 +303,12 @@
     if (err && typeof err.retryAfter === "number") e.retryAfter = err.retryAfter;
     if (err && Array.isArray(err.conflicts)) e.conflicts = err.conflicts;
     if (err && typeof err.field === "string") e.field = err.field.slice(0, 40);
+    // (409 merged_name: the player that name is now in the Club - the board uses them, never a new one: 2026-12-09)
+    if (err && err.error === "merged_name" && isPlain(err.player) && typeof err.player.playerId === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(err.player.playerId) && typeof err.player.name === "string") {
+      e.player = { playerId: err.player.playerId, name: err.player.name.slice(0, 120) };
+    }
+    // (🔤 2026-12-09: the roster name a refused one looks like - 409 name_lookalike)
+    if (err && typeof err.like === "string") e.like = err.like.slice(0, 80);
     return e;
   }
   function api(method, path, body) {
@@ -323,6 +330,7 @@
         var err = { error: data && typeof data.error === "string" ? data.error : res.status === 429 ? "rate_limited" : res.status >= 500 ? "server_error" : "unavailable" };
         if (data && typeof data.message === "string") err.message = data.message;
         if (data && typeof data.field === "string") err.field = data.field;
+        if (data && typeof data.like === "string") err.like = data.like;
         if (data && typeof data.retryAfter === "number") err.retryAfter = data.retryAfter;
         if (data && Array.isArray(data.conflicts)) err.conflicts = data.conflicts;
         if (res.status === 429 && err.retryAfter === undefined) {
@@ -869,7 +877,7 @@
   // ---------------------------------------------------------------- status
   function status() {
     var s = { mode: online() ? "online" : "local", phase: state.phase, code: state.code, progress: state.progress, pending: rec.pending.length,
-      readOnly: readOnly(), privateOk: privateOk(), space: rec.space ? { id: rec.space.id, name: rec.space.name, role: rec.space.role, siteManager: rec.space.siteManager, serial: rec.space.serial || null } : null,
+      readOnly: readOnly(), privateOk: privateOk(), space: rec.space ? { id: rec.space.id, name: rec.space.name, role: rec.space.role, siteManager: rec.space.siteManager, serial: rec.space.serial || null, ratingsMode: rec.space.ratingsMode || null } : null,
       uploading: rec.phase === "uploading", unseen: rec.unseen, lastSyncAt: rec.lastSyncAt, leader: leader };
     return s;
   }
@@ -986,6 +994,9 @@
       rec.space.siteManager = siteManager;
       if (typeof sp.name === "string") rec.space.name = sp.name.slice(0, 120);
       if (serialOf(sp.serial)) rec.space.serial = sp.serial;
+      // (⏳ a Club waiting for a super manager's approval: its games don't count for ratings yet - the board says "N
+      // games here, not counted yet", B4 of the signed-in night test, 2026-12-09)
+      rec.space.ratingsMode = ["counted", "pending", "excluded"].indexOf(sp.ratingsMode) !== -1 ? sp.ratingsMode : null;
       saveRecord();
       if (!wasReadOnly && readOnly()) return becameReadOnly();
       // (🎱 an admin made a game starter: the managers-only documents leave; a player or a game starter made an
@@ -1857,7 +1868,10 @@
       var list = (Array.isArray(d.spaces) ? d.spaces : []).filter(function (s) {
         return isPlain(s) && typeof s.id === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(s.id) && typeof s.name === "string";
       }).map(function (s) {
-        return { id: s.id, name: s.name.slice(0, 120), role: ["owner", "manager", "starter", "player"].indexOf(s.role) !== -1 ? s.role : "player", memberCount: typeof s.memberCount === "number" ? s.memberCount : null, serial: serialOf(s.serial) };
+        // (playerName: my roster name there - the board's "🎉 You won!"; joinedAt: when I came in - its one-time
+        // "🎉 You joined" card: 2026-12-09)
+        return { id: s.id, name: s.name.slice(0, 120), role: ["owner", "manager", "starter", "player"].indexOf(s.role) !== -1 ? s.role : "player", memberCount: typeof s.memberCount === "number" ? s.memberCount : null, serial: serialOf(s.serial),
+          playerName: typeof s.playerName === "string" ? s.playerName.slice(0, 120) : null, joinedAt: typeof s.joinedAt === "number" ? s.joinedAt : null };
       });
       // (canCreateClub: Club admins and super managers create Clubs - 2026-12-08)
       return { siteManager: d.siteManager === true, canCreateClub: d.canCreateClub !== false, spaces: list };
@@ -1868,13 +1882,19 @@
       return (Array.isArray(d.requests) ? d.requests : []).filter(function (r) {
         return isPlain(r) && typeof r.id === "string" && typeof r.status === "string";
       }).map(function (r) {
-        return { id: r.id, kind: r.kind === "manager" ? "manager" : "join", status: r.status, spaceName: typeof r.spaceName === "string" ? r.spaceName.slice(0, 120) : "", createdAt: typeof r.createdAt === "number" ? r.createdAt : 0 };
+        return { id: r.id, kind: r.kind === "manager" || r.kind === "starter" ? r.kind : "join", status: r.status, spaceName: typeof r.spaceName === "string" ? r.spaceName.slice(0, 120) : "", createdAt: typeof r.createdAt === "number" ? r.createdAt : 0 };
       });
     });
   }
-  // 🔑 in with the code at once (2026-12-07): { space: { id, name, role }, role } - checked before the panel uses it
+  // 🔑 in with the code at once (2026-12-07): { space: { id, name, role }, role } - checked before the panel uses it.
+  // A Club whose code joins wait for a manager answers 202 { waiting: true, request } with no space (X2 of the
+  // signed-in night test, 2026-12-09) -> { waiting: true, spaceName }: the panel says the request waits
   function join(code) {
     return call("POST", "spaces/join", { inviteCode: String(code || "").slice(0, 64) }).then(function (d) {
+      if (d && d.waiting === true && !isPlain(d.space)) {
+        var q = isPlain(d.request) ? d.request : {};
+        return { waiting: true, spaceName: typeof q.spaceName === "string" ? q.spaceName.slice(0, 120) : "" };
+      }
       var s = isPlain(d.space) ? d.space : null;
       if (!s || typeof s.id !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(s.id) || typeof s.name !== "string") throw apiError(-1, { error: "unavailable" });
       var role = ["owner", "manager", "starter", "player"].indexOf(s.role) !== -1 ? s.role : "player";
@@ -1898,8 +1918,8 @@
   function cancelInviteRequest(id) {
     return call("POST", "spaces/invite-requests/" + encodeURIComponent(id) + "/cancel", {});
   }
-  function askManager(spaceId) {
-    return call("POST", "spaces/" + encodeURIComponent(spaceId) + "/request-manager", {});
+  function askManager(spaceId, kind) {
+    return call("POST", "spaces/" + encodeURIComponent(spaceId) + "/request-manager", kind === "starter" ? { kind: "starter" } : {});
   }
   function cancelRequest(id) {
     return call("POST", "spaces/requests/" + encodeURIComponent(id) + "/cancel", {});
@@ -2051,6 +2071,10 @@
       // (⏳ a player of another Club, waiting for their Accept here - A6, 2026-12-09)
       pending: p.pending === true };
     if (isPlain(p.contact)) out.contact = { email: txt(p.contact.email, 254), phone: txt(p.contact.phone, 40) };
+    // (an admin's roster: the member account linked to the player - its own email is the account's, read only on the
+    // 📇 Contact sheet; a new email waiting for its link - B6, 2026-12-09)
+    if (idOf(p.memberUserId)) out.memberUserId = p.memberUserId;
+    if (isPlain(p.emailPending) && typeof p.emailPending.to === "string") out.emailPending = p.emailPending.to.slice(0, 260);
     return out;
   }
   function sessionOf(s) {
@@ -2113,6 +2137,62 @@
     // the Club's roster (another of my Clubs': spaceId) - inactive ones too with `inactive`
     roster: function (spaceId, inactive) {
       return call("GET", clubPath(spaceId, "/players" + (inactive ? "?inactive=1" : ""))).then(function (d) { return listOf(d.players, rosterEntry); });
+    },
+    // ...every one, with the names a scoreboard must never make again (2026-12-09, "one merge must hold everywhere"):
+    // `aliases` - the names merged away here and who they are now (the end of the merged_into chain; intoName null when
+    // that player isn't on this roster) - and `removed`, the players taken off it -> { players, aliases, removed }
+    rosterFull: function (spaceId) {
+      return call("GET", clubPath(spaceId, "/players?inactive=1")).then(function (d) {
+        return {
+          players: listOf(d.players, rosterEntry),
+          aliases: listOf(d.aliases, function (a) {
+            if (!isPlain(a) || typeof a.name !== "string" || !idOf(a.playerId) || !idOf(a.intoPlayerId)) return null;
+            return { name: a.name.slice(0, 120), playerId: a.playerId, intoPlayerId: a.intoPlayerId, intoName: txt(a.intoName), at: numOr(a.at, 0) };
+          }),
+          removed: listOf(d.removed, function (r) {
+            if (!isPlain(r) || typeof r.name !== "string" || !idOf(r.playerId)) return null;
+            return { name: r.name.slice(0, 120), playerId: r.playerId, at: numOr(r.at, 0) };
+          })
+        };
+      });
+    },
+    // 🔀 two players made one in the database - the owner of every Club of both only (else 403 owner_only) -> { mergeId }
+    merge: function (fromPlayerId, intoPlayerId) {
+      return call("POST", "players/merge", { fromPlayerId: fromPlayerId, intoPlayerId: intoPlayerId }).then(function (d) {
+        return { mergeId: idOf(d.mergeId), ratingsPending: d.ratingsPending === true };
+      });
+    },
+    // each player's ratings as the Club has them (B4, 2026-12-09): its Leaderboard over all time, without the methods'
+    // games - the Club's own rating (`club`), the one rating from every Club's games, and their games here
+    ratings: function (spaceId) {
+      return call("GET", clubPath(spaceId, "/leaderboard")).then(leaderboardOf);
+    },
+    // the Club's games played since `from` (Unix ms), taken back ones too (its admins see them) - each one's time, and
+    // whether, why it was taken back: the board drops from its history what a manager took back on /manage (B4.3) ->
+    // [{ ts, voided, voidReason }] (at most `pages` × 200, newest first)
+    gamesSince: function (spaceId, from, pages) {
+      var out = [];
+      var page = function (cursor, left) {
+        return call("GET", clubPath(spaceId, "/games" + q({ from: from, voided: 1, limit: 200, cursor: cursor }))).then(function (d) {
+          (Array.isArray(d.games) ? d.games : []).forEach(function (g) {
+            if (isPlain(g) && typeof g.ts === "string") out.push({ ts: g.ts.slice(0, 40), voided: g.voided === true || typeof g.voidedAt === "number", voidReason: txt(g.voidReason, 200) });
+          });
+          var next = cursorOf(d.cursor);
+          return next && left > 1 ? page(next, left - 1) : out;
+        });
+      };
+      return page(null, pages || 3);
+    },
+    // the Club's member accounts as its admins see them (GET /spaces/:id): each one's own email, shown read only on
+    // the 📇 Contact sheet beside the player linked to them (B6) - [] for anyone else
+    members: function (spaceId) {
+      return call("GET", clubPath(spaceId, "")).then(function (d) {
+        var sp = isPlain(d.space) ? d.space : {};
+        return listOf(sp.members, function (m) {
+          if (!isPlain(m) || !idOf(m.userId) || typeof m.email !== "string") return null;
+          return { userId: m.userId, email: m.email.slice(0, 254), name: txt(m.name), playerName: txt(m.playerName) };
+        });
+      });
     },
     // who a new name might be (decision 1): among the players this manager may see
     candidates: function (body) {

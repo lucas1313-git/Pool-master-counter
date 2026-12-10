@@ -377,6 +377,23 @@ try {
   assert.equal(r.status, 403);
   step('the player reads every document but the managers-only one (changes, get: "missing") and may not write (403)');
 
+  // 🎱 "Ask to be a game starter" on D1 (2026-12-09, migration 0019: space_requests rebuilt with kind 'starter')
+  r = await call('POST', `${S}/request-manager`, { kind: 'starter' });
+  assert.equal(r.status, 202, JSON.stringify(r.json));
+  assert.equal(r.json.request.kind, 'starter');
+  const starterAsk: string = r.json.request.id;
+  r = await call('GET', S);
+  assert.deepEqual(r.json.space.me.requests.map((q: { id: string }) => q.id), [starterAsk]);
+  assert.equal(r.json.space.me.onRoster, false);
+  cookie = ownerCookie;
+  r = await call('POST', `${S}/requests/${starterAsk}/deny`, {});
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  cookie = playerCookie;
+  r = await call('GET', S);
+  assert.equal(r.json.space.role, 'player');
+  assert.deepEqual(r.json.space.me.requests, []);
+  step('🎱 a game-starter request on D1: asked (202), in the Club\'s "me", denied by the owner - still a player');
+
   // ---- "request an invitation" and email invitations that join by themselves (2026-12-07) ----
   cookie = ownerCookie;
   r = await call('POST', '/spaces', { name: 'Second table' });
@@ -683,12 +700,26 @@ try {
   assert.equal(r.json.games, gamesBefore + 1, 'counted once accepted');
   step('🔐 a new email confirmed from its link (masked in the Activity); a player of another Club waits for its owner - the game uncounted, then counted');
 
+  // 🔤 look-alike names on D1 (migration 0016, 2026-12-09): "Dее" (a Cyrillic е twice) refused next to Dee; then every
+  // skeleton forgotten, as an older database has them - the cron below writes them again (src/name-lookalikes.ts)
+  r = await call('POST', `/spaces/${third}/players`, { name: 'D\u0435\u0435' });
+  assert.equal(r.status, 409, JSON.stringify(r.json));
+  assert.deepEqual([r.json.error, r.json.like], ['name_lookalike', 'Dee']);
+  wrangler(['d1', 'execute', 'DB', '--local', '--persist-to', persist, '--command', 'UPDATE players SET name_skel = NULL']);
+  wrangler(['d1', 'execute', 'DB', '--local', '--persist-to', persist, '--command', 'UPDATE club_players SET name_skel = NULL']);
+  step('🔤 a look-alike of a roster name refused on D1 (409 name_lookalike, like: Dee)');
+
   const logBefore = devLog.length;
   const cron = await fetch(`${BASE}/cdn-cgi/local/scheduled?cron=${encodeURIComponent('17 3 * * *')}`);
   assert.equal(cron.status, 200);
   await new Promise((done) => setTimeout(done, 1500));
   assert.doesNotMatch(devLog.slice(logBefore), /Uncaught|Error|failed/i);
   step('the daily cron (accounts + spaces clean-up) runs on D1 without an error');
+  const unfilled = JSON.parse(
+    wrangler(['d1', 'execute', 'DB', '--local', '--persist-to', persist, '--json', '--command', 'SELECT (SELECT COUNT(*) FROM players WHERE name_skel IS NULL) + (SELECT COUNT(*) FROM club_players WHERE name_skel IS NULL) AS n, (SELECT name_skel FROM club_players WHERE name = \'Dee\') AS dee']),
+  ) as Array<{ results: Array<{ n: number; dee: string }> }>;
+  assert.deepEqual(unfilled[0]?.results[0], { n: 0, dee: 'dee' });
+  step('...and fills every name skeleton again (none left, Dee is "dee")');
 
   console.log('Workers smoke test passed.');
 } catch (err) {

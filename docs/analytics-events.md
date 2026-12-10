@@ -209,7 +209,7 @@ Never a Club's name or code, a manager's address or a typed name.
 | `online_mode_off` | 📱 back to this device's own data | - |
 | `sync_conflict` | two devices changed the same thing (a copy was kept) | - |
 | `club_game_sent` | 🏛 a finished game reached the Club's database (Clubs part 2: a manager's device, once the server has it) | `choice` (`stored`, `duplicate` - it was there already: a retry) |
-| `club_game_voided` | 🏛 a game taken back here (undo, ✏️ −, 🗑, a session not saved) was voided in the Club's database | - |
+| `club_game_voided` | 🏛 a game taken back here (undo, ✏️ −, 🗑, a session not saved) was voided in the Club's database - or, past what this device's role may take back alone, asked of a manager or the owner (2026-12-09, A3/A4) | `choice` (`asked` - waiting for a manager's or the owner's OK; absent when voided at once) |
 | `club_player_added` | 🏛 a player went onto the Club's roster | `choice` (`new`, `existing` - picked among the server's candidates or from another Club, `auto` - the same email and phone), `via` (`added` - typed in, `picked` - a candidate picked, `list` - come onto the board another way, `other_club` - 🏛 Add from your Clubs, `game` - with their first game, `shared` - 📇 Contact sheet › 🏛 Share with a Club, onto another of my Clubs) |
 | `club_import_uploaded` | 🏛 a backup brought into the online database (an import, merged on /manage) | `count` (the games staged) |
 
@@ -489,7 +489,7 @@ own parameters (`commonParams` go with every event); `click_<id>` is a family of
     { "event": "online_mode_off", "params": [] },
     { "event": "sync_conflict", "params": [] },
     { "event": "club_game_sent", "params": ["choice"] },
-    { "event": "club_game_voided", "params": [] },
+    { "event": "club_game_voided", "params": ["choice"] },
     { "event": "club_player_added", "params": ["choice", "via"] },
     { "event": "club_import_uploaded", "params": ["count"] },
     { "event": "sign_up", "params": ["method"] },

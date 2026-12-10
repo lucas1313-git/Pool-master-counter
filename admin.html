@@ -44,7 +44,7 @@
     <div class="denied" id="denied" hidden><p data-i18n="admin.notForYou">This page is for super managers.</p></div>
     <!-- (a super manager's own address, before its one reset - GET /me's superManagerSetup, said to that account only) -->
     <div class="denied" id="setupNeeded" hidden>
-      <p data-i18n="admin.setupNeeded">To switch on your super manager rights, choose a new password once with “Forgot your password?”. It proves this email address is yours. Then sign in again.</p>
+      <p data-i18n="admin.setupNeeded">To switch on your super manager rights, choose a new password once with “Forgot your password?”. It proves this email address is yours. You'll be signed in with your new password.</p>
       <p><a class="cta" data-page="forgot-password" href="forgot-password.html" data-i18n="acct.forgotLink">Forgot your password?</a></p>
     </div>
 
@@ -154,8 +154,9 @@
   </div>
 </main>
 <script src="js/camera-i18n.js?v=20261209g2"></script>
-<script src="js/account-client.js?v=20261207acct7"></script>
-<script src="js/spaces-client.js?v=20261209trust1"></script>
+<script src="js/account-client.js?v=20261209trust2"></script>
+<script src="js/lib/name-lookalikes.js?v=20261209a8"></script>
+<script src="js/spaces-client.js?v=20261209trust2"></script>
 <script>
 (function () {
   var A = window.PMCAccount, S = window.PMCSpaces, el = S.el, add = S.add;
@@ -445,8 +446,20 @@
           box.appendChild(phone ? S.sentence(el("p", "row-sub account-phone"), "admin.accountPhone", "Phone: {{phone}}", { phone: S.who(phone) })
             : S.say(el("p", "row-sub account-phone"), "admin.accountNoPhone", "No phone number given"));
           var spaces = Array.isArray(r.data.spaces) ? r.data.spaces : [];
-          if (!spaces.length) { box.appendChild(S.say(el("p", "empty"), "admin.noSessionsForAccount", "Not in any Club.")); return; }
+          // (the Clubs their linked player plays in without their being a member - E8.3, 2026-12-09, the signed-in night test)
+          var rosterOnly = Array.isArray(r.data.rosterOnly) ? r.data.rosterOnly.filter(function (s) { return s && S.spaceId(s.id); }) : [];
+          if (!spaces.length && !rosterOnly.length) { box.appendChild(S.say(el("p", "empty"), "admin.noSessionsForAccount", "Not in any Club.")); return; }
           var ul = el("ul", "rows");
+          rosterOnly.forEach(function (s) {
+            names[s.id] = s.name;
+            var item = el("li");
+            add(item, add(el("div", "row-main"), el("bdi", "row-title", s.name),
+              S.say(el("span", "badge state-other"), s.active === false ? "admin.rosterOnlyOff" : "admin.rosterOnly", s.active === false ? "on its roster once, taken off - not a member" : "plays in, not a member"),
+              typeof s.deletedAt === "number" ? S.say(el("span", "badge state-deleted"), "manage.deletedBadge", "Deleted") : null),
+              s.playerName ? S.sentence(el("div", "row-sub"), "manage.linkedAs", "on the scoreboard: {{player}}", { player: S.who(s.playerName) }) : null,
+              add(el("div", "row-actions"), openButton(s.id)));
+            ul.appendChild(item);
+          });
           spaces.forEach(function (s) {
             var sid = s && S.spaceId(s.id);
             if (!sid) return;
