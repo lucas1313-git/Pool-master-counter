@@ -267,8 +267,9 @@ async function resetPassword(c, email) {
     const card = await bp.evaluate(() => ({ shown: !document.getElementById("allCard").hidden, rows: Array.from(document.querySelectorAll("#allList .row-title")).map((x) => x.textContent) }));
     check("👑 the super manager: 🌐 All Clubs shown, 🏛 Every Club lists both Clubs", card.shown && card.rows.includes("Boss Club") && card.rows.includes("Olive's Thursday"), card);
     await bp.click("#allPlayersTab");
-    await until(() => bp.evaluate(() => document.querySelectorAll("#allList .all-pick").length >= 2));
-    const players = await bp.evaluate(() => Array.from(document.querySelectorAll("#allList > li")).map((li) => ({ name: (li.querySelector(".row-title") || {}).textContent, text: li.textContent })));
+    await until(() => bp.evaluate(() => document.querySelectorAll("#allTableWrap .all-pick").length >= 2));
+    // (👥 Every player is one table since 2026-12-09, E8.2: a row per player, its name in .all-name)
+    const players = await bp.evaluate(() => Array.from(document.querySelectorAll("#allTableWrap tbody tr:not(.all-edit-row)")).map((tr) => ({ name: (tr.querySelector(".all-name") || {}).textContent, text: tr.textContent })));
     const ana = players.find((p) => p.name === "Ana");
     check("...👥 Every player: Ana and Bo, Ana with her email and phone and “🏛 Olive's Thursday”",
       players.length === 2 && ana && /ana\.roles@example\.com/.test(ana.text) && /\+15145550101/.test(ana.text) && /🏛 Olive's Thursday/.test(ana.text), players);
@@ -276,13 +277,13 @@ async function resetPassword(c, email) {
     for (const [n, pg] of [["fran", fp], ["olive", op], ["max", mp], ["stella", sp]]) others.push(n + ":" + (await pg.evaluate(() => document.getElementById("allCard").hidden)));
     check("...nobody else sees 🌐 All Clubs", others.every((x) => x.endsWith(":true")), others);
     await bp.type("#allFind", "0102");
-    await until(() => bp.evaluate(() => document.querySelectorAll("#allList .all-pick").length === 1));
-    const found = await bp.evaluate(() => ({ find: document.getElementById("allFind").value, rows: Array.from(document.querySelectorAll("#allList > li")).map((li) => li.textContent.slice(0, 80)), status: document.getElementById("allStatus").textContent }));
+    await until(() => bp.evaluate(() => document.querySelectorAll("#allTableWrap .all-pick").length === 1));
+    const found = await bp.evaluate(() => ({ find: document.getElementById("allFind").value, rows: Array.from(document.querySelectorAll("#allTableWrap tbody tr:not(.all-edit-row)")).map((tr) => tr.textContent.slice(0, 80)), status: document.getElementById("allStatus").textContent }));
     check("...🔎 “0102” (phone digits): Bo alone", found.rows.length === 1 && /^Bo/.test(found.rows[0]), found);
-    await bp.evaluate(() => Array.from(document.querySelectorAll("#allList button")).find((b) => /Edit/.test(b.textContent)).click());
-    await bp.waitForSelector("#allList form.all-edit input[type=tel]");
-    await bp.evaluate(() => { const i = document.querySelector("#allList form.all-edit input[type=tel]"); i.value = "+1 514 555 0199"; });
-    await bp.evaluate(() => document.querySelector("#allList form.all-edit button[type=submit]").click());
+    await bp.evaluate(() => Array.from(document.querySelectorAll("#allTableWrap button")).find((b) => /Edit/.test(b.textContent)).click());
+    await bp.waitForSelector("#allTableWrap form.all-edit input[type=tel]");
+    await bp.evaluate(() => { const i = document.querySelector("#allTableWrap form.all-edit input[type=tel]"); i.value = "+1 514 555 0199"; });
+    await bp.evaluate(() => document.querySelector("#allTableWrap form.all-edit button[type=submit]").click());
     await until(() => bp.evaluate(() => /details are saved/.test(document.getElementById("allStatus").textContent)));
     const roster = (await olive("GET", "/spaces/" + club.id + "/players")).body.players;
     check("...✏️ Bo's phone changed to +1 514 555 0199: “Bo's details are saved, in every Club they play in.”, the Club's roster has it",
@@ -290,14 +291,14 @@ async function resetPassword(c, email) {
     // (his number isn't “0102” any more: found by name)
     await bp.evaluate(() => { const f = document.getElementById("allFind"); f.value = ""; f.focus(); });
     await bp.type("#allFind", "bo");
-    await until(() => bp.evaluate(() => document.querySelectorAll("#allList .all-pick").length === 1 && /0199/.test(document.getElementById("allList").textContent)));
-    await bp.evaluate(() => document.querySelector("#allList .all-pick").click());
+    await until(() => bp.evaluate(() => document.querySelectorAll("#allTableWrap .all-pick").length === 1 && /0199/.test(document.getElementById("allTableWrap").textContent)));
+    await bp.evaluate(() => document.querySelector("#allTableWrap .all-pick").click());
     check("...✅ ticked: “1 ticked”", (await bp.evaluate(() => document.getElementById("allPicked").textContent)) === "1 ticked");
     await bp.setViewport({ width: 390, height: 844 });
     await sleep(300);
     check("...390px: no sideways scroll", await bp.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
     await bp.setViewport({ width: 1200, height: 900 });
-    await bp.evaluate(() => Array.from(document.querySelectorAll("#allList .all-clubs button")).find((b) => /Olive's Thursday/.test(b.textContent)).click());
+    await bp.evaluate(() => Array.from(document.querySelectorAll("#allTableWrap .all-clubs button")).find((b) => /Olive's Thursday/.test(b.textContent)).click());
     await until(() => bp.evaluate(() => !document.getElementById("spaceView").hidden && /Olive's Thursday/.test(document.getElementById("spaceCard").textContent)));
     const bossOpen = await bp.evaluate(() => ({ selects: document.querySelectorAll("#spaceCard select.role-pick").length, title: document.getElementById("spaceCard").textContent.includes("Olive's Thursday") }));
     check("...a Club's button opens it here, with full rights (the role drop lists)", bossOpen.title && bossOpen.selects >= 3, bossOpen);

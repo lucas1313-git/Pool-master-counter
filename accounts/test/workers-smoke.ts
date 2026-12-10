@@ -377,6 +377,23 @@ try {
   assert.equal(r.status, 403);
   step('the player reads every document but the managers-only one (changes, get: "missing") and may not write (403)');
 
+  // 🎱 "Ask to be a game starter" on D1 (2026-12-09, migration 0019: space_requests rebuilt with kind 'starter')
+  r = await call('POST', `${S}/request-manager`, { kind: 'starter' });
+  assert.equal(r.status, 202, JSON.stringify(r.json));
+  assert.equal(r.json.request.kind, 'starter');
+  const starterAsk: string = r.json.request.id;
+  r = await call('GET', S);
+  assert.deepEqual(r.json.space.me.requests.map((q: { id: string }) => q.id), [starterAsk]);
+  assert.equal(r.json.space.me.onRoster, false);
+  cookie = ownerCookie;
+  r = await call('POST', `${S}/requests/${starterAsk}/deny`, {});
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  cookie = playerCookie;
+  r = await call('GET', S);
+  assert.equal(r.json.space.role, 'player');
+  assert.deepEqual(r.json.space.me.requests, []);
+  step('🎱 a game-starter request on D1: asked (202), in the Club\'s "me", denied by the owner - still a player');
+
   // ---- "request an invitation" and email invitations that join by themselves (2026-12-07) ----
   cookie = ownerCookie;
   r = await call('POST', '/spaces', { name: 'Second table' });

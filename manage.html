@@ -91,6 +91,13 @@
       <p class="help" data-i18n="manage.intro">A Club is one group's shared scoreboard: its players, games and history. Its owner and managers decide who gets in.</p>
       <p class="status" id="status" role="status" aria-live="polite" tabindex="-1"></p>
       <p class="intro" id="loading" data-i18n="acct.loading">Loading…</p>
+      <!-- (a super manager's own address, before its one reset - GET /me's superManagerSetup: /admin's notice here too, E8.1) -->
+      <div class="setup-notice" id="setupNotice" hidden>
+        <p data-i18n="admin.setupNeeded">To switch on your super manager rights, choose a new password once with “Forgot your password?”. It proves this email address is yours. You'll be signed in with your new password.</p>
+        <p><a class="cta" data-page="forgot-password" href="forgot-password.html" data-i18n="acct.forgotLink">Forgot your password?</a></p>
+      </div>
+      <!-- 🎉 a new membership, said once (E4.2, 2026-12-09: "joining while signed in happens silently") -->
+      <div class="joined-card" id="joinedCard" role="status" hidden></div>
       <ul class="rows" id="spaceList"></ul>
     </section>
     <!-- 👑 🌐 All Clubs (2026-12-08, the owner: super admins "have access to all teams, players and their info ... they
@@ -117,8 +124,18 @@
         <button type="button" class="small-btn" id="allText" data-i18n="manage.allText">💬 Text the ones ticked</button>
         <span class="muted" id="allPicked" aria-live="polite"></span>
       </div>
+      <!-- 👥 Every player's filters (E8.2, 2026-12-09, the signed-in night test: "👥 Every player is too thin") -->
+      <div class="row-actions all-filters" id="allFilters" hidden>
+        <label class="all-filter"><span data-i18n="manage.allFilterClub">🏛 Club</span>
+          <select id="allFilterClub"><option value="" data-i18n="manage.allFilterEveryClub">Every Club</option></select>
+        </label>
+        <label class="check-line all-filter"><input type="checkbox" id="allNoContact"> <span data-i18n="manage.allFilterNoContact">No contact</span></label>
+        <label class="check-line all-filter"><input type="checkbox" id="allNoGames"> <span data-i18n="manage.allFilterNoGames">No games</span></label>
+        <label class="check-line all-filter"><input type="checkbox" id="allRecent"> <span data-i18n="manage.allFilterRecent">Added in the last 24 h</span></label>
+      </div>
       <p class="status" id="allStatus" role="status" aria-live="polite"></p>
       <ul class="rows" id="allList"></ul>
+      <div class="all-table-wrap" id="allTableWrap" hidden></div>
       <button type="button" class="secondary" id="allMore" hidden data-i18n="manage.allMore">Show more</button>
     </section>
 
@@ -314,7 +331,10 @@
       if (!rs[0].ok) { S.note(statusEl, "error", S.words(rs[0].error)); return; }
       // (who may create a Club: Club admins and super managers - GET /spaces's canCreateClub, 2026-12-08)
       var canCreate = rs[0].data.canCreateClub !== false;
-      drawSpaces(Array.isArray(rs[0].data.spaces) ? rs[0].data.spaces : [], canCreate);
+      // ("You're not in any Club yet" isn't said over an invitation waiting for me - E7, 2026-12-09)
+      var invitesWaiting = rs[2].ok && Array.isArray(rs[2].data.invites) ? rs[2].data.invites.filter(function (inv) { return inv && S.isId(inv.id); }).length : 0;
+      drawSpaces(Array.isArray(rs[0].data.spaces) ? rs[0].data.spaces : [], canCreate, invitesWaiting);
+      drawJoined(Array.isArray(rs[0].data.spaces) ? rs[0].data.spaces : []);
       $("createForm").hidden = !canCreate;
       $("createHelp").hidden = !canCreate;
       $("createAdminsOnly").hidden = canCreate;
@@ -335,7 +355,7 @@
   }
   $("refreshBtn").addEventListener("click", function () { S.note(statusEl, "", null); refresh(); });
 
-  function drawSpaces(list, canCreate) {
+  function drawSpaces(list, canCreate, invitesWaiting) {
     var ul = S.clear($("spaceList"));
     var shown = 0;
     myClubs = list.filter(function (s) { return s && S.spaceId(s.id) && typeof s.name === "string"; });
@@ -361,11 +381,47 @@
       ul.appendChild(add(li, b));
       shown++;
     });
-    if (!shown) {
+    if (!shown && !invitesWaiting) {
       ul.appendChild(add(el("li", "plain"), canCreate
         ? S.say(el("p", "empty"), "manage.noSessions", "You're not in any Club yet. Start one below, or join one with an invite code.")
         : S.say(el("p", "empty"), "manage.noSessionsJoin", "You're not in any Club yet. Join one with an invite code below.")));
     }
+  }
+
+  // ---- 🎉 "You joined Le Bar du Coin as a player" (E4.2, 2026-12-09, the signed-in night test: "joining while signed in
+  // happens silently") - once per membership and device (the board's card shares the list): a membership of the last 7
+  // days (GET /spaces's joinedAt), not a Club I own. 🏛 Follow its board and 🏆 Leaderboard go to the scoreboard, which
+  // switches to that Club (the front page's own way: poolMasterCounter.clubWanted.v1) ----
+  var JOINED_SEEN_KEY = "pmcClub.joinedSeen.v1", CLUB_WANTED_KEY = "poolMasterCounter.clubWanted.v1";
+  function joinedSeen() {
+    try { var v = JSON.parse(localStorage.getItem(JOINED_SEEN_KEY) || "[]"); return Array.isArray(v) ? v.filter(function (x) { return typeof x === "string"; }) : []; } catch (e) { return []; }
+  }
+  function drawJoined(list) {
+    var box = $("joinedCard");
+    if (!box.hidden) return; // (said this visit already)
+    var weekAgo = Date.now() - 7 * 86400000, seen = joinedSeen();
+    var fresh = list.filter(function (s) { return s && S.spaceId(s.id) && typeof s.name === "string" && s.role !== "owner" && typeof s.joinedAt === "number" && s.joinedAt > weekAgo && seen.indexOf(s.id + ":" + s.joinedAt) === -1; })
+      .sort(function (a, b) { return b.joinedAt - a.joinedAt; });
+    if (!fresh.length) return;
+    var sp = fresh[0];
+    try { localStorage.setItem(JOINED_SEEN_KEY, JSON.stringify(seen.concat([sp.id + ":" + sp.joinedAt]).slice(-50))); } catch (e) {}
+    S.clear(box);
+    var line = sp.role === "manager" ? ["club.joinedAsManager", "🎉 You joined {{club}} as a manager"] : sp.role === "starter" ? ["club.joinedAsStarter", "🎉 You joined {{club}} as a 🎱 game starter"] : ["club.joinedAsPlayer", "🎉 You joined {{club}} as a player"];
+    box.appendChild(S.sentence(el("p", "joined-line"), line[0], line[1], { club: S.who(sp.name) }));
+    var row = el("div", "row-actions");
+    var toBoard = function (hash) {
+      try { localStorage.setItem(CLUB_WANTED_KEY, sp.id); } catch (e) {}
+      location.href = "index.html" + hash;
+    };
+    var follow = S.button("small-btn go", "club.joinedFollow", "🏛 Follow its board");
+    follow.addEventListener("click", function () { toBoard(""); });
+    var lb = S.button("small-btn", "club.joinedLeaderboard", "🏆 Leaderboard");
+    lb.addEventListener("click", function () { toBoard("#leaderboard"); });
+    var shut = S.button("small-btn", "manage.joinedDismiss", "OK");
+    shut.addEventListener("click", function () { box.hidden = true; });
+    add(row, follow, lb, shut);
+    box.appendChild(row);
+    box.hidden = false;
   }
 
   // ---- 👑 🌐 All Clubs (super managers - 2026-12-08, the owner: super admins "have access to all teams, players and
@@ -373,7 +429,7 @@
   // 🏛 every Club, each opened here with full rights (GET /admin/spaces); 👥 every Club's players together (GET
   // /admin/players): found by name, email, phone or Club, their details ✏️ changed through one of their Clubs,
   // ✉️ / 💬 to the ones ticked (Bcc: nobody sees the others' addresses).
-  var all = { tab: "clubs", cursor: null, rows: [], picked: Object.create(null), seq: 0, timer: null, loaded: false };
+  var all = { tab: "clubs", cursor: null, rows: [], picked: Object.create(null), seq: 0, timer: null, loaded: false, sort: { key: "name", dir: 1 }, clubsListed: false };
   // (/admin's 🌐 All Clubs comes here as /manage#all-clubs: the card in view once it's drawn - the address back to
   // /manage at once; and 🚩 "Show the flags already looked at", over 🏛 Every Club - 2026-12-09)
   var allWanted = location.hash === "#all-clubs";
@@ -400,12 +456,16 @@
     $("allPlayersTab").setAttribute("aria-selected", t === "players" ? "true" : "false");
     $("allGraveTab").setAttribute("aria-selected", t === "grave" ? "true" : "false");
     $("allTools").hidden = t !== "players";
+    $("allFilters").hidden = t !== "players";
+    $("allTableWrap").hidden = t !== "players";
+    $("allList").hidden = t === "players";
     allReviewed.hidden = t !== "clubs";
+    if (t === "players") allFilterClubs();
     allLoad(false);
   }
   function allLoad(more, keepNote) {
     var n = ++all.seq, q = $("allFind").value.trim().slice(0, 80);
-    var p = (all.tab === "clubs" ? "admin/spaces?deleted=none&limit=50" : all.tab === "grave" ? "admin/spaces?deleted=only&limit=50" : "admin/players?limit=100") + (q ? "&q=" + encodeURIComponent(q) : "");
+    var p = (all.tab === "clubs" ? "admin/spaces?deleted=none&limit=50" : all.tab === "grave" ? "admin/spaces?deleted=only&limit=50" : "admin/players?limit=100" + allFilterQuery()) + (q ? "&q=" + encodeURIComponent(q) : "");
     if (more && all.cursor) p += "&cursor=" + encodeURIComponent(all.cursor);
     S.busy($("allMore"), true);
     return A.api("GET", p).then(function (r) {
@@ -423,8 +483,9 @@
       all.rows = all.rows.concat(list);
       all.cursor = typeof r.data.cursor === "string" ? r.data.cursor : null;
       $("allMore").hidden = !all.cursor;
-      list.forEach(function (x) { $("allList").appendChild(all.tab === "clubs" ? allClubRow(x) : all.tab === "grave" ? allGraveRow(x) : allPlayerRow(x)); });
-      if (!all.rows.length) {
+      if (all.tab === "players") drawPlayersTable();
+      else list.forEach(function (x) { $("allList").appendChild(all.tab === "clubs" ? allClubRow(x) : allGraveRow(x)); });
+      if (!all.rows.length && all.tab !== "players") {
         $("allList").appendChild(add(el("li", "plain"), all.tab === "grave"
           ? S.say(el("p", "empty"), "manage.allGraveEmpty", "No Club in the Graveyard.")
           : S.say(el("p", "empty"), "manage.allNone", "Nothing matches.")));
@@ -490,7 +551,11 @@
       A.api("POST", S.path("admin", "spaces", id, "restore"), {}).then(function (r) {
         S.busy(back, false);
         if (r.ok) {
-          S.note($("allStatus"), "ok", ["manage.allRestored", "{{club}} is back, {{n}} players with it - their games count for ratings again.", { club: S.who(sp.name), n: r.data.playersRestored || 0 }]);
+          // (a Club still ⏳ waiting for approval: its games don't count yet - said so: E8.4, 2026-12-09)
+          var waiting = r.data.space && r.data.space.ratingsMode === "pending";
+          S.note($("allStatus"), "ok", waiting
+            ? ["manage.allRestoredWaiting", "{{club}} is back, {{n}} players with it (still ⏳ waiting for approval).", { club: S.who(sp.name), n: r.data.playersRestored || 0 }]
+            : ["manage.allRestored", "{{club}} is back, {{n}} players with it - their games count for ratings again.", { club: S.who(sp.name), n: r.data.playersRestored || 0 }]);
           return allLoad(false, true);
         }
         if (S.signedOut(r)) return S.toSignIn();
@@ -521,37 +586,126 @@
     li.appendChild(row);
     return li;
   }
-  function allPlayerRow(p) {
-    var li = el("li"), id = p && S.isId(p.playerId) ? p.playerId : null;
-    if (!id) return li;
-    var c = p.contact || {}, clubs = Array.isArray(p.clubs) ? p.clubs.filter(function (k) { return k && S.spaceId(k.id); }) : [];
-    var box = el("input");
-    box.type = "checkbox";
-    box.className = "all-pick";
-    box.checked = !!all.picked[id];
-    S.sayAttr(box, "aria-label", "manage.allPick", "Select {{name}}", { name: p.name });
-    box.addEventListener("change", function () { if (box.checked) all.picked[id] = p; else delete all.picked[id]; allCount(); });
-    var main = add(el("div", "row-main"), box, el("bdi", "row-title", p.name), typeof p.rating === "number" ? el("span", "badge", "Q " + p.rating) : null);
-    var sub = el("div", "row-sub");
-    if (c.email) sub.appendChild(el("bdi", null, c.email));
-    if (c.phone) add(sub, c.email ? document.createTextNode(" · ") : null, el("bdi", null, c.phone));
-    if (!c.email && !c.phone) sub.appendChild(S.say(el("span", "muted"), "manage.allNoContact", "no email or phone"));
-    var where = el("div", "row-sub all-clubs");
-    clubs.forEach(function (k) {
-      var go = el("button", "small-btn");
-      go.type = "button";
-      if (k.rosterName && k.rosterName !== p.name) S.sentence(go, "manage.allInClubAs", "🏛 {{club}} as {{name}}", { club: S.who(k.name), name: S.who(k.rosterName) });
-      else S.sentence(go, "manage.allInClub", "🏛 {{club}}", { club: S.who(k.name) });
-      go.addEventListener("click", function () { open(k.id, true); });
-      where.appendChild(go);
+  // 👥 Every player as one compact table (E8.2, 2026-12-09, the signed-in night test: "a list of tall cards with an
+  // unexplained 'Q 423'"): name, Rating, games, Clubs (off-roster ones greyed), account, contact, added by - each column
+  // sorted by a tap on its heading; the filters (a Club, no contact, no games, added in the last 24 h) asked of the server
+  var ALL_COLUMNS = [
+    { key: "name", words: ["manage.allColName", "Name"], value: function (p) { return String(p.name || "").toLowerCase(); } },
+    { key: "rating", words: ["manage.allColRating", "Rating"], value: function (p) { return typeof p.rating === "number" ? p.rating : -1; } },
+    { key: "games", words: ["manage.allColGames", "Games"], value: function (p) { return Number(p.games) || 0; } },
+    { key: "clubs", words: ["manage.allColClubs", "Clubs"], value: function (p) { return Array.isArray(p.clubs) ? p.clubs.length : 0; } },
+    { key: "account", words: ["manage.allColAccount", "Account"], value: function (p) { return p.hasAccount === true ? 1 : 0; } },
+    { key: "contact", words: ["manage.allColContact", "Contact"], value: function (p) { var c = p.contact || {}; return String(c.email || c.phone || "~").toLowerCase(); } },
+    { key: "added", words: ["manage.allColAdded", "Added by"], value: function (p) { return Number(p.addedAt) || 0; } }
+  ];
+  function allFilterQuery() {
+    var q = "", club = $("allFilterClub").value;
+    if (S.spaceId(club)) q += "&club=" + encodeURIComponent(club);
+    if ($("allNoContact").checked) q += "&noContact=1";
+    if ($("allNoGames").checked) q += "&noGames=1";
+    if ($("allRecent").checked) q += "&recent=1";
+    return q;
+  }
+  // (the Club filter's choices: every live Club, read once)
+  function allFilterClubs() {
+    if (all.clubsListed) return;
+    all.clubsListed = true;
+    A.api("GET", "admin/spaces?deleted=none&limit=100").then(function (r) {
+      if (!r.ok || !Array.isArray(r.data.spaces)) { all.clubsListed = false; return; }
+      var pick = $("allFilterClub");
+      r.data.spaces.forEach(function (sp) {
+        if (!sp || !S.spaceId(sp.id) || typeof sp.name !== "string") return;
+        var o = el("option", null, sp.name + (S.serial(sp.serial) ? " · " + sp.serial : ""));
+        o.value = sp.id;
+        pick.appendChild(o);
+      });
     });
-    var row = el("div", "row-actions");
-    if (clubs.length) {
-      var edit = S.button("small-btn", "manage.allEdit", "✏️ Edit");
-      edit.addEventListener("click", function () { allEditor(li, row, p, clubs[0].id); });
-      row.appendChild(edit);
-    }
-    return add(li, main, sub, where, row);
+  }
+  ["allFilterClub", "allNoContact", "allNoGames", "allRecent"].forEach(function (id) {
+    $(id).addEventListener("change", function () { allLoad(false); });
+  });
+  function drawPlayersTable() {
+    var wrap = S.clear($("allTableWrap"));
+    var rows = all.rows.filter(function (p) { return p && S.isId(p.playerId); });
+    if (!rows.length) { wrap.appendChild(S.say(el("p", "empty"), "manage.allNone", "Nothing matches.")); return; }
+    var col = ALL_COLUMNS.filter(function (c) { return c.key === all.sort.key; })[0] || ALL_COLUMNS[0];
+    rows.sort(function (a, b) {
+      var x = col.value(a), y = col.value(b);
+      return (x < y ? -1 : x > y ? 1 : 0) * all.sort.dir || String(a.name).localeCompare(String(b.name));
+    });
+    var table = el("table", "all-players");
+    var head = el("tr");
+    head.appendChild(add(el("th"), S.say(el("span", "visually-hidden"), "manage.allColPick", "Pick")));
+    ALL_COLUMNS.forEach(function (c) {
+      var th = el("th");
+      var on = c.key === all.sort.key;
+      th.setAttribute("aria-sort", on ? (all.sort.dir > 0 ? "ascending" : "descending") : "none");
+      var b = S.say(el("button", "link-btn all-sort"), c.words[0], c.words[1]);
+      b.type = "button";
+      if (on) b.appendChild(document.createTextNode(all.sort.dir > 0 ? " ▲" : " ▼"));
+      b.addEventListener("click", function () {
+        all.sort = { key: c.key, dir: on ? -all.sort.dir : (c.key === "name" || c.key === "contact" ? 1 : -1) };
+        drawPlayersTable();
+      });
+      add(head, add(th, b));
+    });
+    head.appendChild(el("th"));
+    var body = el("tbody");
+    add(table, add(el("thead"), head), body);
+    rows.forEach(function (p) {
+      var id = p.playerId, c = p.contact || {}, clubs = Array.isArray(p.clubs) ? p.clubs.filter(function (k) { return k && S.spaceId(k.id); }) : [];
+      var tr = el("tr");
+      var box = el("input");
+      box.type = "checkbox";
+      box.className = "all-pick";
+      box.checked = !!all.picked[id];
+      S.sayAttr(box, "aria-label", "manage.allPick", "Select {{name}}", { name: p.name });
+      box.addEventListener("change", function () { if (box.checked) all.picked[id] = p; else delete all.picked[id]; allCount(); });
+      tr.appendChild(add(el("td"), box));
+      tr.appendChild(add(el("td", "all-name"), el("bdi", null, p.name)));
+      tr.appendChild(el("td", "all-num", typeof p.rating === "number" ? String(Math.round(p.rating)) : "—"));
+      tr.appendChild(el("td", "all-num", String(Number(p.games) || 0)));
+      var where = el("td", "all-clubs");
+      clubs.forEach(function (k) {
+        var go = el("button", "small-btn" + (k.active === false ? " off" : ""));
+        go.type = "button";
+        if (k.rosterName && k.rosterName !== p.name) S.sentence(go, "manage.allInClubAs", "🏛 {{club}} as {{name}}", { club: S.who(k.name), name: S.who(k.rosterName) });
+        else S.sentence(go, "manage.allInClub", "🏛 {{club}}", { club: S.who(k.name) });
+        if (k.active === false) S.sayAttr(go, "title", "manage.allOffRoster", "Off this Club's roster");
+        go.addEventListener("click", function () { open(k.id, true); });
+        where.appendChild(go);
+      });
+      tr.appendChild(where);
+      tr.appendChild(p.hasAccount === true ? S.say(el("td", "all-yes"), "manage.allHasAccount", "✓") : el("td", "muted", "—"));
+      var contact = el("td", "all-contact");
+      if (c.email) contact.appendChild(el("bdi", null, c.email));
+      if (c.phone) add(contact, c.email ? el("br") : null, el("bdi", null, c.phone));
+      if (!c.email && !c.phone) contact.appendChild(S.say(el("span", "muted"), "manage.allNoContact", "no email or phone"));
+      tr.appendChild(contact);
+      var added = el("td", "all-added");
+      if (p.addedBy) added.appendChild(el("bdi", null, p.addedBy));
+      if (typeof p.addedAt === "number") add(added, p.addedBy ? el("br") : null, el("span", "muted", S.day(p.addedAt)));
+      tr.appendChild(added);
+      var tools = el("td");
+      if (clubs.length) {
+        var edit = S.button("small-btn", "manage.allEdit", "✏️ Edit");
+        edit.addEventListener("click", function () {
+          // (the editor in a full-width row under the player's)
+          var next = tr.nextSibling;
+          if (next && next.className === "all-edit-row") { body.removeChild(next); return; }
+          var cell = el("td");
+          cell.colSpan = ALL_COLUMNS.length + 2;
+          var holder = el("div");
+          cell.appendChild(holder);
+          body.insertBefore(add(el("tr", "all-edit-row"), cell), tr.nextSibling);
+          allEditor(cell, holder, p, clubs[0].id);
+        });
+        tools.appendChild(edit);
+      }
+      tr.appendChild(tools);
+      body.appendChild(tr);
+    });
+    wrap.appendChild(table);
   }
   // ✏️ a player's email and phone - the same person in every Club they play in: changed through one of them
   function allEditor(li, row, p, clubId) {
@@ -614,7 +768,7 @@
     var shown = all.rows.filter(function (p) { return p && S.isId(p.playerId); });
     var every = shown.length && shown.every(function (p) { return all.picked[p.playerId]; });
     shown.forEach(function (p) { if (every) delete all.picked[p.playerId]; else all.picked[p.playerId] = p; });
-    Array.prototype.forEach.call($("allList").querySelectorAll(".all-pick"), function (b) { b.checked = !every; });
+    Array.prototype.forEach.call($("allTableWrap").querySelectorAll(".all-pick"), function (b) { b.checked = !every; });
     allCount();
   });
   $("allEmail").addEventListener("click", function () {
@@ -1482,6 +1636,7 @@
   A.me().then(function (user) {
     if (user === null) { S.toSignIn(); return; }
     if (user.error) { $("loading").hidden = true; S.note(statusEl, "error", S.words(user.error)); return; }
+    $("setupNotice").hidden = user.superManagerSetup !== true;
     landing();
     refresh();
     var iid = importId();

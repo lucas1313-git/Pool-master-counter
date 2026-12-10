@@ -548,7 +548,8 @@ function game(min, w, l) {
     check("...and asked for by key through the API: \"missing\", like keys never written", !Object.keys(bApi).some((k) => /^private:/.test(k)) && bAsk.body.docs.length === 0 && bAsk.body.missing.length === 3, { keys: Object.keys(bApi), ask: bAsk.body });
     docs = await serverDocs(A, spaceId);
     check("...and nothing of B's went into the session (no Zed anywhere, nor his own contacts)", JSON.stringify(Object.values(docs).map((d) => d.value)).indexOf("Zed") === -1 && JSON.stringify(Object.values(docs).map((d) => d.value)).indexOf("zed.own@example.com") === -1);
-    check("B, a player: \"👀 You can view this Club; only its managers can change it.\" on the board", bNow.lineShown && bNow.viewOnly && /only its managers can change it/.test(bNow.line), bNow);
+    // (the words since 2026-12-09, E1: "👀 You can follow this Club; its managers and game starters score.")
+    check("B, a player: \"👀 You can follow this Club; its managers and game starters score.\" on the board", bNow.lineShown && bNow.viewOnly && /its managers and game starters score/.test(bNow.line), bNow);
 
     // ==== A scores on device 1; B sees it after a poll ====
     await toBoard(a1);
@@ -601,7 +602,7 @@ function game(min, w, l) {
     const bButtons = await b.evaluate(() => { const all = [...document.querySelectorAll("#scoreboard button.btn-ball")]; return { n: all.length, enabled: all.filter((x) => !x.disabled).length }; });
     const bMenu = await b.evaluate(() => {
       document.getElementById("btn-quick-settings").click();
-      const hidden = ["btn-board-new-game", "btn-board-fix-score", "btn-board-undo"].every((id) => getComputedStyle(document.getElementById(id)).display === "none");
+      const hidden = ["btn-board-fix-score", "btn-board-undo"].every((id) => getComputedStyle(document.getElementById(id)).display === "none");
       document.getElementById("btn-board-menu").click();
       const fix = !!document.querySelector('#board-menu-list .board-menu-row[data-menu-key="menu.fixScore"]');
       const ng = !!document.querySelector('#board-menu-list .board-menu-row[data-menu-key="menu.newGame"]');
@@ -609,7 +610,8 @@ function game(min, w, l) {
       if (close) close.click();
       return { hidden, fix, ng };
     });
-    check("B can't score: every score button off, ⚙️ New game / Fix a score / Undo gone, no ✏️ Fix a score or ▶️ New game in ☰ Menu", bButtons.n > 0 && bButtons.enabled === 0 && bMenu.hidden && !bMenu.fix && !bMenu.ng, { bButtons, bMenu });
+    // (▶️ New game stays since 2026-12-09, E5.3: on a player's device it says who scores here first)
+    check("B can't score: every score button off, ⚙️ Fix a score / Undo gone, no ✏️ Fix a score in ☰ Menu - its ▶️ New game explains", bButtons.n > 0 && bButtons.enabled === 0 && bMenu.hidden && !bMenu.fix && bMenu.ng, { bButtons, bMenu });
     await sleep(300);
     const bBefore = await b.evaluate((k) => localStorage.getItem(k), STATE);
     const forced = await b.evaluate(() => {
@@ -623,7 +625,7 @@ function game(min, w, l) {
     const direct = await b.evaluate((k) => { localStorage.setItem(k, JSON.stringify({ players: [] })); return localStorage.getItem(k); }, STATE);
     await sleep(2500);
     const bAfter = await b.evaluate((k) => localStorage.getItem(k), STATE);
-    check("...a forced tap: \"👀 You can view this Club; only its managers can change it.\", nothing changed", forced && /only its managers can change it/.test(toast) && bAfter === bBefore, { toast });
+    check("...a forced tap: \"👀 You can follow this Club; its managers and game starters score.\", nothing changed", forced && /its managers and game starters score/.test(toast) && bAfter === bBefore, { toast });
     check("...a save straight into storage refused (the session's copy stays)", direct === bBefore && bAfter === bBefore);
     check("...and B's device never wrote to the server", b.__writes === 0, b.__writes);
     const bl0 = (await b.evaluate(() => window.PMCCloud._stats())).blocked;
@@ -659,12 +661,17 @@ function game(min, w, l) {
     await until(() => c.evaluate(() => !!document.getElementById("btn-cloud-use-0")), 8000);
     const cUser = (await A("GET", "/spaces/" + spaceId)).body.space.members.find((m) => m.email === "cy.manager@example.com");
     check("C joins with the code (in at once), A makes C a manager (API)", !!cUser && (await A("POST", "/spaces/" + spaceId + "/members/" + cUser.userId + "/role", { role: "manager" })).status === 200);
-    await openApp(c, "#settings/online");
-    await pickOnline(c);
-    await until(() => c.evaluate(() => !!document.getElementById("btn-cloud-use-0")), 8000);
-    await c.click("#btn-cloud-use-0");
-    await sleep(300);
-    await switchedNoBackup(c);
+    // (since 2026-12-09, E4.2: an empty device that plays for no Club follows a membership just made by itself - C's
+    // does; the panel's Use only when it hasn't)
+    await openApp(c, "#settings/online").catch(() => {});
+    const cAuto = await until(() => c.evaluate(() => window.PMCCloud.isOnline() && window.PMCCloud.status().phase !== "downloading"), 20000, 300);
+    if (!cAuto) {
+      await pickOnline(c);
+      await until(() => c.evaluate(() => !!document.getElementById("btn-cloud-use-0")), 8000);
+      await c.click("#btn-cloud-use-0");
+      await sleep(300);
+      await switchedNoBackup(c);
+    }
     await booted(c);
     await synced(c);
     const cNow = await c.evaluate(() => ({ viewOnly: document.body.classList.contains("cloud-view-only"), role: window.PMCCloud.status().space.role }));

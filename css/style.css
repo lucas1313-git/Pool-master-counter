@@ -7454,6 +7454,79 @@ input[type="number"].title-number-input,
   margin: 0 -16px;
 }
 
+/* 📈 History: the Leaderboard page's 16px side gutter (2026-12-09, the signed-in night test: it touched both edges at
+   390 px) */
+#view-history-page {
+  padding: 0 16px 24px;
+}
+#view-history-page > .app-header {
+  margin: 0 -16px;
+}
+
+/* 🔟 under the ranking: who isn't ranked yet, with games to go (js/app.js renderLeaderboardNotRanked - E3) */
+.leaderboard-not-ranked {
+  margin: 14px 0 6px;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  border: 1px dashed var(--border);
+}
+.leaderboard-not-ranked-title {
+  margin: 0 0 6px;
+  font-size: 1.05rem;
+}
+.leaderboard-not-ranked-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  color: var(--text-dim, var(--text));
+}
+
+/* 📱 a phone's compact Leaderboard header (E7, 2026-12-09, the signed-in night test: "on a phone no player name is
+   visible on the Leaderboard's first screen"): no banner, the period and the method as two selects, the explanations
+   behind ⓘ - the top 3 names on the first screen */
+.leaderboard-phone-bar {
+  display: none;
+}
+@media (max-width: 600px) {
+  #view-leaderboard-page .leaderboard-phone-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 6px 0 8px;
+  }
+  #view-leaderboard-page .leaderboard-phone-select {
+    flex: 1 1 8em;
+    min-height: 44px;
+    min-width: 0;
+  }
+  #view-leaderboard-page .leaderboard-explain-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  #view-leaderboard-page #leaderboard-banner,
+  #view-leaderboard-page #btn-leaderboard-play-top,
+  #view-leaderboard-page #leaderboard-period-filter,
+  #view-leaderboard-page #leaderboard-method-filter,
+  #view-leaderboard-page .leaderboard-club-label {
+    display: none !important;
+  }
+  #view-leaderboard-page:not(.lb-explain) #leaderboard-method-hint,
+  #view-leaderboard-page:not(.lb-explain) #leaderboard-onboarding-note,
+  #view-leaderboard-page:not(.lb-explain) #leaderboard-club-note {
+    display: none !important;
+  }
+  #view-leaderboard-page .leaderboard-club-row {
+    margin: 0 0 6px;
+  }
+  #view-leaderboard-page .leaderboard-club-pick {
+    flex: 1 1 auto;
+    min-height: 44px;
+  }
+}
+
 /* 🏆 Hall of Fame on the score cards' own colours: --score-fg (the digits' gold) and --card-label on
    --card-top / --card-bottom, at least 7:1 in every theme (see --card-top … at the top; 2026-12-09, the review:
    "Hall of Fame" was rgb(6,23,15) on a brown-red gradient, about 1.35:1, the subtitle illegible) */
@@ -15114,8 +15187,8 @@ html.feature-off-onlineData [data-feature~="onlineData"] {
   text-align: center;
 }
 /* a player of an online session: what would change it goes (js/cloud-sync.js
-   refuses the saves anyway) */
-body.cloud-view-only #btn-board-new-game,
+   refuses the saves anyway; the server too). ▶️ New game stays: on a player's device it says who scores here first
+   (js/app.js newGameOrExplain - E5.3) */
 body.cloud-view-only #btn-board-fix-score,
 body.cloud-view-only #btn-board-undo,
 body.cloud-view-only #btn-board-stop-race,
@@ -15124,6 +15197,71 @@ body.cloud-view-only #bk-restore,
 body.cloud-view-only #resets-panel,
 body.cloud-view-only .card-swap-btn {
   display: none !important;
+}
+/* E1 (2026-12-09, the signed-in night test: "a player sees every manager tool, refused only after confirming"): every
+   other control that would change the Club carries .cloud-change and goes on a player's device - History's ✏️ / 🗑, the
+   Day Report's ↺ / 🔗 / notes, the Archive's 🗑️, the Players sheet's and the Players panel's controls, ☰ ⏹ / ✏️ / 🌙, the
+   player page's 📷 / 📇 / 💾 / Reset Stats. .cloud-view-show is what only a player's device shows instead (the Players
+   sheet's plain "Playing"); a 🏷️ team name there is read, not tapped */
+body.cloud-view-only .cloud-change {
+  display: none !important;
+}
+.cloud-view-show {
+  display: none;
+}
+body.cloud-view-only .cloud-view-show {
+  display: inline-flex;
+}
+body.cloud-view-only .club-team-badge {
+  pointer-events: none;
+}
+/* the Players sheet's plain "Playing" on a player's device - a tag where the button was */
+.players-sheet-playing-tag {
+  align-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 2px solid var(--accent);
+  font-weight: 800;
+}
+/* the empty board on a player's device: who starts a game here */
+.cloud-waiting-hint {
+  font-size: clamp(1.2rem, 3vw, 2rem);
+  font-weight: 700;
+}
+/* 👤 signed out: only 🔑 Sign in and ✨ Create an account (E6.3) */
+.account-menu-panel .signed-out-hidden {
+  display: none !important;
+}
+/* 🎉 "You joined Le Bar du Coin as a player" - once, on the board (js/app.js showClubJoinedCard, E4.2) */
+.club-joined-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 12px;
+  width: fit-content;
+  max-width: calc(100% - 32px);
+  margin: 0 auto 10px;
+  padding: 10px 16px;
+  border-radius: var(--radius, 12px);
+  background: color-mix(in srgb, var(--accent) 18%, var(--bg-card));
+  border: 2px solid var(--accent);
+  color: var(--text);
+}
+.club-joined-line {
+  margin: 0;
+  font-weight: 800;
+  font-size: clamp(1.05rem, 2.2vw, 1.4rem);
+  text-align: center;
+}
+.club-joined-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.club-joined-actions .btn {
+  min-height: 44px;
 }
 
 /* ---- 🍺 Play in a bar: the bare board (js/app.js setBarMode) ----
