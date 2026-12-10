@@ -9,7 +9,8 @@
 //   and - buttons back"; "in bar mode, i need the switch player button back"): each card's foot ⇄ Switch player · − · +;
 //   the card and its number score nothing, tapped or held; the + held half a second: its rack; ⇄ opens "who plays
 //   instead";
-// - 🍺 the bar board's − ("I need to be able to remove score in bar play"): on every card, greyed until it has a rack;
+// - 🍺 the bar board's − ("I need to be able to remove score in bar play"): on every card, greyed until a rack is played
+//   (faint on a card with no win of its own - it asks to undo the last rack, since 2026-12-09);
 //   after a reload (↩ off) it asks first, then the rack and the game are gone, the − greyed again; none on the usual board;
 // - a tablet-size screen with a mouse on the usual board: a click scores as before; on the bar board there: a click on
 //   the + doesn't, the mouse held half a second on it does, held on the card nothing;
@@ -168,16 +169,19 @@ function board(game) {
     await calm(bar);
     // ---- 🍺 the bar board's − ("I need to be able to remove score in bar play"): greyed until a rack, then the last rack
     // taken back after a yes - after a reload too, when ↩ knows nothing any more ----
-    const minusOn = (page) => page.evaluate(() => [...document.querySelectorAll("#scoreboard .player-panel.card-v2")].filter((c) => { const m = c.querySelector(".bar-minus"); return !!m && m.getClientRects().length > 0 && !m.disabled; }).map((c) => c.querySelector(".player-name").textContent.trim()));
+    // (a − with no win on its card but a rack just played is faint - it asks "↩ Undo the last rack?" since 2026-12-09, the
+    // signed-in night test, C7 - see probe_table_ui; "works" here: a win of its own to take back)
+    const minusOn = (page) => page.evaluate(() => [...document.querySelectorAll("#scoreboard .player-panel.card-v2")].filter((c) => { const m = c.querySelector(".bar-minus"); return !!m && m.getClientRects().length > 0 && !m.disabled && !m.classList.contains("is-empty"); }).map((c) => c.querySelector(".player-name").textContent.trim()));
+    const minusFaint = (page) => page.evaluate(() => [...document.querySelectorAll("#scoreboard .player-panel.card-v2")].filter((c) => { const m = c.querySelector(".bar-minus"); return !!m && !m.disabled && m.classList.contains("is-empty"); }).map((c) => c.querySelector(".player-name").textContent.trim()));
     const confirmText = (page) => page.evaluate(() => { const o = document.getElementById("confirm-modal-overlay"); return o && !o.classList.contains("hidden") ? o.textContent.replace(/\s+/g, " ").trim() : ""; });
     const wins = (page, name) => page.evaluate((k, name) => { const st = JSON.parse(localStorage.getItem(k)); const p = st.players.find((x) => x.name === name); return (st.playerWins || {})[p.id] || 0; }, STATE, name);
-    let withMinus = await minusOn(bar);
-    check("🍺 Bob's − works (he has a rack), Ann's greyed", withMinus.length === 1 && /Bob/.test(withMinus[0]), withMinus);
+    let withMinus = await minusOn(bar), faint = await minusFaint(bar);
+    check("🍺 Bob's − works (he has a rack), Ann's faint (nothing of hers to take back)", withMinus.length === 1 && /Bob/.test(withMinus[0]) && faint.length === 1 && /Ann/.test(faint[0]), { withMinus, faint });
     await bar.reload({ waitUntil: "networkidle2" });
     await sleep(1200);
     const undoOff = await bar.evaluate(() => document.getElementById("btn-bar-undo").disabled);
-    await bar.evaluate(() => [...document.querySelectorAll("#scoreboard .bar-minus")].find((m) => !m.disabled).scrollIntoView({ block: "center" }));
-    await bar.tap("#scoreboard .player-panel.card-v2 .bar-minus:not(:disabled)");
+    await bar.evaluate(() => [...document.querySelectorAll("#scoreboard .bar-minus")].find((m) => !m.disabled && !m.classList.contains("is-empty")).scrollIntoView({ block: "center" }));
+    await bar.tap("#scoreboard .player-panel.card-v2 .bar-minus:not(:disabled):not(.is-empty)");
     await sleep(500);
     const asked = await confirmText(bar);
     const beforeYes = await games(bar);
@@ -210,9 +214,9 @@ function board(game) {
     // IT": a one-rack game's card on the usual board has its − too - the player's last win taken back, asked first)
     const winMinus = (page) => page.evaluate(() => [...document.querySelectorAll("#scoreboard .player-panel.card-v2")].map((c) => {
       const m = c.querySelector(".card-plus-zone .card-win-minus");
-      return c.querySelector(".player-name-text").textContent.trim() + ":" + (!m || !m.getClientRects().length ? "none" : m.disabled ? "greyed" : "on");
+      return c.querySelector(".player-name-text").textContent.trim() + ":" + (!m || !m.getClientRects().length ? "none" : m.disabled ? "greyed" : m.classList.contains("is-empty") ? "faint" : "on");
     }).join());
-    check("...a tablet, the usual board: a − on each card - Ann's works (she has a win), Bob's greyed", (await winMinus(desk)) === "Ann:on,Bob:greyed", await winMinus(desk));
+    check("...a tablet, the usual board: a − on each card - Ann's works (she has a win), Bob's faint (nothing of his)", (await winMinus(desk)) === "Ann:on,Bob:faint", await winMinus(desk));
     if (OUT) await desk.screenshot({ path: path.join(OUT, "minus_tablet.png") });
     await desk.evaluate(() => [...document.querySelectorAll("#scoreboard .player-panel.card-v2")].find((c) => /Ann/.test(c.querySelector(".player-name-text").textContent)).querySelector(".card-win-minus").click());
     await sleep(500);

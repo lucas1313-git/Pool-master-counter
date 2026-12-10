@@ -136,9 +136,23 @@
     setTimeout(function () { try { input.focus(); } catch (e) {} }, 50);
   }
 
+  // A page this computer's own server could have sent (2026-12-09, the signed-in night test - C8: every /play load on
+  // the website asked for four of the server's addresses and got four 404s): http(s) from this computer or the room's
+  // network - localhost, a private address, a .local or one-word name - never the website, the iOS app or a file. Only
+  // there are the server's addresses asked for: /api/pair/status (here), /voice/events (js/voice.js),
+  // /api/drive/status and /api/backup/drive-accounts (js/app.js) - window.PMCLocalServer.possible.
+  function localServerPossible() {
+    if (!/^https?:$/.test(location.protocol)) return false;
+    if (root.Capacitor && typeof root.Capacitor.isNativePlatform === "function" && root.Capacitor.isNativePlatform()) return false;
+    var h = String(location.hostname || "").replace(/^\[|\]$/g, "").toLowerCase();
+    return h === "localhost" || h === "::1" || /^127\./.test(h) || /^10\./.test(h) || /^192\.168\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h) ||
+      /^169\.254\./.test(h) || /^f[cd][0-9a-f]{2}:/.test(h) || /^fe80:/.test(h) || /\.local$/.test(h) || (!!h && h.indexOf(".") === -1 && h.indexOf(":") === -1);
+  }
+  root.PMCLocalServer = { possible: localServerPossible() };
+
   var api = { ready: null, status: null, tr: tr };
 
-  api.ready = (/^https?:$/.test(location.protocol) ? getJson("api/pair/status") : Promise.reject(new Error("not served")))
+  api.ready = (root.PMCLocalServer.possible ? getJson("api/pair/status") : Promise.reject(new Error("not served")))
     .then(function (st) {
       if (st.__status !== 200 || typeof st.paired !== "boolean") return null;
       api.status = st;

@@ -1024,6 +1024,8 @@
   // the EventSource just gives up.
   function connectRemote() {
     if (!root.EventSource || isNativeApp() || !/^https?:$/.test(location.protocol)) return;
+    // (not on the website: no computer's server there - js/pairing.js PMCLocalServer, 2026-12-09)
+    if (root.PMCLocalServer && !root.PMCLocalServer.possible) return;
     var client = null, lastUsedSent = 0, es;
     try { es = new EventSource("voice/events"); } catch (e) { return; }
     function reportActive(used) {

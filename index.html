@@ -1622,19 +1622,31 @@
     <h3 class="confirm-modal-title" data-i18n="quickGame.title">▶️ New game</h3>
     <!-- 🏛 the Club this game is for - signed in only; a switch opens this again after its reload (js/app.js fillClubPickers) -->
     <label class="club-picker-row hidden"><span class="club-picker-icon" aria-hidden="true">🏛</span><select id="quick-game-club-pick" class="club-picker" data-reopen="quick-game" data-i18n-aria-label="clubPicker.aria" aria-label="The Club played for"></select></label>
-    <p class="player-stats-note" data-i18n="quickGame.explain">Two players, 8-Ball, straight into Focus Mode. Race to a number of wins, or open play with no race. You can still change the game type from the scorecards once it starts.</p>
+    <p class="player-stats-note" data-i18n="quickGame.explainGames">Two players and the game - the last one played is picked. Race to a number of wins, or open play with no race.</p>
+    <!-- the game (2026-12-09, the signed-in night test - C6: 8-Ball only, back to 8-Ball after a 9-Ball night): the last
+         one played picked (js/app.js quickGameDefaultType) -->
+    <div class="gs-chips quick-game-games" id="quick-game-games" role="radiogroup" data-i18n-aria-label="gameSheet.game" aria-label="Game">
+      <label class="gs-chip"><input type="radio" name="quick-game-type" value="8ball" checked> <span>8-Ball</span></label>
+      <label class="gs-chip"><input type="radio" name="quick-game-type" value="9ball"> <span>9-Ball</span></label>
+      <label class="gs-chip"><input type="radio" name="quick-game-type" value="10ball"> <span>10-Ball</span></label>
+      <label class="gs-chip"><input type="radio" name="quick-game-type" value="straight"> <span>Straight Pool</span></label>
+      <label class="gs-chip"><input type="radio" name="quick-game-type" value="onepocket"> <span>One Pocket</span></label>
+    </div>
     <p id="quick-game-requirement" class="new-player-name-requirement hidden"></p>
     <div class="row mode-row race-mode-row quick-game-race-row">
       <label class="race-mode-option"><input type="radio" name="quick-game-race-mode" id="quick-game-race-raceto" value="raceto" checked> <span class="inline-number-template" data-template="gameSetup.raceToWinsInline" data-input="quick-game-race-to">🏁 Race to {{n}} wins</span><input type="number" id="quick-game-race-to" class="big-number-input" min="2" max="99" value="5" inputmode="numeric"></label>
       <label class="race-mode-option"><input type="radio" name="quick-game-race-mode" id="quick-game-open-play" value="open"> <span data-i18n="quickGame.openPlay">🎱 Open play (no race)</span></label>
     </div>
-    <div class="row">
+    <!-- the names full width, in the order the cards take (Player 1 = card ①); their few suggestions under each in the
+         page's flow, so Player 2 is pushed down, never covered (C6) -->
+    <div class="row quick-game-name-row">
       <input type="text" id="quick-game-player1" maxlength="40" data-i18n-placeholder="quickGame.player1Placeholder" placeholder="Player 1" autocomplete="off">
     </div>
-    <div class="row">
+    <div class="row quick-game-name-row">
       <input type="text" id="quick-game-player2" maxlength="40" data-i18n-placeholder="quickGame.player2Placeholder" placeholder="Who are you playing against?" autocomplete="off">
     </div>
-    <div class="confirm-modal-actions">
+    <!-- ▶️ Start first, Cancel last (C6: Cancel sat above Start) -->
+    <div class="confirm-modal-actions quick-game-actions">
       <button type="button" id="btn-quick-game-start" class="btn btn-primary" disabled data-i18n="quickGame.startButton">▶️ Start</button>
       <button type="button" id="btn-quick-game-no-names" class="btn btn-ghost" data-i18n="quickGame.startWithoutNames">👤 Play Without Names</button>
       <button type="button" id="btn-quick-game-cancel" class="btn btn-ghost" data-i18n="common.cancel">Cancel</button>

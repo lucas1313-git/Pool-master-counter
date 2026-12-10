@@ -161,9 +161,12 @@ function board(opts) {
   }
   await page.click("#wizard-btn-next"); // -> who's playing
   await sleep(300);
+  // (Playing in step 3's list - the wizard's draft, on the board once Start is hit since 2026-12-09: see probe_table_ui)
+  const listed = await page.evaluate(() => [...document.querySelectorAll("#wizard-playing-list .roster-row.is-playing .roster-name")].map((n) => n.textContent.trim().replace(/\s+\d+$/, "")));
   await page.click("#wizard-btn-next"); // -> past it
   await sleep(300);
-  const wiz = await page.evaluate(() => ({ warning: !document.getElementById("wizard-playing-warning").classList.contains("hidden"), playing: JSON.parse(localStorage.getItem("poolMasterCounter.state.v2")).players.filter((p) => p.playing).map((p) => p.name) }));
+  const wiz = await page.evaluate(() => ({ warning: !document.getElementById("wizard-playing-warning").classList.contains("hidden") }));
+  wiz.playing = listed;
   const at = await step();
   check("Setup Wizard: the two added there are Playing - past \"who's playing\" with no Standby warning", wiz.playing.join() === "Kim,Jo" && !wiz.warning && at > 3, { wiz, at });
 

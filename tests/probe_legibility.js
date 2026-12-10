@@ -3,8 +3,8 @@
 //   7:1 (WCAG) and APCA Lc 75 against what they sit on (both ends of the card's gradient, and the
 //   shooter's tinted card too);
 // - score digits at least 130 CSS px tall (25 mm on an 11-inch iPad) with 4 players;
-// - no text under 14 px on the board; the label says RACE, "2 / 5" in a race; a long name stays
-//   on one line;
+// - no text under 14 px on the board; the label says RACE, "2 / 5" in a race; a long name whole,
+//   on two lines at most (since 2026-12-09: never cut);
 // - Practice (not saved): asked before it goes on (No leaves it off), then PRACTICE · NOT SAVED
 //   stays on the board; on the full page the switch is in Current Session, not above the board;
 // - 🔊 Sounds: Off - a rack won makes no sound; Wins only - the win sounds, a point in Straight
@@ -155,8 +155,15 @@ function measureContrast() {
   check("...the label says RACE, the count \"2 / 5\" in a race", /^race$/i.test(label.label) && label.value === "2 / 5", label);
   if (OUT) await page.screenshot({ path: path.join(OUT, "legible_four.png") });
   await open(board({ longName: true }));
-  const name = await page.evaluate(() => { const n = document.querySelector("#scoreboard .player-name"); return { lines: Math.round(n.getBoundingClientRect().height / parseFloat(getComputedStyle(n).lineHeight || getComputedStyle(n).fontSize)), h: Math.round(n.getBoundingClientRect().height), lh: getComputedStyle(n).lineHeight, clamp: getComputedStyle(n).webkitLineClamp }; });
-  check("...a long name stays on one line (cut with an ellipsis)", name.clamp === "1", name);
+  // (since 2026-12-09's signed-in night test - C5: whole - made smaller, then on two lines, never cut; see probe_table_ui)
+  const name = await page.evaluate(() => {
+    const n = document.querySelector("#scoreboard .player-name"), t = n.querySelector(".player-name-text") || n;
+    const r = document.createRange();
+    r.selectNodeContents(t);
+    const rects = [...r.getClientRects()].filter((x) => x.width), box = n.getBoundingClientRect();
+    return { text: t.textContent, lines: new Set(rects.map((x) => Math.round(x.top / 3))).size, inside: rects.every((x) => x.left >= box.left - 1 && x.right <= box.right + 1), px: parseFloat(getComputedStyle(n).fontSize) };
+  });
+  check("...a long name whole - on two lines at most, inside its card, " + name.px + " px", name.text === "Maximilian Alexander-Fitzgerald" && name.lines <= 2 && name.inside && name.px >= 14, name);
 
   // ---- Practice ----
   await open(board({ two: true }));

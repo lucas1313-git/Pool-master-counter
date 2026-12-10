@@ -72,6 +72,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       }, id);
       await page.evaluate(() => document.getElementById("btn-game-sheet-apply").click());
       await sleep(700);
+      // (another game with a rack in the race asks "Start a new race (0–0) or keep the score?" since 2026-12-09 - the
+      // signed-in night test, C3: the score kept, as before)
+      await page.evaluate(() => {
+        const o = document.getElementById("confirm-modal-overlay");
+        if (o && !o.classList.contains("hidden") && /Start a new race/.test(document.getElementById("confirm-modal-message").textContent)) document.getElementById("btn-confirm-modal-extra").click();
+      });
+      await sleep(300);
       return filled;
     };
     const plus = (name) => page.evaluate((name) => [...document.querySelectorAll("#scoreboard .btn-ball.plus")].find((b) => b.getAttribute("aria-label").endsWith(" for " + name)).click(), name);

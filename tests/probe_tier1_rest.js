@@ -86,10 +86,12 @@ function board(race) {
     await sleep(500);
     const after = await rows();
     const said = await pg.evaluate(() => (document.getElementById("page-toast") || {}).textContent || "");
-    const q = await pg.evaluate((k) => { const s = JSON.parse(localStorage.getItem(k)); return s.queue.map((id) => s.players.find((p) => p.id === id).name); }, STATE);
+    // (since 2026-12-09's signed-in night test - C3 - step 3 is a draft: the board changes at 🎱 Start Game; the
+    // summary below says Bob is next - see probe_table_ui)
+    const q = await pg.evaluate((k) => { const s = JSON.parse(localStorage.getItem(k)); return s.players.filter((p) => p.playing).map((p) => p.name); }, STATE);
     await shot(pg, "t1-01-wizard-seat");
-    check("the wizard (Winner Stays, Ann and Bob seated): Cy's Standby tapped - Cy plays, Bob first in line, “" + said.trim() + "” - " + after.join(", ") + " (line " + q.join(", ") + ")",
-      after.some((r) => /^Cy.*:Playing$/.test(r)) && after.some((r) => /^Bob.*:Standby$/.test(r)) && q[0] === "Bob" && /Cy plays; Bob is first in line/.test(said), { before, after, q, said });
+    check("the wizard (Winner Stays, Ann and Bob seated): Cy's Standby tapped - Cy plays, Bob first in line, “" + said.trim() + "” - " + after.join(", ") + " (the board, till Start: " + q.join(", ") + ")",
+      after.some((r) => /^Cy.*:Playing$/.test(r)) && after.some((r) => /^Bob.*:Standby$/.test(r)) && q.join(",") === "Ann,Bob" && /Cy plays; Bob is first in line/.test(said), { before, after, q, said });
     check("...its buttons a finger's size: " + size.join("x"), size[0] >= 100 && size[1] >= 44, size);
     for (let i = 0; i < 5; i++) {
       const on5 = await pg.evaluate(() => !document.getElementById("wizard-step-5").classList.contains("hidden"));

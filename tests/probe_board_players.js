@@ -187,8 +187,15 @@ function teamPoints() {
   r = await rows();
   s = await st();
   const nextUp = await page.evaluate(() => document.getElementById("board-status").textContent);
-  check("...🏠 Gone home on Jo: out of the line (Zed #1 now), still on the roster - " + JSON.stringify(r.map((x) => [x.name, x.where, x.playing])),
-    r.find((x) => x.name === "Jo").where === "🏠 gone home" && r.find((x) => x.name === "Jo").playing === "↩ Back" && r.find((x) => x.name === "Zed").where === "#1 in line" && s.players.some((p) => p.name === "Jo" && p.away) && !/Jo/.test(nextUp.replace(/Next up:.*?Zed/, "")), { r, nextUp });
+  // (out of the live sheet unless searched since 2026-12-09 - the signed-in night test, C8: "🏠 1 gone home - type their
+  // name to find them"; typed, Jo is there with ↩ Back - see probe_table_ui)
+  const goneNote = await page.evaluate(() => (document.querySelector("#players-sheet-list .players-sheet-gone-note") || {}).textContent || "");
+  check("...🏠 Gone home on Jo: out of the line (Zed #1 now) and out of the sheet (“" + goneNote + "”), still on the roster - " + JSON.stringify(r.map((x) => [x.name, x.where, x.playing])),
+    !r.some((x) => x.name === "Jo") && /1 gone home/.test(goneNote) && r.find((x) => x.name === "Zed").where === "#1 in line" && s.players.some((p) => p.name === "Jo" && p.away) && !/Jo/.test(nextUp.replace(/Next up:.*?Zed/, "")), { r, nextUp, goneNote });
+  await page.type("#players-sheet-add-name", "Jo");
+  await sleep(300);
+  r = await rows();
+  check("...“Jo” typed in the box: Jo there - 🏠 gone home, ↩ Back", r.find((x) => x.name === "Jo") && r.find((x) => x.name === "Jo").where === "🏠 gone home" && r.find((x) => x.name === "Jo").playing === "↩ Back", r);
   await rowBtn("Jo", ".btn-playing");
   await sleep(400);
   r = await rows();

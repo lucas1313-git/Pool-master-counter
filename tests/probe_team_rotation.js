@@ -85,6 +85,12 @@ function board(names, extra) {
     if (winnerStays !== undefined) await page.evaluate((on) => { const c = document.getElementById("gs-winner-stays"); if (c.checked !== on) c.click(); }, winnerStays);
     await page.evaluate(() => document.getElementById("btn-game-sheet-apply").click());
     await sleep(900);
+    // (another game or Teams with racks in the race asks "Start a new race (0–0) or keep the score?" since 2026-12-09 -
+    // the signed-in night test, C3: the score kept, as before)
+    if (await page.evaluate(() => { const o = document.getElementById("confirm-modal-overlay"); return !!o && !o.classList.contains("hidden") && /Start a new race/.test(document.getElementById("confirm-modal-message").textContent); })) {
+      await page.evaluate(() => document.getElementById("btn-confirm-modal-extra").click());
+      await sleep(900);
+    }
   };
   const look = () => page.evaluate(() => {
     const s = JSON.parse(localStorage.getItem("poolMasterCounter.state.v2"));
