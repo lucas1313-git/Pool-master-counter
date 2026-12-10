@@ -132,7 +132,8 @@ async function signUpConfirmed(name, email) {
     const kaylaP = await add(olive, joe.id, { name: "Kayla", email: "kayla.identity@example.com" });
     const dee = await add(olive, joe.id, { name: "Dee", email: "dee@example.com" });
     const bo = await add(olive, joe.id, { name: "Bo" });
-    const ts = (min) => new Date(Date.now() - 86400000 + min * 60000).toISOString();
+    // (dated after the Club was made - 2026-12-09, A2: a game from before it exists is refused - a second apart)
+    const ts = (n) => new Date(Date.now() + n * 1000).toISOString();
     for (const [w, l, m] of [[kaylaP, bo, 1], [dee, bo, 2]]) {
       const g = await olive("POST", "/spaces/" + joe.id + "/games", { ts: ts(m), gameType: "8ball", winners: [w], losers: [l] });
       if (g.status !== 201) throw new Error("game: " + JSON.stringify(g));

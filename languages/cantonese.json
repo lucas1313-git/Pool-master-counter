@@ -4895,6 +4895,8 @@
   "contactSheet.shareHelp": "佢哋會連埋電郵同電話加入嗰個球會嘅球員名單，佢哋嘅紀錄會跟住佢哋。",
   "contactSheet.shareNoClubs": "你仲未管理任何可以分享嘅球會。",
   "contactSheet.sharedToast": "已分享去 {{club}}：加咗 {{added}} 個，{{already}} 個已經喺度。",
+  "contactSheet.sharedAsked": "已經請 {{names}} 先接受 {{club}}。",
+  "contactSheet.sharedWaiting": "{{names}} 未分享：仲等緊佢接受你球會嘅位置。",
   "club.addedToClub": "{{name}} 而家喺 {{club}} 嘅球員名單入面。",
   "contactSheet.managersOnly": "只有球會嘅管理員先睇到佢嘅聯絡表。",
   "contactSheet.addTitle": "➕ 加一個球員",

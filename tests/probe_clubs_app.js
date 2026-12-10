@@ -737,7 +737,9 @@ const byName = (list, n) => list.find((p) => p.name === n) || {};
     const sharedToast = await until(() => a1.evaluate(() => { const t = document.getElementById("page-toast").textContent; return /Shared with/.test(t) && t; }), 15000, 200);
     const billAfter = await roster(A, bill), barAfter = await roster(A, barNight);
     check("...“" + sharedToast + "” - on Bill's Club's roster as the same players as in Bar Night (Dana: C's Club's too)",
-      /Shared with Bill's Club: 3 added, 0 already there\./.test(sharedToast || "") && ["Dana", "Zed", "Nia"].every((n) => byName(billAfter, n).playerId && byName(billAfter, n).playerId === byName(barAfter, n).playerId) && byName(billAfter, "Dana").playerId === dana.playerId, { sharedToast, billAfter });
+      // (2026-12-09, A6: Dana's place in Bar Night waits for her Accept - she plays at C's Club, which Ann doesn't run - so
+      // she isn't Ann's to share by id: found by the sheet's email and phone instead, she's asked for Bill's Club too)
+      /Shared with Bill's Club: 2 added, 0 already there\. Asked Dana to accept Bill's Club first\./.test(sharedToast || "") && ["Dana", "Zed", "Nia"].every((n) => byName(billAfter, n).playerId && byName(billAfter, n).playerId === byName(barAfter, n).playerId) && byName(billAfter, "Dana").playerId === dana.playerId, { sharedToast, billAfter });
     await a1.evaluate(() => { document.querySelector('#contact-sheet-list li[data-name="Luc"] input[type=checkbox]').click(); });
     await a1.click("#btn-contact-sheet-share-club");
     await until(() => a1.evaluate(() => !!document.getElementById("club-dialog-overlay")), 10000, 200);

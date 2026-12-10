@@ -33368,7 +33368,7 @@
   // this device is in, then any - only when the name is one player's), else with this sheet's email and phone (the
   // same email and phone as a known player is them - decision 1; else a new player). There already: counted, left.
   function contactSheetShareRun(target, names, m) {
-    var added = 0, already = 0, failed = null, lost = [];
+    var added = 0, already = 0, failed = null, lost = [], asked = [], waiting = [];
     var idFor = function (name) {
       var k = clubKey(name), lists = [], shown = contactSheetClubShown(), sp = clubSpaceNow();
       if (shown) lists.push(shown.players);
@@ -33385,7 +33385,9 @@
       return null;
     };
     var counted = function (r) {
-      added++;
+      // (⏳ a player of a Club this manager doesn't run: asked there, not added - A6)
+      if (r && r.pending) asked.push(r.player.name);
+      else added++;
       trackAction("club_player_added", { choice: r.matched, via: "shared" });
     };
     names.reduce(function (p, name) {
@@ -33397,6 +33399,16 @@
         return clubApi().addPlayer(body, target.id).then(counted, function (e) {
           // (another player there has that name: there already)
           if (e && e.status === 409 && e.code === "conflict") { already++; return; }
+          // (⏳ by id, someone whose place here still waits for their Accept - A6, 2026-12-09: no longer this manager's
+          // to see; with the sheet's email AND phone the server finds them and asks them for that Club too, else left)
+          if (e && e.status === 404 && body.playerId) {
+            var byContact = clubNewPlayerBody(name);
+            if (!byContact.email || !byContact.phone) { waiting.push(body.name); return; }
+            return clubApi().addPlayer(byContact, target.id).then(counted, function (e2) {
+              if (e2 && e2.status === 409 && e2.code === "conflict") { already++; return; }
+              waiting.push(body.name);
+            });
+          }
           // (an email or a phone the server's checks don't take: shared without it)
           if (e && e.code === "invalid_input" && (e.field === "email" || e.field === "phone") && !body.playerId) {
             lost.push(body.name);
@@ -33409,7 +33421,9 @@
       clubMine.at = 0;
       var words = T("contactSheet.sharedToast", { club: target.name, added: added, already: already });
       if (lost.length) words += " " + T("club.contactsDropped", { names: lost.join(", ") });
-      showToast(failed ? words + " " + cloudErrorText(failed) : words, failed || lost.length ? "⚠️ " : "🏛 ");
+      if (asked.length) words += " " + T("contactSheet.sharedAsked", { names: asked.join(", "), club: target.name });
+      if (waiting.length) words += " " + T("contactSheet.sharedWaiting", { names: waiting.join(", ") });
+      showToast(failed ? words + " " + cloudErrorText(failed) : words, failed || lost.length || waiting.length ? "⚠️ " : "🏛 ");
     });
   }
 
