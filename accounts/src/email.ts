@@ -254,39 +254,107 @@ export function passwordResetEmail(to: string, link: string): EmailMessage {
 // session name, no requester or inviter name): anyone can create a session with any name and make these
 // go out from our address, so a name could be a phishing line. They only say where to look.
 
-export function managerRequestEmail(to: string, link: string, asSiteManager: boolean): EmailMessage {
-  const title = 'A manager request is waiting';
+/**
+ * "Hello Zoe," - the recipient's OWN account name, only when the address already has a confirmed account (the name was
+ * typed by whoever owns the address, never by a third party - 2026-12-09, the signed-in night test: "Greet by name");
+ * otherwise "Hello,". The caller passes null for anyone else. What can't be in a greeting is taken out (control, bidi
+ * and invisible characters), and it's cut at 60 characters.
+ */
+export function greeting(ownName: string | null | undefined): string {
+  const name =
+    typeof ownName === 'string'
+      ? Array.from(
+          ownName
+            .normalize('NFC')
+            .replace(/[\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, '')
+            .replace(/\s+/g, ' ')
+            .trim(),
+        )
+          .slice(0, 60)
+          .join('')
+          .trim()
+      : '';
+  return name ? `Hello ${name},` : 'Hello,';
+}
+
+/** "Club № C-000042" - the Club's number, made by the server (never its name: anyone can name a Club anything). */
+function clubNumber(serial: string | null): string {
+  return serial ? `Club № ${serial}` : 'a Club';
+}
+
+/** A role in the server's own words (2026-12-09, the signed-in night test: "invitations say nothing: no role"). */
+const ROLE_WORDS: Readonly<Record<'player' | 'starter' | 'manager', string>> = {
+  player: "as a player: you'll follow its board, its games and its Leaderboard",
+  starter: "as a 🎱 game starter: you'll start and score its games",
+  manager: "as a manager: you'll help run it - its players, invitations and games",
+};
+
+/**
+ * "A manager request is waiting" - and, since 2026-12-09, "a game starter request" (kind 'starter': a player asked to
+ * start and score the Club's games; the owner hears of it, its managers may answer it too). Its Club's number, the role
+ * asked for, the way to the management page; the recipient greeted by their own account name.
+ */
+export function managerRequestEmail(
+  to: string,
+  link: string,
+  asSiteManager: boolean,
+  o: { serial?: string | null; kind?: 'manager' | 'starter'; ownName?: string | null } = {},
+): EmailMessage {
+  const starter = o.kind === 'starter';
+  const club = clubNumber(o.serial ?? null);
+  const title = starter ? 'A game starter request is waiting' : 'A manager request is waiting';
+  const wants = starter ? 'to become a 🎱 game starter: someone who starts and scores its games' : 'to become a manager';
   const lines = [
     asSiteManager
-      ? 'Someone asked to become a manager of a Pool Master Counter Club. As a site manager, you can approve or deny it.'
-      : 'Someone asked to become a manager of one of your Pool Master Counter Clubs. You can approve or deny it.',
-    'Sign in and open the management page to see who it is.',
+      ? `A member of ${club} on Pool Master Counter asked ${wants}. As a super manager, you can approve or deny it.`
+      : `A member of your ${club} on Pool Master Counter asked ${wants}. You can approve or deny it${starter ? ' - so can its managers' : ''}.`,
+    'Sign in and open the management page to see who it is: the request waits under "Waiting for an answer" on the Club\'s page.',
   ];
   const after = "If you don't recognise the request, deny it - nothing changes until someone approves it.";
+  const hello = greeting(o.ownName);
   return {
     kind: 'manager-request',
     to,
-    subject: 'A manager request is waiting - Pool Master Counter',
-    text: `Hi,\n\n${lines.join('\n\n')}\n\n${link}\n\n${after}\n\nPool Master Counter`,
-    html: layout(title, 'Hi,', lines, 'Open the management page', link, after),
+    subject: `${title} (${club}) - Pool Master Counter`,
+    text: `${hello}\n\n${lines.join('\n\n')}\n\n${link}\n\n${after}\n\nPool Master Counter`,
+    html: layout(title, hello, lines, 'Open the management page', link, after),
     link,
   };
 }
 
-export function spaceInviteEmail(to: string, link: string): EmailMessage {
-  const title = "You're invited to a Club";
-  // (2026-12-07: an invitation becomes a membership as soon as its address signs in - "add directly")
-  const lines = [
-    'Someone invited this email address to a Club on Pool Master Counter (a pool scoreboard).',
-    'Sign in - or create an account - with this address and confirm it: you are in the Club then. The management page shows it, and you can leave it there.',
-  ];
+/**
+ * "You're invited to a Club" (2026-12-09, the signed-in night test: every invitation read "Someone invited this email
+ * address to a Club…", and "you are in the Club then" even for a manager, who must press Accept). Now: the Club's number,
+ * the role in the server's words, who invited (their role there: "the owner of", "a manager of", a super manager - never
+ * their name, which they typed themselves), and what to do - a player is in as soon as they sign in; a game starter or
+ * a manager presses Accept on Manage Clubs. The recipient is greeted by their own account name when the address has a
+ * confirmed account. Still no text a third party typed: no Club name, no inviter name (the anti-phishing rule above).
+ */
+export function spaceInviteEmail(
+  to: string,
+  link: string,
+  o: { serial?: string | null; role?: 'player' | 'starter' | 'manager'; by?: 'owner' | 'manager' | 'super'; ownName?: string | null } = {},
+): EmailMessage {
+  const role = o.role ?? 'player';
+  const club = clubNumber(o.serial ?? null);
+  const title = `You're invited to ${club}`;
+  const invited =
+    o.by === 'owner' || o.by === 'manager'
+      ? `${o.by === 'owner' ? 'The owner' : 'A manager'} of ${club} on Pool Master Counter (a pool scoreboard) invited this email address to join it, ${ROLE_WORDS[role]}.`
+      : `${o.by === 'super' ? 'A super manager of Pool Master Counter' : 'Someone'} invited this email address to ${club} on Pool Master Counter (a pool scoreboard), ${ROLE_WORDS[role]}.`;
+  const todo =
+    role === 'player'
+      ? "Sign in - or create an account - with this address and confirm it: you're in as soon as you sign in. Manage Clubs shows it, and you can leave it there."
+      : 'Sign in - or create an account - with this address and confirm it, then press Accept under "Invitations for you" on Manage Clubs. Nothing changes until you accept.';
+  const lines = [invited, todo];
   const after = "If you weren't expecting this, ignore this email: nothing happens unless you sign in with this address. This invitation works for 14 days.";
+  const hello = greeting(o.ownName);
   return {
     kind: 'space-invite',
     to,
-    subject: "You're invited to a Club - Pool Master Counter",
-    text: `Hi,\n\n${lines.join('\n\n')}\n\n${link}\n\n${after}\n\nPool Master Counter`,
-    html: layout(title, 'Hi,', lines, 'Open the management page', link, after),
+    subject: `${title} - Pool Master Counter`,
+    text: `${hello}\n\n${lines.join('\n\n')}\n\n${link}\n\n${after}\n\nPool Master Counter`,
+    html: layout(title, hello, lines, 'Open Manage Clubs', link, after),
     link,
   };
 }

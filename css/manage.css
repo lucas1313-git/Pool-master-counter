@@ -315,3 +315,32 @@ li.flag-reviewed .all-flag-words { color: var(--text-dim); }
 a.flag-see { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; color: var(--accent); text-underline-offset: 3px; }
 .all-trail { margin: 4px 0 0; }
 label.all-reviewed { margin: 4px 0 8px; }
+/* compact one-line roster rows (2026-12-09, the signed-in night test: "roster cards are 172 px tall"): the name and its
+   badges, the rating line and Edit… / Merge… on one line where they fit; what opens under a row takes the whole width */
+ul.rows.roster { gap: 6px; }
+ul.rows.roster > li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; padding: 6px 10px; }
+ul.rows.roster > li > .row-main { flex: 0 1 auto; }
+ul.rows.roster > li > .row-sub { flex: 1 1 10em; }
+ul.rows.roster > li > .row-actions { margin-left: auto; gap: 6px; }
+ul.rows.roster > li > .row-actions button.small-btn { min-height: 40px; }
+ul.rows.roster > li > :is(form, .confirm, .link-request, .contact, div:not(.row-main):not(.row-sub):not(.row-actions)) { flex-basis: 100%; }
+ul.rows.roster .row-title { font-size: 1.02rem; }
+/* 🎉 a new membership (E4.2) and "ask a manager" (E6.2) */
+.joined-card { margin: 0 0 14px; padding: 12px 14px; border-radius: 12px; border: 2px solid var(--accent); background: rgba(232, 185, 35, 0.12); display: grid; gap: 8px; }
+.joined-line { margin: 0; font-size: 1.12rem; font-weight: 800; }
+.not-on-roster { color: var(--accent); font-weight: 700; }
+.my-request p { margin: 0 0 6px; }
+/* 👥 Every player as a table (E8.2): compact, sortable by its headings, off-roster Clubs greyed; scrolls sideways on a phone */
+.all-filters { gap: 8px 16px; margin: 6px 0 8px; }
+.all-filter { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
+.all-table-wrap { overflow-x: auto; }
+table.all-players { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+table.all-players th, table.all-players td { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+table.all-players th { white-space: nowrap; }
+table.all-players .all-num { text-align: right; font-variant-numeric: tabular-nums; }
+table.all-players .all-name { font-weight: 800; }
+table.all-players .all-clubs .small-btn { margin: 0 4px 4px 0; min-height: 36px; }
+table.all-players .all-clubs .small-btn.off { opacity: 0.5; text-decoration: line-through; }
+table.all-players .all-contact, table.all-players .all-added { overflow-wrap: anywhere; min-width: 8em; }
+button.all-sort { font-weight: 800; color: inherit; padding: 0; min-height: 36px; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

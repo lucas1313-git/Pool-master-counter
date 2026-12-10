@@ -363,7 +363,8 @@ async function signIn(u) {
     check("Pete's list: the Club - Player, 2 members", rows.length === 1 && rows[0].role === "Player" && /2 members/.test(rows[0].sub), rows);
     await openSession(p, SNAME);
     st = await panelState(p);
-    check("Pete opens it: “You can see this Club's games and scores, but not change them.”, Ask to be a manager, Leave this Club… - the players, sessions and Leaderboard; no members, code, invitations, contacts or settings", /can see this Club's games and scores, but not change them/.test(st.you) && st.youButtons.join() === "Ask to be a manager,Leave this Club…" && st.blocks.join() === "you,roster,sessions,leaderboard", st);
+    // (2026-12-09, E5/E6.2: "Ask to be a 🎱 game starter" beside "Ask to be a manager"; off the player list: "ask a manager")
+    check("Pete opens it: “You can see this Club's games and scores, but not change them.”, “…not on this Club's player list - ask a manager…”, Ask to be a 🎱 game starter, Ask to be a manager, Leave this Club… - the players, sessions and Leaderboard; no members, code, invitations, contacts or settings", /can see this Club's games and scores, but not change them/.test(st.you) && /not on this Club's player list - ask a manager/.test(st.you) && st.youButtons.join() === "Ask to be a 🎱 game starter,Ask to be a manager,Leave this Club…" && st.blocks.join() === "you,roster,sessions,leaderboard", st);
     if (OUT) await shot(p, "player_session");
     const forced = await p.evaluate((id) => fetch("/api/account/spaces/" + id + "/invite-code", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then((r) => r.status), SPACE);
     check("…a player forcing a new invite code through the API: 403", forced === 403, forced);
@@ -480,17 +481,19 @@ async function signIn(u) {
       await sleep(100);
     }
     check("invite by email - an account, no account, a member: the same words each time (“Invitation saved for 14 days…”)", inviteWords.every((w) => w === "Invitation saved for 14 days. We'll email that address; whoever signs in with it is in the Club.") && new Set(inviteWords).size === 1, inviteWords);
-    check("…the field emptied, the email nowhere on the page", !(await o.$eval("#sp-invite-email", (i) => i.value)) && !(await o.evaluate((e) => document.body.textContent.includes(e), "nobody.e2e@example.com")));
+    // (2026-12-09, E4.3: whoever typed an address sees it in full under "Invitations waiting" - kept on their own device
+    // only; the database keeps the hash and the masked hint)
+    check("…the field emptied; the address typed only under “Invitations waiting”", !(await o.$eval("#sp-invite-email", (i) => i.value)) && (await o.evaluate((e) => [...document.querySelectorAll("#spaceCard [data-block=invite] li .row-title")].some((t) => t.textContent === e), "nobody.e2e@example.com")));
     st = await panelState(o);
-    check("…“Invitations waiting”: three, by their hints (n***@example.com...), Take back…", st.invites.length === 3 && st.invites.every((x) => /\*\*\*@example\.com/.test(x.title) && x.buttons.join() === "Take back…"), st.invites);
+    check("…“Invitations waiting”: three, by the full addresses this device typed, Take back…", st.invites.length === 3 && st.invites.map((x) => x.title).sort().join() === [ivy.email, "nobody.e2e@example.com", pete.email].sort().join() && st.invites.every((x) => x.buttons.join() === "Take back…"), st.invites);
     check("…an email to each address, its link /manage (nothing for the page to tell apart)", (await outbox("nobody.e2e@example.com")).some((x) => x.kind === "space-invite" && /\/manage$/.test(x.link)) && (await outbox(ivy.email)).some((x) => x.kind === "space-invite"));
     await type(o, "#sp-invite-email", "not an email");
     await o.click("#spaceCard [data-block=invite] button[type=submit]");
     s = await waitText(o, "#sp-invite-email-error", /email address/);
     check("…a bad address: under the field, nothing sent", s === "Enter an email address like name@example.com.", s);
-    const nobodyHint = st.invites.find((x) => /^n\*\*\*/.test(x.title)).title;
+    const nobodyHint = st.invites.find((x) => x.title === "nobody.e2e@example.com").title;
     await clickRow(o, "invite", nobodyHint, "Take back…");
-    check("Take back…: asks first - “Take back the invitation for n***@example.com? Its link stops working.”", (await confirmText(o)) === "Take back the invitation for " + nobodyHint + "? Its link stops working.", await confirmText(o));
+    check("Take back…: asks first - “Take back the invitation for nobody.e2e@example.com? Its link stops working.”", (await confirmText(o)) === "Take back the invitation for " + nobodyHint + "? Its link stops working.", await confirmText(o));
     await confirmYes(o);
     s = await blockNote(o, "invite", /taken back/);
     check("…“Invitation taken back.” - two left", s === "Invitation taken back." && (await panelState(o)).invites.length === 2, s);
@@ -826,7 +829,8 @@ async function signIn(u) {
     await openSession(iv, NAME2);
     // (Ivy is a manager now: Leave this Club… is still hers)
     await clickButton(iv, "#spaceCard [data-block=you]", "Leave this Club…");
-    check("Leave this Club…: asks first", /^Leave Tuesday Night 8-Ball\? To come back you'll need the invite code or a new invitation\.$/.test(await confirmText(iv)), await confirmText(iv));
+    // (what leaving does to one's games, said first - E6.1, 2026-12-09)
+    check("Leave this Club…: asks first - the games stay, the board goes", /^Leave Tuesday Night 8-Ball\? Your games there stay in its history and in your rating; you'll stop seeing its board\. To come back you'll need the invite code or a new invitation\.$/.test(await confirmText(iv)), await confirmText(iv));
     await confirmYes(iv);
     s = await waitText(iv, "#status", /You've left/);
     check("…“You've left <the session>.” - back on the list, not in it", s === "You've left " + NAME2 + "." && !(await listRows(iv)).some((x) => x.name === NAME2), s);

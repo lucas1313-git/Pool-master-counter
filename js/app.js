@@ -6137,7 +6137,7 @@
       if (canReorder) {
         var dragHandle = document.createElement("button");
         dragHandle.type = "button";
-        dragHandle.className = "roster-drag-handle";
+        dragHandle.className = "roster-drag-handle cloud-change";
         dragHandle.setAttribute("aria-label", T("players.dragToReorder", { name: p.name }));
         dragHandle.textContent = "⠿";
         row.appendChild(dragHandle);
@@ -6154,7 +6154,7 @@
 
       var editRatingBtn = document.createElement("button");
       editRatingBtn.type = "button";
-      editRatingBtn.className = "roster-edit-rating-btn";
+      editRatingBtn.className = "roster-edit-rating-btn cloud-change";
       editRatingBtn.setAttribute("aria-label", T("common.editRatingFor", { name: p.name }));
       editRatingBtn.textContent = "✏️";
       editRatingBtn.addEventListener("click", function () {
@@ -6164,7 +6164,7 @@
 
       var playBtn = document.createElement("button");
       playBtn.type = "button";
-      playBtn.className = "btn-playing" + (p.playing ? " is-on" : "");
+      playBtn.className = "btn-playing cloud-change" + (p.playing ? " is-on" : "");
       playBtn.textContent = T(p.playing ? "players.playing" : "players.standby");
       playBtn.addEventListener("click", function () {
         togglePlaying(p.id);
@@ -6173,7 +6173,7 @@
 
       if (showTeamToggle && (p.playing || (p.teamId && effectiveTeamQueue().indexOf(p.teamId) !== -1))) {
         var toggle = document.createElement("div");
-        toggle.className = "team-toggle";
+        toggle.className = "team-toggle cloud-change";
         TEAM_IDS.slice(0, teamLettersShown()).forEach(function (teamId) {
           var btn = document.createElement("button");
           btn.type = "button";
@@ -6212,7 +6212,7 @@
 
       var removeBtn = document.createElement("button");
       removeBtn.type = "button";
-      removeBtn.className = "roster-remove";
+      removeBtn.className = "roster-remove cloud-change";
       removeBtn.setAttribute("aria-label", T("aria.removePlayer", { name: p.name }));
       removeBtn.textContent = "×";
       removeBtn.addEventListener("click", function () {
@@ -9040,9 +9040,10 @@
     var notGuest = function () { return !document.body.classList.contains("network-guest-mode") && !cloudViewOnly(); };
     return [
       { key: "menu.secPlay", items: [
-        { icon: "▶️", key: "menu.newGame", primary: true, when: notGuest, run: function () { closeBoardMenu(); openQuickGameModal(); } },
-        { icon: "⏹", key: "menu.stopRace", feature: "raceTools", when: canStopRace, run: function () { openStopSheet("race"); } },
-        { icon: "✏️", key: "menu.fixScore", feature: "fixScore", when: canFixScores, run: openFixScoreSheet },
+        // (☁️ a player of a Club: ▶️ New game says who scores here first - E5.3, 2026-12-09)
+        { icon: "▶️", key: "menu.newGame", primary: true, when: function () { return !document.body.classList.contains("network-guest-mode"); }, run: function () { closeBoardMenu(); newGameOrExplain(); } },
+        { icon: "⏹", key: "menu.stopRace", feature: "raceTools", change: true, when: canStopRace, run: function () { openStopSheet("race"); } },
+        { icon: "✏️", key: "menu.fixScore", feature: "fixScore", change: true, when: canFixScores, run: openFixScoreSheet },
         { icon: "👥", key: "menu.players", children: [
           { icon: "👥", key: "menu.playersRoster", feature: "fullPage", run: panel("players-panel") },
           { icon: "↕️", key: "menu.arrange", feature: "boardExtras", run: function () { closeBoardMenu(); setArrangeMode(true); } },
@@ -9071,7 +9072,7 @@
           { icon: "🧊", key: "menu.night3d", feature: "night3d", run: panel("night-3d-panel") }
         ] },
         // (tonight in one sheet: the standings, the MVP, Share)
-        { icon: "🌙", key: "menu.endNight", feature: "endNight", run: openEndNight }
+        { icon: "🌙", key: "menu.endNight", feature: "endNight", change: true, run: openEndNight }
       ] },
       { key: "menu.secVideo", items: [
         { icon: "📷", key: "menu.camera", feature: "camera", run: click("btn-open-camera-wizard-header") },
@@ -9148,6 +9149,8 @@
     var btn = document.createElement("button");
     btn.type = "button";
     btn.className = "board-menu-row" + (it.primary ? " is-primary" : "") + (it.children || it.page ? " has-children" : "");
+    // (what would change the Club: gone on a player's device - E1)
+    if (it.change) li.className = "cloud-change";
     btn.dataset.menuKey = it.key;
     btn.textContent = it.icon + " " + T(it.key);
     btn.addEventListener("click", function () {
@@ -9882,19 +9885,21 @@
         name.appendChild(gone);
       }
       li.appendChild(name);
+      // (☁️ a player's device in a Club: the sheet reads - "Playing" as a plain tag, no button - E1, 2026-12-09)
+      if (p.playing) li.appendChild(clubText("span", "players-sheet-where cloud-view-show", T("players.playing")));
       // (2026-12-08, the UX test: "Standby" read as "out" - with Winner Stays, a waiting player's button says what it
       // does - ⬆ Next up - and 🏠 Gone home takes them out of the line for the night, results kept; ↩ Back undoes it)
       var winnerStays = !teams && !quickCounterMode && !!state.currentGame.queueEnabled;
       var playBtn = document.createElement("button");
       playBtn.type = "button";
-      playBtn.className = "btn-playing" + (p.playing ? " is-on" : "");
+      playBtn.className = "btn-playing cloud-change" + (p.playing ? " is-on" : "");
       playBtn.textContent = p.away ? T("playersSheet.back") : p.playing ? T("players.playing") : winnerStays && at > 0 ? T("playersSheet.nextUp") : T("players.standby");
       playBtn.addEventListener("click", function () { togglePlaying(p.id); });
       li.appendChild(playBtn);
       if (winnerStays && !p.playing && !p.away) {
         var homeBtn = document.createElement("button");
         homeBtn.type = "button";
-        homeBtn.className = "btn-gone-home";
+        homeBtn.className = "btn-gone-home cloud-change";
         homeBtn.textContent = T("playersSheet.goneHome");
         homeBtn.addEventListener("click", function () { sendHome(p.id); });
         li.appendChild(homeBtn);
@@ -9902,7 +9907,7 @@
       // who plays with whom: the team letters, as in the Players section
       if (teams && (p.playing || (p.teamId && effectiveTeamQueue().indexOf(p.teamId) !== -1))) {
         var toggle = document.createElement("div");
-        toggle.className = "team-toggle";
+        toggle.className = "team-toggle cloud-change";
         TEAM_IDS.slice(0, lettersShown).concat(newTeam ? [newTeam] : []).forEach(function (teamId) {
           var btn = document.createElement("button");
           btn.type = "button";
@@ -10245,6 +10250,12 @@
     line.textContent = user ? T("acctMenu.signedInAs", { who: user.name || user.email }) : "";
     document.getElementById("account-menu-signin").classList.toggle("hidden", user !== null);
     document.getElementById("account-menu-signout").classList.toggle("hidden", !user);
+    // (signed out: only 🔑 Sign in and ✨ Create an account - E6.3)
+    document.getElementById("account-menu-signup").classList.toggle("hidden", user !== null);
+    ["account-menu-see", "account-menu-manage", "account-menu-invite", "account-menu-security", "account-menu-storage"].forEach(function (id) {
+      var item = document.getElementById(id);
+      if (item) item.classList.toggle("signed-out-hidden", user === null);
+    });
   }
   // 🚪 Sign out: asked first; this device keeps everything it holds (a Club's changes wait here for the next sign-in)
   function accountMenuSignOut() {
@@ -10256,7 +10267,14 @@
         accountMenuUser = null;
         cloudAccount = null;
         showAccountCorner(false); // (signed out: 🔑 Sign in in the corner)
-        showToast(T("acctMenu.signedOut"), "🚪 ");
+        // (☁️ a player's device - nothing of its own waiting to go up: back to its own scoreboard, the Club's board gone
+        // with the account; E6.3, 2026-12-09, the signed-in night test: "after signing out, the phone keeps the Club's
+        // board and the account menu items")
+        if (cloudViewOnly() && !(window.PMCCloud.status().pending > 0)) {
+          window.PMCCloud.goLocal();
+          renderAll();
+          showToast(T("acctMenu.signedOutLocal"), "🚪 ");
+        } else showToast(T("acctMenu.signedOut"), "🚪 ");
         renderOnlinePanel(true);
       }, function (e) { showToast(cloudErrorText(e), "⚠️ "); });
     });
@@ -10265,6 +10283,7 @@
   function renderAccountMenu() {
     drawAccountMenuUser();
     document.getElementById("account-menu-signin").setAttribute("href", "/signin?next=" + encodeURIComponent(location.pathname));
+    document.getElementById("account-menu-signup").setAttribute("href", "/signup?next=" + encodeURIComponent(location.pathname));
     // (🛡 Site admin for a super manager - /me's superManager; 2026-12-09, the signed-in night test: "one home for the
     // super admin")
     var admin = document.getElementById("account-menu-admin");
@@ -10614,6 +10633,74 @@
     }, true);
   }
 
+  // ---- 🎉 "You joined Le Bar du Coin as a player" (E4.2) ----
+  // (2026-12-09, the signed-in night test: "joining while signed in happens silently" - an invitation became a
+  // membership with nothing said): once per membership and device (shared with /manage's own card), a card on the board
+  // after a new membership - GET /spaces's joinedAt, the last 7 days, not a Club I own: 🏛 Follow its board, 🏆
+  // Leaderboard. A device that plays for no Club yet and has nothing of its own to lose follows that Club at once (once);
+  // the card comes after the switch's reload.
+  var CLUB_JOINED_SEEN_KEY = "pmcClub.joinedSeen.v1", CLUB_AUTO_PICKED_KEY = "pmcClub.autoPicked.v1";
+  function clubSeenList(key) {
+    try {
+      var v = JSON.parse(localStorage.getItem(key) || "[]");
+      return Array.isArray(v) ? v.filter(function (x) { return typeof x === "string"; }) : [];
+    } catch (e) { return []; }
+  }
+  function clubSeenAdd(key, item) {
+    try { localStorage.setItem(key, JSON.stringify(clubSeenList(key).concat([item]).slice(-50))); } catch (e) {}
+  }
+  function clubJoinedCard() {
+    if (!cloudReady() || !accountsHere) return;
+    barAccount().then(function (acct) {
+      if (!acct || !acct.user) return;
+      var weekAgo = Date.now() - 7 * 86400000;
+      var fresh = (acct.spaces || []).filter(function (sp) { return sp.role !== "owner" && typeof sp.joinedAt === "number" && sp.joinedAt > weekAgo; })
+        .sort(function (a, b) { return b.joinedAt - a.joinedAt; });
+      if (!fresh.length) return;
+      var sp = fresh[0], key = sp.id + ":" + sp.joinedAt;
+      if (!cloudIsOnline() && deviceHasNothingToLose() && clubSeenList(CLUB_AUTO_PICKED_KEY).indexOf(key) === -1) {
+        clubSeenAdd(CLUB_AUTO_PICKED_KEY, key);
+        chooseClub(sp.id, "");
+        return;
+      }
+      if (clubSeenList(CLUB_JOINED_SEEN_KEY).indexOf(key) !== -1) return;
+      clubSeenAdd(CLUB_JOINED_SEEN_KEY, key);
+      showClubJoinedCard(sp);
+    }, function () {});
+  }
+  function showClubJoinedCard(sp) {
+    var old = document.getElementById("club-joined-card");
+    if (old) old.parentNode.removeChild(old);
+    var anchor = document.getElementById("cloud-view-only-line");
+    if (!anchor) return;
+    var card = clubText("div", "club-joined-card");
+    card.id = "club-joined-card";
+    card.setAttribute("role", "status");
+    var key = sp.role === "manager" ? "club.joinedAsManager" : sp.role === "starter" ? "club.joinedAsStarter" : "club.joinedAsPlayer";
+    card.appendChild(clubText("p", "club-joined-line", T(key, { club: clubNameWithSerial(sp) })));
+    var row = clubText("div", "club-joined-actions");
+    var gone = function () { if (card.parentNode) card.parentNode.removeChild(card); };
+    var here = clubSpaceNow(), following = !!here && here.id === sp.id;
+    var add = function (cls, text, run) {
+      var b = clubText("button", "btn " + cls, text);
+      b.type = "button";
+      b.addEventListener("click", function () { gone(); run(); });
+      row.appendChild(b);
+      return b;
+    };
+    if (!following) add("btn-primary club-joined-follow", T("club.joinedFollow"), function () { chooseClub(sp.id, ""); });
+    add("btn-ghost club-joined-lb", T("club.joinedLeaderboard"), function () {
+      if (following) { document.getElementById("btn-open-leaderboard").click(); return; }
+      // (the Leaderboard after the switch's reload - the address keeps #leaderboard)
+      try { history.replaceState(history.state, "", location.pathname + location.search + "#leaderboard"); } catch (e) {}
+      chooseClub(sp.id, "");
+    });
+    var close = add("btn-ghost club-joined-close", "✕", function () {});
+    close.setAttribute("aria-label", T("common.close"));
+    card.appendChild(row);
+    anchor.parentNode.insertBefore(card, anchor);
+  }
+
   // ---- 🏛 the Club played for: one picker wherever a game is played or starts ----
   // (2026-12-08, the owner: "i am unable to switch club! ... I need to be able to select what club i am playing very
   // easily from the main page and from the pool counter also from any wizard start (if user is logged in) ... i should
@@ -10635,10 +10722,18 @@
     barAccount().then(function (acct) {
       var spaces = acct && acct.user ? acct.spaces || [] : [];
       signin.classList.toggle("hidden", !barMode || !!(acct && acct.user) || !barAccountsHere);
+      // (🌐 a super manager: every other live Club too, under "🌐 All Clubs" - E8.5)
+      return (acct && acct.user && acct.siteManager ? superClubList() : Promise.resolve([])).then(function (every) {
+        var mine = Object.create(null);
+        spaces.forEach(function (sp) { mine[sp.id] = true; });
+        drawPickers(spaces, every.filter(function (sp) { return !mine[sp.id]; }));
+      });
+    });
+    function drawPickers(spaces, others) {
       var here = cloudIsOnline() ? clubSpaceNow() : null;
       pickers.forEach(function (pick) {
-        (pick.closest(".club-picker-row") || pick).classList.toggle("hidden", !spaces.length);
-        if (!spaces.length || document.activeElement === pick) return; // (nothing to pick; being picked from)
+        (pick.closest(".club-picker-row") || pick).classList.toggle("hidden", !spaces.length && !others.length);
+        if ((!spaces.length && !others.length) || document.activeElement === pick) return; // (nothing to pick; being picked from)
         pick.textContent = "";
         spaces.forEach(function (sp) {
           var o = document.createElement("option");
@@ -10646,13 +10741,41 @@
           o.textContent = "🏛 " + clubNameWithSerial(sp);
           pick.appendChild(o);
         });
+        if (others.length) {
+          var group = document.createElement("optgroup");
+          group.label = T("clubPicker.allClubs");
+          others.forEach(function (sp) {
+            var o = document.createElement("option");
+            o.value = sp.id;
+            o.textContent = "🌐 " + clubNameWithSerial(sp);
+            group.appendChild(o);
+          });
+          pick.appendChild(group);
+        }
         var local = document.createElement("option");
         local.value = "";
         local.textContent = T("clubPicker.noClub");
         pick.appendChild(local);
         pick.value = here ? here.id : "";
       });
-    });
+    }
+  }
+  // 🌐 every live Club, for a super manager's pickers (E8.5, 2026-12-09, the signed-in night test: "the super admin can't
+  // open other Clubs on the board") - GET /admin/spaces, asked once a minute at most; each opened with full rights (a
+  // super manager's: js/cloud-sync.js siteManager)
+  var superClubs = { at: 0, list: [], loading: null };
+  function superClubList() {
+    if (superClubs.loading) return superClubs.loading;
+    if (Date.now() - superClubs.at < 60000) return Promise.resolve(superClubs.list);
+    superClubs.loading = window.PMCCloud.api("GET", "admin/spaces?deleted=none&limit=100").then(function (r) {
+      var rows = r && r.ok && r.data && Array.isArray(r.data.spaces) ? r.data.spaces : [];
+      superClubs.list = rows.filter(function (x) { return x && typeof x.id === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(x.id) && typeof x.name === "string"; })
+        .map(function (x) { return { id: x.id, name: x.name.slice(0, 120), serial: typeof x.serial === "string" && /^C-\d{6,9}$/.test(x.serial) ? x.serial : null, role: "manager", siteManager: true }; });
+      superClubs.at = Date.now();
+      superClubs.loading = null;
+      return superClubs.list;
+    }, function () { superClubs.loading = null; return superClubs.list; });
+    return superClubs.loading;
   }
   // A pick: this device plays for that Club from now on - its data downloaded, the page loaded again (and the sheet it
   // was picked in, opened again: data-reopen); "" - no Club: back to this device only (cloudPickLocal, asked first)
@@ -10664,7 +10787,9 @@
       setTimeout(fillClubPickers, 0);
       return;
     }
-    var sp = ((cloudAccount && cloudAccount.spaces) || []).filter(function (s) { return s.id === id; })[0];
+    var sp = ((cloudAccount && cloudAccount.spaces) || []).filter(function (s) { return s.id === id; })[0] ||
+      // (🌐 a super manager's pick among every Club - E8.5)
+      (cloudAccount && cloudAccount.siteManager ? superClubs.list.filter(function (s) { return s.id === id; })[0] : null);
     if (!sp) { fillClubPickers(); return; }
     try { if (reopen) sessionStorage.setItem(CLUB_REOPEN_KEY, reopen); } catch (e) {}
     showToast(T("clubPicker.switching", { name: sp.name }), "🏛 ");
@@ -10803,7 +10928,7 @@
     document.getElementById("btn-bottom-menu").addEventListener("click", openBoardMenu);
     // (🧩 without the full page: ▶️ New game, ✏️ Fix a score and 🌙 Tonight in ⚙️ Quick settings)
     document.getElementById("btn-board-new-game").addEventListener("click", function () {
-      if (!document.body.classList.contains("network-guest-mode")) openQuickGameModal();
+      if (!document.body.classList.contains("network-guest-mode")) newGameOrExplain();
     });
     document.getElementById("btn-board-fix-score").addEventListener("click", function () { if (canFixScores()) openFixScoreSheet(); });
     document.getElementById("btn-board-end-night").addEventListener("click", openEndNight);
@@ -10988,6 +11113,13 @@
 
     if (active.length === 0) {
       scoreboard.className = "scoreboard scoreboard-empty";
+      // (☁️ a player of a Club: nothing to start here - who does, instead of ▶️ New game; E1, 2026-12-09, the signed-in
+      // night test)
+      if (cloudViewOnly()) {
+        scoreboard.appendChild(clubText("div", "empty-hint cloud-waiting-hint", T("cloud.waitingForStarter")));
+        refreshKeypadNumbering();
+        return;
+      }
       var hint = document.createElement("div");
       hint.className = "empty-hint";
       hint.textContent = T("scoreboard.markPlayingHint");
@@ -11173,7 +11305,9 @@
   // went - undo it from its own screen); Delete: any.
   function buildHistoryGameTools(entry) {
     var tools = document.createElement("span");
-    tools.className = "history-game-tools";
+    // (.cloud-change: gone on a player's device in a Club - E1, 2026-12-09, the signed-in night test: "a player sees every
+    // manager tool, refused only after confirming")
+    tools.className = "history-game-tools cloud-change";
     var participants = historyParticipants(entry);
     if (!entry.isTeam && !entry.wonRace && participants.length >= 2) {
       var edit = document.createElement("button");
@@ -13613,14 +13747,33 @@
     });
     var info = rotationStatusInfo();
 
-    // (a race, said as one - "won the tournament with 3 wins! (race-to 3)" read as jargon in the UX test of 2026-12-08)
-    milestoneHeadline.textContent = T("milestone.raceHeadline", { names: names, target: target });
+    // (🏆 the race, left in the board's state for the Club's other devices - E2: a watcher's phone tells it too; this
+    // device has shown it. The race's racks were just filed away - startNewSession - so a watcher never sees them.)
+    var sides = raceSidesAtWin(lastTournamentWinSnapshot);
+    var wonEntry = (lastTournamentWinSnapshot.gameHistory || [])[0] || {};
+    state.lastRaceWon = {
+      id: String(wonEntry.raceId || wonEntry.ts || new Date().toISOString()).slice(0, 80),
+      names: names,
+      winnerNames: (wonEntry.winnerNames || []).slice(0, 8),
+      target: target,
+      score: sides ? sides.score : null,
+      at: Date.now()
+    };
+    raceWinSeen(state.lastRaceWon.id);
+    saveState();
+    // (a race, said as one - "won the tournament with 3 wins! (race-to 3)" read as jargon in the UX test of 2026-12-08;
+    // a team race: "Big Ed & Zoe win 3–1 against Marc-André & Mia" - E7, 2026-12-09, the signed-in night test: "Big Ed &
+    // Zoe wins")
+    milestoneHeadline.textContent = sides && sides.team && sides.others
+      ? T("milestone.raceHeadlineTeams", { names: sides.names, score: sides.score, others: sides.others })
+      : T("milestone.raceHeadline", { names: names, target: target });
     milestoneScore.textContent = finalScore || "";
     milestoneScore.classList.toggle("hidden", !finalScore);
     raceFinalLine = finalScore ? T("milestone.raceFinal", { score: finalScore }) : T("banner.raceWon", { names: names, target: target });
 
     milestoneDetails.innerHTML = "";
-    milestoneDetails.appendChild(playerStatsListRow(T("milestone.players"), playerNames, true));
+    // (a team race: the players by team - "Big Ed & Zoe", "Marc-André & Mia")
+    milestoneDetails.appendChild(playerStatsListRow(T("milestone.players"), sides && sides.team ? sides.groups : playerNames, true));
     // (a race, not a tournament - 2026-12-09, the review: "Tournament goal" on a casual race to 5)
     var goalRow = playerStatsRow(T("milestone.raceGoal"), T("milestone.raceToWins", { target: target }));
     goalRow.setAttribute("data-feature", "boardExtras");
@@ -13650,6 +13803,30 @@
     renderMilestoneBalls();
     showMilestoneMoment(T("banner.raceWon", { names: names, target: target }));
     if (otherRace) resumeOtherRace(otherRace, winnerIds);
+  }
+
+  // The sides of a race as its winning rack left them (the snapshot's newest game): who won, the race score "5–3"
+  // (the winner's wins, against the best of the rest), who they beat - a team race by team: { team, names, score, others,
+  // groups }. Null when the rack didn't keep its tally.
+  function raceSidesAtWin(snapshot) {
+    var g = snapshot && (snapshot.gameHistory || [])[0];
+    if (!g || typeof g !== "object") return null;
+    var winners = g.winnerNames || [];
+    if (g.isTeam && Array.isArray(g.raceTeams) && g.raceTeams.length >= 2) {
+      var teamsOk = g.raceTeams.filter(function (t) { return t && Array.isArray(t.names) && t.names.length; });
+      var mine = teamsOk.filter(function (t) { return t.names.some(function (n) { return winners.indexOf(n) !== -1; }); })[0];
+      if (!mine) return null;
+      var rest = teamsOk.filter(function (t) { return t !== mine; });
+      var bestTeam = rest.reduce(function (m, t) { return Math.max(m, t.wins || 0); }, 0);
+      var label = function (t) { return t.names.join(" & "); };
+      return { team: true, names: label(mine), score: (mine.wins || 0) + "–" + bestTeam, others: rest.map(label).join(" · "), groups: [mine].concat(rest).map(label) };
+    }
+    var tally = g.raceTally && typeof g.raceTally === "object" ? g.raceTally : {};
+    var w = winners[0];
+    if (winners.length !== 1 || typeof tally[w] !== "number") return null;
+    var others = Object.keys(tally).filter(function (n) { return n !== w; });
+    var best = others.reduce(function (m, n) { return Math.max(m, typeof tally[n] === "number" ? tally[n] : 0); }, 0);
+    return { team: false, names: w, score: tally[w] + "–" + best, others: others.join(" · "), groups: [w].concat(others) };
   }
 
   // A race or tournament won: its full-screen moment - once the finger
@@ -13766,6 +13943,7 @@
     state.gameHistory = snapshot.gameHistory;
     state.playerWins = snapshot.playerWins;
     state.teamWins = snapshot.teamWins;
+    state.lastRaceWon = null; // (taken back: the Club's other devices don't tell it - E2)
     if (snapshot.comboWins) { state.comboWins = snapshot.comboWins; state.teamSlotCombo = snapshot.teamSlotCombo || {}; }
     state.teamMvpWins = snapshot.teamMvpWins;
     state.gamesPlayedCount = snapshot.gamesPlayedCount;
@@ -16933,7 +17111,7 @@
       text.appendChild(result);
       li.appendChild(text);
       var actions = document.createElement("div");
-      actions.className = "day-race-actions";
+      actions.className = "day-race-actions cloud-change";
       var words = { race: dayRaceTitle(race), from: formatReportGameTime(race.from), to: formatReportGameTime(race.to) };
       var addButton = function (cls, label, aria, run) {
         var btn = document.createElement("button");
@@ -22543,7 +22721,7 @@
       });
       var deleteBtn = document.createElement("button");
       deleteBtn.type = "button";
-      deleteBtn.className = "btn btn-ghost";
+      deleteBtn.className = "btn btn-ghost cloud-change";
       deleteBtn.textContent = T("reportArchive.delete");
       deleteBtn.addEventListener("click", function () {
         confirmModal(T("reportArchive.confirmDelete", { date: entry.longDate || entry.dateStr }), function () {
@@ -24569,7 +24747,7 @@
     var current = getPlayerContact(name).clubTeam;
     var badge = document.createElement("button");
     badge.type = "button";
-    badge.className = "club-team-badge" + (current ? "" : " is-unset");
+    badge.className = "club-team-badge" + (current ? "" : " is-unset cloud-change");
     badge.textContent = current ? "🏷️ " + current : T("players.addTeamName");
     badge.setAttribute("aria-label", T("players.editTeamNameFor", { name: name }));
     badge.addEventListener("click", function () {
@@ -30859,28 +31037,34 @@
     var teamMvpWinCount = filtered.filter(function (g) {
       return g.result === "won" && g.mvpName === currentStatsPlayerName;
     }).length;
-    playerPageSynopsisBody.appendChild(synopsisStatRow(T("playerPage.teamMvpWins"), teamMvpWinCount, "win"));
+    // (only for a player who played team games - E7, 2026-12-09, the signed-in night test: it sat on a solo player's page)
+    if (filtered.some(function (g) { return g.isTeam; })) playerPageSynopsisBody.appendChild(synopsisStatRow(T("playerPage.teamMvpWins"), teamMvpWinCount, "win"));
 
+    var realTournaments = filterGamesByPeriod(tournamentGamesForPlayerName(currentStatsPlayerName), currentStatsPeriod);
     var tournamentFiltered = filterGamesByPeriod(
       tournamentGamesForPlayerName(currentStatsPlayerName).concat(sessionRaceTournamentGames(allGames)),
       currentStatsPeriod
     );
+    // (races are races: "Races played / won / lost", unless they really were tournaments - E7)
+    var titleKeys = !realTournaments.length ? { played: "playerPage.racesPlayed", won: "playerPage.racesWon", lost: "playerPage.racesLost" }
+      : realTournaments.length === tournamentFiltered.length ? { played: "playerPage.tournamentsPlayed", won: "playerPage.tournamentsWon", lost: "playerPage.tournamentsLost" }
+        : { played: "playerPage.racesTournamentsPlayed", won: "playerPage.racesTournamentsWon", lost: "playerPage.racesTournamentsLost" };
     var tournamentSynopsis = computeWinLossSynopsis(tournamentFiltered);
     var tournamentsWonList = tournamentFiltered.filter(function (g) { return g.result === "won"; });
     var tournamentsLostList = tournamentFiltered.filter(function (g) { return g.result === "lost"; });
     playerPageSynopsisBody.appendChild(
-      synopsisStatRow(T("playerPage.tournamentsPlayed"), tournamentSynopsis.total, null, function () {
-        openPlayerStatDetail(T("playerPage.tournamentsPlayed"), tournamentFiltered);
+      synopsisStatRow(T(titleKeys.played), tournamentSynopsis.total, null, function () {
+        openPlayerStatDetail(T(titleKeys.played), tournamentFiltered);
       })
     );
     playerPageSynopsisBody.appendChild(
-      synopsisStatRow(T("playerPage.tournamentsWon"), tournamentSynopsis.wins, "win", function () {
-        openPlayerStatDetail(T("playerPage.tournamentsWon"), tournamentsWonList);
+      synopsisStatRow(T(titleKeys.won), tournamentSynopsis.wins, "win", function () {
+        openPlayerStatDetail(T(titleKeys.won), tournamentsWonList);
       })
     );
     playerPageSynopsisBody.appendChild(
-      synopsisStatRow(T("playerPage.tournamentsLost"), tournamentSynopsis.losses, "loss", function () {
-        openPlayerStatDetail(T("playerPage.tournamentsLost"), tournamentsLostList);
+      synopsisStatRow(T(titleKeys.lost), tournamentSynopsis.losses, "loss", function () {
+        openPlayerStatDetail(T(titleKeys.lost), tournamentsLostList);
       })
     );
 
@@ -31621,6 +31805,29 @@
   function cloudViewOnly() {
     return cloudReady() && window.PMCCloud.isReadOnly();
   }
+  // ▶️ New game - on a player's device in a Club, who scores here first (E5.3, 2026-12-09, the signed-in night test: "a
+  // player can't score, and can only ask to be a manager"): 🎱 Ask to be a game starter (the owner or a manager answers),
+  // or 📱 Play on this phone only (this device's own scoreboard again - the Club stays online - then ▶️ New game)
+  function newGameOrExplain() {
+    if (!cloudViewOnly()) { openQuickGameModal(); return; }
+    var sp = clubSpaceNow();
+    tournamentChooser(T("cloud.onlyStartersScore"), [
+      { label: T("cloud.askStarter"), primary: true, id: "btn-cloud-ask-starter", run: function () {
+        if (!sp) return;
+        window.PMCCloud.askManager(sp.id, "starter").then(function () {
+          showToast(T("cloud.askedStarterToast", { name: sp.name }), "🎱 ");
+        }, function (e) { showToast(cloudErrorText(e), "⚠️ "); });
+      } },
+      { label: T("cloud.playOnPhone"), id: "btn-cloud-play-phone", run: function () {
+        window.PMCCloud.goLocal();
+        trackAction("online_mode_off", {});
+        showToast(T("cloud.localToast"), "📱 ");
+        renderOnlinePanel(true);
+        renderAll();
+        openQuickGameModal();
+      } }
+    ]);
+  }
   // a player's device: the tap goes nowhere, with the reason
   function cloudRefuses() {
     if (!cloudViewOnly()) return false;
@@ -31767,7 +31974,10 @@
     var r = {};
     r[STORAGE_KEY] = function () {
       if (noStatsMode) return;
+      var before = state;
       state = loadState();
+      // (🏆 a race or a rack won on another of the Club's devices: told here too, once the screen is drawn - E2)
+      setTimeout(function () { cloudWinNotices(before, state); }, 0);
       analyticsWatchReset(); // (📊 the session's change, not this device's doing)
       if (!state.currentGame.unit) {
         var type = GAME_TYPES[state.currentGame.gameType];
@@ -31840,6 +32050,65 @@
     })).then(redraw, redraw);
   }
 
+  // ---- 🏆 a race won elsewhere, told on this device too (E2) ----
+  // (2026-12-09, the signed-in night test: "a watcher's phone never shows the race win - the board jumps from 4/5 to a
+  // fresh 0/5"): when the Club's board comes in with a race this device hasn't shown - state.lastRaceWon, left by the
+  // device that scored it (its racks are filed away at once) - a line on the board, "🏆 Zoe won the race to 5 - 5–3", or
+  // "🎉 You won!" when the winner is this account's player; a rack won elsewhere, a short "Zoe +1". Once per race per
+  // device (RACE_SEEN_KEY - this device's own, never synced); silent unless Celebrations are full; with Celebrations off,
+  // the line alone.
+  var RACE_SEEN_KEY = "pmcClub.racesSeen.v1";
+  var RACE_NOTICE_MAX_AGE_MS = 30 * 60 * 1000;
+  function racesSeen() {
+    try {
+      var v = JSON.parse(localStorage.getItem(RACE_SEEN_KEY) || "[]");
+      return Array.isArray(v) ? v.filter(function (x) { return typeof x === "string"; }) : [];
+    } catch (e) { return []; }
+  }
+  function raceWinSeen(id) {
+    var seen = racesSeen();
+    if (seen.indexOf(id) !== -1) return false;
+    seen.push(id);
+    try { localStorage.setItem(RACE_SEEN_KEY, JSON.stringify(seen.slice(-50))); } catch (e) {}
+    return true;
+  }
+  // this account's player in the Club this device follows (its roster name, as GET /spaces says) - or null
+  function myClubPlayerName() {
+    var sp = clubSpaceNow();
+    if (!sp || !cloudReady()) return Promise.resolve(null);
+    return barAccount().then(function (acct) {
+      var mine = acct && acct.spaces ? acct.spaces.filter(function (x) { return x.id === sp.id; })[0] : null;
+      return mine && mine.playerName ? mine.playerName : null;
+    }, function () { return null; });
+  }
+  function cloudWinNotices(before, after) {
+    if (!cloudIsOnline() || !after) return;
+    var race = after.lastRaceWon;
+    var raceNew = !!(race && typeof race === "object" && typeof race.id === "string" && typeof race.at === "number" &&
+      Date.now() - race.at < RACE_NOTICE_MAX_AGE_MS && (!before || !before.lastRaceWon || before.lastRaceWon.id !== race.id) && raceWinSeen(race.id));
+    if (raceNew) {
+      var level = celebrationsLevel();
+      var names = typeof race.names === "string" ? race.names : (race.winnerNames || []).join(" & ");
+      var line = race.score ? T("club.raceWonElsewhere", { names: names, target: race.target, score: race.score }) : T("banner.raceWon", { names: names, target: race.target });
+      myClubPlayerName().then(function (me) {
+        var mine = !!me && (race.winnerNames || []).some(function (n) { return clubKey(n) === clubKey(me); });
+        showBannerNotice(mine ? T("club.raceWonYou", { line: line }) : line, true);
+        if (level !== "off" && mine) showToast(T("club.raceWonYouToast"), "");
+        if (level === "full") playTournamentChampionSound();
+      });
+      return;
+    }
+    // a rack won elsewhere: "Zoe +1" (the newest few, only fresh ones - not a whole night coming in at once)
+    if (!before || !Array.isArray(before.gameHistory) || !Array.isArray(after.gameHistory)) return;
+    var had = Object.create(null);
+    before.gameHistory.forEach(function (g) { if (g && g.ts) had[g.ts] = true; });
+    var fresh = after.gameHistory.filter(function (g) {
+      return g && typeof g === "object" && typeof g.ts === "string" && !had[g.ts] && !g.wonRace && Date.now() - new Date(g.ts).getTime() < 10 * 60 * 1000;
+    }).slice(0, 3);
+    if (!fresh.length) return;
+    showToast(fresh.map(function (g) { return T("club.rackWonElsewhere", { names: (g.winnerNames || []).join(" & ") }); }).join(" · "), "🎱 ");
+  }
+
   // A moment to take in a change from the session: no popup open, nothing
   // being typed, no tap in the last 1.5 s (a player's device: only not typing).
   function cloudQuiet() {
@@ -31905,6 +32174,7 @@
         if (user && user.error) return;
         accountMenuUser = user;
         showAccountCorner(!!user);
+        if (user) clubJoinedCard(); // (🎉 a new membership - E4.2)
       }, function () {});
       if (!boardMenuOverlay.classList.contains("hidden")) renderBoardMenu();
       if (accountsHere) fillClubPickers(); // (🏛 the Club played for, wherever it's picked)
@@ -33866,7 +34136,7 @@
       var hit = mem ? mem.players.filter(function (x) { return x.playerId === p.playerId; })[0] : null;
       var name = hit ? hit.name : p.name;
       robust[clubKey(name)] = own.ratingGames;
-      return { name: name, gamesPlayed: p.games, wins: p.wins, winPct: p.winRate, rating: own.rating, tournamentWins: p.racesWon, avgDominanceRatio: p.avgDominanceRatio,
+      return { name: name, gamesPlayed: p.games, wins: p.wins, winPct: p.winRate, rating: own.rating, tournamentWins: p.racesWon, titlesAreRaces: true, avgDominanceRatio: p.avgDominanceRatio,
         skunkWins: p.skunkWins, methodGames: p.methodGames, onboarded: own.onboarded, clubPlayerId: p.playerId,
         // (✏️ "(was Denis)" for a week after a rename in this Club - finding A13; not on 🏛 Every Club, whose names differ)
         wasName: hit || sp.id === CLUB_LB_EVERY ? null : p.wasName };
@@ -33953,6 +34223,8 @@
       if (!id) {
         body.textContent = "";
         body.appendChild(clubText("p", "player-stats-note", T("club.historyNotOnRoster", { name: name })));
+        // (E6.2, 2026-12-09, the signed-in night test: a member off the roster - who to ask)
+        body.appendChild(clubText("p", "player-stats-note club-history-ask", T("club.historyAskManager")));
         return;
       }
       clubHist.playerId = id;
@@ -33978,21 +34250,33 @@
     var hit = mem && ref ? mem.players.filter(function (p) { return p.playerId === ref.playerId; })[0] : null;
     return hit ? hit.name : "—";
   }
+  // "Night of Tue, Dec 8 · 3:24 AM" - the pool night a game belongs to (5 a.m. to 5 a.m., js/lib/pool-day.js) and its time
+  function clubNightText(ts) {
+    var d = new Date(ts);
+    if (!ts || isNaN(d.getTime())) return "";
+    var day = String(localDateStrFromTs(ts) || "").split("-");
+    var night = day.length === 3 ? new Date(+day[0], +day[1] - 1, +day[2], 12) : d;
+    return T("club.nightOf", { day: night.toLocaleDateString(reportLocale(), { weekday: "short", month: "short", day: "numeric" }), time: localeFormat(d, { hour: "numeric", minute: "2-digit" }) });
+  }
   function clubGameLabel(g) {
     return g.gameLabel || (GAME_TYPES[g.gameType] ? GAME_TYPES[g.gameType].label : g.gameType || "");
   }
   // one game of a history: when, what, the result and against whom, where (the Club, the session), the rating's move
   function clubHistoryItem(g) {
     var li = clubText("li", "club-history-game club-history-" + g.result);
-    li.appendChild(clubText("strong", "club-history-when", formatDateISO(g.ts) + " · " + clubGameLabel(g)));
+    // (one date per game, its night's - "Night of Tue, Dec 8 · 3:24 AM", the 5 a.m. rule: E7, 2026-12-09, the signed-in
+    // night test - "dates appear twice and disagree")
+    li.appendChild(clubText("strong", "club-history-when", clubNightText(g.ts) + " · " + clubGameLabel(g)));
     var names = function (list) { return list.map(clubShownName).join(", "); };
     var what = T(g.result === "won" ? "club.historyWon" : "club.historyLost", { names: names(g.opponents) });
     if (g.teammates.length) what += " " + T("club.historyWith", { names: names(g.teammates) });
-    if (g.wonRace) what += " · " + T("club.historyRace");
+    // (the race's last rack: won by this player, or lost - E7: "Lost to Paulo · 🏁 race won")
+    if (g.wonRace) what += " · " + T(g.result === "won" ? "club.historyRace" : "club.historyRaceLost");
     li.appendChild(clubText("span", "club-history-what", what));
     var where = [];
     if (g.club && g.club.name) where.push(clubNameWithSerial(g.club));
-    if (g.session) where.push(g.session.label || (g.session.day ? T("club.historySession", { day: g.session.day }) : ""));
+    // (a session's own name - its day is the game's night, said once above)
+    if (g.session && g.session.label) where.push(g.session.label);
     if (where.filter(Boolean).length) li.appendChild(clubText("span", "club-history-where", where.filter(Boolean).join(" · ")));
     if (g.rating) {
       var delta = Math.round(g.rating.delta);
@@ -34007,7 +34291,12 @@
     var p = clubHist.player;
     if (p) {
       body.appendChild(clubText("p", "player-stats-note club-history-summary", T(p.provisional ? "club.historySummaryProvisional" : "club.historySummary", { rating: Math.round(p.rating || 0), games: p.ratingGames })));
-      if (p.clubs.length) body.appendChild(clubText("p", "player-stats-note club-history-clubs", T("club.historyClubs", { clubs: p.clubs.map(clubNameWithSerial).join(", ") })));
+      // (each Club, with "(left)" or "(not on the roster)" when that's so - E6.2: "after leaving a Club or being taken off
+      // its roster, the player page still says 'Plays in' it")
+      if (p.clubs.length) body.appendChild(clubText("p", "player-stats-note club-history-clubs", T("club.historyClubs", { clubs: p.clubs.map(function (c) {
+        var tag = c.left === true ? T("club.historyClubLeft") : c.active === false ? T("club.historyClubOff") : "";
+        return clubNameWithSerial(c) + (tag ? " " + tag : "");
+      }).join(", ") })));
     }
     if (clubHist.scope === "clubs") body.appendChild(clubText("p", "player-stats-note club-history-scope", T("club.historyScopeClubs")));
     if (!clubHist.games.length) {
@@ -37669,6 +37958,10 @@
       if (provisional) entries = rawEntries.filter(function (e) { return e.gamesPlayed > 0; });
       entries.minGames = minGames;
       entries.provisional = provisional;
+      // (🔟 who played but hasn't the bar's games yet: listed under the ranking, never dropped - E3, 2026-12-09, the
+      // signed-in night test: "Kayla (9 games, a race won) simply vanished from Club A's Leaderboard")
+      entries.notRanked = provisional ? [] : rawEntries.filter(function (e) { return e.gamesPlayed > 0 && e.gamesPlayed < minGames; })
+        .map(function (e) { return { name: e.name, games: e.gamesPlayed, wins: e.wins, toGo: minGames - e.gamesPlayed }; });
       entries.forEach(function (e) {
         e.scoreBreakdown = computeLeaderboardScoreBreakdown(e, provisional ? 1 : minGames);
         e.mvpScore = e.scoreBreakdown.total;
@@ -37699,7 +37992,11 @@
       entries.waiting = waiting.sort(function (a, b) {
         return leaderboardRobustness(b) - leaderboardRobustness(a);
       });
+      // (🔟 the same for a method: played, onboarded, but not rankable yet - its games to go, when that's what's missing)
+      entries.notRanked = rawEntries.filter(function (e) { return e.onboarded && !e.methodResult && e.gamesPlayed > 0; })
+        .map(function (e) { return { name: e.name, games: e.gamesPlayed, wins: e.wins, toGo: Math.max(0, M.MIN_GAMES - e.gamesPlayed) }; });
     }
+    entries.notRanked.sort(function (a, b) { return a.toGo - b.toGo || b.wins - a.wins || b.games - a.games; });
     entries.method = method;
     return entries;
   }
@@ -37725,6 +38022,8 @@
         winPct: gamesPlayed ? wins / gamesPlayed : 0,
         rating: getPlayerRating(name),
         tournamentWins: stats.tournamentWins,
+        // (every title a race won on the board, none a tournament: "races won" - E7)
+        titlesAreRaces: stats.tournamentGames.length > 0 && stats.tournamentGames.every(function (g) { return g.race === true; }),
         avgDominanceRatio: averageDominanceRatio(stats.games.concat(stats.tournamentGames)),
         skunkWins: countSkunkWins(stats.games.concat(stats.tournamentGames)),
         // (the racks only - a match won is a title, its racks are games already)
@@ -37754,6 +38053,7 @@
       empty.minGames = leaderboardMethod() === "mvp" ? LEADERBOARD_MIN_GAMES : PMCLib.leaderboardMethods.MIN_GAMES;
       empty.method = leaderboardMethod();
       empty.waiting = [];
+      empty.notRanked = [];
       return empty;
     }
     var periodMatches = filterGamesByPeriod(league.matches, period);
@@ -40709,7 +41009,8 @@
       T("leaderboard.statWinPct", { pct: Math.round(entry.winPct * 100) })
     ];
     if (entry.tournamentWins > 0) {
-      statParts.push(TP("leaderboard.statTournamentWins", entry.tournamentWins, { wins: entry.tournamentWins }));
+      // (races won are races - "tournament wins" only when they were tournaments: E7, 2026-12-09, the signed-in night test)
+      statParts.push(entry.titlesAreRaces ? TP("leaderboard.statRacesWon", entry.tournamentWins, { wins: entry.tournamentWins }) : TP("leaderboard.statTournamentWins", entry.tournamentWins, { wins: entry.tournamentWins }));
     }
     if (entry.avgDominanceRatio > 0) {
       statParts.push(T("leaderboard.statDominance", { pct: Math.round(entry.avgDominanceRatio * 100) }));
@@ -40883,8 +41184,12 @@
         leaderboardList.appendChild(leaderboardRow(entry, i + 1, entries));
       });
     }
+    renderLeaderboardNotRanked(entries);
     renderLeaderboardTeamRuns(mode);
     var method = entries.method;
+    // (📱 the phone's two selects say the same as the buttons - E7)
+    document.getElementById("leaderboard-period-select").value = leaderboardPeriod;
+    document.getElementById("leaderboard-method-select").value = method;
     Array.prototype.forEach.call(leaderboardMethodButtons, function (b) {
       var on = b.getAttribute("data-method") === method;
       b.classList.toggle("is-active", on);
@@ -40915,6 +41220,22 @@
       });
     }
     clubLbRobustness = null;
+  }
+
+  // 🔟 "Not ranked yet - 10 games needed": each one's games, wins and games to go ("Kayla · 9 games · 4 wins · 1 to go") -
+  // under the ranking, for a Club's, every Club's and this device's Leaderboards alike (E3, 2026-12-09)
+  function renderLeaderboardNotRanked(entries) {
+    var box = document.getElementById("leaderboard-not-ranked"), list = document.getElementById("leaderboard-not-ranked-list");
+    var rest = entries.notRanked || [];
+    box.classList.toggle("hidden", !rest.length);
+    list.innerHTML = "";
+    if (!rest.length) return;
+    document.getElementById("leaderboard-not-ranked-title").textContent = TP("leaderboard.notRankedTitle", entries.minGames, { n: entries.minGames });
+    rest.forEach(function (e) {
+      var parts = [e.name, TP("leaderboard.statGames", e.games, { games: e.games }), TP("leaderboard.statWins", e.wins, { wins: e.wins })];
+      if (e.toGo > 0) parts.push(T("leaderboard.notRankedToGo", { n: e.toGo }));
+      list.appendChild(clubText("li", "leaderboard-not-ranked-item", parts.join(" · ")));
+    });
   }
 
   // 🎯 Teams: every pair's best team run (2026-12-04, the user: the team's longest run "should be
@@ -44734,7 +45055,8 @@
         ts: g.ts,
         result: g.result,
         opponentNames: (g.teammateNames || []).concat(g.opponentNames || []),
-        gameLabel: T("tournament.raceSessionLabel")
+        gameLabel: T("tournament.raceSessionLabel"),
+        race: true // (a race won on the board, not a tournament - E7's "Races won")
       });
     });
     return results;
@@ -53983,6 +54305,20 @@
       leaderboardPeriod = newPeriod;
       renderLeaderboardPage();
     });
+  });
+  // 📱 a phone's compact header (E7, 2026-12-09, the signed-in night test): the period and the method as selects - the
+  // buttons' own clicks - and ⓘ for the explanations, hidden there until asked for
+  document.getElementById("leaderboard-period-select").addEventListener("change", function (e) {
+    var b = leaderboardPeriodFilter.querySelector(".period-btn[data-period='" + e.target.value + "']");
+    if (b) b.click();
+  });
+  document.getElementById("leaderboard-method-select").addEventListener("change", function (e) {
+    var b = document.getElementById("leaderboard-method-filter").querySelector(".leaderboard-method-btn[data-method='" + e.target.value + "']");
+    if (b) b.click();
+  });
+  document.getElementById("btn-leaderboard-explain").addEventListener("click", function (e) {
+    var on = leaderboardPageView.classList.toggle("lb-explain");
+    e.currentTarget.setAttribute("aria-expanded", on ? "true" : "false");
   });
   // How the leader is picked - a different ranking, so the same fade out first
   Array.prototype.forEach.call(leaderboardMethodButtons, function (btn) {
