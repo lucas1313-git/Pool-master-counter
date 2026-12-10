@@ -887,7 +887,8 @@ const byName = (list, n) => list.find((p) => p.name === n) || {};
     await openApp(a1);
     const boardPick = await until(() => pickOf(a1, "board-club-pick"), 10000, 300);
     check("🏛 the board's top bar: the Club played for - " + JSON.stringify(boardPick),
-      !!boardPick && boardPick.picked === "🏛 Bar Night · " + fresh.space.serial && boardPick.all.includes("🏛 Bill's Club · " + billSerial) && boardPick.all[boardPick.all.length - 1] === "📱 No Club - this device only", boardPick);
+      // (the top bar's picker: the Club's name alone, its serial on hover - C8, 2026-12-09, so the bar keeps one row)
+      !!boardPick && boardPick.picked === "🏛 Bar Night" && boardPick.all.includes("🏛 Bill's Club") && boardPick.all[boardPick.all.length - 1] === "📱 No Club - this device only", boardPick);
     await a1.click("#btn-quick-settings"); await a1.click("#btn-board-menu");
     await sleep(250);
     await a1.evaluate(() => { const r = [...document.querySelectorAll("#board-menu-list .board-menu-row")].find((x) => x.dataset.menuKey === "menu.newGame"); if (r) r.click(); });
