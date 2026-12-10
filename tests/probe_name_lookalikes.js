@@ -257,10 +257,11 @@ function board() {
     await sleep(500);
     await bp.type("#allFind", "Zo");
     const found = await until(async () => {
-      const names = await bp.$$eval("#allList > li .row-title", (t) => t.map((x) => x.textContent));
+      // (👥 Every player is a sortable table since 2026-12-09, E8 - each name in its row's first name cell)
+      const names = await bp.$$eval("#allTableWrap td.all-name", (t) => t.map((x) => x.textContent.trim()));
       return names.includes(ZOE_LA) && names.includes("Zoe") ? names : null;
     });
-    check("👥 Every player: “Zo” finds Zoe and the old “Zое” row (its skeleton filled at the search)", !!found, found || await bp.$$eval("#allList > li", (t) => t.map((x) => x.textContent)));
+    check("👥 Every player: “Zo” finds Zoe and the old “Zое” row (its skeleton filled at the search)", !!found, found || await bp.$$eval("#allTableWrap tr", (t) => t.map((x) => x.textContent)));
     await shot(bp, "lookalike-every-player");
 
     // ---- the board ----

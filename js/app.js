@@ -7078,11 +7078,18 @@
   // - a new name over a placeholder, or over someone with nothing on record yet (a typo): the same player renamed,
   //   everything they have going with them (renamePlayerEverywhere) - in a Club, their roster entry too;
   // - a new name over a real player: someone new sits in; the player keeps their games, waiting.
-  function commitBoardName(playerId, raw) {
+  function commitBoardName(playerId, raw, opts) {
     var player = getPlayer(playerId);
     var typed = String(raw || "").replace(/\s+/g, " ").trim();
     var resolved = typed ? resolvePlayerName(typed) : "";
     if (!player || !resolved || normalizeNameKey(resolved) === normalizeNameKey(player.name)) { renderScoreboard(); return; }
+    // (🔤 near a name here but not it - "BigEd" typed over a card, "Big Ed" on the board, the roster or the contact
+    // sheet: asked first, as every add box does - "Did you mean Big Ed?" - the one picked goes on from here, or the name
+    // as typed; a tap beside: the card as it was. 2026-12-10, finishing A8)
+    if (!(opts && opts.asked)) {
+      askNearName(resolved, function (name) { commitBoardName(playerId, name, { asked: true }); }, function () { renderScoreboard(); });
+      return;
+    }
     var key = normalizeNameKey(resolved);
     var otherId = getPlayerIdByName(resolved), other = otherId ? getPlayer(otherId) : null;
     if (other && other.playing) {
@@ -31350,6 +31357,7 @@
   // Go only ever moves forward (there's no Back on this short flow) -
   // each step does whatever work it owns (adding the player on step 2,
   // reading the now/later choice on step 3) before advancing.
+  var onboardingNearAsked = null; // (the name "Did you mean…?" was answered for - asked once per name typed)
   function advanceOnboarding() {
     if (onboardingStep === 1) {
       onboardingStep = 2;
@@ -31381,6 +31389,17 @@
         return;
       }
       onboardingContactRequirement.classList.add("hidden");
+      // (🔤 near a name here - "BigEd" / "Big Ed": asked first, 2026-12-10, finishing A8 - the one here: their name in
+      // the box, said to be on the list already; the name as typed: on to the welcome)
+      if (onboardingNearAsked !== trimmed) {
+        askNearName(trimmed, function (name) {
+          onboardingNearAsked = name;
+          onboardingNameInput.value = name;
+          if (playerNameBlockedReason(name)) { validateOnboardingNameInput(); return; }
+          advanceOnboarding();
+        });
+        return;
+      }
       var player = addPlayer(onboardingNameInput.value, starting === null ? undefined : starting);
       if (player) {
         player.playing = true;
