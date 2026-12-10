@@ -9505,6 +9505,8 @@
   // tonight's 🕐 guests home, ends this device's 🎱 table, and starts the board again at 0–0: the same players, nobody
   // waiting in line. (In a Club the server closes its own night at 5 a.m. - this is the board's.)
   var NIGHT_IDLE_CLOSE_MS = 8 * 60 * 60 * 1000;
+  var idleSyncedOnce = false; // (online: the shared board pulled at least once since the page opened)
+  var clubSwitching = false; // (another Club or this device's own board picked: the page reloads there - nothing closed here)
   var BOARD_EVENT_KEY = "poolMasterCounter.lastBoardEvent.v1";
   var boardEventSig = null;
   // (saveState's: a change of the scores - a rack, a point, an ↩ - is an event; a setting changed isn't)
@@ -9543,6 +9545,10 @@
   // 8 hours with no event on a board with a night on it: closed (at the app's start, and every few minutes while it's
   // left open). Not a board this device only follows (a player's, a 👀 watched table), nor under an open sheet.
   function maybeCloseIdleNight(atStart) {
+    // (online: only once this device has the latest of the shared board - a device opened after a night away must not
+    // put its stale board's close over the one another device is scoring now; renderCloudStatus calls this at the first
+    // "synced")
+    if ((cloudIsOnline() && !idleSyncedOnce) || clubSwitching) return false;
     if (!boardGameGoing()) return false;
     var last = lastBoardEventAt();
     if (!last || Date.now() - last < NIGHT_IDLE_CLOSE_MS) return false;
@@ -11505,6 +11511,7 @@
   function chooseClub(id, reopen) {
     var here = cloudIsOnline() ? clubSpaceNow() : null;
     if ((here ? here.id : "") === id) return;
+    clubSwitching = true; // (🌙 no night closed under a switch on its way - maybeCloseIdleNight)
     if (!id) {
       cloudPickLocal();
       setTimeout(fillClubPickers, 0);
@@ -11535,6 +11542,7 @@
       return false;
     }
     try { if (startIntent) sessionStorage.setItem(CLUB_START_KEY, startIntent); } catch (e) {}
+    clubSwitching = true; // (🌙 from now: the account is asked first, then the switch - nothing closed meanwhile)
     barAccount().then(function () { chooseClub(id, ""); });
     return true;
   }
@@ -33891,6 +33899,11 @@
     if (s.mode === "online" && s.phase === "error" && cloudPhaseTracked !== "error") trackAction("app_error", { kind: "sync_failed" });
     cloudPhaseTracked = s.phase || null;
     var on = s.mode === "online";
+    // (🌙 the 8-hour rule, online: checked with the shared board's latest, at the first sync after the page opened)
+    if (on && s.phase === "synced" && !idleSyncedOnce) {
+      idleSyncedOnce = true;
+      setTimeout(function () { maybeCloseIdleNight(true); }, 0);
+    }
     // (🎱 a device watching a table another device scores is view only too - its banner says so, not this line)
     var viewOnly = on && (!!s.readOnly || clubTableWatching());
     document.body.classList.toggle("cloud-online", on);
@@ -36243,7 +36256,7 @@
   // did. A table opens only on a change made here - a seat, a rack -, never because a device opened the app.
   var CLUB_TABLE_KEY = "poolMasterCounter.clubTable.v1"; // (this device's own: never synced, never in a backup)
   var CLUB_TABLE_BEAT_MS = 60 * 1000;
-  var clubTablesNow = { spaceId: null, list: [], mine: null, watch: null, watchId: null, chose: false, sent: null, busy: false, again: false, opening: null, timer: null, saveTimer: null, wired: false };
+  var clubTablesNow = { spaceId: null, list: [], mine: null, own: null, meId: undefined, watch: null, watchId: null, chose: false, sent: null, busy: false, again: false, opening: null, timer: null, saveTimer: null, wired: false };
 
   // (this device only watches the board it shows: another device scores that table)
   function clubTableWatching() {
@@ -36326,13 +36339,40 @@
       clubTablesNow.timer = null;
       if (document.visibilityState === "hidden") { clubTableBeat(CLUB_TABLE_BEAT_MS); return; }
       var round = clubTablesNow.mine ? clubTableSyncSeats(true) : clubTableRefresh();
+      // (🔄 and what the Club changed elsewhere - a merge, a player off the roster, a game taken back, the ratings: read
+      // again every minute on every device - 2026-12-10, the owner: "in all devices I need a regular check if the data
+      // has changed and an update of the older data"; the board's own documents come every 8 s - js/cloud-sync.js)
+      var sp = clubSpaceNow();
+      // (the roster - and with it the Club's ratings - every 3rd round, the Club's take-backs every 5th: a few reads a
+      // minute for every device of an account together stay far under the server's read limit; the scores themselves
+      // come every 8 s)
+      // (not on the first rounds: the page read both as it opened)
+      var n = clubTablesNow.rounds = (clubTablesNow.rounds || 0) + 1;
+      if (sp && (n % 3 === 0 || n % 5 === 0)) round = round.then(null, function () {}).then(function () {
+        return (n % 3 === 0 ? clubRosterRefresh(sp.id, false) : Promise.resolve()).then(function () { return n % 5 === 0 ? clubVoidedSync(sp.id) : 0; }, function () {});
+      });
       round.then(null, function () {}).then(function () { clubTableBeat(CLUB_TABLE_BEAT_MS); });
     }, ms);
+  }
+  // 📱 the account signed in on this device (its id) - a table another of its own devices scores is this one's to go
+  // on with, never one to watch (2026-12-10, the owner: "when the app is open in one of my device, i want to be able to
+  // change the data in another device"; their iPad sat watching - every control hidden - while their phone scored)
+  function clubTableMe() {
+    if (clubTablesNow.meId !== undefined) return Promise.resolve(clubTablesNow.meId);
+    // (the account 👤 My account already read - no second /me)
+    if (accountMenuUser && typeof accountMenuUser.id === "string") return Promise.resolve(clubTablesNow.meId = accountMenuUser.id);
+    return window.PMCCloud.me().then(function (u) {
+      clubTablesNow.meId = u && !u.error && typeof u.id === "string" ? u.id : null;
+      return clubTablesNow.meId;
+    }, function () { return null; });
+  }
+  function clubTableOwnDevice(t) {
+    return !!(t && t.scorer && typeof t.scorer.userId === "string" && clubTablesNow.meId && t.scorer.userId === clubTablesNow.meId);
   }
   function clubTableRefresh() {
     var sp = clubSpaceNow();
     if (!sp || !window.PMCCloud.board) return Promise.resolve();
-    return clubApi().tables(clubDeviceId(), sp.id).then(function (list) {
+    return clubTableMe().then(function () { return clubApi().tables(clubDeviceId(), sp.id); }).then(function (list) {
       var now = clubSpaceNow();
       if (!now || now.id !== sp.id) return;
       clubTablesNow.list = list;
@@ -36348,6 +36388,23 @@
     clubTablesNow.mine = null;
     var was = clubTableWatching();
     var watched = (clubTablesNow.watchId && list.filter(function (t) { return t.id === clubTablesNow.watchId; })[0]) || list.filter(function (t) { return t.number === shown; })[0] || null;
+    // (📱 scored by another of this account's own devices: this board is that table's, free to change here - its next
+    // change here takes the table over without a question; both devices take each other's changes as they sync)
+    if (watched && clubTableOwnDevice(watched)) {
+      clubTablesNow.own = watched;
+      clubTablesNow.watch = null;
+      clubTablesNow.watchId = null;
+      clubTablesNow.chose = false;
+      var go = watched.number !== shown ? B.set(watched.number, "pull") : Promise.resolve(false);
+      return go.then(null, function () {}).then(function () {
+        B.watch(false);
+        clubTableSave();
+        clubTableViewChanged(was);
+        clubTableBaseline();
+        clubTableRender();
+      });
+    }
+    clubTablesNow.own = null;
     if (watched) {
       if (clubTablesNow.watchId !== watched.id) clubTablesNow.chose = false;
       clubTablesNow.watch = watched;
@@ -36398,6 +36455,19 @@
     if (!clubTableRuns() || clubTableWatching()) return Promise.resolve(null);
     if (clubTablesNow.opening) return clubTablesNow.opening;
     var sp = clubSpaceNow();
+    // (📱 another of this account's devices scores this board's table: taken over at this device's first change - no
+    // question, and no second table; this board already shows that table's)
+    var own = clubTablesNow.own;
+    if (own) {
+      clubTablesNow.opening = clubApi().takeOverTable(own.id, { device: clubDeviceId(), kind: clubTableKind() }, sp.id).then(function (fresh) {
+        clubTablesNow.own = null;
+        return fresh ? clubTableBecomeScorer(fresh, null) : null;
+      }, function () { clubTablesNow.own = null; return null; }).then(function () {
+        clubTablesNow.opening = null;
+        return clubTablesNow.mine;
+      });
+      return clubTablesNow.opening;
+    }
     clubTablesNow.opening = clubApi().openTable({ device: clubDeviceId(), timeZone: clubTimeZone(), kind: clubTableKind() }, sp.id).then(function (r) {
       return clubTableBecomeScorer(r.table, r.created ? "push" : null).then(function () {
         clubTablesNow.opening = null;
@@ -36469,6 +36539,14 @@
         clubTablesNow.sent = null;
         clubTablesNow.seatNames = null;
         clubTablesNow.again = true;
+        return;
+      }
+      // (📱 another of this account's own devices took it over: this one goes on - free to change, its next change takes
+      // the table back; no watching, nothing hidden)
+      if (clubTableOwnDevice(err.table)) {
+        clubTablesNow.own = err.table;
+        clubTablesNow.sent = null;
+        clubTableRender();
         return;
       }
       // (another device took it over: this one watches it from now on)
@@ -36710,6 +36788,11 @@
   function clubTableWire() {
     if (clubTablesNow.wired) return;
     clubTablesNow.wired = true;
+    // (🔄 back on screen - the iPad woken, the phone unlocked: the Club's tables, roster and take-backs read again at
+    // once, not at the next minute; the board's documents follow at once too - js/cloud-sync.js)
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "visible" && clubSpaceNow()) clubTableBeat(0);
+    });
     var chip = document.getElementById("board-table-chip");
     if (chip) chip.addEventListener("click", function () { openGroupSessionPage(); });
     var another = document.getElementById("btn-club-table-another");

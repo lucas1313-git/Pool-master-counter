@@ -419,12 +419,19 @@
     return availablePromise;
   }
   // the signed-in user; null when signed out; { error } when the backend couldn't say
+  // (one answer for 30 s: the board's corner, its notices, its tables and its Club pickers each ask as a page opens -
+  // 2026-12-10, every device of an account polling together stays far under the server's read limit; an error isn't kept)
+  var meKept = null;
   function me() {
-    return api("GET", "me").then(function (r) {
+    if (meKept && Date.now() - meKept.at < 30000) return meKept.answer;
+    var answer = api("GET", "me").then(function (r) {
       if (r.ok && isPlain(r.data.user) && typeof r.data.user.email === "string") return r.data.user;
       if (r.status === 401 || (!r.ok && r.error.error === "email_not_verified")) return null;
       return { error: r.ok ? { error: "unavailable" } : r.error };
     });
+    meKept = { at: Date.now(), answer: answer };
+    answer.then(function (u) { if (u && u.error && meKept && meKept.answer === answer) meKept = null; }, function () { meKept = null; });
+    return answer;
   }
 
   // ---------------------------------------------------------------- IndexedDB: last synced values, kept copies

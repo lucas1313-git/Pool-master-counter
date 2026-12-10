@@ -982,6 +982,12 @@ Not part of the app - helpers for testing and for running this machine's own cop
   back there: Standby on the board, Bob taken off there: in the board's Graveyard, a game the owner took back gone from
   the board's history; a Club whose code joins need approval: "Your request to join is waiting for a manager"; no page
   errors. `node tests/probe_board_truth.js`.
+- **probe_own_devices.js** — 📱 one account, two devices of one Club (2026-12-10, the owner: "the app is stuck in my
+  ipad ... i want to be able to change the data in another device"), against the real accounts backend (port 5918 or
+  OWN_DEVICES_PORT): the second device of the same account isn't watching (nothing hidden, no "is scoring" banner),
+  scores without a question and takes the table over by itself; the first gets that rack at its next sync and scores
+  again without a question - every game on Table 1; a device last used 9 hours ago doesn't close the night going on
+  elsewhere (the 8-hour rule waits for the shared board's latest). `node tests/probe_own_devices.js`.
 - **probe_night_idle.js** — 🌙 a night that closes itself (2026-12-09, the owner: "If I don't use the app for 8 hours, no
   event, consider the day done please"): the last rack 9 hours ago - the app opens at 0–0 with the same two players,
   "Last night is closed…", the racks filed in their stats; 2 hours ago - as it was; the 🍺 bar board's 🌙 → End night's
