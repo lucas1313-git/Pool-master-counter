@@ -181,8 +181,9 @@ function board(opts) {
   }));
   // (resets live in Backup & Restore since P17; ✏️ Fix a score since 2026-12-03 - see probe_fix_score)
   const want = { "Play": ["New game", "Fix a score", "Players"], "Tournaments & leagues": ["Tournament", "League", "Challonge"], "Scores & reports": ["Standings", "Stats", "Day Report", "End night"],
-    "Camera & video": ["Camera", "Recording", "Tonight's highlights"], "Settings": ["Features", "Audio Score", "Sounds", "Theme", "Language"], "Data & help": ["Backup & Restore", "Where your data lives", "Multi Tables", "Game Setup Wizard", "Help", "See all"] };
-  // (🧩 Features in Settings since 2026-12-06, ☁️ Where your data lives since the online Clubs of 2026-12-07)
+    "Camera & video": ["Camera", "Recording", "Tonight's highlights"], "Settings": ["Features", "Audio Score", "Sounds", "Theme", "Language", "Text size"], "Data & help": ["Backup & Restore", "Where your data lives", "Multi Tables", "Game Setup Wizard", "Help", "See all"] };
+  // (🧩 Features in Settings since 2026-12-06, ☁️ Where your data lives since the online Clubs of 2026-12-07, 🔠 Text size
+  // A / A+ / A++ since 2026-12-09)
   // (⏹ Stop the race… joins Play while a race has games in it - left out of the comparison)
   menu.forEach((m) => { m.rows = m.rows.filter((r) => r.text.indexOf("Stop the race") === -1); });
   const sorted = menu.map((m) => m.name).join("|") === Object.keys(want).join("|") && menu.every((m) => m.border && want[m.name].every((w, i) => m.rows[i] && m.rows[i].text.indexOf(w) !== -1) && m.rows.length === want[m.name].length);
