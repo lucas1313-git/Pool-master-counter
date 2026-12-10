@@ -1548,8 +1548,18 @@ export function isPrivateDocKey(key: string): boolean {
  */
 export const STARTER_DOC_KEYS: readonly string[] = ['poolMasterCounter.state.v2', 'poolMasterCounter.playerAdded.v1'];
 
+/**
+ * 🎱 Each virtual table's board (2026-12-09, src/club-tables.ts): Table 1's is the scoreboard's own document, Table 2's
+ * and on are `poolMasterCounter.state.v2.t2`... (js/cloud-sync.js boardDoc) - the same board, the same checks.
+ */
+export const TABLE_BOARD_DOC_RE = /^poolMasterCounter\.state\.v2\.t([2-9]|[1-4]\d|50)$/;
+
+export function isBoardDocKey(key: string): boolean {
+  return key === 'poolMasterCounter.state.v2' || TABLE_BOARD_DOC_RE.test(key);
+}
+
 export function isStarterDocKey(key: string): boolean {
-  return STARTER_DOC_KEYS.includes(key);
+  return STARTER_DOC_KEYS.includes(key) || TABLE_BOARD_DOC_RE.test(key);
 }
 
 /** A big value's part (`<key>:part:<gen>:<i>`) of one of the game starters' documents - theirs to delete, never to write. */
@@ -1841,7 +1851,13 @@ export type SpaceEventType =
   | 'account_disabled'
   | 'account_enabled'
   | 'account_no_new_clubs'
-  | 'account_new_clubs_allowed';
+  | 'account_new_clubs_allowed'
+  /** 🎱 2026-12-09, virtual tables (migration 0017 - src/club-tables.ts; detail "table:<id>", its number read when the trail
+   * is shown - src/table-events.ts): "Take over from Gus?" answered yes, a manager's "Close this table", a manager's "Free
+   * this player" (target_player_id) */
+  | 'table_taken_over'
+  | 'table_closed'
+  | 'table_player_freed';
 
 export interface SpaceEvent {
   type: SpaceEventType;

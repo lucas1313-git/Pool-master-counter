@@ -771,6 +771,7 @@
     }
     requestPersistentStorageOnce();
     scheduleIdleReportAutoSave();
+    clubTableBoardSaved(); // (🎱 a Club's board: who is Playing at its table, told when it changes - 2026-12-09)
   }
 
   // Asked at the first save (P21): may the browser keep this site's data
@@ -31618,12 +31619,18 @@
   function cloudIsOnline() {
     return cloudReady() && window.PMCCloud.isOnline();
   }
+  // (🎱 also while this device watches a table another device scores - clubTableWatching, 2026-12-09)
   function cloudViewOnly() {
-    return cloudReady() && window.PMCCloud.isReadOnly();
+    return cloudReady() && (window.PMCCloud.isReadOnly() || clubTableWatching());
   }
-  // a player's device: the tap goes nowhere, with the reason
+  // a player's device: the tap goes nowhere, with the reason - a device watching a table: "Take over from Gus?" first
+  // (the signed-in night test's C1.1)
   function cloudRefuses() {
     if (!cloudViewOnly()) return false;
+    if (clubTableWatching() && !window.PMCCloud.isReadOnly()) {
+      if (!clubTableAskTakeOver()) showToast(T("table.scoringNoName"), "");
+      return true;
+    }
     showToast(T("cloud.viewOnly"), ""); // (its 👀 is in the words)
     return true;
   }
@@ -31720,7 +31727,8 @@
     var m = {};
     m[STORAGE_KEY] = {
       counters: [["playerWins", "*"], ["teamWins", "*"], ["teamMvpWins", "*"], ["comboWins", "*"], ["gamesPlayedCount"]],
-      derived: [["currentGame", "startedAt"]]
+      derived: [["currentGame", "startedAt"]],
+      after: cloudKeepTwoSeated
     };
     m[RATINGS_KEY] = {
       derived: [["*", "rating"], ["*", "gamesPlayed"]],
@@ -31734,6 +31742,29 @@
     m[CLOUD_BIG_PREFIX + "reportArchive"] = { quiet: true };
     m[CLOUD_BIG_PREFIX + "cameraEnrollments"] = { quiet: true };
     return m;
+  }
+  // 🎱 A merged board never leaves fewer than two players seated in individual play (the signed-in night test's C1.3:
+  // two devices on one board each benched a player at once - merged field by field, nobody was left at the table, and
+  // the board couldn't score). The seats then come back as one side had them - the session's first, else this
+  // device's - for the players still on the board; else the first two who aren't away. Teams are left as they are.
+  function cloudKeepTwoSeated(v, sides) {
+    if (!cloudIsObj(v) || !Array.isArray(v.players) || v.players.length < 2) return v;
+    if (cloudIsObj(v.currentGame) && v.currentGame.mode === "teams") return v;
+    var seated = function (s) { return s && Array.isArray(s.players) ? s.players.filter(function (p) { return cloudIsObj(p) && p.playing; }) : []; };
+    if (seated(v).length >= 2) return v;
+    var ids = function (s) { return seated(s).map(function (p) { return String(p.id); }); };
+    var here = v.players.map(function (p) { return cloudIsObj(p) ? String(p.id) : null; });
+    var pick = [sides && sides.server, sides && sides.local].map(ids).filter(function (list) {
+      return list.filter(function (id) { return here.indexOf(id) !== -1; }).length >= 2;
+    })[0];
+    if (!pick) pick = v.players.filter(function (p) { return cloudIsObj(p) && !p.away; }).slice(0, 2).map(function (p) { return String(p.id); });
+    v.players.forEach(function (p) {
+      if (!cloudIsObj(p)) return;
+      var on = pick.indexOf(String(p.id)) !== -1;
+      if (!!p.playing !== on) p.balls = 0;
+      p.playing = on;
+    });
+    return v;
   }
   // a merged day of a player's log: its wins, games won and opponents
   // counted again from its games (as an import's merge does)
@@ -31774,6 +31805,7 @@
         state.currentGame.unit = type ? type.unit : "rack";
       }
       state.rotation.order = state.rotation.order.map(normalizeRotationEntry).filter(Boolean);
+      clubTableBaseline(); // (🎱 another device's seats, come in: not a change made here)
     };
     r[ROSTERS_KEY] = function () { SAVED_ROSTERS = loadRostersFromStorage(); populateRosterLoadSelect(); };
     r[TEAMS_KEY] = function () { SAVED_TEAMS = loadTeamsFromStorage(); };
@@ -31945,11 +31977,12 @@
     if (s.mode === "online" && s.phase === "error" && cloudPhaseTracked !== "error") trackAction("app_error", { kind: "sync_failed" });
     cloudPhaseTracked = s.phase || null;
     var on = s.mode === "online";
-    var viewOnly = on && !!s.readOnly;
+    // (🎱 a device watching a table another device scores is view only too - its banner says so, not this line)
+    var viewOnly = on && (!!s.readOnly || clubTableWatching());
     document.body.classList.toggle("cloud-online", on);
     document.body.classList.toggle("cloud-view-only", viewOnly);
     var line = document.getElementById("cloud-view-only-line");
-    if (line) line.classList.toggle("hidden", !viewOnly);
+    if (line) line.classList.toggle("hidden", !(on && s.readOnly));
     var text = cloudStatusText(s);
     var btn = document.getElementById("btn-cloud-status");
     if (btn) {
@@ -32537,9 +32570,13 @@
   //   session, and a key of its own (clientId: this device + the game's
   //   time) so a retry never makes a second game. It waits on this device
   //   (CLUB_OUTBOX_KEY) until the server has it - offline, closed, crashed -
-  //   and goes a few seconds after the win, once the balls left are in. A
-  //   game taken back (↩ Undo, ✏️ Fix a score's −, Recent Games' 🗑, a
-  //   session not saved) is never sent, or voided if it was.
+  //   and goes the moment it's won; its balls left and skunk, typed in
+  //   after, follow as an update of the same game (C4, 2026-12-09: it used to
+  //   wait 6 s to 5 minutes for them, and a tablet closed meanwhile kept the
+  //   rack to itself). A game taken back (↩ Undo, ✏️ Fix a score's −, Recent
+  //   Games' 🗑, a session not saved) is never sent, or voided if it was.
+  // - 🎱 each board playing for the Club is a virtual table (clubTable*,
+  //   below): its players can't be Playing at another table at once.
   // - 📋 the Current Session's pool day is the Club's day session (one per
   //   Club and day, the contract's), started with the session and shown in
   //   the Current Session panel.
@@ -32564,10 +32601,14 @@
   var CLUB_SESSIONS_KEY = "poolMasterCounter.clubSessions.v1";
   var CLUB_DEVICE_KEY = "poolMasterCounter.clubDevice.v1";
   var CLUB_FRESH_KEY = "pmcClub.fresh"; // (sessionStorage: a new Club just made from another - its first start)
-  var CLUB_SETTLE_MS = 6000; // a game goes this long after its win - its balls left typed in meanwhile...
-  var CLUB_SETTLE_MAX_MS = 5 * 60 * 1000; // ...and after this anyway, banner open or not
+  // (C4, 2026-12-09: a game goes at once - no more waiting CLUB_SETTLE_MS for its balls left; what's typed in after
+  // follows within CLUB_FINISH_MS as an update of the same game, for as long as CLUB_FINISH_WINDOW_MS)
+  var CLUB_FINISH_MS = 1500;
+  var CLUB_FINISH_WINDOW_MS = 12 * 60 * 60 * 1000;
   var CLUB_ROSTER_FRESH_MS = 60 * 1000;
-  var clubOutboxTimer = null, clubOutboxTimerAt = 0, clubOutboxBusy = false, clubOutboxFailures = 0, clubSettleNow = false;
+  var clubOutboxTimer = null, clubOutboxTimerAt = 0, clubOutboxBusy = false, clubOutboxFailures = 0;
+  var clubKeepalive = false; // (the page is hidden or being left: the Club's requests go with fetch keepalive)
+  var clubNotStored = Object.create(null); // (game times the Club refused as another device's rack: nothing to void)
   var clubAddQueue = [], clubAddBusy = false, clubAskOnAdd = false;
   var clubRosters = Object.create(null); // space id -> { spaceId, at, players: [{ playerId, name, active, rating, ratingGames }], alias: { name key: player id } }
   var clubFullSaid = Object.create(null); // space id -> true: "this Club's games are full" said (once a page)
@@ -33324,9 +33365,18 @@
       var sp = clubSpaceNow(), o = clubOutbox();
       var clientId = clubDeviceId() + ":" + g.ts;
       if (o.games.some(function (e) { return e.clientId === clientId; }) || o.posted.some(function (e) { return e.clientId === clientId; })) return;
-      o.games.push({ spaceId: sp.id, clientId: clientId, ts: g.ts, via: via, at: Date.now(), snap: clubSnap(g), tries: 0 });
+      var entry = { spaceId: sp.id, clientId: clientId, ts: g.ts, via: via, at: Date.now(), snap: clubSnap(g), tries: 0 };
+      // (🎱 its table - this device's, when it scores one - and its rack number in its race: 1, 2, 3... counted on this
+      // board, the same rack sent by two devices being one - C1.2)
+      var mine = clubTablesNow.mine;
+      if (mine && mine.spaceId === sp.id) entry.tableId = mine.id;
+      if (g.raceId) entry.rackNo = state.gameHistory.filter(function (x) { return x && typeof x === "object" && x.raceId === g.raceId; }).length || undefined;
+      o.games.push(entry);
       clubOutboxSave(o);
-      clubOutboxSchedule(CLUB_SETTLE_MS + 300);
+      // (C4: at once - its balls left follow as an update)
+      clubOutboxSchedule(300);
+      // (🎱 a rack is its table's sync too: opened now if it has none yet; taken over by another device - this one watches)
+      clubTableSyncSeats(true);
       renderClubBits();
     } catch (e) {
       console.warn("Could not queue the game for the Club.", e);
@@ -33343,8 +33393,9 @@
       var set = Object.create(null);
       tsList.forEach(function (ts) { if (typeof ts === "string") set[ts] = true; });
       var o = clubOutbox(), changed = false, known = Object.create(null);
+      // (its balls-left update, waiting, goes with it)
       o.games = o.games.filter(function (e) {
-        if (!e.void && set[e.ts]) { changed = true; known[e.ts] = true; return false; }
+        if (!e.void && set[e.ts]) { changed = true; if (!e.update) known[e.ts] = true; return false; }
         return true;
       });
       o.posted = o.posted.filter(function (p) {
@@ -33358,6 +33409,8 @@
       var sp = clubWrites() ? clubSpaceNow() : null;
       if (sp) {
         Object.keys(set).forEach(function (ts) {
+          // (🎱 a rack the Club refused as another device's - C1.2: never stored, nothing to look for)
+          if (clubNotStored[ts]) return;
           if (known[ts] || isNaN(Date.parse(ts)) || o.games.some(function (e) { return e.void && e.ts === ts; })) return;
           o.games.push({ spaceId: sp.id, clientId: "t:" + ts, ts: ts, gameId: null, byTime: true, void: true, reason: reason, at: 0, tries: 0 });
           changed = true;
@@ -33389,6 +33442,8 @@
         if (scores) snap.scores = scores;
         return snap;
       };
+      // (a balls-left update waiting for the old result goes with it: the new result carries them)
+      o.games = o.games.filter(function (e) { return !(e.update && e.ts === ts); });
       o.games.forEach(function (e) {
         if (e.void || e.ts !== ts) return;
         e.snap = fix(e.snap || { ts: ts });
@@ -33397,7 +33452,7 @@
       o.posted = o.posted.filter(function (p) {
         if (p.ts !== ts) return true;
         o.games.push({ spaceId: p.spaceId, clientId: p.clientId, ts: ts, gameId: p.gameId || null, void: true, reason: "board:winner", at: 0, tries: 0 });
-        o.games.push({ spaceId: p.spaceId, clientId: editId(p.clientId), ts: ts, via: "edit", at: Date.now() - CLUB_SETTLE_MS, snap: fix(p.snap ? JSON.parse(JSON.stringify(p.snap)) : { ts: ts }), tries: 0 });
+        o.games.push({ spaceId: p.spaceId, clientId: editId(p.clientId), ts: ts, via: "edit", at: Date.now(), snap: fix(p.snap ? JSON.parse(JSON.stringify(p.snap)) : { ts: ts }), tries: 0 });
         changed = known = true;
         return false;
       });
@@ -33405,7 +33460,7 @@
       var sp = clubWrites() ? clubSpaceNow() : null;
       if (!known && sp && game && typeof game === "object" && !isNaN(Date.parse(ts))) {
         o.games.push({ spaceId: sp.id, clientId: "t:" + ts, ts: ts, gameId: null, byTime: true, void: true, reason: "board:winner", at: 0, tries: 0 });
-        o.games.push({ spaceId: sp.id, clientId: editId(clubDeviceId() + ":" + ts), ts: ts, via: "edit", at: Date.now() - CLUB_SETTLE_MS, snap: fix(clubSnap(game)), tries: 0 });
+        o.games.push({ spaceId: sp.id, clientId: editId(clubDeviceId() + ":" + ts), ts: ts, via: "edit", at: Date.now(), snap: fix(clubSnap(game)), tries: 0 });
         changed = true;
       }
       if (changed) {
@@ -33416,15 +33471,33 @@
       console.warn("Could not send the game's new result to the Club.", e);
     }
   }
-  function clubSettled(e) {
-    if (e.void || clubSettleNow) return true;
-    var age = Date.now() - (e.at || 0);
-    if (age >= CLUB_SETTLE_MAX_MS) return true;
-    if (age < CLUB_SETTLE_MS) return false;
-    // (its balls left still being typed in: the win banner or the race-won screen shows it)
-    if (winBannerShowsGame() && winBanner.entry && winBanner.entry.ts === e.ts) return false;
-    if (milestoneBallsOpen() && milestoneBalls.entry && milestoneBalls.entry.ts === e.ts) return false;
-    return true;
+  // ✏️ What was typed in after a game went - its balls left, its skunk (the win banner, the race-won screen, Recent
+  // Games): each game sent today whose numbers here differ from the ones it was sent with gets an update of its own,
+  // queued behind what waits (C4, 2026-12-09). True when one was queued.
+  function clubQueueFinishes() {
+    var sp = clubSpaceNow(), o = clubOutbox(), changed = false, since = Date.now() - CLUB_FINISH_WINDOW_MS;
+    if (!sp || !o.posted.length) return false;
+    o.posted.forEach(function (p) {
+      if (p.spaceId !== sp.id || !p.gameId || !p.snap || (p.at || 0) < since) return;
+      var g = clubGameNow(p);
+      var type = typeof g.gameType === "string" ? g.gameType : "";
+      var rack = type === "9ball" || type === "9ball38" ? 9 : type === "10ball" ? 10 : 15;
+      var bl = typeof g.ballsLeftOnTable === "number" && isFinite(g.ballsLeftOnTable) ? Math.max(0, Math.min(rack, Math.round(g.ballsLeftOnTable))) : null;
+      var sk = !!g.skunk;
+      var wasBl = typeof p.snap.ballsLeftOnTable === "number" ? Math.max(0, Math.min(rack, Math.round(p.snap.ballsLeftOnTable))) : null;
+      if (bl === wasBl && sk === !!p.snap.skunk) return;
+      o.games = o.games.filter(function (x) { return !(x.update && x.clientId === p.clientId); });
+      o.games.push({ spaceId: p.spaceId, clientId: p.clientId, ts: p.ts, gameId: p.gameId, update: true, ballsLeftOnTable: bl, skunk: sk, at: Date.now(), tries: 0 });
+      p.snap.ballsLeftOnTable = bl;
+      p.snap.skunk = sk;
+      changed = true;
+    });
+    if (changed) clubOutboxSave(o);
+    return changed;
+  }
+  // (the page hidden or being left: the Club's requests outlive it)
+  function clubHow() {
+    return clubKeepalive ? { keepalive: true } : undefined;
   }
   // the game as it is now on this device (balls left typed in, a winner changed...) - or as it was queued
   function clubGameNow(e) {
@@ -33498,7 +33571,10 @@
       skunk: !!g.skunk,
       day: localDateStrFromTs(g.ts),
       // (this device's time zone: its pool day, for a take-back the same day - accounts/src/clubs.ts fromToday)
-      timeZone: clubTimeZone()
+      timeZone: clubTimeZone(),
+      // (🎱 its table and its rack number in its race - 2026-12-09)
+      tableId: typeof e.tableId === "string" ? e.tableId : undefined,
+      rackNo: int(e.rackNo, 1, 10000)
     };
     var mvp = idOf(g.mvpName);
     if (inGame(mvp)) body.mvpId = mvp;
@@ -33602,6 +33678,7 @@
   function clubOutboxTick() {
     clubOutboxTimer = null;
     if (clubOutboxBusy || !cloudReady() || !window.PMCCloud.club) return;
+    clubQueueFinishes(); // (✏️ balls left typed in since a game went: its update)
     var o = clubOutbox(), now = Date.now();
     if (!o.games.length) { renderClubBits(); return; }
     // (in their order: a game's void before its new result - one not ready yet holds back the others of its time; 🕐 a
@@ -33609,13 +33686,13 @@
     var held = Object.create(null);
     var waiting = o.games.filter(function (e) { return !clubGuestHolds(e); });
     var ready = o.games.filter(function (e) {
-      var ok = !held[e.ts] && waiting.indexOf(e) !== -1 && clubSettled(e) && !(e.waitUntil > now);
+      var ok = !held[e.ts] && waiting.indexOf(e) !== -1 && !(e.waitUntil > now);
       if (!ok) held[e.ts] = true;
       return ok;
     });
     if (!ready.length) {
       if (!waiting.length) { renderClubBits(); return; }
-      var soonest = waiting.reduce(function (m, e) { return Math.min(m, e.waitUntil > now ? e.waitUntil : (e.at || 0) + CLUB_SETTLE_MS); }, now + 30000);
+      var soonest = waiting.reduce(function (m, e) { return Math.min(m, e.waitUntil > now ? e.waitUntil : now + 30000); }, now + 30000);
       clubOutboxSchedule(Math.max(500, Math.min(30000, soonest - now + 50)));
       return;
     }
@@ -33624,7 +33701,7 @@
     ready.reduce(function (p, e) {
       return p.then(function () {
         if (stop) return;
-        return (e.void ? clubVoidOne(e) : clubPostOne(e)).then(null, function (err) { stop = clubOutboxError(e, err); });
+        return (e.void ? clubVoidOne(e) : e.update ? clubUpdateOne(e) : clubPostOne(e)).then(null, function (err) { stop = clubOutboxError(e, err); });
       });
     }, Promise.resolve()).then(function () {
       clubOutboxBusy = false;
@@ -33635,7 +33712,7 @@
   }
   // 🕐 a game with a guest of the night in it: it waits (barGuests)
   function clubGuestHolds(e) {
-    if (e.void) return false;
+    if (e.void || e.update) return false;
     var guests = barGuests();
     if (!Object.keys(guests).length) return false;
     var g = clubGameNow(e);
@@ -33645,7 +33722,7 @@
   function clubDropGuestGames(names) {
     var keys = names.map(normalizeNameKey), o = clubOutbox(), before = o.games.length;
     o.games = o.games.filter(function (e) {
-      if (e.void) return true;
+      if (e.void || e.update) return true;
       var g = clubGameNow(e);
       return !(g.winnerNames || []).concat(g.opponentNames || []).some(function (n) { return keys.indexOf(normalizeNameKey(n)) !== -1; });
     });
@@ -33656,7 +33733,7 @@
   }
   function clubOutboxRemove(e, why) {
     var o = clubOutbox();
-    o.games = o.games.filter(function (x) { return !(x.clientId === e.clientId && !!x.void === !!e.void); });
+    o.games = o.games.filter(function (x) { return !(x.clientId === e.clientId && !!x.void === !!e.void && !!x.update === !!e.update); });
     if (why) {
       o.dropped = (o.dropped || 0) + 1;
       console.warn("A game couldn't be recorded in the Club (" + why + ").");
@@ -33674,6 +33751,27 @@
       });
       clubOutboxSave(o);
       return true;
+    }
+    if (e.update) {
+      // (✏️ balls left the Club no longer takes - the game taken back, another pool day, a server from before C4: nothing
+      // more to add; the game itself counts as it was sent)
+      clubOutboxRemove(e, null);
+      return false;
+    }
+    if (code === "duplicate" && !e.void) {
+      // 🎱 (C1.2, the signed-in night test: two devices on one board scored Tony's rack twice) another device scored this
+      // rack first: it's taken back here - "Tony's rack was already scored on another device"
+      clubOutboxRemove(e, null);
+      clubTableUndoDuplicate(e);
+      return false;
+    }
+    if (code === "player_at_other_table" && !e.void) {
+      // 🎱 a player of this rack was Playing at another table when it was played: the Club doesn't take it (said, with
+      // where they were); it stays on this board
+      clubOutboxRemove(e, code);
+      var held = (err.players || [])[0];
+      showToast(held ? T("table.gameNotSent", { what: clubTableHeldText(held) }) : cloudErrorText(err), "⚠️ ");
+      return false;
     }
     if ((status === 404 || status === 403) && e.void) {
       // A take-back refused (2026-12-09, the signed-in test: a 🎱 game starter may record games but not void them - the
@@ -33729,12 +33827,16 @@
         return clubEnsurePlayer(e.spaceId, n).then(function (id) { ids[clubKey(n)] = id; });
       });
     }, Promise.resolve()).then(function () {
+      // (🎱 queued before this device had its table - its first rack of the night: the table it has now, when the game
+      // was played after it started)
+      var mine = clubTablesNow.mine;
+      if (!e.tableId && mine && mine.spaceId === e.spaceId && typeof mine.startedAt === "number" && Date.parse(e.ts) >= mine.startedAt - 60000) e.tableId = mine.id;
       var body = clubGameBody(g, e, ids);
       if (!body) { clubOutboxRemove(e, "players"); return; }
       // (an edited game whose new result is one the Club holds voided - a winner changed back: the server's "same time
       // and players" key is taken by that voided copy, so it goes a millisecond later, up to 3 times)
       var send = function (shift) {
-        return clubApi().postGame(e.spaceId, body).then(function (r) {
+        return clubApi().postGame(e.spaceId, body, clubHow()).then(function (r) {
           if (!(r.duplicate && r.voided && e.via === "edit" && shift < 3)) return r;
           body.ts = new Date(Date.parse(body.ts) + 1).toISOString();
           return send(shift + 1);
@@ -33745,8 +33847,8 @@
         return send(0);
       }).then(function (r) {
         var o = clubOutbox();
-        var still = o.games.some(function (x) { return x.clientId === e.clientId && !x.void; });
-        o.games = o.games.filter(function (x) { return !(x.clientId === e.clientId && !x.void); });
+        var still = o.games.some(function (x) { return x.clientId === e.clientId && !x.void && !x.update; });
+        o.games = o.games.filter(function (x) { return !(x.clientId === e.clientId && !x.void && !x.update); });
         // (taken back while it was on its way: voided at once - an undo, nearly always, seconds after the rack)
         if (!still && r.gameId) o.games.push({ spaceId: e.spaceId, clientId: e.clientId, ts: e.ts, gameId: r.gameId, void: true, reason: "board:undo", at: 0, tries: 0 });
         else if (still) o.posted.push({ spaceId: e.spaceId, clientId: e.clientId, ts: e.ts, gameId: r.gameId, at: Date.now(), snap: clubSnap(g) });
@@ -33757,6 +33859,20 @@
         }
         trackAction("club_game_sent", { choice: r.duplicate ? "duplicate" : "stored" });
         renderClubSessionLine(false);
+        // (✏️ its balls left typed in while it was on its way: their update next)
+        if (still && clubQueueFinishes()) clubOutboxSchedule(CLUB_FINISH_MS);
+      });
+    });
+  }
+  // ✏️ A game's balls left and skunk, after it went (C4) - by its id, else its clientId
+  function clubUpdateOne(e) {
+    var id = e.gameId ? Promise.resolve(e.gameId) : clubApi().gameIdByClientId(e.spaceId, e.clientId);
+    return id.then(function (gameId) {
+      if (!gameId) { clubOutboxRemove(e, null); return; }
+      var body = { ballsLeftOnTable: typeof e.ballsLeftOnTable === "number" ? e.ballsLeftOnTable : null, skunk: !!e.skunk };
+      return clubApi().updateGame(e.spaceId, gameId, body, clubHow()).then(function () {
+        clubOutboxRemove(e, null);
+        trackAction("club_game_updated", {});
       });
     });
   }
@@ -33765,7 +33881,7 @@
     return id.then(function (gameId) {
       if (!gameId) return null;
       // (with why: the board action's code - an entry queued before 2026-12-09 had none: a fix)
-      return clubApi().voidGame(e.spaceId, gameId, e.reason || "board:fix").then(function (d) { return d && d.requested ? (d.needs === "owner" ? "asked:owner" : "asked:manager") : true; }, function (err) {
+      return clubApi().voidGame(e.spaceId, gameId, e.reason || "board:fix", clubHow()).then(function (d) { return d && d.requested ? (d.needs === "owner" ? "asked:owner" : "asked:manager") : true; }, function (err) {
         if (err && (err.status === 409 || err.status === 404)) return null; // (voided already - another tab, a retry - or gone)
         throw err;
       });
@@ -33785,20 +33901,530 @@
   function clubFlushBeforeLeaving(docsToo) {
     var sp = clubSpaceNow();
     if (!sp) return Promise.resolve();
+    clubQueueFinishes();
     var waiting = function () { return clubOutbox().games.filter(function (e) { return e.spaceId === sp.id; }).length; };
     if (!waiting() && (!docsToo || !window.PMCCloud.status().pending)) return Promise.resolve();
-    clubSettleNow = true;
     if (docsToo) window.PMCCloud.syncNow();
     clubOutboxSchedule(0);
     var deadline = Date.now() + 15000;
     return new Promise(function (ok) {
       var check = function () {
         var s = window.PMCCloud.status();
-        if (((!docsToo || !s.pending) && !waiting()) || Date.now() > deadline) { clubSettleNow = false; ok(); return; }
+        if (((!docsToo || !s.pending) && !waiting()) || Date.now() > deadline) { ok(); return; }
         setTimeout(check, 400);
       };
       check();
     });
+  }
+  // The page hidden (another app, the screen locked) or being left (pagehide): what waits for the Club goes now, with
+  // fetch keepalive - so a tablet closed right after a rack doesn't keep it to itself (C4, 2026-12-09). What can't go
+  // meanwhile stays in the outbox for next time.
+  function clubFlushNow() {
+    if (!cloudReady() || !window.PMCCloud.club || !clubOn()) return;
+    clubQueueFinishes();
+    var o = clubOutbox();
+    if (!o.games.length) return;
+    // (now, whatever a failure's back-off said: the page may not come back)
+    o.games.forEach(function (e) { delete e.waitUntil; });
+    clubOutboxSave(o);
+    clubKeepalive = true;
+    clearTimeout(clubOutboxTimer);
+    clubOutboxTimer = null;
+    clubOutboxTick();
+    setTimeout(function () { if (document.visibilityState !== "hidden") clubKeepalive = false; }, 10000);
+  }
+
+  // ---- 🎱 virtual tables (2026-12-09) ----
+  // (the owner: "if 2 players start a game in the same club, they should not be able to use the same players, they will
+  // get a virtual new pool table, so clubs could have multiple tables but not share active players"; and the signed-in
+  // night test's C1: two tables and two managers collided on one live board.) Each board playing for a Club is a table -
+  // "Table 1", "Table 2"... - from its first game of the night (accounts/src/club-tables.ts, docs/clubs-api.md "Tables"):
+  // - its scorer - this device, and the account on it - owns its board: the board this device shows is its table's
+  //   (js/cloud-sync.js board.set - Table 1's is the scoreboard's own document, so a Club with one table plays as before);
+  // - another device opening that board sees "🎱 Gus is scoring this table": 👀 Watch (view only - cloud-sync refuses
+  //   its saves of the board), 🎱 Start another table (a board of its own: the next table), Take over from Gus? (Gus's
+  //   device watches from its next sync); a watching device tapping to score is asked "Take over from Gus?" first;
+  // - who is Playing at it goes to the server when it changes and every minute (clubTableSyncSeats): a player Playing
+  //   at another table goes back on Standby here - "Ann is playing at Table 1 (Kim's tablet)";
+  // - 🌙 End night (its Done) ends it, its players free; so do 5 a.m. and 30 minutes without a rack (the server's rules).
+  // A Club's players only watch. Offline, or with a server from before tables, a board scores on its own as it always
+  // did. A table opens only on a change made here - a seat, a rack -, never because a device opened the app.
+  var CLUB_TABLE_KEY = "poolMasterCounter.clubTable.v1"; // (this device's own: never synced, never in a backup)
+  var CLUB_TABLE_BEAT_MS = 60 * 1000;
+  var clubTablesNow = { spaceId: null, list: [], mine: null, watch: null, watchId: null, chose: false, sent: null, busy: false, again: false, opening: null, timer: null, saveTimer: null, wired: false };
+
+  // (this device only watches the board it shows: another device scores that table)
+  function clubTableWatching() {
+    return cloudIsOnline() && !!window.PMCCloud.board && window.PMCCloud.board.watching();
+  }
+  // (owners, managers and 🎱 game starters run tables - a player's device only watches; nothing in 🧪 Practice)
+  function clubTableRuns() {
+    return cloudIsOnline() && !window.PMCCloud.isReadOnly() && !noStatsMode && !!clubSpaceNow();
+  }
+  function clubTableKind() {
+    var ua = navigator.userAgent || "";
+    if (/iPad|Tablet/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) || (/Android/i.test(ua) && !/Mobile/i.test(ua))) return "tablet";
+    if (/Mobi|iPhone|iPod|Android/i.test(ua)) return "phone";
+    return "computer";
+  }
+  function clubTableScorer(t) {
+    return t && t.scorer && t.scorer.name ? t.scorer.name : null;
+  }
+  // "Kim's tablet"
+  function clubTableDeviceText(name, kind) {
+    var k = kind === "phone" ? "Phone" : kind === "computer" ? "Computer" : "Tablet";
+    return name ? T("table.device" + k, { name: name }) : T("table.device" + k + "NoName");
+  }
+  // "Ann is playing at Table 1 (Kim's tablet)" - a player another table holds (js/cloud-sync.js heldPlayerOf)
+  function clubTableHeldText(held) {
+    var t = held.table || {};
+    return T("table.playingAt", { name: held.name || "", n: t.number || "?", device: clubTableDeviceText(t.scorer, t.device) });
+  }
+  function clubTableSave() {
+    clubWriteJson(CLUB_TABLE_KEY, { spaceId: clubTablesNow.spaceId, watchId: clubTablesNow.watchId, chose: clubTablesNow.chose });
+  }
+  // the screens that change with watching (the score buttons, the view-only class) drawn again when it changed
+  function clubTableViewChanged(wasWatching) {
+    if (wasWatching !== clubTableWatching()) renderCloudStatus();
+  }
+  function clubTableListPut(t) {
+    clubTablesNow.list = (clubTablesNow.list || []).filter(function (x) { return x.id !== t.id; }).concat([t]).sort(function (a, b) { return a.number - b.number; });
+  }
+  // the Club's players Playing on this board, by their Club player ids (those not on its roster yet wait)
+  function clubTablePlaying() {
+    var sp = clubSpaceNow();
+    if (!sp) return [];
+    var mem = clubRosterOf(sp.id), ids = [];
+    activePlayers().forEach(function (p) {
+      if (p.away) return;
+      var id = clubRosterFind(mem, p.name);
+      if (id && ids.indexOf(id) === -1) ids.push(id);
+    });
+    return ids.sort();
+  }
+  // (who sits here by name: a board without a table opens one when this changes here - not when the Club's roster
+  // arrives, nor when another device's change comes in: clubTableBaseline)
+  function clubTableSeatNames() {
+    return JSON.stringify(activePlayers().filter(function (p) { return !p.away; }).map(function (p) { return clubKey(p.name); }).sort());
+  }
+  function clubTableBaseline() {
+    if (clubTablesNow && !clubTablesNow.mine) clubTablesNow.seatNames = clubTableSeatNames();
+  }
+
+  // ---- this board's table: the one it scores, one it watches, or none yet ----
+  function clubTableStart() {
+    var sp = clubSpaceNow();
+    if (!sp || !window.PMCCloud.board) return;
+    clubTablesNow.spaceId = sp.id;
+    var kept = clubReadJson(CLUB_TABLE_KEY);
+    if (kept && kept.spaceId === sp.id) {
+      clubTablesNow.watchId = typeof kept.watchId === "string" ? kept.watchId : null;
+      clubTablesNow.chose = kept.chose === true;
+    }
+    // (what's seated now is where this board starts from: a table opens on a change, not on opening the app)
+    clubTableBaseline();
+    clubTableRender();
+    clubTableBeat(0);
+  }
+  // every minute while the page shows: the scorer's seats (its heartbeat), else the Club's tables read again
+  function clubTableBeat(ms) {
+    clearTimeout(clubTablesNow.timer);
+    if (!clubSpaceNow() || !window.PMCCloud.board) return;
+    clubTablesNow.timer = setTimeout(function () {
+      clubTablesNow.timer = null;
+      if (document.visibilityState === "hidden") { clubTableBeat(CLUB_TABLE_BEAT_MS); return; }
+      var round = clubTablesNow.mine ? clubTableSyncSeats(true) : clubTableRefresh();
+      round.then(null, function () {}).then(function () { clubTableBeat(CLUB_TABLE_BEAT_MS); });
+    }, ms);
+  }
+  function clubTableRefresh() {
+    var sp = clubSpaceNow();
+    if (!sp || !window.PMCCloud.board) return Promise.resolve();
+    return clubApi().tables(clubDeviceId(), sp.id).then(function (list) {
+      var now = clubSpaceNow();
+      if (!now || now.id !== sp.id) return;
+      clubTablesNow.list = list;
+      return clubTableDecide();
+    }, function () {});
+  }
+  // From the Club's live tables: this device scores one (its board is that table's); else another device scores the
+  // table whose board this device shows - or the one it chose to watch - and it watches; else its board is free.
+  function clubTableDecide() {
+    var B = window.PMCCloud.board, list = clubTablesNow.list || [], shown = B.number();
+    var mine = list.filter(function (t) { return t.mine; })[0];
+    if (mine) return clubTableBecomeScorer(mine, null);
+    clubTablesNow.mine = null;
+    var was = clubTableWatching();
+    var watched = (clubTablesNow.watchId && list.filter(function (t) { return t.id === clubTablesNow.watchId; })[0]) || list.filter(function (t) { return t.number === shown; })[0] || null;
+    if (watched) {
+      if (clubTablesNow.watchId !== watched.id) clubTablesNow.chose = false;
+      clubTablesNow.watch = watched;
+      clubTablesNow.watchId = watched.id;
+      B.watch(true);
+      clubTableSave();
+      clubTableViewChanged(was);
+      clubTableRender();
+      // (just started watching, or another table's board: that table's board comes down over this device's - whatever it
+      // changed here meanwhile can't go up any more)
+      return watched.number !== shown || !was ? B.set(watched.number, "pull").then(function () { clubTableRender(); }) : Promise.resolve();
+    }
+    // (nobody scores the board shown here: free - this device's table opens with its next seat or rack)
+    if (clubTablesNow.watch) showToast(T("table.endedToast", { n: clubTablesNow.watch.number }), "🎱 ");
+    clubTablesNow.watch = null;
+    clubTablesNow.watchId = null;
+    clubTablesNow.chose = false;
+    B.watch(false);
+    clubTableSave();
+    clubTableViewChanged(was);
+    clubTableBaseline();
+    clubTableRender();
+    return Promise.resolve();
+  }
+  // This device scores table t from now on: its board is that table's - how "push" (a table just started here: this
+  // board goes up as its board), "pull" (taken over: its board comes down here), null (already its board, else pulled).
+  function clubTableBecomeScorer(t, how) {
+    var B = window.PMCCloud.board, sp = clubSpaceNow(), was = clubTableWatching();
+    if (!sp) return Promise.resolve();
+    t.spaceId = sp.id;
+    clubTablesNow.mine = t;
+    clubTablesNow.watch = null;
+    clubTablesNow.watchId = null;
+    clubTablesNow.chose = false;
+    clubTableListPut(t);
+    // (the board switched while still watched - nothing of this device's goes up over that table's - then let go)
+    var go = how ? B.set(t.number, how) : t.number !== B.number() ? B.set(t.number, "pull") : Promise.resolve(false);
+    return go.then(null, function () {}).then(function () {
+      B.watch(false);
+      clubTableSave();
+      clubTableViewChanged(was);
+      clubTableRender();
+    });
+  }
+  // this device's table - opened now if it has none (null: it only watches, or can't have one now: offline...)
+  function clubTableEnsure() {
+    if (clubTablesNow.mine) return Promise.resolve(clubTablesNow.mine);
+    if (!clubTableRuns() || clubTableWatching()) return Promise.resolve(null);
+    if (clubTablesNow.opening) return clubTablesNow.opening;
+    var sp = clubSpaceNow();
+    clubTablesNow.opening = clubApi().openTable({ device: clubDeviceId(), timeZone: clubTimeZone(), kind: clubTableKind() }, sp.id).then(function (r) {
+      return clubTableBecomeScorer(r.table, r.created ? "push" : null).then(function () {
+        clubTablesNow.opening = null;
+        if (r.created) trackAction("club_table_opened", { choice: "first" });
+        return clubTablesNow.mine;
+      });
+    }, function () {
+      clubTablesNow.opening = null;
+      return null;
+    });
+    return clubTablesNow.opening;
+  }
+  // Who is Playing here now, to the server - when it changed (force: anyway - the heartbeat, a rack). A player another
+  // table holds goes back on Standby here; a board taken over watches from now on; a table ended opens again.
+  function clubTableSyncSeats(force) {
+    if (!clubTableRuns() || clubTableWatching() || !window.PMCCloud.board) return Promise.resolve();
+    var ids = clubTablePlaying(), key = JSON.stringify(ids);
+    if (!clubTablesNow.mine) {
+      // (no table yet: one opens when the seats change here, or a rack is scored here - with someone of the Club seated)
+      if (!force && clubTableSeatNames() === clubTablesNow.seatNames) return Promise.resolve();
+      if (!ids.length) { clubTableBaseline(); return Promise.resolve(); }
+    } else if (!force && key === clubTablesNow.sent) return Promise.resolve();
+    if (clubTablesNow.busy) { clubTablesNow.again = true; return Promise.resolve(); }
+    clubTablesNow.busy = true;
+    var done = function () {
+      clubTablesNow.busy = false;
+      if (clubTablesNow.again) { clubTablesNow.again = false; clubTableSyncSeats(false); }
+    };
+    return clubTableEnsure().then(function (t) {
+      var sp = clubSpaceNow();
+      if (!t || !sp) return;
+      ids = clubTablePlaying();
+      key = JSON.stringify(ids);
+      return clubApi().seatTable(t.id, { device: clubDeviceId(), playerIds: ids }, sp.id).then(function (fresh) {
+        clubTablesNow.sent = key;
+        if (fresh) {
+          fresh.spaceId = sp.id;
+          clubTablesNow.mine = fresh;
+          clubTableListPut(fresh);
+        }
+        clubTableRender();
+      }, clubTableRefused);
+    }).then(done, done);
+  }
+  function clubTableRefused(err) {
+    var code = err && err.code;
+    if (code === "player_at_other_table" && Array.isArray(err.players) && err.players.length) {
+      // (Playing at another table: back on Standby here, and said - "Ann is playing at Table 1 (Kim's tablet)")
+      var sp = clubSpaceNow(), mem = sp ? clubRosterOf(sp.id) : null, moved = false;
+      err.players.forEach(function (held) {
+        state.players.forEach(function (p) {
+          if (!p.playing || !mem || clubRosterFind(mem, p.name) !== held.playerId) return;
+          p.playing = false;
+          p.balls = 0;
+          moved = true;
+        });
+        showToast(clubTableHeldText(held), "🎱 ");
+      });
+      clubTablesNow.sent = null;
+      clubTablesNow.again = true;
+      if (moved) { saveState(); renderAll(); }
+      trackAction("club_table_refused", {});
+      return;
+    }
+    if (code === "not_scorer") {
+      clubTablesNow.mine = null;
+      if (err.ended || !err.table) {
+        // (its night ended - 5 a.m., a manager's Close, an End night elsewhere - while this board goes on: a table again)
+        clubTablesNow.sent = null;
+        clubTablesNow.seatNames = null;
+        clubTablesNow.again = true;
+        return;
+      }
+      // (another device took it over: this one watches it from now on)
+      var t = err.table, was = clubTableWatching(), name = clubTableScorer(t);
+      clubTablesNow.watch = t;
+      clubTablesNow.watchId = t.id;
+      clubTablesNow.chose = false;
+      window.PMCCloud.board.watch(true);
+      clubTableSave();
+      clubTableViewChanged(was);
+      clubTableRender();
+      showToast(name ? T("table.tookOver", { name: name, n: t.number }) : T("table.tookOverNoName", { n: t.number }), "🎱 ");
+    }
+    // (offline, or a server from before tables: this board scores on its own, as it always did - asked again next minute)
+  }
+  // 💾 the board saved here (saveState): its seats, if they changed; balls left typed in since a game went (C4)
+  function clubTableBoardSaved() {
+    if (!clubTablesNow || !clubTablesNow.wired || !clubSpaceNow()) return;
+    clearTimeout(clubTablesNow.saveTimer);
+    clubTablesNow.saveTimer = setTimeout(function () {
+      clubTablesNow.saveTimer = null;
+      clubTableSyncSeats(false);
+      if (clubQueueFinishes()) clubOutboxSchedule(CLUB_FINISH_MS);
+    }, 400);
+  }
+
+  // ---- the choices: 👀 Watch, 🎱 Start another table, Take over from Gus? ----
+  function clubTableChooseWatch() {
+    clubTablesNow.chose = true;
+    clubTableSave();
+    clubTableRender();
+    trackAction("club_table_watch", {});
+  }
+  // (false: nothing to take over from here - the tables not read yet)
+  function clubTableAskTakeOver() {
+    var t = clubTablesNow.watch, sp = clubSpaceNow();
+    if (!t || !sp || !clubTableRuns()) return false;
+    var name = clubTableScorer(t);
+    confirmModal(name ? T("table.takeOverAsk", { name: name, n: t.number }) : T("table.takeOverAskNoName", { n: t.number }), function () {
+      clubApi().takeOverTable(t.id, { device: clubDeviceId(), kind: clubTableKind() }, sp.id).then(function (fresh) {
+        if (!fresh) return;
+        return clubTableBecomeScorer(fresh, "pull").then(function () {
+          clubTablesNow.sent = null;
+          showToast(T("table.youScore", { n: fresh.number }), "🎱 ");
+          trackAction("club_table_taken_over", {});
+          clubTableSyncSeats(true);
+        });
+      }, function (e) {
+        showToast(cloudErrorText(e), "⚠️ ");
+        clubTableRefresh();
+      });
+    });
+    return true;
+  }
+  function clubTableStartAnother() {
+    var sp = clubSpaceNow(), t = clubTablesNow.watch;
+    if (!sp || !clubTableRuns() || clubTablesNow.mine) return;
+    confirmModal(t ? T("table.anotherAsk", { n: t.number }) : T("table.anotherAskFree"), function () {
+      clubApi().openTable({ device: clubDeviceId(), timeZone: clubTimeZone(), kind: clubTableKind() }, sp.id).then(function (r) {
+        // (a table this device already scored - another tab, a reload: that one, its board pulled)
+        return clubTableBecomeScorer(r.table, r.created ? "push" : "pull").then(function () {
+          if (r.created) clubTableFreshBoard();
+          clubTablesNow.sent = JSON.stringify(clubTablePlaying());
+          clubTableRefresh();
+          showToast(T("table.anotherToast", { n: r.table.number }), "🎱 ");
+          trackAction("club_table_opened", { choice: "another" });
+        });
+      }, function (e) { showToast(cloudErrorText(e), "⚠️ "); });
+    });
+  }
+  // a board of its own for a table just started here: the same names, everyone on Standby, nothing scored yet
+  function clubTableFreshBoard() {
+    state.players.forEach(function (p) { p.playing = false; p.balls = 0; });
+    state.playerWins = {};
+    state.teamWins = {};
+    state.teamMvpWins = {};
+    state.comboWins = {};
+    state.teamSlotCombo = {};
+    state.gameHistory = [];
+    state.gamesPlayedCount = 0;
+    state.queue = [];
+    state.teamQueue = [];
+    state.teamBenched = {};
+    state.teamSeats = [];
+    state.secondRace = null;
+    state.raceCarryId = null;
+    state.raceClosedPending = null;
+    state.raceAsked = {};
+    state.currentGame.startedAt = null;
+    state.currentGame.queueStreak = null;
+    clearUndo();
+    saveState();
+    renderAll();
+  }
+  // 👀 another table, from 🎯 Multi Tables: its board here, view only (a device scoring a table of its own doesn't)
+  function clubTableWatchOther(t) {
+    var B = window.PMCCloud.board, was = clubTableWatching();
+    if (!B || clubTablesNow.mine) return;
+    clubTablesNow.watch = t;
+    clubTablesNow.watchId = t.id;
+    clubTablesNow.chose = true;
+    B.watch(true);
+    clubTableSave();
+    clubTableViewChanged(was);
+    B.set(t.number, "pull").then(null, function () {}).then(function () { clubTableRender(); });
+    trackAction("club_table_watch", { choice: "other" });
+  }
+  // 🌙 End night's Done: this device's table ends - its players free for another table
+  function clubTableEndNight() {
+    var t = clubTablesNow.mine, sp = clubSpaceNow();
+    if (!t || !sp) return;
+    clubApi().endTable(t.id, { device: clubDeviceId() }, sp.id, clubHow()).then(function () {
+      clubTablesNow.mine = null;
+      clubTablesNow.list = (clubTablesNow.list || []).filter(function (x) { return x.id !== t.id; });
+      clubTableBaseline(); // (claimed again with the next seat or rack changed here, not before)
+      clubTableRender();
+      showToast(T("table.endedMine", { n: t.number }), "🌙 ");
+    }, function () {});
+  }
+  // (C1.2) a rack another device scored first: taken back here, and said - "Tony's rack was already scored on another device"
+  function clubTableUndoDuplicate(e) {
+    var sp = clubSpaceNow();
+    var names = (e.snap && Array.isArray(e.snap.winnerNames) ? e.snap.winnerNames : []).join(" & ");
+    clubNotStored[e.ts] = true;
+    if (sp && sp.id === e.spaceId) {
+      var game = state.gameHistory.filter(function (g) { return g && typeof g === "object" && g.ts === e.ts; })[0];
+      // (only that rack - never ↩ Undo's snapshot of the board, which would also take back the other device's rack the
+      // board has merged in since: it's the same rack, its seats already moved)
+      if (game && undoStack.some(function (s) { return s.createdTs === e.ts; })) {
+        undoStack = undoStack.filter(function (s) { return s.createdTs !== e.ts; });
+        saveUndoSoon();
+        renderBoardUndo();
+      }
+      if (game && state.gameHistory[0] === game) {
+        retrogradeLastGame();
+        saveRatingsToStorage(PLAYER_RATINGS);
+        saveState();
+        renderAll();
+      } else if (game) {
+        (game.winnerIds || []).forEach(function (id) { state.playerWins[id] = Math.max(0, (state.playerWins[id] || 0) - 1); });
+        if (game.isTeam && game.teamId) adjustTeamWin(game, -1);
+        state.gamesPlayedCount = Math.max(0, state.gamesPlayedCount - 1);
+        removeGamesEverywhere([e.ts], "board:undo");
+        renderAll();
+      }
+    }
+    showToast(names ? T("table.rackScoredElsewhere", { name: names }) : T("table.rackScoredElsewhereNoName"), "🎱 ");
+    trackAction("club_game_sent", { choice: "duplicate_refused" });
+  }
+
+  // ---- what shows: the top bar's "🎱 Table 1", the banner, 🎯 Multi Tables' list, End night's note ----
+  function clubTableRender() {
+    var sp = clubSpaceNow(), mine = clubTablesNow.mine, watch = clubTableWatching() ? clubTablesNow.watch : null;
+    var chip = document.getElementById("board-table-chip");
+    if (chip) {
+      var t = mine || watch;
+      chip.classList.toggle("hidden", !sp || !t);
+      if (sp && t) {
+        chip.textContent = T(mine ? "table.chip" : "table.chipWatching", { n: t.number });
+        chip.setAttribute("aria-label", T("table.chipAria", { n: t.number }));
+      }
+    }
+    var banner = document.getElementById("table-banner");
+    if (banner) {
+      banner.textContent = "";
+      banner.classList.toggle("hidden", !sp || !watch);
+      if (sp && watch) {
+        var name = clubTableScorer(watch), runs = clubTableRuns();
+        var choose = runs && !clubTablesNow.chose;
+        var btn = function (id, text, run, primary) {
+          var b = clubText("button", "btn table-banner-btn" + (primary ? " btn-primary" : ""), text);
+          b.type = "button";
+          b.id = id;
+          b.addEventListener("click", run);
+          return b;
+        };
+        if (choose) {
+          banner.appendChild(clubText("p", "table-banner-title", name ? T("table.scoring", { name: name }) : T("table.scoringNoName")));
+          var row = clubText("div", "table-banner-actions");
+          row.appendChild(btn("btn-table-watch", T("table.watch"), clubTableChooseWatch, false));
+          row.appendChild(btn("btn-table-another", T("table.another"), clubTableStartAnother, true));
+          row.appendChild(btn("btn-table-take-over", name ? T("table.takeOver", { name: name }) : T("table.takeOverNoName"), clubTableAskTakeOver, false));
+          banner.appendChild(row);
+        } else {
+          banner.appendChild(clubText("span", "table-banner-line", name ? T("table.watchingLine", { n: watch.number, name: name }) : T("table.watchingLineNoName", { n: watch.number })));
+          if (runs) banner.appendChild(btn("btn-table-change", T("table.change"), function () { clubTablesNow.chose = false; clubTableSave(); clubTableRender(); }, false));
+        }
+      }
+    }
+    var note = document.getElementById("end-night-table-note");
+    if (note) {
+      note.classList.toggle("hidden", !mine);
+      if (mine) note.textContent = T("table.endNightNote", { n: mine.number });
+    }
+    if (!groupSessionPageView.classList.contains("hidden")) clubTableRenderList();
+  }
+  // 🎯 Multi Tables: the Club's tables - each one's number, scorer, players - with 👀 Watch, Take over, Start another
+  function clubTableRenderList() {
+    var section = document.getElementById("club-tables-section"), box = document.getElementById("club-tables-list");
+    if (!section || !box) return;
+    var sp = clubSpaceNow();
+    section.classList.toggle("hidden", !sp);
+    if (!sp) return;
+    box.textContent = "";
+    var list = clubTablesNow.list || [], runs = clubTableRuns();
+    if (!list.length) box.appendChild(clubText("p", "player-stats-note", T("table.listEmpty")));
+    list.forEach(function (t) {
+      var card = clubText("div", "club-table-card");
+      var title = T("table.listItem", { n: t.number }) + (t.mine ? " · " + T("table.listMine") : "");
+      card.appendChild(clubText("h3", "club-table-title", title));
+      var name = clubTableScorer(t);
+      card.appendChild(clubText("p", "club-table-line", T("table.listScorer", { device: clubTableDeviceText(name, t.device) })));
+      var names = (t.players || []).map(function (p) { return p.name; }).filter(Boolean);
+      card.appendChild(clubText("p", "club-table-line", names.length ? T("table.listPlayers", { names: names.join(", ") }) : T("table.listNobody")));
+      var row = clubText("div", "club-table-actions");
+      var watching = clubTableWatching() && clubTablesNow.watch && clubTablesNow.watch.id === t.id;
+      if (!t.mine && !clubTablesNow.mine && !watching) {
+        var w = clubText("button", "btn", T("table.watchButton", { n: t.number }));
+        w.type = "button";
+        w.addEventListener("click", function () { clubTableWatchOther(t); closeGroupSessionPage(); });
+        row.appendChild(w);
+      }
+      if (!t.mine && !clubTablesNow.mine && runs) {
+        var o = clubText("button", "btn", name ? T("table.takeOver", { name: name }) : T("table.takeOverNoName"));
+        o.type = "button";
+        o.addEventListener("click", function () { clubTablesNow.watch = t; clubTableAskTakeOver(); });
+        row.appendChild(o);
+      }
+      if (row.firstChild) card.appendChild(row);
+      box.appendChild(card);
+    });
+    var another = document.getElementById("btn-club-table-another");
+    if (another) another.classList.toggle("hidden", !!clubTablesNow.mine || window.PMCCloud.isReadOnly() || noStatsMode);
+  }
+  function clubTableShowList() {
+    clubTableRenderList();
+    if (clubSpaceNow()) clubTableRefresh().then(clubTableRenderList);
+  }
+  function clubTableWire() {
+    if (clubTablesNow.wired) return;
+    clubTablesNow.wired = true;
+    var chip = document.getElementById("board-table-chip");
+    if (chip) chip.addEventListener("click", function () { openGroupSessionPage(); });
+    var another = document.getElementById("btn-club-table-another");
+    if (another) another.addEventListener("click", clubTableStartAnother);
+    // (🌙 End night's Done: the night is over at this table)
+    var done = document.getElementById("btn-end-night-done");
+    if (done) done.addEventListener("click", clubTableEndNight);
   }
 
   function clubFullText(spaceId) {
@@ -33812,7 +34438,7 @@
   // ---- the status: the ☁️ panel's line, the players' buttons ----
   function renderClubBits() {
     var line = document.getElementById("club-outbox-line");
-    var waiting = clubOutbox().games.filter(function (e) { return !e.void; }).length;
+    var waiting = clubOutbox().games.filter(function (e) { return !e.void && !e.update; }).length;
     var sp = clubSpaceNow(), full = !!(sp && clubFullSaid[sp.id]);
     if (line) {
       var words = [waiting ? TP("club.outboxWaiting", waiting, { n: waiting }) : "", full ? clubFullText(sp.id) : ""].filter(Boolean);
@@ -34230,7 +34856,15 @@
   function clubStart() {
     if (!cloudReady() || !window.PMCCloud.club) return;
     window.addEventListener("online", function () { clubOutboxFailures = 0; clubOutboxSchedule(500); });
-    document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") clubOutboxSchedule(1000); });
+    // (back to the app: what waits goes; leaving it - hidden, or the page going away - it goes now, with fetch keepalive:
+    // C4, 2026-12-09)
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "hidden") { clubFlushNow(); return; }
+      clubKeepalive = false;
+      clubOutboxSchedule(1000);
+      clubTableBeat(0); // (🎱 the tables as they are now)
+    });
+    window.addEventListener("pagehide", clubFlushNow);
     ["btn-club-add-players", "btn-players-sheet-club"].forEach(function (id) {
       var b = document.getElementById(id);
       if (b) b.addEventListener("click", openClubAddPlayers);
@@ -34253,10 +34887,12 @@
     try { fresh = !!sessionStorage.getItem(CLUB_FRESH_KEY); sessionStorage.removeItem(CLUB_FRESH_KEY); } catch (e) {}
     renderClubBits();
     if (clubOutbox().games.length) clubOutboxSchedule(1500);
+    clubTableWire();
     var sp = clubSpaceNow();
     if (!sp) return;
     renderClubSessionLine(true);
     clubReconcileBoard();
+    clubTableStart(); // (🎱 this board's table: the one it scores, one it watches, or none yet)
     if (fresh) {
       clubSessionStarted();
       showToast(T("club.freshToast", { name: sp.name }), "🏛 ");
@@ -43187,6 +43823,7 @@
 
   function openGroupSessionPage(skipHistory) {
     renderGroupSessionPage();
+    clubTableShowList(); // (🎱 in a Club: its tables, first - 2026-12-09)
     appRoot.classList.add("hidden");
     allPlayersPageView.classList.add("hidden");
     playerPageView.classList.add("hidden");

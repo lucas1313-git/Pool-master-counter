@@ -41,6 +41,9 @@
 //   follow its writes through the "storage" event and a BroadcastChannel.
 // - A player of a session (read-only): the device downloads and follows the session but never pushes;
 //   a save of a synced key is refused before it reaches storage and app.js puts the screen back.
+// - 🎱 Each virtual table's board (2026-12-09, see boardDoc): the board this device shows is its table's - Table 1's is
+//   the scoreboard's own document, Table 2's on "poolMasterCounter.state.v2.t2"... -, and a device watching a table
+//   another device scores has its saves of the board refused like a player's.
 // - 🎱 A game starter's device (2026-12-09): pushes only the board's state and the days players were added
 //   (STARTER_DOCS - the server takes nothing else from it); its other saves stay on the device, unsent and unrefused,
 //   until the Club's own value comes over them.
@@ -60,10 +63,14 @@
 //   create(name, email, onProgress), use(space, email, onProgress), goLocal(), syncNow(),
 //   freshClub(name, email, carry) (🏛 a new, empty Club from a device in another - Clubs part 2),
 //   club.{roster, candidates, addPlayer, updatePlayer, sessions, startSession, postGame, gameIdByClientId, voidGame, leaderboardEvery,
-//     leaderboard, history, headToHead, startImport, importPart, discardImport} (docs/clubs-api.md, answers checked),
+//     leaderboard, history, headToHead, startImport, importPart, discardImport, updateGame, tables, openTable, seatTable,
+//     takeOverTable, endTable} (docs/clubs-api.md, answers checked; postGame / updateGame / voidGame / seatTable /
+//     endTable take { keepalive } last),
+//   board.{set(n, "push" | "pull"), number(), watch(on), watching()} (🎱 which virtual table's board this device shows,
+//     and whether it only watches it - 2026-12-09),
 //   keptList(), keptGet(id), keptDrop(id), seenConflicts(), lastInput(), rescue(error) (🛟 - app.js, when its
 //   start failed; cfg.rescueWords() gives the bar its words)
-//   _stats, _merge3, _clean, _hash (for the tests)
+//   _stats, _merge3, _mergeFor, _clean, _hash (for the tests)
 // }
 (function () {
   "use strict";
@@ -131,7 +138,9 @@
   // answer was lost comes back in the next pull as this device's own, not as another device's change - its
   // race wins would otherwise be counted twice, security review 2026-12-06)
   function freshRecord() {
-    return { v: 1, mode: "local", space: null, email: "", phase: "ready", cursor: 0, versions: {}, hashes: {}, sent: {}, pending: [], unseen: 0, lastSyncAt: 0, mig: 0 };
+    // (board / watch: 🎱 the table whose board this device shows - 1 is the scoreboard's own document - and whether it
+    // only watches it; see boardDoc below)
+    return { v: 1, mode: "local", space: null, email: "", phase: "ready", cursor: 0, versions: {}, hashes: {}, sent: {}, pending: [], unseen: 0, lastSyncAt: 0, mig: 0, board: 1, watch: false };
   }
   function loadRecord() {
     var r = freshRecord(), raw = lsGet(RECORD_KEY), parsed = null;
@@ -163,6 +172,8 @@
     if (typeof parsed.unseen === "number") r.unseen = parsed.unseen;
     if (typeof parsed.lastSyncAt === "number") r.lastSyncAt = parsed.lastSyncAt;
     if (typeof parsed.mig === "number") r.mig = parsed.mig;
+    if (typeof parsed.board === "number" && parsed.board >= 1 && parsed.board <= MAX_BOARDS && Math.floor(parsed.board) === parsed.board) r.board = parsed.board;
+    if (parsed.watch === true) r.watch = true;
     return r;
   }
   function saveRecord() {
@@ -263,12 +274,36 @@
 
   // ---------------------------------------------------------------- which keys
   // A document's key ("k" everywhere below) and the local key it's kept under (an LS key, or
-  // "idb:pmc-big:<name>"): the same, but for a managers-only one - "private:" + the local key.
+  // "idb:pmc-big:<name>"): the same, but for a managers-only one - "private:" + the local key - and for the board of
+  // a 🎱 virtual table past the first (below).
   function localOf(k) {
+    if (BOARD_DOC_RE.test(k)) return BOARD_LOCAL;
     return k.indexOf(PRIVATE_PREFIX) === 0 ? k.slice(PRIVATE_PREFIX.length) : k;
   }
   function docOf(local) {
+    if (local === BOARD_LOCAL) return boardDoc(boardNo());
     return privateLocal[local] === true ? PRIVATE_PREFIX + local : local;
+  }
+  // 🎱 Each virtual table's board (2026-12-09, the owner: "if 2 players start a game in the same club ... they will get
+  // a virtual new pool table"; the signed-in night test's C1: two tables and two managers collided on one live board):
+  // a Club's devices shared one scoreboard document, so two tables scored at once mixed their players and racks. Now
+  // the board this device shows is its table's: Table 1's is the scoreboard's own document (a Club with one table works
+  // as it always did), Table 2's on are "poolMasterCounter.state.v2.t2"... (accounts/src/space-store.ts
+  // TABLE_BOARD_DOC_RE takes them from game starters too). Only that one is synced here - the other tables' boards
+  // that come in are left alone - and app.js picks it (board.set: its own table, or one it watches; see app.js
+  // tableUse). Watching (board.watch): this device's saves of the board are refused like a player's (put back), and
+  // the scorer's come in at once.
+  var BOARD_LOCAL = "poolMasterCounter.state.v2";
+  var MAX_BOARDS = 50;
+  var BOARD_DOC_RE = /^poolMasterCounter\.state\.v2\.t([2-9]|[1-4]\d|50)$/;
+  function boardDoc(n) {
+    return n > 1 ? BOARD_LOCAL + ".t" + n : BOARD_LOCAL;
+  }
+  function boardNo() {
+    return rec.board > 1 && rec.board <= MAX_BOARDS ? rec.board : 1;
+  }
+  function isBoardDoc(k) {
+    return k === BOARD_LOCAL || BOARD_DOC_RE.test(k);
   }
   function isBigLocal(l) {
     return l.indexOf(BIG_PREFIX) === 0 && bigNameSet[l.slice(BIG_PREFIX.length)] === true;
@@ -302,14 +337,21 @@
     if (err && typeof err.retryAfter === "number") e.retryAfter = err.retryAfter;
     if (err && Array.isArray(err.conflicts)) e.conflicts = err.conflicts;
     if (err && typeof err.field === "string") e.field = err.field.slice(0, 40);
+    if (err && typeof err.gameId === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(err.gameId)) e.gameId = err.gameId;
+    if (err && Array.isArray(err.players)) e.players = err.players.slice(0, 32).map(heldPlayerOf).filter(function (p) { return p !== null; });
+    if (err && isPlain(err.table)) e.table = tableOf(err.table);
+    if (err && err.ended === true) e.ended = true;
     return e;
   }
-  function api(method, path, body) {
+  // (how: { keepalive: true } - a request that outlives the page: app.js sends the Club's games that way when the page
+  // is hidden or left, C4)
+  function api(method, path, body, how) {
     var opts = { method: method, credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" } };
     if (method !== "GET") {
       opts.headers["Content-Type"] = "application/json";
       opts.body = JSON.stringify(body || {});
     }
+    if (how && how.keepalive) opts.keepalive = true;
     return fetch(API + path, opts).then(function (res) {
       return res.text().then(function (text) {
         var data = null;
@@ -325,6 +367,12 @@
         if (data && typeof data.field === "string") err.field = data.field;
         if (data && typeof data.retryAfter === "number") err.retryAfter = data.retryAfter;
         if (data && Array.isArray(data.conflicts)) err.conflicts = data.conflicts;
+        // (🎱 2026-12-09: the stored game a rack is a duplicate of; the players held at another table; the table a board
+        // no longer scores - checked where they're read, below)
+        if (data && typeof data.gameId === "string") err.gameId = data.gameId;
+        if (data && Array.isArray(data.players)) err.players = data.players;
+        if (data && isPlain(data.table)) err.table = data.table;
+        if (data && data.ended === true) err.ended = true;
         if (res.status === 429 && err.retryAfter === undefined) {
           var h = res.headers.get("Retry-After");
           if (h && /^\d+$/.test(h)) err.retryAfter = Number(h);
@@ -336,8 +384,8 @@
     });
   }
   // the same, rejecting with an error that says what went wrong (status, code)
-  function call(method, path, body) {
-    return api(method, path, body).then(function (r) {
+  function call(method, path, body, how) {
+    return api(method, path, body, how).then(function (r) {
       if (!r.ok) throw apiError(r.status, r.error);
       return r.data;
     });
@@ -550,8 +598,9 @@
     // (hasBase: the last synced value is known - a counter missing from it was 0 then)
     var ctx = { opts: opts || {}, conflicts: [], hasBase: base !== undefined };
     var value = m3(base, local, server, [], ctx);
-    // (on a copy: the merge shares parts of both sides, which stay as they came)
-    if (ctx.opts.after && value !== undefined) value = ctx.opts.after(JSON.parse(JSON.stringify(value)));
+    // (on a copy: the merge shares parts of both sides, which stay as they came - and the sides with it, read only: app.js
+    // puts the seating back from one of them when the merge left fewer than two players seated, C1.3)
+    if (ctx.opts.after && value !== undefined) value = ctx.opts.after(JSON.parse(JSON.stringify(value)), { base: base, local: local, server: server });
     return { value: value, conflicts: ctx.conflicts };
   }
   function m3(base, local, server, path, ctx) {
@@ -630,8 +679,9 @@
   }
   // a document this device may not change: every one on a player's device (put back at once - "view only"). A game
   // starter's device changes the rest of its documents here, only never sends them (keptHere)
+  // - and 🎱 the board of a table this device only watches (another device scores it: rec.watch)
   function locked(k) {
-    return readOnly();
+    return readOnly() || (online() && rec.watch === true && typeof k === "string" && isBoardDoc(k));
   }
   // 🎱 What a game starter's device sends (2026-12-09, the signed-in night test: a game starter overwrote the Club's
   // shared stats, ratings and history): the board's state and the days players were added - all the server takes from
@@ -643,7 +693,8 @@
     return online() && rec.space.role === "starter" && !rec.space.siteManager;
   }
   function keptHere(k) {
-    return starterOnly() && STARTER_DOCS[k] !== true;
+    // (🎱 a table's board, Table 2's on, is the scoreboard's too)
+    return starterOnly() && STARTER_DOCS[k] !== true && !BOARD_DOC_RE.test(k);
   }
   function watching() {
     return started && online() && rec.phase !== "downloading";
@@ -664,7 +715,8 @@
       blockedKeys = [];
       blockTimer = null;
       reloadApp(ks);
-      if (now - lastInputAt < 3000 && cfg.onNotice) cfg.onNotice(readOnly() ? "viewOnly" : "adminsOnly");
+      // (🎱 the board of a table another device scores: app.js asks "Take over from Gus?")
+      if (now - lastInputAt < 3000 && cfg.onNotice) cfg.onNotice(readOnly() ? "viewOnly" : ks.some(isBoardDoc) ? "watching" : "adminsOnly");
     }, 0);
   }
   function installHooks() {
@@ -1420,6 +1472,8 @@
     if (rescueMode) return Promise.resolve();
     // (🎱 a game starter's device: the board's two documents only - what waited from before a role change stays here)
     if (rec.pending.some(keptHere)) { rec.pending = rec.pending.filter(function (k) { return !keptHere(k); }); saveRecord(); }
+    // (🎱 a watched table's board never goes up from here)
+    if (rec.pending.some(locked)) { rec.pending = rec.pending.filter(function (k) { return !locked(k); }); saveRecord(); }
     var keys = rec.pending.filter(isSyncedKey);
     if (!keys.length) return Promise.resolve();
     var sentStamps = {};
@@ -2029,6 +2083,62 @@
     });
   }
 
+  // ---------------------------------------------------------------- 🎱 which table's board (see boardDoc)
+  // The board this device shows from now on: table n's. how "push" - a table this device has just started: its own
+  // board goes up as that table's, over whatever an earlier night left there; "pull" - a table it watches or takes over:
+  // that table's board comes down over this device's (no merge: they're two tables' boards, not two edits of one). The
+  // old table's board stays on the server, untouched. Resolves true when the board here changed.
+  function setBoard(n, how) {
+    n = Math.floor(Number(n));
+    if (!(n >= 1 && n <= MAX_BOARDS) || !online() || !lsKeySet[BOARD_LOCAL]) return Promise.resolve(false);
+    var was = boardDoc(boardNo()), doc = boardDoc(n);
+    rec.board = n;
+    rec.pending = rec.pending.filter(function (k) { return k !== was; });
+    saveRecord();
+    return call("POST", spacePath("/docs/get"), { keys: [doc] }).then(function (d) {
+      var got = (Array.isArray(d.docs) ? d.docs : []).filter(function (x) { return isPlain(x) && x.key === doc && typeof x.version === "number"; })[0];
+      if (boardNo() !== n) return false; // (switched again meanwhile)
+      return readLocal(doc).then(function (local) {
+        var localText = local.present ? local.text : "";
+        if (how === "pull") {
+          // (this device's board counts as clean: the table's comes over it whole)
+          rec.versions[doc] = 0;
+          rec.hashes[doc] = local.present ? hash(localText) : "";
+          delete rec.sent[doc];
+          if (!got || got.deleted) { saveRecord(); return false; }
+          return wholeOrBad(got, null).then(function (remote) {
+            return takeRemote(doc, got.version, remote);
+          }).then(function (did) {
+            saveRecord();
+            if (did) { reloadApp([doc]); post({ t: "applied", keys: [doc] }); }
+            emit();
+            return did;
+          });
+        }
+        // push: the table's stored version (if any) known, its value the merge's base; this device's board goes up over it
+        rec.versions[doc] = got ? got.version : 0;
+        delete rec.hashes[doc];
+        delete rec.sent[doc];
+        var base = got && !got.deleted ? (function () { try { return JSON.parse(String(got.value)); } catch (e) { return undefined; } })() : undefined;
+        return basePut(doc, base).then(function () {
+          if (local.present && !locked(doc)) addPending([doc]);
+          saveRecord();
+          schedule(0);
+          return false;
+        });
+      });
+    });
+  }
+  // Only watching the board (another device scores this table) - or not any more.
+  function watchBoard(on) {
+    on = !!on;
+    if (!online() || rec.watch === on) return;
+    rec.watch = on;
+    if (on) rec.pending = rec.pending.filter(function (k) { return !isBoardDoc(k); });
+    saveRecord();
+    emit();
+  }
+
   // ---------------------------------------------------------------- 🏛 a Club's structured data (Clubs part 2)
   // docs/clubs-api.md: the roster, players across Clubs, sessions, finished games, the Club Leaderboard, a player's
   // history and head-to-head, imports. What the server answers is someone else's input: ids and codes are checked by
@@ -2099,6 +2209,23 @@
       })
     };
   }
+  // 🎱 a virtual table as the server answers it (accounts/src/club-tables.ts) - its number, who scores it (their name:
+  // text), on what kind of device, whether it's this device's, who is Playing at it
+  function tableOf(t) {
+    if (!isPlain(t) || !idOf(t.id) || typeof t.number !== "number") return null;
+    return { id: t.id, number: Math.max(1, Math.min(MAX_BOARDS, Math.floor(t.number))), day: txt(t.day, 10), startedAt: numOr(t.startedAt, null),
+      lastSeenAt: numOr(t.lastSeenAt, null), lastRackAt: numOr(t.lastRackAt, null), endedAt: numOr(t.endedAt, null), endReason: txt(t.endReason, 10),
+      scorer: isPlain(t.scorer) ? { userId: idOf(t.scorer.userId), name: txt(t.scorer.name) } : null, scorerSince: numOr(t.scorerSince, null),
+      device: ["phone", "tablet", "computer"].indexOf(t.device) !== -1 ? t.device : null, mine: t.mine === true,
+      players: listOf(t.players, function (p) { return isPlain(p) && idOf(p.playerId) ? { playerId: p.playerId, name: txt(p.name) || "", seatedAt: numOr(p.seatedAt, null) } : null; }) };
+  }
+  // ...and a player another table holds ("Ann is playing at Table 1 (Kim's tablet)")
+  function heldPlayerOf(p) {
+    if (!isPlain(p) || !idOf(p.playerId)) return null;
+    var t = isPlain(p.table) ? p.table : {};
+    return { playerId: p.playerId, name: txt(p.name) || "", table: { id: idOf(t.id), number: numOr(t.number, null), scorer: isPlain(t.scorer) ? txt(t.scorer.name) : null,
+      device: ["phone", "tablet", "computer"].indexOf(t.device) !== -1 ? t.device : null } };
+  }
   function clubPath(spaceId, rest) {
     var id = spaceId || (rec.space && rec.space.id);
     if (!id || !ID_RE.test(id)) throw apiError(-1, { error: "not_found" });
@@ -2146,12 +2273,42 @@
         return s;
       });
     },
-    // a finished game (docs/clubs-api.md "Game record") -> { gameId, duplicate, ratingsPending }
-    postGame: function (spaceId, body) {
-      return call("POST", clubPath(spaceId, "/games"), body).then(function (d) {
+    // a finished game (docs/clubs-api.md "Game record") -> { gameId, duplicate, ratingsPending } (how: { keepalive } -
+    // sent as the page is hidden or left, C4). A rack another device already scored rejects with code "duplicate" and
+    // the stored game's id (err.gameId); a player Playing at another table, "player_at_other_table" (err.players)
+    postGame: function (spaceId, body, how) {
+      return call("POST", clubPath(spaceId, "/games"), body, how).then(function (d) {
         return { gameId: isPlain(d.game) ? idOf(d.game.id) : null, sessionId: isPlain(d.game) ? idOf(d.game.sessionId) : null, duplicate: d.duplicate === true,
           voided: isPlain(d.game) && d.game.voided === true, ratingsPending: d.ratingsPending === true };
       });
+    },
+    // a game's balls left and skunk, after it (C4: the game went the moment it was won) -> true
+    updateGame: function (spaceId, gameId, body, how) {
+      return call("POST", clubPath(spaceId, "/games/" + encodeURIComponent(gameId) + "/update"), body, how).then(function () { return true; });
+    },
+    // 🎱 the Club's live tables (this device's says mine) -> [table]
+    tables: function (device, spaceId) {
+      return call("GET", clubPath(spaceId, "/tables" + q({ device: device }))).then(function (d) { return listOf(d.tables, tableOf); });
+    },
+    // this device's table tonight: the one it scores, else a new one -> { table, created }
+    openTable: function (body, spaceId) {
+      return call("POST", clubPath(spaceId, "/tables"), body).then(function (d) {
+        var t = tableOf(d.table);
+        if (!t) throw apiError(-1, { error: "unavailable" });
+        return { table: t, created: d.created === true };
+      });
+    },
+    // who is Playing at this device's table now (its heartbeat too) -> table; rejects "player_at_other_table"
+    // (err.players) or "not_scorer" (err.table, err.ended)
+    seatTable: function (tableId, body, spaceId, how) {
+      return call("POST", clubPath(spaceId, "/tables/" + encodeURIComponent(tableId) + "/seats"), body, how).then(function (d) { return tableOf(d.table); });
+    },
+    takeOverTable: function (tableId, body, spaceId) {
+      return call("POST", clubPath(spaceId, "/tables/" + encodeURIComponent(tableId) + "/take-over"), body).then(function (d) { return tableOf(d.table); });
+    },
+    // 🌙 its night over (this device's table: body.device), or a manager's Close -> table
+    endTable: function (tableId, body, spaceId, how) {
+      return call("POST", clubPath(spaceId, "/tables/" + encodeURIComponent(tableId) + "/end"), body, how).then(function (d) { return tableOf(d.table); });
     },
     gameIdByClientId: function (spaceId, clientId) {
       return call("GET", clubPath(spaceId, "/games" + q({ clientId: clientId, limit: 1 }))).then(function (d) {
@@ -2170,12 +2327,12 @@
     // a take-back, with why (2026-12-09: "board:undo", "board:fix", "board:winner", "board:reset" - the server needs one)
     // -> { requested: true, needs } when it waits for a manager (202: not this account's to take back alone), else
     // { requested: false }. A server from before then refuses the reason field: it's sent again without one.
-    voidGame: function (spaceId, gameId, reason) {
+    voidGame: function (spaceId, gameId, reason, how) {
       var p = clubPath(spaceId, "/games/" + encodeURIComponent(gameId) + "/void");
       var asked = function (d) { return { requested: !!(d && d.requested === true), needs: d && d.needs === "owner" ? "owner" : "manager" }; };
-      if (!reason) return call("POST", p, {}).then(asked);
-      return call("POST", p, { reason: reason }).then(asked, function (err) {
-        if (err && err.status === 400 && err.field === "reason" && err.code === "invalid_input") return call("POST", p, {}).then(asked);
+      if (!reason) return call("POST", p, {}, how).then(asked);
+      return call("POST", p, { reason: reason }, how).then(asked, function (err) {
+        if (err && err.status === 400 && err.field === "reason" && err.code === "invalid_input") return call("POST", p, {}, how).then(asked);
         throw err;
       });
     },
@@ -2445,6 +2602,13 @@
     create: create,
     freshClub: freshClub,
     club: club,
+    // 🎱 which table's board this device shows (1: the scoreboard's own document), and whether it only watches it
+    board: {
+      set: setBoard,
+      number: function () { return boardNo(); },
+      watch: watchBoard,
+      watching: function () { return online() && rec.watch === true; }
+    },
     use: use,
     goLocal: goLocal,
     forget: forget,
@@ -2457,6 +2621,8 @@
     rescue: rescue,
     _stats: function () { return JSON.parse(JSON.stringify(stats)); },
     _merge3: merge3,
+    // (the merge options app.js gave a local key - with _merge3, a probe merges two boards as a sync would)
+    _mergeFor: function (localKey) { return cfg && cfg.merge ? cfg.merge[localKey] : undefined; },
     _clean: clean,
     _hash: hash
   };

@@ -228,6 +228,11 @@ function game(min, w, l) {
         if (r.isInterceptResolutionHandled && r.isInterceptResolutionHandled()) return;
         const u = r.url();
         if (!u.startsWith(ORIGIN) && !u.startsWith("http://localhost:" + MAC_PORT) && !u.startsWith("data:") && !u.startsWith("blob:")) return r.respond({ status: 204, body: "" });
+        // (🎱 2026-12-09: since virtual tables, a second device opening a board another device scores only watches it -
+        // tests/probe_tables.js. This probe checks the syncing itself - two managers scoring one board at once, merges,
+        // the offline queue -, which still holds wherever there are no tables: its tables answer as a server from before
+        // them, 404)
+        if (/\/api\/account\/spaces\/[^/]+\/tables(\/|\?|$)/.test(u)) return r.respond({ status: 404, contentType: "application/json", body: JSON.stringify({ error: "not_found", message: "There is no such page." }) });
         if (pg.__hold && pg.__hold(r)) return;
         r.continue();
       });

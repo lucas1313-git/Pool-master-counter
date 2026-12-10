@@ -552,6 +552,9 @@
       </div>
       <!-- 🏛 the Club played for, on the board too - signed in only (js/app.js fillClubPickers) -->
       <select id="board-club-pick" class="club-picker board-club-pick hidden" data-i18n-aria-label="clubPicker.aria" aria-label="The Club played for"></select>
+      <!-- 🎱 this board's virtual table in its Club - "Table 1" (2026-12-09, the owner: "they will get a virtual new pool
+           table"): opens 🎯 Multi Tables' list of the Club's tables (js/app.js clubTableRender) -->
+      <button type="button" id="board-table-chip" class="board-topbar-btn board-table-chip hidden"></button>
       <div class="board-status" id="board-status"></div>
       <!-- ✓ Done arranging: only while the cards are being arranged - the way out, so not in the drop-down -->
       <button type="button" id="btn-arrange-done" class="btn btn-primary arrange-done-btn hidden" data-i18n="board.arrangeDone">✓ Done arranging</button>
@@ -569,6 +572,9 @@
     </div>
     <!-- ☁️ a player of an online session: they view it, only its managers change it (js/app.js renderCloudStatus) -->
     <div class="cloud-view-only-line hidden" id="cloud-view-only-line" role="status" data-i18n="cloud.viewOnly">👀 You can view this Club; only its managers can change it.</div>
+    <!-- 🎱 another device scores this table (the signed-in night test's C1.1): "🎱 Gus is scoring this table" - 👀 Watch,
+         🎱 Start another table, Take over from Gus? - then "👀 Watching Table 1" (js/app.js clubTableRender) -->
+    <div class="table-banner hidden" id="table-banner" role="status" aria-live="polite"></div>
     <div class="practice-badge hidden" id="practice-badge" data-feature="practice" role="status" data-i18n="practice.badge">PRACTICE · NOT SAVED</div>
     <!-- Winner Stays: the winner's streak and who's next (js/app.js renderWinnerStaysLine) -->
     <div class="winner-stays-line hidden" id="winner-stays-line" data-feature="winnerStays" role="status"></div>
@@ -1812,6 +1818,8 @@
     </div>
     <div class="board-sheet-body" id="end-night-body"></div>
     <label class="gs-toggle end-night-picture"><input type="checkbox" id="end-night-picture" checked> <span data-i18n="endNight.picture">Add the picture card</span></label>
+    <!-- 🎱 this device's table: Done ends its night, its players free for another table (js/app.js clubTableEndNight) -->
+    <p class="gs-note end-night-table-note hidden" id="end-night-table-note"></p>
     <div class="confirm-modal-actions board-sheet-foot">
       <button type="button" id="btn-end-night-share" class="btn btn-primary" data-i18n="endNight.share">📤 Share</button>
       <button type="button" id="btn-end-night-done" class="btn btn-ghost" data-i18n="endNight.done">Done</button>
@@ -3128,6 +3136,16 @@
     <button type="button" id="btn-group-session-back" class="btn btn-ghost screen-back-btn" aria-label="Back" data-i18n-aria-label="common.back"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
     <h1 data-i18n="groupSession.heading">Multi Tables</h1>
   </header>
+
+  <!-- 🎱 In a Club, its tables (2026-12-09, the owner: "clubs could have multiple tables but not share active players"):
+       each live one - who scores it, who's Playing - with 👀 Watch and Take over, and 🎱 Start another table on this
+       device (js/app.js clubTableRenderList) -->
+  <section id="club-tables-section" class="club-tables-section hidden" aria-labelledby="club-tables-heading">
+    <h2 id="club-tables-heading" data-i18n="table.listHeading">🎱 This Club's tables</h2>
+    <p class="player-stats-note" data-i18n="table.listIntro">Each board playing for the Club is a table. A player Playing at one table can't play at another.</p>
+    <div id="club-tables-list" class="club-tables-list"></div>
+    <button type="button" id="btn-club-table-another" class="btn btn-primary" data-i18n="table.another">🎱 Start another table</button>
+  </section>
 
   <p class="player-stats-note" data-i18n="groupSession.intro">Let another phone on this WiFi join and control this live scoreboard.</p>
   <p class="player-stats-note" data-i18n="groupSession.wifiOnlyNote">Works only on this local WiFi — no internet required, nothing leaves this network.</p>

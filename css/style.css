@@ -15105,6 +15105,71 @@ html.feature-off-onlineData [data-feature~="onlineData"] {
   font-size: clamp(0.95rem, 1.8vw, 1.25rem);
   text-align: center;
 }
+/* 🎱 virtual tables (2026-12-09 - js/app.js clubTableRender): the board's "Table 1" in its top bar, the banner when
+   another device scores this table ("🎱 Gus is scoring this table" - Watch / Start another table / Take over), and 🎯
+   Multi Tables' list of the Club's tables - big enough to read across the room */
+.board-table-chip {
+  font-weight: 800;
+  white-space: nowrap;
+}
+.table-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 12px;
+  max-width: calc(100% - 32px);
+  margin: 0 auto 10px;
+  padding: 10px 18px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--accent) 18%, var(--bg-card));
+  border: 2px solid var(--accent);
+  color: var(--text);
+  font-size: clamp(1rem, 2vw, 1.35rem);
+  text-align: center;
+}
+.table-banner-title {
+  flex: 1 1 100%;
+  margin: 0;
+  font-weight: 800;
+  font-size: clamp(1.1rem, 2.4vw, 1.6rem);
+}
+.table-banner-line {
+  font-weight: 700;
+}
+.table-banner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.table-banner-btn {
+  min-height: 48px;
+  font-size: inherit;
+}
+.club-tables-section {
+  margin: 0 0 18px;
+}
+.club-table-card {
+  margin: 0 0 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+}
+.club-table-title {
+  margin: 0 0 4px;
+  font-size: 1.25rem;
+}
+.club-table-line {
+  margin: 0 0 4px;
+}
+.club-table-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
 /* a player of an online session: what would change it goes (js/cloud-sync.js
    refuses the saves anyway) */
 body.cloud-view-only #btn-board-new-game,

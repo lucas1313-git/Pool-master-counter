@@ -480,6 +480,12 @@ set through an emailed reset link. A site manager needs it (security review 2026
 | `game_void_requests` | a take-back waiting for someone allowed to decide it (a game starter's: a manager; a manager's: the owner): the game, who asked, in what role, why, `needs`, `status` (`pending` / `approved` / `declined` / `closed`); one open per game |
 | `record_changes` | "Changes to my record" (D4): one row per player of a game taken back or put back - the Club, the game, who, in what role, why, when (GET /players/me/changes: the last 60 days) |
 
+`migrations/0017_club_tables.sql` (2026-12-09, 🎱 virtual tables - docs/clubs-api.md "Tables"): `club_tables` (a Club's
+table: its number - the lowest free among its live tables -, pool day and time zone, the device and account scoring it,
+started / last seen / ended and why), `club_table_seats` (who was Playing at a table, from when to when - kept, so a game
+sent late is checked as of its own time), `games.table_id` and `games.rack_no` (new nullable columns). Only adds: the
+code live before it keeps working on it; the new code writes the new columns with every game - **migrate first**.
+
 `migrations/0014_admin_brakes.sql` (2026-12-09, the super admin's brakes and the Club's door - docs/sessions-api.md):
 `users.no_new_clubs_at` (🚫 "No new Clubs": `POST /spaces` answers `403 cannot_create_club`); `spaces.join_approval`
 (0/1, 🚪 "New members by code need approval": the code makes a join request); `space_members.joins_seen_at` (🔔 when
@@ -616,6 +622,10 @@ src/club-validate.ts       the game record and the other Clubs part 2 inputs
 src/super-managers.ts      super managers (ADMIN_EMAILS bootstrap with the reset proof, named ones)
 src/club-flags.ts          🚩 the flags on a Club: details and people, ✓ Looked at it, the nightly sweep, the daily email
 migrations/0015_flag_reviews.sql  the flags' state (first seen, emailed, looked at) and the daily email's last time
+src/club-tables.ts         🎱 virtual tables (2026-12-09): their SQL and routes (/spaces/:id/tables...) - who scores
+                           each board, who's Playing where (as of a game's time too), the same rack twice (C1.2)
+src/table-events.ts        a table taken over, closed, a player freed, in words (event-extras.ts ENRICHERS)
+migrations/0017_club_tables.sql  the tables, their seats, games.table_id and rack_no
 migrations/0012_player_identity.sql  🔐 a player's identity (2026-12-09): roster places ⏳ waiting for approval (and
                            their trigger), contact changes waiting for their link, "Is this you?" link requests
 src/player-identity.ts     their SQL and Activity lines (masked contact changes, roster requests, links)

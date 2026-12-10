@@ -291,6 +291,9 @@ export interface GameInput {
   details: Record<string, unknown> | null;
   /** The device's IANA time zone (its pool day, for a take-back on the same day - 2026-12-09). */
   timeZone: string | null;
+  /** 🎱 The virtual table it was played at (src/club-tables.ts - 2026-12-09), and its rack number in its race (1, 2, 3...). */
+  tableId: string | null;
+  rackNo: number | null;
 }
 
 const GAME_FIELDS = [
@@ -318,6 +321,8 @@ const GAME_FIELDS = [
   'league',
   'details',
   'timeZone',
+  'tableId',
+  'rackNo',
 ] as const;
 
 function readSide(body: JsonObject, field: 'winners' | 'losers'): string[] {
@@ -471,6 +476,8 @@ export function readGame(body: JsonObject, now: number): GameInput {
     league,
     details: readDetails(body.details, everyone, maxScore(gameType, unit, target)),
     timeZone: readTimeZone(body),
+    tableId: optionalId(body, 'tableId'),
+    rackNo: optionalInt(body, 'rackNo', 1, 10_000),
   };
 }
 

@@ -5,7 +5,8 @@
 // - Stella's device picks the Club, wins a rack for Luc and waits 8 s - the outbox sends it; she presses ↩ Undo: the
 //   Club's game ends up voided, with the board's reason ("board:undo") and her role (starter), nothing left waiting, and
 //   the Club's Activity says who took back which game and why;
-// - the owner's device wins a rack for Bob - the same board, synced to Stella's - and Stella takes it back with the
+// - the owner's device takes the table over (🎱 one board, one scorer - 2026-12-09) and wins a rack for Bob - the same
+//   board, synced to Stella's -, Stella's device takes it back over and takes the rack back with the
 //   card's − (asked, OK): not hers to take back alone, so the Club holds it as a request for its managers - said
 //   ("A manager of Gus Bar was asked…"), nothing left waiting, the game still counted - and the owner's /manage lists
 //   it under "↩ Take-backs asked for": one tap on "Take back" voids it;
@@ -211,10 +212,24 @@ async function signUpConfirmed(email, name) {
       && (ev.info.players || []).some((p) => p.name === "Luc" && p.won), ev);
 
     // the owner's rack, synced to Stella's board, taken back there with − : a request for a manager
+    // (🎱 since 2026-12-09 one device scores a table's board at a time - tests/probe_tables.js: Stella's rack made her
+    // the scorer of Table 1, so the owner's device takes it over first, and Stella's takes it back before her −)
+    const takeOver = async (pg, from) => {
+      await openApp(pg, "");
+      const shown = await until(() => pg.evaluate(() => { const b = document.getElementById("table-banner"); return b && !b.classList.contains("hidden") && !!document.getElementById("btn-table-take-over") && b.textContent; }), 20000, 300);
+      check("(🎱 " + from + " scores this table: “" + (shown || "").slice(0, 40) + "…” - taken over)", !!shown && new RegExp(from + " is scoring this table").test(shown), shown);
+      if (!shown) return;
+      await pg.evaluate(() => document.getElementById("btn-table-take-over").click());
+      await confirmOk(pg);
+      await until(() => pg.evaluate(() => !window.PMCCloud.board.watching()), 10000, 200);
+      await sleep(800);
+    };
+    await takeOver(o1, "Stella Starter");
     await winRack(o1, 2);
     const g2 = await until(async () => { const g = await games(club); return g.length === 2 && g.find((x) => !x.voided); }, 30000, 500);
     check("the owner's rack for Bob reaches the Club", !!g2 && g2.recordedBy && g2.recordedBy.userId !== sId, g2);
     await closeBanner(o1);
+    await takeOver(s1, "Olga Owner");
     const onBoard = await until(() => s1.evaluate(() => {
       const card = [...document.querySelectorAll("#scoreboard .player-panel.card-v2")].find((c) => /Bob/.test(c.querySelector(".player-name").textContent));
       const minus = card && card.querySelector(".card-win-minus");

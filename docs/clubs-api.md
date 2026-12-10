@@ -96,6 +96,29 @@ the code.
 >    askToAdd: true }`); an import's automatic match too (`automatic.askToAdd`). `POST /imports`: owners and managers
 >    of a Club, and super managers, only.
 
+> **Changed 2026-12-09 - 🎱 virtual tables** (the owner: "if 2 players start a game in the same club, they should not be
+> able to use the same players, they will get a virtual new pool table, so clubs could have multiple tables but not
+> share active players"; the signed-in night test's C1 and C4 - two tables and two managers collided on one live
+> board, and a rack waited 6 s to 5 minutes on a tablet before it went) - [Tables](#tables-2026-12-09):
+>
+> 1. **Each board playing for a Club is a table** - "Table 1", "Table 2"... (the lowest number free among the Club's
+>    live tables) - from its first game that night: `/spaces/:id/tables`. Its **scorer** (the device and the account on
+>    it) owns its board; another device opening it watches, takes it over ("Take over from Gus?") or starts another table.
+>    Each table's board is its own document (Table 1's the scoreboard's own, Table 2's on `poolMasterCounter.state.v2.t2`...
+>    - a 🎱 game starter writes those too).
+> 2. **A player Playing at one table can't be made Playing at another** (Standby players are free): the board's seats
+>    answer `409 player_at_other_table`. Freed when benched there, when that table's night ends (🌙 End night, 5 a.m.
+>    where it's played, a manager's Close), by a manager's "Free this player", or after 30 minutes with no rack there.
+> 3. **Games carry `tableId`** (and `rackNo`, the rack's number in its race): a game with a player who was Playing at
+>    another table **when it was played** is refused (`409 player_at_other_table`).
+> 4. **The same rack from another device is refused** - the same players, and the same race and rack number or the same
+>    session within 5 seconds: `409 duplicate` with the stored game's `gameId` (C1.2).
+> 5. **A game's balls left and skunk can follow it**: `POST /spaces/:id/games/:gameId/update` (C4 - the app sends a game
+>    the moment it's won).
+>
+> Schema: `accounts/migrations/0017_club_tables.sql` (`club_tables`, `club_table_seats`, `games.table_id`, `games.rack_no`)
+> - **migrate before deploying**: the new code writes `games.table_id` / `rack_no` with every game recorded.
+
 Code: `accounts/src/clubs.ts` (routes), `club-store.ts` (players, rosters, sessions, games, queries, merges and
 un-merges), `player-merges.ts` (a merge's journal and aliases read back), `merge-events.ts` (its Activity lines),
 `game-events.ts` (a game's Activity lines), `club-ratings.ts` (the rating replay), `club-import.ts` (backups),
@@ -160,6 +183,9 @@ email_not_verified` everywhere.
 | Games: record | ✅ | ✅ | ❌ | 🚫 | ✅ |
 | Games: take back (void) - 2026-12-09 | ✅ any | ✅ his own of today's pool day; else a request for the owner (`202`) | ❌ | 🚫 | ✅ any |
 | Games: put back (restore), ⏳ held games (list, count, take back) | ✅ | ❌ | ❌ | 🚫 | ✅ |
+| 🎱 Tables: list (2026-12-09) | ✅ with scorers | ✅ with scorers | ✅ no scorers | 🚫 | ✅ |
+| 🎱 Tables: open one, its seats, take over, its 🌙 end on its board; a game's balls left after it (`games/:id/update`, his own) | ✅ | ✅ | ❌ | 🚫 | ✅ |
+| 🎱 Tables: close one, free a player | ✅ | ✅ | ❌ | 🚫 | ✅ |
 | Take-back requests: list, approve, decline | ✅ all | ✅ the game starters' | ❌ | 🚫 | ✅ all |
 | 🗑 Bulk take-back (`void-many`), the Club's backups (`game-imports`) | ✅ | ✅ (his own of the day at once, the rest asked of the owner) | ❌ | 🚫 | ✅ |
 | Club Leaderboard | ✅ | ✅ | ✅ | 🚫 | ✅ |
@@ -188,7 +214,9 @@ email_not_verified` everywhere.
 🎱 **A game starter** (role `starter`, 2026-12-08) records games and sees the held ones; since 2026-12-09 (A4) he takes
 back **his own game of today's pool day** (or under 12 hours old) at once - anything else he asks to take back waits for
 a manager (`202 { requested: true, needs: "manager" }`). The take-back lists, put-backs, held games and bulk take-backs
-aren't his (`403`).
+aren't his (`403`). 🎱 He runs tables too (2026-12-09): opens one, says its seats, takes one over, ends his own with 🌙
+End night, sees who scores each, and adds the balls left of his own games after them - closing another's table and
+freeing a player are a manager's.
 4. 2026-12-09 (the signed-in night test): it was "manages every Club of both". **Linked**: the player is linked to an
    account (`players.user_id`), or their name on one of their Clubs' rosters is a member's scoreboard name there
    (`space_player_links`, any case) - `403 player_linked`; only a super manager merges such a player.
@@ -323,6 +351,8 @@ entries (js/app.js `gameHistory.unshift`):
 | `durationMs` (0-7 days), `ballsLeftOnTable` (0 to the rack: 9-ball 9, 10-ball 10, the rest 15 - A14.2), `pointsGapAtWin` (number), `skunk` (bool) | | |
 | `league` | `{ format: "apa9ball" \| "apa8ball" \| "races" \| "other", scoreA, scoreB }` | a league match (one on one): rated by its racks (`leagueMatchWeight`); `scoreA + scoreB` ≤ 200 (A14.2) |
 | `timeZone` | IANA name, optional (2026-12-09) | the device's time zone: its pool day, for a take-back on the same day. One this server doesn't know is left out; a value that isn't a zone's shape is `400` |
+| `tableId` | a table id **of this Club**, optional (🎱 2026-12-09) | the virtual table it was played at (ended since is fine: a game sent late). Given, none of its players may have been Playing at **another** table of the Club when it was played (`409 player_at_other_table`); without it the game isn't checked (an older app, a device offline when its table would have opened). Another Club's or no such table: `400`, `field: "tableId"` |
+| `rackNo` | int 1-10000, optional (🎱 2026-12-09) | its rack number in its race (1, 2, 3... as the board counts them): the same `raceId` and `rackNo` with the same players, from another device, is the same rack (`409 duplicate`) |
 | `sessionId` | a session id **of this Club** | optional; else the game goes into its `day` session |
 | `day` | `YYYY-MM-DD` | the pool day as the device sees it (`localDateStrFromTs`); default: the session's day, else the UTC date of `ts` - 5 h. **Send it** |
 | `details` | object, ≤ 4 KB | only: `scores` and `raceTally` (player id → number, players of this game), `turns` `{ innings, best, safeties, fouls }`, `tags` (≤ 10 × ≤ 40 chars), `teamCredit` (text ≤ 80), `timedSession`, `fixedAfter`, `raceInterrupted` (booleans), `timedMinutes` (1-1440), `breakerId` (a player of the game), `tournamentId` (code ≤ 64). Kept and given back as they are; the server never reads them. **`scores`: from 0 to the target** (a rack's balls at least when the target is racks - a one-rack game's score is its balls -, a rack's balls more in points or balls: the last shot can pass it; 1000 with no target - A14.2; the app sends a fouled-below-0 score as 0) |
@@ -345,6 +375,8 @@ taken from the device.
   "winners": [ { "playerId": "…", "name": "Luc", "score": 3, "ratingBefore": 400, "ratingAfter": 421, "delta": 21 } ],
   "losers":  [ { "playerId": "…", "name": "Bob", "score": 1, "ratingBefore": 400, "ratingAfter": 379, "delta": -21 } ] }
 ```
+Since 2026-12-09 (🎱) a game also answers **`tableId`** (its virtual table, or `null` - older games, imports) and
+**`rackNo`** (its rack number in its race, or `null`).
 `ratingBefore/After/delta` are `null` while not counted (voided, held, its Club deleted) or not worked out yet
 (`ratingsPending` - see Ratings). Since 2026-12-09: **`recordedBy`** `{ userId, name }` - who sent it (their account's
 name, else their address before the @) - to the Club's owner, managers and super managers, and to that person; `null`
@@ -450,7 +482,8 @@ name there (B5.4: `player_linked`, detail `own`).
 
 | Method and path | Who | Body | Answers |
 |---|---|---|---|
-| `POST /spaces/:id/games` | owner, managers, game starters | a game record | **`201 { game, ratingsPending }`** (`game.held`: ⏳ `"late"` - sent more than 12 hours after it was played, the owner's and super managers' aside - or `"burst"` - the sender's 61st in an hour in this Club, by `recordedAt`, super managers aside - in a Club whose games count for ratings: counted for nothing until the owner counts it - 2026-12-09) · **`200 { game, duplicate: true }`** (the same `clientId` in this Club, or the same game - time and players - already here) · **`200 { game: null, duplicate: true }`** (the same game is stored in another Club: never twice, and never which). `400` (`field`: a player not on the roster, a bad time - `ts` before the Club existed, more than 10 minutes ahead -, a value past what a real game holds, ...), `409 limit_reached` (100,000 games in the Club), `413 quota_exceeded` (the Club's games are as big as they may be: `{ quotaBytes, gamesBytes, adding }` - 2026-12-07), `507 storage_full`. Each game recorded leaves a `game_recorded` in the Club's Activity |
+| `POST /spaces/:id/games/:gameId/update` | the account that recorded it (owner, managers, game starters), or the owner, a manager or a super manager | `{ ballsLeftOnTable?, skunk? }` (one at least; `null` clears the balls left; balls left 0 to the rack) | **`200 { game }`** - 🎱 C4 (2026-12-09): what's typed in after a game went - only those two fields, on its own pool day (as a take-back's: under 12 hours old, or the pool day of now in the zone it was sent with). The ratings don't move: a game's weight comes from its type, target and unit alone. `400`, `403` (a player; someone else's game; another day), `404`, `409 conflict` (taken back) |
+| `POST /spaces/:id/games` | owner, managers, game starters | a game record | **`201 { game, ratingsPending }`** · **`409 duplicate` `{ gameId }`** (🎱 2026-12-09, C1.2: the same rack already scored on another device - the same players (whoever won) and either the same `raceId` and `rackNo` or the same session within 5 seconds, not taken back, from a device whose `clientId` differs before its first `:` - the stored game's id; the losing device takes its own rack back) · **`409 player_at_other_table` `{ players: [{ playerId, name, table: { id, number, scorer: { name } \| null, device } }] }`** (a game with `tableId`: a player Playing at another table when it was played) (`game.held`: ⏳ `"late"` - sent more than 12 hours after it was played, the owner's and super managers' aside - or `"burst"` - the sender's 61st in an hour in this Club, by `recordedAt`, super managers aside - in a Club whose games count for ratings: counted for nothing until the owner counts it - 2026-12-09) · **`200 { game, duplicate: true }`** (the same `clientId` in this Club, or the same game - time and players - already here) · **`200 { game: null, duplicate: true }`** (the same game is stored in another Club: never twice, and never which). `400` (`field`: a player not on the roster, a bad time - `ts` before the Club existed, more than 10 minutes ahead -, a value past what a real game holds, ...), `409 limit_reached` (100,000 games in the Club), `413 quota_exceeded` (the Club's games are as big as they may be: `{ quotaBytes, gamesBytes, adding }` - 2026-12-07), `507 storage_full`. Each game recorded leaves a `game_recorded` in the Club's Activity |
 | `GET /spaces/:id/games?sessionId=&from=&to=&clientId=&voided=1&cursor=&limit=` | members | | **`200 { games, cursor }`** - newest first, `limit` ≤ 200; `from`/`to` Unix ms (`to` exclusive); `clientId`: that one game (or none); `voided=1`: voided ones too (owner, managers, super managers); ⏳ held ones for those who record games (owner, managers, game starters, super managers) - never for players |
 | `GET /spaces/:id/games/:gameId` | members | | **`200 { game }`**. `404` (another Club's; a voided or held one for a player) |
 | `POST /spaces/:id/games/:gameId/void` | owner, managers, game starters | `{ reason }` (1-200 characters of plain text - the app sends `board:undo`, `board:fix`, `board:winner` or `board:reset`) | **`200 { game, ratingsPending }`** - it stops counting at once (the app's "take back a win"); kept, marked `voided`, with `voidReason`, `voidRole`, `voidedBy`; each player gets a "Changes to my record" line. At once for the owner and super managers (any game), and for a manager or a game starter taking back **a game he recorded himself on today's pool day** - the pool day of now in the time zone the game was sent with, against its session's day - **or under 12 hours old**. Anything else: **`202 { requested: true, needs: "owner" \| "manager" }`** - a request (a manager's waits for the owner or a super manager, a game starter's for any manager); asking again answers the request already waiting. `400 invalid_input` (`field: "reason"`), `403` (a player), `409 conflict` (already taken back) |
@@ -473,6 +506,51 @@ name there (B5.4: `player_linked`, detail `own`).
 | `GET /spaces/:id/held-games` | | **`200 { late: [game], imports: [ { importId, uploadedBy, games, held, firstPlayedAt, lastPlayedAt, sentAt } ] }`** - the late and burst games (oldest sent first, ≤ 200), and the backups waiting, one per import |
 | `POST /spaces/:id/held-games/count` | `{ gameIds }` (the late ones listed, ≤ 200) \| `{ importId }` | **`200 { counted, ratingsPending }`** - "Count them": they count from now on as the rules say; ratings worked out again; `held_games_counted` (`detail: "games:<n>"` or `"import:<id>"`) |
 | `POST /spaces/:id/held-games/take-back` | the same | **`200 { takenBack, ratingsPending }`** - "Take them back": voided with the reason `held:late` / `held:burst` / `held:import` (no "Changes to my record" lines - they never counted); `held_games_taken_back` |
+
+### Tables (2026-12-09)
+
+🎱 Virtual tables (code: `accounts/src/club-tables.ts`; schema `0017_club_tables.sql`; tests `test/tables.test.ts`, the
+tables step of `test/workers-smoke.ts`; the app: js/app.js `clubTable*`, js/cloud-sync.js `board`; probe
+`tests/probe_tables.js`). Each board (device) playing for a Club gets a table when it starts its first game of the night -
+the **lowest number free** among the Club's live tables (Table 2 ended, the next board is Table 2 again). A table holds:
+its Club, number, pool day (5 a.m. to 5 a.m. in the time zone its device sent - worked out by the server), the device
+scoring it (`device`: the app's own random id for that device, 8-24 letters and digits - a board, not a secret), the
+account scoring it and since when, its kind of device (`phone` / `tablet` / `computer` - "Kim's tablet"), when it was
+started, last heard from, ended and why (`night` - 🌙 End night on its board, `closed` - a manager, `day` - its pool day
+over, `moved` - its device went to score another table).
+
+**Who is Playing at a table** is its board's to say (`seats`): a player Playing at one live table can't be seated at
+another; Standby players are free. A seat holds its player until they're benched or taken off there, the table ends, a
+manager frees them, or **30 minutes pass with no rack at that table** (worked out when asked - its next rack holds them
+again, unless another table seated them meanwhile). A game is checked against who was where **when it was played**: one
+sent late from a device's outbox isn't refused because a player has moved tables since.
+
+**A table** (answers):
+```json
+{ "id": "…", "number": 1, "day": "2026-12-09", "startedAt": 1796858400000, "lastSeenAt": 1796862000000,
+  "lastRackAt": 1796861800000, "endedAt": null, "endReason": null,
+  "scorer": { "userId": "…", "name": "Gus" }, "scorerSince": 1796858400000, "device": "tablet", "mine": false,
+  "players": [ { "playerId": "…", "name": "Ann", "seatedAt": 1796858460000 } ] }
+```
+`scorer`: for those who run tables (owner, managers, game starters, super managers) - `null` for players (an account's
+name isn't theirs to read); its `name` is the member's scoreboard name in this Club, else their account's name when they
+set one, else `null` ("another device"). `mine`: the table the `device` of the request scores. `players`: those it holds
+now (live tables only), by their name in this Club.
+
+| Method and path | Who | Body | Answers |
+|---|---|---|---|
+| `GET /spaces/:id/tables?device=` | members | | **`200 { tables: [table], idleMs }`** - the live tables, Table 1 first (tables whose pool day is over end first: `day`). `idleMs`: the 30 minutes |
+| `POST /spaces/:id/tables` | owner, managers, game starters | `{ device, timeZone?, kind? }` | **`200 { table, created: false }`** - the live table this device scores (the account signed in on it scores it now) · **`201 { table, created: true }`** - a new one, the lowest number free. `409 limit_reached` (50 live tables) |
+| `POST /spaces/:id/tables/:tableId/seats` | its scorer's device (owner, managers, game starters) | `{ device, playerIds }` (≤ 32 player ids of this Club's roster - those Playing now) | **`200 { table }`** - those no longer listed freed, the new ones seated; also the board's heartbeat. **`409 player_at_other_table` `{ players: [{ playerId, name, table: { id, number, scorer, device } }] }`** - nothing changed (the board puts them back on Standby: "Ann is playing at Table 1 (Kim's tablet)"). **`409 not_scorer` `{ table, ended }`** - another device took it over (this one watches from now on), or it ended. `400` (`field: "playerIds[i]"`), `404` |
+| `POST /spaces/:id/tables/:tableId/take-over` | owner, managers, game starters | `{ device, kind? }` | **`200 { table }`** - "Take over from Gus?": this device and account score it from now on (its players stay seated); a live table this device scored before ends (`moved`); `table_taken_over` in the Activity. `404` (no such live table) |
+| `POST /spaces/:id/tables/:tableId/end` | its scorer's device, or the owner, a manager or a super manager | `{ device? }` | **`200 { table }`** - its night is over, its players free: 🌙 End night on its board (`night`), or a manager's "Close this table" (`closed`, `table_closed` in the Activity). One already ended: as it is. `403` (neither its board nor a manager) |
+| `POST /spaces/:id/tables/:tableId/players/:playerId/free` | owner, managers, super managers | `{}` | **`200 { table }`** - "Free this player": another table may seat them (their board, if it still has them Playing, seats them again at its next sync unless another table has them by then); `table_player_freed` (target: the player). `404` (not held there) |
+
+Activity (`kind=tables`): `table_taken_over`, `table_closed`, `table_player_freed` - each `detail: "table:<id>"`, its
+`info.tableNumber` and `info.tableDay` read from `club_tables` when the trail is shown (`accounts/src/table-events.ts`).
+
+The 🚩 `burst` flag still counts a table as an account that recorded games that hour; games carry `table_id` now, so it
+can count real tables once the boards in use send theirs (`accounts/src/club-flags.ts` burstDetail).
 
 ### The Club Leaderboard
 

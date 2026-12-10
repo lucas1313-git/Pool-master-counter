@@ -641,6 +641,20 @@
   EVENTS.held_games_counted = ["manage.evHeldCounted", "{{actor}} counted games that waited for the owner"];
   EVENTS.held_games_taken_back = ["manage.evHeldTakenBack", "{{actor}} took back games that waited for the owner"];
   BY_DETAIL.club_player_added["import"] = ["manage.evPlayerAddedImport", "{{actor}} added a player from a backup"];
+  // (🎱 virtual tables, 2026-12-09 - accounts/src/table-events.ts: the table's number, the player's name)
+  EVENTS.table_taken_over = ["manage.evTableTakenOver", "{{actor}} took over a table"];
+  EVENTS.table_closed = ["manage.evTableClosed", "{{actor}} closed a table"];
+  EVENTS.table_player_freed = ["manage.evTablePlayerFreed", "{{actor}} freed a player at a table"];
+  EVENT_INFO.table_taken_over = function (ev, someone) {
+    return typeof ev.info.tableNumber === "number" ? ["manage.evTableTakenOverInfo", "{{actor}} took over Table {{n}}", { actor: someone(ev.actor), n: ev.info.tableNumber }] : null;
+  };
+  EVENT_INFO.table_closed = function (ev, someone) {
+    return typeof ev.info.tableNumber === "number" ? ["manage.evTableClosedInfo", "{{actor}} closed Table {{n}}: its players are free", { actor: someone(ev.actor), n: ev.info.tableNumber }] : null;
+  };
+  EVENT_INFO.table_player_freed = function (ev, someone) {
+    var n = infoName(ev);
+    return n && typeof ev.info.tableNumber === "number" ? ["manage.evTablePlayerFreedInfo", "{{actor}} freed {{player}} at Table {{n}}", { actor: someone(ev.actor), player: who(n), n: ev.info.tableNumber }] : null;
+  };
 
   // 🔎 repeats grouped (finding A7: "Sam took back 79 games · show" - not 79 lines): a run of at least 3 lines in a row by
   // the same person, of the same kind, is one line with its count and its time span; "show" opens the lines themselves
@@ -712,7 +726,7 @@
     ["", "manage.actAllKinds", "Everything"], ["recorded", "manage.actRecorded", "Games recorded"], ["voids", "manage.actVoids", "Games taken back"],
     ["merges", "manage.actMerges", "Merges"], ["renames", "manage.actRenames", "Renames"], ["contacts", "manage.actContacts", "Contact details and accounts"],
     ["roster", "manage.actRoster", "Roster changes"], ["imports", "manage.actImports", "Backups"], ["members", "manage.actMembers", "Members and invitations"],
-    ["club", "manage.actClub", "The Club itself"]
+    ["club", "manage.actClub", "The Club itself"], ["tables", "manage.actTables", "🎱 Tables"]
   ];
   function activityFilters(filter, people, clubs, onChange) {
     var row = el("div", "row-actions activity-filters");
@@ -973,6 +987,7 @@
     // ↩ take-backs waiting for this account's answer (GET void-requests), ⏳ what waits for the owner (GET held-games),
     // the sessions with no counted game shown or not, 🧹 Clean up's form (2026-12-09)
     var voidAsks = null, held = null, showEmpty = false, cleanForm = null;
+    var liveTables = null; // (🎱 the Club's live tables - "Tables now", for its managers - 2026-12-09)
 
     var head = el("div", "space-head");
     var nav = el("div", "toolbar");
@@ -1285,13 +1300,16 @@
       mine = mine || clubTicket;
       var asks = c.members ? A.api("GET", path("spaces", space, "void-requests")) : Promise.resolve(null);
       var waits = c.owner ? A.api("GET", path("spaces", space, "held-games")) : Promise.resolve(null);
-      return Promise.all([asks, waits]).then(function (r) {
+      // (🎱 Tables now - the Club's managers: each live table, who scores it, who's Playing)
+      var tables = c.members ? A.api("GET", path("spaces", space, "tables")) : Promise.resolve(null);
+      return Promise.all([asks, waits, tables]).then(function (r) {
         if (!current(mine, space)) return;
         voidAsks = r[0] && r[0].ok && Array.isArray(r[0].data.requests) ? r[0].data.requests.filter(function (q) { return q && isId(q.id) && q.game && isId(q.game.id); }) : [];
         held = r[1] && r[1].ok && r[1].data ? {
           late: (Array.isArray(r[1].data.late) ? r[1].data.late : []).filter(function (g) { return g && isId(g.id); }),
           imports: (Array.isArray(r[1].data.imports) ? r[1].data.imports : []).filter(function (i) { return i && isId(i.importId); })
         } : null;
+        liveTables = r[2] && r[2].ok && r[2].data && Array.isArray(r[2].data.tables) ? r[2].data.tables.filter(function (t) { return t && isId(t.id) && typeof t.number === "number"; }) : null;
         renderSessions(view, caps(view));
       });
     }
@@ -1927,10 +1945,12 @@
       b.sec.hidden = c.dead;
       if (b.sec.hidden) return;
       body.appendChild(say(el("p", "help"), "manage.sessionsHelp", "Each day or event of play in this Club, with its games."));
-      // (first what waits for an answer: take-backs asked for, ⏳ games waiting for the owner)
+      // (first what waits for an answer: take-backs asked for, ⏳ games waiting for the owner - then 🎱 the tables being
+      // played now, while there are some)
       if (c.members && voidAsks && voidAsks.length) body.appendChild(voidAsksList(c));
       if (c.owner && held && held.late.length) body.appendChild(heldLateList(c));
       if (c.owner && held && held.imports.length) body.appendChild(heldImportsList(c));
+      if (c.members && liveTables && liveTables.length) body.appendChild(tablesNowBox());
       if (c.members) body.appendChild(newSessionForm());
       if (c.members) body.appendChild(cleanUpBox());
       if (sessions === null) { body.appendChild(say(el("p", "empty"), "acct.loading", "Loading…")); return; }
@@ -1990,6 +2010,71 @@
     function trustBox(titleKey, titleEnglish, helpKey, helpEnglish) {
       var box = el("div", "trust-box");
       add(box, say(el("h4"), titleKey, titleEnglish), helpKey ? say(el("p", "help"), helpKey, helpEnglish) : null);
+      return box;
+    }
+    // 🎱 Tables now (2026-12-09, the owner: "clubs could have multiple tables but not share active players"): each live
+    // table - its number, who scores it on what device, who's Playing at it -, with "Free this player" (another table
+    // may seat them) and "Close this table" (its night over, its players free). The Club's managers.
+    function tableDevice(t) {
+      var name = t.scorer && typeof t.scorer.name === "string" ? t.scorer.name : "";
+      var kind = t.device === "phone" || t.device === "computer" ? t.device : "tablet";
+      var cap = kind.charAt(0).toUpperCase() + kind.slice(1);
+      var english = { tablet: ["{{name}}'s tablet", "a tablet"], phone: ["{{name}}'s phone", "a phone"], computer: ["{{name}}'s computer", "a computer"] }[kind];
+      return name ? words_("table.device" + cap, english[0], { name: name }) : words_("table.device" + cap + "NoName", english[1]);
+    }
+    function tablesNowBox() {
+      var box = trustBox("manage.tablesTitle", "🎱 Tables now", "manage.tablesHelp", "Each board playing for the Club is a table. A player Playing at one table can't play at another.");
+      if (!liveTables.length) { box.appendChild(say(el("p", "empty"), "manage.tablesNone", "No table is being played now.")); return box; }
+      var ul = el("ul", "games tables-now");
+      liveTables.forEach(function (t) {
+        var li = el("li");
+        li.appendChild(sentence(el("div", "game-line"), "manage.tableLine", "Table {{n}} · {{device}}", { n: t.number, device: tableDevice(t) }));
+        var since = typeof t.lastRackAt === "number" ? t.lastRackAt : t.startedAt;
+        li.appendChild(sentence(el("div", "row-sub"), "manage.tableSub", "started {{started}} · last rack {{rack}}",
+          { started: clock(t.startedAt, Date.now()), rack: typeof t.lastRackAt === "number" ? clock(since, Date.now()) : words_("manage.tableNoRack", "none yet") }));
+        var players = Array.isArray(t.players) ? t.players.filter(function (p) { return p && isId(p.playerId); }) : [];
+        if (!players.length) li.appendChild(say(el("div", "row-sub"), "manage.tableNobody", "Nobody Playing"));
+        players.forEach(function (p) {
+          var row = el("div", "row-actions table-player");
+          var free = button("small-btn", "manage.tableFree", "Free this player");
+          free.addEventListener("click", function () {
+            notes("sessions", "", null);
+            busy(free, true);
+            A.api("POST", path("spaces", id, "tables", t.id, "players", p.playerId, "free"), {}).then(function (r) {
+              busy(free, false);
+              if (!r.ok && signedOut(r)) return toSignIn();
+              return loadTrust().then(function () {
+                notes("sessions", r.ok ? "ok" : "error", r.ok ? ["manage.tableFreed", "{{name}} is free to play at another table.", { name: who(p.name || "") }] : words(r.error));
+              });
+            });
+          });
+          add(row, el("bdi", "who table-player-name", p.name || ""), free);
+          li.appendChild(row);
+        });
+        var actions = el("div", "row-actions");
+        var close = button("small-btn danger", "manage.tableClose", "Close this table");
+        close.addEventListener("click", function () {
+          notes("sessions", "", null);
+          confirmBox(actions, {
+            words: ["manage.tableCloseAsk", "Close Table {{n}}? Its night is over: its players are free to play at another table.", { n: t.number }],
+            yes: ["manage.tableClose", "Close this table"],
+            danger: true,
+            onYes: function () {
+              return A.api("POST", path("spaces", id, "tables", t.id, "end"), {}).then(function (r) {
+                closeConfirm();
+                if (!r.ok && signedOut(r)) return toSignIn();
+                if (eventsOpen) loadEvents(null, false);
+                return loadTrust().then(function () {
+                  notes("sessions", r.ok ? "ok" : "error", r.ok ? ["manage.tableClosed", "Table {{n}} is closed.", { n: t.number }] : words(r.error));
+                });
+              });
+            }
+          });
+        });
+        li.appendChild(add(actions, close));
+        ul.appendChild(li);
+      });
+      box.appendChild(ul);
       return box;
     }
     // ↩ take-backs asked for: one tap each - Take back / Keep it
@@ -3473,6 +3558,7 @@
         sessionForm = null;
         voidAsks = null;
         held = null;
+        liveTables = null;
         showEmpty = false;
         cleanForm = null;
         clubTicket++;
