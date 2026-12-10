@@ -1198,6 +1198,15 @@ Not part of the app - helpers for testing and for running this machine's own cop
   ("Manny Manager took 3 players off the roster" · show → each line names the player); filters by kind and by person;
   a 🚩 flag's link (/manage?club=&show=activity&kind=&actor=) opening the Activity filtered, the address cleaned; a
   manager renaming a played player told to ask the owner; no page errors. ~30 s. `node tests/probe_activity.js`.
+- **probe_name_lookalikes.js** — 🔤 look-alike names refused, near ones asked about (2026-12-09, the signed-in night
+  test: "Zое" - a Cyrillic о and е - next to "Zoe" at #3, "Zo" not finding it, "BigEd" accepted next to "Big Ed"; A8),
+  against the real accounts backend (port 5920 or LOOKALIKES_PORT; 5920-5939): the server's 409 name_lookalike ("Zое
+  looks like Zoe") and 400 mixed_scripts; /manage's ➕ Add a player saying both under the name, "Did you mean Big Ed?"
+  (Use Big Ed: "on this roster already"; "Marc Andre" next to Marc-André - No, add: a new player); /admin's Club row
+  "🚩 Look-alike player names tried 4 times (…): Manny Manager (2), Olive Owner (2)"; 👥 Every player's "Zo" finding an
+  old "Zое" row put straight into the database; the board from the same server - ▶️ New game "BigEd" v Ana asked "Did
+  you mean Big Ed?" (Use: nobody new), 👥 Players › Add refusing "Zое" and "Bobо" in words and asking about "Marc
+  Andre"; no page errors. ~30 s. `node tests/probe_name_lookalikes.js [shots]` (once: `cd accounts && npm ci`).
 - **probe_flags_admin.js** — 🚩 the super admin's one home (2026-12-09, the signed-in night test: flags that cried wolf,
   two admin pages with no links between them, a Club approved in one unconfirmed click), against the real accounts
   backend on 5880 (FLAGS_PORT, 5880-5899; CLUB_CREATION anyone, NEW_CLUB_RATINGS approval, EMAIL_PROVIDER log): /admin's

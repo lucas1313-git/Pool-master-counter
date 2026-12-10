@@ -307,6 +307,8 @@
     if (err && err.error === "merged_name" && isPlain(err.player) && typeof err.player.playerId === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(err.player.playerId) && typeof err.player.name === "string") {
       e.player = { playerId: err.player.playerId, name: err.player.name.slice(0, 120) };
     }
+    // (🔤 2026-12-09: the roster name a refused one looks like - 409 name_lookalike)
+    if (err && typeof err.like === "string") e.like = err.like.slice(0, 80);
     return e;
   }
   function api(method, path, body) {
@@ -328,6 +330,7 @@
         var err = { error: data && typeof data.error === "string" ? data.error : res.status === 429 ? "rate_limited" : res.status >= 500 ? "server_error" : "unavailable" };
         if (data && typeof data.message === "string") err.message = data.message;
         if (data && typeof data.field === "string") err.field = data.field;
+        if (data && typeof data.like === "string") err.like = data.like;
         if (data && typeof data.retryAfter === "number") err.retryAfter = data.retryAfter;
         if (data && Array.isArray(data.conflicts)) err.conflicts = data.conflicts;
         if (res.status === 429 && err.retryAfter === undefined) {

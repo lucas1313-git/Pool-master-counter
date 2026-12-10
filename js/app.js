@@ -9947,7 +9947,8 @@
     if (newcomer) askAboutNewcomer(into);
   }
 
-  function benchAddByName(raw) {
+  // (asked: the name was asked about already - askNearName)
+  function benchAddByName(raw, asked) {
     var trimmed = (raw || "").trim();
     if (!trimmed) return;
     var blocked = playerNameBlockedReason(trimmed);
@@ -9959,6 +9960,11 @@
     }
     if (!existing && blocked) {
       showToast(playerNameBlockedText(trimmed, blocked), "⇄ ");
+      return;
+    }
+    // (🔤 near a name here - "BigEd" / "Big Ed": asked first, 2026-12-09)
+    if (!existing && !asked) {
+      askNearName(trimmed, function (name) { benchAddByName(name, true); });
       return;
     }
     // (🕐 a name new here, on the bar board: a guest of the night - barGuests)
@@ -10961,9 +10967,17 @@
         showToast(playerNameBlockedText(raw, blocked), "👥 ");
         return;
       }
-      if (!existingId && !addPlayerByHand(raw)) return;
-      input.value = "";
-      renderAll();
+      if (existingId) {
+        input.value = "";
+        renderAll();
+        return;
+      }
+      // (🔤 near a name here - "BigEd" / "Big Ed": asked first, 2026-12-09; the one here picked: nobody new)
+      askNearName(raw, function (name) {
+        if (!getPlayerIdByName(resolvePlayerName(name)) && !addPlayerByHand(name)) return;
+        input.value = "";
+        renderAll();
+      });
     });
     document.getElementById("btn-fix-score-close").addEventListener("click", closeFixScoreSheet);
     document.getElementById("btn-fix-score-done").addEventListener("click", closeFixScoreSheet);
@@ -11451,15 +11465,89 @@
   // is free to add. Checked wherever a player is added by manually typing
   // a name; bulk-import flows (loadRosterEntry, importVCardFile, backup
   // restore) call addPlayer directly and skip this on purpose.
+  // Since 2026-12-09 also "lookalike" and "mixed" (typedNameRefusal).
   function playerNameBlockedReason(name) {
     if (!name) return null;
     if (isDuplicatePlayerName(name)) return "duplicate";
     if (isPlayerGraveyarded(resolvePlayerName(name))) return "graveyard";
-    return null;
+    return typedNameRefusal(name);
   }
   // playerNameBlockedReason said in words (never the bare "graveyard" - the 👥 Players sheet and the board showed it)
   function playerNameBlockedText(name, reason) {
-    return T(reason === "graveyard" ? "players.graveyardedNameHint" : "players.duplicateNameHint", { name: capitalizeName(String(name || "").trim()) });
+    var shown = capitalizeName(String(name || "").trim());
+    if (reason === "lookalike") return T("players.lookalikeNameHint", { name: shown, like: lookalikeKnownName(name) || "" });
+    if (reason === "mixed") return T("players.mixedNameHint", { name: shown });
+    return T(reason === "graveyard" ? "players.graveyardedNameHint" : "players.duplicateNameHint", { name: shown });
+  }
+
+  // 🔤 Look-alike and near names (2026-12-09, the signed-in night test: "Zое" - with a Cyrillic о and е - sat next to
+  // "Zoe" at #3 on the Leaderboard; "BigEd" went on next to "Big Ed" without a question): js/lib/name-lookalikes.js, the
+  // rules the accounts server and /manage run too. A typed name is compared with the board's names, this device's
+  // players (the Contact sheet's - the Graveyard aside) and, in a Club, its roster's - kept a moment, as the add boxes
+  // ask at every key press.
+  function nameLookalikes() {
+    return (window.PMCLib && window.PMCLib.nameLookalikes) || null;
+  }
+  var namesToCompareKept = { at: 0, sig: "", list: [] };
+  function namesToCompare() {
+    var sp = clubOn() ? clubSpaceNow() : null;
+    // (kept while the board and the Club's roster stay as they were: a name just added is compared with at once)
+    var sig = state.players.map(function (p) { return p && p.name; }).join("\n") + "|" + (sp ? sp.id + ":" + clubRosterOf(sp.id).at : "");
+    if (sig === namesToCompareKept.sig && Date.now() - namesToCompareKept.at < 1500) return namesToCompareKept.list;
+    var seen = Object.create(null), list = [];
+    var take = function (n) {
+      if (typeof n !== "string" || !n.trim() || isPlaceholderName(n)) return;
+      var k = normalizeNameKey(n);
+      if (seen[k]) return;
+      seen[k] = true;
+      list.push(n);
+    };
+    state.players.forEach(function (p) { take(p && p.name); });
+    if (sp) clubRosterOf(sp.id).players.forEach(function (p) { if (p.active !== false) take(p.name); });
+    contactSheetVisibleNames().forEach(take);
+    namesToCompareKept = { at: Date.now(), sig: sig, list: list };
+    return list;
+  }
+  // a name known here already (any case): that player - never a look-alike of anyone
+  function nameKnownToCompare(name) {
+    var key = normalizeNameKey(name);
+    return namesToCompare().some(function (n) { return normalizeNameKey(n) === key; });
+  }
+  function lookalikeKnownName(name) {
+    var L = nameLookalikes();
+    return L && name && !nameKnownToCompare(name) ? L.lookalikeOf(String(name).trim(), namesToCompare()) : null;
+  }
+  // "lookalike" (it looks like a name here: "Zое" / "Zoe"), "mixed" (a word mixing Latin with Cyrillic or Greek
+  // letters), or null - refused as the Club's server refuses them, a name known here already aside (old data still plays)
+  function typedNameRefusal(name) {
+    var L = nameLookalikes();
+    if (!L || !name || nameKnownToCompare(name)) return null;
+    if (lookalikeKnownName(name)) return "lookalike";
+    return L.mixedScriptWord(String(name)) !== null ? "mixed" : null;
+  }
+  // A name typed in to add, near one here but not it ("BigEd" / "Big Ed", "Marc Andre" / "Marc-André" - case, spaces,
+  // hyphens, apostrophes and accents aside): asked first - "Did you mean Big Ed?" [Use Big Ed] [No, add “BigEd”] (Enter:
+  // the one here; a tap beside or Escape: nobody added, the box as it was). go(name): the name to add.
+  var nearDeclined = Object.create(null); // (club key -> true: "No, add BigEd" said - the Club's "who is it?" doesn't offer the near ones again)
+  function askNearName(typed, go, onDismiss) {
+    var L = nameLookalikes(), name = String(typed || "").trim();
+    var near = L && name && !nameKnownToCompare(name) ? L.nearest(name, namesToCompare()) : null;
+    if (!near) { go(name); return; }
+    keepOrChangeModal(T("players.didYouMean", { name: near }), T("players.useNearName", { name: near }), function () { go(near); },
+      T("players.addAsTyped", { name: capitalizeName(name) }), function () { nearDeclined[clubKey(name)] = true; go(name); }, onDismiss || function () {});
+  }
+  // An add box's name, once asked about (askNearName): go(name) with the name to add - or, when the one picked is on the
+  // list already, what the box does with a taken name (addTakenName)
+  function addTypedName(input, validate, sitIn, go) {
+    askNearName(input.value.trim(), function (name) {
+      var taken = playerNameBlockedReason(name);
+      if (taken) {
+        input.value = name;
+        addTakenName(input, taken, validate, sitIn);
+        return;
+      }
+      go(name);
+    });
   }
 
   // Live-updates the Add button + the red requirement note as the name
@@ -11472,10 +11560,7 @@
     var reason = trimmed ? playerNameBlockedReason(trimmed) : null;
     btnAddPlayer.disabled = !trimmed;
     if (reason) {
-      newPlayerNameRequirement.textContent = T(
-        reason === "graveyard" ? "players.graveyardedNameHint" : "players.duplicateNameHint",
-        { name: capitalizeName(trimmed) }
-      );
+      newPlayerNameRequirement.textContent = playerNameBlockedText(trimmed, reason);
       newPlayerNameRequirement.classList.remove("hidden");
     } else {
       newPlayerNameRequirement.classList.add("hidden");
@@ -29309,10 +29394,7 @@
     var reason = trimmed ? playerNameBlockedReason(trimmed) : null;
     btnWizardAddPlayer.disabled = !trimmed; // (a taken name: addTakenName - see validateNewPlayerNameInput)
     if (reason) {
-      wizardNewPlayerNameRequirement.textContent = T(
-        reason === "graveyard" ? "players.graveyardedNameHint" : "players.duplicateNameHint",
-        { name: capitalizeName(trimmed) }
-      );
+      wizardNewPlayerNameRequirement.textContent = playerNameBlockedText(trimmed, reason);
       wizardNewPlayerNameRequirement.classList.remove("hidden");
     } else {
       wizardNewPlayerNameRequirement.classList.add("hidden");
@@ -29672,10 +29754,7 @@
     var reason = trimmed ? playerNameBlockedReason(trimmed) : null;
     btnOnboardingGo.disabled = onboardingStep === 2 && (!trimmed || !!reason);
     if (reason) {
-      onboardingNameRequirement.textContent = T(
-        reason === "graveyard" ? "players.graveyardedNameHint" : "players.duplicateNameHint",
-        { name: capitalizeName(trimmed) }
-      );
+      onboardingNameRequirement.textContent = playerNameBlockedText(trimmed, reason);
       onboardingNameRequirement.classList.remove("hidden");
     } else {
       onboardingNameRequirement.classList.add("hidden");
@@ -30163,7 +30242,28 @@
     queueModeCheckbox.checked = false;
   }
 
+  // 🔤 each name typed (2026-12-09): refused when a word mixes alphabets or it looks like a name here ("Zое" / "Zoe"),
+  // asked about when it's only near one ("Did you mean Big Ed?") - then the game
   function startQuickGame() {
+    var inputs = [quickGamePlayer1Input, quickGamePlayer2Input];
+    for (var i = 0; i < inputs.length; i++) {
+      var typed = inputs[i].value.trim(), odd = typedNameRefusal(typed);
+      if (!odd) continue;
+      quickGameRequirement.textContent = playerNameBlockedText(typed, odd);
+      quickGameRequirement.classList.remove("hidden");
+      inputs[i].focus();
+      return;
+    }
+    askNearName(inputs[0].value, function (a) {
+      inputs[0].value = a;
+      askNearName(inputs[1].value, function (b) {
+        inputs[1].value = b;
+        validateQuickGameInputs();
+        if (!btnQuickGameStart.disabled) startQuickGameNow();
+      });
+    });
+  }
+  function startQuickGameNow() {
     // (what's on the board now goes into the players' stats first - while
     // its own "don't record" setting still applies)
     exportAllPlayerStats();
@@ -33115,6 +33215,25 @@
         clubFollowName(spaceId, body.name, e.player.name);
         return { player: { playerId: e.player.playerId, name: e.player.name }, matched: "existing" };
       }
+      // (🔤 2026-12-09: a name that looks like a player on the Club's roster - "Zое looks like Zoe": a game's player is that
+      // player, what the table saw (this device's name points at them); a name typed in is said, never added. One that
+      // mixes alphabets in a word: said)
+      if (e && e.status === 409 && e.code === "name_lookalike" && !body.playerId) {
+        return clubRosterRefresh(spaceId, true).then(function (m2) {
+          var L = nameLookalikes(), like = e.like || (L && L.lookalikeOf(body.name, m2.players.map(function (p) { return p.name; }))) || "";
+          var id = like ? clubRosterFind(m2, like) : null;
+          if (via !== "game" || !id) {
+            showToast(T("club.nameLookalike", { name: body.name, like: like || "?", club: clubNameFor(spaceId) }), "⚠️ ");
+            throw e;
+          }
+          m2.alias[clubKey(body.name)] = id;
+          clubRosterSave(m2);
+          return { player: { playerId: id, name: like }, matched: "existing" };
+        });
+      }
+      if (e && e.code === "invalid_input" && e.field === "name" && nameLookalikes() && nameLookalikes().mixedScriptWord(body.name) !== null) {
+        showToast(T("club.nameMixed", { name: body.name, club: clubNameFor(spaceId) }), "⚠️ ");
+      }
       // (a new name another player here has already: it's them - the roster read again. Never for someone picked:
       // that name here is somebody else's)
       if (e && e.status === 409 && e.code === "conflict" && !body.playerId) {
@@ -33262,6 +33381,10 @@
       // (🎱 a game starter: name only, never the candidates - the server refuses them to starters, 403)
       if (!clubAdminHere()) return addAsIs();
       return clubApi().candidates(ask).then(function (cands) {
+        // (🔤 a player whose name is only near this one - "Big Ed" for "BigEd" - isn't offered again once "No, add BigEd"
+        // was said on this board)
+        var nearOnly = function (c) { return c.match.length === 1 && c.match[0] === "name" && clubKey(c.name) !== clubKey(job.name); };
+        if (nearDeclined[clubKey(job.name)]) cands = cands.filter(function (c) { return !nearOnly(c); });
         var auto = cands.filter(function (c) { return c.automatic; })[0];
         if ((auto && body.email && body.phone) || !cands.length) return addAsIs();
         if (!job.asked) {
@@ -33274,7 +33397,7 @@
         return new Promise(function (resolve) {
           var choices = cands.map(function (c, i) {
             var where = c.clubs.map(clubNameWithSerial).filter(Boolean).join(", ");
-            var how = c.match.map(function (m) { return T(m === "email" ? "club.matchEmail" : m === "phone" ? "club.matchPhone" : "club.matchName"); }).join(", ");
+            var how = c.match.map(function (m) { return T(m === "email" ? "club.matchEmail" : m === "phone" ? "club.matchPhone" : clubKey(c.name) !== clubKey(job.name) ? "club.matchNearName" : "club.matchName"); }).join(", ");
             return {
               label: "👤 " + c.name,
               detail: [where ? T("club.candidateClubs", { clubs: where }) : "", how, c.onThisRoster ? T("club.candidateHere") : ""].filter(Boolean).join(" · "),
@@ -33667,6 +33790,15 @@
     var name = capitalizeName(nameEl.value.trim()).slice(0, 40), email = emailEl.value.trim(), phone = phoneEl.value.trim();
     if (!name) { showToast(T("contactSheet.addNameNeeded"), "📇 "); nameEl.focus(); return; }
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showToast(T("contactSheet.invalidEmail"), "📇 "); emailEl.focus(); return; }
+    // (🔤 2026-12-09: refused when a word mixes alphabets or it looks like a name here; asked about when it's only near
+    // one - "Did you mean Big Ed?")
+    var odd = typedNameRefusal(name);
+    if (odd) { showToast(playerNameBlockedText(name, odd), "📇 "); nameEl.focus(); return; }
+    askNearName(name, function (chosen) { contactSheetAddAs(chosen, email, phone); });
+  }
+  // the Contact sheet's ➕, its name decided (someone on the sheet already: said so, never added twice)
+  function contactSheetAddAs(name, email, phone) {
+    var nameEl = document.getElementById("contact-sheet-add-name"), emailEl = document.getElementById("contact-sheet-add-email"), phoneEl = document.getElementById("contact-sheet-add-phone");
     var key = normalizeNameKey(name);
     var there = contactSheetAllNames().filter(function (n) { return normalizeNameKey(n) === key; })[0];
     if (there && isPlayerGraveyarded(there)) { showToast(T("players.graveyardedNameHint", { name: there }), "📇 "); return; }
@@ -33688,7 +33820,8 @@
       showToast(T("club.addedToClub", { name: name, club: target.name }), "🏛 ");
       refresh();
     }, function (e) {
-      showToast(e && e.status === 409 && e.code === "conflict" ? T("contactSheet.addOnRosterAlready", { name: name, club: target.name }) : cloudErrorText(e), "⚠️ ");
+      showToast(e && e.status === 409 && e.code === "conflict" ? T("contactSheet.addOnRosterAlready", { name: name, club: target.name })
+        : e && e.code === "name_lookalike" ? T("club.nameLookalike", { name: name, like: e.like || "?", club: target.name }) : cloudErrorText(e), "⚠️ ");
       refresh();
     });
   }
@@ -50946,19 +51079,22 @@
       addTakenName(newPlayerName, taken, validateNewPlayerNameInput, null);
       return;
     }
-    var starting = parseStartingRatingInput(newPlayerRatingInput);
-    // Only worth a heads-up if they typed something other than the
-    // prefilled default - leaving it at 400 is indistinguishable from
-    // not touching it, so it shouldn't warn on every re-add of an
-    // already-rated name the way an explicit custom number should.
-    var alreadyRated = starting !== null && starting !== DEFAULT_RATING && !!findRatingKey(resolvePlayerName(trimmed));
-    var player = addPlayerByHand(newPlayerName.value, starting === null ? undefined : starting);
-    if (!player) return;
-    newPlayerName.value = "";
-    newPlayerRatingInput.value = String(DEFAULT_RATING);
-    validateNewPlayerNameInput();
-    renderAll();
-    if (alreadyRated) showToast(player.name + " already has a tracked rating — starting rating not applied.");
+    // (🔤 near a name here - "BigEd" / "Big Ed": asked first, 2026-12-09)
+    addTypedName(newPlayerName, validateNewPlayerNameInput, null, function (name) {
+      var starting = parseStartingRatingInput(newPlayerRatingInput);
+      // Only worth a heads-up if they typed something other than the
+      // prefilled default - leaving it at 400 is indistinguishable from
+      // not touching it, so it shouldn't warn on every re-add of an
+      // already-rated name the way an explicit custom number should.
+      var alreadyRated = starting !== null && starting !== DEFAULT_RATING && !!findRatingKey(resolvePlayerName(name));
+      var player = addPlayerByHand(name, starting === null ? undefined : starting);
+      if (!player) return;
+      newPlayerName.value = "";
+      newPlayerRatingInput.value = String(DEFAULT_RATING);
+      validateNewPlayerNameInput();
+      renderAll();
+      if (alreadyRated) showToast(player.name + " already has a tracked rating — starting rating not applied.");
+    });
   });
 
   gameTypeSelect.addEventListener("change", function () {
@@ -53967,24 +54103,30 @@
       validateWizardNewPlayerNameInput();
       return;
     }
+    // (on the list already: in for tonight, as the wizard's Add does for someone new - Playing, or in the line
+    // with Winner Stays and two at the table)
+    var sitIn = function (p) {
+      if (!p.playing && !(state.currentGame.queueEnabled && activePlayers().length >= 2)) {
+        p.playing = true;
+        if (!p.teamId) p.teamId = "A";
+        delete p.away;
+        saveState();
+      }
+      return true;
+    };
     var taken = playerNameBlockedReason(trimmed);
     if (taken) {
-      // (on the list already: in for tonight, as the wizard's Add does for someone new - Playing, or in the line
-      // with Winner Stays and two at the table)
-      addTakenName(wizardNewPlayerName, taken, validateWizardNewPlayerNameInput, function (p) {
-        if (!p.playing && !(state.currentGame.queueEnabled && activePlayers().length >= 2)) {
-          p.playing = true;
-          if (!p.teamId) p.teamId = "A";
-          delete p.away;
-          saveState();
-        }
-        return true;
-      });
+      addTakenName(wizardNewPlayerName, taken, validateWizardNewPlayerNameInput, sitIn);
       return;
     }
+    // (🔤 near a name here - "BigEd" / "Big Ed": asked first, 2026-12-09)
+    addTypedName(wizardNewPlayerName, validateWizardNewPlayerNameInput, sitIn, function (name) { wizardAddNamed(name); });
+  });
+  // the wizard's Add, its name decided: Playing at once (see below)
+  function wizardAddNamed(name) {
     var starting = parseStartingRatingInput(wizardNewPlayerRatingInput);
-    var alreadyRated = starting !== null && starting !== DEFAULT_RATING && !!findRatingKey(resolvePlayerName(trimmed));
-    var player = addPlayerByHand(wizardNewPlayerName.value, starting === null ? undefined : starting);
+    var alreadyRated = starting !== null && starting !== DEFAULT_RATING && !!findRatingKey(resolvePlayerName(name));
+    var player = addPlayerByHand(name, starting === null ? undefined : starting);
     if (!player) return;
     // Someone added while setting up is here to play: Playing at once (with
     // Winner Stays already two at the table, they join the line instead)
@@ -53998,7 +54140,7 @@
     validateWizardNewPlayerNameInput();
     renderAll();
     if (alreadyRated) showToast(player.name + " already has a tracked rating — starting rating not applied.");
-  });
+  }
 
   btnWizardRosterLoad.addEventListener("click", loadSelectedWizardRoster);
 
