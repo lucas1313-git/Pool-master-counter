@@ -61,7 +61,7 @@
         "Teams and rotating teams",
         "Automatic player Ratings and leaderboards",
         "Single elimination, double elimination, round robin and chip tournaments",
-        "Optional camera: player recognition and ball tracking",
+        "Optional camera: shots, cue sticks and ball tracking",
         "Recording with cue marks and winning-shot clips",
         "Voice control",
         "Day reports and career stats",
@@ -647,13 +647,6 @@
       <span data-i18n="scoreboard.soloHint">Nobody to play against yet.</span>
       <button type="button" id="btn-solo-new-game" class="btn btn-primary" data-i18n="scoreboard.newGame">▶️ New game</button>
     </div>
-    <div class="unmatched-shooter-banner-anchor" data-feature="camera">
-      <div id="unmatched-shooter-banner" class="unmatched-shooter-banner hidden">
-        <span class="unmatched-shooter-banner-icon" aria-hidden="true">📷</span>
-        <span data-i18n="players.unmatchedShooterPrompt">❓ Select player from keypad</span>
-        <button type="button" id="btn-dismiss-unmatched-shooter-banner" class="unmatched-shooter-banner-dismiss" data-i18n-aria-label="common.close" aria-label="Close">×</button>
-      </div>
-    </div>
     <!-- 📱 a phone's board: ↩ Undo · 👥 Players · ☰ Menu under the thumb (2026-12-09, the review: "All secondary
          controls are in two top rows ... the bottom 30 % holds only − and +") - the same as ⚙️'s (js/app.js
          wireBoardHome); the rack's toast lies over it (revealWinBanner). Not on the 🍺 bar board. -->
@@ -669,9 +662,8 @@
       <h2 data-i18n="visualScoring.heading">Visual Scoring</h2>
       <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
     </button>
-    <p class="panel-summary" id="visual-scoring-panel-summary" data-i18n="visualScoring.summary">Camera setup, player recognition, ball tracking and the camera's debug tools.</p>
+    <p class="panel-summary" id="visual-scoring-panel-summary" data-i18n="visualScoring.summary">Camera setup, shots and cue sticks, ball tracking and the camera's debug tools.</p>
     <div class="panel-body" id="visual-scoring-panel-body">
-      <p class="camera-accuracy-line hidden" id="camera-accuracy-line" aria-live="polite"></p>
       <p class="camera-table-line hidden" id="camera-table-line"></p>
       <div class="backup-subsection collapsible-panel collapsed" id="camera-setup-panel">
         <button type="button" class="panel-toggle" id="btn-toggle-camera-setup-panel" aria-expanded="false" aria-controls="camera-setup-panel-body">
@@ -750,46 +742,36 @@
           <h4 class="backup-subsection-title" data-i18n="visualScoring.captureSettingsHeading">⚙️ Capture Settings</h4>
           <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
         </button>
-        <p class="panel-summary" id="capture-settings-panel-summary" data-i18n="visualScoring.captureSettingsSummary">How the camera decides who's shooting: match sensitivity, timing, bend angles and distance from the table.</p>
+        <p class="panel-summary" id="capture-settings-panel-summary" data-i18n="visualScoring.captureSettingsSummary">How the camera sees a shot: bend angles, distance from the table, the cue and the balls.</p>
         <div class="panel-body" id="capture-settings-panel-body">
           <div class="camera-status-lights" id="capture-status-lights" aria-live="polite"></div>
           <p class="camera-candidate-status hidden" id="camera-candidate-status"></p>
           <div class="row camera-capture-actions">
-            <button type="button" id="btn-capture-enroll-players" class="btn btn-ghost" data-i18n="visualScoring.enrollPlayersButton">👤 Enroll players</button>
             <button type="button" id="btn-capture-table-calibration" class="btn btn-ghost" data-i18n="visualScoring.tableCalibrationButton">📐 Table calibration</button>
-            <button type="button" id="btn-capture-clear-enrollments" class="btn btn-danger" data-i18n="visualScoring.clearEnrollmentsButton">🗑️ Remove all enrollments</button>
           </div>
-          <p class="camera-enrollment-status" id="camera-enrollment-status"><span class="camera-light-dot" id="camera-enrollment-dot"></span><span id="camera-enrollment-text"></span></p>
           <div class="settings-frame" id="tracking-frame">
             <h5 class="settings-frame-title" data-i18n="visualScoring.trackingTitle">Tracking</h5>
             <p class="wizard-step-explain" id="camera-enable-hint" data-i18n="cameraWizard.step2Explain">Once the camera phone is set up (it has its own guided setup), turn this on here so the tablet actually listens for it.</p>
             <div class="row">
               <label class="checkbox-row" id="camera-input-row">
                 <input type="checkbox" id="camera-input-checkbox">
-                <span data-i18n="players.cameraInputEnable">📷 Camera player recognition</span>
+                <span data-i18n="players.cameraInputEnable">📷 Camera tracking</span>
               </label>
-              <button type="button" id="btn-camera-input-help" class="format-info-btn" data-i18n-aria-label="players.cameraInputHelpAria" aria-label="What does camera player recognition do?">❓</button>
+              <button type="button" id="btn-camera-input-help" class="format-info-btn" data-i18n-aria-label="players.cameraInputHelpAria" aria-label="What does Camera tracking do?">❓</button>
             </div>
             <div class="row capture-setting-row">
               <label class="checkbox-row">
                 <input type="checkbox" id="capture-cue-detection" checked>
-                <span><span data-i18n="players.cameraCueDetection">🎯 Cue stick detection</span><small class="setting-comment" data-i18n="visualScoring.cueDetectionComment">Enhance player recognition</small></span>
+                <span><span data-i18n="players.cameraCueDetection">🎯 Cue stick detection</span><small class="setting-comment" data-i18n="visualScoring.cueDetectionComment">A cue over the table counts as a shot</small></span>
               </label>
               <button type="button" id="btn-capture-cue-detection-help" class="format-info-btn" data-i18n-aria-label="players.cameraCueDetectionHelpAria" aria-label="What does Cue stick detection do?">❓</button>
             </div>
             <div class="row capture-setting-row">
               <label class="checkbox-row">
                 <input type="checkbox" id="capture-walking-paths" checked>
-                <span><span data-i18n="players.cameraWalkingPaths">👣 Follow walking paths</span><small class="setting-comment" data-i18n="visualScoring.walkingPathsComment">Keeps a player's name when they're out of view for a moment</small></span>
+                <span><span data-i18n="players.cameraWalkingPaths">👣 Follow walking paths</span><small class="setting-comment" data-i18n="visualScoring.walkingPathsComment">Keeps someone's track when they're out of view for a moment</small></span>
               </label>
               <button type="button" id="btn-capture-walking-paths-help" class="format-info-btn" data-i18n-aria-label="players.cameraWalkingPathsHelpAria" aria-label="What does Follow walking paths do?">❓</button>
-            </div>
-            <div class="row capture-setting-row">
-              <label class="checkbox-row">
-                <input type="checkbox" id="capture-simple-mode">
-                <span><span data-i18n="players.cameraSimpleMode">🎱 Simple mode</span><small class="setting-comment" data-i18n="visualScoring.simpleModeComment">The table and its shots only - no enrolling players</small></span>
-              </label>
-              <button type="button" id="btn-capture-simple-mode-help" class="format-info-btn" data-i18n-aria-label="players.cameraSimpleModeHelpAria" aria-label="What does Simple mode do?">❓</button>
             </div>
             <div class="row capture-setting-row">
               <label class="checkbox-row">
@@ -806,7 +788,7 @@
               <button type="button" id="btn-camera-ball-tracking-help" class="format-info-btn" data-i18n-aria-label="players.cameraBallTrackingHelpAria" aria-label="What does ball tracking do?">❓</button>
             </div>
           </div>
-          <p class="wizard-step-explain hidden" id="capture-settings-waiting" data-i18n="visualScoring.captureWaiting">Turn on Camera player recognition and connect the camera phone - its settings show up here once it's connected.</p>
+          <p class="wizard-step-explain hidden" id="capture-settings-waiting" data-i18n="visualScoring.captureWaiting">Turn on Camera tracking and connect the camera phone - its settings show up here once it's connected.</p>
           <fieldset class="capture-settings-fields" id="capture-settings-fields">
             <div class="settings-frame" id="camera-picture-frame">
               <h5 class="settings-frame-title" data-i18n="visualScoring.cameraPictureTitle">Camera picture</h5>
@@ -822,36 +804,6 @@
                 </label>
                 <button type="button" id="btn-capture-flip180-help" class="format-info-btn" data-i18n-aria-label="players.cameraFlip180HelpAria" aria-label="What does Camera mounted upside down do?">❓</button>
               </div>
-            </div>
-            <div class="settings-frame" id="matching-players-frame">
-              <h5 class="settings-frame-title" data-i18n="visualScoring.matchingPlayersTitle">Players identification settings</h5>
-              <div class="row capture-setting-row">
-                <label for="camera-match-level" data-i18n="visualScoring.matchSliderLabel">Set matching sensitivity</label>
-                <input type="number" id="camera-match-level" min="0" max="6" step="0.1" value="3">
-                <button type="button" id="btn-camera-match-threshold-help" class="format-info-btn" data-i18n-aria-label="players.cameraMatchThresholdHelpAria" aria-label="What does Match sensitivity do?">❓</button>
-              </div>
-              <div class="match-slider">
-                <input type="range" id="camera-match-slider" min="0" max="6" step="0.1" value="3" data-i18n-aria-label="visualScoring.matchSliderLabel" aria-label="Set matching sensitivity">
-                <div class="match-slider-scale" aria-hidden="true">
-                  <span class="match-tick" style="--i:0"><b>0</b><span data-i18n="visualScoring.matchNone">No matching</span></span>
-                  <span class="match-tick" style="--i:1"><b>1</b></span>
-                  <span class="match-tick" style="--i:2"><b>2</b></span>
-                  <span class="match-tick" style="--i:3"><b>3</b><span data-i18n="visualScoring.matchDefault">Default</span></span>
-                  <span class="match-tick" style="--i:4"><b>4</b></span>
-                  <span class="match-tick" style="--i:5"><b>5</b></span>
-                  <span class="match-tick" style="--i:6"><b>6</b><span data-i18n="visualScoring.matchEverything">Match everything</span></span>
-                </div>
-              </div>
-            </div>
-            <div class="row capture-setting-row">
-              <label for="camera-debounce-sec" data-i18n="players.cameraDebounceSec">Re-announce after (sec)</label>
-              <input type="number" id="camera-debounce-sec" min="1" max="120" step="1" value="10">
-              <button type="button" id="btn-camera-debounce-sec-help" class="format-info-btn" data-i18n-aria-label="players.cameraDebounceSecHelpAria" aria-label="What does Re-announce after do?">❓</button>
-            </div>
-            <div class="row capture-setting-row">
-              <label for="capture-consecutive-frames" data-i18n="players.cameraConsecutiveFrames">Consecutive frames required</label>
-              <input type="number" id="capture-consecutive-frames" min="1" max="10" step="1" value="3">
-              <button type="button" id="btn-capture-consecutive-frames-help" class="format-info-btn" data-i18n-aria-label="players.cameraConsecutiveFramesHelpAria" aria-label="What does Consecutive frames required do?">❓</button>
             </div>
             <div class="row capture-setting-row">
               <label for="capture-bend-enter" data-i18n="players.cameraBendEnter">Bent-over angle - enter (degrees)</label>
@@ -891,10 +843,10 @@
       </div>
       <div class="backup-subsection collapsible-panel collapsed hidden" id="camera-debug-options-row">
         <button type="button" class="panel-toggle" id="btn-toggle-camera-debug-options" aria-expanded="false" aria-controls="camera-debug-options-row-body">
-          <h4 class="backup-subsection-title" data-i18n="visualScoring.debugFrameTitle">Debugging visual matching</h4>
+          <h4 class="backup-subsection-title" data-i18n="visualScoring.debugFrameTitle">Debugging the camera</h4>
           <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
         </button>
-        <p class="panel-summary" id="camera-debug-options-row-summary" data-i18n="visualScoring.debugSummary">Debug info on the screen during play, the camera speaking who it sees, and the cue debug mode.</p>
+        <p class="panel-summary" id="camera-debug-options-row-summary" data-i18n="visualScoring.debugSummary">Debug info on the screen during play, the camera speaking what it notices, and the cue debug mode.</p>
         <div class="panel-body" id="camera-debug-options-row-body">
           <div class="row settings-frame-item">
             <label class="checkbox-row">
@@ -906,9 +858,9 @@
           <div class="row settings-frame-item">
             <label class="checkbox-row">
               <input type="checkbox" id="camera-voice-checkbox">
-              <span data-i18n="players.cameraVoiceEnable">🔊 Speak player status (seen / shooting)</span>
+              <span data-i18n="players.cameraVoiceEnable">🔊 Speak what the camera notices</span>
             </label>
-            <button type="button" id="btn-camera-voice-help" class="format-info-btn" data-i18n-aria-label="players.cameraVoiceEnableHelpAria" aria-label="What does Speak player status do?">❓</button>
+            <button type="button" id="btn-camera-voice-help" class="format-info-btn" data-i18n-aria-label="players.cameraVoiceEnableHelpAria" aria-label="What does Speak what the camera notices do?">❓</button>
           </div>
           <div class="row settings-frame-item">
             <label class="checkbox-row">
@@ -2657,16 +2609,13 @@
 
     <section class="help-section" id="help-section-camera" data-feature="camera">
       <h3 data-i18n="help.nav.camera">📷 Camera Recognition</h3>
-      <p data-i18n="help.camera.intro">An optional feature: a camera watches the table and automatically selects the correct player on the keypad when they bend over to shoot — either a separate phone mounted over the table, or this tablet's own camera (built-in or USB). It identifies people by clothing and rough body shape, not faces, so it needs a quick one-time "enrollment" per player and a little ongoing upkeep to stay accurate — this section covers all of it.</p>
+      <p data-i18n="help.camera.intro">An optional feature: a camera watches the table - the players' bodies, the cue sticks and the balls. It counts the shots, credits pocketed balls in Straight Pool, and helps the recordings find winning shots and follow the shooter. It doesn't tell who anyone is: whose shot it is comes from the board (the player selected, or the turn). The camera can be a separate phone mounted over the table, or this tablet's own camera (built-in or USB). This section covers all of it.</p>
       <ul>
         <li data-i18n-html="help.camera.setup"><strong>Setup</strong> — tap "📷 Set Up Camera" under Players and choose a path: a separate phone (works over your local network only, no internet involved) or this tablet's own camera. Same-device mode needs a secure page load (HTTPS, or localhost) to access the camera at all — the wizard tells you if that's not met yet. Once set up, the camera auto-starts minimized into the Players panel on every future page load — no need to start it by hand again.</li>
         <li data-i18n-html="help.camera.calibration"><strong>Calibrating the table</strong> — tells the camera exactly where your table's rails are, so it only counts people actually standing at it, not someone walking past or sitting nearby. Tap "Full Screen" on the camera preview, then either tap the 4 corners yourself (most reliable) or try Auto-Detect (faster, but can mis-detect the felt color if lighting or reflections are tricky). Turn on "Show camera debug info" afterward and check the pink outline it draws actually traces your real table — if it doesn't, redo calibration before trusting anything else.</li>
-        <li data-i18n-html="help.camera.enroll"><strong>Enrollment</strong> — each unenrolled player shows an "Enroll" button in the roster; tap it, then have them bend over and shoot a few practice shots. This isn't one-and-done: every time you confirm a point for a player on the keypad, the camera quietly learns what they currently look like too, so a shirt change or different lighting doesn't break recognition on its own — but that only works if the game manager actually selects the correct player on the keypad before confirming each point, ideally every single shot. Tap the "?" beside any enrolled player's icon for the full explanation in plain terms.</li>
-        <li data-i18n-html="help.camera.scorecardIcons"><strong>Scorecard icons</strong> — once set up, a camera icon sits above each player's name on the scorecard, its colour saying how the camera knows about them right now: green — in view and recognized by how they look; yellow — someone in view is taken for them, but not for sure (followed along the way they walked, a near match, the camera's best guess); blue — out of view, but the camera has an idea where they are in the room (held at the table, or where it last saw them); light grey — not seen, nothing to go on. A "+" means a fresh sample just got captured for them; a "?" means the camera sees someone bent over it can't confidently name, and this is its best guess — tap that player on the keypad to confirm (this also feeds the camera a strong, human-confirmed sample).</li>
-        <li data-i18n-html="help.camera.unmatchedBanner"><strong>"Select player from keypad" banner</strong> — appears over the scorecard whenever the camera sees someone shooting it can't identify at all. It clears itself once resolved; tapping the actual shooter on the keypad dismisses it and tells the camera who that was, same effect as the per-player "?" icon above.</li>
-        <li data-i18n-html="help.camera.settings"><strong>Tuning settings</strong> — Match sensitivity, Consecutive frames, Re-announce after, both Bend angle settings, and Max distance from rail all live under the camera checkbox in Players (same-device) or inside the camera's own Settings tab (either mode). Every one of them has its own "?" explaining what raising or lowering the number actually does, in plain language — open the right one instead of guessing.</li>
+        <li data-i18n-html="help.camera.settings"><strong>Tuning settings</strong> — These tune the camera: the two Bent-over angles, Max distance from the rail and the ball settings. They're in Visual Scoring > ⚙️ Capture Settings, and in the camera's own Settings tab. They apply to this tablet's camera or a separate camera phone. Each has a "?" that says in plain words what raising or lowering it does.</li>
       </ul>
-      <p data-i18n="help.camera.troubleshootNote">If recognition seems unreliable: turn on "Show camera debug info" and watch the running log under the checkbox — it shows the actual distance numbers behind every miss, not just pass/fail, which is almost always more useful than guessing at a setting to change. Camera placement matters more than any setting: mount it along one of the table's long sides rather than at one end, since that roughly halves the worst-case difference in how large/clear someone looks depending on where they're standing. All of this — calibration, enrollment, and settings — persists across restarts and travels with Export All Data / Import Data, same as everything else in the app.</p>
+      <p data-i18n="help.camera.troubleshootNote">If the camera misses shots, turn on "👁️ Show camera debug info during play". The running log under the checkbox shows what the camera sees: someone upright or bent over, and the angle. That beats guessing which setting to change. Camera placement matters more than any setting. Mount it along one of the table's long sides, not at one end. That roughly halves how much a player's size and sharpness change as they move around. Calibration and settings survive restarts, and are in every backup like everything else.</p>
     </section>
     </div>
   </div>
@@ -2748,7 +2697,6 @@
     <h1 id="player-page-name"></h1>
     <select id="player-page-switcher" class="player-page-switcher" aria-label="Switch to another player" data-i18n-aria-label="playerPage.switcherAriaLabel"></select>
     <button type="button" id="btn-return-to-global-stats" class="btn btn-ghost" data-i18n="playerPage.globalStats">📊 All players</button>
-    <button type="button" id="btn-player-forget-camera" class="btn btn-ghost cloud-change" data-i18n="playerPage.forgetCamera">📷 Forget on camera</button>
     <button type="button" id="btn-player-page-contact" class="btn btn-ghost cloud-change" data-i18n="playerPage.contact">📇 Email &amp; phone</button>
     <button type="button" id="btn-open-help-player-page" class="btn btn-ghost" data-i18n="header.help">❓ Help</button>
   </header>

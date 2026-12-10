@@ -9,8 +9,8 @@
 // right here (js/mp4-clip.js - no re-encoding) and saved through the share
 // sheet (Save to Files, AirDrop...) or as a download; the whole recording
 // too. The recorded sound goes quiet for a moment at each cue (the tick's
-// not in the video). Player recognition (the same camera) pauses while it
-// records and comes back after.
+// not in the video). The camera page's tracking (the same camera) pauses
+// while it records and comes back after.
 // Two ways to record (the mode picker): ✨ Highlights (the default) keeps a
 // rolling 10 minutes and, after that, only what the cues cover - a night of
 // cues in a few hundred MB, not 10 GB; 🎞️ Everything keeps it all. Free
@@ -21,7 +21,7 @@
 // PMCLocalRecorder.mount(panelBody, bridge) - bridge (from js/app.js):
 //   { t(key, vars), toast(text, icon), context() -> the scoreboard's
 //     { player, opponent, matchup, gameType, gameLabel, position },
-//     pauseRecognition() -> was it running, resumeRecognition(),
+//     pauseRecognition() -> was the camera page running, resumeRecognition(),
 //     changed() - the scoreboard's ⭐ Cue button to redraw }
 // PMCLocalRecorder.isRecording(), .cueOpen(), .cueSince(),
 //   .toggleCue(source), .mark(source), .finish(source), .start(), .stop()
