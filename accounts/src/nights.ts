@@ -550,7 +550,9 @@ export async function changeWinner(
   if (inserted.kind === 'not_allowed' || inserted.kind === 'not_on_roster') return { kind: 'not_allowed' };
   if (inserted.kind === 'full') return { kind: 'full' };
   if (inserted.kind === 'quota') return { kind: 'quota' };
-  if (!inserted.inserted.length) return { kind: 'conflict' };
+  // (🎱 the copy carries no table or rack number - the original still holds that rack until it's taken back below; a
+  // duplicate of a rack, or the same time and players stored already: nothing to change into)
+  if (inserted.kind === 'duplicate' || !inserted.inserted.length) return { kind: 'conflict' };
   await db.prepare('UPDATE games SET recorded_by = ?2, corrected_from = ?3 WHERE id = ?1').bind(id, g.recorded_by, g.id).run();
   const done = await voidGames(db, {
     spaceId: g.space_id,

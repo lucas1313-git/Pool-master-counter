@@ -268,6 +268,9 @@ const byName = (list, n) => list.find((p) => p.name === n) || {};
     g1 = await games(A, bill);
     check("a retry is never a second game: queued again and posted again - still one game, the second answer \"duplicate\"", g1.length === 1 && again.duplicate === true && again.gameId === g1[0].id, { count: g1.length, again });
     // offline: the game waits, then goes
+    // (since C4 - 2026-12-09 - a rack reaches the Club at once: the race-won screen and the win banner may still be up,
+    // where the number pad types balls left - waited out, as the 6 s the game used to wait for its balls left did)
+    await until(() => a1.evaluate(() => document.getElementById("milestone-overlay").classList.contains("hidden") && document.getElementById("win-banner").classList.contains("hidden")), 15000, 300);
     a1.__hold = (r) => { if (r.method() === "POST" && /\/games$/.test(r.url())) { r.abort("internetdisconnected"); return true; } return false; };
     await winRack(a1, 2); // (Bob beats Luc)
     const waiting = await until(async () => {
@@ -281,12 +284,13 @@ const byName = (list, n) => list.find((p) => p.name === n) || {};
     await nudge(a1);
     const two = await until(async () => { const g = await games(A, bill); return g.length === 2 && g; }, 25000, 500);
     check("...back: it goes by itself (2 games; Bob beat Luc), nothing waiting", !!two && two[0].winners[0].playerId === bobId && (await outbox(a1)).games.length === 0, two);
-    // taken back before it went: never sent; after: voided
+    // taken back right after the win (C4: it went at once - voided), and after it went: voided
     await winRack(a1, 1);
     await sleep(800);
     await a1.evaluate(() => document.getElementById("btn-board-undo").click());
     await sleep(9000);
-    check("↩ Undo right after a win (before it went): never sent", (await games(A, bill)).length === 2 && (await outbox(a1)).games.length === 0);
+    // (C4, 2026-12-09: the rack went at once - its take-back voids it there; either way it doesn't count)
+    check("↩ Undo right after a win: it doesn't count in the Club (sent at once, then voided), nothing waiting", (await games(A, bill)).length === 2 && (await outbox(a1)).games.length === 0);
     await winRack(a1, 1);
     const three = await until(async () => { const g = await games(A, bill); return g.length === 3 && g; }, 25000, 500);
     check("...the next win goes (3 games)", !!three);
@@ -317,8 +321,10 @@ const byName = (list, n) => list.find((p) => p.name === n) || {};
     await until(async () => (await outbox(a1)).posted.length >= 3, 10000);
     const forget = () => a1.evaluate((k) => { const o = JSON.parse(localStorage.getItem(k)); o.posted = []; localStorage.setItem(k, JSON.stringify(o)); }, OUTBOX);
     await forget();
+    // (one voided more than before: since C4 the rack taken back right after its win above went first, then was voided)
+    const voidedBefore = (await games(A, bill, "&voided=1")).filter((x) => x.voided).length;
     await a1.evaluate(() => document.getElementById("btn-board-undo").click());
-    const byTime = await until(async () => { const g = await games(A, bill); const v = await games(A, bill, "&voided=1"); return g.length === 2 && v.filter((x) => x.voided).length === 3 && v; }, 20000, 500);
+    const byTime = await until(async () => { const g = await games(A, bill); const v = await games(A, bill, "&voided=1"); return g.length === 2 && v.filter((x) => x.voided).length === voidedBefore + 1 && v; }, 20000, 500);
     check("...↩ Undo where this device has no record of sending it (as on another manager's device): found by its time and voided", !!byTime, byTime && byTime.map((x) => ({ voided: x.voided, w: x.winners[0].name })));
     // ...and a winner changed there: the same, then sent again under a clientId of its own
     await editWinner("Bob");
@@ -881,7 +887,8 @@ const byName = (list, n) => list.find((p) => p.name === n) || {};
     await openApp(a1);
     const boardPick = await until(() => pickOf(a1, "board-club-pick"), 10000, 300);
     check("🏛 the board's top bar: the Club played for - " + JSON.stringify(boardPick),
-      !!boardPick && boardPick.picked === "🏛 Bar Night · " + fresh.space.serial && boardPick.all.includes("🏛 Bill's Club · " + billSerial) && boardPick.all[boardPick.all.length - 1] === "📱 No Club - this device only", boardPick);
+      // (the top bar's picker: the Club's name alone, its serial on hover - C8, 2026-12-09, so the bar keeps one row)
+      !!boardPick && boardPick.picked === "🏛 Bar Night" && boardPick.all.includes("🏛 Bill's Club") && boardPick.all[boardPick.all.length - 1] === "📱 No Club - this device only", boardPick);
     await a1.click("#btn-quick-settings"); await a1.click("#btn-board-menu");
     await sleep(250);
     await a1.evaluate(() => { const r = [...document.querySelectorAll("#board-menu-list .board-menu-row")].find((x) => x.dataset.menuKey === "menu.newGame"); if (r) r.click(); });

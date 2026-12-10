@@ -34,6 +34,7 @@ import {
   findGame,
   findGameByClientId,
   findGameByDedup,
+  finishGame,
   findMerge,
   findSession,
   formatSerial,
@@ -136,15 +137,18 @@ import {
   optionalDay,
   optionalEmail,
   optionalId,
+  optionalInt,
   optionalPhone,
   optionalText,
   own,
   poolDay,
+  rackBalls,
   readGame,
   type GameInput,
 } from './club-validate.ts';
 import { playerEmailConfirmEmail, playerEmailNoticeEmail } from './email.ts';
 import { registerIdentityRoutes } from './identity-routes.ts';
+import { claimsElsewhere, findTable, playerAtOtherTable, registerTableRoutes } from './club-tables.ts';
 import {
   applyContactNow,
   askablePlayer,
@@ -380,6 +384,9 @@ async function gamesJson(db: SqlDatabase, rows: GameRow[], view: { seesPeople: b
       voidRole: g.voided_at === null ? null : g.void_role,
       // (✏️ the game a "Change winner…" replaced with this one - 2026-12-09)
       correctedFrom: g.corrected_from,
+      // (🎱 the virtual table it was played at, and its rack number in its race - 2026-12-09; null for older games and imports)
+      tableId: g.table_id,
+      rackNo: g.rack_no,
       details: details && Object.keys(details).length ? details : null,
       winners: side(1),
       losers: side(0),
@@ -452,6 +459,8 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
   registerIdentityRoutes(app, t);
   // (🌙 the end of the evening - a night's numbers and emails, my last night, "Changes to my record": 2026-12-09)
   registerNightRoutes(app, t);
+  // (🎱 virtual tables - /spaces/:spaceId/tables..., 2026-12-09)
+  registerTableRoutes(app, t);
 
   /** The role a change is said to be made in, on a player's record: the owner, a super manager, else the member's role. */
   function roleWord(a: Access): string | null {
@@ -1225,6 +1234,8 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
         ...g.losers.map((id) => ({ id, won: false, name: names.get(id)!, score: own(scores, id) })),
       ],
       timeZone: g.timeZone,
+      tableId: g.tableId,
+      rackNo: g.rackNo,
     };
   }
 
@@ -1368,6 +1379,15 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
       session = await findSession(d.db, a.space.id, g.sessionId);
       if (!session) throw invalidInput('sessionId', 'There is no such session in this Club.');
     }
+    // 🎱 Its table (2026-12-09, the owner: "clubs could have multiple tables but not share active players"): one of this
+    // Club's (ended since is fine: a game sent late), and none of its players Playing at another table when it was
+    // played - checked as of then, so a game sent late from a device's outbox isn't refused because a player has moved
+    // tables since. A game without a table (an older app, a device that couldn't get one offline) isn't checked.
+    if (g.tableId) {
+      if (!(await findTable(d.db, a.space.id, g.tableId))) throw invalidInput('tableId', 'There is no such table in this Club.');
+      const claims = await claimsElsewhere(d.db, a.space.id, g.tableId, ids, g.playedAt);
+      if (claims.length) throw await playerAtOtherTable(d.db, a.space.id, claims, 'A player of this game was Playing at another table when it was played.');
+    }
     const day = g.day ?? session?.day ?? poolDay(g.playedAt, 'UTC');
     const prepared = prepare(g, entries, day, session?.id ?? null);
     if ((await storageUsed(d.db, d.now())) + gameSize(prepared) > d.config.spacesTotalBytes) {
@@ -1386,6 +1406,11 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     if (outcome.kind === 'not_allowed') {
       t.need(await t.access(c, who), 'games');
       throw t.raced();
+    }
+    // (C1.2, the signed-in night test: two devices on one live board scored Tony's rack twice - the second is refused
+    // with the stored game's id, and its device takes its own rack back: "Tony's rack was already scored on another device")
+    if (outcome.kind === 'duplicate') {
+      throw new ApiError(409, 'duplicate', 'This rack was already scored on another device.', { details: { gameId: outcome.gameId } });
     }
     if (outcome.inserted.length === 0) {
       const same = (g.clientId ? await findGameByClientId(d.db, a.space.id, g.clientId) : null) ?? (await findGameByDedup(d.db, a.space.id, dedupKey(g.playedAt, g.winners, g.losers)));
@@ -1538,6 +1563,35 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
     t.need(await t.access(c, who), 'games');
     throw t.raced();
   }
+
+  // POST /spaces/:spaceId/games/:gameId/update { ballsLeftOnTable?, skunk? } - what's typed in after the win (C4,
+  // 2026-12-09: a game goes the moment it's won, its balls left and skunk follow as this update of the same game). Only
+  // those two fields (null clears the balls left), on a game not taken back, of today's pool day (as a take-back's: under
+  // 12 hours old, or the pool day of now in the zone it was sent with); by the account that recorded it, or the owner, a
+  // manager or a super manager (checked again in the statement). The ratings don't move - the weight comes from the game
+  // type, target and unit alone. 200 { game }. 403 (a player; someone else's game), 404, 409 conflict (taken back).
+  app.post('/spaces/:spaceId/games/:gameId/update', async (c) => {
+    const who = await t.signedIn(c);
+    await h.limit(c, ['clubGameIp', h.ipSubject(c)], ['clubGameUser', who.user.id]);
+    const a = await t.access(c, who);
+    t.need(a, 'games');
+    const body = await t.input(c, ['ballsLeftOnTable', 'skunk']);
+    const id = param(c, 'gameId');
+    const row = isId(id) ? await findGame(db(c), a.space.id, id) : null;
+    if (!row) throw notFound('game');
+    if (body.ballsLeftOnTable === undefined && body.skunk === undefined) throw invalidInput('ballsLeftOnTable', 'Send ballsLeftOnTable, skunk, or both.');
+    const ballsLeft = body.ballsLeftOnTable === undefined ? undefined : body.ballsLeftOnTable === null ? null : optionalInt(body, 'ballsLeftOnTable', 0, rackBalls(row.game_type));
+    const skunk = body.skunk === undefined ? undefined : (optionalBool(body, 'skunk') ?? false);
+    if (row.voided_at !== null) throw new ApiError(409, 'conflict', 'This game was taken back.');
+    const d = h.deps(c);
+    if (row.recorded_by !== a.user.id && !t.can(a, 'write')) throw forbidden('Only whoever recorded this game, or a manager, can add its balls left.');
+    if (!fromToday(row, d.now())) throw forbidden("A game's balls left are added on its own pool day.");
+    if (!(await finishGame(d.db, { spaceId: a.space.id, gameId: row.id, actor: a.actor, ballsLeft, skunk }))) {
+      t.need(await t.access(c, who), 'games');
+      throw t.raced();
+    }
+    return c.json({ game: await oneGame(c, (await findGame(d.db, a.space.id, row.id))!, a) });
+  });
 
   // POST /spaces/:spaceId/games/void-many { reason, dryRun?, gameIds?, sessionId?, recordedBy?, importId?,
   // beforeClubExisted?, sentAfter?, sentBefore? } - 🗑 a bulk take-back (A12.3: "Take back all N games" of a session;
@@ -2279,7 +2333,8 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
         t.need(await t.access(c, who, { spaceId }), 'write');
         throw t.raced();
       }
-      if (outcome.kind === 'not_on_roster') throw t.raced();
+      // (the C1.2 duplicate rule is a live game's: an import never meets it)
+      if (outcome.kind === 'not_on_roster' || outcome.kind === 'duplicate') throw t.raced();
       added += outcome.inserted.length;
       duplicates += games.length - outcome.inserted.length;
     }

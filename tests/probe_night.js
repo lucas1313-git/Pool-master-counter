@@ -126,6 +126,7 @@ function poolDayNow() {
 (async () => {
   let browser = null;
   const errors = [], contexts = [];
+  let blockGames = false; // (the pages' games refused for a moment: a rack held on its device)
   try {
     if (!(await portFree(PORT))) throw new Error("port " + PORT + " is busy - set NIGHT_PORT to another in 5980-5999");
     await startBackend();
@@ -143,6 +144,7 @@ function poolDayNow() {
       pg.on("request", (r) => {
         const u = r.url();
         if (!u.startsWith(ORIGIN) && !u.startsWith("data:") && !u.startsWith("blob:")) return r.respond({ status: 204, body: "" });
+        if (blockGames && r.method() === "POST" && /\/api\/account\/spaces\/[^/?]+\/games$/.test(u)) return r.respond({ status: 503, contentType: "application/json", body: '{"error":"unavailable"}' });
         r.continue();
       });
       return pg;
@@ -228,26 +230,30 @@ function poolDayNow() {
     const day = poolDayNow(), zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     const record = async (w, l, k) => (await O("POST", "/spaces/" + club + "/games", { clientId: "probe:" + k, ts: new Date(Date.now() + k).toISOString(), gameType: "8ball", gameLabel: "8-Ball", unit: "rack", target: 1,
       winners: [ids[w]], losers: [ids[l]], day, timeZone: zone })).body.game;
-    const g1 = await record("Luc", "Bob", 1), g2 = await record("Paul", "Luc", 2), g3 = await record("Luc", "Paul", 3);
-    check("(three games recorded in the Club: Luc beat Bob, Paul beat Luc, Luc beat Paul)", !!(g1 && g2 && g3), { g1, g2, g3 });
+    // (none of Luc against Bob: the board's own rack below is one - the same rack from two devices is one since C1.2)
+    const g1 = await record("Paul", "Bob", 1), g2 = await record("Paul", "Luc", 2), g3 = await record("Luc", "Paul", 3);
+    check("(three games recorded in the Club: Paul beat Bob, Paul beat Luc, Luc beat Paul)", !!(g1 && g2 && g3), { g1, g2, g3 });
 
     // ---- B3: 🌙 End night is the Club's night ----
     await openApp(o1, "");
     await synced(o1);
-    await winRack(o1, 1); // (Luc beats Bob on this device - it waits ~6 s before it goes)
+    // (the rack held on this device while End night opens: the Club's games answer 503 - racks go at once since C4)
+    blockGames = true;
+    await winRack(o1, 1); // (Luc beats Bob on this device)
     const e1 = await endNight(o1);
     check("🌙 End night: the Club's title - “" + (e1 && e1.club) + "”", !!e1 && e1.club.indexOf("🏛 Le Bar du Coin · " + serial + " - the night of ") === 0 && /→/.test(e1.club), e1);
-    check("...the standings from the Club's games (Luc 2–1, Paul 1–1, Bob 0–1)", !!e1 && e1.rows.join("|") === "Luc 2–1|Paul 1–1|Bob 0–1", e1 && e1.rows);
+    check("...the standings from the Club's games (Paul 2–1, Luc 1–1, Bob 0–1)", !!e1 && e1.rows.join("|") === "Paul 2–1|Luc 1–1|Bob 0–1", e1 && e1.rows);
     check("...with the rack still waiting: “1 game on this device isn't in the Club yet”", !!e1 && /^1 game on this device isn't in the Club yet/.test(e1.note), e1 && e1.note);
     check("...🏛 Tonight in the Club: Close, Email, CSV - and each game's Change winner / Take back", !!e1 && e1.tonight && e1.buttons.some((b) => /Close the night/.test(b)) && e1.buttons.some((b) => /Email the night's results/.test(b)) && e1.buttons.some((b) => /CSV/.test(b)) && e1.games.length === 3, e1);
-    const sent = await until(async () => { const g = await games(club); return g.length === 4 && g; }, 30000, 500);
+    blockGames = false;
+    const sent = await until(async () => { const g = await games(club); return g.length === 4 && g; }, 60000, 500);
     check("(the rack reaches the Club)", !!sent);
     const e2 = await endNight(o1);
-    check("...opened again once it's sent: no note, Luc 3–1, Bob 0–2", !!e2 && !e2.note && e2.rows.join("|") === "Luc 3–1|Paul 1–1|Bob 0–2", e2);
+    check("...opened again once it's sent: no note, Paul 2–1, Luc 2–1, Bob 0–2", !!e2 && !e2.note && e2.rows.slice().sort().join("|") === "Bob 0–2|Luc 2–1|Paul 2–1", e2);
 
     // a game taken back on /manage (its API): gone from End night and the Day Report at the next opening
     const v = await O("POST", "/spaces/" + club + "/games/" + g1.id + "/void", { reason: "wrong table" });
-    check("(Luc beat Bob - the Club's first game - taken back on /manage)", v.status === 200, v);
+    check("(Paul beat Bob - the Club's first game - taken back on /manage)", v.status === 200, v);
     const e3 = await endNight(o1);
     check("🌙 End night opened again: the game taken back is gone (Luc 2–1, Bob 0–1), no note", !!e3 && !e3.note && e3.rows.join("|") === "Luc 2–1|Paul 1–1|Bob 0–1", e3);
     await o1.evaluate(() => document.getElementById("btn-end-night-close").click());

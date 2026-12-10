@@ -14,6 +14,7 @@ import { createHash } from 'node:crypto';
 import { newId } from './crypto.ts';
 import type { SqlDatabase, SqlStatement } from './db.ts';
 import { bumpRatingsEpoch, refreshPlayerRatings } from './club-ratings.ts';
+import { clientDevice, sameRackElsewhere, sameRackSql } from './club-tables.ts';
 import { msToTs, nameKey } from './club-validate.ts';
 import { fillNameSkeletons, skeleton } from './name-lookalikes.ts';
 import { DEFAULT_RATING, PROVISIONAL_GAMES } from './rating.ts';
@@ -689,6 +690,9 @@ export interface PreparedGame {
   players: Array<{ id: string; won: boolean; name: string; score: number | null }>;
   /** The recording device's IANA time zone (a take-back's "today's pool day"); imports leave it out. */
   timeZone?: string | null;
+  /** 🎱 Its virtual table (src/club-tables.ts) and its rack number in its race - a live game's; imports leave them out. */
+  tableId?: string | null;
+  rackNo?: number | null;
 }
 
 /** The same game, whoever stores it: its time and both sides' players. */
@@ -712,6 +716,8 @@ export function gameSize(g: Pick<PreparedGame, 'players' | 'details' | 'gameLabe
 
 export type InsertOutcome =
   | { kind: 'ok'; inserted: string[] }
+  /** (C1.2) the same rack, scored on another device - the stored game's id */
+  | { kind: 'duplicate'; gameId: string }
   | { kind: 'not_allowed' }
   | { kind: 'full' }
   | { kind: 'quota'; gamesBytes: number; adding: number }
@@ -780,10 +786,30 @@ export async function insertGames(
     det: g.details,
     size: gameSize(g),
     tz: g.timeZone ?? null,
+    tbl: g.tableId ?? null,
+    rack: g.rackNo ?? null,
+    // (the C1.2 duplicate rule's: the sending device - "<device>:<ts>" - and every player of the game)
+    dev: clientDevice(g.clientId),
+    pl: g.players.map((p) => p.id),
   }));
   const playerRows = games.flatMap((g) => g.players.map((p) => ({ g: g.id, p: p.id, w: p.won ? 1 : 0, n: p.name, s: p.score })));
   const adding = gameRows.reduce((sum, g) => sum + g.size, 0);
   const ids = JSON.stringify(games.map((g) => g.id));
+  // (a game's session: its own, else its day's - found or made by the statement before)
+  const sessionOf = `COALESCE((SELECT s.id FROM club_sessions s WHERE s.space_id = ?2 AND s.id = json_extract(j.value, '$.session')),
+                    (SELECT s.id FROM club_sessions s WHERE s.space_id = ?2 AND s.kind = 'day' AND s.day = json_extract(j.value, '$.day')))`;
+  // (C1.2, 2026-12-09 - beside the client id and dedup key below: the same rack already scored on another device - the
+  // same race and rack number, or the same players in the same session within 5 seconds - is never stored twice; a
+  // live game's rule, src/club-tables.ts sameRackSql)
+  const sameRack = sameRackSql({
+    space: '?2',
+    at: "json_extract(j.value, '$.at')",
+    device: "json_extract(j.value, '$.dev')",
+    race: "json_extract(j.value, '$.race')",
+    rack: "json_extract(j.value, '$.rack')",
+    session: sessionOf,
+    players: "json_extract(j.value, '$.pl')",
+  });
   const statements: SqlStatement[] = [
     // (every player must be on this Club's roster - a player merged away a moment ago isn't: the batch fails)
     db
@@ -807,10 +833,8 @@ export async function insertGames(
       .prepare(
         `INSERT INTO games (id, space_id, session_id, client_id, dedup_key, played_at, ord, game_type, game_label, unit, target,
            is_team, rotating, race_id, race_target, won_race, race_count, mvp_player_id, duration_ms, balls_left, points_gap, skunk,
-           weight, source, import_id, details, size, counted, recorded_by, recorded_at, held, time_zone)
-         SELECT json_extract(j.value, '$.id'), ?2,
-           COALESCE((SELECT s.id FROM club_sessions s WHERE s.space_id = ?2 AND s.id = json_extract(j.value, '$.session')),
-                    (SELECT s.id FROM club_sessions s WHERE s.space_id = ?2 AND s.kind = 'day' AND s.day = json_extract(j.value, '$.day'))),
+           weight, source, import_id, details, size, counted, recorded_by, recorded_at, held, time_zone, table_id, rack_no)
+         SELECT json_extract(j.value, '$.id'), ?2, ${sessionOf},
            json_extract(j.value, '$.client'), json_extract(j.value, '$.dedup'), json_extract(j.value, '$.at'),
            (SELECT value FROM counters WHERE name = 'game_ord') - (?3 - 1 - json_extract(j.value, '$.k')),
            json_extract(j.value, '$.type'), json_extract(j.value, '$.label'), json_extract(j.value, '$.unit'), json_extract(j.value, '$.target'),
@@ -819,11 +843,13 @@ export async function insertGames(
            json_extract(j.value, '$.bl'), json_extract(j.value, '$.pg'), json_extract(j.value, '$.sk'), json_extract(j.value, '$.w'),
            ?4, ?5, json_extract(j.value, '$.det'), json_extract(j.value, '$.size'),
            (SELECT CASE WHEN cs.ratings_mode = 'counted' AND ?12 IS NULL THEN 1 ELSE 0 END FROM spaces cs WHERE cs.id = ?2), ?6, ?7,
-           ?12, json_extract(j.value, '$.tz')
+           ?12, json_extract(j.value, '$.tz'),
+           (SELECT ct.id FROM club_tables ct WHERE ct.id = json_extract(j.value, '$.tbl') AND ct.space_id = ?2), json_extract(j.value, '$.rack')
          FROM json_each(?1) AS j
          WHERE ${live(2)} AND ${authority(2, 6, 8, recorders)}
            AND (SELECT game_count FROM spaces WHERE id = ?2) + ?3 <= ?9
            AND (SELECT games_bytes FROM spaces WHERE id = ?2) + ?10 <= ?11
+           AND NOT (?4 = 'live' AND EXISTS (SELECT 1 FROM games dg WHERE ${sameRack}))
          ON CONFLICT DO NOTHING`,
       )
       .bind(
@@ -879,6 +905,20 @@ export async function insertGames(
     const count = await db.prepare('SELECT game_count, games_bytes FROM spaces WHERE id = ?1').bind(spaceId).first<{ game_count: number; games_bytes: number }>();
     if ((count?.game_count ?? 0) + n > (input.maxGames ?? MAX_GAMES_PER_CLUB)) return { kind: 'full' };
     if ((count?.games_bytes ?? 0) + adding > input.maxBytes) return { kind: 'quota', gamesBytes: count?.games_bytes ?? 0, adding };
+    // (a live game left out by the C1.2 rule - not its own client id or the same game again, which the route answers as
+    // before: the same rack scored on another device)
+    if (input.source === 'live' && n === 1) {
+      const g = games[0]!;
+      const same = await db
+        .prepare('SELECT 1 FROM games WHERE (space_id = ?1 AND client_id IS ?2 AND ?2 IS NOT NULL) OR dedup_key = ?3')
+        .bind(spaceId, g.clientId, gameRows[0]!.dedup)
+        .first();
+      if (!same) {
+        const day = await db.prepare("SELECT id FROM club_sessions WHERE space_id = ?1 AND (id = ?2 OR (kind = 'day' AND day = ?3)) ORDER BY id = ?2 DESC LIMIT 1").bind(spaceId, g.sessionId, g.day).first<{ id: string }>();
+        const gameId = await sameRackElsewhere(db, { spaceId, playedAt: g.playedAt, clientId: g.clientId, raceId: g.raceId, rackNo: g.rackNo ?? null, sessionId: day?.id ?? null, players: g.players.map((p) => p.id) });
+        if (gameId) return { kind: 'duplicate', gameId };
+      }
+    }
   }
   return { kind: 'ok', inserted: games.map((g) => g.id).filter((id) => inserted.has(id)) };
 }
@@ -923,12 +963,15 @@ export interface GameRow {
   corrected_from: string | null;
   /** Its session's day (a 'day' session's pool day), when it has one. */
   session_day: string | null;
+  // (2026-12-09, migration 0017: its 🎱 virtual table, and its rack number in its race)
+  table_id: string | null;
+  rack_no: number | null;
 }
 
 const GAME_COLUMNS = `g.id, g.space_id, g.session_id, g.client_id, g.played_at, g.ord, g.game_type, g.game_label, g.unit, g.target,
   g.is_team, g.rotating, g.race_id, g.race_target, g.won_race, g.race_count, g.mvp_player_id, g.duration_ms, g.balls_left,
   g.points_gap, g.skunk, g.weight, g.source, g.details, g.counted, g.recorded_at, g.voided_at,
-  g.recorded_by, g.voided_by, g.void_reason, g.void_role, g.held, g.import_id, g.time_zone, g.corrected_from,
+  g.recorded_by, g.voided_by, g.void_reason, g.void_role, g.held, g.import_id, g.time_zone, g.corrected_from, g.table_id, g.rack_no,
   (SELECT gss.day FROM club_sessions gss WHERE gss.id = g.session_id) AS session_day`;
 
 export async function findGame(db: SqlDatabase, spaceId: string, gameId: string): Promise<GameRow | null> {
@@ -942,6 +985,37 @@ export async function findGameByClientId(db: SqlDatabase, spaceId: string, clien
 /** The stored copy of the same game, if it is in this Club (the answer never says whether it's in another). */
 export async function findGameByDedup(db: SqlDatabase, spaceId: string, key: string): Promise<GameRow | null> {
   return db.prepare(`SELECT ${GAME_COLUMNS} FROM games g WHERE g.dedup_key = ?1 AND g.space_id = ?2`).bind(key, spaceId).first<GameRow>();
+}
+
+/**
+ * A game's balls left and skunk, sent after it (C4, 2026-12-09: a game goes the moment it's won; what's typed in on the
+ * win banner follows as this update of the same game): only those two fields, on a game not taken back, by the account
+ * that recorded it (still one who records games) or an owner, manager or super manager - checked in the statement.
+ * Nothing else moves: the weight comes from the game type, target and unit alone (js/lib/rating.js gameWeight), so the
+ * ratings stay as they are; the Leaderboard reads both when asked. True when written.
+ */
+export async function finishGame(
+  db: SqlDatabase,
+  input: { spaceId: string; gameId: string; actor: Actor; ballsLeft: number | null | undefined; skunk: boolean | undefined },
+): Promise<boolean> {
+  const r = await db
+    .prepare(
+      `UPDATE games SET balls_left = CASE WHEN ?4 = 1 THEN ?5 ELSE balls_left END, skunk = CASE WHEN ?6 = 1 THEN ?7 ELSE skunk END
+       WHERE id = ?1 AND space_id = ?2 AND voided_at IS NULL AND ${live(2)}
+         AND (${authority(2, 3, 8, ['owner', 'manager'])} OR (recorded_by = ?3 AND ${authority(2, 3, 8, ['owner', 'manager', 'starter'])}))`,
+    )
+    .bind(
+      input.gameId,
+      input.spaceId,
+      input.actor.userId,
+      input.ballsLeft === undefined ? 0 : 1,
+      input.ballsLeft ?? null,
+      input.skunk === undefined ? 0 : 1,
+      input.skunk ? 1 : 0,
+      sm(input.actor),
+    )
+    .run();
+  return changes(r) >= 1;
 }
 
 export interface GamePlayerRow {

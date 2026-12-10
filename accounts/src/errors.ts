@@ -46,6 +46,11 @@ export type ErrorCode =
   // herself; a player with no account can't be emailed by the Club
   | 'player_choice'
   | 'not_linked'
+  // 🎱 virtual tables (2026-12-09 - docs/clubs-api.md "Tables"): a player Playing at another table; a board another
+  // device scores now (or that ended); the same rack already scored on another device (C1.2)
+  | 'player_at_other_table'
+  | 'not_scorer'
+  | 'duplicate'
   // passkeys - see docs/passkeys.md
   | 'passkey_failed'
   | 'passkey_expired'

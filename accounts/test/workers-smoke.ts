@@ -14,7 +14,9 @@
 // Leaderboard, a void, the player's own history, a backup imported as a new Club, super managers named and
 // removed, a hand-over accepted, a Club with games deleted. And passkeys (migration 0007, 2026-12-08): added (ES256 and
 // RS256, with the software authenticator of test/passkey-helpers.ts), signing in, a replay refused, renamed, removed -
-// @simplewebauthn/server bundled by wrangler and running on workerd, DELETE ... RETURNING on D1.
+// @simplewebauthn/server bundled by wrangler and running on workerd, DELETE ... RETURNING on D1. And 🎱 virtual tables
+// (migration 0017, 2026-12-09): two boards' tables, a player held at one refused at the other, a duplicate rack, a game's
+// balls left after it, a take-over, an end.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -699,6 +701,43 @@ try {
   assert.equal(r.json.ok, true, JSON.stringify(r.json));
   assert.equal(r.json.games, gamesBefore + 1, 'counted once accepted');
   step('🔐 a new email confirmed from its link (masked in the Activity); a player of another Club waits for its owner - the game uncounted, then counted');
+
+  // (🎱 2026-12-09, migration 0017 on D1: two boards get Table 1 and Table 2 - the lowest number free -, a player Playing
+  // at one is refused at the other (seats and a game), the same rack from another device is a duplicate, a game's balls
+  // left follow it, a take-over, an end - the Activity's line)
+  r = await call('POST', `${S}/tables`, { device: 'smokeDeviceA1', timeZone: 'America/Toronto', kind: 'tablet' });
+  assert.equal(r.status, 201, JSON.stringify(r.json));
+  const tableA = r.json.table as { id: string; number: number };
+  r = await call('POST', `${S}/tables`, { device: 'smokeDeviceB2', timeZone: 'America/Toronto' });
+  assert.deepEqual([r.status, r.json.table.number, tableA.number], [201, 2, 1], JSON.stringify(r.json));
+  const tableB = r.json.table as { id: string };
+  assert.equal((await call('POST', `${S}/tables/${tableA.id}/seats`, { device: 'smokeDeviceA1', playerIds: [luc, bob] })).status, 200);
+  r = await call('POST', `${S}/tables/${tableB.id}/seats`, { device: 'smokeDeviceB2', playerIds: [luc, cora] });
+  assert.deepEqual([r.status, r.json.error, r.json.players?.[0]?.table?.number], [409, 'player_at_other_table', 1], JSON.stringify(r.json));
+  assert.equal((await call('POST', `${S}/tables/${tableB.id}/seats`, { device: 'smokeDeviceB2', playerIds: [cora] })).status, 200);
+  // (played after the seats were taken: a claim counts as of the game's time - a few seconds ahead is fine)
+  const nowTs = new Date(Date.now() + 3000).toISOString();
+  r = await call('POST', `${S}/games`, { clientId: 'smokeDeviceB2:x', ts: nowTs, gameType: '8ball', winners: [cora], losers: [luc], tableId: tableB.id });
+  assert.deepEqual([r.status, r.json.error], [409, 'player_at_other_table'], JSON.stringify(r.json));
+  r = await call('POST', `${S}/games`, { clientId: 'smokeDeviceA1:1', ts: nowTs, gameType: '9ball', winners: [luc], losers: [bob], tableId: tableA.id, raceId: 'smoke-race', rackNo: 1 });
+  assert.equal(r.status, 201, JSON.stringify(r.json));
+  const rackGame = r.json.game.id as string;
+  assert.equal(r.json.game.tableId, tableA.id);
+  r = await call('POST', `${S}/games`, { clientId: 'smokeDeviceB2:1', ts: new Date(Date.parse(nowTs) + 20_000).toISOString(), gameType: '9ball', winners: [luc], losers: [bob], raceId: 'smoke-race', rackNo: 1 });
+  assert.deepEqual([r.status, r.json.error, r.json.gameId], [409, 'duplicate', rackGame], JSON.stringify(r.json));
+  r = await call('POST', `${S}/games/${rackGame}/update`, { ballsLeftOnTable: 4, skunk: false });
+  assert.deepEqual([r.status, r.json.game.ballsLeftOnTable], [200, 4], JSON.stringify(r.json));
+  r = await call('POST', `${S}/tables/${tableA.id}/take-over`, { device: 'smokeDeviceB2' });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  r = await call('POST', `${S}/tables/${tableA.id}/seats`, { device: 'smokeDeviceA1', playerIds: [luc, bob] });
+  assert.deepEqual([r.status, r.json.error], [409, 'not_scorer'], JSON.stringify(r.json));
+  r = await call('GET', `${S}/tables`);
+  assert.deepEqual((r.json.tables as Array<{ number: number; players: Array<{ playerId: string }> }>).map((t) => [t.number, t.players.map((p) => p.playerId).sort().join()]), [[1, [luc, bob].sort().join()]], JSON.stringify(r.json));
+  assert.equal((await call('POST', `${S}/tables/${tableA.id}/end`, { device: 'smokeDeviceB2' })).json.table.endReason, 'night');
+  r = await call('GET', `${S}/events?kind=tables`);
+  assert.equal((r.json.events as Array<{ type: string; info?: { tableNumber: number } }>)[0]?.info?.tableNumber, 1, JSON.stringify(r.json));
+  assert.equal((await call('GET', '/admin/ratings/check')).json.ok, true);
+  step('🎱 tables on D1: Table 1 and 2, a player held at one refused at the other, a duplicate rack, balls left after, a take-over, an end');
 
   // 🌙 the end of the evening (migration 0018, 2026-12-09): a winner changed (the corrected copy, then the take-back), the
   // night closed and its results emailed (the upserts with RETURNING, json_each with GROUP BY), "Changes to my record"
