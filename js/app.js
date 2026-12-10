@@ -5861,6 +5861,9 @@
   }
 
   function applyRotationIfDue() {
+    // (🧙 while the wizard is open its step 4 is a draft too - the rotation changes the game at 🎱 Start, not before:
+    // 2026-12-10, finishing C3 - "change nothing on the board until Start")
+    if (wizardRotationKept) return;
     if (!state.rotation.enabled || state.rotation.order.length === 0) return;
     var entry = state.rotation.order[rotationCurrentIndex()];
     if (GAME_TYPES[entry.gameType] && (entry.gameType !== state.currentGame.gameType || entry.target !== state.currentGame.target || entry.unit !== state.currentGame.unit)) {
@@ -15590,13 +15593,15 @@
     // per-session reset, not a one-shot that turns itself off after
     // firing once (see celebrateTimedTournamentEnd, which calls this).
     if (timedTournamentActive()) startTimedTournament();
+    // (the rotation's game for this session first, then saved with it - applied after the save, a game the rotation
+    // switched to was lost on a reload; the wizard's step 4, a draft since 2026-12-10, showed it)
+    applyRotationIfDue();
     saveState();
     // "Save the setup only when the game starts" - this is that moment,
     // both for a manual reset and for the automatic reset right after a
     // race-to-N win (see celebrateTournamentWin) - not on every field
     // tweak along the way (see saveGameSetupSnapshotIfNew's own comment).
     saveGameSetupSnapshotIfNew();
-    applyRotationIfDue();
     renderAll();
     clubSessionStarted(); // (🏛 in a Club: that pool day's Club session)
     // 📊 a fresh session of scores - and, with a race on, a fresh race
@@ -30866,6 +30871,7 @@
   // { order: [ids, as the list shows them], on: { id: true } playing, seq: [the playing, in the order they sat down],
   //   first: [who the wizard said is first in line] }
   var wizardDraft = null;
+  var wizardRotationKept = null; // (JSON of state.rotation while the wizard is open and nothing started - closeWizard)
   function wizardDraftStart() {
     var on = {};
     var seated = state.players.filter(function (p) { return p.playing; });
@@ -31173,6 +31179,7 @@
     populateWizardRosterLoadSelect();
     populateWizardRotationLoadSelect();
     wizardDraftStart(); // (step 3's draft: who plays, as the board has it now)
+    wizardRotationKept = JSON.stringify(state.rotation); // (step 4's: the rotation as it is, back if nothing starts)
     renderWizardStep();
     wizardOverlay.classList.remove("hidden");
   }
@@ -31180,6 +31187,17 @@
   function closeWizard() {
     wizardOverlay.classList.add("hidden");
     wizardDraft = null; // (a draft never applied is forgotten)
+    // (closed without starting: step 4's rotation back as it was when the wizard opened)
+    if (wizardRotationKept) {
+      state.rotation = JSON.parse(wizardRotationKept);
+      wizardRotationKept = null;
+      saveState();
+      renderRotation();
+    }
+  }
+  // the wizard's start - a game, a counter, a tournament: its step 4's rotation is the one from now on
+  function wizardKeepRotation() {
+    wizardRotationKept = null;
   }
 
   // Shared by both routes into the guided Tournament setup: picking
@@ -31198,6 +31216,7 @@
       saveState();
       renderAll();
     }
+    wizardKeepRotation();
     closeWizard();
     openTournamentPage();
   }
@@ -31518,6 +31537,7 @@
   }
 
   function finalizeWizardAndStart() {
+    wizardKeepRotation(); // (step 4's rotation applies now - startNewSession below)
     // Quick Counter's tally is free-form (can be negative, has no
     // relation to any target) — never carry it into a real game or a
     // tournament, regardless of which format is picked next. Also undo
@@ -31586,6 +31606,7 @@
     noStatsCheckbox.checked = true;
     quickCounterMode = true;
     resetGameBalls();
+    wizardKeepRotation();
     closeWizard();
     setFocusMode(true);
     renderAll();

@@ -988,6 +988,10 @@ Not part of the app - helpers for testing and for running this machine's own cop
   scores without a question and takes the table over by itself; the first gets that rack at its next sync and scores
   again without a question - every game on Table 1; a device last used 9 hours ago doesn't close the night going on
   elsewhere (the 8-hour rule waits for the shared board's latest). `node tests/probe_own_devices.js`.
+- **probe_wizard_rotation.js** — 🧙 the wizard's step 4 (the rotation) is a draft too (2026-12-10, finishing C3): rotation
+  on with 9-Ball added - the board still plays 8-Ball; Cancel - the rotation back as it was; again then 🎱 Start - the
+  game is 9-Ball, and still after a reload (the rotation's game is now saved with the fresh session). Its own file
+  server on 4798. `node tests/probe_wizard_rotation.js`.
 - **probe_night_idle.js** — 🌙 a night that closes itself (2026-12-09, the owner: "If I don't use the app for 8 hours, no
   event, consider the day done please"): the last rack 9 hours ago - the app opens at 0–0 with the same two players,
   "Last night is closed…", the racks filed in their stats; 2 hours ago - as it was; the 🍺 bar board's 🌙 → End night's
