@@ -1,9 +1,9 @@
 // 🕐 Tonight's guests on the 🍺 bar board (2026-12-09, the owner: "when I add a new player, they should be added
 // temporarly until I play or someone already in the club played them 3 times. the temporary state would delete
 // players when the session is over"), js/app.js barGuests / barGuestsCheck - on a phone (390x844, touch), No Club:
-// - a name new here typed on a card (Zed): a guest - "🕐 0/3" on the card, kept in barGuests.v1; a name the device knows
+// - a name new here typed on a card (Zed): a guest - "🕐 Guest · 0/3 games" on the card, kept in barGuests.v1; a name the device knows
 //   (Ann, Bob) never is;
-// - each game against a regular counts: "🕐 1/3", "🕐 2/3"; the third: "Zed has played 3 games against regulars…", the tag
+// - each game against a regular counts: "🕐 Guest · 1/3 games", "… 2/3 games"; the third: "Zed has played 3 games against regulars…", the tag
 //   and the guest gone, Zed staying a player;
 // - a guest from an earlier night (Yan, not at the table): at the next start gone to the Graveyard, said ("Tonight's
 //   guests are gone: Yan…"); one still at the table (Xi) stays a guest until they sit down;
@@ -95,12 +95,12 @@ function game(winner, loser, minutesAgo) {
     check("(“Zed” over Bob, who has games: asked, “⇄ Zed sits in” first)", asked.open && asked.ok === "⇄ Zed sits in", asked);
     await ph.keyboard.press("Enter");
     await sleep(800);
-    check("🕐 “Zed” typed over Bob (a name new here): a guest - “🕐 0/3” on his card, in barGuests", (await guests(ph)).join() === "zed" && (await tags(ph)).join() === "Ann:,Zed:🕐 0/3", { guests: await guests(ph), tags: await tags(ph) });
+    check("🕐 “Zed” typed over Bob (a name new here): a guest - “🕐 Guest · 0/3 games” on his card, in barGuests", (await guests(ph)).join() === "zed" && (await tags(ph)).join() === "Ann:,Zed:🕐 Guest · 0/3 games", { guests: await guests(ph), tags: await tags(ph) });
     if (OUT) { fs.mkdirSync(OUT, { recursive: true }); await ph.screenshot({ path: path.join(OUT, "bar_guest.png") }); }
     await holdPlus(ph, "Ann");
-    check("...a game against Ann (a regular): “🕐 1/3”", (await tags(ph)).join() === "Ann:,Zed:🕐 1/3", await tags(ph));
+    check("...a game against Ann (a regular): “🕐 Guest · 1/3 games”", (await tags(ph)).join() === "Ann:,Zed:🕐 Guest · 1/3 games", await tags(ph));
     await holdPlus(ph, "Zed");
-    check("...won by Zed, still against a regular: “🕐 2/3”", (await tags(ph)).join() === "Ann:,Zed:🕐 2/3", await tags(ph));
+    check("...won by Zed, still against a regular: “🕐 Guest · 2/3 games”", (await tags(ph)).join() === "Ann:,Zed:🕐 Guest · 2/3 games", await tags(ph));
     await holdPlus(ph, "Ann");
     await sleep(300);
     const said = await toast(ph);

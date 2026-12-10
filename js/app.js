@@ -1557,6 +1557,8 @@
     var how = document.getElementById("stop-how");
     how.innerHTML = "";
     var most = stopWinners(sides, "most"), fire = stopWinners(sides, "fire");
+    // (a tie - 1–1: "No winner" picked first - see r.checked; 2026-12-09, the signed-in night test - C7: at 1-1 Stop
+    // the race crowned "Denis & Raf wins" and the report listed two wins)
     [["none", T("stop.noWinner")],
      ["most", most.length ? T("stop.most", { names: stopSideNames(most), n: most[0].wins }) : T("stop.mostNobody")],
      ["fire", fire.length ? TP("stop.fire", fire[0].streak, { names: stopSideNames(fire), n: fire[0].streak }) : T("stop.fireNobody")]].forEach(function (o, i) {
@@ -1566,7 +1568,7 @@
       r.type = "radio";
       r.name = "stop-how";
       r.value = o[0];
-      r.checked = i === 1 ? !!most.length : i === 0 && !most.length;
+      r.checked = i === 1 ? most.length === 1 : i === 0 && most.length !== 1;
       r.disabled = (o[0] === "most" && !most.length) || (o[0] === "fire" && !fire.length);
       label.appendChild(r);
       label.appendChild(document.createTextNode(" " + o[1]));
@@ -1607,6 +1609,13 @@
     var winners = stopWinners(ctx.sides, how);
     if (!winners.length) how = "none";
     var interrupted = { by: by, how: how, at: new Date().toISOString() };
+    // A race stopped on a tie has no winner, whatever was picked: "Stopped 1–1: no winner" - no trophy, one line in the
+    // Day Report (C7; a tournament's tied champions stay together, as before)
+    if (ctx.kind === "race" && winners.length > 1) {
+      interrupted.how = "none";
+      interrupted.tie = ctx.sides.map(function (s) { return s.wins; }).sort(function (a, b) { return b - a; }).join("–");
+      winners = [];
+    }
     closeStopSheet();
     if (ctx.kind === "tournament") stopTournamentNow(winners, interrupted);
     else stopRaceNow(winners, interrupted);
@@ -1643,7 +1652,7 @@
     startNewSession(true, "race_stopped");
     saveState();
     renderAll();
-    showBannerNotice(T("stop.raceStoppedNoWinner", { by: stopByText(interrupted.by) }), true);
+    showBannerNotice(interrupted.tie ? T("stop.stoppedTie", { score: interrupted.tie }) : T("stop.raceStoppedNoWinner", { by: stopByText(interrupted.by) }), true);
     if (otherRace) resumeOtherRace(otherRace, []);
   }
 
@@ -4346,6 +4355,16 @@
     openConfirmModal(message, false, false);
   }
 
+  // OK and Cancel, OK named for what it does ("↩ Undo the last rack"): Enter runs onYes, Escape and a tap beside cancel
+  function confirmModalLabelled(message, okLabel, onYes) {
+    confirmModalOnConfirm = onYes;
+    confirmModalOnCancel = null;
+    confirmModalOnExtra = null;
+    btnConfirmModalOk.textContent = okLabel;
+    confirmModalOkRelabelled = true;
+    openConfirmModal(message, true, false);
+  }
+
   // Replaces `prompt(msg, defaultValue)`. onSubmit receives the entered
   // string, plus - only when showObfuscate is true - the obfuscate
   // checkbox's state as a second argument (every other caller's
@@ -6976,6 +6995,10 @@
     if (boardNameEditing) return;
     var panel = nameEl.closest(".player-panel");
     if (panel) panel.classList.add("is-editing-name");
+    // (the box in the card's own size, not the fitted name's - fitCardNames - and its list never clipped)
+    nameEl.classList.remove("name-fit", "name-two-lines");
+    nameEl.style.removeProperty("font-size");
+    nameEl.style.removeProperty("line-height");
     nameEl.classList.add("is-editing");
     nameEl.textContent = "";
     var input = document.createElement("input");
@@ -7172,15 +7195,10 @@
       window.PMCCameraBridge.resolveUnmatchedShooterPrompt(player.id);
     });
     buildPlayerNameLabel(name, player.name, false);
-    // Swaps the plain full name for its short display (see
-    // shortDisplayNameForPlayer) - only when buildPlayerNameLabel used
-    // the plain-name path (its first child is the plain name text node
-    // only then; a real nickname replaces it with the nickname text
-    // plus a separate real-name span instead, which this leaves alone).
+    // The whole name, never only its first word (2026-12-09, the signed-in night test - C5: "Big Ed" showed as "Big",
+    // "Big & Zoe" for a team): too long for the card, it's made smaller, then put on two lines - fitCardNames. (It used
+    // to be the short display - shortDisplayNameForPlayer - which the voice and the small chips still use.)
     var firstNameNode = name.firstChild;
-    if (firstNameNode && firstNameNode.nodeType === Node.TEXT_NODE && firstNameNode.textContent === player.name) {
-      firstNameNode.textContent = shortDisplayNameForPlayer(player);
-    }
     if (firstNameNode && firstNameNode.nodeType === Node.TEXT_NODE) {
       var nameText = document.createElement("span");
       nameText.className = "player-name-text";
@@ -7299,7 +7317,7 @@
       // (2026-12-09, the owner: "i still need a minus button on the bar score card to remove wins ... phone or tablet I
       // NEED IT": a one-rack game's card has its − too - this player's last win taken back, asked first, as ✏️ Fix a
       // score's − does it; greyed until they have one. The bar board has its own, in the card's foot.)
-      plusZone.appendChild(buildWinMinus(T("fix.minusAria", { name: player.name }), (state.playerWins[player.id] || 0) > 0, function () { fixScoreTakeBack(player); }));
+      plusZone.appendChild(buildWinMinus(T("fix.minusAria", { name: player.name }), (state.playerWins[player.id] || 0) > 0, function () { fixScoreTakeBack(player); }, player.name));
     }
     plusZone.appendChild(ballControls.lastElementChild);
 
@@ -7313,8 +7331,9 @@
       var foot = document.createElement("div");
       foot.className = "bar-foot";
       foot.appendChild(swap);
-      var barMinus = buildWinMinus(T("fix.minusAria", { name: player.name }), state.currentGame.unit === "rack" && (state.playerWins[player.id] || 0) > 0, function () { fixScoreTakeBack(player); });
-      barMinus.className = "bar-minus";
+      var barMinus = buildWinMinus(T("fix.minusAria", { name: player.name }), state.currentGame.unit === "rack" && (state.playerWins[player.id] || 0) > 0, function () { fixScoreTakeBack(player); }, player.name);
+      if (state.currentGame.unit !== "rack") barMinus.disabled = true; // (a points game's racks aren't the bar board's)
+      barMinus.className = "bar-minus" + (barMinus.classList.contains("is-empty") ? " is-empty" : "");
       foot.appendChild(barMinus);
       foot.appendChild(plusZone);
       panel.appendChild(foot);
@@ -7407,7 +7426,8 @@
 
     var name = document.createElement("div");
     name.className = "player-name team-card-name";
-    name.textContent = teamBoardNames(teamId, members);
+    // (the players' whole names - "Marc-André & Mia", "Big Ed & Zoe" - fitted to the card: fitCardNames; C5)
+    name.textContent = members.length ? members.map(function (p) { return p.name; }).join(" & ") : teamSlotLabel(teamId);
     panel.appendChild(name);
     var who = document.createElement("div");
     who.className = "team-card-members";
@@ -7425,7 +7445,7 @@
         swapBtn.type = "button";
         swapBtn.className = "team-swap-btn";
         swapBtn.dataset.playerId = p.id;
-        swapBtn.textContent = "⇄ " + shortDisplayNameForPlayer(p);
+        swapBtn.textContent = "⇄ " + p.name; // (whole - "⇄ Big Ed", not "⇄ Big": C5)
         swapBtn.setAttribute("aria-label", T("teams.swapAria", { name: p.name }));
         swapBtn.addEventListener("click", function (e) {
           e.stopPropagation();
@@ -7508,13 +7528,14 @@
     credit.className = "team-credit-row";
     var creditLabel = document.createElement("span");
     creditLabel.className = "team-credit-label";
-    creditLabel.textContent = T("teams.credit");
+    // (what the chips are for, in words - 2026-12-09, the signed-in night test - C8: "Credit ①" needed words)
+    creditLabel.textContent = T("teams.creditWho");
     credit.appendChild(creditLabel);
     members.forEach(function (p) {
       var chip = document.createElement("button");
       chip.type = "button";
       chip.className = "team-credit-chip";
-      chip.textContent = shortDisplayNameForPlayer(p);
+      chip.textContent = p.name; // (whole, as the team's name above it - C5)
       chip.setAttribute("aria-pressed", keypadSelectedPlayerId === p.id ? "true" : "false");
       chip.addEventListener("click", function () {
         if (keypadSelectedPlayerId === p.id) {
@@ -7543,7 +7564,7 @@
       plusZone.appendChild(minus);
     } else if (state.currentGame.unit === "rack") {
       // (a one-rack game: the team's last win taken back, asked first - fixTeamTakeBack; 2026-12-09, "I NEED IT")
-      plusZone.appendChild(buildWinMinus(T("teams.minusAria", { team: name.textContent }), fixTeamWins(teamId) > 0, function () { fixTeamTakeBack(teamId); }));
+      plusZone.appendChild(buildWinMinus(T("teams.minusAria", { team: name.textContent }), fixTeamWins(teamId) > 0, function () { fixTeamTakeBack(teamId); }, name.textContent));
     }
     var plus = document.createElement("button");
     plus.type = "button";
@@ -7568,20 +7589,71 @@
 
     return panel;
   }
-  // A card's − for a one-rack game: the last win taken back (asked first - the caller's takeBack), greyed until there's
-  // one, or on a device that only watches
-  function buildWinMinus(aria, hasWin, takeBack) {
+  // A card's − for a one-rack game: the last win taken back (asked first - the caller's takeBack); greyed on a device
+  // that only watches, or with nothing at all to take back. With no win on this card but a rack just played, it's faint
+  // and asks "Nothing to take back for Zoe - ↩ Undo the last rack?" (2026-12-09, the signed-in night test - C7: right
+  // after a rack Winner Stays seats the next player, so a − meant for the rack landed on the newcomer's card) - the rack
+  // taken back whole, both players and the line back as they were (undoLastRack). who: the card's name.
+  function buildWinMinus(aria, hasWin, takeBack, who) {
     var b = document.createElement("button");
     b.type = "button";
     b.className = "btn-ball minus card-minus card-win-minus";
     b.textContent = "−";
     b.setAttribute("aria-label", aria);
-    b.disabled = !hasWin || cloudViewOnly() || (networkMode === "guest" && !networkHostConnected);
+    var rackToUndo = !hasWin && lastRackUndoable();
+    if (rackToUndo) b.classList.add("is-empty");
+    b.disabled = !(hasWin || rackToUndo) || cloudViewOnly() || (networkMode === "guest" && !networkHostConnected);
     b.addEventListener("click", function (e) {
       e.stopPropagation();
-      takeBack();
+      if (hasWin) {
+        takeBack();
+        return;
+      }
+      if (!lastRackUndoable()) return;
+      confirmModalLabelled(T("board.minusNothing", { name: who || "" }), T("board.minusUndoRack"), undoLastRack);
     });
     return b;
+  }
+  // a rack on the board ↩ can take back: tonight's last game, or the rack that just won a race
+  function lastRackUndoable() {
+    var last = state.gameHistory[0];
+    if (last && typeof last === "object" && last.winnerIds) return true;
+    return !!(lastTournamentWinSnapshot && lastTournamentWinSnapshot.gameHistory && lastTournamentWinSnapshot.gameHistory[0]);
+  }
+  // ↩ the last rack, taken back whole - as its toast's ↩ does it (undoFromWinBanner): the board as before it (scores,
+  // both players back in their seats, the line as it was), a race it won with it - and said
+  function undoLastRack() {
+    var last = state.gameHistory[0];
+    var entry = last && typeof last === "object" && last.winnerIds ? last : null;
+    if (!entry && lastTournamentWinSnapshot && lastTournamentWinSnapshot.gameHistory) entry = lastTournamentWinSnapshot.gameHistory[0] || null;
+    if (!entry) return;
+    winBanner.entry = entry;
+    undoFromWinBanner();
+    revealWinBanner();
+  }
+  // A rack taken back without its snapshot (the page reloaded since, an event marked after it): its two players back
+  // at the table, each in the seat of whoever came in since, and those back at the front of the line - Winner Stays'
+  // rotation undone with the rack (C7). Individual play only.
+  function putRackSeatsBack(entry) {
+    if (!entry || entry.isTeam || quickCounterMode || state.currentGame.mode !== "individual") return;
+    var theirs = (entry.winnerIds || []).map(getPlayer).concat((entry.opponentNames || []).map(function (n) { return getPlayer(getPlayerIdByName(n)); }))
+      .filter(function (p, i, all) { return p && all.indexOf(p) === i; });
+    if (theirs.length < 2 || theirs.every(function (p) { return p.playing; })) return;
+    var cameIn = activePlayers().filter(function (p) { return theirs.indexOf(p) === -1; });
+    var wentOut = theirs.filter(function (p) { return !p.playing; });
+    cameIn.forEach(function (p, i) {
+      if (wentOut[i]) takeOverSeat(p, wentOut[i]);
+      p.playing = false;
+      p.balls = 0;
+    });
+    wentOut.forEach(function (p) {
+      p.playing = true;
+      p.balls = 0;
+      delete p.away;
+    });
+    if (state.currentGame.queueEnabled) {
+      saveQueue(cameIn.concat(effectiveQueue().filter(function (q) { return cameIn.indexOf(q) === -1; })));
+    }
   }
 
   // The team's +/−: for the picked player (see the credit row), or -
@@ -8534,12 +8606,34 @@
       fitBoardTopbar();
     });
   }
+  // One row, wherever there's room for it (2026-12-09, the signed-in night test - C8: at 820 px or at A++ the bar took a
+  // second row): the levels below, one after the other, until everything in the bar - ⚙️, 🔍, the 🏛 Club, the line,
+  // 👤 / 🔑, and whatever small label joins them - sits on one row. 1: tighter (smaller gaps and padding); 2: the
+  // buttons their icon alone (their words for a screen reader and on hover); 3: the Club's name narrower and the line
+  // smaller. (The Club picker says the Club's name alone - see fillClubPickers.) A phone (600 px and less), two rows by
+  // design, keeps the corner on the first row (corner-tight) as before.
+  var BOARD_TOPBAR_LEVELS = ["tb-tight", "tb-icons", "tb-tiny"];
+  function boardTopbarOneRow(bar) {
+    var tops = Array.prototype.filter.call(bar.children, function (el) {
+      var cs = getComputedStyle(el);
+      return el.getClientRects().length && cs.position !== "absolute" && cs.position !== "fixed" && el.getBoundingClientRect().width > 0;
+    }).map(function (el) { var r = el.getBoundingClientRect(); return r.top + r.height / 2; });
+    return !tops.length || Math.max.apply(null, tops) - Math.min.apply(null, tops) < 12;
+  }
   function fitBoardTopbar() {
     var bar = document.getElementById("board-topbar");
     if (!bar || !bar.getClientRects().length) return;
     // (👤 / 🔑 in the upper-right corner pushed to the next row - longer words, French "Réglages rapides": 🔍 Show all
     // its icon alone, so the corner stays on the first row)
     bar.classList.remove("corner-tight");
+    BOARD_TOPBAR_LEVELS.forEach(function (c) { bar.classList.remove(c); });
+    // (a phone's bar is two rows by design - the line under the buttons: not squeezed)
+    if (window.innerWidth > 600) for (var i = 0; i < BOARD_TOPBAR_LEVELS.length && !boardTopbarOneRow(bar); i++) bar.classList.add(BOARD_TOPBAR_LEVELS[i]);
+    // (the button's words where its icon is alone)
+    Array.prototype.forEach.call(bar.querySelectorAll(":scope > .board-topbar-btn, :scope > .quick-settings > .board-topbar-btn, :scope > .account-menu > .board-topbar-btn"), function (b) {
+      var words = b.querySelector(".board-topbar-label");
+      if (words && !b.title) b.title = words.textContent;
+    });
     var corner = ["account-menu", "board-signin"].map(function (id) { return document.getElementById(id); }).filter(function (el) { return el && el.getClientRects().length; })[0];
     var qs = document.getElementById("btn-quick-settings");
     if (corner && qs && qs.getClientRects().length && Math.abs(corner.getBoundingClientRect().top - qs.getBoundingClientRect().top) > 10) bar.classList.add("corner-tight");
@@ -8564,7 +8658,8 @@
       width = bar.clientWidth;
       scheduleFitBoardTopbar();
     }).observe(bar);
-    else window.addEventListener("resize", scheduleFitBoardTopbar);
+    // (and a resize - the text size, A / A+ / A++, sends one: its words wider at the same width - see setTextSize)
+    window.addEventListener("resize", scheduleFitBoardTopbar);
   })();
 
   // (the game's own clock, from its first shot - see markFirstShot)
@@ -8872,17 +8967,39 @@
     // Practice on: asked first (one stray tap mustn't lose the night) -
     // "no" still applies the rest
     if (want.practice && !noStatsMode) {
-      confirmModal(T("practice.confirm"), function () { applyGameSheetWith(want); }, function () {
+      confirmModal(T("practice.confirm"), function () { askNewRaceThenApply(want); }, function () {
         want.practice = false;
-        applyGameSheetWith(want);
+        askNewRaceThenApply(want);
       });
       return;
     }
-    applyGameSheetWith(want);
+    askNewRaceThenApply(want);
+  }
+  // Another game, or Individual ⇄ Teams, while the race has racks (2026-12-09, the signed-in night test - C3: 8-Ball
+  // racks joined a 9-Ball race): "Start a new race (0–0) or keep the score?" - 🆕 a new race (the racks so far filed
+  // into the players' stats, the counts at 0, the next rack a race of its own), or the score kept as before. A tap
+  // beside it or Escape keeps the score: never a fresh race nobody chose.
+  function askNewRaceThenApply(want) {
+    var typeChanged = want.rotation === "off" && !!GAME_TYPES[want.gameType] && want.gameType !== state.currentGame.gameType;
+    var modeChanged = want.mode !== state.currentGame.mode;
+    var going = (typeChanged || modeChanged) && !quickCounterMode && raceHasRacks() ? boardGameGoing() : null;
+    if (!going) {
+      applyGameSheetWith(want);
+      return;
+    }
+    var keep = function () { applyGameSheetWith(want); };
+    keepOrChangeModal(T("gameSheet.newRaceAsk", { score: going.score }), T("gameSheet.newRaceFresh"), function () { applyGameSheetWith(want, true); },
+      T("gameSheet.newRaceKeep"), keep, keep);
+  }
+  // the race on the board has a rack in it (a tournament's aren't the board's)
+  function raceHasRacks() {
+    return state.gameHistory.some(function (g) { return g && typeof g === "object" && !g.tournamentId; });
   }
 
-  function applyGameSheetWith(want) {
+  // freshRace: the settings start a new race (0–0) - see askNewRaceThenApply
+  function applyGameSheetWith(want, freshRace) {
     var changes = [];
+    if (freshRace) exportAllPlayerStats(); // (the race so far into the players' stats, before the new session clears it)
     var trackingChanged = false;
     // ✋ hold to score: this device's own (not the game's)
     if (typeof want.holdToScore === "boolean" && want.holdToScore !== holdToScorePref()) {
@@ -9001,6 +9118,11 @@
     if (trackingChanged) {
       saveState();
       renderScoreboard();
+    }
+    if (freshRace) {
+      state.currentGame.queueStreak = null;
+      startNewSession(true, "game_changed");
+      changes.push(T("gameSheet.chNewRace"));
     }
     if (changes.length) showBannerNotice(T("gameSheet.applied", { changes: changes.join(" · ") }));
   }
@@ -9564,12 +9686,24 @@
     document.getElementById("fix-score-intro").textContent = T(isRacing() ? "fix.introRace" : "fix.intro");
     var list = document.getElementById("fix-score-list");
     list.innerHTML = "";
-    fixScorePlayers().forEach(function (p) {
+    // (🏠 gone home: under "Gone home" of their own, not "waiting" - 2026-12-09, the signed-in night test - C7; their wins
+    // can still be put right)
+    var everyone = fixScorePlayers();
+    var here = everyone.filter(function (p) { return !p.away; }), gone = everyone.filter(function (p) { return p.away; });
+    var row = function (p) {
       var wins = state.playerWins[p.id] || 0;
-      var li = fixScoreRow(p.name, p.playing, wins, p.id, p.id === changedId, function () { fixScoreTakeBack(p); }, function () { fixScoreAdd(p); });
+      var li = fixScoreRow(p.name, p.playing, wins, p.id, p.id === changedId, function () { fixScoreTakeBack(p); }, function () { fixScoreAdd(p); }, p.away);
       li.dataset.playerId = p.id;
       list.appendChild(li);
-    });
+    };
+    here.forEach(row);
+    if (gone.length) {
+      var head = document.createElement("li");
+      head.className = "fix-score-group";
+      head.textContent = T("fix.goneHomeGroup");
+      list.appendChild(head);
+      gone.forEach(row);
+    }
   }
   function renderFixTeamSheet(changedId) {
     syncTeamCombos();
@@ -9582,8 +9716,8 @@
       list.appendChild(li);
     });
   }
-  // one row: the name, where they are, − their wins + (raceKey: whose race target)
-  function fixScoreRow(name, seated, wins, raceKey, changed, takeBack, add) {
+  // one row: the name, where they are, − their wins + (raceKey: whose race target; away: gone home - its group says it)
+  function fixScoreRow(name, seated, wins, raceKey, changed, takeBack, add, away) {
     var stepButton = function (text, cls, label, disabled, run) {
       var b = document.createElement("button");
       b.type = "button";
@@ -9601,15 +9735,19 @@
     who.textContent = name;
     var where = document.createElement("span");
     where.className = "fix-score-where";
-    where.textContent = T(seated ? "fix.atTable" : "fix.waiting");
+    where.textContent = away ? "" : T(seated ? "fix.atTable" : "fix.waiting");
     who.appendChild(where);
     var value = document.createElement("span");
     value.className = "fix-score-value";
     value.textContent = isRacing() ? wins + " / " + effectiveRaceTarget(raceKey) : String(wins);
     li.appendChild(who);
-    li.appendChild(stepButton("−", "fix-score-minus", T("fix.minusAria", { name: name }), !wins, takeBack));
-    li.appendChild(value);
-    li.appendChild(stepButton("+", "fix-score-plus", T("fix.plusAria", { name: name }), false, add));
+    // (− score + together: beside the name, or under it on a narrow sheet - the name keeps its room, C7)
+    var steps = document.createElement("span");
+    steps.className = "fix-score-steps";
+    steps.appendChild(stepButton("−", "fix-score-minus", T("fix.minusAria", { name: name }), !wins, takeBack));
+    steps.appendChild(value);
+    steps.appendChild(stepButton("+", "fix-score-plus", T("fix.plusAria", { name: name }), false, add));
+    li.appendChild(steps);
     return li;
   }
   // −: their last win this race taken back, wherever it's kept (or, a win
@@ -9820,6 +9958,7 @@
   var playersSheetOverlay = document.getElementById("players-sheet-overlay");
   function openPlayersSheet() {
     closeBoardMenu();
+    document.getElementById("players-sheet-add-name").value = ""; // (no search left from before: the gone home hidden)
     renderPlayersSheet();
     playersSheetOverlay.classList.remove("hidden");
     clubFillSuggestions();
@@ -9849,6 +9988,12 @@
     // (at the table first, then the line in its order, then the rest)
     var line = teams ? [] : effectiveQueue();
     var order = activePlayers().concat(line).concat(state.players.filter(function (p) { return !p.playing && line.indexOf(p) === -1; }));
+    // 🏠 Gone home: out of the list unless searched - a name typed in the box under it (2026-12-09, the signed-in night
+    // test - C8: a roster player added on /manage popped into the live sheet; a Club's whole roster is on the board's
+    // list, gone home - not here tonight - until someone brings them back). Said in one line, with how to find them.
+    var query = normalizeNameKey((document.getElementById("players-sheet-add-name").value || "").trim());
+    var hiddenHome = order.filter(function (p) { return p.away && !p.playing && !(query && normalizeNameKey(p.name).indexOf(query) !== -1); });
+    order = order.filter(function (p) { return hiddenHome.indexOf(p) === -1; });
     var lettersShown = teamLettersShown(), newTeam = teamNewOffered() ? TEAM_IDS[lettersShown] : null;
     order.forEach(function (p) {
       var li = document.createElement("li");
@@ -9911,6 +10056,12 @@
       }
       list.appendChild(li);
     });
+    if (hiddenHome.length) {
+      var note = document.createElement("li");
+      note.className = "players-sheet-gone-note";
+      note.textContent = TP("playersSheet.goneHomeHidden", hiddenHome.length, { count: hiddenHome.length });
+      list.appendChild(note);
+    }
   }
 
   // (↩ Undo's snapshots are from before the fix - it starts over, as after
@@ -10023,8 +10174,62 @@
     fitScoreDigitsPending = true;
     requestAnimationFrame(function () {
       fitScoreDigitsPending = false;
+      fitCardNames(); // (first: the name's lines are part of the room the score gets)
       fitScoreDigits();
     });
+  }
+  // ---- a card's name, whole (2026-12-09, the signed-in night test - C5: "Big Ed" showed as "Big", "Marc-André" as
+  // "Marc-A…" even on a laptop) ----
+  // On one line at the card's own size when it fits; else made smaller, down to NAME_FIT_MIN of that size; then on
+  // two lines, broken only between words (or after a hyphen), at the biggest size that fits them (at most
+  // NAME_FIT_TWO_LINES of the card's size) - never cut to its first word, never broken inside a word. A team's names
+  // the same ("Marc-André & Mia"). Done before the score's size (fitScoreDigits), which takes what's left.
+  var NAME_FIT_MIN = 0.62, NAME_FIT_TWO_LINES = 0.8, NAME_FIT_FLOOR_PX = 14;
+  function fitCardNames() {
+    if (!scoreboard) return;
+    Array.prototype.forEach.call(scoreboard.querySelectorAll(".player-panel.card-v2 .player-name:not(.is-editing)"), fitOneCardName);
+  }
+  function fitOneCardName(name) {
+    name.classList.remove("name-fit", "name-two-lines");
+    name.style.removeProperty("font-size");
+    name.style.removeProperty("line-height");
+    if (!name.clientWidth || !name.textContent.trim()) return;
+    var base = parseFloat(getComputedStyle(name).fontSize) || 32;
+    name.classList.add("name-fit");
+    var cs = getComputedStyle(name);
+    var room = name.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    if (room <= 0) return;
+    var range = document.createRange();
+    range.selectNodeContents(name);
+    // the lines the name takes, and its widest piece (a word that doesn't fit is wider than the room)
+    var measure = function (px) {
+      var tops = [], widest = 0;
+      Array.prototype.forEach.call(range.getClientRects(), function (r) {
+        if (!r.width) return;
+        tops.push(r.top);
+        widest = Math.max(widest, r.width);
+      });
+      tops.sort(function (a, b) { return a - b; });
+      var lines = tops.length ? 1 : 0;
+      for (var i = 1; i < tops.length; i++) if (tops[i] - tops[i - 1] > px * 0.5) lines++;
+      return { lines: lines, widest: widest };
+    };
+    var wide = range.getBoundingClientRect().width;
+    if (wide <= room + 0.5) return;
+    var size = Math.floor(base * room / wide * 0.97);
+    if (size >= base * NAME_FIT_MIN) {
+      name.style.fontSize = size + "px";
+      // (its line as tall as a name at the card's size: the cards' rows stay level side by side)
+      name.style.lineHeight = Math.round(base * 1.1) + "px";
+      return;
+    }
+    name.classList.add("name-two-lines");
+    for (size = Math.floor(base * NAME_FIT_TWO_LINES); size > NAME_FIT_FLOOR_PX; size -= Math.max(1, Math.round(size * 0.06))) {
+      name.style.fontSize = size + "px";
+      var m = measure(size);
+      if (m.lines <= 2 && m.widest <= room + 0.5) return;
+    }
+    name.style.fontSize = NAME_FIT_FLOOR_PX + "px";
   }
   function fitScoreDigits() {
     var onBoard = appRoot.classList.contains("focus-mode");
@@ -10163,6 +10368,28 @@
       tip.classList.toggle("points-down", !!above);
     };
     place(document.getElementById(step[0]), step[1], step[2]);
+    placeBoardTipsOk(document.getElementById(step[0]), step[1], step[2]);
+  }
+  // Next / Got it beside its tip, never over a + or a − (2026-12-09, the signed-in night test - C8: the tour's "Next"
+  // sat on the + buttons): above a tip that points down at what's under it, under a tip that points up - whichever is
+  // clear of every card's buttons and of what the tip points at; else at the top of the screen
+  function placeBoardTipsOk(tip, target, tipAbove) {
+    var ok = document.getElementById("btn-board-tips-ok");
+    ok.style.bottom = "auto";
+    ok.style.transform = "none";
+    var t = tip.getBoundingClientRect(), b = ok.getBoundingClientRect();
+    var avoid = Array.prototype.map.call(scoreboard.querySelectorAll(".btn-ball.plus, .btn-ball.minus, .bar-minus"), function (el) { return el.getBoundingClientRect(); })
+      .concat([target.getBoundingClientRect(), t]).filter(function (r) { return r.width && r.height; });
+    var left = Math.max(8, Math.min(innerWidth - b.width - 8, t.left + t.width / 2 - b.width / 2));
+    var above = t.top - b.height - 12, under = t.bottom + 12;
+    var spots = (tipAbove ? [above, under] : [under, above]).concat([8, innerHeight - b.height - 8]);
+    var clear = function (top) {
+      if (top < 8 || top + b.height > innerHeight - 8) return false;
+      return avoid.every(function (r) { return left + b.width <= r.left || left >= r.right || top + b.height <= r.top || top >= r.bottom; });
+    };
+    var top = spots.filter(clear)[0];
+    ok.style.left = Math.round(left) + "px";
+    ok.style.top = Math.round(top === undefined ? 8 : top) + "px";
   }
   function nextBoardTip() {
     boardTipAt += 1;
@@ -10617,7 +10844,8 @@
     var guestTag = document.createElement("button");
     guestTag.type = "button";
     guestTag.className = "bar-guest-tag";
-    guestTag.textContent = "🕐 " + (guest.removed ? T("club.guestTonight") : played + "/" + GUEST_GAMES);
+    // ("🕐 Guest · 0/3 games" - the words with the count, 2026-12-09, the signed-in night test - C8; it was a bare "🕐 0/3")
+    guestTag.textContent = guest.removed ? "🕐 " + T("club.guestTonight") : T("bar.guestBadge", { played: played, n: GUEST_GAMES });
     guestTag.title = T("bar.guestTag", { n: GUEST_GAMES });
     guestTag.setAttribute("aria-label", guestTag.title);
     guestTag.addEventListener("click", function (e) {
@@ -10798,7 +11026,10 @@
         spaces.forEach(function (sp) {
           var o = document.createElement("option");
           o.value = sp.id;
-          o.textContent = "🏛 " + clubNameWithSerial(sp);
+          // (the board's top bar: the Club's name alone - "🏛 Le Bar du Coin", its serial on its hover - so the bar keeps
+          // one row; C8. The sheets' pickers have the room for "Le Bar du Coin · C-000001")
+          o.textContent = "🏛 " + (pick.id === "board-club-pick" ? sp.name || "" : clubNameWithSerial(sp));
+          if (pick.id === "board-club-pick") o.title = clubNameWithSerial(sp);
           pick.appendChild(o);
         });
         if (others.length) {
@@ -11101,6 +11332,12 @@
       }
       if (existingId) {
         input.value = "";
+        // (someone gone home 🏠, found by their name: back - at the back of the line, as their ↩ Back does it)
+        var found = getPlayer(existingId);
+        if (found && found.away) {
+          togglePlaying(found.id);
+          return;
+        }
         renderAll();
         return;
       }
@@ -11110,6 +11347,10 @@
         input.value = "";
         renderAll();
       });
+    });
+    // (the box finds those gone home as it's typed in - renderPlayersSheet)
+    document.getElementById("players-sheet-add-name").addEventListener("input", function () {
+      if (playersSheetOpen()) renderPlayersSheet();
     });
     document.getElementById("btn-fix-score-close").addEventListener("click", closeFixScoreSheet);
     document.getElementById("btn-fix-score-done").addEventListener("click", closeFixScoreSheet);
@@ -13710,6 +13951,8 @@
       trackAction("game_undone", { kind: "game", via: "banner" });
     } else {
       var undone = retrogradeLastGame();
+      // (no snapshot of the board before it: its two players seated again and the line put back - C7)
+      if (undone) putRackSeatsBack(undone);
       saveState();
       renderAll();
       winBanner.undone = undone ? undone.summary : entry.summary;
@@ -13902,12 +14145,14 @@
     // (a race, said as one - "won the tournament with 3 wins! (race-to 3)" read as jargon in the UX test of 2026-12-08;
     // a team race: "Big Ed & Zoe win 3–1 against Marc-André & Mia" - E7, 2026-12-09, the signed-in night test: "Big Ed &
     // Zoe wins")
+    // ("Denis & Raf win the race", not "wins" - C7, the same night test)
+    var many = namesArePlural(names);
     milestoneHeadline.textContent = sides && sides.team && sides.others
       ? T("milestone.raceHeadlineTeams", { names: sides.names, score: sides.score, others: sides.others })
-      : T("milestone.raceHeadline", { names: names, target: target });
+      : T(many ? "milestone.raceHeadlineMany" : "milestone.raceHeadline", { names: names, target: target });
     milestoneScore.textContent = finalScore || "";
     milestoneScore.classList.toggle("hidden", !finalScore);
-    raceFinalLine = finalScore ? T("milestone.raceFinal", { score: finalScore }) : T("banner.raceWon", { names: names, target: target });
+    raceFinalLine = finalScore ? T("milestone.raceFinal", { score: finalScore }) : T(many ? "banner.raceWonMany" : "banner.raceWon", { names: names, target: target });
 
     milestoneDetails.innerHTML = "";
     // (a team race: the players by team - "Big Ed & Zoe", "Marc-André & Mia")
@@ -13939,8 +14184,12 @@
     milestoneBalls.entry = winBanner.entry && ballsLeftOpensOnWin(winBanner.entry) ? winBanner.entry : null;
     milestoneBalls.typed = "";
     renderMilestoneBalls();
-    showMilestoneMoment(T("banner.raceWon", { names: names, target: target }));
+    showMilestoneMoment(T(many ? "banner.raceWonMany" : "banner.raceWon", { names: names, target: target }));
     if (otherRace) resumeOtherRace(otherRace, winnerIds);
+  }
+  // More than one winner said - two names ("Denis & Raf", ["Denis", "Raf"]) or a team: the verb in the plural
+  function namesArePlural(names) {
+    return Array.isArray(names) ? names.length > 1 : / & /.test(String(names || ""));
   }
 
   // The sides of a race as its winning rack left them (the snapshot's newest game): who won, the race score "5–3"
@@ -14878,7 +15127,7 @@
   }
 
   // (via, for usage tracking: what started it - "new_game", "race_won", "race_stopped", "timed_end",
-  // "saved", "skipped", or a reset - "reset")
+  // "saved", "skipped", "wizard" (its Start), "game_changed" (a new race asked for), or a reset - "reset")
   function startNewSession(saveRoster, via) {
     if (saveRoster) maybeSaveRosterOnNewSession();
     state.raceClosedPending = null;
@@ -15172,13 +15421,17 @@
   function formatReportRaceWinText(g) {
     var names = joinNamesForReport((g.winnerNames || []).length ? g.winnerNames : (g.teammateNames || []));
     // ⏹ stopped early: "Interrupted results by Kim: Jo wins the race to 5 (most games won)"
+    // (two names or a team: "win", not "wins" - C7)
+    var many = namesArePlural((g.winnerNames || []).length ? g.winnerNames : (g.teammateNames || []));
     if (g.raceInterrupted) {
       var by = stopByText(g.raceInterrupted.by);
+      // (a tie: "Stopped 1–1: no winner (race to 5)" - see confirmStop)
+      if (g.raceInterrupted.tie) return T("report.raceStoppedTie", { score: g.raceInterrupted.tie, target: g.raceTarget || "" });
       if (!g.wonRace || g.raceInterrupted.how === "none") return T("report.raceInterruptedNone", { by: by, target: g.raceTarget || "" });
-      return T("report.raceInterrupted", { by: by, names: names, target: g.raceTarget, how: stopHowText(g.raceInterrupted.how) });
+      return T(many ? "report.raceInterruptedMany" : "report.raceInterrupted", { by: by, names: names, target: g.raceTarget, how: stopHowText(g.raceInterrupted.how) });
     }
     if (g.timedSession) return T("report.raceWinTimed", { names: names, minutes: g.timedMinutes });
-    return T("report.raceWin", { names: names, target: g.raceTarget });
+    return T(many ? "report.raceWinMany" : "report.raceWin", { names: names, target: g.raceTarget });
   }
 
   function formatReportRaceWinLine(g) {
@@ -19958,7 +20211,7 @@
   // Sheet) always reflects the current list, not a stale snapshot taken
   // at page-load.
   // onPick (optional): called with the name picked from the list, once it's in the box
-  function wireNameAutocomplete(input, list, getCandidates, onPick, onEnter) {
+  function wireNameAutocomplete(input, list, getCandidates, onPick, onEnter, max) {
     function closeList() {
       list.classList.add("hidden");
       list.innerHTML = "";
@@ -19988,6 +20241,7 @@
         closeList();
         return;
       }
+      if (max) matches = matches.slice(0, max);
       list.innerHTML = "";
       matches.forEach(function (name) {
         var li = document.createElement("li");
@@ -20084,7 +20338,8 @@
   // building a new one - wraps it in the positioning wrapper the
   // dropdown needs in place, leaving the input itself (and every
   // existing listener/reference tied to its id) untouched.
-  function attachNameAutocomplete(input, getCandidates, onPick) {
+  // (max: at most that many suggestions shown - ▶️ New game's short lists)
+  function attachNameAutocomplete(input, getCandidates, onPick, max) {
     var wrapper = document.createElement("div");
     wrapper.className = "name-autocomplete";
     input.parentNode.insertBefore(wrapper, input);
@@ -20094,7 +20349,7 @@
     list.className = "name-autocomplete-list hidden";
     wrapper.appendChild(list);
 
-    wireNameAutocomplete(input, list, getCandidates, onPick);
+    wireNameAutocomplete(input, list, getCandidates, onPick, null, max);
   }
 
   // Email/phone only make sense for someone actually about to be
@@ -26345,6 +26600,13 @@
     }
   }
 
+  // A page this computer's own server could have sent - its addresses (/api/drive/status, /api/backup/drive-accounts,
+  // /api/pair/status, /voice/events) asked for only there, never on the website (js/pairing.js PMCLocalServer -
+  // 2026-12-09, the signed-in night test - C8: four 404s on every /play load)
+  function localServerPossible() {
+    return window.PMCLocalServer ? !!window.PMCLocalServer.possible : /^https?:$/.test(location.protocol);
+  }
+
   // 💾 On a computer, where the backup goes (2026-10-30): the linked Drive
   // folder (when that works here), each Google Drive this Mac syncs (My
   // Drive › Pool Master Counter Backups - server/backup-drive.js), the
@@ -26352,7 +26614,7 @@
   // downloads it and opens drive.google.com to drop it in - no dead end.
   var driveAccountsHere = null; // [{ account, folder }] - this Mac's server says
   function loadDriveAccountsHere() {
-    if (!/^https?:$/.test(location.protocol)) { driveAccountsHere = []; return; }
+    if (!localServerPossible()) { driveAccountsHere = []; return; }
     fetch("/api/backup/drive-accounts", { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : { accounts: [] }; })
       .then(function (d) { driveAccountsHere = d.accounts || []; }, function () { driveAccountsHere = []; });
   }
@@ -29541,7 +29803,8 @@
     var idx = parseInt(wizardRosterLoadSelect.value, 10);
     var roster = SAVED_ROSTERS[idx];
     if (!roster) return;
-    var result = loadRosterEntry(roster);
+    // (its seats in step 3's draft - the board changes at Start)
+    var result = wizardSeatsIntoDraft(function () { return loadRosterEntry(roster); });
     validateWizardNewPlayerNameInput();
     renderAll();
     if (result.added === 0 && result.standby === 0) {
@@ -29616,11 +29879,13 @@
 
   // A single "name + Standby/Playing toggle" row — shared by the wizard's
   // step 3 and the Focus Mode players list, so both stay identical.
-  // inWizard: the wizard's step 3, where a tap on Standby always seats
-  // (wizardSeat).
+  // inWizard: the wizard's step 3 - the row says and changes the wizard's
+  // draft (wizardSeat), never the board.
   function buildPlayingToggleRow(p, inWizard) {
+    var playing = inWizard ? wizardDraftOn(p.id) : !!p.playing;
     var row = document.createElement("li");
-    row.className = "roster-row" + (p.playing ? " is-playing" : "");
+    row.className = "roster-row" + (playing ? " is-playing" : "");
+    row.dataset.playerId = p.id;
 
     var name = document.createElement("span");
     name.className = "roster-name";
@@ -29630,46 +29895,134 @@
 
     var playBtn = document.createElement("button");
     playBtn.type = "button";
-    playBtn.className = "btn-playing" + (p.playing ? " is-on" : "");
-    playBtn.textContent = T(p.playing ? "players.playing" : "players.standby");
+    playBtn.className = "btn-playing" + (playing ? " is-on" : "");
+    playBtn.textContent = T(playing ? "players.playing" : "players.standby");
     playBtn.addEventListener("click", function () {
-      if (inWizard && !p.playing) wizardSeat(p.id);
+      if (inWizard) wizardSeat(p.id);
       else togglePlaying(p.id);
     });
     row.appendChild(playBtn);
 
     return row;
   }
-  // The wizard's Standby → Playing (2026-12-09, the review: with Winner Stays on and two at the table, Gérard's tap on
-  // "Standby" only moved Roger to the front of the line - the button still said Standby, so it looked broken): the
-  // player sits down; with both seats taken, the one seated last gives theirs up and is first in line - said.
+
+  // ---- 🧙 the wizard's step 3 is a draft ----
+  // (2026-12-09, the signed-in night test - C3: each tap in step 3 changed the live board and the list re-sorted under
+  // the finger; Start then kept a player's 2/5 from the old line, and 8-Ball racks joined a 9-Ball race.) Who plays is
+  // picked in a list that keeps its order (the board's, newcomers at the end), and nothing on the board changes until
+  // 🎱 Start Game - which applies it and starts a fresh race (finalizeWizardAndStart). The wizard's Add and a saved
+  // list loaded in step 2 seat players in the draft too (wizardSeatsIntoDraft). Closing the wizard forgets it.
+  // { order: [ids, as the list shows them], on: { id: true } playing, seq: [the playing, in the order they sat down],
+  //   first: [who the wizard said is first in line] }
+  var wizardDraft = null;
+  function wizardDraftStart() {
+    var on = {};
+    var seated = state.players.filter(function (p) { return p.playing; });
+    seated.forEach(function (p) { on[p.id] = true; });
+    wizardDraft = { order: state.players.map(function (p) { return p.id; }), on: on, seq: seated.map(function (p) { return p.id; }), first: [] };
+  }
+  // (players added or removed meanwhile: newcomers at the end of the list, the removed gone from it)
+  function wizardDraftSync() {
+    if (!wizardDraft) wizardDraftStart();
+    var d = wizardDraft, known = {};
+    d.order = d.order.filter(function (id) { return !!getPlayer(id); });
+    d.order.forEach(function (id) { known[id] = true; });
+    state.players.forEach(function (p) { if (!known[p.id]) d.order.push(p.id); });
+    d.seq = d.seq.filter(function (id) { return !!getPlayer(id) && d.on[id]; });
+    Object.keys(d.on).forEach(function (id) { if (!getPlayer(id)) delete d.on[id]; });
+    d.first = d.first.filter(function (id) { return !!getPlayer(id) && !d.on[id]; });
+    return d;
+  }
+  function wizardDraftOn(id) {
+    return !!(wizardDraft && wizardDraft.on[id]);
+  }
+  function wizardDraftCount() {
+    return wizardDraftSync().seq.length;
+  }
+  function wizardDraftSet(id, on) {
+    var d = wizardDraftSync();
+    if (on) {
+      d.on[id] = true;
+      if (d.seq.indexOf(id) === -1) d.seq.push(id);
+      d.first = d.first.filter(function (x) { return x !== id; });
+    } else {
+      delete d.on[id];
+      d.seq = d.seq.filter(function (x) { return x !== id; });
+    }
+  }
+  // Winner Stays will be on at Start: on now, or a two-at-a-time game with three or more picked (needsTwoAtTheTable)
+  function wizardWinnerStays() {
+    var type = wizardGameTypeSelect ? wizardGameTypeSelect.value : state.currentGame.gameType;
+    return !!state.currentGame.queueEnabled || (TWO_PLAYER_GAME_TYPES.indexOf(type) !== -1 && wizardDraftCount() > 2);
+  }
+  // Who'll be at the table and who's next once Start is hit - the summary says it (the board does the same:
+  // the first two picked in the board's order stay, the others wait, the one promised first in line first)
+  function wizardDraftLine() {
+    var d = wizardDraftSync();
+    var picked = state.players.filter(function (p) { return d.on[p.id]; });
+    var table = wizardWinnerStays() ? picked.slice(0, 2) : picked;
+    var waiting = state.players.filter(function (p) { return table.indexOf(p) === -1 && (d.on[p.id] || !p.away); });
+    var first = d.first.map(getPlayer).filter(function (p) { return p && waiting.indexOf(p) !== -1; });
+    return { table: table, line: first.concat(waiting.filter(function (p) { return first.indexOf(p) === -1; })) };
+  }
+  // The wizard's Standby ⇄ Playing, in the draft (2026-12-09, the review: with Winner Stays on and two at the table,
+  // Gérard's tap on "Standby" only moved Roger to the front of the line - the button still said Standby, so it looked
+  // broken): the player sits down; with Winner Stays on and both seats taken, the one seated last gives theirs up and is
+  // first in line - said. The list doesn't move.
   function wizardSeat(id) {
     var p = getPlayer(id);
-    if (!p || p.playing) return;
-    var queueActive = !quickCounterMode && state.currentGame.mode === "individual" && state.currentGame.queueEnabled;
-    var seated = activePlayers();
-    if (!queueActive || seated.length < 2) {
-      togglePlaying(id);
+    if (!p) return;
+    var d = wizardDraftSync();
+    if (d.on[id]) {
+      wizardDraftSet(id, false);
+      renderWizardPlayingList();
       return;
     }
-    // (the seat changed hands as ⇄ does it - swapSeat - without its banner or its second-race question: nothing is
-    // played yet, it's the setup)
-    var out = seated[seated.length - 1];
-    var i = state.players.indexOf(out), j = state.players.indexOf(p);
-    state.players[i] = p;
-    state.players[j] = out;
-    p.playing = true;
-    p.away = false;
-    p.balls = 0;
-    p.teamId = out.teamId;
-    out.playing = false;
-    out.balls = 0;
-    var line = effectiveQueue().filter(function (q) { return q.id !== out.id && q.id !== p.id; });
-    line.unshift(out);
-    saveQueue(line);
+    var out = null;
+    if (!!state.currentGame.queueEnabled && d.seq.length >= 2) {
+      out = getPlayer(d.seq[d.seq.length - 1]);
+      wizardDraftSet(out.id, false);
+      d.first = [out.id].concat(d.first.filter(function (x) { return x !== out.id; }));
+    }
+    wizardDraftSet(id, true);
+    renderWizardPlayingList();
+    if (out) showToast(T("wizard.seatSwapped", { name: p.name, out: out.name }), "🎱 ");
+  }
+  // A step-2 action that seats players (the wizard's Add of a name already on the list, a saved list loaded): its seats
+  // go into the draft, the board's are put back as they were
+  function wizardSeatsIntoDraft(run) {
+    var before = {};
+    state.players.forEach(function (p) { before[p.id] = { playing: !!p.playing, balls: p.balls || 0 }; });
+    var result = run();
+    wizardDraftSync();
+    state.players.forEach(function (p) {
+      var was = before[p.id] || { playing: false, balls: 0 };
+      if (!!p.playing === was.playing) return;
+      wizardDraftSet(p.id, !!p.playing);
+      p.playing = was.playing;
+      p.balls = was.balls;
+    });
     saveState();
-    renderAll();
-    showToast(T("wizard.seatSwapped", { name: p.name, out: out.name }), "🎱 ");
+    return result;
+  }
+  // 🎱 Start Game: the draft on the board - who plays sits down (back from home if they'd gone), everyone else stands
+  // by - and the old line cleared: only the one the wizard said is first in line keeps a place in it
+  function wizardApplyDraft() {
+    var d = wizardDraftSync();
+    state.players.forEach(function (p) {
+      var on = !!d.on[p.id];
+      if (on !== !!p.playing) p.balls = 0;
+      p.playing = on;
+      if (on) {
+        delete p.away;
+        if (!p.teamId) p.teamId = "A";
+      }
+    });
+    state.queue = d.first.slice();
+    state.teamQueue = [];
+    state.teamBenched = {};
+    state.currentGame.queueStreak = null;
+    wizardDraft = null;
   }
 
   function renderPlayingToggleListInto(listEl, emptyText, inWizard) {
@@ -29681,17 +30034,16 @@
       listEl.appendChild(hint);
       return;
     }
-    state.players.forEach(function (p) {
+    // (the wizard: in the draft's order, which never moves under a finger)
+    var list = inWizard ? wizardDraftSync().order.map(getPlayer).filter(Boolean) : state.players;
+    list.forEach(function (p) {
       listEl.appendChild(buildPlayingToggleRow(p, inWizard));
     });
   }
 
   function renderWizardPlayingList() {
     renderPlayingToggleListInto(wizardPlayingList, T("wizard.noPlayersYet"), true);
-    var playingCount = state.players.filter(function (p) {
-      return p.playing;
-    }).length;
-    wizardPlayingWarning.classList.toggle("hidden", playingCount >= 2);
+    wizardPlayingWarning.classList.toggle("hidden", wizardDraftCount() >= 2);
   }
 
   // Silently keeps the wizard's own step-2/3/4 content in sync whenever
@@ -29723,10 +30075,7 @@
       return true;
     }
     if (wizardStep === 3) {
-      var playingCount = state.players.filter(function (p) {
-        return p.playing;
-      }).length;
-      if (playingCount < 2) {
+      if (wizardDraftCount() < 2) {
         wizardPlayingWarning.classList.remove("hidden");
         return false;
       }
@@ -29810,18 +30159,16 @@
         ? T("milestone.raceToWins", { target: parseInt(wizardRaceToInput.value, 10) || 5 })
         : T("wizard.summaryIndividualCasual")
     );
-    var playingCount = state.players.filter(function (p) {
-      return p.playing;
-    }).length;
-    summaryRow(T("wizard.summaryPlayersPlaying"), T("wizard.summaryOfTotal", { playing: playingCount, total: state.players.length }));
+    // (the draft of step 3 - nothing on the board yet)
+    summaryRow(T("wizard.summaryPlayersPlaying"), T("wizard.summaryOfTotal", { playing: wizardDraftCount(), total: state.players.length }));
     // (🎱 Winner Stays said, on or off - 2026-12-09, the review: it came on by itself with a third player and the summary
-    // never said so)
-    if (state.currentGame.mode === "individual") {
-      var line = state.currentGame.queueEnabled ? effectiveQueue() : [];
-      summaryRow(T("wizard.summaryWinnerStays"), state.currentGame.queueEnabled
-        ? (line.length ? T("wizard.summaryWinnerStaysNext", { next: line[0].name }) : T("wizard.summaryWinnerStaysOn"))
-        : T("wizard.summaryWinnerStaysOff"));
-    }
+    // never said so; it comes on at Start now, the draft says it)
+    var staysOn = wizardWinnerStays(), line = staysOn ? wizardDraftLine().line : [];
+    summaryRow(T("wizard.summaryWinnerStays"), staysOn
+      ? (line.length ? T("wizard.summaryWinnerStaysNext", { next: line[0].name }) : T("wizard.summaryWinnerStaysOn"))
+      : T("wizard.summaryWinnerStaysOff"));
+    // (a fresh race: the board's score doesn't go on - C3)
+    if (boardGameGoing()) summaryRow(T("wizard.summaryRace"), T("wizard.summaryRaceFresh"));
     var rotationOn = Array.prototype.filter.call(wizardRotationEnabledRadios, function (r) {
       return r.checked;
     })[0].value === "yes";
@@ -29874,12 +30221,14 @@
     validateWizardNewPlayerNameInput();
     populateWizardRosterLoadSelect();
     populateWizardRotationLoadSelect();
+    wizardDraftStart(); // (step 3's draft: who plays, as the board has it now)
     renderWizardStep();
     wizardOverlay.classList.remove("hidden");
   }
 
   function closeWizard() {
     wizardOverlay.classList.add("hidden");
+    wizardDraft = null; // (a draft never applied is forgotten)
   }
 
   // Shared by both routes into the guided Tournament setup: picking
@@ -29891,6 +30240,13 @@
   // Playing (if any) shows up pre-checked there for free, since both
   // screens read/write the same state.players.
   function goToTournamentSetupFromWizard() {
+    // (🏆 Start a Tournament on step 5: who step 3's draft has Playing goes to the board now, so the tournament's
+    // checklist has them ticked, as it did when step 3 changed the board as it went)
+    if (wizardDraft && wizardFormat !== "tournament") {
+      wizardApplyDraft();
+      saveState();
+      renderAll();
+    }
     closeWizard();
     openTournamentPage();
   }
@@ -30228,6 +30584,12 @@
       goToTournamentSetupFromWizard();
       return;
     }
+    // A fresh race, always (2026-12-09, the signed-in night test - C3: Start kept a player's 2/5 from the old line and
+    // 8-Ball racks joined a 9-Ball race): the board's games filed into the players' stats first, then step 3's draft
+    // on the board and the old line cleared (wizardApplyDraft), and a new session below - the counts at 0, the next rack
+    // a new race of its own (its raceId - see currentRaceId), so the Day Report shows two races.
+    exportAllPlayerStats();
+    wizardApplyDraft();
     var typeId = wizardGameTypeSelect.value;
     var type = GAME_TYPES[typeId];
     var typeChanged = state.currentGame.gameType !== typeId;
@@ -30251,8 +30613,8 @@
       r.checked = r.value === "individual";
     });
 
-    applyRotationIfDue();
-    renderAll();
+    // (applies the rotation and draws the board - see startNewSession)
+    startNewSession(true, "wizard");
     updateCurrentGameSummary();
     tickShotCounter();
     closeWizard();
@@ -30361,8 +30723,40 @@
     return n >= 2 && n <= 99 ? n : 5;
   }
 
+  // ▶️ New game's games (2026-12-09, the signed-in night test - C6): the last one played picked - the board's last
+  // game, else the one this sheet started last time, else the board's game; 8-Ball when it's none of these five
+  var QUICK_GAME_TYPES = ["8ball", "9ball", "10ball", "straight", "onepocket"];
+  var QUICK_GAME_TYPE_KEY = "poolMasterCounter.quickGameType.v1";
+  function quickGameDefaultType() {
+    var last = state.gameHistory.filter(function (g) { return g && typeof g === "object" && g.gameType; })[0];
+    var kept = null;
+    try { kept = localStorage.getItem(QUICK_GAME_TYPE_KEY); } catch (e) {}
+    var pick = [last && last.gameType, kept, state.currentGame.gameType].filter(function (t) { return QUICK_GAME_TYPES.indexOf(t) !== -1; })[0];
+    return pick || "8ball";
+  }
+  function chosenQuickGameType() {
+    var r = document.querySelector('input[name="quick-game-type"]:checked');
+    return r && QUICK_GAME_TYPES.indexOf(r.value) !== -1 ? r.value : "8ball";
+  }
+  // the names offered as one is typed: in a Club, its active roster only (not other Clubs', not this device's whole
+  // history - C6); else everyone on the 📇 Contact Sheet. Never the name in the other box, nor a "Player 2".
+  function quickGameNameCandidates(other) {
+    var otherKey = normalizeNameKey(other.value.trim());
+    var sp = clubOn() ? clubSpaceNow() : null;
+    var names = sp ? clubRosterOf(sp.id).players.filter(function (p) { return p.active !== false; }).map(function (p) { return p.name; }) : contactSheetVisibleNames();
+    var seen = Object.create(null);
+    return names.filter(function (n) {
+      var k = normalizeNameKey(n || "");
+      if (!k || seen[k] || k === otherKey || isPlaceholderName(n) || isPlayerGraveyarded(n)) return false;
+      seen[k] = true;
+      return true;
+    }).sort(function (a, b) { return a.localeCompare(b); });
+  }
+
   function openQuickGameModal() {
     fillClubPickers(); // (🏛 the Club this game is for)
+    var game = quickGameDefaultType();
+    Array.prototype.forEach.call(document.querySelectorAll('input[name="quick-game-type"]'), function (r) { r.checked = r.value === game; });
     var race = loadQuickGameRace();
     quickGameOpenPlayRadio.checked = race === 1;
     quickGameRaceToRadio.checked = race !== 1;
@@ -30373,6 +30767,12 @@
     btnQuickGameStart.disabled = true;
     quickGameOverlay.classList.remove("hidden");
     quickGamePlayer1Input.focus();
+    // (in a Club: its roster read, for the suggestions - offered again once it's here, as a name typed over a card does)
+    var sp = clubOn() ? clubSpaceNow() : null;
+    if (sp) clubRosterRefresh(sp.id, false).then(function () {
+      var box = document.activeElement;
+      if (!quickGameOverlay.classList.contains("hidden") && (box === quickGamePlayer1Input || box === quickGamePlayer2Input)) box.dispatchEvent(new Event("input", { bubbles: true }));
+    }, function () {});
   }
 
   // Quick Game with player 1 already filled in - the board's own "New
@@ -30408,6 +30808,13 @@
     } catch (e) {}
     var setup = JSON.parse(JSON.stringify(QUICK_GAME_SETUP));
     setup.raceToWinsTarget = race;
+    // (▶️ New game's game chip - its own target and unit: Straight Pool to 100 points, One Pocket to 8 balls)
+    var picked = quickGamePickedType ? GAME_TYPES[quickGamePickedType] : null;
+    if (picked) {
+      setup.gameType = quickGamePickedType;
+      setup.target = picked.defaultTarget;
+      setup.unit = picked.unit;
+    }
     loadGameSetupEntry(setup);
     syncGameTypeUI();
     raceToWinsInput.value = state.raceToWinsTarget;
@@ -30427,6 +30834,8 @@
     queueModeCheckbox.checked = false;
   }
 
+  // (the game chip picked in ▶️ New game, while its game is set up - see applyQuickGameSetup)
+  var quickGamePickedType = null;
   // 🔤 each name typed (2026-12-09): refused when a word mixes alphabets or it looks like a name here ("Zое" / "Zoe"),
   // asked about when it's only near one ("Did you mean Big Ed?") - then the game
   function startQuickGame() {
@@ -30456,13 +30865,26 @@
     var p1 = resolveOrCreateQuickGamePlayer(quickGamePlayer1Input.value);
     var p2 = resolveOrCreateQuickGamePlayer(quickGamePlayer2Input.value);
     if (!p1 || !p2 || p1.id === p2.id) return;
+    // Seated in the order typed (2026-12-09, the signed-in night test - C6: players typed as 1 and 2 sat the other way
+    // round): the cards follow the board's order, so Player 1 takes the earlier of the two places - card ①
+    var i1 = state.players.indexOf(p1), i2 = state.players.indexOf(p2);
+    if (i1 > i2) {
+      state.players[i2] = p1;
+      state.players[i1] = p2;
+    }
     // A real, named match - make sure it actually records stats even if
     // a previous no-names quick game (see startQuickGameWithoutNames)
     // left noStatsMode on; applyQuickGameSetup below only clears that
     // itself when leaving Quick Counter mode, not generally.
     noStatsMode = false;
     noStatsCheckbox.checked = false;
-    finishStartingQuickGame(p1, p2, onBoard.indexOf(p1.id) !== -1 || onBoard.indexOf(p2.id) !== -1);
+    quickGamePickedType = chosenQuickGameType();
+    try { localStorage.setItem(QUICK_GAME_TYPE_KEY, quickGamePickedType); } catch (e) {}
+    try {
+      finishStartingQuickGame(p1, p2, onBoard.indexOf(p1.id) !== -1 || onBoard.indexOf(p2.id) !== -1);
+    } finally {
+      quickGamePickedType = null;
+    }
   }
 
   // Per explicit request: play without typing any name at all - two
@@ -30479,7 +30901,12 @@
     var p2 = addPlayer("Player " + nextAvailablePlayerNumber());
     noStatsMode = true;
     noStatsCheckbox.checked = true;
-    finishStartingQuickGame(p1, p2);
+    quickGamePickedType = chosenQuickGameType(); // (the game chip picked - C6)
+    try {
+      finishStartingQuickGame(p1, p2);
+    } finally {
+      quickGamePickedType = null;
+    }
   }
 
   // Shared tail for both Quick Game entry points above - everything
@@ -30493,13 +30920,21 @@
     // board) with Winner Stays on - it stays on (2026-11-15: "the loser is
     // still staying, we don't have the player rotation working anymore" -
     // New game had turned it off): these two at the table, the others in line.
-    var keepWinnerStays = !!sameGroup && !quickCounterMode && !!state.currentGame.queueEnabled;
+    // A clean line (2026-12-09, the signed-in night test - C1: the next night started with the previous line and race
+    // tally): the line goes on only for the same group, and never from an earlier night - the board's games all from an
+    // earlier pool day (5 a.m. to 5 a.m.); its streak starts over, and whoever went home 🏠 stays home (they used to
+    // all come back into the line) - the two at the table excepted.
+    var keepWinnerStays = !!sameGroup && !quickCounterMode && !!state.currentGame.queueEnabled && !boardLineFromEarlierNight([p1, p2]);
     state.players.forEach(function (p) {
       p.playing = p.id === p1.id || p.id === p2.id;
-      delete p.away; // (a new game: everyone back from home)
+      if (p.playing) delete p.away;
     });
     p1.teamId = null;
     p2.teamId = null;
+    state.currentGame.queueStreak = null;
+    state.teamQueue = [];
+    state.teamBenched = {};
+    if (!keepWinnerStays) state.queue = [];
 
     applyQuickGameSetup();
     if (gameType && GAME_TYPES[gameType] && gameType !== state.currentGame.gameType) {
@@ -30518,6 +30953,24 @@
     trackAction("game_started", function () { return Object.assign({ kind: noStatsMode ? "quick_no_names" : "quick", players_count: activePlayers().length }, analyticsGameParams()); });
     if (!boardTipsPending() && !barMode) showToast(T("toast.letsPlay"));
     if (line.length) showBannerNotice(T("winnerStays.autoOn", { game: GAME_TYPES[state.currentGame.gameType].label, a: p1.name, b: p2.name, next: line[0].name }));
+  }
+
+  // The board's line is from an earlier night: its games - in its history, or filed into these players' stats (a race
+  // won tonight has already started a new session) - are all from an earlier pool day, none from tonight. (No game at
+  // all: nothing says it's old - the line set up before the first rack goes on.)
+  function boardLineFromEarlierNight(players) {
+    var today = todayDateStr(), tonight = false, earlier = false;
+    var day = function (d) {
+      if (!d) return;
+      if (d === today) tonight = true;
+      else earlier = true;
+    };
+    state.gameHistory.forEach(function (g) { if (g && typeof g === "object" && g.ts) day(localDateStrFromTs(g.ts)); });
+    (players || []).forEach(function (p) {
+      var key = p ? findPlayerStatsKey(p.name) : null;
+      if (key) (PLAYER_STATS[key].sessions || []).forEach(function (sess) { if (sess) day(sess.date); });
+    });
+    return earlier && !tonight;
   }
 
   // Smallest "Player N" not already taken by an existing roster name (any
@@ -50885,8 +51338,8 @@
     renderBackupWhere();
   }
   function refreshDriveConnect() {
-    return fetch("api/drive/status")
-      .then(function (r) { return r.ok ? r.json() : null; })
+    // (no computer's server on the website: nothing asked - localServerPossible)
+    return (localServerPossible() ? fetch("api/drive/status").then(function (r) { return r.ok ? r.json() : null; }) : Promise.resolve(null))
       .catch(function () { return null; })
       .then(function (s) {
         var was = driveConnectedAs();
@@ -54381,12 +54834,13 @@
   });
   quickGamePlayer1Input.addEventListener("input", validateQuickGameInputs);
   quickGamePlayer2Input.addEventListener("input", validateQuickGameInputs);
+  // (a short list - four at most - in the sheet's flow, under its box: Player 2 pushed down, never covered - C6)
   attachNameAutocomplete(quickGamePlayer1Input, function () {
-    return contactSheetVisibleNames();
-  });
+    return quickGameNameCandidates(quickGamePlayer2Input);
+  }, null, 4);
   attachNameAutocomplete(quickGamePlayer2Input, function () {
-    return contactSheetVisibleNames();
-  });
+    return quickGameNameCandidates(quickGamePlayer1Input);
+  }, null, 4);
   btnWizardClose.addEventListener("click", closeWizard);
   btnWizardCancel.addEventListener("click", closeWizard);
   wizardOverlay.addEventListener("click", function (e) {
@@ -54433,14 +54887,9 @@
       return;
     }
     // (on the list already: in for tonight, as the wizard's Add does for someone new - Playing, or in the line
-    // with Winner Stays and two at the table)
+    // with Winner Stays and two at the table - in step 3's draft: the board changes at Start, wizardDraft)
     var sitIn = function (p) {
-      if (!p.playing && !(state.currentGame.queueEnabled && activePlayers().length >= 2)) {
-        p.playing = true;
-        if (!p.teamId) p.teamId = "A";
-        delete p.away;
-        saveState();
-      }
+      if (!wizardDraftOn(p.id) && !(state.currentGame.queueEnabled && wizardDraftCount() >= 2)) wizardDraftSet(p.id, true);
       return true;
     };
     var taken = playerNameBlockedReason(trimmed);
@@ -54458,12 +54907,9 @@
     var player = addPlayerByHand(name, starting === null ? undefined : starting);
     if (!player) return;
     // Someone added while setting up is here to play: Playing at once (with
-    // Winner Stays already two at the table, they join the line instead)
-    if (!(state.currentGame.queueEnabled && activePlayers().length >= 2)) {
-      player.playing = true;
-      if (!player.teamId) player.teamId = "A";
-      saveState();
-    }
+    // Winner Stays already two at the table, they join the line instead) -
+    // in step 3's draft, the board changes at Start (wizardDraft)
+    if (!(state.currentGame.queueEnabled && wizardDraftCount() >= 2)) wizardDraftSet(player.id, true);
     wizardNewPlayerName.value = "";
     wizardNewPlayerRatingInput.value = String(DEFAULT_RATING);
     validateWizardNewPlayerNameInput();
