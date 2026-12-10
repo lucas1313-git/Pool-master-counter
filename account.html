@@ -21,6 +21,12 @@
     <h1 id="title" data-i18n="acct.accountTitle">Your account</h1>
     <p class="status" id="status" role="status" aria-live="polite"></p>
     <p class="intro" id="loading" data-i18n="acct.loading">Loading…</p>
+    <!-- (a super manager's own address, before its one reset - GET /me's superManagerSetup: the same notice as /admin's,
+         here and on /manage too - E8.1, 2026-12-09) -->
+    <div class="setup-notice" id="setupNotice" hidden>
+      <p data-i18n="admin.setupNeeded">To switch on your super manager rights, choose a new password once with “Forgot your password?”. It proves this email address is yours. You'll be signed in with your new password.</p>
+      <p><a class="cta" data-page="forgot-password" href="forgot-password.html" data-i18n="acct.forgotLink">Forgot your password?</a></p>
+    </div>
     <div id="who" hidden>
       <dl class="details">
         <div><dt data-i18n="acct.name">Name</dt><dd id="userName"></dd></div>
@@ -150,7 +156,7 @@
   </section>
 </main>
 <script src="js/camera-i18n.js?v=20261209g2"></script>
-<script src="js/account-client.js?v=20261208pk1"></script>
+<script src="js/account-client.js?v=20261209trust2"></script>
 <script>
 (function () {
   var A = window.PMCAccount;
@@ -181,6 +187,7 @@
     drawPhone(user.phone);
     $("pwUser").value = user.email || "";
     $("adminLink").hidden = user.superManager !== true;
+    $("setupNotice").hidden = user.superManagerSetup !== true;
     var badge = $("verifiedBadge");
     badge.className = "badge " + (user.emailVerified ? "ok" : "warn");
     A.say(badge, user.emailVerified ? ["acct.verified", "✓ Confirmed"] : ["acct.notVerified", "Not confirmed yet"]);
@@ -470,8 +477,12 @@
   }
   function clubItem(c) {
     var li = el("li", "passkey");
-    li.appendChild(el("p", "pk-name", clubLabel(c)));
-    li.appendChild(el("p", "pk-meta", (c.member ? T("acct.myPlayerMember", "You're a member of this Club.") : T("acct.myPlayerNotMember", "You're on its roster, not a member.")) +
+    // ("(left)" / "(not on the roster)" beside a Club - E6.2, 2026-12-09, the signed-in night test)
+    var tag = c.left === true ? " " + T("acct.myPlayerLeftTag", "(left)") : c.active === false ? " " + T("acct.myPlayerOffTag", "(not on the roster)") : "";
+    li.appendChild(el("p", "pk-name", clubLabel(c) + tag));
+    li.appendChild(el("p", "pk-meta", (c.left === true ? T("acct.myPlayerLeft", "You left this Club: your games there stay in its history and in your rating.")
+      : c.member ? (c.active === false ? T("acct.myPlayerMemberOff", "You're a member, but not on its player list - ask a manager.") : T("acct.myPlayerMember", "You're a member of this Club."))
+        : T("acct.myPlayerNotMember", "You're on its roster, not a member.")) +
       (typeof c.playerName === "string" && c.playerName ? " · " + T("acct.myPlayerNameThere", "Your name there: {{name}}", { name: c.playerName }) : "")));
     // 🔔 the Club's night results by email (2026-12-09, D2.1 - the same choice as the scoreboard's "🔔 Send me the day's
     // report"): on unless I turned it off; POST /players/me/clubs/:id/report

@@ -2295,6 +2295,10 @@ export interface AdminPlayerRow {
   user_id: string | null;
   rating: number | null;
   games: number | null;
+  /** who added them first, and when (2026-12-09: 👥 Every player's "added by" and "added in the last 24 h") */
+  created_at: number;
+  added_by_name: string | null;
+  added_by_email: string | null;
 }
 
 export interface AdminPlayerClubRow {
@@ -2311,11 +2315,13 @@ export interface AdminPlayerClubRow {
  * teams, players and their info ... manage all clubs together"): each player on a live Club's roster once, by name.
  * `q` finds a name (theirs or a roster's), an email, a phone number's digits or a Club's name. A name by what it looks
  * like too (🔤 2026-12-09, the signed-in night test: "Zo" didn't find "Zое", a Cyrillic о and е): the skeletons kept
- * (migration 0016) - the ones still missing filled first (fillNameSkeletons; nightly otherwise).
+ * (migration 0016) - the ones still missing filled first (fillNameSkeletons; nightly otherwise). The filters (2026-12-09,
+ * the signed-in night test - "👥 Every player is too thin"): `club` - on that Club's roster; `noContact` - no email
+ * and no phone; `noGames` - no counted game; `since` - added since then (the last 24 h).
  */
 export async function adminListPlayers(
   db: SqlDatabase,
-  opts: { q: string; after: [string, string] | null; limit: number },
+  opts: { q: string; after: [string, string] | null; limit: number; club?: string | null; noContact?: boolean; noGames?: boolean; since?: number | null },
 ): Promise<{ players: AdminPlayerRow[]; clubs: AdminPlayerClubRow[] }> {
   const key = opts.q ? nameKey(opts.q) : '';
   const lower = opts.q.toLowerCase();
@@ -2324,9 +2330,14 @@ export async function adminListPlayers(
   if (skel) await fillNameSkeletons(db, 5_000);
   const { results: players } = await db
     .prepare(
-      `SELECT p.id, p.display_name, p.name_key, p.email_norm, p.phone_norm, p.user_id, pr.rating, pr.games
-       FROM players p LEFT JOIN player_ratings pr ON pr.player_id = p.id
+      `SELECT p.id, p.display_name, p.name_key, p.email_norm, p.phone_norm, p.user_id, pr.rating, pr.games, p.created_at,
+              cu.name AS added_by_name, cu.email AS added_by_email
+       FROM players p LEFT JOIN player_ratings pr ON pr.player_id = p.id LEFT JOIN users cu ON cu.id = p.created_by
        WHERE p.merged_into IS NULL AND NOT EXISTS (SELECT 1 FROM player_graveyard pg WHERE pg.player_id = p.id)
+         AND (?8 IS NULL OR EXISTS (SELECT 1 FROM club_players cf WHERE cf.player_id = p.id AND cf.space_id = ?8))
+         AND (?9 = 0 OR (p.email_norm IS NULL AND p.phone_norm IS NULL))
+         AND (?10 = 0 OR COALESCE(pr.games, 0) = 0)
+         AND (?11 IS NULL OR p.created_at >= ?11)
          AND EXISTS (SELECT 1 FROM club_players cp JOIN spaces s ON s.id = cp.space_id AND s.deleted_at IS NULL WHERE cp.player_id = p.id)
          AND (?1 = '' OR instr(p.name_key, ?1) > 0 OR instr(COALESCE(p.email_norm, ''), ?2) > 0
               OR (?7 <> '' AND instr(COALESCE(p.name_skel, ''), ?7) > 0)
@@ -2337,7 +2348,19 @@ export async function adminListPlayers(
          AND (?4 IS NULL OR p.name_key > ?4 OR (p.name_key = ?4 AND p.id > ?5))
        ORDER BY p.name_key, p.id LIMIT ?6`,
     )
-    .bind(key, lower, digits, opts.after ? opts.after[0] : null, opts.after ? opts.after[1] : null, opts.limit, skel)
+    .bind(
+      key,
+      lower,
+      digits,
+      opts.after ? opts.after[0] : null,
+      opts.after ? opts.after[1] : null,
+      opts.limit,
+      skel,
+      opts.club ?? null,
+      opts.noContact ? 1 : 0,
+      opts.noGames ? 1 : 0,
+      opts.since ?? null,
+    )
     .all<AdminPlayerRow>();
   if (players.length === 0) return { players, clubs: [] };
   const { results: clubs } = await db

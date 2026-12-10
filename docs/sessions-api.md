@@ -91,7 +91,9 @@ the site manager's. Signed out: `401` everywhere; unconfirmed address: `403 emai
 | Accept / decline a hand-over offered to me (only the member offered it) | - | ✅ | ✅ | 🚫 | 🚫 |
 | Delete (soft) | ✅ | ❌ | ❌ | 🚫 | ✅ |
 | Restore a deleted space | 🚫 | 🚫 | 🚫 | 🚫 | ✅ (`/admin`) |
-| Ask to be a manager (`request-manager`) | `409` | `409` | ✅ | (use `join` with `as: "manager"`) | 🚫 (use `join`) |
+| Ask to be a manager (`request-manager`) - a player or a 🎱 game starter (2026-12-09) | `409` | `409` | ✅ | (use `join` with `as: "manager"`) | 🚫 (use `join`) |
+| Ask to be a 🎱 game starter (`request-manager` `{ kind: "starter" }`, 2026-12-09) - a player | `409` | `409` | ✅ | 🚫 | 🚫 |
+| Approve / deny a **game starter** request | ✅ | ✅ (the owner is emailed) | ❌ | 🚫 | ✅ |
 | Leave | `409 owner_must_transfer` | ✅ | ✅ | 🚫 | 🚫 |
 | `/admin/*` | ❌ | ❌ | ❌ | ❌ | ✅ |
 
@@ -114,7 +116,8 @@ Always, for everyone (site managers included):
 ## Objects
 
 **Space summary** (in `GET /spaces`):
-`{ id, name, serial, role, playerName, memberCount, seq, sizeBytes, docCount, createdAt, updatedAt }` -
+`{ id, name, serial, role, playerName, memberCount, seq, sizeBytes, docCount, createdAt, updatedAt, joinedAt }` -
+`joinedAt` (2026-12-09): when I came in (a role changed later keeps it) - the pages' one-time "🎉 You joined" card;
 `playerName` is the roster name linked to *me* (or `null`); `serial`: the Club's permanent number, `C-000123`
 (Clubs part 2).
 
@@ -132,7 +135,11 @@ Always, for everyone (site managers included):
   "sizeBytes": 183020, "docCount": 97, "quotaBytes": 52428800, "memberCount": 7,
   "gameCount": 312,           // its recorded games (Clubs part 2)
   "me": { "userId": "…", "role": "owner", "playerName": "Luc",
-          "handoverOffered": false },   // a hand-over offered to me waits for my answer
+          "handoverOffered": false,     // a hand-over offered to me waits for my answer
+          // (a member's, 2026-12-09: my own requests waiting here - "Your request is waiting - Take back…" after a
+          // reload; and whether I'm on its player list - "ask a manager" when I'm not)
+          "requests": [ { "id", "kind": "manager" | "starter" | "join", "createdAt" } ],
+          "onRoster": true },
 
   // owner, managers and site managers only:
   "handover": null,           // the offer waiting: { toUserId, offeredBy, createdAt, expiresAt }
@@ -217,7 +224,7 @@ success answers. `400 invalid_input` (with `field`), `401`, `403 email_not_verif
 | `POST /spaces/:id/leave` | managers, players | `{}` | **`204`** - my pending requests in this space are closed (`superseded`); a manager's own invitations still waiting there are revoked. `409 owner_must_transfer`. `404` |
 | `POST /spaces/:id/delete` | owner | `{}` | **`200 { ok: true, deletedAt, purgeAt }`** - hidden from everyone at once; purged after 30 days (until then a site manager can restore it). `403`, `404` |
 | `GET /spaces/:id/events?before=&limit=` | owner, managers | | **`200 { events: [event], before }`** - newest first, `limit` 1-100 (default 50); pass `before` back for the next page (`null` at the end). `403`, `404` |
-| `POST /spaces/:id/request-manager` | players | `{}` | **`202 { request }`** (as `join`'s). `409 already_member` (manager/owner), `409 limit_reached`, `404` |
+| `POST /spaces/:id/request-manager` | players, 🎱 game starters | `{ kind?: "manager" \| "starter" }` | **`202 { request }`** (as `join`'s; `kind` as asked). `"manager"` (the default): a player or a game starter asks to be a manager - the owner answers; `"starter"` (2026-12-09, migration 0019): a player asks to be a 🎱 game starter - the owner or a manager answers (a manager's approval emails the owner, as every game starter a manager names); the owner is emailed when it's made (not the super managers). `409 already_member` (manager/owner; a game starter asking to be one), `409 limit_reached`, `404`. Approving a manager request closes the same person's game-starter request (`superseded`) |
 | `POST /spaces/:id/requests/:requestId/approve` | join: owner, managers; manager: owner | `{}` (a join request: `{ role?: "player" \| "starter" }`; by a manager, a game starter: the owner is emailed) | **`200 { request: { id, kind, status: "approved" } }`** - the person is a player (join) or a manager (manager request; an existing player is upgraded). `404` (no such request in this space), `409 not_pending` (already answered - e.g. by someone else a moment ago), `403 forbidden` (a manager answering a manager request), `403 cannot_decide_own_request`, `409 limit_reached` (space full, or they're in 200 spaces) |
 | `POST /spaces/:id/requests/:requestId/deny` | same | `{}` | **`200 { request: { id, kind, status: "denied" } }`**. Same errors |
 | `POST /spaces/:id/members/:userId/role` | to or from manager: owner; between 🎱 game starter and player: managers too | `{ role: "manager" \| "starter" \| "player" }` | **`200 { member: { userId, role } }`** - a player made a game starter by a manager: the owner is emailed (2026-12-09). A manager made a player: the invitations they sent there and that still wait are revoked. `403` (not the owner; my own role; the owner's role), `404` (not a member) |
@@ -247,7 +254,7 @@ deleted spaces and restoring:
 | `GET /admin/managers?q=&limit=&cursor=` | **`200 { managers: [ { space: { id, name }, user: { id, email, name }, role: "owner" \| "manager", since } ], cursor }`** - every owner and manager of a live space, by email |
 | `GET /admin/accounts?q=&limit=&cursor=` | **`200 { accounts: [ { userId, email, name, emailVerified, disabled, siteManager, superManager, createdAt, ownedSpaces, memberships, noNewClubs, countedClubs } ], cursor }`** (`noNewClubs`: 🚫 "No new Clubs" is on; `countedClubs`: the live Clubs it owns that count - what Disable would set ⏳) - accounts whose email contains `q`, by email (`superManager` = `siteManager`: the ADMIN_EMAILS rule or named, with the reset proof). Never a password hash or a token |
 | `GET /admin/super-managers`, `POST /admin/super-managers`, `POST /admin/super-managers/:userId/remove`, `/admin/ratings/*` | Clubs part 2: see [clubs-api.md](clubs-api.md#super-managers) |
-| `GET /admin/accounts/:userId` | **`200 { account: {...as above, phone, noNewClubs}, spaces: [ { id, name, role, deletedAt } ] }`**. `404` |
+| `GET /admin/accounts/:userId` | **`200 { account: {...as above, phone, noNewClubs}, spaces: [ { id, name, role, deletedAt } ], rosterOnly: [ { id, name, serial, playerName, active, deletedAt } ] }`** - `rosterOnly` (2026-12-09): the Clubs where the account's linked player is on the roster without the account being a member ("plays in, not a member"). `404` |
 | `POST /admin/accounts/:userId/disable` `{}` | **`200 { userId, disabled: true, clubsWaiting, ratingsPending }`** - 🚫 (2026-12-09, the signed-in night test: accounts couldn't be disabled) every session of theirs ends (and every reset link), and sign-in answers them as a wrong password does - password (`401 invalid_credentials`), passkey (`401 passkey_failed`), a reset link (`400 invalid_token`; "Forgot password" sends nothing) - so it tells nobody the account is disabled; every live Club they own that ✅ counts goes ⏳ `pending` (each audited `space_ratings_changed` `counted->pending`; 🚫 left-out ones stay as they are); audited `account_disabled` (no space, target the account, detail: how many Clubs went ⏳). Again on a disabled account: `200`, nothing more. `403 cannot_disable` (yourself; a super manager - ADMIN_EMAILS or named: remove them as one first), `404` |
 | `POST /admin/accounts/:userId/enable` `{}` | **`200 { userId, disabled: false }`** - they can sign in again; their Clubs **stay ⏳** until a super manager approves each one (`POST /admin/spaces/:id/ratings`). Audited `account_enabled`. `404` |
 | `POST /admin/accounts/:userId/no-new-clubs` `{ on: true \| false }` | **`200 { userId, noNewClubs }`** - 🚫 "No new Clubs": creating one (`POST /spaces`, an import kept as a new Club) answers them `403 cannot_create_club`, whatever else they are. Audited `account_no_new_clubs` / `account_new_clubs_allowed`. `400` (`on` not a boolean), `404` |
@@ -256,6 +263,15 @@ deleted spaces and restoring:
 A bad `cursor`, `limit`, `q` or `deleted` → `400 invalid_input`.
 
 ## Requests, invitations and the emails
+
+✉️ **What the invitation and request emails say** (2026-12-09, the signed-in night test: "invitations say nothing: no
+Club, no role, no inviter"): still no text a third party typed (the anti-phishing rule in `src/email.ts` - no Club name,
+no inviter's or requester's name), but the Club's number (`Club № C-000001`), the role in the server's own words ("as a
+🎱 game starter: you'll start and score its games"), who invited by their role there ("The owner of Club № …", "A manager
+of Club № …", "A super manager of Pool Master Counter") and what to do: a player is in as soon as they sign in; a game
+starter or a manager presses Accept under "Invitations for you" on Manage Clubs. Each is greeted by their **own** account
+name ("Hello Kim,") only when the address has a confirmed account - the name was typed by whoever owns the address; else
+"Hello,". A request email says the role asked for (manager / 🎱 game starter).
 
 - **Join with the code - at once** (2026-12-07, the owner: *"with an invite code, someone should be able to
   join right away"*). The owner or a manager shows the invite code (`space.inviteCode`, e.g.

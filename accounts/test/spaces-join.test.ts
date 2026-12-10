@@ -53,7 +53,7 @@ describe('joining with the invite code', () => {
     expectStatus(r, 200, 'join');
     assert.deepEqual(Object.keys(r.json).sort(), ['role', 'space']);
     assert.equal(r.json.role, 'player');
-    assert.deepEqual(Object.keys(r.json.space).sort(), ['createdAt', 'docCount', 'id', 'memberCount', 'name', 'playerName', 'role', 'seq', 'serial', 'sizeBytes', 'updatedAt']);
+    assert.deepEqual(Object.keys(r.json.space).sort(), ['createdAt', 'docCount', 'id', 'joinedAt', 'memberCount', 'name', 'playerName', 'role', 'seq', 'serial', 'sizeBytes', 'updatedAt']);
     assert.equal(r.json.space.id, w.spaceId);
     assert.equal(r.json.space.name, SPACE_NAME);
     assert.equal(r.json.space.memberCount, 4);

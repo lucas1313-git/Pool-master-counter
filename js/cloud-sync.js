@@ -56,7 +56,7 @@
 //     merge, reload, quiet, onStatus, onNotice, onElsewhere; validate / merge / reload are by local key)
 //   status(), record(), isOnline(), isReadOnly(), available(), me(), api(method, path, body),
 //   spaces(), requests(), join(code) (in at once), requestInvite(managerEmail, playerName), inviteRequests(),
-//   cancelInviteRequest(id), askManager(spaceId), cancelRequest(id), leave(spaceId), forget(),
+//   cancelInviteRequest(id), askManager(spaceId, kind) (kind "starter": 🎱 ask to be a game starter), cancelRequest(id), leave(spaceId), forget(),
 //   create(name, email, onProgress), use(space, email, onProgress), goLocal(), syncNow(),
 //   freshClub(name, email, carry) (🏛 a new, empty Club from a device in another - Clubs part 2),
 //   club.{roster, rosterFull, merge, ratings, members, gamesSince, candidates, addPlayer, updatePlayer, sessions, startSession, postGame, gameIdByClientId, voidGame, leaderboardEvery,
@@ -1868,7 +1868,10 @@
       var list = (Array.isArray(d.spaces) ? d.spaces : []).filter(function (s) {
         return isPlain(s) && typeof s.id === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(s.id) && typeof s.name === "string";
       }).map(function (s) {
-        return { id: s.id, name: s.name.slice(0, 120), role: ["owner", "manager", "starter", "player"].indexOf(s.role) !== -1 ? s.role : "player", memberCount: typeof s.memberCount === "number" ? s.memberCount : null, serial: serialOf(s.serial) };
+        // (playerName: my roster name there - the board's "🎉 You won!"; joinedAt: when I came in - its one-time
+        // "🎉 You joined" card: 2026-12-09)
+        return { id: s.id, name: s.name.slice(0, 120), role: ["owner", "manager", "starter", "player"].indexOf(s.role) !== -1 ? s.role : "player", memberCount: typeof s.memberCount === "number" ? s.memberCount : null, serial: serialOf(s.serial),
+          playerName: typeof s.playerName === "string" ? s.playerName.slice(0, 120) : null, joinedAt: typeof s.joinedAt === "number" ? s.joinedAt : null };
       });
       // (canCreateClub: Club admins and super managers create Clubs - 2026-12-08)
       return { siteManager: d.siteManager === true, canCreateClub: d.canCreateClub !== false, spaces: list };
@@ -1879,7 +1882,7 @@
       return (Array.isArray(d.requests) ? d.requests : []).filter(function (r) {
         return isPlain(r) && typeof r.id === "string" && typeof r.status === "string";
       }).map(function (r) {
-        return { id: r.id, kind: r.kind === "manager" ? "manager" : "join", status: r.status, spaceName: typeof r.spaceName === "string" ? r.spaceName.slice(0, 120) : "", createdAt: typeof r.createdAt === "number" ? r.createdAt : 0 };
+        return { id: r.id, kind: r.kind === "manager" || r.kind === "starter" ? r.kind : "join", status: r.status, spaceName: typeof r.spaceName === "string" ? r.spaceName.slice(0, 120) : "", createdAt: typeof r.createdAt === "number" ? r.createdAt : 0 };
       });
     });
   }
@@ -1915,8 +1918,8 @@
   function cancelInviteRequest(id) {
     return call("POST", "spaces/invite-requests/" + encodeURIComponent(id) + "/cancel", {});
   }
-  function askManager(spaceId) {
-    return call("POST", "spaces/" + encodeURIComponent(spaceId) + "/request-manager", {});
+  function askManager(spaceId, kind) {
+    return call("POST", "spaces/" + encodeURIComponent(spaceId) + "/request-manager", kind === "starter" ? { kind: "starter" } : {});
   }
   function cancelRequest(id) {
     return call("POST", "spaces/requests/" + encodeURIComponent(id) + "/cancel", {});

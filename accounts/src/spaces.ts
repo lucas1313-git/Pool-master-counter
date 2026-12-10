@@ -20,6 +20,7 @@ import { Buffer } from 'node:buffer';
 import type { Hono } from 'hono';
 import type { AppEnv, Ctx, Deps } from './app.ts';
 import type { Config } from './config.ts';
+import type { SqlDatabase } from './db.ts';
 import { formatInviteCode, isId, isSpaceId, isWellFormedToken, newToken, normaliseInviteCode, sha256Hex } from './crypto.ts';
 import { clubWaitingEmail, inviteRequestEmail, managerRequestEmail, spaceInviteEmail, starterNamedEmail } from './email.ts';
 import { ApiError, forbidden, invalidInput, notFound, rateLimited } from './errors.ts';
@@ -120,6 +121,9 @@ import {
   memberRole,
   pendingInvites,
   pendingRequests,
+  memberOnRoster,
+  myPendingRequestsIn,
+  adminUserRosterOnly,
   playerNameOf,
   PlayerNameTakenError,
   PURGE_AFTER_MS,
@@ -387,6 +391,18 @@ function inviteJson(i: InviteRow) {
   };
 }
 
+/**
+ * The account name of a confirmed, enabled account with this address - an email's "Hello Zoe," (2026-12-09). Only a
+ * confirmed address: the name was typed by whoever owns the address, never by a third party (email.ts greeting).
+ */
+async function confirmedAccountName(db: SqlDatabase, email: string): Promise<string | null> {
+  const row = await db
+    .prepare('SELECT name FROM users WHERE email = ?1 AND email_verified_at IS NOT NULL AND disabled_at IS NULL')
+    .bind(email.toLowerCase())
+    .first<{ name: string | null }>();
+  return row?.name ?? null;
+}
+
 /** A space as GET /spaces lists it (my role, my roster name). */
 function summaryJson(r: MySpaceRow) {
   return {
@@ -401,6 +417,8 @@ function summaryJson(r: MySpaceRow) {
     docCount: r.doc_count,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
+    // (when I came in - 2026-12-09: the pages' one-time "🎉 You joined …" card)
+    joinedAt: r.joined_at,
   };
 }
 
@@ -701,6 +719,14 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
         playerName: a.role ? await playerNameOf(db(c), s.id, a.user.id) : null,
         // (a hand-over offered to me: accept or decline it - POST /spaces/:id/transfer/accept | decline)
         handoverOffered: handover !== null && handover.to_user_id === a.user.id,
+        // (my own requests waiting here - "Your request is waiting - Take back…" after a reload too; and whether I'm on
+        // its player list - "ask a manager" when I'm not: 2026-12-09, the signed-in night test)
+        ...(a.role
+          ? {
+              requests: (await myPendingRequestsIn(db(c), s.id, a.user.id)).map((r) => ({ id: r.id, kind: r.kind, createdAt: r.created_at })),
+              onRoster: await memberOnRoster(db(c), s.id, a.user.id),
+            }
+          : {}),
       },
     };
     if (s.deleted_at !== null) {
@@ -929,7 +955,7 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     const { request, created } = await createRequest(db(c), { spaceId: space.id, userId: who.user.id, kind, now: now(c) });
     if (created) {
       await audit(c, { type: 'request_created', spaceId: space.id, actorUserId: who.user.id, targetUserId: who.user.id, detail: kind });
-      if (kind === 'manager') notifyManagerRequest(c, space.id, who.user.id);
+      if (kind === 'manager' || kind === 'starter') notifyManagerRequest(c, space.id, who.user.id, kind);
     }
     return c.json(
       { ...extra, request: { id: request.id, kind: request.kind, status: request.status, spaceName: space.name, createdAt: request.created_at } },
@@ -941,8 +967,11 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
    * Emails the space's owner and the site managers that a manager request is waiting - no token, no
    * name (see email.ts), after the answer. At most 5 a day per person asking, 10 per space and 30 per
    * site manager; past that the request is still made, just without an email.
+   * 🎱 A game-starter request (2026-12-09): the owner only - its managers answer it too, on /manage; a super manager
+   * isn't needed for it. Each email says the Club's number and the role asked for, and greets its recipient by their
+   * own account name (email.ts greeting - the anti-phishing rule: nothing a third party typed).
    */
-  function notifyManagerRequest(c: Ctx, spaceId: string, requesterId: string): void {
+  function notifyManagerRequest(c: Ctx, spaceId: string, requesterId: string, kind: 'manager' | 'starter' = 'manager'): void {
     const d = h.deps(c);
     h.afterAnswer(c, 'manager request notice', async () => {
       const rules = d.rateLimits ?? RATE_LIMITS;
@@ -950,20 +979,25 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
       if (!(await hitRateLimit(d.db, 'managerNoticeSpace', spaceId, d.now(), rules)).allowed) return;
       const owner = await d.db
         .prepare(
-          `SELECT u.id, u.email, u.email_verified_at FROM space_members m JOIN users u ON u.id = m.user_id
+          `SELECT u.id, u.email, u.name, u.email_verified_at, s.serial FROM space_members m JOIN users u ON u.id = m.user_id
+           JOIN spaces s ON s.id = m.space_id
            WHERE m.space_id = ?1 AND m.role = 'owner' AND u.disabled_at IS NULL`,
         )
         .bind(spaceId)
-        .first<{ id: string; email: string; email_verified_at: number | null }>();
+        .first<{ id: string; email: string; name: string | null; email_verified_at: number | null; serial: number | null }>();
+      const serial = formatSerial(
+        owner ? owner.serial : ((await d.db.prepare('SELECT serial FROM spaces WHERE id = ?1').bind(spaceId).first<{ serial: number | null }>())?.serial ?? null),
+      );
       const recipients = new Map<string, boolean>(); // address -> as a site manager
-      for (const admin of await activeSuperManagerEmails(d.db, d.config)) recipients.set(admin, true);
+      if (kind === 'manager') for (const admin of await activeSuperManagerEmails(d.db, d.config)) recipients.set(admin, true);
       if (owner && owner.email_verified_at !== null && owner.id !== requesterId && !recipients.has(owner.email)) {
         recipients.set(owner.email.toLowerCase(), false);
       }
       for (const [to, asSiteManager] of recipients) {
         // (a site manager hears about every space: at most 30 a day, the rest wait on /admin)
         if (asSiteManager && !(await hitRateLimit(d.db, 'managerNoticeAdmin', to, d.now(), rules)).allowed) continue;
-        await d.email.send(managerRequestEmail(to, `${d.config.appOrigin}${asSiteManager ? '/admin' : '/manage'}`, asSiteManager));
+        const ownName = await confirmedAccountName(d.db, to);
+        await d.email.send(managerRequestEmail(to, `${d.config.appOrigin}${asSiteManager ? '/admin' : '/manage'}`, asSiteManager, { serial, kind, ownName }));
       }
     });
   }
@@ -1380,15 +1414,19 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
 
   // ---- requests --------------------------------------------------------------------------------
 
-  // POST /spaces/:spaceId/request-manager - a player of the space asks to be a manager.
+  // POST /spaces/:spaceId/request-manager { kind?: 'manager' | 'starter' } - a member asks to be a manager (a player or
+  // a 🎱 game starter - 2026-12-09, the signed-in night test: a game starter asking was told "You already manage this
+  // Club"), or a player asks to be a game starter (kind 'starter': the owner or a manager approves it).
   app.post('/spaces/:spaceId/request-manager', async (c) => {
     const who = await signedIn(c);
     await h.limit(c, ['spaceRequestIp', h.ipSubject(c)], ['spaceRequestUser', who.user.id]);
     const a = await access(c, who);
-    await input(c, []);
+    const body = await input(c, ['kind']);
+    const kind = readChoice(body, 'kind', ['manager', 'starter'] as const, 'manager');
     if (a.role === null) throw notFound();
-    if (a.role !== 'player') throw new ApiError(409, 'already_member', 'You already manage this Club.');
-    return makeRequest(c, who, { id: a.space.id, name: a.space.name }, 'manager');
+    if (a.role === 'owner' || a.role === 'manager') throw new ApiError(409, 'already_member', 'You already manage this Club.');
+    if (kind === 'starter' && a.role === 'starter') throw new ApiError(409, 'already_member', "You're a game starter here already.");
+    return makeRequest(c, who, { id: a.space.id, name: a.space.name }, kind);
   });
 
   async function decide(c: Ctx, approve: boolean): Promise<Response> {
@@ -1429,7 +1467,9 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
       detail: request.kind,
     });
     if (approve && request.kind === 'join') await linkOwnPlayer(c, a.space.id, request.user_id);
-    if (joinRole === 'starter') notifyStarterNamed(c, a);
+    // (a game starter named by a manager - a "let me in" approved as one, or 🎱 an "ask to be a game starter" approved:
+    // the owner is emailed, as for every game starter a manager names)
+    if (joinRole === 'starter' || (approve && request.kind === 'starter')) notifyStarterNamed(c, a);
     return c.json({ request: { id: request.id, kind: request.kind, status: approve ? 'approved' : 'denied' } });
   }
 
@@ -1589,9 +1629,14 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
     if (role === 'starter') notifyStarterNamed(c, a);
     // Sent whether or not the address has an account (the answer is the same either way); at most 3 a day to one address.
     const d = h.deps(c);
+    // (2026-12-09, the signed-in night test: the Club's number, the role, who invited - their role there, never their
+    // name - and what to do; the recipient greeted by their own account name when the address has a confirmed one)
+    const by = a.role === 'owner' ? 'owner' : a.role === 'manager' ? 'manager' : 'super';
+    const serial = formatSerial(a.space.serial);
     h.afterAnswer(c, 'invitation email', async () => {
       if (!(await hitRateLimit(d.db, 'inviteEmailAddress', email, d.now(), d.rateLimits ?? RATE_LIMITS)).allowed) return;
-      await d.email.send(spaceInviteEmail(email, `${d.config.appOrigin}/manage`));
+      const ownName = await confirmedAccountName(d.db, email);
+      await d.email.send(spaceInviteEmail(email, `${d.config.appOrigin}/manage`, { serial, role, by, ownName }));
     });
     return c.json({ invite: inviteJson(invite) }, 202);
   });
@@ -2083,6 +2128,15 @@ export function registerSpaceRoutes(app: Hono<AppEnv, any, any>, h: RouteHelpers
         noNewClubs: user.no_new_clubs_at !== null,
       },
       spaces: spaces.map((s) => ({ id: s.space_id, name: s.space_name, role: s.role, deletedAt: s.deleted_at })),
+      // (the Clubs where their linked player plays without their being a member - "plays in, not a member": 2026-12-09)
+      rosterOnly: (await adminUserRosterOnly(db(c), user.id)).map((r) => ({
+        id: r.space_id,
+        name: r.space_name,
+        serial: formatSerial(r.serial),
+        playerName: r.player_name,
+        active: r.active === 1,
+        deletedAt: r.deleted_at,
+      })),
     });
   });
 
