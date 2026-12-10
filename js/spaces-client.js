@@ -964,8 +964,11 @@
         });
         if (!added.length) return { ok: true, added: [], already: already };
         if (state.players.length + added.length > ROSTER_MAX) return { ok: false, why: "full" };
+        // (on the board's list silently - 🏠 gone home, not here tonight: out of the Winner Stays line and out of the live
+        // 👥 Players sheet until searched there and brought back; 2026-12-09, the signed-in night test - C8: a roster
+        // player added here popped into the live Players sheet)
         added.forEach(function (n) {
-          state.players.push({ id: playerId(), name: n, voice: state.players.length % 6, playing: false, teamId: null, balls: 0 });
+          state.players.push({ id: playerId(), name: n, voice: state.players.length % 6, playing: false, teamId: null, balls: 0, away: true });
         });
         var ops = opsForDoc(STATE_KEY, st, state);
         // the day each was added, when the Club keeps none for the name yet

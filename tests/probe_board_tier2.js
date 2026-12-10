@@ -13,7 +13,7 @@
 //    board); the board's upper-right corner (the owner, 2026-12-09): 🔑 Sign in signed out, 👤 My account signed in,
 //    at every size, an icon alone on a phone (a fake accounts backend: /api/account/config, /me 401 or a user); the bar
 //    board's 🔑 Sign in a small icon;
-// 6. ❔ a tap on the 🕐 0/3 guest tag says what it means (nothing else happens), a tap on a rating number in ⇄ Switch
+// 6. ❔ a tap on the "🕐 Guest · 0/3 games" guest tag says what it means (nothing else happens), a tap on a rating number in ⇄ Switch
 //    Player says what it is (nobody sits in); nothing said until tapped;
 // and no page errors. Screenshots of each, when a folder is given.
 // Its own file server on 4810.   usage: node tests/probe_board_tier2.js [screenshot dir]
@@ -396,7 +396,7 @@ function board(o) {
         "poolMasterCounter.ratings.v1": JSON.stringify({ Bob: { rating: 418, gamesPlayed: 12, history: [] } })
       });
       const quiet = await page.evaluate(() => ({ tag: (document.querySelector(".bar-guest-tag") || {}).textContent, bubble: !!document.querySelector("#explain-bubble:not(.hidden)") }));
-      check("[phone 🍺] (Zed, a guest: \"🕐 0/3\" on his card - nothing more said)", quiet.tag === "🕐 0/3" && !quiet.bubble, quiet);
+      check("[phone 🍺] (Zed, a guest: \"🕐 Guest · 0/3 games\" on his card - nothing more said)", quiet.tag === "🕐 Guest · 0/3 games" && !quiet.bubble, quiet);
       const at = await page.evaluate(() => { const r = document.querySelector(".bar-guest-tag").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
       await page.touchscreen.tap(at.x, at.y);
       await sleep(400);

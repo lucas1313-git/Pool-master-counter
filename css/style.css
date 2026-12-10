@@ -15820,3 +15820,220 @@ body.bar-mode .bar-tools .bar-next:not(.hidden) {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* ==== At the table (2026-12-09, the signed-in night test - C5, C6, C7, C8) ==== */
+
+/* ✏️ a card's name, whole (js/app.js fitCardNames - C5: "Big Ed" showed as "Big", "Marc-André" as "Marc-A…"): one line
+   at the size it's given, or two lines broken between words - never cut, never broken inside a word */
+#app .player-panel.card-v2 .player-name.name-fit {
+  display: block;
+  -webkit-line-clamp: unset;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: clip;
+  word-break: normal;
+  overflow-wrap: normal;
+  line-height: 1.1;
+}
+#app .player-panel.card-v2 .player-name.name-fit.name-two-lines {
+  white-space: normal;
+  line-height: 1.05;
+}
+
+/* 👥 Teams on a phone (C5: Team B's + sat at y≈990, under a 390x844 screen): a compact card - the team's name, its
+   players as small chips, the big score, − and + side by side in its foot as on the 🍺 bar board - so both cards and
+   both + fit the screen, no scrolling */
+@media (max-width: 430px) {
+  #app.focus-mode .scoreboard.scoreboard-teams {
+    grid-template-rows: none;
+    grid-auto-rows: minmax(220px, 1fr);
+    gap: 8px;
+  }
+  #app.focus-mode .player-panel.card-v2.team-card {
+    gap: 4px;
+    padding: 8px 10px 10px;
+  }
+  #app.focus-mode .team-card > .team-card-members {
+    display: none;
+  }
+  #app.focus-mode .team-card .team-swap-row,
+  #app.focus-mode .team-card .team-credit-row {
+    gap: 6px;
+    margin: 0;
+  }
+  #app.focus-mode .team-card .team-swap-btn,
+  #app.focus-mode .team-card .team-credit-chip {
+    min-height: 36px;
+    padding: 2px 12px;
+    font-size: 15px;
+  }
+  #app.focus-mode .team-card .card-plus-zone {
+    margin-top: auto;
+    gap: 10px;
+    align-items: stretch;
+  }
+  #app.focus-mode .team-card .card-plus-zone .btn-ball.plus,
+  html[data-text-size] #app.focus-mode .team-card .card-plus-zone .btn-ball.plus {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 64px;
+    height: 64px;
+    padding: 0;
+    font-size: 2.6rem;
+    line-height: 1;
+  }
+  #app.focus-mode .team-card .card-plus-zone .btn-ball.card-minus {
+    flex: 0 0 34%;
+    width: auto;
+    height: 64px;
+    min-height: 64px;
+    border-radius: 14px;
+    border: 2px solid var(--text-dim);
+    font-size: 2.4rem;
+  }
+}
+
+/* (Credit's words say what the chips are for - a caption, smaller than the chips themselves: C8) */
+#app.focus-mode .team-card .team-credit-label {
+  flex: 1 0 100%;
+  font-size: clamp(14px, 3cqw, 20px);
+  font-weight: 600;
+  text-align: center;
+  line-height: 1.2;
+}
+
+/* ➖ a card's − with no win on it but a rack just played: faint, still there to ask "↩ Undo the last rack?" (C7) */
+.card-plus-zone .btn-ball.card-win-minus.is-empty,
+body.bar-mode .player-panel.card-v2 .bar-foot .bar-minus.is-empty {
+  opacity: 0.45;
+}
+
+/* ✏️ Fix a score at 390 px (C7: "Marc / - / Andr / é", a letter at a time): the name room of its own - broken only
+   between words; − score + go under it when the row is short of room */
+.fix-score-row {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+.fix-score-name {
+  flex: 1 1 9em;
+  overflow-wrap: normal;
+  word-break: normal;
+  hyphens: manual;
+}
+.fix-score-steps {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+.fix-score-where:empty {
+  display: none;
+}
+/* 🏠 Gone home: their own group, under the others */
+.fix-score-group {
+  margin: 8px 4px 0;
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--text-dim);
+}
+
+/* 👥 Players: "🏠 3 gone home - type a name to find them" under the list (C8) */
+.players-sheet-gone-note {
+  padding: 8px 6px;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--text-dim);
+  list-style: none;
+}
+
+/* ▶️ New game (C6): the game chips; the names full width, their few suggestions in the sheet's flow under the box -
+   Player 2 pushed down, never covered; ▶️ Start on top, Cancel last */
+/* (taller than a short screen with its chips and a list open: the card scrolls, nothing in it squeezed) */
+#quick-game-overlay .confirm-modal-card {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+#quick-game-overlay .confirm-modal-card > * {
+  flex-shrink: 0;
+}
+.quick-game-games {
+  margin: 4px 0 10px;
+  gap: 6px;
+}
+.quick-game-games .gs-chip {
+  min-height: 44px;
+  padding: 4px 12px;
+  font-size: 1rem;
+}
+#quick-game-overlay .quick-game-name-row {
+  display: block;
+}
+#quick-game-overlay .quick-game-name-row .name-autocomplete,
+#quick-game-overlay .quick-game-name-row input {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+}
+#quick-game-overlay .quick-game-name-row input {
+  min-height: 52px;
+  font-size: 1.15rem;
+}
+#quick-game-overlay .quick-game-name-row .name-autocomplete-list {
+  position: static;
+  max-height: none;
+  margin-top: 4px;
+  box-shadow: none;
+}
+.confirm-modal-actions.quick-game-actions {
+  flex-direction: column;
+}
+
+/* the board's top bar on one row (js/app.js fitBoardTopbar's levels - C8: it wrapped at 820 px and at A++) */
+.board-topbar.tb-tight {
+  column-gap: 6px;
+  padding-left: 8px;
+  padding-right: 8px;
+}
+.board-topbar.tb-tight > .quick-settings > .quick-settings-btn,
+.board-topbar.tb-tight > .board-show-all-btn,
+.board-topbar.tb-tight > .account-menu > .board-account-btn,
+.board-topbar.tb-tight > .board-signin {
+  padding: 4px 10px;
+  gap: 6px;
+}
+.board-topbar.tb-icons > .quick-settings > .quick-settings-btn .board-topbar-label,
+.board-topbar.tb-icons > .board-show-all-btn .board-topbar-label,
+.board-topbar.tb-icons > .account-menu > .board-account-btn .board-topbar-label,
+.board-topbar.tb-icons > .account-menu > .board-account-btn .quick-settings-caret,
+.board-topbar.tb-icons > .board-signin .board-topbar-label {
+  display: none;
+}
+.board-topbar.tb-icons > .quick-settings > .quick-settings-btn,
+.board-topbar.tb-icons > .board-show-all-btn,
+.board-topbar.tb-icons > .account-menu > .board-account-btn,
+.board-topbar.tb-icons > .board-signin {
+  min-width: 44px;
+  padding: 4px 8px;
+}
+.board-topbar.tb-tiny > .board-club-pick {
+  max-width: 150px;
+  font-size: 0.85rem;
+}
+.board-topbar.tb-tiny > .board-status {
+  flex-basis: 8em;
+  font-size: 0.95rem;
+}
+
+/* 🕐 "Guest · 0/3 games" on the bar board's card - one small line in the card's top corner, the name under it (C8) */
+body.bar-mode .player-panel.card-v2:has(.bar-guest-tag) {
+  padding-top: 40px;
+}
+body.bar-mode .player-panel.card-v2 .bar-guest-tag {
+  top: 8px;
+  white-space: nowrap;
+  max-width: calc(100% - 20px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
