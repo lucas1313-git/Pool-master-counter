@@ -9886,7 +9886,7 @@
       }
       li.appendChild(name);
       // (☁️ a player's device in a Club: the sheet reads - "Playing" as a plain tag, no button - E1, 2026-12-09)
-      if (p.playing) li.appendChild(clubText("span", "players-sheet-where cloud-view-show", T("players.playing")));
+      if (p.playing) li.appendChild(clubText("span", "players-sheet-playing-tag cloud-view-show", T("players.playing")));
       // (2026-12-08, the UX test: "Standby" read as "out" - with Winner Stays, a waiting player's button says what it
       // does - ⬆ Next up - and 🏠 Gone home takes them out of the line for the night, results kept; ↩ Back undoes it)
       var winnerStays = !teams && !quickCounterMode && !!state.currentGame.queueEnabled;
@@ -10658,7 +10658,14 @@
         .sort(function (a, b) { return b.joinedAt - a.joinedAt; });
       if (!fresh.length) return;
       var sp = fresh[0], key = sp.id + ":" + sp.joinedAt;
-      if (!cloudIsOnline() && deviceHasNothingToLose() && clubSeenList(CLUB_AUTO_PICKED_KEY).indexOf(key) === -1) {
+      // (a device that plays for a Club already has its Club: these memberships never switch it later - not once it's
+      // gone back to its own scoreboard, nor once a Club's data is cleared from it)
+      if (cloudIsOnline()) {
+        fresh.forEach(function (x) {
+          var k = x.id + ":" + x.joinedAt;
+          if (clubSeenList(CLUB_AUTO_PICKED_KEY).indexOf(k) === -1) clubSeenAdd(CLUB_AUTO_PICKED_KEY, k);
+        });
+      } else if (deviceHasNothingToLose() && clubSeenList(CLUB_AUTO_PICKED_KEY).indexOf(key) === -1) {
         clubSeenAdd(CLUB_AUTO_PICKED_KEY, key);
         chooseClub(sp.id, "");
         return;

@@ -15207,6 +15207,15 @@ body.cloud-view-only .cloud-view-show {
 body.cloud-view-only .club-team-badge {
   pointer-events: none;
 }
+/* the Players sheet's plain "Playing" on a player's device - a tag where the button was */
+.players-sheet-playing-tag {
+  align-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 2px solid var(--accent);
+  font-weight: 800;
+}
 /* the empty board on a player's device: who starts a game here */
 .cloud-waiting-hint {
   font-size: clamp(1.2rem, 3vw, 2rem);
