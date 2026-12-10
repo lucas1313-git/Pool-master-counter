@@ -42,6 +42,10 @@ export type ErrorCode =
   // 🚫 the super admin's brakes (2026-12-09): one Club waiting for approval per account; super managers aren't disabled
   | 'club_waiting'
   | 'cannot_disable'
+  // 🔔 the end of the evening (2026-12-09): a manager may not turn back on the results emails a player turned off
+  // herself; a player with no account can't be emailed by the Club
+  | 'player_choice'
+  | 'not_linked'
   // 🎱 virtual tables (2026-12-09 - docs/clubs-api.md "Tables"): a player Playing at another table; a board another
   // device scores now (or that ended); the same rack already scored on another device (C1.2)
   | 'player_at_other_table'

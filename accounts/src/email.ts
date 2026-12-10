@@ -11,7 +11,23 @@
 import type { Config, EnvVars } from './config.ts';
 
 export interface EmailMessage {
-  kind: 'verify-email' | 'reset-password' | 'manager-request' | 'space-invite' | 'invite-request' | 'passkey-added' | 'club-flags' | 'player-email-confirm' | 'player-email-notice' | 'starter-named' | 'club-waiting';
+  kind:
+    | 'verify-email'
+    | 'reset-password'
+    | 'manager-request'
+    | 'space-invite'
+    | 'invite-request'
+    | 'passkey-added'
+    | 'club-flags'
+    | 'player-email-confirm'
+    | 'player-email-notice'
+    | 'starter-named'
+    | 'club-waiting'
+    // 🌙 the end of the evening (2026-12-09): a Club's night results, a player's own night, the daily digest of changes
+    // to a player's record - src/nights.ts, src/record-changes.ts
+    | 'night-results'
+    | 'night-player'
+    | 'record-digest';
   to: string;
   subject: string;
   text: string;
@@ -463,6 +479,8 @@ const FLAG_WORDS: Readonly<Record<string, string>> = {
   voids_of_others: "games taken back by someone who didn't record them",
   identity_changes: 'players merged or contact details changed',
   starter_new_names: 'a game starter added more than 5 new names in one night',
+  // (2026-12-09, the end of the evening: "🚩 This is wrong" on a line of "Changes to my record" - src/record-changes.ts)
+  player_disputes: 'a player says a change to their record is wrong',
 };
 
 /**
@@ -538,6 +556,111 @@ export function clubWaitingEmail(to: string, link: string, serial: string | null
     subject: 'A new Club is waiting for your approval - Pool Master Counter',
     text: `${GREETING}\n\n${lines.join('\n\n')}\n\n${link}\n\n${after}\n\nPool Master Counter`,
     html: layout(title, GREETING, lines, 'Open All Clubs', link, after),
+    link,
+  };
+}
+
+// ---- 🌙 the end of the evening (2026-12-09, the signed-in night test: End night closed nothing and the server never
+// emailed results - the owner's D1.2, D3.2, D4) ----
+// Only numbers the server counted, the Club's number and links: never a Club's name, a player's or a manager's name,
+// a reason someone typed - anyone can make a Club called anything, and these go to real players' addresses. The names
+// are on the signed-in pages the links open.
+
+/** A pool day as the sessions keep it ("2026-12-08") - or nothing when it isn't one (never anything typed). */
+function dayText(day: string | null): string {
+  return day && /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : '';
+}
+function plural(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/** What a player did in one night, as the server counted it (src/nights.ts nightPlayers). */
+export interface NightNumbers {
+  games: number;
+  wins: number;
+  losses: number;
+  racesWon: number;
+  ratingBefore: number | null;
+  ratingAfter: number | null;
+  bestStreak: number;
+}
+
+/** "7 games, 4 won - 3 lost, 1 race won, rating 412 → 431, best streak 3" */
+export function nightNumbersText(n: NightNumbers): string {
+  const parts = [`${plural(n.games, 'game', 'games')}, ${n.wins} won - ${n.losses} lost`];
+  if (n.racesWon > 0) parts.push(plural(n.racesWon, 'race won', 'races won'));
+  if (n.ratingBefore !== null && n.ratingAfter !== null) parts.push(`rating ${Math.round(n.ratingBefore)} → ${Math.round(n.ratingAfter)}`);
+  if (n.bestStreak > 1) parts.push(`best streak ${n.bestStreak}`);
+  return parts.join(', ');
+}
+
+/**
+ * 📧 "Email the night's results" (D1.2): a Club's night, to its players who get it (🔔 report) - the night's own counts
+ * and, for someone who played, theirs. The link opens the night on the management page (a member of the Club), or the
+ * player's own last night on their account page.
+ */
+export function nightResultsEmail(
+  to: string,
+  link: string,
+  night: { serial: string | null; day: string | null; games: number; players: number; mine: NightNumbers | null },
+): EmailMessage {
+  const club = `Club № ${night.serial ?? '(no number)'}`;
+  const day = dayText(night.day);
+  const title = `The night's results at ${club}`;
+  const lines = [
+    `The night${day ? ` of ${day}` : ''} at ${club} is in: ${plural(night.games, 'game', 'games')}, ${plural(night.players, 'player', 'players')}.`,
+    ...(night.mine ? [`Your night: ${nightNumbersText(night.mine)}.`] : []),
+    'Sign in to see every game and the standings.',
+  ];
+  const after = "You get this because you play in this Club and its results come by email: turn it off on your account page, or ask the Club's owner.";
+  return {
+    kind: 'night-results',
+    to,
+    subject: `The night's results at ${club} - Pool Master Counter`,
+    text: `${GREETING}\n\n${lines.join('\n\n')}\n\nSee the results:\n${link}\n\n${after}\n\nPool Master Counter`,
+    html: layout(title, GREETING, lines, 'See the results', link, after),
+    link,
+  };
+}
+
+/**
+ * 🌙 "Your night at Club № C-000001" (D3.2): to a player linked to an account, once a night, when the Club's night ends
+ * (🌙 Close the night, or the 5 a.m. boundary). Their numbers only; the opt-out on their account page.
+ */
+export function nightPlayerEmail(to: string, link: string, optOut: string, night: { serial: string | null; day: string | null } & NightNumbers): EmailMessage {
+  const club = `Club № ${night.serial ?? '(no number)'}`;
+  const day = dayText(night.day);
+  const title = `Your night at ${club}`;
+  const lines = [`Your night at ${club}${day ? ` (${day})` : ''}: ${nightNumbersText(night)}.`];
+  const after = `We send this after each night you play. Turn it off on your account page: ${optOut}`;
+  return {
+    kind: 'night-player',
+    to,
+    subject: `Your night at ${club} - Pool Master Counter`,
+    text: `${GREETING}\n\n${lines.join('\n\n')}\n\nSee it:\n${link}\n\n${after}\n\nPool Master Counter`,
+    html: layout(title, GREETING, lines, 'See my night', link, after),
+    link,
+  };
+}
+
+/**
+ * "Changes to your record" (D4): once a day at most, what changed on the player's record since the last one - counts in
+ * our own words and the Clubs' numbers. Who did it, and "🚩 This is wrong", on the account page.
+ */
+export function recordDigestEmail(to: string, link: string, digest: { counts: string[]; serials: string[] }): EmailMessage {
+  const title = 'Changes to your record';
+  const clubs = digest.serials.slice(0, 20);
+  const lines = [
+    `Since the last email: ${digest.counts.join(', ')}${clubs.length ? ` - in ${clubs.length === 1 ? 'Club' : 'Clubs'} № ${clubs.join(', ')}` : ''}.`,
+    "Sign in to see each change and who made it. If one isn't right, press 🚩 This is wrong.",
+  ];
+  const after = 'You get this at most once a day, only when something changed. Turn it off on your account page.';
+  return {
+    kind: 'record-digest',
+    to,
+    subject: 'Changes to your record - Pool Master Counter',
+    text: `${GREETING}\n\n${lines.join('\n\n')}\n\n${link}\n\n${after}\n\nPool Master Counter`,
+    html: layout(title, GREETING, lines, 'See the changes', link, after),
     link,
   };
 }

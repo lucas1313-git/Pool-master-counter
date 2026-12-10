@@ -13689,6 +13689,105 @@ body.bar-mode .player-panel.card-v2 .player-name-text::after {
 }
 .end-night-table td.is-up { color: #2ecc71; }
 .end-night-table td.is-down { color: var(--danger); }
+/* 🏛 the Club's night: its name and dates first, the note under it (js/app.js reportClubTitle / reportClubNote) */
+.end-night-club {
+  font-size: 1.1rem;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+/* 🌙 Tonight in the Club: close, email, CSV, and each game's "Change winner…" / "Take back…" (js/app.js tonightPanel)
+   - sized for the table, its buttons wrapping on a phone */
+.end-night-tonight {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+}
+.end-night-tonight-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.end-night-games {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.end-night-games li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+.end-night-game-text {
+  flex: 1 1 12em;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.end-night-games .btn {
+  min-height: 40px;
+  padding: 6px 12px;
+}
+/* ✏️ "Change winner…" and 📧 Email Report's recipients: a popup of boxes over the sheet (js/app.js) */
+.tonight-change-overlay,
+.report-recipients-overlay {
+  z-index: 3000;
+}
+.tonight-change-overlay .confirm-modal-card,
+.report-recipients-overlay .confirm-modal-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: left;
+  max-height: 85vh;
+  overflow-y: auto;
+}
+.tonight-change-overlay input[type="text"] {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 44px;
+  font-size: 1rem;
+}
+.report-recipients-overlay .gs-toggle,
+.tonight-change-overlay .gs-toggle {
+  overflow-wrap: anywhere;
+}
+/* 🔔 report on each 📇 Contact sheet row (js/app.js contactSheetReportToggle) */
+.contact-sheet-report {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.contact-sheet-report-btn[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.contact-sheet-report-hint {
+  font-size: 0.85rem;
+  color: var(--text-dim);
+}
+/* 👤 My account's dot: a change to my record not seen yet (js/app.js renderAccountNotices) */
+.account-menu-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-left: 4px;
+  border-radius: 50%;
+  background: var(--danger);
+  vertical-align: top;
+}
+.account-menu-panel .account-menu-night {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
 .history-score {
   font-variant-numeric: tabular-nums;
 }

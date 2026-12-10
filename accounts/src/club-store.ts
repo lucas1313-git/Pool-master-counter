@@ -301,13 +301,16 @@ export interface RosterRow {
   /** the role here of the account linked to this player, when it's a member (/manage's one Players list - 2026-12-09) */
   member_role: SpaceRole | null;
   member_user_id: string | null;
+  /** 🔔 the Club's night results by email (migration 0018): NULL on for the nights they play, 0 off, 1 on - and who set it */
+  report_email: number | null;
+  report_email_by: 'player' | 'manager' | null;
 }
 
 // (declined places are off the roster for good - kept only so the games recorded while they waited never count)
 const ROSTER_SELECT = `SELECT cp.player_id, cp.name, cp.active, cp.added_at, p.display_name, p.user_id, p.email_norm, p.phone_norm,
     r.rating, r.games AS rating_games,
     (p.user_id IS NOT NULL AND EXISTS (SELECT 1 FROM space_members am WHERE am.space_id = cp.space_id AND am.user_id = p.user_id)) AS account_member,
-    cp.pending_since, cp.left_at, mr.role AS member_role, mr.user_id AS member_user_id
+    cp.pending_since, cp.left_at, mr.role AS member_role, mr.user_id AS member_user_id, cp.report_email, cp.report_email_by
   FROM club_players cp JOIN players p ON p.id = cp.player_id LEFT JOIN player_ratings r ON r.player_id = cp.player_id
   LEFT JOIN space_members mr ON mr.space_id = cp.space_id AND mr.user_id = p.user_id`;
 
@@ -956,6 +959,8 @@ export interface GameRow {
   held: HeldKind | null;
   import_id: string | null;
   time_zone: string | null;
+  /** ✏️ the game a "Change winner…" replaced with this corrected copy (migration 0018) */
+  corrected_from: string | null;
   /** Its session's day (a 'day' session's pool day), when it has one. */
   session_day: string | null;
   // (2026-12-09, migration 0017: its 🎱 virtual table, and its rack number in its race)
@@ -966,7 +971,7 @@ export interface GameRow {
 const GAME_COLUMNS = `g.id, g.space_id, g.session_id, g.client_id, g.played_at, g.ord, g.game_type, g.game_label, g.unit, g.target,
   g.is_team, g.rotating, g.race_id, g.race_target, g.won_race, g.race_count, g.mvp_player_id, g.duration_ms, g.balls_left,
   g.points_gap, g.skunk, g.weight, g.source, g.details, g.counted, g.recorded_at, g.voided_at,
-  g.recorded_by, g.voided_by, g.void_reason, g.void_role, g.held, g.import_id, g.time_zone, g.table_id, g.rack_no,
+  g.recorded_by, g.voided_by, g.void_reason, g.void_role, g.held, g.import_id, g.time_zone, g.corrected_from, g.table_id, g.rack_no,
   (SELECT gss.day FROM club_sessions gss WHERE gss.id = g.session_id) AS session_day`;
 
 export async function findGame(db: SqlDatabase, spaceId: string, gameId: string): Promise<GameRow | null> {
@@ -1190,7 +1195,7 @@ export async function voidGame(
  * when the rules say so (gameCountsSql: in a ⏳ Club, or ⏳ held, it still doesn't), its players' moves worked out
  * afresh by settleRatings; each player gets a "Changes to my record" line. False when not allowed or not voided.
  */
-export async function restoreGame(db: SqlDatabase, input: { spaceId: string; gameId: string; actor: Actor; now: number; role: VoidRole }): Promise<boolean> {
+export async function restoreGame(db: SqlDatabase, input: { spaceId: string; gameId: string; actor: Actor; now: number; role: VoidRole; reason?: string | null }): Promise<boolean> {
   const { spaceId, gameId, actor, now } = input;
   const allowed = `EXISTS (SELECT 1 FROM games rg WHERE rg.id = ?2 AND rg.space_id = ?1 AND rg.voided_at IS NOT NULL) AND ${live(1)} AND ${authority(1, 3, 4, ['owner'])}`;
   const results = await db.batch([
@@ -1198,9 +1203,9 @@ export async function restoreGame(db: SqlDatabase, input: { spaceId: string; gam
     db
       .prepare(
         `INSERT INTO record_changes (player_id, space_id, game_id, kind, actor_user_id, role, reason, created_at)
-         SELECT gp.player_id, ?1, ?2, 'restored', ?3, ?6, NULL, ?5 FROM game_players gp WHERE gp.game_id = ?2 AND ${allowed}`,
+         SELECT gp.player_id, ?1, ?2, 'restored', ?3, ?6, ?7, ?5 FROM game_players gp WHERE gp.game_id = ?2 AND ${allowed}`,
       )
-      .bind(spaceId, gameId, actor.userId, sm(actor), now, input.role),
+      .bind(spaceId, gameId, actor.userId, sm(actor), now, input.role, input.reason ?? null),
     db
       .prepare(`UPDATE games SET voided_at = NULL, voided_by = NULL, void_reason = NULL, void_role = NULL WHERE id = ?2 AND space_id = ?1 AND ${allowed}`)
       .bind(spaceId, gameId, actor.userId, sm(actor)),
@@ -1352,9 +1357,11 @@ export interface VoidRequestRow {
   created_at: number;
   decided_by: string | null;
   decided_at: number | null;
+  /** ✏️ a change of winner asked for (migration 0018): JSON { winners: [ids], losers: [ids] }; null for a take-back */
+  correction: string | null;
 }
 
-const REQUEST_COLUMNS = 'r.id, r.space_id, r.game_id, r.requested_by, r.requester_role, r.needs, r.reason, r.status, r.created_at, r.decided_by, r.decided_at';
+const REQUEST_COLUMNS = 'r.id, r.space_id, r.game_id, r.requested_by, r.requester_role, r.needs, r.reason, r.status, r.created_at, r.decided_by, r.decided_at, r.correction';
 
 /**
  * Asks for take-backs someone else has to allow (a manager's of a game not his own or not today's: the owner's; a game
@@ -1363,7 +1370,17 @@ const REQUEST_COLUMNS = 'r.id, r.space_id, r.game_id, r.requested_by, r.requeste
  */
 export async function requestVoids(
   db: SqlDatabase,
-  input: { spaceId: string; gameIds: string[]; actor: Actor; role: 'manager' | 'starter'; needs: 'manager' | 'owner'; reason: string; now: number },
+  input: {
+    spaceId: string;
+    gameIds: string[];
+    actor: Actor;
+    role: 'manager' | 'starter';
+    needs: 'manager' | 'owner';
+    reason: string;
+    now: number;
+    /** ✏️ a change of winner asked for instead of a take-back (one game): JSON { winners, losers } - 2026-12-09 */
+    correction?: string | null;
+  },
 ): Promise<string[]> {
   const rows = [...new Set(input.gameIds)].map((g) => ({ id: newId(), g }));
   if (!rows.length) return [];
@@ -1372,14 +1389,24 @@ export async function requestVoids(
     statements.push(
       db
         .prepare(
-          `INSERT INTO game_void_requests (id, space_id, game_id, requested_by, requester_role, needs, reason, status, created_at)
-           SELECT json_extract(j.value, '$.id'), ?2, json_extract(j.value, '$.g'), ?3, ?4, ?5, ?6, 'pending', ?7
+          `INSERT INTO game_void_requests (id, space_id, game_id, requested_by, requester_role, needs, reason, status, created_at, correction)
+           SELECT json_extract(j.value, '$.id'), ?2, json_extract(j.value, '$.g'), ?3, ?4, ?5, ?6, 'pending', ?7, ?9
            FROM json_each(?1) AS j
            WHERE EXISTS (SELECT 1 FROM games g WHERE g.id = json_extract(j.value, '$.g') AND g.space_id = ?2 AND g.voided_at IS NULL)
              AND ${live(2)} AND ${authority(2, 3, 8, [input.role])}
            ON CONFLICT DO NOTHING`,
         )
-        .bind(JSON.stringify(rows.slice(i, i + VOID_CHUNK)), input.spaceId, input.actor.userId, input.role, input.needs, input.reason, input.now, sm(input.actor)),
+        .bind(
+          JSON.stringify(rows.slice(i, i + VOID_CHUNK)),
+          input.spaceId,
+          input.actor.userId,
+          input.role,
+          input.needs,
+          input.reason,
+          input.now,
+          sm(input.actor),
+          input.correction ?? null,
+        ),
     );
   }
   await db.batch(statements);
@@ -1432,39 +1459,7 @@ export async function declineVoidRequest(db: SqlDatabase, input: { spaceId: stri
   return changes(r) >= 1;
 }
 
-// ---- "Changes to my record" (finding D4) ----
-
-export interface RecordChangeRow {
-  id: number;
-  kind: 'voided' | 'restored';
-  created_at: number;
-  role: string | null;
-  reason: string | null;
-  game_id: string;
-  played_at: number;
-  space_id: string;
-  club_name: string;
-  serial: number | null;
-  actor_user_id: string | null;
-  actor_name: string | null;
-  actor_email: string | null;
-}
-
-/** A player's lines since `since` (theirs, and those of players merged into them), newest first, in live Clubs. */
-export async function recordChanges(db: SqlDatabase, playerId: string, since: number, limit: number): Promise<RecordChangeRow[]> {
-  const { results } = await db
-    .prepare(
-      `SELECT rc.id, rc.kind, rc.created_at, rc.role, rc.reason, rc.game_id, g.played_at, rc.space_id, s.name AS club_name, s.serial,
-         rc.actor_user_id, u.name AS actor_name, u.email AS actor_email
-       FROM record_changes rc JOIN games g ON g.id = rc.game_id JOIN spaces s ON s.id = rc.space_id AND s.deleted_at IS NULL
-       LEFT JOIN users u ON u.id = rc.actor_user_id
-       WHERE (rc.player_id = ?1 OR rc.player_id IN (SELECT m.id FROM players m WHERE m.merged_into = ?1)) AND rc.created_at >= ?2
-       ORDER BY rc.created_at DESC, rc.id DESC LIMIT ?3`,
-    )
-    .bind(playerId, since, limit)
-    .all<RecordChangeRow>();
-  return results;
-}
+// ---- "Changes to my record" (finding D4 - the player's own list: src/record-changes.ts) ----
 
 /** What a take-back or a put-back left on a game, per (game, kind, time) - the Activity's words for game_voided / game_restored. */
 export async function gameChanges(db: SqlDatabase, gameIds: string[]): Promise<Array<{ game_id: string; kind: string; created_at: number; role: string | null; reason: string | null }>> {

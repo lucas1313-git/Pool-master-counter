@@ -478,7 +478,20 @@ set through an emailed reset link. A site manager needs it (security review 2026
 |---|---|
 | `games.held`, `void_reason`, `void_role`, `time_zone` | (new columns) ⏳ `late` / `burst` / `import` while a game waits for the Club's owner (counted for nothing - `gameCountsSql`, `gameShownSql`); a take-back's reason (1-200 characters, or a code: `board:undo`...) and the role of whoever did it; the recording device's time zone (its pool day, for a take-back the same day) |
 | `game_void_requests` | a take-back waiting for someone allowed to decide it (a game starter's: a manager; a manager's: the owner): the game, who asked, in what role, why, `needs`, `status` (`pending` / `approved` / `declined` / `closed`); one open per game |
-| `record_changes` | "Changes to my record" (D4): one row per player of a game taken back or put back - the Club, the game, who, in what role, why, when (GET /players/me/changes: the last 60 days) |
+| `record_changes` | "Changes to my record" (D4): one row per player of a game taken back or put back - the Club, the game, who, in what role, why, when (GET /players/me/changes: the last 60 days). Rebuilt by 0018 (below) |
+
+`migrations/0018_night_results.sql` (2026-12-09, the end of the evening - docs/clubs-api.md, src/nights.ts):
+
+| Table / column | Holds |
+|---|---|
+| `record_changes` (rebuilt) | every kind of "Changes to my record": `voided`, `restored`, `edited`, `backdated`, `rating_jump`, `roster_added`, `roster_removed`, `merged`, `unmerged`, `renamed`; `game_id` may be NULL; `ref_id` (the corrected copy, the rename, the merge, the backup) and `amount` (a rating move, a backup's games) |
+| `record_disputes` | "🚩 This is wrong": one per line and account - the `player_disputes` flag |
+| `account_email_prefs` | an account's "Your night at" and digest emails on/off, when it last looked at its changes (the dot), what the last digest covered |
+| `club_players.report_email`, `report_email_by` | 🔔 the Club's night results by email for a linked player: NULL on for the nights they play, 0 off, 1 on - set by the player or a manager |
+| `night_results` | "Your night at Club № …": one row per night and linked player, made when the night closes, `sent_at` / `skipped` |
+| `night_mail` | the Club-wide results email of a night: how many times, the last when and by whom (once in 10 minutes) |
+| `night_changes` | what changed after a night was closed (reopened, a game added, taken back, put back, its winner changed) - who, why |
+| `games.corrected_from`, `game_void_requests.correction` | ✏️ Change winner: the game a corrected copy replaced; the sides a change asked for |
 
 `migrations/0017_club_tables.sql` (2026-12-09, 🎱 virtual tables - docs/clubs-api.md "Tables"): `club_tables` (a Club's
 table: its number - the lowest free among its live tables -, pool day and time zone, the device and account scoring it,
@@ -601,6 +614,13 @@ adds nullable columns, two tables and a trigger that leaves today's games alone)
 site (manage.html, account.html, verify-email.html, js/spaces-client.js). Nothing links an account to a player by
 itself from (2) on: a player who expected it sees "🔗 Is this you?" on the account page once (3) is out.
 
+**The end of the evening (0018, 2026-12-09)** - (1) `npx wrangler d1 migrations apply DB --remote` **before** deploying:
+the new code reads `record_changes`' new columns, `club_players.report_email` and the new tables on every Club roster,
+game and "Changes to my record" query (the migration rebuilds `record_changes` with its rows, and only adds the rest);
+(2) `npx wrangler deploy` - it brings the second cron trigger (`47 * * * *`, hourly: the nights closed at their 5 a.m.,
+"Your night at" emails, record digests); (3) the site (the board's Day Report and 🌙 End night, manage.html,
+account.html).
+
 **Look-alike names (0016, 2026-12-09)** - (1) `npx wrangler d1 migrations apply DB --remote` **before** deploying: the new
 code writes `name_skel` with every player and roster name (the migration only adds nullable columns and triggers);
 (2) `npx wrangler deploy` - the existing rows' skeletons fill in that night (or at the first 👥 Every player search);
@@ -641,6 +661,13 @@ migrations/0012_player_identity.sql  🔐 a player's identity (2026-12-09): rost
                            their trigger), contact changes waiting for their link, "Is this you?" link requests
 src/player-identity.ts     their SQL and Activity lines (masked contact changes, roster requests, links)
 src/identity-routes.ts     their routes (/players/email/confirm, /players/requests, claim, roster requests, leave)
+migrations/0018_night_results.sql  🌙 the end of the evening (2026-12-09): record changes of every kind, disputes,
+                           email preferences, night results, the night's later changes, a winner's correction
+src/nights.ts              a night's numbers, closing it (by hand, at 5 a.m.), "Your night at" and the Club's results
+                           emails, the night's later changes, ✏️ Change winner, 🔔 report, "Your last night"
+src/night-routes.ts        their routes (/spaces/:id/sessions/:sid/night|email, /players/me/nights|notices|emails|changes...)
+src/night-events.ts        session_closed / reopened, night_emailed, game_winner_changed, record_disputed in words
+src/record-changes.ts      "Changes to my record": the lines, the list, 🚩 This is wrong, the daily digest
 migrations/0007_passkeys.sql  passkeys and their challenges
 src/passkeys.ts            🔑 passkey routes (/passkeys...) around @simplewebauthn/server - docs/passkeys.md
 src/passkey-store.ts       their SQL: credentials (the cap, the counter's compare-and-set), single-use challenges

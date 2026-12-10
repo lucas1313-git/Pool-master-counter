@@ -954,6 +954,16 @@ Not part of the app - helpers for testing and for running this machine's own cop
   whose game and why); the owner's rack, synced to her board, taken back with the card's − is a request for a manager
   ("A manager of Gus Bar was asked…", the game still counted), listed on the owner's /manage under "↩ Take-backs asked
   for" - one tap on Take back voids it; no page errors. `node tests/probe_starter_void.js`.
+- **probe_night.js** — 🌙 the end of the evening (2026-12-09, the owner's B3, D1-D5), against the real accounts backend
+  on 5990 (NIGHT_PORT, 5980-5999): 🌙 End night is the Club's night ("🏛 Le Bar du Coin · C-000001 - the night of …",
+  standings from the Club's games, "1 game on this device isn't in the Club yet" while a rack waits) and a game taken
+  back on /manage is gone from it and the Day Report (its title, "Results by matchup") at the next opening; 📇 🔔 report
+  per row, 📧 Email Report's boxes and "Email me a copy" (players in bcc=); the ✏️ popup writes no manual rating for an
+  email; Change winner… (the game taken back, its corrected copy counted); 📧 the night's results by the server (no
+  names); /manage's 🌙 Tonight - Close the night, Paul's "Your night at Club № …", a put-back then needs a reason; Paul's
+  👤 dot and 🌙 Your last night, /account's last night, 🧾 Changes to my record with 🚩 This is wrong, the night email
+  turned off; ☰ Menu › 📝 Today's report and #day-report bring the panel on the screen; no page errors. ~2 min.
+  `node tests/probe_night.js`.
 - **probe_merge_safety.js** — 🔀 safe player merges on 🛠 Manage Clubs (2026-12-09, the signed-in night test: a manager
   merged the owner's player into his own), against the real accounts backend on 5800 (MERGE_PORT, 5800-5819): the
   owner's Merge… starts with no player picked, shows both players' games, rating and Clubs, asks a second time naming

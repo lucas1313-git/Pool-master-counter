@@ -31,6 +31,8 @@ import { msToTs } from './club-validate.ts';
 
 /** Games walked per call by default (each read once; only those that need it are worked out again). */
 export const SETTLE_BUDGET = 20_000;
+/** A game moving a player more than this many points is a line of their "Changes to my record" (2026-12-09, D4). */
+export const RATING_JUMP_POINTS = 50;
 const PAGE = 500;
 const WRITE_CHUNK = 400;
 const MAX_ROUNDS = 6;
@@ -268,6 +270,21 @@ export async function settleRatings(db: SqlDatabase, now: number, budget = SETTL
              WHERE game_players.game_id = json_extract(j.value, '$.i') AND game_players.player_id = json_extract(j.value, '$.p')`,
           )
           .bind(JSON.stringify(pass.updates.slice(i, i + WRITE_CHUNK))),
+      );
+    }
+    // (2026-12-09, the end of the evening - the owner's D4: "rating moves over 50 points at once" go on the player's
+    // "Changes to my record" - src/record-changes.ts: once per game and player, written with the move itself)
+    const jumps = pass.updates.filter((u) => Math.abs(u.d) > RATING_JUMP_POINTS);
+    for (let i = 0; i < jumps.length; i += WRITE_CHUNK) {
+      statements.push(
+        db
+          .prepare(
+            `INSERT INTO record_changes (player_id, space_id, game_id, kind, actor_user_id, role, reason, ref_id, amount, created_at)
+             SELECT json_extract(j.value, '$.p'), g.space_id, g.id, 'rating_jump', NULL, NULL, NULL, NULL, json_extract(j.value, '$.d'), ?2
+             FROM json_each(?1) AS j JOIN games g ON g.id = json_extract(j.value, '$.i')
+             WHERE NOT EXISTS (SELECT 1 FROM record_changes rc WHERE rc.game_id = g.id AND rc.kind = 'rating_jump' AND rc.player_id = json_extract(j.value, '$.p'))`,
+          )
+          .bind(JSON.stringify(jumps.slice(i, i + WRITE_CHUNK).map((u) => ({ i: u.i, p: u.p, d: u.d }))), now),
       );
     }
     // the dirty marks read are dealt with; a walk cut short leaves the players still affected (and the dirty ones it

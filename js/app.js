@@ -466,6 +466,31 @@
     panel.scrollIntoView({ behavior: smoothOrInstant(), block: "start" });
   }
 
+  // 📝 Today's report, from ☰ Menu and the #day-report address (2026-12-09, the signed-in night test, D5: the menu
+  // stayed over the board and the panel wasn't brought into view): the menu closed, the panel unfolded and on the
+  // screen - put there again once the page has settled (a Club's board redrawn meanwhile, the menu's history steps
+  // back), unless the hand moved the page first.
+  function showDayReportPanel() {
+    closeBoardMenu();
+    var panel = document.getElementById("day-notes-panel");
+    expandAndScrollToPanel("day-notes-panel", "btn-toggle-day-notes-panel");
+    settlePanelInView(panel);
+  }
+  function settlePanelInView(panel) {
+    if (!panel) return;
+    var moved = false;
+    var mine = function () { moved = true; };
+    ["wheel", "touchstart", "keydown"].forEach(function (ev) { window.addEventListener(ev, mine, { once: true, passive: true }); });
+    [400, 1100, 2200].forEach(function (ms, i) {
+      setTimeout(function () {
+        if (!moved && !panel.classList.contains("collapsed") && panel.offsetParent !== null && Math.abs(panel.getBoundingClientRect().top) > 4) {
+          panel.scrollIntoView({ block: "start" });
+        }
+        if (i === 2) ["wheel", "touchstart", "keydown"].forEach(function (ev) { window.removeEventListener(ev, mine); });
+      }, ms);
+    });
+  }
+
   // The Player Stats page's minimal section chips (see
   // #player-page-panel-chips) - same "compact control, separate
   // full-width detail below, click toggles + scrolls to it, non-
@@ -4227,6 +4252,7 @@
   var btnRecoverCancel = document.getElementById("btn-recover-cancel");
   var btnResetSessionTournament = document.getElementById("btn-reset-session-tournament");
   var ratingEditTargetName = null;
+  var ratingEditShownRating = ""; // (the rating the ✏️ popup opened with: written as a manual one only once changed)
 
   var confirmModalOverlay = document.getElementById("confirm-modal-overlay");
   var confirmModalMessage = document.getElementById("confirm-modal-message");
@@ -9176,7 +9202,7 @@
           { icon: "🕘", key: "menu.recentGames", feature: "recentGames", run: panel("history-panel") }
         ] },
         { icon: "📝", key: "menu.dayReport", children: [
-          { icon: "📝", key: "menu.todaysReport", feature: "dayReport", run: panel("day-notes-panel") },
+          { icon: "📝", key: "menu.todaysReport", feature: "dayReport", run: showDayReportPanel },
           { icon: "🗂️", key: "menu.pastReports", feature: "dayReport", run: panel("report-archive-panel") },
           { icon: "🧊", key: "menu.night3d", feature: "night3d", run: panel("night-3d-panel") }
         ] },
@@ -9459,10 +9485,20 @@
   // archives tonight's report (computeReportImageData files it under the
   // pool day).
   var endNightOverlay = document.getElementById("end-night-overlay");
+  var endNightDay = null; // the pool day the sheet shows (🏛 its Club's night drawn again once read - clubNightRedraw)
   function openEndNight() {
     closeBoardMenu();
-    var day = reportDayStr();
-    var data = computeDayReportData(day);
+    endNightDay = reportDayStr();
+    // (🏛 a Club's night read again at each opening: a game taken back on /manage is gone from it - B3)
+    if (clubNightSpace()) clubNightLoad(endNightDay, true);
+    renderEndNight();
+    endNightOverlay.classList.remove("hidden");
+    var data = reportData(endNightDay);
+    trackAction("night_ended", function () { return { count: data.games.length, players_count: data.players.length }; });
+  }
+  function renderEndNight() {
+    var day = endNightDay || reportDayStr();
+    var data = reportData(day);
     if (data.players.length) computeReportImageData(day);
     var body = document.getElementById("end-night-body");
     body.innerHTML = "";
@@ -9473,8 +9509,19 @@
       body.appendChild(el);
       return el;
     };
+    // 🏛 "Le Bar du Coin · C-000001 - the night of Tue Dec 8 → Wed Dec 9", and the line under it (games this device
+    // has that the Club hasn't; the Club being read; out of reach)
+    if (data.club) {
+      add("end-night-line end-night-club", reportClubTitle(data));
+      if (reportClubNote(data)) add("gs-note end-night-club-note", reportClubNote(data));
+    }
+    // (being read again from the Club - what's shown meanwhile is the night as last read)
+    var entry = data.club ? clubNights[data.club.id + "|" + day] : null;
+    body.setAttribute("data-club-reading", entry && entry.loading ? "1" : "0");
     var leagueNights = leagueNightsOn(day);
-    if (!data.players.length && !data.tournaments.length && !leagueNights.length) {
+    if (data.clubLoading) {
+      // (the Club's night on its way: said under the title - nothing else to show yet)
+    } else if (!data.players.length && !data.tournaments.length && !leagueNights.length) {
       add("gs-note", T("endNight.nothing"));
     } else if (data.players.length || data.tournaments.length) {
       var games = data.games.length;
@@ -9517,23 +9564,292 @@
       rep.groups.forEach(function (g) { add("end-night-line end-night-league-score", g.score); });
       if (rep.top.length) add("end-night-mvp", T("endNight.leagueBest", { name: rep.top[0].name, won: rep.top[0].won, lost: rep.top[0].lost }));
     });
+    // 🏛 Tonight in the Club: close it, email its results, its CSV, a game's winner changed or taken back (D1)
+    if (data.club && data.session && clubWrites()) body.appendChild(tonightPanel(day, data));
     document.getElementById("btn-end-night-share").disabled = !data.players.length && !data.tournaments.length && !leagueNights.length;
     // (the picture card is the board's night - none for a league night alone)
     var pictureRow = document.querySelector("#end-night-overlay .end-night-picture");
     if (pictureRow) pictureRow.classList.toggle("hidden", !data.players.length);
-    endNightOverlay.classList.remove("hidden");
-    trackAction("night_ended", function () { return { count: data.games.length, players_count: data.players.length }; });
   }
   function closeEndNight() {
     endNightOverlay.classList.add("hidden");
   }
+
+  // ---- 🌙 Tonight in the Club (2026-12-09, the signed-in night test, D1: End night closed nothing, the server never
+  // emailed the results) - the board's part of the "Tonight" panel /manage's Club page has too, for the Club's owner,
+  // its managers and its 🎱 game starters (clubWrites):
+  // 1. 🌙 Close the night: the Club's day session ended (POST .../sessions/:sid/update { endedAt }) - the server then
+  //    emails each player's own night to them - and tonight's 🕐 guests sent home (barGuestsSendHome). Changes made
+  //    after it need a reason, and are listed here.
+  // 2. 📧 Email the night's results: sent by the accounts server to the Club's players who get it (counts and the
+  //    Club's number only - names stay on the signed-in pages), with "Email me a copy".
+  // 3. Download the night (CSV): the Club's games of the night (buildDayReportCsv).
+  // 4. Each game: "Change winner…" beside "Take back…" - the same rights as a take-back (the server's: done, or asked
+  //    of the owner or a manager - 202).
+  var tonightInfo = Object.create(null); // session id -> { at, changes, emailed, recipients } (GET .../night)
+  function tonightBase(data) {
+    return "spaces/" + encodeURIComponent(data.club.id) + "/sessions/" + encodeURIComponent(data.session.id);
+  }
+  function tonightLoadInfo(data) {
+    var sid = data.session.id, have = tonightInfo[sid];
+    if (have && (have.loading || Date.now() - have.at < CLUB_NIGHT_FRESH_MS)) return;
+    tonightInfo[sid] = { at: Date.now(), loading: true, changes: have ? have.changes : [], emailed: have ? have.emailed : null, recipients: have ? have.recipients : null };
+    clubNightGet(tonightBase(data) + "/night").then(function (d) {
+      var info = tonightInfo[sid];
+      info.loading = false;
+      info.at = Date.now();
+      info.changes = (Array.isArray(d.changes) ? d.changes : []).filter(function (c) { return c && typeof c.kind === "string" && typeof c.at === "number"; }).slice(0, 50);
+      info.emailed = d.emailed && typeof d.emailed.lastAt === "number" ? { count: Number(d.emailed.count) || 0, lastAt: d.emailed.lastAt } : null;
+      info.recipients = typeof d.recipients === "number" ? d.recipients : null;
+      if (!endNightOverlay.classList.contains("hidden")) renderEndNight();
+    }, function () { tonightInfo[sid].loading = false; });
+  }
+  // a POST of the panel's: the answer, or a toast with what went wrong (null)
+  function tonightPost(path, body) {
+    return window.PMCCloud.api("POST", path, body).then(function (r) {
+      if (r.ok) return r;
+      showToast(r.error && r.error.message && r.status !== 0 ? r.error.message : cloudErrorText(r.error), "⚠️ ");
+      return null;
+    }, function (e) { showToast(cloudErrorText(e), "⚠️ "); return null; });
+  }
+  // after a change of the panel's: the night and its changes read again
+  function tonightAfterChange(day) {
+    var sp = clubNightSpace(), entry = sp && clubNights[sp.id + "|" + day];
+    if (entry && entry.data && entry.data.session) delete tonightInfo[entry.data.session.id];
+    clubNightLoad(day, true);
+  }
+  function tonightPanel(day, data) {
+    tonightLoadInfo(data);
+    var info = tonightInfo[data.session.id] || {};
+    var box = document.createElement("div");
+    box.className = "end-night-tonight";
+    var head = document.createElement("div");
+    head.className = "end-night-heading";
+    head.textContent = T("tonight.panelTitle");
+    box.appendChild(head);
+    var line = function (cls, text) {
+      var el = document.createElement("div");
+      el.className = cls;
+      el.textContent = text;
+      box.appendChild(el);
+      return el;
+    };
+    var closed = data.session.endedAt;
+    line("gs-note", closed ? T("tonight.closedAt", { when: formatReportGameTime(new Date(closed).toISOString()) }) : T("tonight.openNow"));
+    var row = document.createElement("div");
+    row.className = "end-night-tonight-actions";
+    box.appendChild(row);
+    var btn = function (key, cls, onClick) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn " + cls;
+      b.textContent = T(key);
+      b.addEventListener("click", onClick);
+      row.appendChild(b);
+      return b;
+    };
+    if (!closed) {
+      btn("tonight.close", "btn-primary", function () {
+        confirmModal(T("tonight.closeConfirm", { club: clubNameWithSerial(data.club) }), function () {
+          tonightPost(tonightBase(data) + "/update", { endedAt: Date.now() }).then(function (r) {
+            if (!r) return;
+            var gone = barGuestsSendHome();
+            showToast(gone.length ? T("tonight.closedGuests", { names: gone.join(", ") }) : T("tonight.closed"), "🌙 ");
+            tonightAfterChange(day);
+          });
+        });
+      });
+    }
+    // 📧 by the server, with "Email me a copy"
+    var copyLabel = document.createElement("label");
+    copyLabel.className = "gs-toggle end-night-copy";
+    var copy = document.createElement("input");
+    copy.type = "checkbox";
+    copy.id = "end-night-email-copy";
+    copyLabel.appendChild(copy);
+    copyLabel.appendChild(document.createTextNode(" " + T("tonight.emailCopy")));
+    var mail = btn("tonight.email", "btn-ghost", function () {
+      mail.disabled = true;
+      tonightPost(tonightBase(data) + "/email", copy.checked ? { copyToMe: true } : {}).then(function (r) {
+        mail.disabled = false;
+        if (!r) return;
+        var sent = Number(r.data.sent) || 0;
+        showToast((sent ? TP("tonight.emailed", sent, { n: sent }) : T("tonight.emailedNone")) + (r.data.copy ? " " + T("tonight.emailedCopy") : ""), "📧 ");
+        delete tonightInfo[data.session.id];
+        renderEndNight();
+      });
+    });
+    btn("tonight.csv", "btn-ghost", function () {
+      downloadTextFile("pool-master-counter-night-" + (data.club.serial || "club") + "-" + day + ".csv", buildDayReportCsv(day), "text/csv;charset=utf-8");
+    });
+    box.appendChild(copyLabel);
+    if (info.emailed) line("gs-note", T("tonight.emailedBefore", { when: formatReportGameTime(new Date(info.emailed.lastAt).toISOString()) }));
+    // what changed after the night was closed - each with its reason
+    if (info.changes && info.changes.length) {
+      line("end-night-heading", T("tonight.changesTitle"));
+      info.changes.forEach(function (c) {
+        var who = c.by && typeof c.by.name === "string" && c.by.name ? c.by.name : T("tonight.someone");
+        var what = T(TONIGHT_CHANGE_KEYS[c.kind] || "tonight.changeOther", { who: who });
+        line("end-night-line", formatReportGameTime(new Date(c.at).toISOString()) + " — " + what + (typeof c.reason === "string" && c.reason ? " · " + clubReasonText(c.reason) : ""));
+      });
+    }
+    // the night's games, newest first: "Change winner…" and "Take back…" on each
+    if (data.games.length) {
+      line("end-night-heading", T("tonight.gamesTitle"));
+      var list = document.createElement("ul");
+      list.className = "end-night-games";
+      data.games.slice().reverse().forEach(function (g) {
+        if (!g.clubGameId) return;
+        var li = document.createElement("li");
+        var text = document.createElement("span");
+        text.className = "end-night-game-text";
+        text.textContent = formatReportGameTime(g.ts) + " — " + formatReportResult(joinNamesForReport(g.winnerNames), joinNamesForReport(g.opponentNames), gameScoreText(g) ? [gameScoreText(g)] : null);
+        li.appendChild(text);
+        var change = document.createElement("button");
+        change.type = "button";
+        change.className = "btn btn-ghost btn-small";
+        change.textContent = T("tonight.changeWinner");
+        change.addEventListener("click", function () { tonightChangeWinner(day, data, g); });
+        var takeBack = document.createElement("button");
+        takeBack.type = "button";
+        takeBack.className = "btn btn-ghost btn-small";
+        takeBack.textContent = T("tonight.takeBack");
+        takeBack.addEventListener("click", function () { tonightTakeBack(day, data, g); });
+        li.appendChild(change);
+        li.appendChild(takeBack);
+        list.appendChild(li);
+      });
+      box.appendChild(list);
+    }
+    return box;
+  }
+  var TONIGHT_CHANGE_KEYS = {
+    reopened: "tonight.changeReopened", added: "tonight.changeAdded", voided: "tonight.changeVoided", restored: "tonight.changeRestored", edited: "tonight.changeEdited"
+  };
+  // a take-back's reason as /manage says it: the board's codes in words, else as typed (text)
+  function clubReasonText(reason) {
+    var codes = { "board:undo": "manage.reasonUndo", "board:fix": "manage.reasonFix", "board:winner": "manage.reasonWinner", "board:reset": "manage.reasonReset" };
+    return codes[reason] ? T(codes[reason]) : String(reason).slice(0, 200);
+  }
+  // a game's answer said: done, or asked of the owner / a manager (202)
+  function tonightAnswered(r, doneKey) {
+    if (r.status === 202 && r.data && r.data.requested) return T(r.data.needs === "manager" ? "tonight.askedManager" : "tonight.askedOwner");
+    return T(doneKey);
+  }
+  function tonightTakeBack(day, data, g) {
+    promptModal(T("tonight.takeBackWhy", { game: formatReportResult(joinNamesForReport(g.winnerNames), joinNamesForReport(g.opponentNames)) }), "", function (why) {
+      why = String(why || "").trim().slice(0, 200);
+      if (!why) { showToast(T("tonight.reasonNeeded"), "⚠️ "); return; }
+      tonightPost("spaces/" + encodeURIComponent(data.club.id) + "/games/" + encodeURIComponent(g.clubGameId) + "/void", { reason: why }).then(function (r) {
+        if (!r) return;
+        showToast(tonightAnswered(r, "tonight.takenBack"), "↩ ");
+        tonightAfterChange(day);
+      });
+    });
+  }
+  // "Change winner…": who won instead - for a team game (or one on one) the other side; in a free-for-all, any of
+  // the others alone - and why (the server keeps the game taken back and its corrected copy)
+  function tonightChangeWinner(day, data, g) {
+    var sides = g.clubSides;
+    if (!sides) return;
+    var choices = [];
+    if (g.isTeam || sides.losers.length === 1) {
+      choices.push({ label: sides.losers.map(function (p) { return p.name; }).join(" & "), winners: sides.losers, losers: sides.winners });
+    } else {
+      var everyone = sides.winners.concat(sides.losers);
+      sides.losers.forEach(function (p) {
+        choices.push({ label: p.name, winners: [p], losers: everyone.filter(function (q) { return q.id !== p.id; }) });
+      });
+    }
+    var overlay = document.createElement("div");
+    overlay.className = "confirm-modal-overlay tonight-change-overlay";
+    var card = document.createElement("div");
+    card.className = "confirm-modal-card";
+    card.setAttribute("role", "dialog");
+    card.setAttribute("aria-modal", "true");
+    var title = document.createElement("h3");
+    title.className = "confirm-modal-title";
+    title.textContent = T("tonight.changeWinnerTitle", { game: formatReportResult(joinNamesForReport(g.winnerNames), joinNamesForReport(g.opponentNames)) });
+    card.appendChild(title);
+    var picked = 0;
+    choices.forEach(function (c, i) {
+      var lab = document.createElement("label");
+      lab.className = "gs-toggle";
+      var radio = document.createElement("input");
+      radio.type = "radio";
+      radio.name = "tonight-change-winner";
+      radio.checked = i === 0;
+      radio.addEventListener("change", function () { if (radio.checked) picked = i; });
+      lab.appendChild(radio);
+      lab.appendChild(document.createTextNode(" " + T("tonight.winnerIs", { names: c.label })));
+      card.appendChild(lab);
+    });
+    var why = document.createElement("input");
+    why.type = "text";
+    why.maxLength = 200;
+    why.className = "confirm-modal-input";
+    why.placeholder = T("tonight.reasonPlaceholder");
+    why.setAttribute("aria-label", T("tonight.reasonPlaceholder"));
+    card.appendChild(why);
+    var actions = document.createElement("div");
+    actions.className = "confirm-modal-actions";
+    var close = function () { if (overlay.parentNode) overlay.parentNode.removeChild(overlay); };
+    var ok = document.createElement("button");
+    ok.type = "button";
+    ok.className = "btn btn-primary";
+    ok.textContent = T("tonight.changeWinnerYes");
+    ok.addEventListener("click", function () {
+      var reason = why.value.trim().slice(0, 200);
+      if (!reason) { why.focus(); showToast(T("tonight.reasonNeeded"), "⚠️ "); return; }
+      var c = choices[picked];
+      ok.disabled = true;
+      tonightPost("spaces/" + encodeURIComponent(data.club.id) + "/games/" + encodeURIComponent(g.clubGameId) + "/change-winner", {
+        reason: reason, winners: c.winners.map(function (p) { return p.id; }), losers: c.losers.map(function (p) { return p.id; })
+      }).then(function (r) {
+        ok.disabled = false;
+        if (!r) return;
+        close();
+        showToast(tonightAnswered(r, "tonight.winnerChanged"), "✏️ ");
+        tonightAfterChange(day);
+      });
+    });
+    var cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "btn btn-ghost";
+    cancel.textContent = T("common.cancel");
+    cancel.addEventListener("click", close);
+    actions.appendChild(ok);
+    actions.appendChild(cancel);
+    card.appendChild(actions);
+    overlay.appendChild(card);
+    overlay.addEventListener("click", function (e) { if (e.target === overlay) close(); });
+    overlay.addEventListener("keydown", function (e) { if (e.key === "Escape") close(); });
+    document.body.appendChild(overlay);
+    why.focus();
+  }
+  // 🕐 the night closed by hand: tonight's guests go now as they would at 5 a.m. (barGuestsCheck) - their waiting
+  // games never sent, the guests to the Graveyard. The names gone.
+  function barGuestsSendHome() {
+    var guests = barGuests(), gone = [];
+    Object.keys(guests).forEach(function (k) {
+      var gst = guests[k];
+      if (gst && typeof gst.name === "string" && guestGamesVsRegulars(k, gst.at, guests) < GUEST_GAMES) gone.push(gst.name);
+    });
+    if (!gone.length) return gone;
+    gone.forEach(function (n) { unmarkBarGuest(n); });
+    clubDropGuestGames(gone);
+    // (this board's alone, as at 5 a.m.: nobody to take off the Club's roster - they were never on it)
+    gone.forEach(function (n) { sendPlayerToGraveyard(n, { boardOnly: true }); });
+    renderAll();
+    return gone;
+  }
   // one Share: the report's text, and the picture card if ticked
   function shareEndNight() {
-    var day = reportDayStr();
+    var day = endNightDay || reportDayStr();
     var text = withLeagueNights(day, buildDayReportTextForSharing(day));
     commitLeaderboardSnapshot();
     var files = [];
-    if (document.getElementById("end-night-picture").checked && computeDayReportData(day).players.length) {
+    if (document.getElementById("end-night-picture").checked && reportData(day).players.length) {
       try {
         var blob = dataUrlToBlob(buildReportCanvasFromData(computeReportImageData(day)).toDataURL("image/png"));
         if (blob) files.push(new File([blob], "pool-master-counter-report-" + day + ".png", { type: "image/png" }));
@@ -10514,6 +10830,7 @@
       drawAccountMenuUser();
       admin.classList.toggle("hidden", !(user && user.superManager === true));
     }, function () {});
+    loadAccountNotices(false);
     var sp = cloudReady() && cloudIsOnline() ? clubSpaceNow() : null;
     document.getElementById("account-menu-storage-now").textContent = sp
       ? T("acctMenu.storageOnline", { club: clubNameWithSerial(sp) })
@@ -10525,6 +10842,41 @@
     // (not for a 🎱 game starter or a player of this Club: they can't invite - it only opened the Clubs page; 2026-12-09,
     // the signed-in test)
     invite.classList.toggle("hidden", !!sp && !clubAdminHere());
+  }
+  // 🌙 Your last night and 🧾 Changes to my record in 👤 My account, with a dot on its button when a change is new
+  // (2026-12-09, the signed-in night test, D3.3 / D4: players were never told when their record changed) - GET
+  // /players/me/notices, again when a minute old: { unseenChanges, lastNight: { club, day, games, wins, losses,
+  // ratingBefore, ratingAfter } | null }. Numbers and the Club's name (other people's typing: as text).
+  var accountNotices = { at: 0, loading: false, data: null };
+  function loadAccountNotices(force) {
+    if (!cloudReady() || !accountsHere || accountMenuUser === null || accountNotices.loading) return;
+    if (!force && Date.now() - accountNotices.at < 60 * 1000) { renderAccountNotices(); return; }
+    accountNotices.loading = true;
+    window.PMCCloud.api("GET", "players/me/notices").then(function (r) {
+      accountNotices.loading = false;
+      accountNotices.at = Date.now();
+      accountNotices.data = r.ok ? r.data : null;
+      renderAccountNotices();
+    }, function () { accountNotices.loading = false; accountNotices.at = Date.now(); });
+  }
+  function renderAccountNotices() {
+    var d = accountNotices.data, n = d && typeof d.unseenChanges === "number" ? Math.max(0, Math.floor(d.unseenChanges)) : 0;
+    var night = d && d.lastNight && typeof d.lastNight === "object" && d.lastNight.club && typeof d.lastNight.club.name === "string" ? d.lastNight : null;
+    var dot = document.getElementById("account-menu-dot"), item = document.getElementById("account-menu-night"), changes = document.getElementById("account-menu-changes");
+    if (!dot || !item || !changes) return;
+    dot.classList.toggle("hidden", !n);
+    document.getElementById("btn-board-account").setAttribute("aria-label", n ? T("acctMenu.myAccountNew") : T("board.myAccount"));
+    item.classList.toggle("hidden", !night);
+    if (night) {
+      var num = function (v) { return typeof v === "number" && isFinite(v) ? Math.round(v) : null; };
+      var before = num(night.ratingBefore), after = num(night.ratingAfter);
+      document.getElementById("account-menu-night-line").textContent = T("acctMenu.lastNightLine", {
+        club: clubNameWithSerial({ name: night.club.name.slice(0, 120), serial: typeof night.club.serial === "string" ? night.club.serial : null }),
+        wins: num(night.wins) || 0, losses: num(night.losses) || 0
+      }) + (before !== null && after !== null ? " · " + before + " → " + after : "");
+    }
+    changes.classList.toggle("hidden", !n);
+    changes.textContent = n ? TP("acctMenu.changesNew", n, { n: n }) : "";
   }
   function closeBoardTips() {
     document.getElementById("board-tips").classList.add("hidden");
@@ -15300,6 +15652,9 @@
   function reportDayStr() {
     var today = todayDateStr();
     if (computeDayReportData(today, true).players.length || leagueNightsOn(today).length) return today;
+    // (🏛 a Club's night: its own games played tonight at another table count too - once read, clubNightLoad)
+    var sp = clubNightSpace(), clubToday = sp && clubNights[sp.id + "|" + today];
+    if (clubToday && clubToday.data && clubToday.data.players.length) return today;
     var dayAgo = Date.now() - 24 * 60 * 60 * 1000;
     var lastNight = localDateStrFromTs(dayAgo);
     if (lastNight === today) return today;
@@ -15384,9 +15739,12 @@
     // (last night's, for a night published the next day - see reportDayStr)
     var dailyBest = RUN_RECORDS.dailyBest;
     var bestRunToday = dateStr === todayDateStr() ? getTodaysBestRun() : dailyBest && localDateStrFromTs(dailyBest.ts) === dateStr ? dailyBest : null;
-    // each pairing's tally, one-on-one or team against team ("Kim 3 – 2 Jo",
-    // "Kim & Ann 7 – 5 Jo & Bob"), the more games first - a free-for-all
-    // has no one pairing
+    return { date: dateStr, games: games, players: players, tournaments: tournaments, raceWins: raceWins, bestRunToday: bestRunToday, matchups: nightMatchups(games) };
+  }
+  // each pairing's tally, one-on-one or team against team ("Kim 3 – 2 Jo",
+  // "Kim & Ann 7 – 5 Jo & Bob"), the more games first - a free-for-all
+  // has no one pairing (this device's night and the Club's alike)
+  function nightMatchups(games) {
     var pairs = {};
     games.forEach(function (g) {
       var winners = (g.winnerNames || []).slice().sort(), losers = (g.opponentNames || []).slice().sort();
@@ -15395,11 +15753,291 @@
       if (!pairs[key]) pairs[key] = { names: [a, b].sort(), wins: {} };
       pairs[key].wins[a] = (pairs[key].wins[a] || 0) + 1;
     });
-    var matchups = Object.keys(pairs).map(function (k) {
+    return Object.keys(pairs).map(function (k) {
       var p = pairs[k], a = p.names[0], b = p.names[1], wa = p.wins[a] || 0, wb = p.wins[b] || 0;
       return wa >= wb ? { a: a, b: b, aWins: wa, bWins: wb } : { a: b, b: a, aWins: wb, bWins: wa };
     }).sort(function (x, y) { return (y.aWins + y.bWins) - (x.aWins + x.bWins) || x.a.localeCompare(y.a); });
-    return { date: dateStr, games: games, players: players, tournaments: tournaments, raceWins: raceWins, bestRunToday: bestRunToday, matchups: matchups };
+  }
+
+  // ---- 🏛 The night from the Club's own games (2026-12-09, the signed-in night test, B3: 🌙 End night and the
+  // Day Report were this device's own data - no Club name, wrong win-loss records, a race credited to the wrong
+  // person, and a game taken back on /manage still in them) ----
+  // When the device plays for a Club, every report of the night - 🌙 End night, the 📝 Day Report in every format,
+  // its print and CSV, the colourful card and the 📧 / 📤 texts - is built from the Club's games of that pool day
+  // (GET /spaces/:id/games?from=&to=, 5 a.m. to 5 a.m. here: not taken back, not ⏳ held for the owner - what the
+  // Club's Leaderboard and its sessions show), each player under their roster name now (a rename; a merged player
+  // under who they are now - the roster's aliases), the ratings the Club's own (its Leaderboard's `club`, before the
+  // night and after it). This device's games make the report only with No Club. What the server doesn't keep stays
+  // this device's: its bracket tournaments' champions and the best run. Read again at each opening of 🌙 End night
+  // and of the Day Report (a game taken back on /manage is gone from them then), and when 30 seconds old.
+  var CLUB_NIGHT_FRESH_MS = 30 * 1000;
+  var clubNights = Object.create(null); // "<space id>|<day>" -> { at, data, loading, failed }
+  // the Club this device plays for (a player's view-only device too: it reads the Club's games), or null
+  function clubNightSpace() {
+    return cloudReady() && clubOn() ? clubSpaceNow() : null;
+  }
+  // a pool day's 5 a.m. to the next 5 a.m., here
+  function poolDayBounds(day) {
+    var p = String(day).split("-").map(Number);
+    return { from: new Date(p[0], p[1] - 1, p[2], 5).getTime(), to: new Date(p[0], p[1] - 1, p[2] + 1, 5).getTime() };
+  }
+  function clubNightGet(path) {
+    return window.PMCCloud.api("GET", path).then(function (r) {
+      if (r.ok) return r.data;
+      var err = new Error("The Club's night couldn't be read.");
+      err.status = r.status;
+      err.code = r.error && r.error.error;
+      throw err;
+    });
+  }
+  // A game as the server answered it - someone else's input: ids by their shape, numbers by their type, names as text
+  // (shown as text); taken back or ⏳ held, `shown: false` (kept only to know it's in the Club)
+  function clubNightGameOf(g) {
+    if (!g || typeof g !== "object" || typeof g.id !== "string" || typeof g.playedAt !== "number" || !isFinite(g.playedAt)) return null;
+    var num = function (v) { return typeof v === "number" && isFinite(v) ? v : null; };
+    var str = function (v, max) { return typeof v === "string" ? v.slice(0, max) : null; };
+    var side = function (list) {
+      return (Array.isArray(list) ? list : []).filter(function (p) { return p && typeof p.playerId === "string"; }).map(function (p) {
+        return { id: p.playerId, name: str(p.name, 120) || "", score: num(p.score) };
+      });
+    };
+    var d = g.details && typeof g.details === "object" && !Array.isArray(g.details) ? g.details : {};
+    var tally = null;
+    if (d.raceTally && typeof d.raceTally === "object" && !Array.isArray(d.raceTally)) {
+      tally = {};
+      Object.keys(d.raceTally).forEach(function (k) { if (num(d.raceTally[k]) !== null) tally[k] = d.raceTally[k]; });
+    }
+    return {
+      id: g.id, playedAt: g.playedAt, shown: g.voided !== true && !g.held,
+      gameType: str(g.gameType, 40), gameLabel: str(g.gameLabel, 80), unit: str(g.unit, 10), target: num(g.target),
+      isTeam: g.isTeam === true, rotatingTeams: g.rotatingTeams === true, raceTarget: num(g.raceTarget), wonRace: g.wonRace === true,
+      raceCount: num(g.raceCount), skunk: g.skunk === true, durationMs: num(g.durationMs),
+      winners: side(g.winners), losers: side(g.losers), tally: tally,
+      interrupted: d.raceInterrupted === true, timedSession: d.timedSession === true, timedMinutes: num(d.timedMinutes)
+    };
+  }
+  // The night read from the Club (again when `force`, or 30 seconds old): its games, its roster (the names now), its
+  // Leaderboard before the night and after it (the Club's own ratings), its sessions (the night's day session, for
+  // 🌙 Close the night). Drawn again where it shows once it's in (clubNightRedraw).
+  function clubNightLoad(day, force) {
+    var sp = clubNightSpace();
+    if (!sp) return Promise.resolve(null);
+    var key = sp.id + "|" + day;
+    var entry = clubNights[key] || (clubNights[key] = { at: 0, data: null, loading: null, failed: false });
+    if (entry.loading) return entry.loading;
+    if (!force && entry.at && Date.now() - entry.at < CLUB_NIGHT_FRESH_MS) return Promise.resolve(entry.data);
+    var b = poolDayBounds(day), base = "spaces/" + encodeURIComponent(sp.id), games = [];
+    // (an admin reads the games taken back too: they're in the Club - not "on this device only")
+    var voided = clubAdminHere() ? "&voided=1" : "";
+    var page = function (cursor, n) {
+      return clubNightGet(base + "/games?from=" + b.from + "&to=" + b.to + "&limit=200" + voided + (cursor ? "&cursor=" + encodeURIComponent(cursor) : "")).then(function (d) {
+        (Array.isArray(d.games) ? d.games : []).forEach(function (g) { var x = clubNightGameOf(g); if (x) games.push(x); });
+        var next = typeof d.cursor === "string" && /^[A-Za-z0-9_.~=-]{1,400}$/.test(d.cursor) ? d.cursor : null;
+        return next && n < 10 ? page(next, n + 1) : null;
+      });
+    };
+    var upTo = Math.max(b.from + 1, Math.min(b.to, Date.now() + 60 * 1000));
+    entry.loading = Promise.all([
+      page(null, 0),
+      clubNightGet(base + "/players?inactive=1"),
+      clubNightGet(base + "/leaderboard?to=" + b.from),
+      clubNightGet(base + "/leaderboard?from=" + b.from + "&to=" + upTo),
+      clubNightGet(base + "/sessions?limit=20").then(null, function () { return null; })
+    ]).then(function (r) {
+      clubNightRoster(sp.id, r[1]);
+      entry.data = clubNightBuild(sp, day, games, r[1], r[2], r[3], r[4]);
+      entry.at = Date.now();
+      entry.failed = false;
+      entry.loading = null;
+      clubNightRedraw(day);
+      return entry.data;
+    }, function (err) {
+      console.warn("Could not read the Club's night.", err);
+      entry.loading = null;
+      entry.failed = true;
+      entry.at = Date.now();
+      clubNightRedraw(day);
+      return null;
+    });
+    return entry.loading;
+  }
+  // 👥 the roster as read for the night, kept for the report's recipients (D2): each name's player id, whether an
+  // account is linked to them (reportEmail true/false - the Club's server keeps their 🔔, null - not linked: this
+  // device's contact flag), and - for the Club's admins - the email the roster has (the contact's prefill)
+  var clubNightRosters = Object.create(null); // space id -> { at, byKey: { name key: { playerId, name, reportEmail, reportEmailBy, email } } }
+  function clubNightRoster(spaceId, roster) {
+    var byKey = Object.create(null);
+    (roster && Array.isArray(roster.players) ? roster.players : []).forEach(function (p) {
+      if (!p || typeof p.playerId !== "string" || typeof p.name !== "string" || p.active === false) return;
+      byKey[clubKey(p.name)] = {
+        playerId: p.playerId, name: p.name.slice(0, 120),
+        reportEmail: p.reportEmail === true || p.reportEmail === false ? p.reportEmail : null,
+        reportEmailBy: p.reportEmailBy === "player" || p.reportEmailBy === "manager" ? p.reportEmailBy : null,
+        email: p.contact && typeof p.contact.email === "string" && isValidEmail(p.contact.email) ? p.contact.email.slice(0, 254) : ""
+      };
+    });
+    clubNightRosters[spaceId] = { at: Date.now(), byKey: byKey };
+  }
+  function clubNightRosterEntry(name) {
+    var sp = clubNightSpace(), r = sp && clubNightRosters[sp.id];
+    return r ? r.byKey[clubKey(name)] || null : null;
+  }
+  // The night from the Club's answers, in the shape computeDayReportDataNow gives (every report builder takes either)
+  function clubNightBuild(sp, day, games, roster, before, after, sessions) {
+    var names = Object.create(null), into = Object.create(null);
+    (roster && Array.isArray(roster.players) ? roster.players : []).forEach(function (p) {
+      if (p && typeof p.playerId === "string" && typeof p.name === "string") names[p.playerId] = p.name.slice(0, 120);
+    });
+    (roster && Array.isArray(roster.aliases) ? roster.aliases : []).forEach(function (a) {
+      if (!a || typeof a.playerId !== "string" || typeof a.intoPlayerId !== "string") return;
+      into[a.playerId] = a.intoPlayerId;
+      if (typeof a.intoName === "string" && !names[a.intoPlayerId]) names[a.intoPlayerId] = a.intoName.slice(0, 120);
+    });
+    // (a merged player: who they are now - the end of the chain)
+    var nowId = function (id) { for (var hops = 0; into[id] && hops < 20; hops++) id = into[id]; return id; };
+    var nameOf = function (p) { return names[nowId(p.id)] || p.name; };
+    var ratingsOf = function (board) {
+      var out = Object.create(null);
+      (board && Array.isArray(board.players) ? board.players : []).forEach(function (p) {
+        if (!p || typeof p.playerId !== "string") return;
+        var r = p.club && typeof p.club.rating === "number" && isFinite(p.club.rating) ? p.club.rating : typeof p.rating === "number" && isFinite(p.rating) ? p.rating : null;
+        if (r !== null) out[p.playerId] = Math.round(r);
+      });
+      return out;
+    };
+    var ratedBefore = ratingsOf(before), ratedAfter = ratingsOf(after);
+    var shown = games.filter(function (g) { return g.shown && g.winners.length; }).sort(function (a, b) { return a.playedAt - b.playedAt; });
+    var stats = Object.create(null), order = [];
+    var count = function (p, won) {
+      var id = nowId(p.id);
+      if (!stats[id]) { stats[id] = { name: nameOf(p), played: 0, wins: 0 }; order.push(id); }
+      stats[id].played++;
+      if (won) stats[id].wins++;
+    };
+    var out = shown.map(function (g) {
+      var byId = Object.create(null);
+      g.winners.concat(g.losers).forEach(function (p) { byId[p.id] = nameOf(p); });
+      var scores = null, tally = null;
+      g.winners.concat(g.losers).forEach(function (p) {
+        if (p.score === null) return;
+        scores = scores || {};
+        scores[byId[p.id]] = p.score;
+      });
+      if (g.tally) Object.keys(g.tally).forEach(function (id) {
+        if (!byId[id]) return;
+        tally = tally || {};
+        tally[byId[id]] = g.tally[id];
+      });
+      g.winners.forEach(function (p) { count(p, true); });
+      g.losers.forEach(function (p) { count(p, false); });
+      var winners = g.winners.map(nameOf);
+      return {
+        ts: new Date(g.playedAt).toISOString(), result: "won", isLive: false, clubGameId: g.id,
+        winnerNames: winners, opponentNames: g.losers.map(nameOf), teammateNames: winners,
+        isTeam: g.isTeam, rotatingTeams: g.rotatingTeams, gameType: g.gameType, gameLabel: g.gameLabel || g.gameType || "",
+        unit: g.unit, target: g.target, wonRace: g.wonRace, raceTarget: g.raceTarget, raceCount: g.raceCount,
+        skunk: g.skunk, durationMs: g.durationMs, scores: scores, raceTally: tally,
+        // (⏹ a race stopped early: who stopped it isn't the Club's to know - by: null)
+        raceInterrupted: g.interrupted ? { by: null, how: g.wonRace ? "most" : "none" } : null,
+        timedSession: g.timedSession, timedMinutes: g.timedMinutes,
+        clubSides: { winners: g.winners.map(function (p) { return { id: nowId(p.id), name: nameOf(p) }; }), losers: g.losers.map(function (p) { return { id: nowId(p.id), name: nameOf(p) }; }) }
+      };
+    });
+    var players = order.map(function (id) {
+      var s = stats[id];
+      var was = ratedBefore[id] !== undefined ? ratedBefore[id] : DEFAULT_RATING, now = ratedAfter[id] !== undefined ? ratedAfter[id] : was;
+      return { name: s.name, playerId: id, played: s.played, wins: s.wins, losses: s.played - s.wins, rating: now, ratingDelta: now - was };
+    });
+    players.sort(compareNightStanding);
+    // (what this device keeps and the server doesn't: its bracket tournaments' champions, its best run)
+    var device = computeDayReportData(day, true);
+    var session = null;
+    (sessions && Array.isArray(sessions.sessions) ? sessions.sessions : []).forEach(function (s) {
+      if (!session && s && typeof s.id === "string" && s.kind === "day" && s.day === day) {
+        session = { id: s.id, endedAt: typeof s.endedAt === "number" && isFinite(s.endedAt) ? s.endedAt : null, gameCount: typeof s.gameCount === "number" ? s.gameCount : 0 };
+      }
+    });
+    return {
+      date: day, games: out, players: players, tournaments: device.tournaments, raceWins: out.filter(function (g) { return g.wonRace || g.raceInterrupted; }),
+      bestRunToday: device.bestRunToday, matchups: nightMatchups(out),
+      club: { id: sp.id, name: sp.name || "", serial: sp.serial || null }, session: session,
+      notInClub: clubNightNotInClub(device.games, games)
+    };
+  }
+  // this device's games of the night the Club hasn't got - waiting in the outbox, refused, or a 🕐 guest's - by their
+  // time (an edited game may sit a few ms later on the server: app.js clubPostOne). None for a player's view-only device.
+  function clubNightNotInClub(deviceGames, clubGames) {
+    if (cloudViewOnly()) return 0;
+    var at = clubGames.map(function (g) { return g.playedAt; });
+    return (deviceGames || []).filter(function (g) {
+      var ms = Date.parse(g.ts);
+      return isFinite(ms) && !at.some(function (t) { return t >= ms && t < ms + 4; });
+    }).length;
+  }
+  // The night for the reports: the Club's when the device plays for one (read when missing or 30 seconds old - a
+  // placeholder meanwhile, `clubLoading`), else this device's. `exactDate` / `skipTs`: the archive rebuilding a past
+  // day - always this device's.
+  function reportData(dateStr, exactDate, skipTs) {
+    var sp = clubNightSpace();
+    if (!sp || exactDate || skipTs) return computeDayReportData(dateStr, exactDate, skipTs);
+    var entry = clubNights[sp.id + "|" + dateStr];
+    if (!entry || (!entry.loading && Date.now() - entry.at >= CLUB_NIGHT_FRESH_MS)) clubNightLoad(dateStr, false);
+    entry = clubNights[sp.id + "|" + dateStr];
+    if (entry && entry.data) return entry.data;
+    var club = { id: sp.id, name: sp.name || "", serial: sp.serial || null };
+    if (entry && entry.failed) {
+      // (the Club out of reach: this device's own night, said so under the title)
+      var own = computeDayReportData(dateStr);
+      return Object.assign({}, own, { club: club, clubFailed: true, notInClub: 0 });
+    }
+    return { date: dateStr, games: [], players: [], tournaments: [], raceWins: [], bestRunToday: null, matchups: [], club: club, clubLoading: true, notInClub: 0 };
+  }
+  // where the night shows, drawn again once the Club's is in
+  function clubNightRedraw(day) {
+    if (!endNightOverlay.classList.contains("hidden") && endNightDay === day) renderEndNight();
+    var panel = document.getElementById("day-notes-panel");
+    if (panel && !panel.classList.contains("collapsed") && reportDayChosen() === day) {
+      renderDayReportPreview();
+      renderDayWinner(day);
+      updateDayNotesSummary();
+      updateDayReportRecipientsLine();
+    }
+  }
+  // "🏛 Le Bar du Coin · C-000001 - the night of Tue Dec 8 → Wed Dec 9": the title, the email's subject and the card
+  function nightDatesText(day) {
+    var p = String(day).split("-").map(Number);
+    var f = function (d) {
+      try { return d.toLocaleDateString(reportLocale(), { weekday: "short", month: "short", day: "numeric" }); } catch (e) { return formatDateISO(d); }
+    };
+    return { from: f(new Date(p[0], p[1] - 1, p[2])), to: f(new Date(p[0], p[1] - 1, p[2] + 1)) };
+  }
+  function reportClubTitle(data) {
+    if (!data || !data.club) return "";
+    var d = nightDatesText(data.date);
+    return T("report.clubNight", { club: clubNameWithSerial(data.club), from: d.from, to: d.to });
+  }
+  // the line under the title: "2 games on this device aren't in the Club yet" / "Reading the Club's games…" / the Club
+  // out of reach - "" when there's nothing to say
+  function reportClubNote(data) {
+    if (!data || !data.club) return "";
+    if (data.clubLoading) return T("report.clubLoading");
+    if (data.clubFailed) return T("report.clubFailed");
+    return data.notInClub ? TP("report.notInClub", data.notInClub, { n: data.notInClub }) : "";
+  }
+  // the lines a text report starts with after its own first line: the Club's title (else `dateLine`) and its note
+  function reportHeadLines(data, dateLine) {
+    if (!data || !data.club) return [dateLine];
+    var note = reportClubNote(data);
+    return note ? [reportClubTitle(data), note] : [reportClubTitle(data)];
+  }
+  // the subject of 📧 Email Report: the Club's night, or the app's day report
+  function reportSubject(dateStr) {
+    var data = reportData(dateStr);
+    return data.club ? reportClubTitle(data) : T("report.title");
+  }
+  // "No games recorded today." - or, while the Club's night is read, that
+  function reportNoGamesText(data) {
+    return data && data.clubLoading ? T("report.clubLoading") : T("report.noGames");
   }
 
   function tournamentFormatLabel(format) {
@@ -15425,14 +16063,44 @@
     // (two names or a team: "win", not "wins" - C7)
     var many = namesArePlural((g.winnerNames || []).length ? g.winnerNames : (g.teammateNames || []));
     if (g.raceInterrupted) {
-      var by = stopByText(g.raceInterrupted.by);
+      // (🏛 a Club's game: who stopped it isn't the Club's to know - by: null)
+      var by = g.raceInterrupted.by ? stopByText(g.raceInterrupted.by) : "";
       // (a tie: "Stopped 1–1: no winner (race to 5)" - see confirmStop)
       if (g.raceInterrupted.tie) return T("report.raceStoppedTie", { score: g.raceInterrupted.tie, target: g.raceTarget || "" });
-      if (!g.wonRace || g.raceInterrupted.how === "none") return T("report.raceInterruptedNone", { by: by, target: g.raceTarget || "" });
+      if (!g.wonRace || g.raceInterrupted.how === "none") {
+        // (2026-12-09, the signed-in night test, B3: a race stopped with no winner said with its score - from the race's
+        // tally when the game kept it: the Club's games, and a board's from before a tie was kept as one)
+        var score = raceStopScore(g);
+        if (score) return T("report.raceStoppedTie", { score: score, target: g.raceTarget || "" });
+        return by ? T("report.raceInterruptedNone", { by: by, target: g.raceTarget || "" }) : T("report.raceStoppedNone", { target: g.raceTarget || "" });
+      }
+      if (!by) return T(many ? "report.raceInterruptedClubMany" : "report.raceInterruptedClub", { names: names, target: g.raceTarget, how: stopHowText(g.raceInterrupted.how) });
       return T(many ? "report.raceInterruptedMany" : "report.raceInterrupted", { by: by, names: names, target: g.raceTarget, how: stopHowText(g.raceInterrupted.how) });
     }
     if (g.timedSession) return T("report.raceWinTimed", { names: names, minutes: g.timedMinutes });
     return T(many ? "report.raceWinMany" : "report.raceWin", { names: names, target: g.raceTarget });
+  }
+
+  // a race stopped with no winner: its score then ("1–1", "3–2-1"), from the race's tally kept with its last game -
+  // a team's the most any of its players had; "" when the game didn't keep one
+  function raceStopScore(g) {
+    var tally = g.raceTally;
+    if (!tally || typeof tally !== "object") return "";
+    var of = function (names) {
+      var vals = (names || []).map(function (n) { return tally[n]; }).filter(function (v) { return typeof v === "number" && isFinite(v); });
+      return vals.length ? vals : null;
+    };
+    var parts;
+    if (g.isTeam) {
+      var a = of(g.winnerNames), b = of(g.opponentNames);
+      parts = a && b ? [Math.max.apply(null, a), Math.max.apply(null, b)] : null;
+    } else {
+      var names = (g.winnerNames || []).concat(g.opponentNames || []);
+      parts = of(names);
+      if (parts && parts.length !== names.length) parts = null;
+    }
+    if (!parts || parts.length < 2) return "";
+    return parts.sort(function (x, y) { return y - x; }).join("–");
   }
 
   function formatReportRaceWinLine(g) {
@@ -15593,18 +16261,17 @@
     return skunkCount > 0 ? " 🦨×" + skunkCount : "";
   }
 
-  // Always leads with a time, even for a grouped repeat-matchup line
-  // (using the first game's time in that group) - dropping it there was
-  // inconsistent with every other line in the report showing one.
+  // A grouped repeat-matchup line has no time (2026-12-09, the signed-in night test, B3: "Order the Game Log by time,
+  // or call it 'Results by matchup' without times" - a group led with its first game's time, so the log said a time
+  // order it didn't keep): the section is "Results by matchup" (report.byMatchup); the CSV keeps every game, by time.
   function formatReportGameGroupLine(group) {
     var winners = joinNamesForReport(group.winnerNames || []);
     var losers = joinNamesForReport(group.opponentNames || []);
-    var time = formatReportGameTime(group.ts);
     var text = group.count === 1 ? T("report.wonGame", { winners: winners, game: group.gameLabel }) : T("report.wonGames", { winners: winners, games: countPhrase("games", group.count), game: group.gameLabel });
     if (losers) text += " " + T("report.against", { losers: losers });
     if (group.scores && group.scores.length) text += " (" + group.scores.join(", ") + ")";
     text += formatSkunkSuffix(group.skunkCount);
-    return (time ? time + " — " : "") + text;
+    return text;
   }
 
   function formatReportRatingDelta(delta) {
@@ -15685,7 +16352,8 @@
     var winners = joinNamesCapped(group.winnerNames || [], 2, group.isTeam);
     var losers = joinNamesCapped(group.opponentNames || [], 2, group.isTeam);
     var label = group.gameLabel + (group.count > 1 ? " ×" + group.count : "") + formatSkunkSuffix(group.skunkCount);
-    return [formatReportGameTime(group.ts), formatReportResult(winners, losers, group.scores), label];
+    // (no time: "Results by matchup" - formatReportGameGroupLine)
+    return [formatReportResult(winners, losers, group.scores), label];
   }
 
   // Always YYYY-MM-DD, regardless of the active language - dates are a
@@ -15705,10 +16373,11 @@
   }
 
   function buildDayReportTextTable(dateStr) {
-    var data = computeDayReportData(dateStr);
-    var lines = ["🎱 " + T("report.title").toLocaleUpperCase(reportLocale()), formatReportDateHeading(dateStr), ""];
+    var data = reportData(dateStr);
+    // (🏛 the Club's night: its name, number and dates under the title - and what this device has that it hasn't)
+    var lines = ["🎱 " + T("report.title").toLocaleUpperCase(reportLocale())].concat(reportHeadLines(data, formatReportDateHeading(dateStr)), [""]);
     pushNightWinnerLines(lines, data); // (🏆 who won the night first - nightWinner)
-    var leaderboardChangeLines = dateStr === reportDayStr() ? computeLeaderboardChangesLines() : null; // (not on an older day's)
+    var leaderboardChangeLines = dateStr === reportDayStr() && !data.club ? computeLeaderboardChangesLines() : null; // (not on an older day's - nor in a Club: this device's Leaderboard isn't the Club's)
     if (leaderboardChangeLines) {
       lines = lines.concat(leaderboardChangeLines);
       lines.push("");
@@ -15720,7 +16389,7 @@
       lines.push("");
     }
     if (data.players.length === 0 && data.tournaments.length === 0) {
-      lines.push(T("report.noGames"));
+      lines.push(reportNoGamesText(data));
     } else {
       if (data.players.length) {
         var statHeaders = [T("report.colPlayer"), T("report.colW"), T("report.colL"), T("report.colRating"), "Δ"];
@@ -15762,11 +16431,11 @@
         return g.isLive;
       });
       var hasBothGroups = earlierGames.length > 0 && liveGames.length > 0;
-      var gameLogHeaders = [T("report.colTime"), T("report.colResult"), T("report.colGame")];
+      var gameLogHeaders = [T("report.colResult"), T("report.colGame")];
 
       if (data.games.length > 0) {
         lines.push("");
-        lines.push(T("report.gameLog"));
+        lines.push(T("report.byMatchup"));
         if (hasBothGroups) {
           lines.push("");
           lines.push(T("report.earlierSession"));
@@ -15792,10 +16461,11 @@
   // the shortest of the three formats regardless of how many games were
   // played today.
   function buildDayReportTextCompact(dateStr) {
-    var data = computeDayReportData(dateStr);
-    var lines = ["🎱 " + formatReportDateHeading(dateStr) + " — " + T("report.dayReport"), ""];
+    var data = reportData(dateStr);
+    // (🏛 a Club's night: "🎱 Day Report" over its title line - reportHeadLines)
+    var lines = data.club ? ["🎱 " + T("report.dayReport")].concat(reportHeadLines(data, ""), [""]) : ["🎱 " + formatReportDateHeading(dateStr) + " — " + T("report.dayReport"), ""];
     pushNightWinnerLines(lines, data); // (🏆 who won the night first - nightWinner)
-    var leaderboardChangeLines = dateStr === reportDayStr() ? computeLeaderboardChangesLines() : null; // (not on an older day's)
+    var leaderboardChangeLines = dateStr === reportDayStr() && !data.club ? computeLeaderboardChangesLines() : null; // (not on an older day's - nor in a Club: this device's Leaderboard isn't the Club's)
     if (leaderboardChangeLines) {
       lines = lines.concat(leaderboardChangeLines);
       lines.push("");
@@ -15806,7 +16476,7 @@
       lines.push("");
     }
     if (data.players.length === 0 && data.tournaments.length === 0) {
-      lines.push(T("report.noGames"));
+      lines.push(reportNoGamesText(data));
     } else {
       if (data.players.length) {
         var statHeaders = [T("report.colPlayer"), T("report.colW"), T("report.colL"), T("report.colRating"), "Δ"];
@@ -15847,16 +16517,16 @@
   // Closest to the original report layout: full player list + a
   // checkmarked line per game, under section headers.
   function buildDayReportTextDetailed(dateStr) {
-    var data = computeDayReportData(dateStr);
+    var data = reportData(dateStr);
     var longDate;
     try {
       longDate = new Date(dateStr + "T00:00:00").toLocaleDateString(reportLocale(), { weekday: "long", year: "numeric", month: "long", day: "numeric" });
     } catch (e) {
       longDate = formatReportDateHeading(dateStr);
     }
-    var lines = ["🎱 " + T("report.title"), longDate, "══════════════════════════", ""];
+    var lines = ["🎱 " + T("report.title")].concat(reportHeadLines(data, longDate), ["══════════════════════════", ""]);
     pushNightWinnerLines(lines, data); // (🏆 who won the night first - nightWinner)
-    var leaderboardChangeLines = dateStr === reportDayStr() ? computeLeaderboardChangesLines() : null; // (not on an older day's)
+    var leaderboardChangeLines = dateStr === reportDayStr() && !data.club ? computeLeaderboardChangesLines() : null; // (not on an older day's - nor in a Club: this device's Leaderboard isn't the Club's)
     if (leaderboardChangeLines) {
       lines = lines.concat(leaderboardChangeLines);
       lines.push("");
@@ -15868,7 +16538,7 @@
       lines.push("");
     }
     if (data.players.length === 0 && data.tournaments.length === 0) {
-      lines.push(T("report.noGames"));
+      lines.push(reportNoGamesText(data));
     } else {
       if (data.players.length) {
         lines.push(T("report.playersToday").toLocaleUpperCase(reportLocale()));
@@ -15905,7 +16575,7 @@
 
       if (data.games.length > 0) {
         lines.push("");
-        lines.push(T("report.gameDetails").toLocaleUpperCase(reportLocale()));
+        lines.push(T("report.byMatchup").toLocaleUpperCase(reportLocale()));
         groupReportGames(data.games).forEach(function (g) {
           lines.push("✅ " + formatReportGameGroupLine(g));
         });
@@ -15924,10 +16594,10 @@
   // whichever of the three table formats is selected above, since
   // wherever it gets pasted is more likely to preserve a monospace font.
   function buildDayReportTextPlain(dateStr) {
-    var data = computeDayReportData(dateStr);
-    var lines = ["🎱 " + T("report.title").toLocaleUpperCase(reportLocale()), formatReportDateHeading(dateStr), ""];
+    var data = reportData(dateStr);
+    var lines = ["🎱 " + T("report.title").toLocaleUpperCase(reportLocale())].concat(reportHeadLines(data, formatReportDateHeading(dateStr)), [""]);
     pushNightWinnerLines(lines, data); // (🏆 who won the night first - nightWinner)
-    var leaderboardChangeLines = dateStr === reportDayStr() ? computeLeaderboardChangesLines() : null; // (not on an older day's)
+    var leaderboardChangeLines = dateStr === reportDayStr() && !data.club ? computeLeaderboardChangesLines() : null; // (not on an older day's - nor in a Club: this device's Leaderboard isn't the Club's)
     if (leaderboardChangeLines) {
       lines = lines.concat(leaderboardChangeLines);
       lines.push("");
@@ -15938,7 +16608,7 @@
       lines.push("");
     }
     if (data.players.length === 0 && data.tournaments.length === 0) {
-      lines.push(T("report.noGames"));
+      lines.push(reportNoGamesText(data));
     } else {
       if (data.players.length) {
         data.players.forEach(function (p) {
@@ -15971,12 +16641,12 @@
 
       if (data.games.length > 0) {
         lines.push("");
-        lines.push(T("report.gameLog"));
+        lines.push(T("report.byMatchup"));
         groupReportGames(data.games).forEach(function (g) {
           var winners = joinNamesCapped(g.winnerNames || [], 2, g.isTeam);
           var losers = joinNamesCapped(g.opponentNames || [], 2, g.isTeam);
           var label = g.gameLabel + (g.count > 1 ? " ×" + g.count : "") + formatSkunkSuffix(g.skunkCount);
-          lines.push(formatReportGameTime(g.ts) + " · " + formatReportResult(winners, losers, g.scores) + " · " + label);
+          lines.push(formatReportResult(winners, losers, g.scores) + " · " + label);
         });
       }
     }
@@ -15997,7 +16667,7 @@
   // text format uses, since a browser's print layout doesn't need a
   // fixed-width font to keep columns aligned.
   function renderDayReportPrintView(dateStr) {
-    var data = computeDayReportData(dateStr);
+    var data = reportData(dateStr);
     dayReportPrintView.innerHTML = "";
 
     var title = document.createElement("h1");
@@ -16006,8 +16676,14 @@
 
     var dateHeading = document.createElement("p");
     dateHeading.className = "print-report-date";
-    dateHeading.textContent = formatReportDateHeading(dateStr);
+    dateHeading.textContent = data.club ? reportClubTitle(data) : formatReportDateHeading(dateStr);
     dayReportPrintView.appendChild(dateHeading);
+    if (reportClubNote(data)) {
+      var clubNote = document.createElement("p");
+      clubNote.className = "print-report-date";
+      clubNote.textContent = reportClubNote(data);
+      dayReportPrintView.appendChild(clubNote);
+    }
     // (🏆 who won the night first - nightWinner)
     nightWinnerLines(data).forEach(function (line, i) {
       var won = document.createElement("p");
@@ -16016,7 +16692,7 @@
       dayReportPrintView.appendChild(won);
     });
 
-    var leaderboardChangeLines = dateStr === reportDayStr() ? computeLeaderboardChangesLines() : null; // (not on an older day's)
+    var leaderboardChangeLines = dateStr === reportDayStr() && !data.club ? computeLeaderboardChangesLines() : null; // (not on an older day's - nor in a Club: this device's Leaderboard isn't the Club's)
     if (leaderboardChangeLines) {
       dayReportPrintView.appendChild(printReportSectionHeading(leaderboardChangeLines[0]));
       var leaderboardChangeList = document.createElement("ul");
@@ -16030,7 +16706,7 @@
 
     if (data.players.length === 0 && data.tournaments.length === 0) {
       var empty = document.createElement("p");
-      empty.textContent = T("report.noGames");
+      empty.textContent = reportNoGamesText(data);
       dayReportPrintView.appendChild(empty);
     } else {
       if (data.players.length) {
@@ -16082,7 +16758,7 @@
       }
 
       if (data.games.length > 0) {
-        dayReportPrintView.appendChild(printReportSectionHeading(T("report.gameDetails")));
+        dayReportPrintView.appendChild(printReportSectionHeading(T("report.byMatchup")));
         var gamesList = document.createElement("ul");
         groupReportGames(data.games).forEach(function (g) {
           var li = document.createElement("li");
@@ -16142,7 +16818,8 @@
   // from the main app) - one pass over computeDayReportData, plain data
   // only, no HTML/canvas concerns here.
   function computeReportImageData(dateStr, exactDate, skipTs) {
-    var data = computeDayReportData(dateStr, exactDate, skipTs);
+    // (🏛 a Club's night: its own games - reportData; the archive rebuilding a past day: this device's)
+    var data = reportData(dateStr, exactDate, skipTs);
     var tokens = readReportThemeTokens();
 
     var longDate;
@@ -16156,6 +16833,8 @@
     } catch (e) {
       longDate = formatReportDateHeading(dateStr);
     }
+    // ("🏛 Le Bar du Coin · C-000001 - the night of Tue Dec 8 → Wed Dec 9" under the card's title)
+    if (data.club) longDate = reportClubTitle(data);
 
     var maxWins =
       data.players.reduce(function (m, p) {
@@ -16195,7 +16874,8 @@
       var plainResult = formatReportResult(winners, losers, g.scores);
       var skunkText = g.skunkCount > 0 ? " 🦨×" + g.skunkCount : "";
       return {
-        time: formatReportGameTime(g.ts),
+        // (no time: "Results by matchup" - formatReportGameGroupLine)
+        time: "",
         winners: winners,
         losers: losers,
         label: label,
@@ -16221,7 +16901,9 @@
       // backfillReportArchive) can tell which games this report already has
       gameTs: data.games.map(function (g) { return g.ts; })
     });
-    archiveDayReport(result);
+    if (data.club) result.pageTitle = "Pool Master Counter — " + reportClubTitle(data);
+    // (a Club's night not read yet, or out of reach, isn't the night: never filed as it)
+    if (!data.clubLoading && !data.clubFailed) archiveDayReport(result);
     return result;
   }
 
@@ -16237,7 +16919,7 @@
       tagline: T("report.tagline"),
       emptyText: T("report.noGames"),
       leaderboardLabel: T("leaderboard.heading"),
-      gamesLabel: T("report.gameLog"),
+      gamesLabel: T("report.byMatchup"),
       highlightsLabel: T("report.highlights"),
       notesLabel: T("report.notes"),
       generatedText: T("report.generated", { when: generatedAt }),
@@ -17094,9 +17776,9 @@
   // way the text formats do, since a spreadsheet is exactly the place
   // someone would want every game visible to filter/sum themselves.
   function buildDayReportCsv(dateStr) {
-    var data = computeDayReportData(dateStr);
+    var data = reportData(dateStr);
     var lines = [];
-    lines.push(csvRow([T("report.title"), formatReportDateHeading(dateStr)]));
+    lines.push(csvRow([T("report.title"), data.club ? reportClubTitle(data) : formatReportDateHeading(dateStr)]));
     lines.push("\r\n");
 
     lines.push(csvRow([T("report.colPlayer"), T("report.colWins"), T("report.colLosses"), T("report.colRating"), T("report.colRatingChange")]));
@@ -17159,7 +17841,7 @@
   }
 
   function updateDayNotesSummary() {
-    var data = computeDayReportData(todayDateStr());
+    var data = reportData(todayDateStr()); // (🏛 the Club's night, in a Club)
     var notes = getDayNotes(todayDateStr());
     var parts = [];
     // (in the player's language: "10 games today · 3 players · no notes yet" was English in
@@ -17431,7 +18113,7 @@
   function renderDayWinner(dateStr) {
     var box = document.getElementById("day-report-winner");
     if (!box) return;
-    var won = nightWinnerLines(computeDayReportData(dateStr));
+    var won = nightWinnerLines(reportData(dateStr));
     box.classList.toggle("hidden", !won.length);
     document.getElementById("day-report-winner-line").textContent = won[0] || "";
     var most = document.getElementById("day-report-most-wins");
@@ -18010,7 +18692,170 @@
     if (smsContacts.length) {
       parts.push(T("dayNotes.recipientsSms", { names: smsContacts.map(function (c) { return c.name; }).join(", ") }));
     }
+    // (🏛 the Club's players linked to an account with 🔔 on: the Club's server emails them - 🌙 End night's 📧)
+    var byClub = reportClubEmailed();
+    if (byClub.length) parts.push(T("dayNotes.recipientsClub", { names: byClub.join(", ") }));
     dayReportRecipientsLine.textContent = parts.length ? parts.join(" · ") : T("dayNotes.recipientsNone");
+    renderReportSelfOptIn();
+  }
+
+  // ---- 🔔 Who gets the night's report (2026-12-09, the signed-in night test, D2: the opt-in hid inside a rating
+  // popup, its hint sent people to the onboarding wizard, and 📧 Email Report put every address in To - visible to
+  // everyone) ----
+  // - a player of the Club linked to an account: their 🔔 is the Club's server's (the 📇 Contact sheet's and /manage ›
+  //   Edit…'s "🔔 report", the signed-in account's own "🔔 Send me the day's report" here); the server emails them;
+  // - anyone else: this device's contact flag, as before - 📧 Email Report writes to them, each in bcc=, after a sheet
+  //   with a box per person and "Email me a copy".
+  // the names of the Club's linked players whose 🔔 is on (the roster as last read - clubNightRoster)
+  function reportClubEmailed() {
+    var sp = clubNightSpace(), r = sp && clubNightRosters[sp.id];
+    if (!r) return [];
+    return Object.keys(r.byKey).map(function (k) { return r.byKey[k]; }).filter(function (p) { return p.reportEmail === true; })
+      .map(function (p) { return p.name; }).sort(function (a, b) { return a.localeCompare(b); });
+  }
+  // the Club's roster read for 🔔 (the night reads it too): again when a minute old; the 📇 sheet drawn again then
+  function clubNightRosterLoad(force) {
+    var sp = clubNightSpace();
+    if (!sp) return Promise.resolve(null);
+    var have = clubNightRosters[sp.id];
+    if (!force && have && Date.now() - have.at < 60 * 1000) return Promise.resolve(have);
+    if (have && have.loading) return have.loading;
+    var loading = clubNightGet("spaces/" + encodeURIComponent(sp.id) + "/players?inactive=1").then(function (d) {
+      clubNightRoster(sp.id, d);
+      if (!contactSheetPageView.classList.contains("hidden")) renderContactSheetPage();
+      updateDayReportRecipientsLine();
+      return clubNightRosters[sp.id];
+    }, function () { if (have) have.loading = null; return null; });
+    if (have) have.loading = loading;
+    return loading;
+  }
+  // 🔔 "Send me the day's report" - the signed-in account's own, for the Club this device plays for, when the account's
+  // player is on its roster (GET /players/me: clubs[].reportEmail; POST /players/me/clubs/:id/report)
+  var reportSelf = { at: 0, loading: false, player: null };
+  function renderReportSelfOptIn() {
+    var row = document.getElementById("day-report-self-row");
+    var sp = clubNightSpace();
+    if (!row) {
+      if (!sp) return;
+      row = document.createElement("label");
+      row.className = "checkbox-row hidden";
+      row.id = "day-report-self-row";
+      var box = document.createElement("input");
+      box.type = "checkbox";
+      box.id = "day-report-self-checkbox";
+      var words = document.createElement("span");
+      words.id = "day-report-self-words";
+      row.appendChild(box);
+      row.appendChild(words);
+      dayReportRecipientsLine.parentNode.insertBefore(row, dayReportRecipientsLine);
+      box.addEventListener("change", function () {
+        var target = clubNightSpace();
+        if (!target) return;
+        box.disabled = true;
+        window.PMCCloud.api("POST", "players/me/clubs/" + encodeURIComponent(target.id) + "/report", { on: box.checked }).then(function (r) {
+          box.disabled = false;
+          if (!r.ok) { box.checked = !box.checked; showToast(cloudErrorText(r.error), "⚠️ "); return; }
+          var on = r.data.reportEmail === true;
+          box.checked = on;
+          (reportSelf.player.clubs || []).forEach(function (c) { if (c.id === target.id) c.reportEmail = on; });
+          showToast(T(on ? "dayNotes.selfOn" : "dayNotes.selfOff", { club: clubNameWithSerial(target) }), "🔔 ");
+          clubNightRosterLoad(true);
+        }, function (e) { box.disabled = false; box.checked = !box.checked; showToast(cloudErrorText(e), "⚠️ "); });
+      });
+    }
+    var mine = sp && reportSelf.player && (reportSelf.player.clubs || []).filter(function (c) { return c && c.id === sp.id; })[0];
+    row.classList.toggle("hidden", !mine);
+    if (mine) {
+      document.getElementById("day-report-self-checkbox").checked = mine.reportEmail !== false;
+      document.getElementById("day-report-self-words").textContent = T("dayNotes.selfOptIn", { club: clubNameWithSerial(sp) });
+    }
+    // (read while the Day Report is open - not at every redraw of the board)
+    var panelOpen = !document.getElementById("day-notes-panel").classList.contains("collapsed");
+    if (sp && panelOpen && !reportSelf.loading && Date.now() - reportSelf.at > 60 * 1000) {
+      reportSelf.loading = true;
+      window.PMCCloud.api("GET", "players/me").then(function (r) {
+        reportSelf.loading = false;
+        reportSelf.at = Date.now();
+        var p = r.ok && r.data.player && typeof r.data.player === "object" ? r.data.player : null;
+        reportSelf.player = p ? { clubs: (Array.isArray(p.clubs) ? p.clubs : []).filter(function (c) { return c && typeof c.id === "string"; }).map(function (c) { return { id: c.id, reportEmail: c.reportEmail !== false }; }) } : null;
+        renderReportSelfOptIn();
+      }, function () { reportSelf.loading = false; reportSelf.at = Date.now(); });
+    }
+  }
+  // the signed-in account's own address ("Email me a copy"), or ""
+  function myAccountEmail() {
+    var u = (cloudAccount && cloudAccount.user) || accountMenuUser || null;
+    return u && typeof u.email === "string" && isValidEmail(u.email) ? u.email : "";
+  }
+  // 📧 Email Report: who it goes to, a box each (all ticked), "Email me a copy" - then the email app, the players in
+  // bcc= (2026-12-09, D2.2: every address was in To, for everyone to see)
+  function openReportRecipientsSheet(text, subject) {
+    var people = reportOptedInContacts("email");
+    var me = myAccountEmail();
+    var overlay = document.createElement("div");
+    overlay.className = "confirm-modal-overlay report-recipients-overlay";
+    var card = document.createElement("div");
+    card.className = "confirm-modal-card";
+    card.setAttribute("role", "dialog");
+    card.setAttribute("aria-modal", "true");
+    var title = document.createElement("h3");
+    title.className = "confirm-modal-title";
+    title.textContent = T("dayNotes.recipientsTitle");
+    card.appendChild(title);
+    var boxes = [];
+    var addBox = function (label, value, checked) {
+      var row = document.createElement("label");
+      row.className = "gs-toggle";
+      var box = document.createElement("input");
+      box.type = "checkbox";
+      box.checked = checked;
+      row.appendChild(box);
+      row.appendChild(document.createTextNode(" " + label));
+      card.appendChild(row);
+      boxes.push({ box: box, value: value });
+      return box;
+    };
+    if (!people.length) {
+      var none = document.createElement("p");
+      none.className = "player-stats-note";
+      none.textContent = T("dayNotes.recipientsNone");
+      card.appendChild(none);
+    }
+    people.forEach(function (c) { addBox(c.name + " · " + c.contact.email, c.contact.email, true); });
+    var copy = me ? addBox(T("dayNotes.recipientsCopy", { email: me }), null, false) : null;
+    var byClub = reportClubEmailed();
+    if (byClub.length) {
+      var note = document.createElement("p");
+      note.className = "player-stats-note";
+      note.textContent = T("dayNotes.recipientsClubNote", { names: byClub.join(", ") });
+      card.appendChild(note);
+    }
+    var actions = document.createElement("div");
+    actions.className = "confirm-modal-actions";
+    var close = function () { if (overlay.parentNode) overlay.parentNode.removeChild(overlay); };
+    var go = document.createElement("button");
+    go.type = "button";
+    go.className = "btn btn-primary";
+    go.textContent = T("dayNotes.recipientsWrite");
+    go.addEventListener("click", function () {
+      var bcc = boxes.filter(function (b) { return b.value && b.box.checked; }).map(function (b) { return encodeURIComponent(b.value); });
+      var to = copy && copy.checked ? encodeURIComponent(me) : "";
+      close();
+      window.location.href = "mailto:" + to + "?" + (bcc.length ? "bcc=" + bcc.join(",") + "&" : "") + "subject=" + encodeURIComponent(subject) + "&body=" + encodeURIComponent(text);
+    });
+    var cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "btn btn-ghost";
+    cancel.textContent = T("common.cancel");
+    cancel.addEventListener("click", close);
+    actions.appendChild(go);
+    actions.appendChild(cancel);
+    card.appendChild(actions);
+    overlay.appendChild(card);
+    overlay.addEventListener("click", function (e) { if (e.target === overlay) close(); });
+    overlay.addEventListener("keydown", function (e) { if (e.key === "Escape") close(); });
+    document.body.appendChild(overlay);
+    go.focus();
   }
 
   // ---------------------------------------------------------------------
@@ -21781,7 +22626,7 @@
   function withLeagueNights(dateStr, text) {
     var leagueText = leagueNightsReportText(dateStr);
     if (!leagueText) return text;
-    var data = computeDayReportData(dateStr);
+    var data = reportData(dateStr);
     if (!data.players.length && !data.tournaments.length) {
       return ["🎱 " + T("report.title").toLocaleUpperCase(reportLocale()), formatReportDateHeading(dateStr), "", leagueText].join("\n");
     }
@@ -23000,6 +23845,13 @@
   function saveTodaysReportToArchive() {
     if (noStatsMode || state.gameHistory.length === 0) return;
     var today = todayDateStr();
+    // (🏛 in a Club the night filed is the Club's, once read - never this device's over it)
+    var sp = clubNightSpace();
+    if (sp) {
+      var entry = clubNights[sp.id + "|" + today];
+      if (entry && entry.data) computeReportImageData(today);
+      return;
+    }
     computeReportImageData(today, false, gamesCoveredByOtherDays(today));
   }
   function backfillReportArchive() {
@@ -23983,13 +24835,17 @@
   // Every stored contact opted in to the day report, deduped, split by
   // delivery method - used to pre-fill the report's mailto "to" and the
   // SMS compose recipient.
+  // (2026-12-09, D2: a player of this device's Club linked to an account is the Club server's to email - their 🔔 is
+  // kept there, never this device's flag - and a missing email comes from the Club's roster, when it has one)
   function reportOptedInContacts(method) {
     return Object.keys(PLAYER_CONTACTS)
       .map(function (name) {
-        return { name: name, contact: PLAYER_CONTACTS[name] };
+        var contact = PLAYER_CONTACTS[name], club = clubNightRosterEntry(name);
+        if (contact && !contact.email && club && club.email) contact = Object.assign({}, contact, { email: club.email });
+        return { name: name, contact: contact, linked: !!(club && club.reportEmail !== null) };
       })
       .filter(function (entry) {
-        if (!entry.contact || !entry.contact.reportOptIn) return false;
+        if (!entry.contact || !entry.contact.reportOptIn || entry.linked) return false;
         if (isPlayerGraveyarded(entry.name)) return false;
         var entryMethod = entry.contact.notifyMethod || "email";
         if (method === "sms") return entryMethod === "sms" && entry.contact.phone;
@@ -24633,9 +25489,12 @@
     ratingEditTargetName = name;
     ratingEditPlayerName.textContent = name;
     ratingEditInput.value = getPlayerRating(name);
+    ratingEditShownRating = ratingEditInput.value;
     ratingEditRobustness.textContent = ratingGamesText(name);
     var contact = getPlayerContact(name);
-    ratingEditEmailInput.value = contact.email || "";
+    // (🏛 no email here yet: the Club's roster's, when it has one - D2.3; saved with the popup like one typed)
+    var clubEntry = clubNightRosterEntry(name);
+    ratingEditEmailInput.value = contact.email || (clubEntry && clubEntry.email) || "";
     ratingEditPhoneInput.value = formatPhoneNumberForActiveLanguage(contact.phone || "");
     ratingEditNotifyCheckbox.disabled = !(contact.email || contact.phone);
     ratingEditNotifyCheckbox.checked = !ratingEditNotifyCheckbox.disabled && !!contact.reportOptIn;
@@ -24659,8 +25518,10 @@
       showToast(T(!emailOk ? "contactSheet.invalidEmail" : "contactSheet.invalidPhone"));
       return;
     }
+    // (a manual rating only when the rating field itself was changed - 2026-12-09, the signed-in night test, D2.4:
+    // saving an email here wrote the rating shown as a manual one, a hand-set rating nobody asked for)
     var value = parseInt(ratingEditInput.value, 10);
-    if (!isNaN(value)) setPlayerRatingManually(ratingEditTargetName, value);
+    if (!isNaN(value) && ratingEditInput.value.trim() !== String(ratingEditShownRating).trim()) setPlayerRatingManually(ratingEditTargetName, value);
     setPlayerContact(ratingEditTargetName, {
       email: ratingEditEmailInput.value.trim(),
       phone: ratingEditPhoneInput.value.trim(),
@@ -32906,6 +33767,8 @@
         if (user && user.error) return;
         accountMenuUser = user;
         showAccountCorner(!!user);
+        // (the dot on 👤 My account: a change to my record not seen yet - renderAccountNotices)
+        if (user) loadAccountNotices(true);
         if (user) clubJoinedCard(); // (🎉 a new membership - E4.2)
       }, function () {});
       if (!boardMenuOverlay.classList.contains("hidden")) renderBoardMenu();
@@ -36475,6 +37338,8 @@
       try { decodeURIComponent(rest); } catch (e) { return null; }
       return rest ? "player/" + rest : null;
     }
+    // (#day-report: the Day Report panel's own short address - written back as #settings/day-report; 2026-12-09, D5)
+    if (head === "day-report" && !rest) return "settings/day-report";
     var slug = rest ? head + "/" + rest.toLowerCase() : head;
     return navKnown(slug) ? slug : null;
   }
@@ -36690,6 +37555,7 @@
         var outer = document.getElementById(t.panel).parentElement.closest(".collapsible-panel");
         if (outer && outer.classList.contains("collapsed")) document.getElementById("btn-toggle-" + outer.id).click();
         expandAndScrollToPanel(t.panel, "btn-toggle-" + t.panel);
+        if (t.panel === "day-notes-panel") settlePanelInView(document.getElementById(t.panel));
       } else {
         navSettingsPanel = null;
         if (appRoot.classList.contains("focus-mode")) setFocusMode(false);
@@ -39150,6 +40016,7 @@
       // (📇 a player of the Club's roster: written to the roster - B6)
       if (contact.roster) { contactSheetRosterWrite(name, contact.roster, "email", emailInput.value.trim(), emailInput, contact.email || ""); return; }
       setPlayerContact(name, { email: emailInput.value.trim() });
+      redrawReport();
     });
     fields.appendChild(contactSheetFieldWrap("contactSheet.email", emailInput));
     if (contact.roster && contact.roster.emailPending) fields.appendChild(clubText("p", "player-stats-note contact-sheet-email-waiting", T("club.contactWaitingAt", { to: contact.roster.emailPending })));
@@ -39180,8 +40047,17 @@
       }
       if (contact.roster) { contactSheetRosterWrite(name, contact.roster, "phone", phoneInput.value.trim(), phoneInput, formatPhoneNumberForActiveLanguage(contact.phone || "")); return; }
       setPlayerContact(name, { phone: phoneInput.value.trim() });
+      redrawReport();
     });
     fields.appendChild(contactSheetFieldWrap("contactSheet.phone", phoneInput));
+    // (🔔 report: it needs an email or a phone - drawn again when one is typed)
+    var reportWrap = contactSheetReportToggle(name);
+    var redrawReport = function () {
+      var fresh = contactSheetReportToggle(name);
+      reportWrap.parentNode.replaceChild(fresh, reportWrap);
+      reportWrap = fresh;
+    };
+    fields.appendChild(reportWrap);
 
     if (fargoEnabled) fields.appendChild(buildFargoContactField(name, contact));
 
@@ -39204,6 +40080,55 @@
     li.appendChild(removeBtn);
 
     return li;
+  }
+
+  // 🔔 report, on each row (2026-12-09, the signed-in night test, D2.1: the day report's opt-in hid inside the ✏️ rating
+  // popup): a player of this device's Club linked to an account - the Club's server keeps it (POST .../players/:id/update
+  // { reportEmail }, the Club's admins; the player's own choice to say no is theirs); anyone else - this device's
+  // contact flag, as before (it needs their email or phone: the report goes by one of them).
+  function contactSheetReportToggle(name) {
+    var wrap = document.createElement("div");
+    wrap.className = "contact-sheet-report";
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn btn-ghost contact-sheet-report-btn";
+    var club = clubNightRosterEntry(name), sp = clubNightSpace();
+    var linked = !!(club && club.reportEmail !== null);
+    var contact = contactWithClub(name), local = getPlayerContact(name);
+    var on = linked ? club.reportEmail === true : !!local.reportOptIn;
+    var can = linked ? clubAdminHere() : !!(contact.email || contact.phone);
+    btn.textContent = (on ? "🔔 " : "🔕 ") + T("contactSheet.reportToggle");
+    btn.setAttribute("aria-pressed", on ? "true" : "false");
+    btn.setAttribute("aria-label", T(on ? "contactSheet.reportOnAria" : "contactSheet.reportOffAria", { name: name }));
+    btn.disabled = !can;
+    var hint = document.createElement("span");
+    hint.className = "contact-sheet-report-hint";
+    hint.textContent = linked ? T("contactSheet.reportByClub") : !can ? T("contactSheet.reportNeedsContact") : "";
+    btn.addEventListener("click", function () {
+      if (linked && sp) {
+        btn.disabled = true;
+        window.PMCCloud.api("POST", "spaces/" + encodeURIComponent(sp.id) + "/players/" + encodeURIComponent(club.playerId) + "/update", { reportEmail: !on }).then(function (r) {
+          btn.disabled = false;
+          if (!r.ok) {
+            var code = r.error && r.error.error;
+            showToast(code === "player_choice" ? T("contactSheet.reportPlayerSaidNo", { name: name }) : cloudErrorText(r.error), "⚠️ ");
+            return;
+          }
+          clubNightRosterLoad(true);
+        }, function (e) { btn.disabled = false; showToast(cloudErrorText(e), "⚠️ "); });
+        return;
+      }
+      var patch = { reportOptIn: !on };
+      // (turned on: by email when there's one, else by text - and a Club roster's email kept here)
+      if (!on) patch.notifyMethod = contact.email ? (local.notifyMethod === "sms" && contact.phone ? "sms" : "email") : "sms";
+      if (!on && !local.email && contact.email) patch.email = contact.email;
+      setPlayerContact(name, patch);
+      updateDayReportRecipientsLine();
+      renderContactSheetPage();
+    });
+    wrap.appendChild(btn);
+    if (hint.textContent) wrap.appendChild(hint);
+    return wrap;
   }
 
   // 📇 🔎 Find (2026-12-08, the owner: "add a find in my contact players one by one"): the rows shown narrowed as it's
@@ -39296,6 +40221,8 @@
     // list, the find box emptied; back on it through the history, what was found is kept)
     if (!skipHistory) { var findBox = document.getElementById("contact-sheet-find"); if (findBox) findBox.value = ""; }
     renderContactSheetPage();
+    // (🔔 report: whose the Club's server keeps - its roster read, the rows drawn again with it)
+    if (clubNightSpace()) clubNightRosterLoad(false);
     appRoot.classList.add("hidden");
     allPlayersPageView.classList.add("hidden");
     playerPageView.classList.add("hidden");
@@ -55632,6 +56559,12 @@
   wireCollapsiblePanel("standings-panel", "btn-toggle-standings-panel");
   wireCollapsiblePanel("history-panel", "btn-toggle-history-panel");
   wireCollapsiblePanel("day-notes-panel", "btn-toggle-day-notes-panel");
+  // (🏛 the Day Report opened: the Club's night read again - a game taken back on /manage is gone from it; B3)
+  document.getElementById("btn-toggle-day-notes-panel").addEventListener("click", function () {
+    if (!clubNightSpace() || document.getElementById("day-notes-panel").classList.contains("collapsed")) return;
+    clubNightLoad(reportDayChosen(), true);
+    clubNightRosterLoad(false);
+  });
   wireCollapsiblePanel("report-archive-panel", "btn-toggle-report-archive-panel");
   wireCollapsiblePanel("night-3d-panel", "btn-toggle-night-3d-panel");
   wireCollapsiblePanel("features-panel", "btn-toggle-features-panel");
@@ -55715,13 +56648,15 @@
     var text = buildDayReportTextForSharing(reportDayChosen());
     commitLeaderboardSnapshot();
     trackDayReportShared("email");
+    var subject = reportSubject(reportDayChosen());
+    // (the players in bcc= - never in To, each address seen by all: 2026-12-09, D2.2)
     function openEmailCompose() {
-      var to = reportOptedInContacts("email")
+      var bcc = reportOptedInContacts("email")
         .map(function (c) {
           return encodeURIComponent(c.contact.email);
         })
         .join(",");
-      window.location.href = "mailto:" + to + "?subject=" + encodeURIComponent(T("report.title")) + "&body=" + encodeURIComponent(text);
+      window.location.href = "mailto:?" + (bcc ? "bcc=" + bcc + "&" : "") + "subject=" + encodeURIComponent(subject) + "&body=" + encodeURIComponent(text);
     }
     if (dayReportAttachBackupCheckbox.checked || dayReportAttachColorfulCheckbox.checked) {
       // If the share sheet can't actually deliver the attachment(s) (see
@@ -55731,7 +56666,8 @@
       shareReportWithAttachments(text, openEmailCompose);
       return;
     }
-    openEmailCompose();
+    // (who it goes to first: a box each, "Email me a copy" - openReportRecipientsSheet)
+    openReportRecipientsSheet(text, subject);
   });
 
   btnDayReportSms.addEventListener("click", function () {
@@ -55792,7 +56728,7 @@
     // 🏅 that day's league nights after it (alone, with nothing else played)
     var printNights = leagueNightsOn(printDay);
     if (printNights.length) {
-      var printData = computeDayReportData(printDay);
+      var printData = reportData(printDay);
       if (!printData.players.length && !printData.tournaments.length) {
         [].forEach.call(dayReportPrintView.querySelectorAll("p"), function (para) {
           if (para.textContent === T("report.noGames")) para.remove();
@@ -55812,7 +56748,7 @@
   });
 
   btnDayReportColorful.addEventListener("click", function () {
-    if (!computeDayReportData(todayDateStr()).players.length) {
+    if (!reportData(reportDayChosen()).players.length) {
       showToast(T("history.noGamesToday"));
       return;
     }

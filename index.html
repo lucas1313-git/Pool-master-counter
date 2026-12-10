@@ -512,7 +512,7 @@
            security 5- switch storage (actually database/actually local storage)", "the menu should be a drop down"):
            a drop-down like ⚙️ Quick settings - js/app.js wireAccountMenu -->
       <div class="account-menu hidden" id="account-menu" data-feature="onlineData">
-        <button type="button" id="btn-board-account" class="board-topbar-btn board-account-btn" data-i18n-aria-label="board.myAccount" aria-label="My account" aria-expanded="false" aria-controls="account-menu-panel" aria-haspopup="true"><span aria-hidden="true">👤</span><span class="board-topbar-label" data-i18n="board.myAccount">My account</span><span class="quick-settings-caret" aria-hidden="true">▾</span></button>
+        <button type="button" id="btn-board-account" class="board-topbar-btn board-account-btn" data-i18n-aria-label="board.myAccount" aria-label="My account" aria-expanded="false" aria-controls="account-menu-panel" aria-haspopup="true"><span aria-hidden="true">👤</span><span class="board-topbar-label" data-i18n="board.myAccount">My account</span><span class="account-menu-dot hidden" id="account-menu-dot" aria-hidden="true"></span><span class="quick-settings-caret" aria-hidden="true">▾</span></button>
         <div class="quick-settings-panel account-menu-panel hidden" id="account-menu-panel">
           <!-- who is signed in; 🔑 Sign in first while nobody is, 🚪 Sign out last while someone is (2026-12-07, the owner:
                "i also want a logout et un login in it") -->
@@ -521,6 +521,11 @@
           <!-- (signed out: only 🔑 Sign in and ✨ Create an account - E6.3, 2026-12-09) -->
           <a class="board-topbar-btn hidden" id="account-menu-signup" href="/signup" data-i18n="acctMenu.createAccount">✨ Create an account</a>
           <a class="board-topbar-btn" id="account-menu-see" href="account.html" data-i18n="acctMenu.see">👤 See my account</a>
+          <!-- 🌙 Your last night, and 🧾 Changes to my record with how many are new (2026-12-09, the signed-in night test,
+               D3.3 / D4: players were never told when their record changed) - GET /players/me/notices, js/app.js
+               renderAccountNotices; shown once the account has a player with a night, or a change -->
+          <a class="board-topbar-btn account-menu-night hidden" id="account-menu-night" href="account.html#last-night"><span class="account-menu-storage-title" data-i18n="acctMenu.lastNight">🌙 Your last night</span><span class="account-menu-storage-now" id="account-menu-night-line"></span></a>
+          <a class="board-topbar-btn hidden" id="account-menu-changes" href="account.html#changes"></a>
           <a class="board-topbar-btn" id="account-menu-manage" href="manage.html" data-i18n="acctMenu.manage">🛠 Manage Clubs</a>
           <!-- (🛡 super managers only - /me's superManager: one home for the super admin, 2026-12-09) -->
           <a class="board-topbar-btn hidden" id="account-menu-admin" href="admin.html" data-i18n="acctMenu.siteAdmin">🛡 Site admin</a>

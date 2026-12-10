@@ -12,6 +12,8 @@
 //   starter_new_names  a 🎱 game starter who put more than 5 new names on the roster in one night - who;
 //   backdated          games dated before the Club existed (a backup of its creator's or owner's aside) - who recorded them;
 //   held_games         ⏳ games waiting for the owner (late, past 60 an hour, a backup) - who sent them;
+//   player_disputes    "🚩 This is wrong" said of a line of "Changes to my record" in 30 days - who said it (2026-12-09,
+//                      the end of the evening: src/record-changes.ts);
 //   lookalike_names    🔤 player names refused in 30 days for looking like another's ("Zое" next to "Zoe") or mixing
 //                      alphabets in a word - who tried (src/name-lookalikes.ts).
 // Each comes with its details (`flagDetails[code]`: count, people [{ userId, name, count }], the Activity group that
@@ -265,6 +267,24 @@ async function heldGamesWaiting(db: SqlDatabase, ids: string[]): Promise<PersonF
 }
 
 /**
+ * 'player_disputes' (2026-12-09, the end of the evening - the owner's D4: "'🚩 This is wrong', which raises a flag for
+ * the super admin"): players who said a line of "Changes to my record" in this Club is wrong, in the window - who said it
+ * (the account), how many lines. Its evidence: the newest of them (record_disputes, migration 0018).
+ */
+async function playerDisputes(db: SqlDatabase, ids: string[], now: number): Promise<PersonFlag[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT d.space_id, d.user_id, ${NAME_SQL('u')} AS name, COUNT(*) AS n, MAX(d.created_at) AS newest
+       FROM record_disputes d LEFT JOIN users u ON u.id = d.user_id
+       WHERE d.space_id IN (${IDS}) AND d.created_at >= ?2
+       GROUP BY d.space_id, d.user_id`,
+    )
+    .bind(JSON.stringify(ids), now - FLAG_WINDOW_MS)
+    .all<{ space_id: string; user_id: string | null; name: string | null; n: number; newest: number }>();
+  return collect(results, 'player_disputes', () => ({}));
+}
+
+/**
  * 'lookalike_names' (🔤 A8 - the signed-in night test: "Zое", a Cyrillic о and е, sat next to "Zoe" at #3 on the
  * Leaderboard): player names refused in the window - a look-alike of another player's on the roster, a word mixing
  * alphabets (the Activity's name_lookalike_refused, detail "lookalike" | "mixed") - by who tried, with how many of each.
@@ -400,6 +420,7 @@ async function rawFlags(db: SqlDatabase, spaces: Array<{ id: string; createdAt: 
     ...(await starterNewNames(db, ids, now)),
     ...(await backdatedGames(db, ids)),
     ...(await heldGamesWaiting(db, ids)),
+    ...(await playerDisputes(db, ids, now)),
     ...(await lookalikeNames(db, ids, now)),
   ];
   for (const f of people) {
@@ -425,6 +446,7 @@ function groupOf(code: string): ActivityGroup {
     case 'backup_merged':
       return 'imports';
     case 'voids_of_others':
+    case 'player_disputes':
       return 'voids';
     case 'identity_changes':
       return 'merges';

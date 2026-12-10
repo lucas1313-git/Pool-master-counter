@@ -739,6 +739,44 @@ try {
   assert.equal((await call('GET', '/admin/ratings/check')).json.ok, true);
   step('🎱 tables on D1: Table 1 and 2, a player held at one refused at the other, a duplicate rack, balls left after, a take-over, an end');
 
+  // 🌙 the end of the evening (migration 0018, 2026-12-09): a winner changed (the corrected copy, then the take-back), the
+  // night closed and its results emailed (the upserts with RETURNING, json_each with GROUP BY), "Changes to my record"
+  // with 🚩 This is wrong, my nights, my 🔔 report; then the hourly cron closes the nights left open at their 5 a.m.
+  cookie = ownerCookie;
+  r = await call('POST', `${S}/games`, { ts: tsAt(70), gameType: '8ball', winners: [luc], losers: [bob], day: day0 });
+  assert.equal(r.status, 201, JSON.stringify(r.json));
+  const nightGame = r.json.game as { id: string; sessionId: string };
+  r = await call('POST', `${S}/games/${nightGame.id}/change-winner`, { reason: 'smoke', winners: [bob], losers: [luc] });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(r.json.game.correctedFrom, nightGame.id);
+  assert.equal((await call('GET', '/admin/ratings/check')).json.ok, true);
+  r = await call('POST', `${S}/sessions/${nightGame.sessionId}/update`, { endedAt: Date.now() });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  r = await call('GET', `${S}/sessions/${nightGame.sessionId}/night`);
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.ok((r.json.players as Array<{ playerId: string }>).some((p) => p.playerId === bob), JSON.stringify(r.json));
+  r = await call('POST', `${S}/sessions/${nightGame.sessionId}/email`, { copyToMe: true });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal((await call('POST', `${S}/sessions/${nightGame.sessionId}/email`, {})).status, 429);
+  cookie = playerCookie;
+  r = await call('GET', '/players/me/changes');
+  const edited = (r.json.changes as Array<{ id: number; kind: string }>).find((x) => x.kind === 'edited');
+  assert.ok(edited, JSON.stringify(r.json));
+  assert.equal((await call('POST', `/players/me/changes/${edited.id}/dispute`, {})).status, 200);
+  assert.equal((await call('POST', '/players/me/changes/seen', {})).json.ok, true);
+  r = await call('GET', '/players/me/nights');
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.ok(r.json.nights.length === 1 && r.json.nights[0].games >= 1, JSON.stringify(r.json));
+  assert.equal((await call('GET', '/players/me/notices')).json.unseenChanges, 0);
+  assert.equal((await call('POST', `/players/me/clubs/${spaceId}/report`, { on: false })).status, 200);
+  cookie = ownerCookie;
+  r = await call('GET', '/admin/spaces?deleted=none&limit=100');
+  assert.ok((r.json.spaces as Array<{ id: string; flags: string[] }>).find((s) => s.id === spaceId)!.flags.includes('player_disputes'), JSON.stringify(r.json));
+  const hourly = devLog.length;
+  assert.equal((await fetch(`${BASE}/cdn-cgi/local/scheduled?cron=${encodeURIComponent('47 * * * *')}`)).status, 200);
+  await new Promise((done) => setTimeout(done, 1500));
+  assert.doesNotMatch(devLog.slice(hourly), /Uncaught|Error|failed/i);
+  step('🌙 a winner changed, the night closed and emailed, a line of "Changes to my record" disputed (🚩), my nights; the hourly cron closes the rest');
   // 🔤 look-alike names on D1 (migration 0016, 2026-12-09): "Dее" (a Cyrillic е twice) refused next to Dee; then every
   // skeleton forgotten, as an older database has them - the cron below writes them again (src/name-lookalikes.ts)
   r = await call('POST', `/spaces/${third}/players`, { name: 'D\u0435\u0435' });

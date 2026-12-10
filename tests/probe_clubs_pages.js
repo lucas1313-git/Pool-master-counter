@@ -255,7 +255,8 @@ const poolDay = (ms) => new Date(ms - 5 * 3600 * 1000).toISOString().slice(0, 10
     check("…its Players, Sessions and games, and Leaderboard blocks", blocks.every(Boolean), blocks);
 
     // ---- ➕ a player: the same email AND phone as Bob's Luc - the same player, automatically ----
-    const addBlock = await b.evaluate(() => { const sec = document.querySelector("#spaceCard [data-block=contacts]"); return { order: [...document.querySelectorAll("#spaceCard section.block")].map((x) => x.getAttribute("data-block")).slice(2, 4).join(), title: sec.querySelector("h3").textContent, help: sec.querySelector("p.help").textContent, form: !!sec.querySelector("form.add-player"), labels: [...sec.querySelectorAll("form.add-player label")].map((l) => l.textContent).join(" | ") }; });
+    // (🌙 Tonight sits above Players since 2026-12-09 - D1: left out of the order looked at)
+    const addBlock = await b.evaluate(() => { const sec = document.querySelector("#spaceCard [data-block=contacts]"); return { order: [...document.querySelectorAll("#spaceCard section.block")].map((x) => x.getAttribute("data-block")).filter((x) => x !== "tonight").slice(2, 4).join(), title: sec.querySelector("h3").textContent, help: sec.querySelector("p.help").textContent, form: !!sec.querySelector("form.add-player"), labels: [...sec.querySelectorAll("form.add-player label")].map((l) => l.textContent).join(" | ") }; });
     check("➕ Add players, right under Players: “A name is enough - no email or phone number needed.”, the form - Player's name | Email (optional) | Phone (optional)",
       addBlock.order === "roster,contacts" && addBlock.title === "➕ Add players" && addBlock.help.startsWith("A name is enough - no email or phone number needed.") && addBlock.form && addBlock.labels === "Player's name | Email (optional) | Phone (optional)", addBlock);
     await type(b, "#sp-add-name", "Lucas");
@@ -397,8 +398,8 @@ const poolDay = (ms) => new Date(ms - 5 * 3600 * 1000).toISOString().slice(0, 10
     await b.waitForFunction(() => document.querySelectorAll("#spaceCard ul.sessions > li:first-child ul.games > li").length === 2, { timeout: 8000 }).catch(() => {});
     const games = () => b.evaluate(() => [...document.querySelectorAll("#spaceCard ul.sessions > li:first-child ul.games > li")].map((li) => ({ id: li.getAttribute("data-game"), line: li.querySelector(".game-line").textContent, sub: li.querySelector(".row-sub").textContent, voided: li.classList.contains("voided"), buttons: [...li.querySelectorAll("button")].map((x) => x.textContent) })));
     let gl = await games();
-    check("…Show the games: newest first - “Pete beat Dana”, “Dana beat Lucas L3–1” (the score), each with its game type and time, Take back… (a manager)",
-      gl.length === 2 && gl[0].line === "Pete beat Dana" && gl[1].line === "Dana beat Lucas L3–1" && /9-Ball · /.test(gl[1].sub) && gl.every((x) => x.buttons.join() === "Take back…"), gl);
+    check("…Show the games: newest first - “Pete beat Dana”, “Dana beat Lucas L3–1” (the score), each with its game type and time, Take back… and Change winner… (a manager - 2026-12-09, D1.4)",
+      gl.length === 2 && gl[0].line === "Pete beat Dana" && gl[1].line === "Dana beat Lucas L3–1" && /9-Ball · /.test(gl[1].sub) && gl.every((x) => x.buttons.join() === "Take back…,Change winner…"), gl);
     await b.evaluate((gid) => [...document.querySelector("#spaceCard li[data-game='" + gid + "']").querySelectorAll("button")].find((x) => x.textContent === "Take back…").click(), g2.id);
     const voidQ = await confirmText(b);
     // (a reason asked since 2026-12-09, A3 - the players of the game see it)

@@ -679,6 +679,9 @@ describe('storage', () => {
     for (const n of ['A', 'B', 'C', 'D']) ids.push(await addPlayer(w.owner.client, w.spaceId, n));
     const pages = () => (h.db.raw.prepare('PRAGMA page_count').get() as { page_count: number }).page_count * (h.db.raw.prepare('PRAGMA page_size').get() as { page_size: number }).page_size;
     const before = pages();
+    // (games of the pool day they're sent on, as a scoreboard sends them - from 5 a.m. UTC: since 2026-12-09 one dated
+    // before it is a line of each of its players' "Changes to my record" too, src/record-changes.ts)
+    nextTs(Date.UTC(2026, 11, 6, 5, 0));
     for (let i = 0; i < 400; i++) await recordOk(w.manager.client, w.spaceId, { winners: [ids[i % 4]!], losers: [ids[(i + 1) % 4]!], gameLabel: '8-Ball' });
     const grown = pages() - before;
     const counted = (await h.db.prepare('SELECT games_bytes FROM spaces WHERE id = ?1').bind(w.spaceId).first<{ games_bytes: number }>())!.games_bytes;
@@ -699,6 +702,8 @@ describe('storage at its worst (security review 2026-12-07)', () => {
     const ids: string[] = [];
     for (let i = 0; i < 34; i++) ids.push(await addPlayer(w.owner.client, w.spaceId, '𝕏'.repeat(76) + String(i).padStart(4, '0')));
     const before = pagesOf(h);
+    // (games of the pool day they're sent on - see 'storage' above)
+    nextTs(Date.UTC(2026, 11, 6, 5, 0));
     const details = { tags: Array.from({ length: 6 }, () => '𝕏'.repeat(40)), teamCredit: '𝕏'.repeat(80) };
     for (let i = 0; i < 60; i++) {
       const all = [...ids.slice(i % 34), ...ids.slice(0, i % 34)];

@@ -19,7 +19,10 @@
     if (c !== null && /^[A-Za-z0-9_-]{8,64}$/.test(c)) {
       // (🚩 a flag's link - show=activity&kind=<kind>&actor=<account id>: that Club's Activity, filtered to it)
       var sh = u.searchParams.get("show"), kind = u.searchParams.get("kind") || "", actor = u.searchParams.get("actor") || "";
+      // (🌙 the night's results email - show=tonight&session=<id>: that Club's 🌙 Tonight, for that night - 2026-12-09)
+      var sid = u.searchParams.get("session") || "";
       var show = sh === "invite" ? "invite"
+        : sh === "tonight" ? { block: "tonight", session: /^[0-9a-f-]{36}$/.test(sid) ? sid : null }
         : sh === "activity" ? { block: "activity", kind: /^[a-z]{1,20}$/.test(kind) ? kind : "", actor: /^[0-9a-f-]{36}$/.test(actor) ? actor : "" } : null;
       try { sessionStorage.setItem("pmcSpaces.openClub", JSON.stringify({ id: c, show: show })); } catch (e) {}
     }
@@ -37,6 +40,7 @@
     u.searchParams.delete("show");
     u.searchParams.delete("kind");
     u.searchParams.delete("actor");
+    u.searchParams.delete("session");
     history.replaceState(null, "", u.pathname + u.search + u.hash);
   } catch (e) {}
 })();

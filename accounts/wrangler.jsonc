@@ -53,8 +53,10 @@
   },
 
   // Daily housekeeping: expired sessions, old reset/verification links, stale rate-limit counters; shared
-  // sessions deleted 30 days ago purged, old deletions forgotten, old requests and invitations.
-  "triggers": { "crons": ["17 3 * * *"] },
+  // sessions deleted 30 days ago purged, old deletions forgotten, old requests and invitations. Hourly (2026-12-09,
+  // the end of the evening): the nights whose pool day is over closed at their 5 a.m. - wherever the Club is - and their
+  // players' "Your night at" emails and record digests sent (src/worker.ts tells the two apart by the schedule).
+  "triggers": { "crons": ["17 3 * * *", "47 * * * *"] },
 
   // Password hashing (scrypt) takes about 0.1-0.5 s of CPU per sign-in / sign-up: more than the
   // Workers Free plan's 10 ms. Needs the Workers Paid plan, where this limit can be raised:
