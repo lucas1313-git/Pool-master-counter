@@ -320,8 +320,10 @@ const byName = (list, n) => list.find((p) => p.name === n) || {};
     await until(async () => (await outbox(a1)).posted.length >= 3, 10000);
     const forget = () => a1.evaluate((k) => { const o = JSON.parse(localStorage.getItem(k)); o.posted = []; localStorage.setItem(k, JSON.stringify(o)); }, OUTBOX);
     await forget();
+    // (one voided more than before: since C4 the rack taken back right after its win above went first, then was voided)
+    const voidedBefore = (await games(A, bill, "&voided=1")).filter((x) => x.voided).length;
     await a1.evaluate(() => document.getElementById("btn-board-undo").click());
-    const byTime = await until(async () => { const g = await games(A, bill); const v = await games(A, bill, "&voided=1"); return g.length === 2 && v.filter((x) => x.voided).length === 3 && v; }, 20000, 500);
+    const byTime = await until(async () => { const g = await games(A, bill); const v = await games(A, bill, "&voided=1"); return g.length === 2 && v.filter((x) => x.voided).length === voidedBefore + 1 && v; }, 20000, 500);
     check("...↩ Undo where this device has no record of sending it (as on another manager's device): found by its time and voided", !!byTime, byTime && byTime.map((x) => ({ voided: x.voided, w: x.winners[0].name })));
     // ...and a winner changed there: the same, then sent again under a clientId of its own
     await editWinner("Bob");
