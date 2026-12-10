@@ -165,6 +165,24 @@ describe('A5.3 no account is linked because a manager typed its address: "🔗 I
     assert.ok(linked.every((e) => e.actor_user_id === w.manager.user.id && e.target_user_id === sock.user.id));
   });
 
+  it("the manager who set a player's email doesn't also confirm the link at that address - another manager or the owner does (2026-12-10)", async () => {
+    const w = await clubWorld(h);
+    // (no games, no account: a manager of every Club she's on may change her email - and did, to his sock puppet's)
+    const newbie = await addPlayer(w.owner.client, w.spaceId, 'Newbie');
+    expectStatus(await w.manager.client.post(`/spaces/${w.spaceId}/players/${newbie}/update`, { email: 'manny.sock@example.test' }), 200);
+    await h.settle();
+    expectStatus(await h.client().post('/players/email/confirm', { token: tokenOf('manny.sock@example.test') }), 200);
+    const sock = await person(h, 'manny.sock@example.test', 'Totally Newbie');
+    expectStatus(await sock.client.post(`/players/${newbie}/claim`, {}), 202);
+    const path = `/spaces/${w.spaceId}/players/${newbie}/link-requests/${sock.user.id}/confirm`;
+    const self = await w.manager.client.post(path, {});
+    expectStatus(self, 403, 'the manager who set the address');
+    assert.match(self.json.message, /another manager, the owner or a super manager/);
+    assert.equal(await userIdOf(newbie), null);
+    expectStatus(await w.owner.client.post(path, {}), 200, 'the owner confirms');
+    assert.equal(await userIdOf(newbie), sock.user.id);
+  });
+
   it('declined or "not me": no suggestion again; an emailed invitation naming her player links the scoreboard name only - never the player', async () => {
     const w = await clubWorld(h);
     const kayla = await addPlayer(w.owner.client, w.spaceId, 'Kayla', { email: 'kayla@example.com' });

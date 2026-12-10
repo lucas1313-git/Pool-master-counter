@@ -300,6 +300,18 @@ const LINK_DECIDER = `EXISTS (SELECT 1 FROM spaces ls WHERE ls.id = ?3 AND ls.de
  * by now), the request is 'linked', the account's and the player's other requests are answered. False when that no
  * longer stands (answered, linked meanwhile, the caller's role gone).
  */
+/** Whether this user set the player's email (a change applied, by them) in the last 30 days - see the link route. */
+export async function setEmailRecently(db: SqlDatabase, playerId: string, userId: string, now: number): Promise<boolean> {
+  const row = await db
+    .prepare(
+      `SELECT 1 AS x FROM player_contact_changes WHERE player_id = ?1 AND kind = 'email' AND requested_by = ?2
+         AND applied_at IS NOT NULL AND applied_at >= ?3 LIMIT 1`,
+    )
+    .bind(playerId, userId, now - 30 * 24 * 60 * 60 * 1000)
+    .first<{ x: number }>();
+  return row !== null;
+}
+
 export async function confirmLink(db: SqlDatabase, input: { spaceId: string; playerId: string; userId: string; actor: Actor; now: number }): Promise<boolean> {
   const { spaceId, playerId, userId, actor, now } = input;
   const sm = actor.siteManager ? 1 : 0;

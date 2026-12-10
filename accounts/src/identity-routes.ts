@@ -26,6 +26,7 @@ import {
   otherClubsOf,
   requestLink,
   rosterRequestsFor,
+  setEmailRecently,
 } from './player-identity.ts';
 
 export function registerIdentityRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): void {
@@ -100,6 +101,13 @@ export function registerIdentityRoutes(app: Hono<AppEnv, any, any>, t: ClubTools
       if (!(await declineLink(db(c), input))) throw notFound('request');
       await t.audit(c, { type: 'player_link_declined', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: via, targetUserId: userId, targetPlayerId: playerId });
       return c.json({ ok: true });
+    }
+    // (whoever set this player's email in the last 30 days doesn't also link the account at that address - another
+    // manager, the owner or a super manager does: 2026-12-10, closing the last of the night test's A5 gap - a manager of
+    // every Club of a player with no games and no account typing his sock puppet's address, confirming it from its
+    // mailbox, then approving its link himself)
+    if (!a.actor.siteManager && (await setEmailRecently(db(c), playerId, who.user.id, now(c)))) {
+      throw new ApiError(403, 'forbidden', "You set this player's email: another manager, the owner or a super manager confirms this link.");
     }
     if (!(await confirmLink(db(c), input))) throw notFound('request');
     for (const club of await clubsOfPlayer(db(c), playerId)) {
