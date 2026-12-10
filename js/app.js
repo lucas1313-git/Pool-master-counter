@@ -18548,8 +18548,8 @@
   // The night as Claude reads it: every player, every game in order (teams
   // marked, no "who potted it" - a team game is the team's), the races and
   // matchups, the players' own notes, and the archive's recent nights.
-  function buildAiTakeRequestText(dateStr, tone) {
-    var data = computeDayReportData(dateStr);
+  function buildAiTakeRequestText(dateStr, tone, given) {
+    var data = given || computeDayReportData(dateStr);
     var signed = function (n) { return n > 0 ? "+" + n : String(n || 0); };
     var lines = ["The night: " + aiTakeLongDate(dateStr) + " (a pool day runs from 5 a.m. to 5 a.m.)", "", "Players (won, lost, rating now, change that night):"];
     data.players.forEach(function (p) {
@@ -18658,20 +18658,35 @@
     showToast(T("aiTake.keySaved"));
   }
 
+  var aiTakeWaitingClub = false; // (🏛 the Club's night being read before the take is asked for)
   function writeAiTake() {
     var key = loadAiTakeKey();
     if (!key) {
       showAiTakeKeyBox(true);
       return;
     }
-    if (aiTakeBusyDay) return;
+    if (aiTakeBusyDay || aiTakeWaitingClub) return;
     var day = reportDayChosen();
-    if (!computeDayReportData(day).players.length) {
+    // (🏛 in a Club: the Club's own night, as the Day Report has it - its games from every table, those taken back out,
+    // names after merges (B3) - read first; the Club out of reach: this device's own, as the report says then. 2026-12-10)
+    var sp = clubNightSpace(), entry = sp ? clubNights[sp.id + "|" + day] : null;
+    if (sp && !(entry && (entry.failed || (entry.data && Date.now() - entry.at < CLUB_NIGHT_FRESH_MS)))) {
+      aiTakeWaitingClub = true;
+      btnAiTake.disabled = true;
+      clubNightLoad(day, false).then(null, function () {}).then(function () {
+        aiTakeWaitingClub = false;
+        btnAiTake.disabled = false;
+        writeAiTake();
+      });
+      return;
+    }
+    var data = reportData(day);
+    if (!data.players.length) {
       showToast(T("aiTake.noGames"));
       return;
     }
     var tone = aiTakeToneSelect.value;
-    var request = buildAiTakeRequestText(day, tone);
+    var request = buildAiTakeRequestText(day, tone, data);
     var text = "";
     aiTakeBusyDay = day;
     btnAiTake.disabled = true;
