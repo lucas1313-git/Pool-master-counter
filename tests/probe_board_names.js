@@ -55,6 +55,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       localStorage.clear();
       localStorage.setItem("poolMasterCounter.boardTipsSeen.v1", "1");
       localStorage.setItem("poolMasterCounter.leaderboardLastShown.v1", String(Date.now() + 86400000));
+      // (a brand-new device starts on 🌱 Basic since 2026-12-09 - no Leaderboard there: this one shows everything)
+      localStorage.setItem("poolMasterCounter.features.v1", JSON.stringify({ preset: "full" }));
     });
     await page.goto(BASE + "play?start=8ball", { waitUntil: "networkidle2" });
     await sleep(1500);
