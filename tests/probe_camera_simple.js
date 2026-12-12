@@ -1,19 +1,19 @@
 // A simpler camera (P27), the scoreboard on an iPad-sized screen with this device's camera (a
 // synthetic table video: still, the cue ball rolling across, still again - looped):
 // - before any camera: no Visual Scoring under the board;
-// - Simple mode in five steps: 1 📷 Set Up Camera, 2 Use this device's camera, 3 Start this
-//   device's camera, 4 Simple mode (the camera page's setup checklist), 5 the table calibrated
-//   (Table tab, four corners) - the checklist then says all done and goes;
+// - set up in four steps: 1 📷 Set Up Camera, 2 Use this device's camera, 3 Start this device's
+//   camera, 4 the table calibrated (Table tab, four corners) - the checklist then says all done
+//   and goes (what Simple mode was is all there is since player recognition went, 2026-12-10);
 // - the checklist showed the models' download as it went; DINOv2, the depth model and room tags
-//   never downloaded (DINOv2 off by default, the rest in Labs, off); no Room map or Enroll tab;
-// - Simple mode: the rolled cue ball is a shot on the board - "🎯 1 shot tonight", the player up
-//   (Kim, on the number pad) lights, and the selection stays where it was (no names from the
-//   camera, no appearance models loaded);
+//   never downloaded (Labs, off), nor OSNet / an appearance model (gone); no Room map or Enroll tab;
+// - the rolled cue ball is a shot on the board - "🎯 1 shot tonight", the player up (Kim, on the
+//   number pad) lights, and the selection stays where it was (no names from the camera);
 // - nobody near the table: one look a second;
-// - the camera moved (the picture shifted, as a knock would): "📷 The camera has moved since the
-//   table was calibrated" over the board, OK hides it; moved back: the camera says so;
+// - the camera moved (the picture shifted, as a knock would): "📷 The picture no longer matches the
+//   table calibration" - a quiet line over the board, OK hides it; moved back: the camera says so
+//   (more in probe_camera_moved.js);
 // - no page errors.
-// Its own file server on 4285.
+// Its own file server on 4285 (or PORT).
 // usage: node tests/probe_camera_simple.js [screenshot dir]
 const puppeteer = require("puppeteer-core");
 const http = require("http");
@@ -22,7 +22,7 @@ const os = require("os");
 const path = require("path");
 const EXE = "/Users/lucmartin/.cache/puppeteer/chrome/mac_arm-154.0.8037.57/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
 const REPO = path.join(__dirname, "..");
-const PORT = 4285, BASE = "http://localhost:" + PORT + "/";
+const PORT = +process.env.PORT || 4285, BASE = "http://localhost:" + PORT + "/";
 const OUT = process.argv[2];
 let fails = 0;
 function check(label, ok, extra) { console.log((ok ? "PASS " : "FAIL ") + label + (extra !== undefined && !ok ? "  " + JSON.stringify(extra).slice(0, 1200) : "")); if (!ok) fails++; }
@@ -98,7 +98,7 @@ const SHOT = repeat(32, frame(A)).concat(Array.from({ length: 6 }, (_, i) => fra
     const vsHidden = await page.evaluate(() => document.getElementById("visual-scoring-panel").classList.contains("hidden"));
     check("before any camera: no Visual Scoring under the board", vsHidden);
 
-    // ---- the five steps ----
+    // ---- the four steps ----
     let steps = 0;
     await page.evaluate(() => { document.getElementById("btn-toggle-focus") && document.getElementById("app").classList.contains("focus-mode") && document.getElementById("btn-toggle-focus").click(); });
     await page.evaluate(() => document.getElementById("btn-open-camera-wizard-header").click()); steps++;
@@ -115,10 +115,8 @@ const SHOT = repeat(32, frame(A)).concat(Array.from({ length: 6 }, (_, i) => fra
     const watchList = async () => { const t = await cam.evaluate(() => { const el = document.getElementById("setupChecklist"); return el && !el.hidden ? el.textContent : null; }).catch(() => null); if (t) sawProgress.push(t); };
     for (let i = 0; i < 20; i++) { await watchList(); if (await cam.evaluate(() => /ready/.test(document.getElementById("labelModels").textContent))) break; await sleep(300); }
     await watchList();
-    const before = await cam.evaluate(() => ({ tabs: [...document.querySelectorAll(".tab-btn")].filter((b) => !b.hidden).map((b) => b.id), list: document.getElementById("setupChecklist").textContent }));
-    await cam.evaluate(() => { const t = document.getElementById("simpleModeToggleTop"); t.checked = true; t.dispatchEvent(new Event("change", { bubbles: true })); }); steps++;
-    await sleep(500);
-    // 5: the table calibrated - Table tab, four corners (the long side first)
+    const before = await cam.evaluate(() => ({ tabs: [...document.querySelectorAll(".tab-btn")].filter((b) => !b.hidden).map((b) => b.id), list: document.getElementById("setupChecklist").textContent, simpleBox: !!document.getElementById("simpleModeToggleTop") }));
+    // 4: the table calibrated - Table tab, four corners (the long side first)
     await cam.evaluate(() => { document.getElementById("tabCalibrate").click(); const size = document.getElementById("tableSizeSelect"); size.value = "9"; size.dispatchEvent(new Event("change")); document.getElementById("showManualCalibrationBtn").click(); const s = document.getElementById("firstEdgeSelect"); s.value = "length"; s.dispatchEvent(new Event("change")); document.getElementById("startCalibrationBtn").click(); });
     await cam.evaluate(() => document.getElementById("overlay").scrollIntoView({ block: "center" }));
     await sleep(300);
@@ -135,10 +133,10 @@ const SHOT = repeat(32, frame(A)).concat(Array.from({ length: 6 }, (_, i) => fra
     await sleep(800);
     const after = await cam.evaluate(() => ({ cal: JSON.parse(localStorage.getItem("pmc-camera-calibration") || "null"), listHidden: document.getElementById("setupChecklist").hidden, tabs: [...document.querySelectorAll(".tab-btn")].filter((b) => !b.hidden).map((b) => b.id), work: window.PMCCueDebug.work() }));
     const progress = sawProgress.find((t) => /%/.test(t)) || sawProgress[0] || "";
-    check("Simple mode in " + steps + " steps (Set Up Camera, this device's camera, Start, Simple mode, the table calibrated): the checklist all done and gone", steps <= 5 && vsShown && after.cal && Math.abs(after.cal.xExtent - 100) < 1 && after.listHidden, { steps, vsShown, after, before });
+    check("set up in " + steps + " steps (Set Up Camera, this device's camera, Start, the table calibrated): the checklist all done and gone, no Simple mode box", steps <= 4 && vsShown && after.cal && Math.abs(after.cal.xExtent - 100) < 1 && after.listHidden && !before.simpleBox, { steps, vsShown, after, before });
     check("...the checklist showed the models' download as it went: \"" + progress.slice(0, 120) + "\"", /Downloading the models|Models downloaded/.test(progress) && /of \d/.test(before.list), { sawProgress: sawProgress.slice(0, 3), before });
-    const heavy = fetched.filter((p) => /dinov2|\/depth\/|\/segment\//.test(p));
-    check("...DINOv2, the depth model and room tags never downloaded; no Room map tab; in Simple mode no Enroll tab and no appearance model loaded", heavy.length === 0 && !before.tabs.includes("tabRoomMap") && !after.tabs.includes("tabEnroll") && after.work.models.length === 0 && after.work.simple, { heavy, before: before.tabs, after: after.tabs, work: after.work });
+    const heavy = fetched.filter((p) => /dinov2|\/depth\/|\/segment\/|osnet|camera\/dino\.js/.test(p));
+    check("...DINOv2, the depth model, room tags and any appearance model never downloaded; no Room map tab, no Enroll tab", heavy.length === 0 && !before.tabs.includes("tabRoomMap") && !before.tabs.includes("tabEnroll") && !after.tabs.includes("tabEnroll"), { heavy, before: before.tabs, after: after.tabs, work: after.work });
 
     // ---- a shot ----
     await page.evaluate(() => { document.getElementById("btn-close-same-device-camera") && document.getElementById("btn-close-same-device-camera").click(); });
@@ -148,10 +146,12 @@ const SHOT = repeat(32, frame(A)).concat(Array.from({ length: 6 }, (_, i) => fra
       window.__pulses = [];
       new MutationObserver((ms) => ms.forEach((m) => { if (m.target.classList && m.target.classList.contains("camera-shot-pulse")) window.__pulses.push(m.target.dataset.playerId); })).observe(document.getElementById("scoreboard"), { attributes: true, subtree: true, attributeFilter: ["class"] });
     });
-    const selectedBefore = await page.evaluate(() => window.PMCCameraBridge.getSelectedPlayerId());
+    const selectedId = () => page.evaluate(() => { const el = document.querySelector("#scoreboard [data-keypad-player-id].is-keypad-selected"); return el ? el.dataset.keypadPlayerId : null; });
+    const selectedBefore = await selectedId();
     await page.waitForFunction(() => { const el = document.getElementById("camera-table-line"); return el && /1 shot/.test(el.textContent); }, { timeout: 45000, polling: 250 }).catch(() => {});
-    const shot = await page.evaluate(() => ({ line: document.getElementById("camera-table-line").textContent, pulses: window.__pulses.slice(), selected: window.PMCCameraBridge.getSelectedPlayerId(), kim: window.PMCCameraBridge.resolvePlayerIdByName("Kim") }));
-    check("Simple mode: the rolled cue ball is a shot on the board - \"" + shot.line + "\", the player up (Kim) lights, the selection stays", /1 shot tonight/.test(shot.line) && shot.pulses.includes(shot.kim) && shot.selected === selectedBefore && shot.selected === shot.kim, shot);
+    const shot = await page.evaluate(() => ({ line: document.getElementById("camera-table-line").textContent, pulses: window.__pulses.slice(), kim: ([...document.querySelectorAll("#scoreboard .player-panel[data-player-id]")].find((c) => /Kim/.test((c.querySelector(".player-name") || c).textContent)) || { dataset: {} }).dataset.playerId }));
+    shot.selected = await selectedId();
+    check("the rolled cue ball is a shot on the board - \"" + shot.line + "\", the player up (Kim) lights, the selection stays", /1 shot tonight/.test(shot.line) && shot.pulses.includes(shot.kim) && shot.selected === selectedBefore && shot.selected === shot.kim, shot);
     if (OUT) {
       await page.evaluate(() => document.getElementById("visual-scoring-panel").scrollIntoView({ block: "start" }));
       await sleep(300);
@@ -178,9 +178,9 @@ const SHOT = repeat(32, frame(A)).concat(Array.from({ length: 6 }, (_, i) => fra
     await cam.evaluate(() => window.PMCCueDebug.checkMoved());
     const moved = await cam.evaluate(() => window.PMCCueDebug.checkMoved());
     await sleep(400);
-    const banner = await page.evaluate(() => { const b = document.getElementById("camera-trouble-banner"); return { shown: !b.classList.contains("hidden"), text: b.textContent, amber: b.classList.contains("camera-moved") }; });
+    const banner = await page.evaluate(() => { const b = document.getElementById("camera-trouble-banner"); return { shown: !b.classList.contains("hidden"), text: b.textContent, quiet: b.classList.contains("camera-moved") && b.getAttribute("role") === "status" }; });
     if (OUT) await page.screenshot({ path: path.join(OUT, "camera_moved_banner.png") });
-    check("the camera moved (the picture shifted): \"" + banner.text.trim() + "\" over the board", kept.kept && moved.moved && banner.shown && banner.amber && /has moved/.test(banner.text), { kept, moved, banner });
+    check("the camera moved (the picture shifted): \"" + banner.text.trim() + "\" over the board", kept.kept && moved.moved && banner.shown && banner.quiet && /no longer matches/.test(banner.text), { kept, moved, banner });
     await page.evaluate(() => document.querySelector("#camera-trouble-banner .camera-trouble-ok").click());
     await sleep(200);
     const gone = await page.evaluate(() => document.getElementById("camera-trouble-banner").classList.contains("hidden"));

@@ -29,11 +29,13 @@
 //   record, pushed once back online; a note changed on both: the session's kept, C's copy listed under ☁️ and
 //   downloadable as a backup with C's note in it;
 // - back to 📱 On this device: the syncing stops (nothing written to the server afterwards);
-// - 🔒 managers-only documents (the owner, 2026-12-06): contacts, camera samples and Recover Data copies go up as
-//   "private:<key>" (Challonge's push records not at all); B, a player, never gets them - not stored, not in any
-//   answer his device got, "missing" when asked for by key - and his own contacts never go up; C, a manager, gets
-//   them all (the 7 MB value from its parts); a session the earlier build made (them under their plain names,
-//   the push records synced): C's device moves them under the new names and deletes the old documents, B's
+// - 🔒 managers-only documents (the owner, 2026-12-06): contacts and Recover Data copies go up as
+//   "private:<key>" (Challonge's push records not at all, nor - since player recognition went, 2026-12-10 - the
+//   camera's player samples); B, a player, never gets them - not stored, not in any answer his device got,
+//   "missing" when asked for by key - and his own contacts never go up; C, a manager, gets them all (the 7 MB
+//   value from its parts); a session the earlier build made (them under their plain names, the camera samples
+//   and push records synced): C's device moves them under the new names, deletes the old documents (the camera
+//   samples deleted, not moved), B's
 //   device drops the earlier build's copy it held, and a player no longer reads them;
 // - the Mac app (no accounts API): Online disabled, "needs poolmastercounter.com";
 // - no page errors.
@@ -337,7 +339,7 @@ function game(min, w, l) {
       const snaps = [];
       // (12 - Recover Data keeps that many - of about 650 KB each)
       for (let i = 0; i < 12; i++) snaps.push({ id: "snap-" + i, type: "stats", ts: new Date(Date.UTC(2026, 9, 1 + i)).toISOString(), label: "Copy " + i, data: { filler: ("snapshot " + i + " ").repeat(56000) } });
-      // (and the camera's samples of Luc - managers-only like the contacts and these copies)
+      // (and old camera samples of Luc, left on the device from before player recognition went: never synced)
       return window.PMCBigStore.set("resetSnapshots", snaps).then(() => window.PMCBigStore.set("cameraEnrollments", { luc: { displayName: "Luc", descriptors: [[0.11, 0.22, 0.33]] } }));
     });
     // an imported backup: Ike and Iris, Ike's game log (Restore › Add to what's here)
@@ -426,12 +428,11 @@ function game(min, w, l) {
     const synced_ = ["poolMasterCounter.state.v2", "poolMasterCounter.rosters.v1", CONTACTS, "poolMasterCounter.ratings.v1", "poolMasterCounter.playerAdded.v1"];
     const mismatch = synced_.filter((k) => local[k] !== undefined && docs[docOf(k)] && docs[docOf(k)].value !== local[k]).concat(synced_.filter((k) => local[k] !== undefined && !docs[docOf(k)]));
     check("every synced localStorage key on the server, byte for byte (state, lists, contacts, ratings, dates added)", mismatch.length === 0 && synced_.every((k) => local[k] === undefined || docs[docOf(k)]), { mismatch, have: Object.keys(docs).filter((k) => !/:part:/.test(k)) });
-    check("🔒 contacts, camera samples and Recover Data copies went up as managers-only documents (\"private:\"), none under its plain name",
-      !!(docs[PRIV.contacts] && docs[PRIV.camera] && docs[PRIV.snaps]) && !docs[CONTACTS] && !docs["idb:pmc-big:cameraEnrollments"] && !docs["idb:pmc-big:resetSnapshots"],
+    check("🔒 contacts and Recover Data copies went up as managers-only documents (\"private:\"), none under its plain name - and the old camera samples not at all",
+      !!(docs[PRIV.contacts] && docs[PRIV.snaps]) && !docs[PRIV.camera] && !docs[CONTACTS] && !docs["idb:pmc-big:cameraEnrollments"] && !docs["idb:pmc-big:resetSnapshots"],
       Object.keys(docs).filter((k) => !/:part:/.test(k)));
     check("...and Challonge's push records stayed on the device (not synced any more)", !docs["poolMasterCounter.challongeDayPushes.v1"] && !docs["poolMasterCounter.challongeRacePushes.v1"]);
     const bigLocal = await a1.evaluate(() => window.PMCBigStore.load("resetSnapshots", null));
-    const camLocal = await a1.evaluate(() => window.PMCBigStore.load("cameraEnrollments", null));
     const bigDoc = docs[PRIV.snaps];
     const parts = Object.keys(docs).filter((k) => k.startsWith(PRIV.snaps + ":part:") && !docs[k].deleted);
     check("the 7 MB big value: a manifest and its parts (managers-only too), joined it's exactly the device's", !!(bigDoc && bigDoc.value.$pmcParts && parts.length === bigDoc.value.$pmcParts.count && parts.length >= 15 && JSON.stringify(docValue(docs, PRIV.snaps)) === JSON.stringify(bigLocal)), { manifest: bigDoc && bigDoc.value, parts: parts.length, localLen: JSON.stringify(bigLocal).length });
@@ -648,9 +649,9 @@ function game(min, w, l) {
     await b.evaluate(() => window.PMCCloud.syncNow());
     const bPromoted = await until(() => b.evaluate((k) => Promise.all([window.PMCBigStore.load("resetSnapshots", null), window.PMCBigStore.load("cameraEnrollments", null)]).then((v) => {
       const c = localStorage.getItem(k);
-      return c && /luc@example\.com/.test(c) && v[0] && v[1] ? { contacts: c, snaps: v[0].length, camera: Object.keys(v[1]) } : null;
+      return c && /luc@example\.com/.test(c) && v[0] ? { contacts: c, snaps: v[0].length, camera: v[1] } : null;
     }), CONTACTS), 25000, 400);
-    check("🔒 ...A approves: B's device, a manager's now, fetches the managers-only documents it never had (contacts, camera samples, Recover Data copies)", !!bPromoted, bPromoted);
+    check("🔒 ...A approves: B's device, a manager's now, fetches the managers-only documents it never had (contacts, Recover Data copies - no camera samples)", !!bPromoted && !bPromoted.camera, bPromoted);
     await b.goto("about:blank"); // (B's device put away until the earlier build's session, below)
 
     // ==== C, a manager: joins, A makes C a manager, C switches ====
@@ -686,8 +687,8 @@ function game(min, w, l) {
     // id - from whichever manager's board writes it first, and the other device takes it in on its next pull)
     const contactsOf = (pg) => pg.evaluate((k) => localStorage.getItem(k), CONTACTS);
     const sameContacts = await until(async () => { const mine = await contactsOf(c); return mine === (await contactsOf(a1)) && mine; }, 30000, 500);
-    check("🔒 ...and a manager's device does get the managers-only documents: the contacts, the camera samples, the 7 MB of Recover Data copies (from their parts)",
-      !!sameContacts && /Typed Tess/.test(sameContacts) && JSON.stringify(cPrivate.camera) === JSON.stringify(camLocal) && JSON.stringify(cPrivate.snaps) === JSON.stringify(bigLocal),
+    check("🔒 ...and a manager's device does get the managers-only documents: the contacts, the 7 MB of Recover Data copies (from their parts) - and no camera samples",
+      !!sameContacts && /Typed Tess/.test(sameContacts) && !cPrivate.camera && JSON.stringify(cPrivate.snaps) === JSON.stringify(bigLocal),
       { contacts: cPrivate.contacts, camera: cPrivate.camera, snaps: cPrivate.snaps && cPrivate.snaps.length });
 
     // ==== two managers at once: the 409 path (C's pull didn't see A's game) ====
@@ -795,8 +796,8 @@ function game(min, w, l) {
     check("...a score on C afterwards stays on C: nothing written to the server", v1 === v0 && c.__writes === w0, { v0, v1, writes: [w0, c.__writes] });
 
     // ==== 🔒 a session the earlier build made: contacts, camera samples and Recover Data copies under their plain
-    // names (every player read them), Challonge's push records synced - a manager's device moves them, a player's
-    // device drops the copies it was sent ====
+    // names (every player read them), Challonge's push records synced - a manager's device moves them (the camera
+    // samples it deletes, as the push records: not synced any more), a player's device drops the copies it was sent ====
     const OLD_CONTACTS = JSON.stringify({ Ann: { email: "ann.old@example.com", phone: "555-0199" } });
     const OLD_CAMERA = { ann: { displayName: "Ann", descriptors: [[0.4, 0.5, 0.6]] } };
     const OLD_SNAPS = [{ id: "old-1", type: "stats", ts: new Date().toISOString(), label: "Old copy", data: { name: "Gone Gary" } }];
@@ -848,14 +849,14 @@ function game(min, w, l) {
       return d[PRIV.contacts] && !d[PRIV.contacts].deleted && d[CONTACTS] && d[CONTACTS].deleted && d;
     }, 25000, 400);
     const after = moved || await serverDocs(A, old.id);
-    check("🔒 C's device (a manager) moves them: each under \"private:<its key>\" with the session's old value, the plain document deleted",
-      !!moved && docValue(after, PRIV.contacts) === OLD_CONTACTS && JSON.stringify(docValue(after, PRIV.camera)) === JSON.stringify(OLD_CAMERA) && JSON.stringify(docValue(after, PRIV.snaps)) === JSON.stringify(OLD_SNAPS) &&
-      after[CONTACTS].deleted && after["idb:pmc-big:cameraEnrollments"].deleted && after["idb:pmc-big:resetSnapshots"].deleted,
+    check("🔒 C's device (a manager) moves them: each under \"private:<its key>\" with the session's old value, the plain document deleted - the camera samples deleted, not moved",
+      !!moved && docValue(after, PRIV.contacts) === OLD_CONTACTS && !after[PRIV.camera] && JSON.stringify(docValue(after, PRIV.snaps)) === JSON.stringify(OLD_SNAPS) &&
+      after[CONTACTS].deleted && after["idb:pmc-big:cameraEnrollments"] && after["idb:pmc-big:cameraEnrollments"].deleted && after["idb:pmc-big:resetSnapshots"].deleted,
       Object.keys(after).map((k) => k + (after[k].deleted ? " (deleted)" : "")));
     check("...and Challonge's push records deleted from the session (each device keeps its own)", !!(after["poolMasterCounter.challongeDayPushes.v1"] && after["poolMasterCounter.challongeDayPushes.v1"].deleted));
     await synced(c);
     const cOld = await c.evaluate((k) => Promise.all([window.PMCBigStore.load("cameraEnrollments", null), window.PMCBigStore.load("resetSnapshots", null)]).then((v) => ({ contacts: localStorage.getItem(k), camera: v[0], snaps: v[1] })), CONTACTS);
-    check("...C's device has them now (taken from the session's old ones)", cOld.contacts === OLD_CONTACTS && JSON.stringify(cOld.camera) === JSON.stringify(OLD_CAMERA) && JSON.stringify(cOld.snaps) === JSON.stringify(OLD_SNAPS), cOld);
+    check("...C's device has them now (taken from the session's old ones) - but not the camera samples", cOld.contacts === OLD_CONTACTS && JSON.stringify(cOld.camera) !== JSON.stringify(OLD_CAMERA) && JSON.stringify(cOld.snaps) === JSON.stringify(OLD_SNAPS), cOld);
     const bOldDocs = await serverDocs(B_API, old.id);
     const bOldText = JSON.stringify(Object.values(bOldDocs).map((d) => d.value));
     check("...and a player doesn't see them any more: not under the new names, only tombstones under the old ones",

@@ -8,11 +8,11 @@
 // - one polite live region: "Kim won rack 1 ... Score: Kim 1, Jo 0" after the +, the win banner
 //   no longer a second one; a points game's + read out too;
 // - reduced motion: the score flash's 0.6 s animation drops to nothing;
-// - the camera icon: a shape per state (✓ recognized, ≈ probably them, ↗ out of view, – not seen)
-//   and its name for a screen reader;
+// - (the score card's camera icon and its shapes went with player recognition, 2026-12-10 - none
+//   on a card now, the camera on or not);
 // - in French: the + says "Gagner la manche pour Kim", no English label left on the board, and the
 //   End night share is written in French ("Kim bat Jo", "Journal des parties");
-// - camera.html?lang=french: its tabs and title in French;
+// - camera.html?lang=french: its tabs and title in French (no Enroll tab);
 // - docs/tagalog-review.md lists the Tagalog strings still in English;
 // - no page errors.
 // Its own file server on 4273.
@@ -24,7 +24,7 @@ const path = require("path");
 const { execFileSync } = require("child_process");
 const EXE = "/Users/lucmartin/.cache/puppeteer/chrome/mac_arm-154.0.8037.57/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
 const REPO = path.join(__dirname, "..");
-const PORT = 4273, BASE = "http://localhost:" + PORT + "/";
+const PORT = +process.env.PORT || 4273, BASE = "http://localhost:" + PORT + "/";
 const OUT = process.argv[2];
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml" };
 let fails = 0;
@@ -149,17 +149,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check("reduced motion: the score flash (" + flash + ") drops to nothing (" + flashReduced + ")", flash === "0.6s" && flashReduced !== null && parseFloat(flashReduced) < 0.001, { flash, flashReduced });
   await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "no-preference" }]);
 
-  // ---- the camera icon's shapes ----
+  // ---- the camera on: no camera icon on the cards any more ----
   await seed(RACK, { state: { cameraInputEnabled: true, cameraWizardCompleted: true, sameDeviceCameraSetUp: true } });
-  const marks = async () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll(".scorecard-camera-badge")].map((b, i) => [["k", "j"][i], { mark: (b.querySelector(".scorecard-camera-badge-mark") || {}).textContent, label: b.getAttribute("aria-label"), role: b.getAttribute("role") }])));
-  await page.evaluate(() => window.PMCCameraBridge.reportPlayerStates({ Kim: "recognized", Jo: "suspected" }));
-  await sleep(200);
-  const m1 = await marks();
-  if (OUT) await page.screenshot({ path: path.join(OUT, "a11y_camera_marks.png") });
-  await page.evaluate(() => window.PMCCameraBridge.reportPlayerStates({ Kim: "located" }));
-  await sleep(200);
-  const m2 = await marks();
-  check("the camera icon: ✓ recognized, ≈ probably them, ↗ out of view, – not seen - each named for a screen reader", m1.k && m1.k.mark === "✓" && m1.k.label === "Camera: recognized" && m1.k.role === "img" && m1.j.mark === "≈" && m1.j.label === "Camera: probably them" && m2.k.mark === "↗" && m2.k.label === "Camera: out of view" && m2.j.mark === "–" && m2.j.label === "Camera: not seen", { m1, m2 });
+  const camIcons = await page.evaluate(() => document.querySelectorAll("#scoreboard .scorecard-camera-badge, #scoreboard [aria-label^='Camera:']").length);
+  check("the camera on: no camera icon on the score cards (player recognition is gone)", camIcons === 0, camIcons);
 
   // ---- in French ----
   await seed(RACK, { ls: { "poolMasterCounter.language.v1": "french" } });
@@ -186,8 +179,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   cam.on("pageerror", () => {});
   await cam.goto(BASE + "camera.html?lang=french", { waitUntil: "domcontentloaded" });
   await sleep(2500);
-  const camText = await cam.evaluate(() => ({ title: document.title, tabs: ["tabRecognize", "tabCalibrate", "tabEnroll", "tabRoomMap"].map((id) => document.getElementById(id).textContent.trim()), lang: document.documentElement.lang }));
-  check("camera.html?lang=french: \"Reconnaître\", \"Table\", \"Inscrire\", \"Plan de la salle\" and a French title", camText.tabs.join("|") === "Reconnaître|Table|Inscrire|Plan de la salle" && /Reconnaissance par caméra/.test(camText.title) && camText.lang === "fr", camText);
+  const camText = await cam.evaluate(() => ({ title: document.title, tabs: ["tabRecognize", "tabCalibrate", "tabRoomMap"].map((id) => document.getElementById(id).textContent.trim()), enroll: !!document.getElementById("tabEnroll"), lang: document.documentElement.lang }));
+  check("camera.html?lang=french: \"Reconnaître\", \"Table\", \"Plan de la salle\" (no Enroll tab) and a French title", camText.tabs.join("|") === "Reconnaître|Table|Plan de la salle" && !camText.enroll && /Reconnaissance par caméra/.test(camText.title) && camText.lang === "fr", camText);
   await cam.close();
 
   // ---- the Tagalog list ----

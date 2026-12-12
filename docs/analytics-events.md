@@ -19,7 +19,7 @@ Where the events come from:
 
 - **js/app.js** - the scoreboard: `trackGame` (a game saved), `trackAction` (everything else), and a
   watch on what the board is set to (`analyticsWatchSaved`: Winner Stays, the rotation, teams, the shot
-  clock, the timed session, player recognition - however each was changed);
+  clock, the timed session, 📷 Camera tracking - however each was changed);
 - **js/voice.js** - voice commands;
 - **js/local-recorder.js** - 🎬 Record this session (the in-app recorder);
 - **record.html** - the recording page; **js/cue-viewer.js** - 🎞️ Cues (cues.html) and the recording page;
@@ -163,8 +163,8 @@ event of its own).
 |---|---|---|
 | `camera_connected` | the camera starts: on this device, or the first camera phone through the computer's relay | `kind` (`same_device`, `phone`), `count` (phones; `phone` only) |
 | `camera_disconnected` | the camera stops / the last phone goes | `kind` (`same_device`, `phone`) |
-| `recognition_on` | player recognition is switched on (by hand, the camera wizard, or a new recording) | - |
-| `recognition_off` | player recognition is switched off | - |
+| `recognition_on` | 📷 Camera tracking is switched on (by hand, the camera wizard, or a new recording) - the name is from when it was "Camera player recognition" (removed 2026-12-10) | - |
+| `recognition_off` | 📷 Camera tracking is switched off | - |
 | `recording_started` | a recording starts | `via` (`computer` - record.html with the Mac's server, `website` - record.html on the website, `app` - 🎬 Record this session), `kind` (`mp4`, `webm` on record.html; `full`, `highlights` in the app) |
 | `recording_paused` | ⏸ the recording is paused (record.html) | `duration_s` (recorded so far) |
 | `recording_stopped` | the recording stops | `via` (as `recording_started`), `duration_s` (its length) |

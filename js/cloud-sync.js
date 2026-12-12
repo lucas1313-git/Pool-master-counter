@@ -12,8 +12,7 @@
 //   what a backup carries, minus this device's own settings and anything secret. A key that looks like a
 //   credential (apikey, secret, token, password, credential) is never sent nor written, whatever the list.
 // - Pushing: every save of a synced key is seen in one place - localStorage's setItem/removeItem and
-//   PMCBigStore.set, wrapped once the device is online (136 save points in app.js, the camera page's
-//   writes through the "storage" event) - and pushed about 2 s later, in all-or-nothing batches with the
+//   PMCBigStore.set, wrapped once the device is online (136 save points in app.js) - and pushed about 2 s later, in all-or-nothing batches with the
 //   version last read for each key (baseVersion). A value over ~1.4 MB goes up in parts.
 // - The queue survives anything: the keys waiting (rec.pending) are kept with the device's record, and
 //   each key's last synced value is remembered as a hash, so a change made offline, in a closed tab or in
@@ -82,7 +81,8 @@
   var BIG_PREFIX = "idb:pmc-big:";
   // 🔒 Managers-only documents (2026-12-06, the owner: contacts and camera samples "stored online but
   // readable ONLY by the session's owner, managers and site managers"): what app.js names private
-  // (cfg.privateKeys - contacts, camera samples, Recover Data copies) is the document "private:<its key>".
+  // (cfg.privateKeys - contacts, Recover Data copies; camera samples too until player recognition went,
+  // 2026-12-10) is the document "private:<its key>".
   // The server never sends those to a player (docs/sessions-api.md "Keys"); a player's device simply has
   // none. Sessions made before this held them under their plain names: a manager's device moves them
   // (migrate()), and a player's device drops the copies it was sent then.
@@ -683,7 +683,7 @@
   function readOnly() {
     return online() && rec.space.role === "player" && !rec.space.siteManager;
   }
-  // 🔒 The managers-only documents (contacts, camera samples, Recover Data copies): an admin's device - the owner's, a
+  // 🔒 The managers-only documents (contacts, Recover Data copies): an admin's device - the owner's, a
   // manager's, a super manager's - reads and writes them. A 🎱 game starter's (2026-12-08: "game starters can start
   // games") writes the rest of the Club as an admin's does, and never these: as on a player's device, they're left
   // empty here (the server neither sends nor takes them).
@@ -871,10 +871,6 @@
           addPending(keys.filter(function (lk) { return !locked(lk); }));
           schedule(PUSH_DELAY_MS);
         }
-      } else if (e.key === "pmc-camera-enrollments-rev" && leader && privateOk()) {
-        // (the camera page saved its player samples in the database)
-        addPending([docOf(BIG_PREFIX + "cameraEnrollments")]);
-        schedule(PUSH_DELAY_MS);
       }
     });
   }

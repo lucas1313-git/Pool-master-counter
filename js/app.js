@@ -565,11 +565,9 @@
       // load. Without this, cameraInputEnabled showing checked after a
       // reload was a lie - nothing was actually running, since the
       // iframe only ever started via an explicit wizard/overlay click,
-      // never automatically - so recognition silently did nothing the
+      // never automatically - so the camera silently did nothing the
       // moment the page was reloaded mid-session.
       sameDeviceCameraSetUp: false,
-      cameraMatchThreshold: 1.2,
-      cameraDebounceSec: 10,
       // Straight Pool only - lets a camera-reported pocketed ball credit
       // the selected shooter automatically (see reportBallEvent).
       cameraBallTrackingEnabled: false,
@@ -691,8 +689,6 @@
           // worse first impression than just needing one more click to
           // re-arm same-device mode for someone who does use it.
           if (typeof parsed.sameDeviceCameraSetUp !== "boolean") parsed.sameDeviceCameraSetUp = false;
-          if (typeof parsed.cameraMatchThreshold !== "number") parsed.cameraMatchThreshold = 1.2;
-          if (typeof parsed.cameraDebounceSec !== "number") parsed.cameraDebounceSec = 10;
           if (typeof parsed.cameraBallTrackingEnabled !== "boolean") parsed.cameraBallTrackingEnabled = false;
           if (!parsed.currentGame) parsed.currentGame = { gameType: "8ball", target: 1, mode: "individual" };
           if (!parsed.currentGame.startedAt) parsed.currentGame.startedAt = null; // (not started yet - see markFirstShot)
@@ -787,7 +783,6 @@
     // device's own history stays unsaved, exactly as that mode already
     // promises elsewhere.
     broadcastStateIfNetworked();
-    notifyCameraRosterChanged();
     if (noStatsMode) return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -834,10 +829,11 @@
   }
 
   // The big stores - players' game logs, the report archive, Recover Data
-  // copies, the camera's player samples - live in IndexedDB (js/big-store.js),
-  // with this page's copy in memory (PLAYER_STATS, REPORT_ARCHIVE,
-  // RESET_SNAPSHOTS, CAMERA_ENROLLMENTS_CACHE), so a backup is still built at
-  // once, inside the tap. Loaded before boot(); until then nothing is saved.
+  // copies - live in IndexedDB (js/big-store.js), with this page's copy in
+  // memory (PLAYER_STATS, REPORT_ARCHIVE, RESET_SNAPSHOTS), so a backup is
+  // still built at once, inside the tap. Loaded before boot(); until then
+  // nothing is saved. (The camera's player samples were one too, until
+  // player recognition went - 2026-12-10; a device's old copy is left as it is.)
   var BIG_STORE_GEN_KEY = "poolMasterCounter.bigStoreGen.v1";
   var bigStoresLoaded = false;
   var bigSavePending = {};
@@ -864,7 +860,6 @@
     PMCBigStore.register("playerStats", PLAYER_STATS_KEY);
     PMCBigStore.register("reportArchive", REPORT_ARCHIVE_KEY);
     PMCBigStore.register("resetSnapshots", RESET_SNAPSHOTS_KEY);
-    PMCBigStore.register("cameraEnrollments", CAMERA_ENROLLMENTS_KEY);
     // (no generation in use - a new device, or its site data cleared: start a
     // fresh one, so nothing left in the database from before comes back)
     try {
@@ -873,13 +868,11 @@
     return Promise.all([
       PMCBigStore.load("playerStats", null),
       PMCBigStore.load("reportArchive", null),
-      PMCBigStore.load("resetSnapshots", null),
-      PMCBigStore.load("cameraEnrollments", null)
+      PMCBigStore.load("resetSnapshots", null)
     ]).then(function (v) {
       if (v[0] && typeof v[0] === "object") PLAYER_STATS = v[0];
       if (Array.isArray(v[1])) REPORT_ARCHIVE = v[1];
       if (Array.isArray(v[2])) RESET_SNAPSHOTS = v[2];
-      if (v[3] && typeof v[3] === "object") CAMERA_ENROLLMENTS_CACHE = v[3];
       bigStoresLoaded = true;
       var result = consolidateCaseVariantPlayerStats(PLAYER_STATS);
       PLAYER_STATS = result.stats;
@@ -1868,7 +1861,6 @@
     cameraRemoteCalibrateRow.classList.toggle("hidden", !state.cameraInputEnabled || state.sameDeviceCameraSetUp);
     cameraRemoteViewerRow.classList.toggle("hidden", !state.cameraInputEnabled || state.sameDeviceCameraSetUp);
     cameraBallTrackingCheckbox.checked = state.cameraBallTrackingEnabled;
-    if (window.PMCCameraBridge && window.PMCCameraBridge.renderEnrollmentStatus) window.PMCCameraBridge.renderEnrollmentStatus();
     // Debug/voice/cue-debug apply to either transport (the log and the
     // voice are this page's own), so they show whenever the camera is on.
     cameraDebugOptionsRow.classList.toggle("hidden", !state.cameraInputEnabled);
@@ -1976,78 +1968,6 @@
     var badge = document.createElement("span");
     badge.className = "keypad-number-badge";
     el.appendChild(badge);
-  }
-
-  // ---- A camera sample press, acknowledged on the score card ----
-  // Pressing Identify or Shooting for a player (the camera's Enroll tab,
-  // the remote view, or the number pad's 7 / 8 - the camera says so with
-  // "enroll-pressed") flashes their card's border in the complementary
-  // colour of its normal one: once for half a second for "seen", twice
-  // for a quarter second for "shooting". Kept across a re-render (a
-  // Shooting press also selects them).
-  var CAMERA_ACK_STEPS = { identify: [500], shooting: [250, 150, 250] }; // on, off, on... (ms)
-  var cameraAckFlash = null; // { playerId, color, on }
-  var cameraAckTimers = [];
-  function cssColorToRgb(color) {
-    var ctx = cssColorToRgb.ctx || (cssColorToRgb.ctx = document.createElement("canvas").getContext("2d"));
-    ctx.fillStyle = "#000";
-    ctx.fillStyle = String(color || "").trim() || "#000";
-    var v = ctx.fillStyle, m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(v);
-    if (m) return [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)];
-    m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(v);
-    return m ? [+m[1], +m[2], +m[3]] : null;
-  }
-  // The opposite hue - null for a grey, which has no hue to turn round.
-  // Made at least this vivid and bright: the cards' own border is often a
-  // dark, muted shade, whose exact opposite wouldn't show from across
-  // the room.
-  function complementaryColor(rgb) {
-    if (!rgb) return null;
-    var r = rgb[0] / 255, g = rgb[1] / 255, b = rgb[2] / 255;
-    var max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2, d = max - min;
-    var s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
-    if (s < 0.15) return null;
-    var h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
-    h = (h * 60 + 180 + 360) % 360;
-    return "hsl(" + Math.round(h) + ", " + Math.round(Math.max(s, 0.75) * 100) + "%, " + Math.round(Math.min(0.65, Math.max(l, 0.55)) * 100) + "%)";
-  }
-  // The card's normal border: the selection ring (the theme's accent)
-  // when it's the keypad's player, else its plain border - a grey one
-  // takes the accent's complement instead.
-  function cameraAckColor(card) {
-    var cs = getComputedStyle(card), accent = cs.getPropertyValue("--accent");
-    var normal = card.classList.contains("is-keypad-selected") ? accent : cs.borderTopColor;
-    return complementaryColor(cssColorToRgb(normal)) || complementaryColor(cssColorToRgb(accent)) || "#ff3fd2";
-  }
-  function applyCameraAckFlash() {
-    Array.prototype.forEach.call(document.querySelectorAll("[data-keypad-player-id]"), function (el) {
-      var on = !!cameraAckFlash && cameraAckFlash.on && el.dataset.keypadPlayerId === cameraAckFlash.playerId;
-      if (on) {
-        if (!cameraAckFlash.color) cameraAckFlash.color = cameraAckColor(el);
-        el.style.setProperty("--camera-ack-color", cameraAckFlash.color);
-      }
-      el.classList.toggle("camera-ack-flash", on);
-    });
-  }
-  function flashScoreCardForCameraPress(name, kind) {
-    var key = normalizeNameKey(name);
-    var player = key ? state.players.filter(function (p) { return normalizeNameKey(p.name) === key; })[0] : null;
-    if (!player) return;
-    cameraAckTimers.forEach(clearTimeout);
-    cameraAckTimers = [];
-    cameraAckFlash = null;
-    applyCameraAckFlash(); // (a flash still going for someone else ends here, and the colour is read off the plain card)
-    cameraAckFlash = { playerId: player.id, color: null, on: true };
-    applyCameraAckFlash();
-    var steps = CAMERA_ACK_STEPS[kind] || CAMERA_ACK_STEPS.identify, at = 0;
-    steps.forEach(function (ms, i) {
-      at += ms;
-      cameraAckTimers.push(setTimeout(function () {
-        if (i === steps.length - 1) cameraAckFlash = null;
-        else if (cameraAckFlash) cameraAckFlash.on = i % 2 === 1;
-        applyCameraAckFlash();
-      }, at));
-    });
   }
 
   // Recomputes which number (1-9) each currently-playing player's card
@@ -3431,14 +3351,10 @@
   var rotatingTeamsCheckbox = document.getElementById("rotating-teams-checkbox");
   var cameraInputCheckbox = document.getElementById("camera-input-checkbox");
   var btnCameraInputHelp = document.getElementById("btn-camera-input-help");
-  var btnCameraMatchThresholdHelp = document.getElementById("btn-camera-match-threshold-help");
-  var btnCameraDebounceSecHelp = document.getElementById("btn-camera-debounce-sec-help");
   var btnCameraDebugHelp = document.getElementById("btn-camera-debug-help");
   var btnCameraVoiceHelp = document.getElementById("btn-camera-voice-help");
   var cameraCandidateStatus = document.getElementById("camera-candidate-status");
   var cameraDiagnosticLogEl = document.getElementById("camera-diagnostic-log");
-  var unmatchedShooterBanner = document.getElementById("unmatched-shooter-banner");
-  var btnDismissUnmatchedShooterBanner = document.getElementById("btn-dismiss-unmatched-shooter-banner");
   var cameraRemoteCalibrateRow = document.getElementById("camera-remote-calibrate-row");
   var btnStartRemoteCalibration = document.getElementById("btn-start-remote-calibration");
   var btnCameraRemoteCalibrateHelp = document.getElementById("btn-camera-remote-calibrate-help");
@@ -3461,57 +3377,17 @@
   var remoteViewerOverlay = document.getElementById("remote-viewer-overlay");
   var remoteViewerIframe = document.getElementById("remote-viewer-iframe");
   var btnCloseRemoteViewer = document.getElementById("btn-close-remote-viewer");
-  var cameraMatchSlider = document.getElementById("camera-match-slider");
-  var cameraMatchLevelInput = document.getElementById("camera-match-level");
-  var cameraDebounceSecInput = document.getElementById("camera-debounce-sec");
   var captureSettingsWaiting = document.getElementById("capture-settings-waiting");
   var captureSettingsFields = document.getElementById("capture-settings-fields");
-  // Set via PMCCameraBridge.onTurnConfirmed - a list now, not a single
-  // slot, since js/camera-client.js (the relay path) and the same-device
-  // camera overlay's postMessage listener each register their own
-  // callback independently, with neither needing to know the other exists.
-  var cameraTurnConfirmedCallbacks = [];
-  // The number pad's camera keys (see handleCameraKey) - same two
-  // transports, each registering how it reaches its camera.
-  var cameraCommandCallbacks = [];
+  // (2026-12-10: player recognition removed - the camera's turn_confirmed,
+  // number-pad camera keys, roster and enrollment-delete callbacks with it.)
   // Ball tracking: transports register here to carry a keypad correction
   // back to the camera (see adjustScore); lastAutoBallCredit is what
   // tells a correction apart from an ordinary score change.
   var cameraBallFeedbackCallbacks = [];
-  // Roster sync to the camera: who is on today's roster, who is actually
-  // Playing (recognition is limited to them), and every known contact-sheet
-  // name (the camera prunes enrollments for anyone else). Pushed whenever
-  // that set changes (see saveState), not only when the camera asks.
-  var cameraRosterCallbacks = [];
-  var cameraEnrollDeleteCallbacks = [];
   // Capture settings pushed from the Visual Scoring section to a separate
   // camera phone (js/camera-client.js registers the relay sender here).
   var cameraCaptureSettingsCallbacks = [];
-  var lastCameraRosterSignature = null;
-  var cameraRosterPushTimer = null;
-  function notifyCameraRosterChanged() {
-    if (!window.PMCCameraBridge || !cameraRosterCallbacks.length) return;
-    clearTimeout(cameraRosterPushTimer);
-    cameraRosterPushTimer = setTimeout(function () {
-      var roster = window.PMCCameraBridge.buildCameraRoster();
-      var signature = JSON.stringify([roster.names, roster.playing, roster.known]);
-      if (signature === lastCameraRosterSignature) return;
-      lastCameraRosterSignature = signature;
-      cameraRosterCallbacks.forEach(function (cb) {
-        try {
-          cb(roster);
-        } catch (e) {}
-      });
-    }, 300);
-  }
-  function notifyCameraEnrollDelete(name) {
-    if (!name) return;
-    cameraEnrollDeleteCallbacks.forEach(function (cb) {
-      try {
-        cb(name);
-      } catch (e) {}
-    });
-  }
   var lastAutoBallCredit = null;
   var CAMERA_BALL_CORRECTION_WINDOW_MS = 15000;
   var queueSection = document.getElementById("queue-section");
@@ -4585,10 +4461,9 @@
     return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable;
   }
 
-  // exceptCameraView: the camera's own remote view (its Enroll tab's
-  // Shooting button is used mid-game) doesn't count - the same-device
-  // camera's full-screen view never did (see its own comment below).
-  function isAnyOverlayOpen(exceptCameraView) {
+  // (The same-device camera's full-screen view isn't one - see its own
+  // comment below.)
+  function isAnyOverlayOpen() {
     return [
       helpOverlay,
       wizardOverlay,
@@ -4605,7 +4480,7 @@
       playerConflictOverlay,
       remoteCalibrateOverlay,
       document.getElementById("voice-sheet-overlay"),
-      exceptCameraView ? null : remoteViewerOverlay
+      remoteViewerOverlay
     ].some(function (el) {
       return el && !el.classList.contains("hidden");
     });
@@ -4694,44 +4569,10 @@
   // when this selection came from the physical/on-screen KEYPAD itself
   // (a digit press, or Enter's "next player"), or a direct tap on a
   // player's name/score (see buildIndividualPanel/buildMemberCard).
-  // The turn order, for the camera (camera.html's expectedShooter): in a
-  // points game the scorer switching the selected player means that
-  // player is up next - a strong hint for who comes to the table.
-  var selectingForCamera = false; // (the camera's own pick - not sent back to it)
-  // The player the camera last picked (handleCameraShot), until a player is
-  // picked by hand: a score for them tells the camera "scored your pick",
-  // not "this is who it was" - see camera.html's handleTurnConfirmed.
-  var cameraPickedPlayerId = null;
+  // (2026-12-10: the camera doesn't pick players any more - player
+  // recognition removed, and with it the turn order sent to the camera,
+  // the camera's picks and "camera right X of Y tonight".)
 
-  // How the camera's picks went tonight, for Visual Scoring: a pick is
-  // right unless the operator corrected it before the camera's next one -
-  // picked someone else by hand, or (in a points game, where a score says
-  // who was shooting) scored someone else.
-  var CAMERA_CALLS_KEY = "poolMasterCounter.cameraCalls.v1";
-  var cameraCall = null; // { id } - the pick not judged yet
-  function cameraCallsTonight() {
-    var day = localDateStrFromTs(Date.now()), c = null;
-    try { c = JSON.parse(localStorage.getItem(CAMERA_CALLS_KEY) || "null"); } catch (e) {}
-    return c && c.day === day && c.total >= 0 ? c : { day: day, right: 0, total: 0 };
-  }
-  function judgeCameraCall(right) {
-    if (!cameraCall) return;
-    cameraCall = null;
-    var c = cameraCallsTonight();
-    c.total += 1;
-    if (right) c.right += 1;
-    try { localStorage.setItem(CAMERA_CALLS_KEY, JSON.stringify(c)); } catch (e) {}
-    renderCameraAccuracy();
-  }
-  function noteCameraPick(id) {
-    judgeCameraCall(true); // (the one before it went uncorrected)
-    cameraCall = { id: id };
-    cameraPickedPlayerId = id;
-  }
-  function noteHandPick(id) {
-    cameraPickedPlayerId = null;
-    if (cameraCall && cameraCall.id !== id) judgeCameraCall(false);
-  }
   // Visual Scoring stays out of the way until a camera is set up (or its
   // setup opened - the header's 📷 Set Up Camera, ☰ › Camera).
   var visualScoringRevealed = false;
@@ -4742,11 +4583,10 @@
   }
 
   // The table busy or idle, and its shots, from the camera's "shot"
-  // messages (begin / end / watch). In Simple mode the camera names nobody:
-  // a shot is the player the board has up (picked on the number pad, or the
-  // event bar's shooter) - their card lights for a moment.
+  // messages (begin / end / watch). The camera names nobody (2026-12-10 -
+  // what Simple mode was, always): a shot is the player the board has up -
+  // their card lights for a moment.
   var TABLE_IDLE_MS = 60000;
-  var cameraSimpleModeOn = false;
   var tableWatch = { lastBusyAt: 0, day: null, shots: 0, watching: false };
   function noteTableShot(m) {
     if (!m || !m.phase) return;
@@ -4758,15 +4598,23 @@
       var day = localDateStrFromTs(now);
       if (tableWatch.day !== day) { tableWatch.day = day; tableWatch.shots = 0; }
       tableWatch.shots++;
-      if (cameraSimpleModeOn) creditSimpleShot();
+      lightBoardShooter();
       // (the balls stopped after a shot: the next one's clock, if asked for)
       if (state.currentGame.shotClockFromCamera && shotCounterActive()) restartShotClock();
     }
     renderTableWatch();
   }
-  function creditSimpleShot() {
+  // Whose shot the camera saw (or whose ball went in - see reportBallEvent):
+  // the board's own pick - the player selected on the number pad or their
+  // card - else whose turn the event bar says it is. The camera can't say
+  // who's at the table (2026-12-10: player recognition removed).
+  function boardShooter() {
     var shooter = keypadSelectedPlayerId ? getPlayer(keypadSelectedPlayerId) : null;
     if (!shooter && typeof eventShooter === "function") shooter = eventShooter();
+    return shooter && shooter.playing ? shooter : null;
+  }
+  function lightBoardShooter() {
+    var shooter = boardShooter();
     if (!shooter) return;
     tableWatch.lastShooter = shooter.name;
     var card = document.querySelector('#scoreboard .player-panel[data-player-id="' + shooter.id + '"]');
@@ -4780,30 +4628,12 @@
   function renderTableWatch() {
     var el = document.getElementById("camera-table-line");
     if (!el) return;
-    // (Simple mode enrolls nobody: its buttons and count are left out)
-    ["btn-capture-enroll-players", "btn-capture-clear-enrollments", "camera-enrollment-status"].forEach(function (id) {
-      var x = document.getElementById(id);
-      if (x) x.classList.toggle("simple-mode-hidden", cameraSimpleModeOn);
-    });
     var shown = state.cameraInputEnabled && (tableWatch.watching || tableWatch.shots > 0);
     el.classList.toggle("hidden", !shown);
     if (!shown) return;
     var busy = Date.now() - tableWatch.lastBusyAt < TABLE_IDLE_MS;
     var shots = tableWatch.day === localDateStrFromTs(Date.now()) ? tableWatch.shots : 0;
-    el.textContent = T(busy ? "visualScoring.tableBusy" : "visualScoring.tableIdle") + " · " + TP("visualScoring.shotsTonight", shots, { n: shots }) + (cameraSimpleModeOn ? " · " + T("visualScoring.simpleModeOn") : "");
-  }
-
-  function renderCameraAccuracy() {
-    var el = document.getElementById("camera-accuracy-line");
-    if (!el) return;
-    var c = cameraCallsTonight();
-    el.classList.toggle("hidden", !c.total);
-    el.textContent = c.total ? T("visualScoring.cameraRight", { right: c.right, total: c.total }) : "";
-  }
-  function tellCameraExpectedShooter(playerId) {
-    if (quickCounterMode || state.currentGame.unit === "rack" || !window.PMCCameraBridge || !window.PMCCameraBridge.sendCameraCommand) return;
-    var p = getPlayer(playerId);
-    if (p) window.PMCCameraBridge.sendCameraCommand({ type: "expected-shooter", player_name: p.name, ts: Date.now() });
+    el.textContent = T(busy ? "visualScoring.tableBusy" : "visualScoring.tableIdle") + " · " + TP("visualScoring.shotsTonight", shots, { n: shots });
   }
 
   function selectKeypadPlayer(targetId, keypadNum, announce) {
@@ -4824,10 +4654,6 @@
       resetCurrentRun();
     }
     keypadSelectedPlayerId = targetId;
-    if (!selectingForCamera) noteHandPick(targetId);
-    // switched here (not by the camera's own pick), in a points game: the
-    // camera expects them at the table next
-    if (!selectingForCamera && targetId !== previousPlayerId) tellCameraExpectedShooter(targetId);
     markFirstShot();
     renderScoreboard();
     // Only during an actual points/ball game - Quick Counter is a
@@ -4869,45 +4695,6 @@
     var currentIdx = keypadSelectedPlayerId ? keypadOrderedPlayerIds.indexOf(keypadSelectedPlayerId) : -1;
     var nextIdx = (currentIdx + 1) % keypadOrderedPlayerIds.length;
     selectKeypadPlayer(keypadOrderedPlayerIds[nextIdx], nextIdx + 1, announce);
-    window.PMCCameraBridge.resolveUnmatchedShooterPrompt(keypadOrderedPlayerIds[nextIdx]);
-  }
-
-  // ---- Number pad + camera ----
-  // Enroll mode - the camera page open full screen (this device's own
-  // camera, or a phone's through the remote view): digits and +/- belong
-  // to it - each player's number = seen, + = shooting, - = take back the
-  // last one (see camera.html's handleEnrollKey; it ignores them off its
-  // Enroll tab).
-  function fullScreenCameraFrame() {
-    if (!sameDeviceCameraOverlay.classList.contains("hidden")) return sameDeviceCameraIframe.contentWindow;
-    if (remoteViewerOverlay && !remoteViewerOverlay.classList.contains("hidden")) return remoteViewerIframe.contentWindow;
-    return null;
-  }
-  // Play mode, with a camera connected: 7 = the selected player is in view
-  // ("seen" - an Identify sample), 8 = they're shooting (a Shooting
-  // sample), 0 = take back the last one. Only while at most
-  // CAMERA_KEY_MAX_PLAYERS players are numbered - 7 and 8 select players 7
-  // and 8 otherwise. The camera answers with how it went (see
-  // PMCCameraBridge.reportEnrollResult).
-  var CAMERA_KEY_MAX_PLAYERS = 6;
-  function cameraKeysActive() {
-    return featureOn("camera") && typeof window.PMCCameraBridge.isCameraLive === "function" && window.PMCCameraBridge.isCameraLive() &&
-      keypadOrderedPlayerIds.length <= CAMERA_KEY_MAX_PLAYERS;
-  }
-  function handleCameraKey(key) {
-    if (key === "0") {
-      window.PMCCameraBridge.sendCameraCommand({ type: "enroll-undo" });
-      showToast(T("cameraKeys.undoing"), "📷 ");
-      return;
-    }
-    var player = keypadSelectedPlayerId ? getPlayer(keypadSelectedPlayerId) : null;
-    if (!player) {
-      showToast(T("cameraKeys.selectFirst"), "📷 ");
-      return;
-    }
-    var kind = key === "7" ? "identify" : "shooting";
-    window.PMCCameraBridge.sendCameraCommand({ type: "enroll-press", player_name: player.name, kind: kind });
-    showToast(T(kind === "identify" ? "cameraKeys.seenPressed" : "cameraKeys.shootingPressed", { name: player.name }), "📷 ");
   }
 
   function handleKeypadShortcut(e) {
@@ -4917,12 +4704,6 @@
     // tap or a click left a button focused (no :focus-visible then).
     var focused = document.activeElement;
     if ((e.key === "Enter" || e.key === " ") && focused && focused !== document.body && focused.matches("button, a[href], summary, select, [role='button']") && focused.matches(":focus-visible")) return;
-    var cameraFrame = fullScreenCameraFrame();
-    if (cameraFrame && /^[0-9+\-]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      e.preventDefault();
-      try { cameraFrame.postMessage({ type: "keypad-key", key: e.key }, location.origin); } catch (err) {}
-      return;
-    }
     // 🎱 the race-won screen up, its balls-left row there: the number pad
     // types into it (Enter / Escape close the screen, as always)
     if (milestoneBallsOpen() && topDialog() === milestoneOverlay && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -5011,12 +4792,6 @@
       return;
     }
 
-    if ((e.key === "7" || e.key === "8" || e.key === "0") && cameraKeysActive()) {
-      e.preventDefault();
-      handleCameraKey(e.key);
-      return;
-    }
-
     if (/^[1-9]$/.test(e.key)) {
       // Selecting a player by number is exactly what 15 Ball Rotation's
       // score-entry mode repurposes digits for - see above.
@@ -5026,7 +4801,6 @@
       if (!targetId) return;
       e.preventDefault();
       selectKeypadPlayer(targetId, keypadNum, true);
-      window.PMCCameraBridge.resolveUnmatchedShooterPrompt(targetId);
       return;
     }
 
@@ -6200,7 +5974,6 @@
       row.appendChild(name);
       row.appendChild(buildRatingBadge(p.name));
       row.appendChild(buildClubTeamBadge(p.name));
-      if (state.cameraInputEnabled && state.sameDeviceCameraSetUp) row.appendChild(buildCameraEnrollBadge(p.name));
 
       var editRatingBtn = document.createElement("button");
       editRatingBtn.type = "button";
@@ -7202,35 +6975,16 @@
     // (🍺 the bar board: the card itself scores nothing since 2026-12-09 - its + does, held half a second; the owner:
     // "the app is too sensitive to add points, so I would like the + and - buttons back")
 
-    // Built once per render, visibility/state toggled live by
-    // updateCameraIconsOnScorecard on every camera event rather than
-    // forcing a full re-render ~3.5 times a second - see that function's
-    // own comment for what each sub-icon means.
-    if (state.cameraInputEnabled && state.sameDeviceCameraSetUp) {
-      var camBadge = document.createElement("div");
-      // (already in its current colour - the camera only resends on a change, every few seconds otherwise)
-      var camState = window.PMCCameraBridge && window.PMCCameraBridge.scorecardCameraStateFor ? window.PMCCameraBridge.scorecardCameraStateFor(player.name) : "none";
-      camBadge.className = "scorecard-camera-badge cam-" + camState;
-      camBadge.dataset.playerId = player.id;
-      camBadge.innerHTML =
-        '<span class="scorecard-camera-badge-icon">' + CAMERA_ICON_SVG + '<span class="scorecard-camera-badge-mark" aria-hidden="true"></span></span>' +
-        '<span class="scorecard-camera-badge-plus" aria-hidden="true">+</span>' +
-        '<span class="scorecard-camera-badge-question" aria-hidden="true">?</span>';
-      markCameraBadgeState(camBadge, camState);
-      panel.appendChild(camBadge);
-    }
-
     var name = document.createElement("div");
     name.className = "player-name keypad-select-trigger";
     name.addEventListener("click", function (e) {
-      // (✏️ the name itself: a box to type in - unless the camera is asking who's shooting: then it answers that)
-      if (e.target.closest(".player-name-text") && boardNameEditable() && unmatchedShooterBanner.classList.contains("hidden")) {
+      // (✏️ the name itself: a box to type in)
+      if (e.target.closest(".player-name-text") && boardNameEditable()) {
         e.stopPropagation(); // (the tap stops here - the card under it, on the bar board, would take it for a rack)
         startBoardNameEdit(name, player);
         return;
       }
       selectKeypadPlayer(player.id, null, true);
-      window.PMCCameraBridge.resolveUnmatchedShooterPrompt(player.id);
     });
     buildPlayerNameLabel(name, player.name, false);
     // The whole name, never only its first word (2026-12-09, the signed-in night test - C5: "Big Ed" showed as "Big",
@@ -7313,7 +7067,6 @@
         return;
       }
       selectKeypadPlayer(player.id, null, true);
-      window.PMCCameraBridge.resolveUnmatchedShooterPrompt(player.id);
     });
     if (showsRace) {
       // Still needs a label here - without it this number reads as an
@@ -7973,7 +7726,6 @@
 
   // The game's clock (the score card's "Duration") starts at its first
   // shot, not when the game was set up or the last one ended: the first
-  // shot the camera recognizes (a Shooting press included), the first
   // score, or a player picked on the keypad / their card as the one
   // shooting. Until then startedAt is null and the card says it's
   // waiting.
@@ -11913,15 +11665,6 @@
       });
     }
     refreshKeypadNumbering();
-    // Every badge buildIndividualPanel just created starts hidden - sync
-    // them to the current known camera state immediately, or they'd all
-    // flash hidden until the next camera frame arrives (~280ms later)
-    // every time the scoreboard re-renders for an unrelated reason (a
-    // score change, say). Guarded since PMCCameraBridge's camera-icon
-    // methods are attached from inside boot(), which may not have run
-    // yet on the very first render.
-    if (window.PMCCameraBridge && window.PMCCameraBridge.syncScorecardCameraIcons) window.PMCCameraBridge.syncScorecardCameraIcons();
-    if (cameraAckFlash) applyCameraAckFlash();
   }
 
   // A date or time in the browser's own way of writing it - one formatter
@@ -15394,28 +15137,6 @@
     if (!quickCounterMode && state.currentGame.mode === "individual" && state.currentGame.queueEnabled && activePlayers().length < 2) {
       showToast(T("toast.queueNeedsPlayer"));
       return;
-    }
-
-    // Gameplay-driven camera auto-enrollment (see PMCCameraBridge's own
-    // comment) - a real, accepted +1 is the strongest "a human just
-    // confirmed who's at the table" signal available, stronger than the
-    // camera's own self-match. A negative delta is excluded - it could be
-    // a foul/undo/correction unrelated to who the camera is currently
-    // seeing. Note this never fires for tournamentAdjustScore, a
-    // deliberately separate function - tournament mode is out of scope
-    // for this pass.
-    // A camera-originated ball credit is excluded too - it is the
-    // camera's own guess, not a human confirming who's at the table.
-    // (picked: "camera" when this is the camera's own pick being scored -
-    // the camera then learns from it only if it was already sure)
-    var picked = player.id === cameraPickedPlayerId ? "camera" : "hand";
-    if (delta > 0 && !fromCamera && cameraCall && !quickCounterMode && state.currentGame.unit !== "rack") judgeCameraCall(player.id === cameraCall.id);
-    if (delta > 0 && !fromCamera && cameraTurnConfirmedCallbacks.length) {
-      cameraTurnConfirmedCallbacks.forEach(function (cb) {
-        try {
-          cb(player.name, picked);
-        } catch (e) {}
-      });
     }
 
     // Ball tracking's correction channel: a human "-" shortly after an
@@ -23529,113 +23250,11 @@
   // nickname rather than anything automatic - see buildPlayerNameLabel.
   var PLAYER_NAME_TRANSLATIONS_KEY = "poolMasterCounter.playerNameTranslations.v1";
 
-  // Same-device camera recognition's own enrollment store - written by
-  // camera.html directly (see its own LOCAL_ENROLLMENTS_KEY), read here
-  // only for two purposes: showing the enrolled-camera icon vs. an
-  // Enroll button in the roster, and folding it into Export All Data /
-  // merge-import so re-enrolling after a restore isn't needed. Never
-  // written to directly from this file outside of import/squash - during
-  // normal play camera.html owns this key exclusively.
-  var CAMERA_ENROLLMENTS_KEY = "pmc-camera-local-enrollments";
-  // The camera page (same device) keeps its player samples in the database
-  // (js/big-store.js); this is this page's copy, loaded at start-up and again
-  // whenever the camera page says they changed (CAMERA_ENROLLMENTS_REV_KEY).
-  var CAMERA_ENROLLMENTS_REV_KEY = "pmc-camera-enrollments-rev";
-  var CAMERA_ENROLLMENTS_CACHE = (function () {
-    try {
-      var parsed = JSON.parse(localStorage.getItem(CAMERA_ENROLLMENTS_KEY) || "{}");
-      return parsed && typeof parsed === "object" ? parsed : {};
-    } catch (e) {
-      return {};
-    }
-  })();
-  function loadCameraEnrollmentsFromStorage() {
-    return CAMERA_ENROLLMENTS_CACHE;
-  }
-  function refreshCameraEnrollments() {
-    if (!window.PMCBigStore || !bigStoresLoaded) return Promise.resolve(CAMERA_ENROLLMENTS_CACHE);
-    return PMCBigStore.load("cameraEnrollments", null).then(function (v) {
-      CAMERA_ENROLLMENTS_CACHE = v && typeof v === "object" ? v : {};
-      return CAMERA_ENROLLMENTS_CACHE;
-    }, function () {
-      return CAMERA_ENROLLMENTS_CACHE;
-    });
-  }
-  // True only when at least one real sample was actually captured -
-  // camera.html can leave a stub entry with an empty descriptors array in
-  // edge cases (e.g. a save interrupted after the name was picked but
-  // before a shot was captured), which shouldn't count as "enrolled."
-  function isPlayerCameraEnrolled(name) {
-    var entry = loadCameraEnrollmentsFromStorage()[normalizeNameKey(name)];
-    return !!(entry && Array.isArray(entry.descriptors) && entry.descriptors.length > 0);
-  }
-
-  // Minimal inline camera glyph (not an emoji) so the fixed 18x18 sizing
-  // requested is exact across platforms/fonts rather than approximate.
-  var CAMERA_ICON_SVG =
-    '<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
-    '<path d="M9.2 4.5c.3-.5.8-.8 1.4-.8h2.8c.6 0 1.1.3 1.4.8l.9 1.5H19a3 3 0 0 1 3 3V17a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V9a3 3 0 0 1 3-3h3.3l.9-1.5Z" fill="currentColor"/>' +
-    '<circle cx="12" cy="13" r="3.4" fill="none" stroke="#fff" stroke-width="1.5"/>' +
-    "</svg>";
-
-  // The score card's camera icon is coloured by state (see
-  // SCORECARD_CAMERA_STATE_CLASSES, inside boot) and carries a shape for each,
-  // so a state never rests on its colour alone
-  // (P19 - green and yellow look alike to red-green colour blindness):
-  // ✓ recognized, ≈ taken for them, ↗ out of view, – not seen. A screen
-  // reader hears the state's name.
-  var SCORECARD_CAMERA_STATE_MARKS = { recognized: "✓", suspected: "≈", located: "↗", none: "–" };
-
-  function markCameraBadgeState(badge, camState) {
-    var mark = badge.querySelector(".scorecard-camera-badge-mark");
-    if (mark) mark.textContent = SCORECARD_CAMERA_STATE_MARKS[camState] || "";
-    badge.setAttribute("role", "img");
-    badge.setAttribute("aria-label", T("cameraState." + camState));
-  }
-
-  // Shows a fixed 18x18 camera icon when this player has real camera-
-  // enrollment samples saved, or a small "Enroll" button when they don't
-  // - clicking it jumps straight to the embedded camera's Enroll tab with
-  // this player pre-selected. Same-device mode only (state.cameraInputEnabled
-  // + state.sameDeviceCameraSetUp) - cross-device enrollment lives on the
-  // relay server, not in this browser's localStorage, so there's nothing
-  // here to check for that path; the caller gates on this before calling.
-  function buildCameraEnrollHelpBtn() {
-    var help = document.createElement("button");
-    help.type = "button";
-    help.className = "format-info-btn";
-    help.setAttribute("aria-label", T("players.cameraEnrollHelpTitle"));
-    help.textContent = "❓";
-    help.addEventListener("click", function (e) {
-      e.stopPropagation();
-      alertModal(T("players.cameraEnrollHelpText"));
-    });
-    return help;
-  }
-
-  function buildCameraEnrollBadge(name) {
-    var wrap = document.createDocumentFragment();
-    if (isPlayerCameraEnrolled(name)) {
-      var icon = document.createElement("span");
-      icon.className = "roster-camera-enrolled";
-      icon.title = T("players.cameraEnrolledTitle");
-      icon.setAttribute("aria-label", T("players.cameraEnrolledTitle"));
-      icon.innerHTML = CAMERA_ICON_SVG;
-      wrap.appendChild(icon);
-    } else {
-      var btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "roster-camera-enroll-btn";
-      btn.textContent = T("players.cameraEnrollButton");
-      btn.addEventListener("click", function (e) {
-        e.stopPropagation();
-        window.PMCCameraBridge.startCameraEnrollFor(name);
-      });
-      wrap.appendChild(btn);
-    }
-    wrap.appendChild(buildCameraEnrollHelpBtn());
-    return wrap;
-  }
+  // (2026-12-10: the same-device camera's player samples - read here for the
+  // roster's camera icon / Enroll button and for backups - and the score
+  // card's camera icon went with player recognition. A device's old samples
+  // are left where they are, unread: IndexedDB "cameraEnrollments", or
+  // localStorage "pmc-camera-local-enrollments" on an older one.)
 
   function loadPlayerNameTranslationsFromStorage() {
     try {
@@ -25228,8 +24847,8 @@
   // In a Club (B2 of the signed-in night test, 2026-12-09: "make deleting a player one thing"), an admin's device takes
   // them off the Club's roster too (POST .../players/:id/update { active: false }) - every board of the Club follows at
   // its next roster read (clubFollowRoster), /manage says "Off the roster". opts: fromClub - the Club did it (a roster
-  // read): only this board follows; boardOnly - this board's alone (a guest gone with the night); keepCamera - the
-  // camera's samples kept for now (the ↩ Undo's 10 s - graveyardWithUndo). -> { player, index, wins, mvp } to undo it
+  // read): only this board follows; boardOnly - this board's alone (a guest gone with the night). -> { player, index,
+  // wins, mvp } to undo it
   function sendPlayerToGraveyard(name, opts) {
     opts = opts || {};
     var was = { player: null, index: -1 };
@@ -25252,12 +24871,6 @@
     if (opts.fromClub) GRAVEYARD_PLAYERS[key].club = opts.fromClub;
     else if (!opts.boardOnly) clubRosterActive(name, false, key);
     saveGraveyardPlayersToStorage(GRAVEYARD_PLAYERS);
-    // Their camera enrollment goes with them (same-device local store or
-    // the relay's file) - a graveyarded player must not be recognized.
-    if (!opts.keepCamera) {
-      notifyCameraEnrollDelete(name);
-      notifyCameraRosterChanged();
-    }
     return was;
   }
 
@@ -25286,19 +24899,18 @@
   }
 
   // The 🗑️ / 🪦 of a player, asked first ("Send Marc-André to the Graveyard?" - B2.4): gone, then 10 s of ↩ Undo - back
-  // where they were, with their wins, and back on the Club's roster when they came off it. The camera's samples go once
-  // the 10 s are over. names: one name or several (✅ selected); then() after it's done and after an undo.
+  // where they were, with their wins, and back on the Club's roster when they came off it. names: one name or several
+  // (✅ selected); then() after it's done and after an undo.
   function graveyardWithUndo(names, then) {
     names = [].concat(names);
     var sp = clubAdminHere() ? clubSpaceNow() : null;
     var ask = names.length === 1 ? T("club.graveyardConfirm", { name: names[0] }) : TP("club.graveyardConfirmMany", names.length, { count: names.length });
     if (sp && names.some(function (n) { return clubRosterLook(clubRosterOf(sp.id), n).kind === "on"; })) ask += " " + T("club.graveyardConfirmClub", { club: clubNameWithSerial(sp) });
     confirmModal(ask, function () {
-      var undone = false, kept = names.map(function (n) { return { name: n, was: sendPlayerToGraveyard(n, { keepCamera: true }) }; });
+      var kept = names.map(function (n) { return { name: n, was: sendPlayerToGraveyard(n) }; });
       if (then) then();
       var said = names.length === 1 ? T("club.graveyardDone", { name: names[0] }) : TP("toast.playersSentToGraveyard", names.length, { count: names.length });
       showActionToast(said, T("undo.button"), function () {
-        undone = true;
         kept.forEach(function (k) {
           reactivatePlayerFromGraveyard(k.name, k.was);
           clubFollowSkip(k.name);
@@ -25307,11 +24919,6 @@
         if (then) then();
         renderAll();
       }, 10000);
-      setTimeout(function () {
-        if (undone) return;
-        kept.forEach(function (k) { notifyCameraEnrollDelete(k.was.player ? k.was.player.name : k.name); });
-        notifyCameraRosterChanged();
-      }, 10500);
     });
   }
 
@@ -25335,7 +24942,6 @@
     if (was && was.mvp !== undefined) state.teamMvpWins[back.id] = was.mvp;
     clearPlayerRemoved(back.name);
     saveState();
-    notifyCameraRosterChanged();
   }
 
   function getGraveyardPlayerNames() {
@@ -27395,13 +27001,12 @@
   // one-off flags (onboarding seen, pending migrations).
   // A backup for someone else (the daily report's attachment): the games,
   // stats and settings, but no contacts (email/phone), nothing from the
-  // camera (people's appearance samples, the empty-room photo, the room's
-  // calibration and plan) and no reset snapshots. The Drive folder link
+  // camera (the empty-room photo, the room's calibration and plan) and no
+  // reset snapshots. The Drive folder link
   // stays - it's how the others' devices find the shared folder.
   function buildShareableBackupPayload() {
     var payload = buildBackupPayload();
     payload.contacts = {};
-    delete payload.cameraEnrollments;
     delete payload.resetSnapshots;
     var settings = {};
     Object.keys(payload.settings || {}).forEach(function (key) {
@@ -27446,12 +27051,9 @@
       // importAllDataFromText) can pick up the same shared Drive folder
       // automatically - purely informational, never read as an instruction
       // to fetch or upload anything on its own.
-      driveFolderLink: loadDriveFolderLink() || null,
-      // Same-device camera recognition's enrollment samples - see
-      // CAMERA_ENROLLMENTS_KEY's own comment. Lets a restore (or a fresh
-      // install from a backup) skip re-enrolling every player from
-      // scratch.
-      cameraEnrollments: loadCameraEnrollmentsFromStorage()
+      driveFolderLink: loadDriveFolderLink() || null
+      // (no cameraEnrollments since 2026-12-10 - player recognition removed;
+      // an older backup's are left unread)
     };
   }
 
@@ -27467,10 +27069,10 @@
   function importStorageKeys() {
     return [STORAGE_KEY, ROSTERS_KEY, TEAMS_KEY, PLAYER_STATS_KEY, RATINGS_KEY, RATED_GAMES_KEY, RATINGS_RECOMPUTE_KEY,
       CONTACTS_KEY, PLAYER_ADDED_KEY, RUN_RECORDS_KEY, PLAYER_BEST_RUNS_KEY, DAY_NOTES_KEY, ROTATIONS_KEY, GAME_SETUPS_KEY,
-      PLAYER_NAME_TRANSLATIONS_KEY, CAMERA_ENROLLMENTS_KEY, REMOVED_PLAYERS_KEY, GRAVEYARD_PLAYERS_KEY, MERGED_INTO_KEY,
+      PLAYER_NAME_TRANSLATIONS_KEY, REMOVED_PLAYERS_KEY, GRAVEYARD_PLAYERS_KEY, MERGED_INTO_KEY,
       RESET_SNAPSHOTS_KEY, REPORT_ARCHIVE_KEY, REPORT_ARCHIVE_DELETED_KEY, PLAYER_DAILY_BEST_RUNS_KEY, CHALLONGE_DAY_PUSHES_KEY,
       CHALLONGE_RACE_PUSHES_KEY, TOURNAMENT_KEY, TOURNAMENT_RESULTS_KEY, LEAGUES_KEY, LAST_SYNC_IMPORT_KEY,
-      LAST_SYNC_IMPORT_NAME_KEY, DRIVE_FOLDER_LINK_KEY, BIG_STORE_GEN_KEY, CAMERA_CALLS_KEY].concat(deviceSettingKeys());
+      LAST_SYNC_IMPORT_NAME_KEY, DRIVE_FOLDER_LINK_KEY, BIG_STORE_GEN_KEY].concat(deviceSettingKeys());
   }
 
   // (everything but videos goes in a backup: the camera page's room plan,
@@ -27833,7 +27435,7 @@
       });
     // (and what's in the database - see js/big-store.js)
     if (bigStoresLoaded && window.PMCBigStore && PMCBigStore.available()) {
-      [["games", PLAYER_STATS], ["camera", CAMERA_ENROLLMENTS_CACHE], ["reports", REPORT_ARCHIVE], ["recover", RESET_SNAPSHOTS]].forEach(function (pair) {
+      [["games", PLAYER_STATS], ["reports", REPORT_ARCHIVE], ["recover", RESET_SNAPSHOTS]].forEach(function (pair) {
         var bytes = 0;
         try {
           bytes = JSON.stringify(pair[1] || {}).length * 2;
@@ -29082,10 +28684,6 @@
               return s.id;
             });
             var mergedPlayerNameTranslations = mergeMapPreferLocal(PLAYER_NAME_TRANSLATIONS, data.playerNameTranslations);
-            // Local wins per-player (this device's own camera/lighting is
-            // more relevant than an imported one), import fills in anyone
-            // missing locally - same treatment as name translations above.
-            var mergedCameraEnrollments = mergeMapPreferLocal(loadCameraEnrollmentsFromStorage(), data.cameraEnrollments);
             var mergedRemovedPlayers = mergeFlagMapUnion(REMOVED_PLAYERS, data.removedPlayers);
             var mergedGraveyardPlayers = mergeFlagMapUnion(GRAVEYARD_PLAYERS, data.graveyardPlayers);
             var mergedResetSnapshots = mergeArrayByKey(RESET_SNAPSHOTS, data.resetSnapshots, function (s) {
@@ -29184,11 +28782,11 @@
               if (p && p.name) p.name = capitalizeName(p.name);
             });
 
-            // The big values (game logs, report archive, Recover Data copies,
-            // camera samples) go into the database first, as a new generation
-            // nothing uses yet - see js/big-store.js.
+            // The big values (game logs, report archive, Recover Data copies)
+            // go into the database first, as a new generation nothing uses
+            // yet - see js/big-store.js.
             var bigGen = bigImportGeneration();
-            writeBigImport(bigGen, { playerStats: mergedPlayerStats, reportArchive: mergedReportArchive, resetSnapshots: mergedResetSnapshots, cameraEnrollments: mergedCameraEnrollments }).then(function () {
+            writeBigImport(bigGen, { playerStats: mergedPlayerStats, reportArchive: mergedReportArchive, resetSnapshots: mergedResetSnapshots }).then(function () {
               // (all of it or none of it - see withStorageRollback; the state
               // too, rewritten in finishImport if players come back below)
               var imported = withStorageRollback(importStorageKeys(), function () {
@@ -29207,7 +28805,6 @@
                 localStorage.setItem(ROTATIONS_KEY, JSON.stringify(mergedRotations));
                 localStorage.setItem(GAME_SETUPS_KEY, JSON.stringify(mergedGameSetups));
                 localStorage.setItem(PLAYER_NAME_TRANSLATIONS_KEY, JSON.stringify(mergedPlayerNameTranslations));
-                if (!bigGen) localStorage.setItem(CAMERA_ENROLLMENTS_KEY, JSON.stringify(mergedCameraEnrollments));
                 localStorage.setItem(REMOVED_PLAYERS_KEY, JSON.stringify(mergedRemovedPlayers));
                 localStorage.setItem(GRAVEYARD_PLAYERS_KEY, JSON.stringify(mergedGraveyardPlayers));
                 if (!bigGen) localStorage.setItem(RESET_SNAPSHOTS_KEY, JSON.stringify(mergedResetSnapshots));
@@ -29463,11 +29060,6 @@
 
     var importedState = data.state && typeof data.state === "object" ? data.state : defaultState();
     var resultingPlayerCount;
-    // Treated like PLAYER_NAME_TRANSLATIONS below (merged, never wiped,
-    // in either squash variant) - camera enrollment is per-player setup
-    // data, not game history, so "squash the game data" shouldn't touch
-    // it, and a full squash shouldn't force re-enrolling everyone either.
-    var mergedCameraEnrollmentsForSquash = mergeMapPreferLocal(loadCameraEnrollmentsFromStorage(), data.cameraEnrollments);
 
     if (keepPlayersOnly) {
       var built = buildUnionedPlayersAndContacts(state.players, importedState.players, data.contacts && typeof data.contacts === "object" ? data.contacts : {});
@@ -29550,7 +29142,7 @@
     // reload the page anyway. Same bypass importAllData's own finishImport
     // already uses for exactly this reason.
     var bigGen = bigImportGeneration();
-    writeBigImport(bigGen, { playerStats: PLAYER_STATS, reportArchive: REPORT_ARCHIVE, resetSnapshots: RESET_SNAPSHOTS, cameraEnrollments: mergedCameraEnrollmentsForSquash }).then(function () {
+    writeBigImport(bigGen, { playerStats: PLAYER_STATS, reportArchive: REPORT_ARCHIVE, resetSnapshots: RESET_SNAPSHOTS }).then(function () {
       finishSquash(bigGen);
     }, function (e) {
       noteSaveFailure("the imported data", e);
@@ -29581,7 +29173,6 @@
       localStorage.setItem(ROTATIONS_KEY, JSON.stringify(SAVED_ROTATIONS));
       localStorage.setItem(GAME_SETUPS_KEY, JSON.stringify(SAVED_GAME_SETUPS));
       localStorage.setItem(PLAYER_NAME_TRANSLATIONS_KEY, JSON.stringify(PLAYER_NAME_TRANSLATIONS));
-      if (!bigGen) localStorage.setItem(CAMERA_ENROLLMENTS_KEY, JSON.stringify(mergedCameraEnrollmentsForSquash));
       localStorage.setItem(REMOVED_PLAYERS_KEY, JSON.stringify(REMOVED_PLAYERS));
       localStorage.setItem(GRAVEYARD_PLAYERS_KEY, JSON.stringify(GRAVEYARD_PLAYERS));
       localStorage.setItem(MERGED_INTO_KEY, JSON.stringify(PLAYER_MERGED_INTO));
@@ -33340,9 +32931,10 @@
     } catch (e) {}
   }
   // 📊 What the board is set to, watched as it's saved (saveState): Winner Stays, the rotation, teams, the
-  // shot clock, the timed session, player recognition - each change told once, however it was made (a
-  // checkbox, ⚙️ Game settings, a voice command, the camera's recording). What another device or the
-  // online session changed isn't this device's doing: taken as it is (analyticsWatchReset).
+  // shot clock, the timed session, 📷 Camera tracking (its events keep their names, recognition_on / _off) - each
+  // change told once, however it was made (a checkbox, ⚙️ Game settings, a voice command, the camera's recording).
+  // What another device or the online session changed isn't this device's doing: taken as it is
+  // (analyticsWatchReset).
   var analyticsWatched = null;
   function analyticsWatchNow() {
     var g = state.currentGame || {}, teams = {};
@@ -33474,9 +33066,10 @@
   //   picks tonight, the ratings-rebuild flag). Never a key or a token: the
   //   Anthropic key, Challonge's secret and token, Drive's key and token are
   //   in no backup and in no list here, and js/cloud-sync.js refuses any key
-  //   that looks like one. 🔒 Contacts, camera samples and Recover Data copies
-  //   go up managers-only (cloudPrivateKeys); Challonge's push records stay on
-  //   each device (CLOUD_DEVICE_ONLY).
+  //   that looks like one. 🔒 Contacts and Recover Data copies go up
+  //   managers-only (cloudPrivateKeys); Challonge's push records stay on each
+  //   device (CLOUD_DEVICE_ONLY). (The camera's player samples went up
+  //   managers-only too, until player recognition went - 2026-12-10.)
   // - Joining someone's session never mixes this device's data into theirs:
   //   a backup file first if wanted, then the session's data replaces this
   //   device's (the page reloads with it).
@@ -33487,7 +33080,7 @@
   //   Restore › Add to what's here).
   // ---------------------------------------------------------------------
   var CLOUD_BIG_PREFIX = "idb:pmc-big:";
-  var CLOUD_BIG_NAMES = ["playerStats", "reportArchive", "resetSnapshots", "cameraEnrollments"];
+  var CLOUD_BIG_NAMES = ["playerStats", "reportArchive", "resetSnapshots"];
   var CLOUD_FLASH_KEY = "pmcCloud.flash";
   var CLOUD_CHOOSING_KEY = "pmcCloud.choosing";
   var cloudChoosing = false; // ☁️ Online picked in the panel, no session chosen yet (still on this device)
@@ -33550,20 +33143,21 @@
   // The localStorage keys that go up (see above).
   function cloudSyncedLsKeys() {
     var deviceOnly = {};
-    deviceSettingKeys().concat([BIG_STORE_GEN_KEY, LAST_SYNC_IMPORT_KEY, LAST_SYNC_IMPORT_NAME_KEY, DRIVE_FOLDER_LINK_KEY, CAMERA_CALLS_KEY, RATINGS_RECOMPUTE_KEY,
+    deviceSettingKeys().concat([BIG_STORE_GEN_KEY, LAST_SYNC_IMPORT_KEY, LAST_SYNC_IMPORT_NAME_KEY, DRIVE_FOLDER_LINK_KEY, RATINGS_RECOMPUTE_KEY,
       // (the big values' old localStorage keys: they go up as "idb:pmc-big:<name>")
-      PLAYER_STATS_KEY, REPORT_ARCHIVE_KEY, RESET_SNAPSHOTS_KEY, CAMERA_ENROLLMENTS_KEY]).concat(CLOUD_DEVICE_ONLY).forEach(function (k) { deviceOnly[k] = true; });
+      PLAYER_STATS_KEY, REPORT_ARCHIVE_KEY, RESET_SNAPSHOTS_KEY]).concat(CLOUD_DEVICE_ONLY).forEach(function (k) { deviceOnly[k] = true; });
     return importStorageKeys().filter(function (k) { return !deviceOnly[k]; });
   }
   // 🔒 Managers-only (2026-12-06, the owner: contacts and camera samples
   // "stored online but readable ONLY by the session's owner, managers and site
   // managers"): these go up as "private:<key>", a document the server never
   // sends to a player - with the Recover Data copies, which hold deleted
-  // players' game logs (security review 2026-12-06). A player's device has none
+  // players' game logs (security review 2026-12-06). (Camera samples: none
+  // since 2026-12-10 - player recognition removed.) A player's device has none
   // of them (its own contacts never go up either: a player sends nothing).
   var CLOUD_PRIVATE = null;
   function cloudPrivateKeys() {
-    if (!CLOUD_PRIVATE) CLOUD_PRIVATE = [CONTACTS_KEY, CLOUD_BIG_PREFIX + "cameraEnrollments", CLOUD_BIG_PREFIX + "resetSnapshots"];
+    if (!CLOUD_PRIVATE) CLOUD_PRIVATE = [CONTACTS_KEY, CLOUD_BIG_PREFIX + "resetSnapshots"];
     return CLOUD_PRIVATE;
   }
   // Challonge's push records stay on each device: they pair with that device's
@@ -33571,6 +33165,12 @@
   // security review 2026-12-06). A session made before this has them as
   // documents: a manager's device deletes those (js/cloud-sync.js migrate).
   var CLOUD_DEVICE_ONLY = ["poolMasterCounter.challongeDayPushes.v1", "poolMasterCounter.challongeRacePushes.v1"];
+  // ...and the camera's player samples aren't synced at all since player
+  // recognition went (2026-12-10): a session made before 2026-12-06 still
+  // holding them under the plain name, readable by a player, has them deleted
+  // by a manager's device instead of moved to "private:" (js/cloud-sync.js
+  // migrate). (A "private:" copy from 2026-12-06 to -10 is left, unread.)
+  var CLOUD_DROPPED = CLOUD_DEVICE_ONLY.concat([CLOUD_BIG_PREFIX + "cameraEnrollments"]);
 
   // Values from the session were written by other people's devices: their
   // shape is checked before anything here reads them (js/cloud-sync.js has
@@ -33627,7 +33227,6 @@
       return cloudIsObj(v) && Object.keys(v).every(function (n) { return cloudIsObj(v[n]) && cloudListOf(v[n].history, cloudIsObj); });
     }
     if (key === CONTACTS_KEY) return cloudIsObj(v) && Object.keys(v).every(function (n) { return cloudIsObj(v[n]); });
-    if (key === CLOUD_BIG_PREFIX + "cameraEnrollments") return cloudIsObj(v) && Object.keys(v).every(function (n) { return cloudIsObj(v[n]) && cloudListOf(v[n].descriptors, function () { return true; }); });
     // (every other synced key is a map: notes, runs, names...)
     return cloudIsObj(v);
   }
@@ -33652,7 +33251,6 @@
       after: cloudRebuildSessions
     };
     m[CLOUD_BIG_PREFIX + "reportArchive"] = { quiet: true };
-    m[CLOUD_BIG_PREFIX + "cameraEnrollments"] = { quiet: true };
     return m;
   }
   // 🎱 A merged board never leaves fewer than two players seated in individual play (the signed-in night test's C1.3:
@@ -33782,7 +33380,6 @@
         if (name === "playerStats") PLAYER_STATS = cloudIsObj(v) ? v : {};
         else if (name === "reportArchive") REPORT_ARCHIVE = Array.isArray(v) ? v : [];
         else if (name === "resetSnapshots") RESET_SNAPSHOTS = Array.isArray(v) ? v : [];
-        else if (name === "cameraEnrollments") CAMERA_ENROLLMENTS_CACHE = cloudIsObj(v) ? v : {};
       }, function () {});
     })).then(redraw, redraw);
   }
@@ -33880,7 +33477,7 @@
       lsKeys: cloudSyncedLsKeys(),
       bigNames: CLOUD_BIG_NAMES,
       privateKeys: cloudPrivateKeys(),
-      droppedKeys: CLOUD_DEVICE_ONLY,
+      droppedKeys: CLOUD_DROPPED,
       validate: cloudValidate,
       merge: cloudMergeOptions(),
       reload: cloudReload,
@@ -46210,7 +45807,7 @@
     btnRecorderCue.classList.toggle("open", open);
     btnRecorderCue.title = T("recorder.cueHint");
     if (!btnRecorderAuto) return;
-    // (recording on this device: player recognition is off - no shots to find)
+    // (recording on this device: the camera's tracking is off - no shots to find)
     btnRecorderAuto.classList.toggle("hidden", local);
     if (local) return;
     var a = recorderStatus.auto, now = Date.now();
@@ -53144,7 +52741,6 @@
   // where renderBackupWhere says. (The OK is a tap of its own: the share
   // sheet can open from it.)
   driveConnectEl.backupNow.addEventListener("click", function () {
-    refreshCameraEnrollments(); // (fresh by the time OK is tapped)
     promptModal(
       T("backup.exportFilenamePrompt"),
       defaultBackupFilename(),
@@ -53220,8 +52816,8 @@
 
   // ---- 🎬 Record this session (js/local-recorder.js): the recording and
   // its cues in the app itself - where no local server can (an iPad on the
-  // GitHub site), not on an iPhone. Player recognition (the same camera)
-  // pauses while it records, and comes back after.
+  // GitHub site), not on an iPhone. The camera page's tracking (the same
+  // camera) pauses while it records, and comes back after.
   // Not where the browser can save to a folder (Chrome, Edge on a computer - 2026-12-06, the user: "if I
   // run it all from the website, could it run in a second tab and can we keep the same
   // functionnality?"): there 🎬 Record opens the recording page, as on the Mac (js/rec-store.js).
@@ -53291,7 +52887,6 @@
     bkEl.linkOpen.classList.add("hidden");
   }
   function openRestore() {
-    refreshCameraEnrollments(); // (an import merges with the freshest camera samples)
     bkChosen = null;
     bkEl.list.innerHTML = "";
     bkSay("");
@@ -53887,8 +53482,8 @@
     }
     state.cameraInputEnabled = cameraInputCheckbox.checked;
     // This is the one real "stop" action for same-device mode - closing
-    // the camera overlay/preview on its own only minimizes it (keeps
-    // recognition running during gameplay), see stopSameDeviceCamera's
+    // the camera overlay/preview on its own only minimizes it (keeps the
+    // camera watching during gameplay), see stopSameDeviceCamera's
     // own comment. Re-checking it after that needs its own resume call
     // too - this handler otherwise only ever flipped the state flag,
     // never actually restarted anything.
@@ -53902,12 +53497,6 @@
   btnCameraInputHelp.addEventListener("click", function () {
     alertModal(T("players.cameraInputHelpText"));
   });
-  btnCameraMatchThresholdHelp.addEventListener("click", function () {
-    alertModal(T("players.cameraMatchSliderHelpText"));
-  });
-  btnCameraDebounceSecHelp.addEventListener("click", function () {
-    alertModal(T("players.cameraDebounceSecHelpText"));
-  });
   btnCameraDebugHelp.addEventListener("click", function () {
     alertModal(T("players.cameraDebugEnableHelpText"));
   });
@@ -53916,17 +53505,6 @@
   });
   btnCameraRemoteCalibrateHelp.addEventListener("click", function () {
     alertModal(T("players.cameraRemoteCalibrateHelpText"));
-  });
-
-  // Re-announce after (and matching sensitivity, see the Matching
-  // players slider) are Capture Settings too - kept in state as well,
-  // since the camera's own settings-request is still answered from there.
-
-  cameraDebounceSecInput.addEventListener("input", function () {
-    var value = parseInt(cameraDebounceSecInput.value, 10);
-    if (!(value > 0)) return;
-    state.cameraDebounceSec = value;
-    saveState();
   });
 
   // Camera setup - tablet side, inline in the Visual Scoring section.
@@ -54097,8 +53675,8 @@
     btnCameraWizardStartSameDevice.disabled = !secure;
   }
 
-  // The setup steps live in the Visual Scoring section's "Set Up Camera
-  // Recognition" block - the header's "📷 Set Up Camera" button just
+  // The setup steps live in the Visual Scoring section's "Select Camera"
+  // block - the header's "📷 Set Up Camera" button just
   // opens that section and that block and scrolls to it. The phone
   // path's link/QR is fetched whenever the block comes into view, and its
   // "still starting up" re-check stops once the block is folded away.
@@ -54202,15 +53780,15 @@
   // scoreboard can be the very same device with no relay/server involved.
   // Deliberately NOT added to isAnyOverlayOpen()'s list above - this
   // overlay stays open (or, once minimized, the inline preview below
-  // stays live) for the entire time embedded player_up events are
-  // expected, so including it there would self-block every same-device
-  // recognition event, always.
+  // stays live) for the entire time the embedded camera is watching, so
+  // including it there would hold back every same-device ball credit,
+  // always.
   //
-  // Minimize (the X button) and stop (unchecking "Camera player
-  // recognition") are deliberately different actions on the SAME
-  // iframe, not a close/reopen pair - closing used to tear the camera
-  // down entirely via stop-camera, which meant recognition only ever
-  // worked while this full-screen view was open and blocking the whole
+  // Minimize (the X button) and stop (unchecking "Camera tracking") are
+  // deliberately different actions on the SAME iframe, not a close/reopen
+  // pair - closing used to tear the camera down entirely via stop-camera,
+  // which meant the camera only ever watched while this full-screen view
+  // was open and blocking the whole
   // screen, useless during actual gameplay. Minimizing instead reparents
   // the still-running iframe into a small inline preview in the Players
   // panel (never calling stop-camera), so detection keeps going; only
@@ -54222,9 +53800,9 @@
   // top of boot() - see the comment there for why it can't live here)
   // tracks "actually started this session" explicitly instead.
 
-  // "Who does the camera currently see" - distinct from the player
-  // actually selected on the keypad (which only updates on a confirmed
-  // shot) - driven by camera.html's own "candidate" postMessage, sent
+  // "What does the camera currently see" - someone upright or bent over
+  // at the table, or nobody (it doesn't say who - 2026-12-10) - driven by
+  // camera.html's own "candidate" postMessage, sent
   // every single frame (not just on a name change) so this line is a
   // trustworthy live diagnostic for "is detection even running at all" -
   // a change-only signal would look identical whether the camera was dead
@@ -54236,13 +53814,11 @@
   // js/camera-client.js's own onCandidateSeen registration below -
   // that path has no equivalent "iframe running" flag to check here.
   // stance/angle are only ever shown when the debug checkbox is on - the
-  // plain "no one identified" copy is what everyone else sees, since the
+  // plain "nobody at the table" copy is what everyone else sees, since the
   // raw angle reading is meaningless to a non-technical user.
-  function renderCameraCandidateStatus(name, visible, stance, angle) {
+  function renderCameraCandidateStatus(visible, stance, angle) {
     cameraCandidateStatus.classList.toggle("hidden", !visible);
-    if (name) {
-      cameraCandidateStatus.textContent = T("players.cameraCandidateSeen", { name: name });
-    } else if (cameraDebugCheckbox.checked && stance === "upright" && typeof angle === "number") {
+    if (cameraDebugCheckbox.checked && stance === "upright" && typeof angle === "number") {
       cameraCandidateStatus.textContent = T("players.cameraCandidateUpright", { angle: angle });
     } else if (cameraDebugCheckbox.checked && stance === "bent" && typeof angle === "number") {
       cameraCandidateStatus.textContent = T("players.cameraCandidateBent", { angle: angle });
@@ -54251,33 +53827,20 @@
     }
   }
 
-  // Running history of camera recognition events (stance/match changes) -
+  // Running history of camera events (stance changes) -
   // unlike renderCameraCandidateStatus above, which only ever shows the
   // current instant, this persists so it can be checked between shots or
   // after a game, without having to watch the live line continuously.
   // Logged unconditionally, regardless of the debug checkbox, so turning
   // debug on mid-session immediately shows the backlog since the camera
   // started - only the element's *visibility* is gated by that checkbox.
-  // Keyed on name+stance ONLY (not angle/closestName/closestDistance,
-  // which all fluctuate frame to frame even while the person hasn't
-  // actually changed stance) so this only grows on a real transition -
-  // recognized -> bent over -> stood back up - and nothing in between.
-  // closestName flickering between different unenrolled "nearest" guesses
-  // while someone just stands there bent over is exactly the kind of
-  // intermediary noise this must stay silent on; it's still shown *inside*
-  // the one logged line for that transition, just not used to trigger a
-  // new one by itself.
+  // Keyed on stance ONLY (not the angle, which fluctuates frame to frame
+  // even while the person hasn't actually changed stance) so this only
+  // grows on a real transition - upright -> bent over -> stood back up -
+  // and nothing in between.
   var cameraDiagnosticLog = [];
   var CAMERA_DIAGNOSTIC_LOG_MAX = 60;
   var lastLoggedCameraSignature = null;
-  // closestName/closestDistance/matchThreshold: the nearest enrolled
-  // player even when that distance doesn't clear matchThreshold - the
-  // exact same number the on-video debug overlay's own label shows (see
-  // camera.html's drawOverlay). Surfacing it here is what turns "no
-  // match" from a dead end into an actionable number: if it's hovering
-  // just above matchThreshold, that's a sensitivity-setting problem, not
-  // a detection problem - loosen "Match sensitivity" in camera settings
-  // rather than assuming something's broken.
   // rawPoseConfidence: only meaningful when stance is "unknown" - a pose
   // WAS found that frame but rejected for low confidence (not for being
   // static furniture, and not for missing keypoints outright). Tells
@@ -54287,14 +53850,12 @@
   // confidently. See camera.html's own lastRawPoseConfidence comment.
   // tooFarFromRail: a real pose WAS read confidently, but
   // withinRailDistance rejected it as too far from any calibrated rail to
-  // be a real shooting position - told apart from "no enrolled match"
-  // because matching was never even attempted in this case. If this shows
-  // up for a position that's genuinely at the table (especially the far
-  // end of the camera's view), that's a calibration-accuracy problem, not
-  // a detection or matching one - recalibrate rather than loosening Match
-  // sensitivity, which wouldn't help here at all.
-  function logCameraDiagnostic(name, stance, angle, closestName, closestDistance, matchThreshold, rawPoseConfidence, keypointConfFloor, tooFarFromRail) {
-    var signature = (name || "") + "|" + (stance || "unknown") + "|" + (tooFarFromRail ? "far" : "");
+  // be a real shooting position. If this shows up for a position that's
+  // genuinely at the table (especially the far end of the camera's view),
+  // that's a calibration-accuracy problem, not a detection one -
+  // recalibrate.
+  function logCameraDiagnostic(stance, angle, rawPoseConfidence, keypointConfFloor, tooFarFromRail) {
+    var signature = (stance || "unknown") + "|" + (tooFarFromRail ? "far" : "");
     if (signature === lastLoggedCameraSignature) return;
     lastLoggedCameraSignature = signature;
     var text;
@@ -54304,16 +53865,12 @@
         : stance === "upright" && typeof angle === "number"
           ? "Upright (" + angle + "°)"
           : "No one in view";
-    if (name) {
-      text = "Matched: " + name;
-    } else if (stance === "unknown" && typeof rawPoseConfidence === "number") {
+    if (stance === "unknown" && typeof rawPoseConfidence === "number") {
       text = "Pose barely visible (confidence " + rawPoseConfidence.toFixed(2) + ", need ≥" + (typeof keypointConfFloor === "number" ? keypointConfFloor.toFixed(2) : "?") + ") - try stepping back or facing the camera more";
     } else if (tooFarFromRail) {
       text = base + " - too far from any calibrated rail (check/redo table calibration if this is a real shooting position)";
-    } else if (closestName && typeof closestDistance === "number") {
-      text = base + " - closest: " + closestName + " (" + closestDistance.toFixed(2) + ", need ≤" + (typeof matchThreshold === "number" ? matchThreshold.toFixed(2) : "?") + ")";
     } else {
-      text = base + (stance === "unknown" ? "" : " - no enrolled match close enough");
+      text = base;
     }
     cameraDiagnosticLog.push({ ts: Date.now(), text: text });
     if (cameraDiagnosticLog.length > CAMERA_DIAGNOSTIC_LOG_MAX) cameraDiagnosticLog.shift();
@@ -54348,11 +53905,9 @@
   // (notably Safari/iOS), that silently blocks every voice announcement
   // camera.html tries to make on its own. This page keeps getting real
   // taps throughout ordinary gameplay, so speaking from here instead is
-  // far more likely to actually be audible. See camera.html's own
-  // updateSeenCandidate/fireEvent, which deliberately skip speaking when
-  // isEmbedded is true, leaving this as the sole voice for same-device
-  // mode specifically.
-  var lastSpokenCandidateName = null;
+  // far more likely to actually be audible. See camera.html's runCuePass,
+  // which deliberately skips speaking when isEmbedded is true, leaving
+  // this as the sole voice for same-device mode specifically.
   function speakCameraStatus(text) {
     if (!cameraVoiceCheckbox.checked || !window.speechSynthesis) return;
     try {
@@ -54360,56 +53915,6 @@
       window.speechSynthesis.speak(spokenUtterance(text));
     } catch (e) {}
   }
-
-  // Shown whenever the camera sees someone bent over at the table it
-  // can't put a name to - deliberately NOT gated on the debug checkbox
-  // (unlike the diagnostic log/status line), since this is a practical
-  // operator prompt for actual gameplay, not a tuning aid. Self-clears
-  // the moment the situation resolves - matched, or they're no longer
-  // bent - without needing to be dismissed; the close button only covers
-  // "that's not actually someone shooting" (a spectator leaning on the
-  // rail, say), and only for the rest of this one continuous streak -
-  // the next genuinely new occurrence shows again.
-  //
-  // Steady, not blinking: the camera's "bent over, can't say who" can
-  // change several times a second, and the banner used to come and go
-  // with every change - a flashing red ❓ under the cards. It now shows
-  // only once that's held for UNMATCHED_BANNER_SHOW_AFTER_MS, and once up
-  // stays at least UNMATCHED_BANNER_HOLD_MS.
-  var UNMATCHED_BANNER_SHOW_AFTER_MS = 1000;
-  var UNMATCHED_BANNER_HOLD_MS = 3000;
-  var unmatchedShooterBannerDismissed = false;
-  var unmatchedShooterSince = null, unmatchedShooterShownAt = 0, unmatchedShooterHideTimer = null;
-  function hideUnmatchedShooterBanner() {
-    if (unmatchedShooterHideTimer) clearTimeout(unmatchedShooterHideTimer);
-    unmatchedShooterHideTimer = null;
-    unmatchedShooterBannerDismissed = false;
-    unmatchedShooterBanner.classList.add("hidden");
-  }
-  function updateUnmatchedShooterBanner(name, stance) {
-    var now = Date.now();
-    var wanted = !name && stance === "bent";
-    var visible = !unmatchedShooterBanner.classList.contains("hidden");
-    if (wanted) {
-      if (unmatchedShooterHideTimer) { clearTimeout(unmatchedShooterHideTimer); unmatchedShooterHideTimer = null; }
-      if (unmatchedShooterSince === null) unmatchedShooterSince = now;
-      if (!visible && !unmatchedShooterBannerDismissed && now - unmatchedShooterSince >= UNMATCHED_BANNER_SHOW_AFTER_MS) {
-        unmatchedShooterBanner.classList.remove("hidden");
-        unmatchedShooterShownAt = now;
-      }
-      return;
-    }
-    unmatchedShooterSince = null;
-    if (!visible) { unmatchedShooterBannerDismissed = false; return; }
-    var left = UNMATCHED_BANNER_HOLD_MS - (now - unmatchedShooterShownAt);
-    if (left <= 0) { hideUnmatchedShooterBanner(); return; }
-    if (!unmatchedShooterHideTimer) unmatchedShooterHideTimer = setTimeout(hideUnmatchedShooterBanner, left);
-  }
-  btnDismissUnmatchedShooterBanner.addEventListener("click", function () {
-    unmatchedShooterBannerDismissed = true;
-    if (unmatchedShooterHideTimer) { clearTimeout(unmatchedShooterHideTimer); unmatchedShooterHideTimer = null; }
-    unmatchedShooterBanner.classList.add("hidden");
-  });
 
   // ---- Remote table calibration ----
   // Lets the operator tap the table's 4 corners from THIS device's
@@ -54580,226 +54085,23 @@
     remoteCalibrateCameraRow.classList.remove("hidden");
   };
 
-  // ---- Scorecard camera-recognition icons ----
-  // State only - the actual badge elements are built once per player by
-  // buildIndividualPanel (one per scorecard, each tagged with its own
-  // player id) and just have their classes toggled here on every camera
-  // event, rather than forcing a full renderScoreboard() ~3.5 times a
-  // second (expensive, and would disrupt any in-progress keypad
-  // interaction). The camera's colour for each player comes from
-  // camera.html's "player-states" (see its playerStates): cam-recognized
-  // (green - in view, known by how they look), cam-suspected (yellow -
-  // someone in view taken for them by extrapolation: their walking path,
-  // a near match, a guess), cam-located (blue - out of view, but the
-  // camera has an idea where), cam-none (white - not seen, nothing to go
-  // on). A camera page from before those states only says who it's
-  // watching (flashingName - green), recognized seated (idle - yellow)
-  // and its guess for an unnamed shooter (needsConfirmation - yellow).
-  // needsConfirmation also shows a "?" - tap them on the keypad to
-  // confirm, same action resolveUnmatchedShooterPrompt already wires into
-  // every manual selection site; recentlyUpdated = a sample was just
-  // captured for them, a "+" for a few seconds.
-  var scorecardCameraFlashingName = null;
-  var scorecardCameraNeedsConfirmName = null;
-  var scorecardCameraIdleNames = {};
-  var scorecardCameraRecentlyUpdatedTimers = {};
-  var SCORECARD_CAMERA_PLUS_MS = 4000;
-  var scorecardCameraStates = null; // lower-case name -> "recognized" | "suspected" | "located" (null: none received yet)
-  var scorecardCameraStatesAt = 0;
-  var scorecardCameraStatesTimer = null;
-  // The camera sends its states every few seconds - nothing for this long
-  // (its page closed, the link down) and nothing is known any more.
-  var SCORECARD_CAMERA_STATES_STALE_MS = 10000;
-  var SCORECARD_CAMERA_STATE_CLASSES = ["cam-recognized", "cam-suspected", "cam-located", "cam-none"];
-
-  // The red "?" by a player's camera icon (the camera's guess for an
-  // unnamed shooter) - steady like the unmatched-shooter banner: a guess
-  // shows once it's held for UNMATCHED_BANNER_SHOW_AFTER_MS, and stays at
-  // least UNMATCHED_BANNER_HOLD_MS, instead of blinking with every frame.
-  var needsConfirmCandidate = null, needsConfirmCandidateSince = 0, needsConfirmShownAt = 0, needsConfirmHideTimer = null;
-  function setScorecardNeedsConfirm(name) {
-    var now = Date.now();
-    if (name) {
-      if (name !== needsConfirmCandidate) { needsConfirmCandidate = name; needsConfirmCandidateSince = now; }
-      if (scorecardCameraNeedsConfirmName === name) {
-        if (needsConfirmHideTimer) { clearTimeout(needsConfirmHideTimer); needsConfirmHideTimer = null; }
-        return;
-      }
-      if (now - needsConfirmCandidateSince < UNMATCHED_BANNER_SHOW_AFTER_MS) return;
-      if (needsConfirmHideTimer) { clearTimeout(needsConfirmHideTimer); needsConfirmHideTimer = null; }
-      scorecardCameraNeedsConfirmName = name;
-      needsConfirmShownAt = now;
-      return;
-    }
-    needsConfirmCandidate = null;
-    if (!scorecardCameraNeedsConfirmName || needsConfirmHideTimer) return;
-    var left = UNMATCHED_BANNER_HOLD_MS - (now - needsConfirmShownAt);
-    var clear = function () {
-      needsConfirmHideTimer = null;
-      scorecardCameraNeedsConfirmName = null;
-      updateCameraIconsOnScorecard();
-    };
-    if (left <= 0) { scorecardCameraNeedsConfirmName = null; return; }
-    needsConfirmHideTimer = setTimeout(clear, left);
-  }
-
-  function scorecardCameraStateFor(name, needsConfirm) {
-    if (scorecardCameraStates) {
-      if (Date.now() - scorecardCameraStatesAt > SCORECARD_CAMERA_STATES_STALE_MS) return "none";
-      return scorecardCameraStates[name.trim().toLowerCase()] || "none";
-    }
-    if (scorecardCameraFlashingName === name) return "recognized";
-    return needsConfirm || scorecardCameraIdleNames[name] ? "suspected" : "none";
-  }
-
-  function updateCameraIconsOnScorecard() {
-    Array.prototype.forEach.call(document.querySelectorAll(".scorecard-camera-badge"), function (badge) {
-      var player = state.players.filter(function (p) { return p.id === badge.dataset.playerId; })[0];
-      if (!player) return;
-      var name = player.name;
-      var needsConfirm = scorecardCameraNeedsConfirmName === name;
-      var camState = scorecardCameraStateFor(name, needsConfirm);
-      var stateClass = "cam-" + camState;
-      SCORECARD_CAMERA_STATE_CLASSES.forEach(function (c) { badge.classList.toggle(c, c === stateClass); });
-      markCameraBadgeState(badge, camState);
-      badge.classList.toggle("show-plus", !!scorecardCameraRecentlyUpdatedTimers[name]);
-      badge.classList.toggle("show-question", needsConfirm);
-    });
-  }
-
-  // Attached here (inside boot(), where renderCameraCandidateStatus and
-  // speakCameraStatus actually live) rather than as plain properties of
+  // What the camera sees right now (its "candidate", 3-4 times a second):
+  // the camera line and the debug log. Attached here (inside boot(), where
+  // renderCameraCandidateStatus lives) rather than as a plain property of
   // the window.PMCCameraBridge literal below, which is assigned outside
-  // boot() and has no access to either. boot() always runs to completion
-  // before any real "candidate"/player_up message can arrive, so these
-  // are in place well before js/camera-client.js or the same-device
-  // postMessage listener would ever call them.
-  window.PMCCameraBridge.reportCandidateSeen = function (name, stance, angle, closestName, closestDistance, matchThreshold, rawPoseConfidence, keypointConfFloor, tooFarFromRail, flashingName, needsConfirmationName) {
-    renderCameraCandidateStatus(name || null, true, stance, angle);
-    logCameraDiagnostic(name || null, stance, angle, closestName, closestDistance, matchThreshold, rawPoseConfidence, keypointConfFloor, tooFarFromRail);
-    updateUnmatchedShooterBanner(name || null, stance);
-    scorecardCameraFlashingName = flashingName || null;
-    setScorecardNeedsConfirm(needsConfirmationName || null);
-    updateCameraIconsOnScorecard();
-    // Voice-announces a *change of matched name* only - per explicit
-    // request, never for an unmatched sighting (no "seeing someone..."),
-    // and never re-announced just because stance changed while the same
-    // name stays matched (bent -> upright -> bent while still the same
-    // player doesn't repeat "Seeing X." each time).
-    var seen = name && window.PMCCameraBridge.isPlayerPlayingByName(name) ? name : null;
-    if (seen === lastSpokenCandidateName) return;
-    lastSpokenCandidateName = seen;
-    // Said only while debugging - in play, who's at the table changing
-    // all the time was just chatter (see cameraShotVoiceAllowed).
-    if (!cameraDebugVoiceOn()) return;
-    // "X shooting." a moment ago already said who it is - a cue shot by
-    // someone out of view names them as the seen player right after.
-    if (seen && lastShotAnnounced && lastShotAnnounced.name === seen && Date.now() - lastShotAnnounced.at < 10000) return;
-    if (seen) speakCameraStatus("Seeing " + seen + ".");
-  };
-  // Counterpart to reportCandidateSeen above, for the distinct "shot
-  // confirmed" voice line - called by both the same-device postMessage
-  // listener and js/camera-client.js's own handlePlayerUp, right after
-  // each one calls selectPlayer, so both transports get identical
-  // parent-page voice feedback through one implementation.
-  var lastShotAnnounced = null; // { name, at }
-  window.PMCCameraBridge.announceShotFired = function (name, certainty) {
-    if (!name) return;
-    lastShotAnnounced = { name: name, at: Date.now() };
-    if (!cameraShotVoiceAllowed(certainty)) return;
-    // (a team game: the team - see spokenTeamName)
-    var shooter = state.players.filter(function (p) { return p.name === name; })[0];
-    speakCameraStatus((speaksTeams(shooter) ? spokenTeamName(shooter.teamId) : name) + " shooting.");
-  };
-  // A shot the camera recognized switches the player without a word (no
-  // "X shooting", no keypad announcement) - in play, the voice on every
-  // change was annoying - except: while debugging (either debug box
-  // ticked), as before; and in Straight Pool, when the camera is at least
-  // CAMERA_VOICE_MIN_CERTAINTY sure who it is (certainty comes with each
-  // shot - see camera.html's matchCertainty; a Shooting press is 1).
-  var CAMERA_VOICE_MIN_CERTAINTY = 0.8;
-  function cameraDebugVoiceOn() {
-    return cameraDebugCheckbox.checked || cameraCueDebugCheckbox.checked;
-  }
-  function cameraShotVoiceAllowed(certainty) {
-    if (cameraDebugVoiceOn()) return true;
-    if (quickCounterMode || state.currentGame.gameType !== "straight") return false;
-    return typeof certainty === "number" && certainty >= CAMERA_VOICE_MIN_CERTAINTY;
-  }
-
-  // A shot the camera recognized (player_up), from either transport:
-  // select that player on the keypad and announce it. When it can't be
-  // acted on, it used to vanish without a trace - the camera view said
-  // "X shooting" and the scoreboard did nothing - so now the reason is
-  // shown (a toast, at most once per reason every 20s) and logged under
-  // Debugging visual matching. An open dialog/overlay only logs: holding
-  // the selection still while one is up is on purpose.
-  var cameraShotIgnoredAt = {};
-  function noteCameraShot(text, toastKey, toastParams) {
-    cameraDiagnosticLog.push({ ts: Date.now(), text: text, shot: true });
-    if (cameraDiagnosticLog.length > CAMERA_DIAGNOSTIC_LOG_MAX) cameraDiagnosticLog.shift();
-    renderCameraDiagnosticLog();
-    if (!toastKey) return;
-    var now = Date.now();
-    if (cameraShotIgnoredAt[toastKey] && now - cameraShotIgnoredAt[toastKey] < 20000) return;
-    cameraShotIgnoredAt[toastKey] = now;
-    showToast(T(toastKey, toastParams));
-  }
-  window.PMCCameraBridge.handleCameraShot = function (name, certainty) {
-    if (!name) return;
-    if (!window.PMCCameraBridge.isEnabled()) {
-      noteCameraShot("Shot: " + name + " - not selected, Camera player recognition is off", "toast.cameraShotRecognitionOff", { name: name });
-      return;
-    }
-    // selectPlayer has no overlay guard of its own - without this, a
-    // camera event mid win-celebration overlay would yank the selection
-    // and, in Focus Mode, smooth-scroll the page out from under it.
-    if (window.PMCCameraBridge.isAnyOverlayOpen(true)) {
-      noteCameraShot("Shot: " + name + " - not selected while a window is open on the scoreboard");
-      return;
-    }
-    // camera.html only ever knows players by name - resolve that back to
-    // this session's real, currently-live player id first.
-    var id = window.PMCCameraBridge.resolvePlayerIdByName(name);
-    if (!id) {
-      noteCameraShot("Shot: " + name + " - no player called that on the score cards", "toast.cameraShotNoSuchPlayer", { name: name });
-      return;
-    }
-    // Only players actually in the game - someone enrolled but on
-    // Standby (or just watching) must never grab the keypad.
-    if (!window.PMCCameraBridge.isPlayerPlayingByName(name)) {
-      noteCameraShot("Shot: " + name + " - not selected, they're not marked Playing", "toast.cameraShotNotPlaying", { name: name });
-      return;
-    }
-    // Selecting is skipped when this player is already selected (no
-    // point re-selecting what's already active), but announcing is
-    // NOT behind that same check - camera.html's own debounceSec
-    // already spaces out repeat player_up events for one name, so by
-    // the time one arrives here it's a deliberate, legitimate event
-    // that deserves its own announcement, same player or not. Tying
-    // the voice to the selection-changed check too meant the second
-    // and every later shot by whoever's still selected (very common -
-    // solo practice, or several turns in a row) never got announced at
-    // all, which is exactly what "only the first shot" was.
-    markFirstShot();
-    var already = id === window.PMCCameraBridge.getSelectedPlayerId();
-    var voice = cameraShotVoiceAllowed(certainty);
-    if (!already) window.PMCCameraBridge.selectPlayer(id, voice);
-    // (already selected by hand: still the operator's pick)
-    if (!already || cameraPickedPlayerId === id) noteCameraPick(id);
-    else { judgeCameraCall(true); cameraCall = { id: id }; }
-    window.PMCCameraBridge.announceShotFired(name, certainty);
-    noteCameraShot("Shot: " + name + (already ? " - already selected" : " - selected") +
-      (typeof certainty === "number" ? " (" + Math.round(certainty * 100) + "% sure" + (voice ? ")" : ", not spoken)") : ""));
+  // boot() and has no access to it. (The names - who it took the person
+  // for, the "Select player from keypad" banner, the score cards' camera
+  // icons, the camera's shots selecting players - went with player
+  // recognition, 2026-12-10.)
+  window.PMCCameraBridge.reportCandidateSeen = function (stance, angle, rawPoseConfidence, keypointConfFloor, tooFarFromRail) {
+    renderCameraCandidateStatus(true, stance, angle);
+    logCameraDiagnostic(stance, angle, rawPoseConfidence, keypointConfFloor, tooFarFromRail);
   };
   // Cue stick over the table (camera.html's cue tracking) - "detected" /
   // "gone" as the cue comes out over the cloth and is put away ("fewer"
-  // when one of several is put away; "detected" carries how many are out), and
-  // "shooter" when that cue was put down to someone (resent: already
-  // selected, inside the camera's re-announce cooldown). Only Cue debug
-  // mode does anything with them here: a running log under the
-  // checkboxes, and "Cue detected on table" out loud when voice is on.
-  // The shooter's own "X shooting." still comes from player_up.
+  // when one of several is put away; "detected" carries how many are out).
+  // Only Cue debug mode does anything with them here: a running log under
+  // the checkboxes, and "Cue detected on table" out loud when voice is on.
   window.PMCCameraBridge.reportCueEvent = function (msg) {
     if (!msg || !cameraCueDebugCheckbox.checked) return;
     var text;
@@ -54811,10 +54113,6 @@
       text = "Cue no longer over the table";
     } else if (msg.event === "fewer" && msg.count > 0) {
       text = "A cue was put away - " + msg.count + (msg.count === 1 ? " cue" : " cues") + " still on the table";
-    } else if (msg.event === "shooter" && msg.player_name) {
-      text = "Cue: " + msg.player_name + " set as shooting (" + (msg.via || "cue over the table") + ")" + (msg.resent ? " - already selected" : "");
-    } else if (msg.event === "no-shooter") {
-      text = "Cue over the table, but no player to set as shooting - select one on the keypad";
     } else {
       return;
     }
@@ -54822,38 +54120,14 @@
     if (cameraDiagnosticLog.length > CAMERA_DIAGNOSTIC_LOG_MAX) cameraDiagnosticLog.shift();
     renderCameraDiagnosticLog();
   };
-  // Replaces the whole idle set every call (camera.html/camera-client.js
-  // already send the complete current list each time, not a delta) -
-  // see processIdlePoses's own comment for how rarely each entry in it
-  // actually got re-checked.
-  // (for buildIndividualPanel, outside boot())
-  window.PMCCameraBridge.scorecardCameraStateFor = function (name) {
-    return scorecardCameraStateFor(name, scorecardCameraNeedsConfirmName === name);
-  };
-  window.PMCCameraBridge.reportPlayerStates = function (states) {
-    scorecardCameraStates = {};
-    Object.keys(states && typeof states === "object" ? states : {}).forEach(function (name) {
-      scorecardCameraStates[String(name).trim().toLowerCase()] = states[name];
-    });
-    scorecardCameraStatesAt = Date.now();
-    // (and again once they'd go stale, should nothing more come)
-    if (scorecardCameraStatesTimer) clearTimeout(scorecardCameraStatesTimer);
-    scorecardCameraStatesTimer = setTimeout(updateCameraIconsOnScorecard, SCORECARD_CAMERA_STATES_STALE_MS + 100);
-    updateCameraIconsOnScorecard();
-  };
-  window.PMCCameraBridge.reportIdleStates = function (idleList) {
-    scorecardCameraIdleNames = {};
-    (idleList || []).forEach(function (entry) {
-      if (entry && entry.name) scorecardCameraIdleNames[entry.name] = true;
-    });
-    updateCameraIconsOnScorecard();
-  };
   // Ball tracking (Straight Pool): the camera's between-shots inventory
   // events. Only ball_pocketed ever touches the score, and only when
   // everything lines up - the feature is on at both ends, it's a
-  // Straight Pool game, someone is selected on the keypad, this device
-  // is the one keeping score (a guest only forwards taps to the host),
-  // and no overlay has the table's attention. Re-racks and reappeared
+  // Straight Pool game, the board has a shooter (boardShooter: the player
+  // selected on the keypad, else the event bar's turn - the camera can't
+  // say who it was since 2026-12-10), this device is the one keeping
+  // score (a guest only forwards taps to the host), and no overlay has
+  // the table's attention. Re-racks and reappeared
   // balls are announced so the operator can check, never auto-corrected
   // (see camera.html's ball tracking comment for why).
   window.PMCCameraBridge.reportBallEvent = function (msg) {
@@ -54871,8 +54145,8 @@
     }
     if (msg.type !== "ball_pocketed") return;
     if (networkMode === "guest" || isAnyOverlayOpen()) return;
-    var player = keypadSelectedPlayerId ? getPlayer(keypadSelectedPlayerId) : null;
-    if (!player || !player.playing) return;
+    var player = boardShooter();
+    if (!player) return;
     var delta = msg.scratch ? -1 : Math.max(0, parseInt(msg.count, 10) || 0);
     if (delta === 0) return;
     lastAutoBallCredit = { ts: Date.now(), delta: delta, playerId: player.id };
@@ -54883,25 +54157,6 @@
     showToast(text);
     speakCameraStatus(text);
   };
-  // The "+" badge - self-clearing after SCORECARD_CAMERA_PLUS_MS, timer
-  // restarted (not stacked) if more samples land for the same player
-  // before the previous one expired.
-  window.PMCCameraBridge.reportEnrollmentUpdated = function (name) {
-    if (!name) return;
-    if (window.PMCCameraBridge.renderEnrollmentStatus) window.PMCCameraBridge.renderEnrollmentStatus();
-    if (scorecardCameraRecentlyUpdatedTimers[name]) clearTimeout(scorecardCameraRecentlyUpdatedTimers[name]);
-    scorecardCameraRecentlyUpdatedTimers[name] = setTimeout(function () {
-      delete scorecardCameraRecentlyUpdatedTimers[name];
-      updateCameraIconsOnScorecard();
-    }, SCORECARD_CAMERA_PLUS_MS);
-    updateCameraIconsOnScorecard();
-  };
-  // Lets renderScoreboard (outside boot(), has no direct access to
-  // updateCameraIconsOnScorecard) re-sync freshly-built badge elements to
-  // the current known state right after creating them - see its own
-  // comment on why that matters.
-  window.PMCCameraBridge.syncScorecardCameraIcons = updateCameraIconsOnScorecard;
-
   // Moves the running camera between the full-screen view and the small
   // preview. A plain appendChild reloads an iframe (the camera restarts
   // and anything sent to it meanwhile is lost); moveBefore, where the
@@ -54937,7 +54192,7 @@
       trackAction("camera_connected", { kind: "same_device" });
       sameDeviceCameraReady = false;
       sameDeviceCameraIframe.src = "camera.html?embedded=1";
-      renderCameraCandidateStatus(null, true);
+      renderCameraCandidateStatus(true);
       if (window.PMCCameraBridge.renderCameraStatusLights) window.PMCCameraBridge.renderCameraStatusLights();
     }
     moveSameDeviceCameraTo(sameDeviceCameraCard);
@@ -54969,60 +54224,13 @@
     minimizeSameDeviceCameraOverlay();
   }
 
-  // Triggered by the roster's own "Enroll" button (see buildCameraEnrollBadge)
-  // - starts the camera if it isn't already running, opens the full-screen
-  // overlay (the tiny minimized preview isn't usable for actually tapping
-  // through enrollment), then tells camera.html to jump to its Enroll tab
-  // with this player pre-selected. Attached here (inside boot(), same
-  // reasoning as reportCandidateSeen/announceShotFired above) rather than
-  // as a plain property of the PMCCameraBridge literal, which has no
-  // access to openSameDeviceCameraOverlay/sameDeviceCameraIframe.
-  window.PMCCameraBridge.startCameraEnrollFor = function (name) {
-    resumeSameDeviceCameraIfNeeded();
-    openSameDeviceCameraOverlay();
-    // Waits for the camera page to be listening if it's still loading
-    // (see sendToSameDeviceCamera) - no guessed delay.
-    sendToSameDeviceCamera({ type: "enroll-select", player_name: name });
-  };
-
-  // Called from every genuine MANUAL player-selection site (scorecard
-  // taps, physical 1-9 key press) - deliberately NOT called from
-  // PMCCameraBridge.selectPlayer itself, the camera's own auto-select
-  // path, since reaching that path already means a real match just
-  // succeeded, leaving nothing to resolve. A no-op whenever the
-  // "unmatched shooter" banner isn't actually showing, so this is safe
-  // to call unconditionally from every selection site. When it IS
-  // showing: hides it (the operator just acted on it) and - same-device
-  // mode only, since cross-device enrollment has no iframe to message -
-  // tells camera.html to start attributing the ongoing bent-over
-  // sequence to this player (see activeManualAttribution's own comment
-  // there for how and when that stops).
-  window.PMCCameraBridge.resolveUnmatchedShooterPrompt = function (playerId) {
-    // (a pick answers the camera's question: the "?" goes at once, not after its hold)
-    if (scorecardCameraNeedsConfirmName || needsConfirmHideTimer) {
-      if (needsConfirmHideTimer) { clearTimeout(needsConfirmHideTimer); needsConfirmHideTimer = null; }
-      scorecardCameraNeedsConfirmName = null;
-      needsConfirmCandidate = null;
-      updateCameraIconsOnScorecard();
-    }
-    if (unmatchedShooterBanner.classList.contains("hidden")) return;
-    hideUnmatchedShooterBanner();
-    unmatchedShooterSince = null;
-    if (!sameDeviceCameraRunning) return;
-    var player = state.players.filter(function (p) { return p.id === playerId; })[0];
-    if (!player) return;
-    try {
-      sameDeviceCameraIframe.contentWindow.postMessage({ type: "enroll-select-attribute", player_name: player.name }, location.origin);
-    } catch (e) {}
-  };
-
   function stopSameDeviceCamera() {
     if (!sameDeviceCameraRunning) return; // never started this session - nothing to stop
     sameDeviceCameraRunning = false;
     trackAction("camera_disconnected", { kind: "same_device" });
     sameDeviceCameraReady = false;
     sameDeviceCameraQueue = [];
-    renderCameraCandidateStatus(null, false);
+    renderCameraCandidateStatus(false);
     renderCameraDeviceChoice();
     if (window.PMCCameraBridge.reportCameraStatus) window.PMCCameraBridge.reportCameraStatus({}, false);
     // postMessage first so camera.html can stop its own MediaStreamTracks
@@ -55078,25 +54286,11 @@
 
   // Same-device counterpart of js/camera-client.js's sendBallFeedback -
   // gated on the camera actually running, not on the overlay being
-  // visible (recognition keeps going while the overlay is minimized).
+  // visible (the camera keeps watching while the overlay is minimized).
   window.PMCCameraBridge.onBallFeedback(function (feedback) {
     if (!sameDeviceCameraRunning) return;
     try {
       sameDeviceCameraIframe.contentWindow.postMessage({ type: "ball_feedback", kind: feedback.kind, delta: feedback.delta, ts: feedback.ts }, location.origin);
-    } catch (e) {}
-  });
-  // Roster pushes (who's Playing / who's known) and graveyard deletions,
-  // same-device counterparts of camera-client.js's sendRoster/sendEnrollDelete.
-  window.PMCCameraBridge.onRosterChanged(function (roster) {
-    if (!sameDeviceCameraRunning) return;
-    try {
-      sameDeviceCameraIframe.contentWindow.postMessage(roster, location.origin);
-    } catch (e) {}
-  });
-  window.PMCCameraBridge.onEnrollDelete(function (name) {
-    if (!sameDeviceCameraRunning) return;
-    try {
-      sameDeviceCameraIframe.contentWindow.postMessage({ type: "enroll-delete", player_name: name }, location.origin);
     } catch (e) {}
   });
 
@@ -55109,11 +54303,10 @@
   // what it's actually using (camera-settings-state over the relay) and
   // changes are sent to it the same way; until it has reported, the
   // fields stay disabled - there's nowhere for a change to go.
-  // Defaults mirror camera.html's own settings object.
+  // Defaults mirror camera.html's own settings object. (The match
+  // sensitivity, Re-announce after, Consecutive frames required and Simple
+  // mode went with player recognition - 2026-12-10.)
   var CAPTURE_SETTINGS = [
-    { key: "matchThreshold", el: cameraMatchLevelInput, kind: "match", def: 1.2 },
-    { key: "debounceSec", el: cameraDebounceSecInput, kind: "int", def: 10, help: "players.cameraDebounceSecHelpText" },
-    { key: "consecutiveFrames", id: "capture-consecutive-frames", kind: "int", def: 3, help: "players.cameraConsecutiveFramesHelpText" },
     { key: "bendEnterAngle", id: "capture-bend-enter", kind: "float", def: 30, help: "players.cameraBendEnterHelpText" },
     { key: "bendExitAngle", id: "capture-bend-exit", kind: "float", def: 20, help: "players.cameraBendExitHelpText" },
     { key: "railDistanceInches", id: "capture-rail-distance", kind: "float", def: 30, help: "players.cameraRailDistanceHelpText" },
@@ -55121,7 +54314,6 @@
     { key: "ballSensitivity", id: "capture-ball-sensitivity", kind: "int", def: 5, help: "players.cameraBallSensitivityHelpText" },
     { key: "cueDetectionEnabled", id: "capture-cue-detection", kind: "bool", def: true, help: "players.cameraCueDetectionHelpText" },
     { key: "walkingPathsEnabled", id: "capture-walking-paths", kind: "bool", def: true, help: "players.cameraWalkingPathsHelpText" },
-    { key: "simpleMode", id: "capture-simple-mode", kind: "bool", def: false, help: "players.cameraSimpleModeHelpText" },
     { key: "labsEnabled", id: "capture-labs", kind: "bool", def: false, help: "players.cameraLabsHelpText" },
     { key: "zoom", id: "capture-zoom", kind: "float", def: 1, help: "players.cameraZoomHelpText" },
     { key: "flip180", id: "capture-flip180", kind: "bool", def: false, help: "players.cameraFlip180HelpText" }
@@ -55145,11 +54337,7 @@
     CAPTURE_SETTINGS.forEach(function (c) {
       var v = values && typeof values[c.key] === typeof c.def ? values[c.key] : c.def;
       if (document.activeElement === c.el) return; // don't fight someone mid-edit
-      if (c.kind === "match") {
-        var level = matchThresholdToLevel(v);
-        c.el.value = level;
-        if (document.activeElement !== cameraMatchSlider) cameraMatchSlider.value = level;
-      } else if (c.kind === "bool") c.el.checked = !!v;
+      if (c.kind === "bool") c.el.checked = !!v;
       else c.el.value = v;
     });
   }
@@ -55160,7 +54348,7 @@
     captureSettingsWaiting.classList.toggle("hidden", !waiting);
     captureSettingsFields.disabled = waiting;
     // (Tracking's cue and walking-path checkboxes live outside that
-    // fieldset, beside the recognition switch, which must never be disabled.)
+    // fieldset, beside the camera's own switch, which must never be disabled.)
     document.getElementById("capture-cue-detection").disabled = waiting;
     document.getElementById("capture-walking-paths").disabled = waiting;
     if (!phone) renderCaptureSettings(readStoredCameraSettings());
@@ -55202,9 +54390,9 @@
   // ---- 🎬 A recording starting (record.html): the camera's tracking on ----
   // 🎥 Follow the shooter needs where the players are, and a 🏆 winning
   // shot's clip the shots and the balls going in. So a new recording
-  // switches on 📷 Camera player recognition, 🎯 Cue stick detection and
-  // 🎱 Ball tracking (this board's box and the camera's own), as ticking
-  // them would. They stay on after it stops. A separate phone that hasn't
+  // switches on 📷 Camera tracking, 🎯 Cue stick detection and 🎱 Ball
+  // tracking (this board's box and the camera's own), as ticking them
+  // would. They stay on after it stops. A separate phone that hasn't
   // said what it's using yet gets the camera's two when it does.
   var recordingTrackingPending = false;
   var phoneCaptureSettings = null; // (what a separate phone last said it's using)
@@ -55250,52 +54438,7 @@
     if (turned) showToast(T("recorder.trackingOn"), "🎬 ");
   };
 
-  // "Matching players": a 0-6 level, 3 = the default, converted to the
-  // camera's match threshold (an appearance distance - lower is
-  // stricter). 0 can never match anyone (threshold 0); 6 matches anyone
-  // to their closest enrolled player (9 is past the largest distance two
-  // appearances can be apart - four normalized histograms, at most 2
-  // each, plus the build term). Linear on each side of the default.
-  var MATCH_DEFAULT_THRESHOLD = 1.2, MATCH_EVERYTHING_THRESHOLD = 9;
-  function matchLevelToThreshold(level) {
-    level = Math.max(0, Math.min(6, level));
-    var t = level <= 3 ? level / 3 * MATCH_DEFAULT_THRESHOLD : MATCH_DEFAULT_THRESHOLD + (level - 3) / 3 * (MATCH_EVERYTHING_THRESHOLD - MATCH_DEFAULT_THRESHOLD);
-    return Math.round(t * 100) / 100;
-  }
-  function matchThresholdToLevel(t) {
-    t = Math.max(0, t);
-    var level = t <= MATCH_DEFAULT_THRESHOLD ? t / MATCH_DEFAULT_THRESHOLD * 3 : 3 + (t - MATCH_DEFAULT_THRESHOLD) / (MATCH_EVERYTHING_THRESHOLD - MATCH_DEFAULT_THRESHOLD) * 3;
-    return Math.round(Math.min(6, level) * 10) / 10;
-  }
-  function readMatchLevel(el) {
-    var v = parseFloat(el.value);
-    if (isNaN(v)) return null;
-    return Math.round(Math.max(0, Math.min(6, v)) * 10) / 10;
-  }
-  // The slider and the number box mirror each other while either moves;
-  // letting go of either one (change) applies it.
-  cameraMatchSlider.addEventListener("input", function () {
-    cameraMatchLevelInput.value = cameraMatchSlider.value;
-  });
-  cameraMatchLevelInput.addEventListener("input", function () {
-    var level = readMatchLevel(cameraMatchLevelInput);
-    if (level !== null) cameraMatchSlider.value = level;
-  });
-  [cameraMatchSlider, cameraMatchLevelInput].forEach(function (el) {
-    el.addEventListener("change", function () {
-      var level = readMatchLevel(el);
-      if (level === null) return;
-      cameraMatchSlider.value = level;
-      cameraMatchLevelInput.value = level;
-      var threshold = matchLevelToThreshold(level);
-      state.cameraMatchThreshold = threshold;
-      saveState();
-      pushCaptureSetting("matchThreshold", threshold);
-    });
-  });
-
   CAPTURE_SETTINGS.forEach(function (c) {
-    if (c.kind === "match") return; // the slider above
     c.el.addEventListener("change", function () {
       var v = readCaptureInput(c);
       if (v === null) return;
@@ -55313,7 +54456,6 @@
   // page (postMessage) or a separate phone (relay, js/camera-client.js).
   window.PMCCameraBridge.reportCameraSettings = function (values, fromRelay) {
     if (!values || typeof values !== "object" || !cameraMessageCounts(fromRelay)) return;
-    cameraSimpleModeOn = values.simpleMode === true;
     renderTableWatch();
     if (!state.sameDeviceCameraSetUp) { phoneCaptureSettingsKnown = true; phoneCaptureSettings = values; }
     renderCaptureSettings(values);
@@ -55323,10 +54465,6 @@
       var patch = recordingTrackingPatch(values);
       if (patch) pushCaptureSettings(patch);
     }
-    var changed = false;
-    if (typeof values.matchThreshold === "number" && values.matchThreshold !== state.cameraMatchThreshold) { state.cameraMatchThreshold = values.matchThreshold; changed = true; }
-    if (typeof values.debounceSec === "number" && values.debounceSec !== state.cameraDebounceSec) { state.cameraDebounceSec = values.debounceSec; changed = true; }
-    if (changed) saveState();
   };
   // A separate phone that disconnects can't take changes any more.
   window.PMCCameraBridge.reportCameraDisconnected = function () {
@@ -55334,9 +54472,7 @@
     refreshCaptureSettingsAvailability();
     if (cameraPhonesConnected) trackAction("camera_disconnected", { kind: "phone" });
     cameraPhonesConnected = null;
-    relayEnrolledNames = null;
     if (!state.sameDeviceCameraSetUp) clearCameraStatusCodes();
-    renderEnrollmentStatus();
     renderCameraDeviceChoice();
   };
 
@@ -55355,26 +54491,50 @@
   // banner on the board, so it's seen from the table, not only in Visual
   // Scoring. Gone when the camera is back.
   var CAMERA_TROUBLE = { frozen: "cameraTrouble.frozen", stopped: "cameraTrouble.stopped", restarting: "cameraTrouble.stopped" };
-  // The camera moved since the table was calibrated (camera.html's
-  // noteViewIdle): said on the board too, until it's OK'd or the camera's
-  // back / calibrated again.
-  var cameraMovedDismissed = false;
+  // The camera's picture no longer matching the table calibration
+  // (camera.html's noteViewIdle: the camera moved, or its own auto-framing
+  // is on): a quiet line on the board, not an alarm - a status, small, taps
+  // going through it but for its OK - and ONCE per table calibration
+  // (status.viewFor, the calibration's time): gone on OK or when the
+  // picture matches again, and not back until the table's calibrated again
+  // (kept on this device: a reload doesn't bring it back either). It used
+  // to come back each time the camera said it was back - a picture going
+  // to and fro filled an evening with banners (2026-12-12, the owner).
+  var CAMERA_MOVED_DONE_KEY = "pmc-camera-moved-done";
+  var cameraMovedDoneFor = (function () { try { return localStorage.getItem(CAMERA_MOVED_DONE_KEY); } catch (e) { return null; } })();
+  var cameraMovedShowingFor = null; // the calibration the line is up for
+  function cameraMovedDone(forCalibration) {
+    cameraMovedDoneFor = forCalibration;
+    try { localStorage.setItem(CAMERA_MOVED_DONE_KEY, forCalibration); } catch (e) {}
+  }
   function renderCameraTroubleBanner(live) {
     var el = document.getElementById("camera-trouble-banner");
     if (!el) return;
     var on = state.cameraInputEnabled && live;
     var key = on ? CAMERA_TROUBLE[cameraStatusCodes.camera] : null;
-    if (cameraStatusCodes.view !== "moved") cameraMovedDismissed = false;
-    var moved = !key && on && cameraStatusCodes.view === "moved" && !cameraMovedDismissed;
+    var forCalibration = String(cameraStatusCodes.viewFor || 0);
+    var moved = !key && on && cameraStatusCodes.view === "moved" && forCalibration !== cameraMovedDoneFor;
+    // (up, then gone for whatever reason - or another calibration's now: that one's said)
+    if (cameraMovedShowingFor !== null && (!moved || cameraMovedShowingFor !== forCalibration)) {
+      cameraMovedDone(cameraMovedShowingFor);
+      cameraMovedShowingFor = null;
+      moved = moved && forCalibration !== cameraMovedDoneFor;
+    }
+    if (moved) cameraMovedShowingFor = forCalibration;
     el.classList.toggle("hidden", !key && !moved);
     el.classList.toggle("camera-moved", moved);
+    el.setAttribute("role", moved ? "status" : "alert");
     el.textContent = key ? T(key) : moved ? T("cameraTrouble.moved") : "";
     if (moved) {
       var ok = document.createElement("button");
       ok.type = "button";
       ok.className = "btn camera-trouble-ok";
       ok.textContent = T("common.ok");
-      ok.addEventListener("click", function () { cameraMovedDismissed = true; renderCameraTroubleBanner(true); });
+      ok.addEventListener("click", function () {
+        if (cameraMovedShowingFor !== null) cameraMovedDone(cameraMovedShowingFor);
+        cameraMovedShowingFor = null;
+        renderCameraTroubleBanner(true);
+      });
       el.appendChild(document.createTextNode(" "));
       el.appendChild(ok);
     }
@@ -55429,7 +54589,7 @@
   }
   window.PMCCameraBridge.reportCameraStatus = function (status, fromRelay) {
     if (!status || typeof status !== "object" || !cameraMessageCounts(fromRelay)) return;
-    cameraStatusCodes = { link: status.link || null, models: status.models || null, camera: status.camera || null, view: status.view || null };
+    cameraStatusCodes = { link: status.link || null, models: status.models || null, camera: status.camera || null, view: status.view || null, viewFor: typeof status.viewFor === "number" ? status.viewFor : 0 };
     renderCameraStatusLights();
   };
   window.PMCCameraBridge.reportCameraPresence = function (count) {
@@ -55490,12 +54650,12 @@
     else if (window.PMCCameraBridge.selectRemoteCamera) window.PMCCameraBridge.selectRemoteCamera(deviceId);
   });
 
-  // ---- Capture Settings: Enroll players / Table calibration ----
-  // This tablet's camera: the full-screen camera view, on its Enroll tab
-  // or its own setup wizard's Table Calibration step. A separate phone:
-  // the remote view on its Enroll tab, or remote table calibration (the
-  // phone's wizard is its own - see camera.html's viewer mode). Nothing
-  // set up yet: Select Camera first.
+  // ---- Capture Settings: Table calibration ----
+  // This tablet's camera: the full-screen camera view, on its own setup
+  // wizard's Table Calibration step. A separate phone: remote table
+  // calibration (the phone's wizard is its own - see camera.html's viewer
+  // mode). Nothing set up yet: Select Camera first. (Enroll players went
+  // with player recognition, 2026-12-10.)
   // Messages for a same-device camera that's still loading wait until it
   // has said something (its listener is up by then) instead of a guessed
   // delay.
@@ -55511,18 +54671,6 @@
     } catch (e) {}
   }
 
-  // (Here inside boot(), next to what they use - see the boot() scope
-  // note on PMCCameraBridge.startCameraEnrollFor.) The number pad's camera keys reach this device's own camera whether
-  // it's full screen or the small preview.
-  window.PMCCameraBridge.onCameraCommand(function (msg) {
-    if (sameDeviceCameraRunning) sendToSameDeviceCamera(msg);
-  });
-  // Whether a camera is actually there to take them - the same test the
-  // status lights use (see cameraStatusLights).
-  window.PMCCameraBridge.isCameraLive = function () {
-    if (!state.cameraInputEnabled) return false;
-    return state.sameDeviceCameraSetUp ? sameDeviceCameraRunning : cameraPhonesConnected > 0;
-  };
   function sameDeviceCameraBecameReady() {
     if (sameDeviceCameraReady || !sameDeviceCameraRunning) return;
     sameDeviceCameraReady = true;
@@ -55540,113 +54688,17 @@
       openCameraSetup();
     }
   }
-  document.getElementById("btn-capture-enroll-players").addEventListener("click", function () {
-    openCameraFor({ type: "show-tab", tab: "enroll" }, function () {
-      remoteViewerIframe.src = "camera.html?viewer=1&tab=enroll&t=" + Date.now();
-      remoteViewerOverlay.classList.remove("hidden");
-    });
-  });
   document.getElementById("btn-capture-table-calibration").addEventListener("click", function () {
     openCameraFor({ type: "open-wizard", step: 3 }, openRemoteCalibrateOverlay);
   });
 
-  // "N of M players enrolled" - everyone on today's roster, playing or
-  // standby. Green light: all of them; red: someone's missing (named in
-  // the tooltip). Same-device enrollments are in this browser's storage
-  // (the camera page writes them - its storage event reaches this page);
-  // a separate phone's are on the relay, which sends who's enrolled.
-  var relayEnrolledNames = null;
-  function renderEnrollmentStatus() {
-    var line = document.getElementById("camera-enrollment-status");
-    var dot = document.getElementById("camera-enrollment-dot");
-    var text = document.getElementById("camera-enrollment-text");
-    var roster = state.players.map(function (p) { return p.name; });
-    line.title = "";
-    if (typeof refreshClearEnrollmentsButton === "function") refreshClearEnrollmentsButton();
-    if (!roster.length) {
-      dot.className = "camera-light-dot";
-      text.textContent = T("visualScoring.enrolledNoPlayers");
-      return;
-    }
-    var isEnrolled;
-    if (state.sameDeviceCameraSetUp) {
-      isEnrolled = isPlayerCameraEnrolled;
-    } else if (relayEnrolledNames) {
-      var keys = {};
-      relayEnrolledNames.forEach(function (n) { keys[normalizeNameKey(n)] = true; });
-      isEnrolled = function (name) { return !!keys[normalizeNameKey(name)]; };
-    } else {
-      dot.className = "camera-light-dot";
-      text.textContent = T("visualScoring.enrolledUnknown");
-      return;
-    }
-    var missing = roster.filter(function (name) { return !isEnrolled(name); });
-    if (typeof refreshClearEnrollmentsButton === "function") refreshClearEnrollmentsButton();
-    dot.className = "camera-light-dot " + (missing.length ? "bad" : "ok");
-    text.textContent = T("visualScoring.enrolledCount", { enrolled: roster.length - missing.length, total: roster.length });
-    if (missing.length) line.title = T("visualScoring.enrolledMissing", { names: missing.join(", ") });
-  }
-  window.PMCCameraBridge.renderEnrollmentStatus = renderEnrollmentStatus;
-
-  // Capture Settings > Remove all enrollments: wipes what the camera has
-  // learned about every player (a new session, new outfits). Only the
-  // camera in use is touched - this tablet's own camera, or the camera
-  // phone's store on the relay - never the other one's.
-  var clearEnrollmentsBtn = document.getElementById("btn-capture-clear-enrollments");
-  function enrolledNamesNow() {
-    if (state.sameDeviceCameraSetUp) {
-      var stored = loadCameraEnrollmentsFromStorage();
-      return Object.keys(stored).filter(function (key) {
-        return stored[key] && Array.isArray(stored[key].descriptors) && stored[key].descriptors.length > 0;
-      }).map(function (key) { return stored[key].displayName || key; });
-    }
-    return relayEnrolledNames ? relayEnrolledNames.slice() : [];
-  }
-  function refreshClearEnrollmentsButton() {
-    if (clearEnrollmentsBtn) clearEnrollmentsBtn.disabled = !enrolledNamesNow().length;
-  }
-  clearEnrollmentsBtn.addEventListener("click", function () {
-    var names = enrolledNamesNow();
-    if (!names.length) return;
-    confirmModal(TP("visualScoring.clearEnrollmentsConfirm", names.length, { count: names.length }), function () {
-      if (state.sameDeviceCameraSetUp) {
-        if (sameDeviceCameraRunning) {
-          // The camera page keeps its own copy and saves it back - it has
-          // to do the deleting, or it would write everyone back.
-          names.forEach(function (name) { sendToSameDeviceCamera({ type: "enroll-delete", player_name: name }); });
-        } else {
-          CAMERA_ENROLLMENTS_CACHE = {};
-          if (window.PMCBigStore) PMCBigStore.set("cameraEnrollments", {}).then(null, function (e) { noteSaveFailure("camera samples", e); });
-        }
-      } else {
-        // The relay deletes each one, tells every camera, and sends the
-        // new enrolled list back (enrollment-names).
-        names.forEach(function (name) { notifyCameraEnrollDelete(name); });
-      }
-      setTimeout(function () { renderEnrollmentStatus(); updateCameraIconsOnScorecard(); }, 600);
-      showToast(T("visualScoring.clearEnrollmentsDone"));
-    });
-  });
-  window.PMCCameraBridge.reportEnrollmentNames = function (names) {
-    relayEnrolledNames = Array.isArray(names) ? names : null;
-    renderEnrollmentStatus();
-  };
-  window.addEventListener("storage", function (e) {
-    if (e.key === CAMERA_ENROLLMENTS_REV_KEY) refreshCameraEnrollments().then(renderEnrollmentStatus);
-    else if (e.key === CAMERA_ENROLLMENTS_KEY) renderEnrollmentStatus();
-  });
-  // (the camera page couldn't save its samples - storage full)
-  window.addEventListener("message", function (e) {
-    if (e.origin === location.origin && e.data && e.data.type === "storage-failed") noteSaveFailure("camera samples", { name: "QuotaExceededError" });
-  });
-  renderEnrollmentStatus();
-  // Until camera recognition has been turned on, Capture Settings starts
+  // Until camera tracking has been turned on, Capture Settings starts
   // open - its Tracking block holds the switch.
   if (!state.cameraInputEnabled) {
     document.getElementById("capture-settings-panel").classList.remove("collapsed");
     document.getElementById("btn-toggle-capture-settings-panel").setAttribute("aria-expanded", "true");
   }
-  renderCaptureSettings({ matchThreshold: state.cameraMatchThreshold, debounceSec: state.cameraDebounceSec });
+  renderCaptureSettings({});
   refreshCaptureSettingsAvailability();
 
   function syncCameraDebugCheckboxesFromStorage() {
@@ -55663,8 +54715,8 @@
   // checkboxes now show for a separate camera phone as well, and should
   // come back the way they were left.
   syncCameraDebugCheckboxesFromStorage();
-  // Debugging visual matching starts folded away - open while a debug mode
-  // is on, so its live log (inside it) is in view.
+  // Debugging the camera starts folded away - open while a debug mode is
+  // on, so its live log (inside it) is in view.
   if (cameraDebugCheckbox.checked || cameraCueDebugCheckbox.checked) {
     document.getElementById("camera-debug-options-row").classList.remove("collapsed");
     document.getElementById("btn-toggle-camera-debug-options").setAttribute("aria-expanded", "true");
@@ -55690,7 +54742,7 @@
 
   // Same-device mode's own transport counterpart to js/camera-client.js's
   // WebSocket listener - receives the exact same message shapes
-  // (player_up/settings-request) via postMessage instead of a relay
+  // (candidate, shot, framing...) via postMessage instead of a relay
   // socket, and dispatches them through the same PMCCameraBridge methods,
   // so nothing downstream needs to know or care which transport is live.
   // Checks both origin and source (matching camera.html's own check on
@@ -55701,29 +54753,8 @@
     if (!msg || typeof msg !== "object") return;
     sameDeviceCameraBecameReady(); // its first message means its own listener is up
 
-    if (msg.type === "player_up") {
-      window.PMCCameraBridge.handleCameraShot(msg.player_name, msg.certainty);
-    } else if (msg.type === "settings-request") {
-      var settings = window.PMCCameraBridge.getSettings();
-      try {
-        sameDeviceCameraIframe.contentWindow.postMessage({ type: "settings", matchThreshold: settings.matchThreshold, debounceSec: settings.debounceSec }, location.origin);
-      } catch (e) {}
-    } else if (msg.type === "roster-request") {
-      try {
-        sameDeviceCameraIframe.contentWindow.postMessage(window.PMCCameraBridge.buildCameraRoster(), location.origin);
-      } catch (e) {}
-    } else if (msg.type === "candidate") {
-      window.PMCCameraBridge.reportCandidateSeen(msg.player_name || null, msg.stance, msg.angle, msg.closestName, msg.closestDistance, msg.matchThreshold, msg.rawPoseConfidence, msg.keypointConfFloor, msg.tooFarFromRail, msg.flashingName, msg.needsConfirmationName);
-    } else if (msg.type === "idle-states") {
-      window.PMCCameraBridge.reportIdleStates(msg.idle);
-    } else if (msg.type === "player-states") {
-      window.PMCCameraBridge.reportPlayerStates(msg.states);
-    } else if (msg.type === "enrollment-updated") {
-      window.PMCCameraBridge.reportEnrollmentUpdated(msg.player_name);
-    } else if (msg.type === "enroll-result") {
-      window.PMCCameraBridge.reportEnrollResult(msg);
-    } else if (msg.type === "enroll-pressed") {
-      window.PMCCameraBridge.reportEnrollPressed(msg);
+    if (msg.type === "candidate") {
+      window.PMCCameraBridge.reportCandidateSeen(msg.stance, msg.angle, msg.rawPoseConfidence, msg.keypointConfFloor, msg.tooFarFromRail);
     } else if (msg.type === "ball_pocketed" || msg.type === "ball_rerack" || msg.type === "ball_reappeared") {
       window.PMCCameraBridge.reportBallEvent(msg);
     } else if (msg.type === "cue_event") {
@@ -56768,10 +55799,8 @@
   wireCollapsiblePanel("game-setup-panel", "btn-toggle-game-setup-panel");
   wireCollapsiblePanel("players-panel", "btn-toggle-players-panel");
   wireCollapsiblePanel("visual-scoring-panel", "btn-toggle-visual-scoring-panel");
-  renderCameraAccuracy();
   renderVisualScoringVisibility();
   setInterval(renderTableWatch, 15000);
-  btnToggleVisualScoringPanel.addEventListener("click", renderCameraAccuracy);
   wireCollapsiblePanel("camera-setup-panel", "btn-toggle-camera-setup-panel");
   wireCollapsiblePanel("capture-settings-panel", "btn-toggle-capture-settings-panel");
   wireCollapsiblePanel("camera-debug-options-row", "btn-toggle-camera-debug-options");
@@ -56999,28 +56028,6 @@
     closePlayerStatsPage();
   });
   btnReturnToGlobalStats.addEventListener("click", returnToGlobalStats);
-  // 📷 Forget on camera: this person's appearance samples go - from the
-  // camera on this device (running or not) and, through the relay, from
-  // the computer's server and every camera phone.
-  document.getElementById("btn-player-forget-camera").addEventListener("click", function () {
-    var name = currentStatsPlayerName;
-    if (!name) return;
-    confirmModal(T("playerPage.forgetCameraConfirm", { name: name }), function () {
-      notifyCameraEnrollDelete(name);
-      if (window.PMCBigStore) {
-        var key = normalizeNameKey(name);
-        PMCBigStore.load("cameraEnrollments", {}).then(function (store) {
-          if (!store || !store[key]) return;
-          delete store[key];
-          return PMCBigStore.set("cameraEnrollments", store).then(function () {
-            try { localStorage.setItem("pmc-camera-enrollments-rev", String(Date.now())); } catch (e) {}
-            return refreshCameraEnrollments();
-          });
-        }).catch(function () {});
-      }
-      showToast(T("playerPage.forgetCameraDone", { name: name }));
-    });
-  });
   playerPageSwitcher.addEventListener("change", function () {
     if (playerPageSwitcher.value && playerPageSwitcher.value !== currentStatsPlayerName) {
       openPlayerStatsPage(playerPageSwitcher.value);
@@ -57539,7 +56546,7 @@
     renderBackupReminder();
   });
   document.addEventListener("visibilitychange", function () {
-    if (document.visibilityState === "visible") { renderBackupReminder(); renderCameraAccuracy(); }
+    if (document.visibilityState === "visible") renderBackupReminder();
   });
   // the league's season and week, its season filter, a typed-in result (P23)
   document.getElementById("league-season-select").addEventListener("change", function (e) {
@@ -57904,12 +56911,15 @@
 
   // The one deliberate touchpoint for js/camera-client.js (a separate,
   // independently-versioned file per explicit request, so the camera
-  // recognition feature can be updated on its own without going through
-  // this file's own ship pipeline) - this whole file is one closed-over
-  // IIFE with nothing exported, so a sibling script can't reach
-  // selectKeypadPlayer/keypadSelectedPlayerId/isAnyOverlayOpen/state any
-  // other way. camera-client.js only ever touches this object, never
-  // anything else in this file.
+  // feature can be updated on its own without going through this file's
+  // own ship pipeline) - this whole file is one closed-over IIFE with
+  // nothing exported, so a sibling script can't reach state any other
+  // way. camera-client.js only ever touches this object, never anything
+  // else in this file. (2026-12-10, player recognition removed: the
+  // camera no longer selects players, learns from scores, gets the
+  // roster or takes number-pad samples - selectPlayer, getSettings,
+  // onTurnConfirmed, onCameraCommand, buildCameraRoster and the rest of
+  // that went.)
   window.PMCCameraBridge = {
     isEnabled: function () {
       return !!state.cameraInputEnabled && featureOn("camera");
@@ -57917,136 +56927,23 @@
     // the camera's shots -> the recording page (its 🎯 Auto cue)
     reportShot: function (msg) { recorderShot(msg); noteTableShot(msg); },
     reportFraming: function (msg) { recorderFraming(msg); },
-    isAnyOverlayOpen: isAnyOverlayOpen,
-    getSelectedPlayerId: function () {
-      return keypadSelectedPlayerId;
-    },
-    // announce false: no spoken "X playing" (a camera switch that
-    // shouldn't be spoken - see cameraShotVoiceAllowed).
-    selectPlayer: function (id, announce) {
-      if (!featureOn("camera")) return; // (🧩 Camera hidden: the board isn't driven by it)
-      selectingForCamera = true;
-      try { selectKeypadPlayer(id, null, announce !== false); } finally { selectingForCamera = false; }
-    },
-    // Read by camera-client.js so it can hand these to the recognizer
-    // page over the relay (see Step 3 of the camera feature) - not used
-    // by camera-client.js's own player_up handling, which just reacts to
-    // whatever the recognizer already decided to send.
-    getSettings: function () {
-      return { matchThreshold: state.cameraMatchThreshold, debounceSec: state.cameraDebounceSec };
-    },
-    // camera.html's enroll picker uses this instead of free-text entry,
-    // so a captured sample can never be mislabeled by a typo.
-    getPlayerNames: function () {
-      return state.players.map(function (p) {
-        return p.name;
-      });
-    },
-    // camera.html (a separate device/page - see camera-relay.js's own
-    // comment) only ever knows players by name, never this session's
-    // real id (uid() is explicitly not meant to survive across devices).
-    // Reuses normalizeNameKey so this resolves exactly the way every
-    // other name lookup in this app already does.
-    resolvePlayerIdByName: function (name) {
-      var key = normalizeNameKey(name);
-      if (!key) return null;
-      var match = state.players.find(function (p) {
-        return normalizeNameKey(p.name) === key;
-      });
-      return match ? match.id : null;
-    },
-    // Gameplay-driven auto-enrollment (camera.html's "turn_confirmed"
-    // handling) - registers a callback, invoked from adjustScore on every
-    // real (+1 or more) score change. A list, not a single slot: both
-    // js/camera-client.js (the relay path) and the same-device camera
-    // overlay's postMessage listener register their own callback here,
-    // independently. camera-client.js must call this through its own
-    // retry loop, not a bare one-time call - script load order between
-    // the two files isn't guaranteed, so this object may not exist yet
-    // the instant camera-client.js's own script runs.
-    onTurnConfirmed: function (callback) {
-      cameraTurnConfirmedCallbacks.push(callback);
-    },
-    onCameraCommand: function (callback) {
-      cameraCommandCallbacks.push(callback);
-    },
-    sendCameraCommand: function (msg) {
-      cameraCommandCallbacks.forEach(function (cb) { try { cb(msg); } catch (e) {} });
-    },
-    // How a number-pad camera key went, from the camera - see handleCameraKey.
-    reportEnrollResult: function (msg) {
-      if (!msg) return;
-      var name = msg.player_name || "";
-      var text;
-      if (msg.undone) text = T("cameraKeys.undone", { name: name });
-      else if (msg.ok) text = T(msg.kind === "shooting" ? "cameraKeys.shootingAdded" : "cameraKeys.seenAdded", { name: name, total: msg.total || 1 });
-      else if (msg.reason === "nobody") text = T("cameraKeys.nobody", { name: name });
-      else if (msg.reason === "nothing-to-undo") text = T("cameraKeys.nothingToUndo");
-      else text = T("cameraKeys.notRunning");
-      showToast(text, "📷 ");
-    },
-    // Any Identify/Shooting press on the camera, however made: flash
-    // that player's score card - see flashScoreCardForCameraPress.
-    reportEnrollPressed: function (msg) {
-      if (msg && msg.player_name) flashScoreCardForCameraPress(msg.player_name, msg.kind === "shooting" ? "shooting" : "identify");
-    },
     // Ball tracking's counterpart - invoked from adjustScore with
     // { kind: "false_positive" | "missed", delta, ts } when a human
     // score change looks like a correction of (or a miss by) the camera.
     onBallFeedback: function (callback) {
       cameraBallFeedbackCallbacks.push(callback);
     },
-    getPlayingNames: function () {
-      return state.players.filter(function (p) { return p.playing; }).map(function (p) { return p.name; });
-    },
-    isPlayerPlayingByName: function (name) {
-      var key = normalizeNameKey(name);
-      if (!key) return false;
-      return state.players.some(function (p) { return p.playing && normalizeNameKey(p.name) === key; });
-    },
-    // The full roster message both transports send to camera.html: names =
-    // today's roster (its Enroll picker), playing = who recognition may
-    // match, known = every contact-sheet player (anyone else's enrollment
-    // is stale and gets deleted on the camera side).
-    buildCameraRoster: function () {
-      var known = typeof contactSheetVisibleNames === "function" ? contactSheetVisibleNames() : [];
-      state.players.forEach(function (p) {
-        if (known.indexOf(p.name) === -1) known.push(p.name);
-      });
-      return { type: "roster", names: window.PMCCameraBridge.getPlayerNames(), playing: window.PMCCameraBridge.getPlayingNames(), known: known };
-    },
-    onRosterChanged: function (callback) {
-      cameraRosterCallbacks.push(callback);
-    },
-    onEnrollDelete: function (callback) {
-      cameraEnrollDeleteCallbacks.push(callback);
-    },
     // A Capture Settings change on this tablet, as { key: value } - the
     // relay transport forwards it to the camera phone.
     onCaptureSettingsChange: function (callback) {
       cameraCaptureSettingsCallbacks.push(callback);
     }
-    // reportCandidateSeen and announceShotFired are attached below, from
-    // inside boot(), not as plain properties of this literal -
-    // renderCameraCandidateStatus/speakCameraStatus/lastSpokenCandidateName
-    // all live in boot()'s own closure (where the camera overlay's DOM
-    // refs are set up), which this object literal - assigned outside
-    // boot() - has no access to. boot() always finishes before any real
-    // "candidate"/player_up message can arrive, so the gap is never
-    // observed.
+    // reportCandidateSeen, reportBallEvent, reportCueEvent and the rest are
+    // attached from inside boot(), not as plain properties of this literal -
+    // renderCameraCandidateStatus/speakCameraStatus live in boot()'s own
+    // closure (where the camera overlay's DOM refs are set up), which this
+    // object literal - assigned outside boot() - has no access to. boot()
+    // always finishes before any real camera message can arrive, so the
+    // gap is never observed.
   };
-
-  // Same-device mode's own counterpart to js/camera-client.js's
-  // sendTurnConfirmed - forwards the exact same "turn_confirmed" message
-  // shape to the embedded camera.html via postMessage instead of a relay
-  // socket, so gameplay-driven auto-enrollment works identically on both
-  // transports. Registered directly (not through a retry-poll loop like
-  // camera-client.js needs) since this runs in the same IIFE, after
-  // PMCCameraBridge above is already defined - no load-order uncertainty.
-  window.PMCCameraBridge.onTurnConfirmed(function (playerName, picked) {
-    if (sameDeviceCameraOverlay.classList.contains("hidden")) return;
-    try {
-      sameDeviceCameraIframe.contentWindow.postMessage({ type: "turn_confirmed", player_name: playerName, picked: picked }, location.origin);
-    } catch (e) {}
-  });
 })();

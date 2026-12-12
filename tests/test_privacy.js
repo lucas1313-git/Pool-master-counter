@@ -1,8 +1,8 @@
 // Privacy pieces without a screen:
-// - appearance samples not refreshed in 90 days are forgotten - the server's copy
-//   (server/camera-relay.js) and the camera page's own (camera.html) the same: someone seen 100
-//   days ago goes, someone seen 5 days ago stays, samples without a date start their 90 days now
-//   (and go 91 days later);
+// - the camera keeps nothing about who anyone is (2026-12-10: player recognition removed - it kept
+//   appearance samples, forgotten after 90 days): the relay neither stores nor forwards a sample or a
+//   name (an enroll-add / player_up from a camera reaches no listener, and nothing is written in its
+//   home folder), and the camera page has no sample store;
 // - the Challonge proxy (challonge-proxy/worker.js) forwards only the five calls the app makes:
 //   create a tournament, start/close it, add players, read its matches, report a match - anything
 //   else (listing tournaments, deleting one, reading players, /me) is 404.
@@ -15,26 +15,53 @@ let fails = 0;
 function check(label, ok, extra) { console.log((ok ? "PASS " : "FAIL ") + label + (extra !== undefined && !ok ? "  " + JSON.stringify(extra).slice(0, 600) : "")); if (!ok) fails++; }
 
 (async () => {
-  // ---- 90-day expiry, both copies ----
+  // ---- the camera keeps nothing about who anyone is ----
+  // (the relay with a fake WebSocket and its own HOME: a camera and a listener, the camera sending
+  // version 1's sample and name messages - none of them reaches the listener, nothing lands on disk)
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "pmc-relay-home-"));
+  const realHome = process.env.HOME;
+  process.env.HOME = home;
+  delete require.cache[require.resolve(path.join(ROOT, "server", "camera-relay.js"))];
   const relay = require(path.join(ROOT, "server", "camera-relay.js"));
+  class FakeSocket {
+    constructor() { this.readyState = 1; this.sent = []; this.handlers = {}; }
+    on(ev, fn) { this.handlers[ev] = fn; }
+    send(t) { this.sent.push(JSON.parse(t)); }
+    say(m) { this.handlers.message(JSON.stringify(m)); }
+  }
+  let connect = null;
+  function FakeWS() {}
+  FakeWS.OPEN = 1;
+  FakeWS.Server = function () { this.on = (ev, fn) => { if (ev === "connection") connect = fn; }; };
+  relay.createCameraRelay(FakeWS).attachToServer({});
+  const cam = new FakeSocket(), board = new FakeSocket();
+  connect(cam); connect(board);
+  cam.say({ type: "hello", role: "camera" });
+  board.say({ type: "hello", role: "listener" });
+  const before = board.sent.length;
+  cam.say({ type: "enroll-add", player_name: "Ann", descriptor: [1, 2, 3], info: { kind: "identify", at: Date.now() } });
+  cam.say({ type: "enroll-save", player_name: "Ann", descriptors: [[1, 2, 3]] });
+  cam.say({ type: "player_up", player_name: "Ann", confidence: 0.9, certainty: 0.9, ts: Date.now() });
+  cam.say({ type: "player-states", states: { Ann: "recognized" } });
+  cam.say({ type: "candidate", player_name: "Ann", closestName: "Ann", stance: "bent", angle: 50 });
+  board.say({ type: "enroll-get" });
+  const got = board.sent.slice(before);
+  // (the camera's status: its codes and the calibration's time it's about, nothing else)
+  const beforeStatus = board.sent.length;
+  cam.say({ type: "camera-status", status: { link: "connected", models: "ready", camera: "active", view: "moved", viewFor: 1797000000000, player_name: "Ann" } });
+  cam.say({ type: "camera-status", status: { link: "connected", view: "sideways", viewFor: "Ann" } });
+  const statuses = board.sent.slice(beforeStatus).map((m) => m.status);
+  const files = fs.readdirSync(home);
+  process.env.HOME = realHome;
+  fs.rmSync(home, { recursive: true, force: true });
+  check("the relay keeps and forwards no samples or names: only the nameless candidate reaches the board, nothing written in its home folder",
+    typeof relay.expireStaleSamples === "undefined" && got.length === 1 && got[0].type === "candidate" && !/Ann/.test(JSON.stringify(got)) && files.length === 0, { got, files });
+  check("...the camera's status: its codes and the calibration's time (\"moved\" said once per calibration), anything else dropped",
+    statuses.length === 2 && JSON.stringify(statuses[0]) === JSON.stringify({ link: "connected", models: "ready", camera: "active", view: "moved", viewFor: 1797000000000 }) &&
+    statuses[1].view === "ok" && statuses[1].viewFor === 0 && !/Ann/.test(JSON.stringify(statuses)), statuses);
   const html = fs.readFileSync(path.join(ROOT, "camera.html"), "utf8");
-  const a = html.indexOf("  var SAMPLE_KEEP_DAYS"), b = html.indexOf("  var LOCAL_ENROLLMENTS_REV_KEY");
-  const pageExpire = a > 0 && b > a ? new Function(html.slice(a, b) + "\nreturn expireStaleSamples;")() : null;
-  const now = Date.now(), day = 86400000;
-  const store = () => ({
-    old: { displayName: "Old", descriptors: [[1]], info: [{ kind: "identify", at: now - 100 * day }] },
-    recent: { displayName: "Recent", descriptors: [[1], [2]], info: [{ kind: "identify", at: now - 200 * day }, { kind: "recognized", at: now - 5 * day }] },
-    undated: { displayName: "Undated", descriptors: [[1]], info: [null] }
-  });
-  [["the server's copy", relay.expireStaleSamples], ["the camera page's own", pageExpire]].forEach(([name, expire]) => {
-    if (typeof expire !== "function") { check(name + ": expireStaleSamples exists", false); return; }
-    const s = store();
-    const gone = expire(s, now);
-    check(name + ": seen 100 days ago - forgotten; 5 days ago - kept (its older samples too); no date - kept, its 90 days start now",
-      JSON.stringify(gone) === JSON.stringify(["Old"]) && Object.keys(s).join(",") === "recent,undated" && s.recent.descriptors.length === 2 && s.undated.refreshedAt === now, { gone, keys: Object.keys(s) });
-    const later = expire(s, now + 91 * day);
-    check(name + ": 91 days later, nobody refreshed - the rest are forgotten too", later.length === 2 && Object.keys(s).length === 0, later);
-  });
+  check("the camera page has no sample store (no enrollments, descriptors or appearance samples)",
+    !/pmc-camera-local-enrollments|enroll-add|cameraEnrollments|SAMPLE_KEEP_DAYS|regionHistogram|descriptors/.test(html));
 
   // ---- the Challonge proxy ----
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pmc-proxy-"));

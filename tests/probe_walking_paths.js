@@ -1,7 +1,7 @@
 // Walking paths: synthetic people walked through camera.html's real detection loop (the pose
-// model's output replaced via PMCCueDebug.posesOverride), checking that a player who drops out of
-// view and turns up again along their walking path keeps their track id and name - and that
-// nobody else picks them up.
+// model's output replaced via PMCCueDebug.posesOverride), checking that someone who drops out of
+// view and turns up again along their walking path keeps their track id ("w1", "w2"... - nameless
+// since player recognition was removed, 2026-12-10) - and that nobody else picks it up.
 // usage: node tests/probe_walking_paths.js http://localhost:4236/ [--calibrated]
 // against a test server (`HOME=tests/tmphome PORT=4236 node server/server.js`).
 const puppeteer = require("puppeteer-core");
@@ -75,8 +75,6 @@ function check(name, ok, detail) {
   const patch = (who, props) => page.evaluate((w, p) => Object.assign(window.__people[w], p), who, props);
   // Track id of each person in view, by person (undefined = not in view).
   const ids = () => page.evaluate(() => window.__people.map((p, who) => { const pose = window.__poses.find((q) => q.who === who); return pose ? pose.id : undefined; }));
-  const nameOf = (id) => page.evaluate((i) => { const p = window.PMCCueDebug.getWalkingPaths().find((q) => q.id === i); return p ? p.name : null; }, id);
-  const setName = (id, name) => page.evaluate((i, n) => { window.PMCCueDebug.getWalkingPaths().find((q) => q.id === i).name = n; }, id, name);
   async function reset() {
     await set([]);
     await looks(2);
@@ -93,54 +91,49 @@ function check(name, ok, detail) {
   await set([{ x: 60, y: 280, vx: walk }]);
   await looks(4);
   let [id0] = await ids();
-  await setName(id0, "Alex");
   await patch(0, { hidden: true });
   await looks(Math.round(2000 / msPerLook));
   await patch(0, { hidden: false });
   await looks(2);
   let [idA] = await ids();
-  check("A: walker back in view further along keeps the track id", idA === id0, id0 + " -> " + idA);
-  check("A: and the name", (await nameOf(idA)) === "Alex");
+  check("A: walker back in view further along keeps the track id", idA === id0 && /^w\d+$/.test(idA), id0 + " -> " + idA);
+  check("A: and no name on any path", await page.evaluate(() => window.PMCCueDebug.getWalkingPaths().every((p) => !("name" in p))));
 
   // B: the same walk, but someone turns up back where they came from - not them.
   await reset();
   await set([{ x: 260, y: 280, vx: walk }]);
   await looks(4);
   [id0] = await ids();
-  await setName(id0, "Alex");
   await set([{ x: 40, y: 280, hidden: true }]);
   await looks(4);
   await patch(0, { hidden: false });
   await looks(2);
   const [idB] = await ids();
   check("B: someone behind them, off their path, is someone new", idB !== id0, id0 + " -> " + idB);
-  check("B: and doesn't get the name", (await nameOf(idB)) === null);
 
   // C: standing still, out of view for ~3s, back on the same spot.
   await reset();
   await set([{ x: 320, y: 280 }]);
   await looks(4);
   [id0] = await ids();
-  await setName(id0, "Sam");
   await patch(0, { hidden: true });
   await looks(Math.round(3000 / msPerLook));
   await patch(0, { hidden: false, x: 326, y: 284 });
   await looks(2);
   const [idC] = await ids();
-  check("C: player standing still, back where they vanished, keeps id + name", idC === id0 && (await nameOf(idC)) === "Sam", id0 + " -> " + idC);
+  check("C: someone standing still, back where they vanished, keeps the id", idC === id0, id0 + " -> " + idC);
 
-  // D: two named players standing close together both vanish; one body turns up between them.
+  // D: two people standing close together both vanish; one body turns up between them.
   await reset();
   await set([{ x: 280, y: 280 }, { x: 340, y: 280 }]);
   await looks(4);
   const two = await ids();
-  await setName(two[0], "Alex"); await setName(two[1], "Sam");
   await set([{ x: 310, y: 280, hidden: true }]);
   await looks(4);
   await patch(0, { hidden: false });
   await looks(2);
   const [idD] = await ids();
-  check("D: a body either of two lost players could be gets neither", idD !== two[0] && idD !== two[1] && (await nameOf(idD)) === null, JSON.stringify(two) + " -> " + idD);
+  check("D: a body either of two lost paths could be gets neither", idD !== two[0] && idD !== two[1], JSON.stringify(two) + " -> " + idD);
 
   // E: two people walk past each other about 20 inches apart; ids stay with each.
   await reset();
@@ -183,36 +176,29 @@ function check(name, ok, detail) {
   await set([{ x: 320, y: 280 }]);
   await looks(4);
   [id0] = await ids();
-  await setName(id0, "Sam");
   await patch(0, { hidden: true });
   await new Promise((r) => setTimeout(r, 13000));
   await patch(0, { hidden: false });
   await looks(2);
   const [idF] = await ids();
-  check("F: back after 13s is a fresh path (no name)", idF !== id0 && (await nameOf(idF)) === null, id0 + " -> " + idF);
+  check("F: back after 13s is a fresh path", idF !== id0, id0 + " -> " + idF);
 
-  // G: end to end - a named player vanishes, and comes back on their path bent over a shot: the
-  // shot is theirs (nobody is enrolled, so nothing else could name them).
+  // G: end to end - someone vanishes, and comes back on their path bent over a shot: the same
+  // track, bent over - and nobody is named (no player_up: player recognition is gone).
   if (!CALIBRATED) {
     await reset();
     await set([{ x: 80, y: 280, vx: walk }]);
     await looks(4);
     [id0] = await ids();
-    await setName(id0, "Alex");
     await patch(0, { hidden: true });
     await looks(4);
     await patch(0, { hidden: false, vx: 0, bent: true });
     await looks(8);
     const [idG] = await ids();
+    const stance = await page.evaluate(() => window.PMCCueDebug.getStance());
     const ups = await page.evaluate(() => window.__ups);
-    check("G: back in view on their path and bent over a shot: credited to them", idG === id0 && ups.some((u) => u.player_name === "Alex"),
-      "ups=" + JSON.stringify(ups.map((u) => u.player_name + " " + u.certainty)) + " " + (logs.filter((s) => /SHOOTING DETECTED/.test(s)).pop() || ""));
-    // ...and a stranger bent over somewhere else gets nothing.
-    await reset();
-    await set([{ x: 520, y: 280, bent: true }]);
-    await looks(8);
-    const ups2 = await page.evaluate(() => window.__ups);
-    check("G: a stranger bent over elsewhere isn't credited to anyone", ups2.length === 0, JSON.stringify(ups2));
+    check("G: back in view on their path and bent over a shot: same track, bent, and nobody named", idG === id0 && stance === "bent" && ups.length === 0,
+      idG + " (was " + id0 + "), " + stance + ", ups=" + JSON.stringify(ups));
   }
 
   console.log("\n" + results.filter((r) => r.ok).length + "/" + results.length + " passed");

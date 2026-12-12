@@ -1,6 +1,6 @@
 // Builds the public, minified copy of the web app from the source repo.
 // usage: node build-public.js <repo root> <out dir> [--website]
-// - JS (app, camera client, camera page, osnet loader, inline <script>s) and
+// - JS (app, camera client, camera page, inline <script>s) and
 //   CSS (stylesheet, inline <style>s) minified with esbuild; no source maps.
 // - HTML comments and indentation dropped (not inside <pre>/<textarea>).
 // - Language/data JSON compacted.
@@ -54,11 +54,10 @@ const DIRS = ["css", "js", "languages", "icons", "camera", "data", "settings", "
   "rack-em"];
 // source-only files inside the copied folders
 // (js/lib/rating.d.ts: the rating rules' types, for the accounts server's TypeScript only)
-const SKIP = [/(^|\/)README\.md$/, /^camera\/models\/(osnet|dinov2|depth|segment)\/convert\.py$/, /(^|\/)\.DS_Store$/, /\.d\.ts$/];
-// a paid build (PMC_PAID_BUILD=1) leaves OSNet out: its weights' training data (Market-1501) is
-// research / non-commercial only - see camera/models/osnet/README.md
-if (process.env.PMC_PAID_BUILD === "1") SKIP.push(/^camera\/models\/osnet\//, /^camera\/osnet\.js$/);
-const KEEP = [/^camera\/models\/(osnet|dinov2|depth)\/README\.md$/]; // model licence notes
+// (2026-12-10: OSNet - research / non-commercial weights, left out of a PMC_PAID_BUILD=1 - went
+// with player recognition, so every build is the same again)
+const SKIP = [/(^|\/)README\.md$/, /^camera\/models\/(dinov2|depth|segment)\/convert\.py$/, /(^|\/)\.DS_Store$/, /\.d\.ts$/];
+const KEEP = [/^camera\/models\/(dinov2|depth)\/README\.md$/]; // model licence notes
 const VENDOR = [/^camera\/tfjs\.js$/, /^camera\/pose-detection\.js$/, /^camera\/models\//, /^js\/vendor\//];
 
 function minJs(code, label) {

@@ -10,36 +10,24 @@ Not part of the app - helpers for testing and for running this machine's own cop
   Both use machine-specific paths (the signing-free test server binary, its certificates and
   Node 24) set at the top of each script.
 - `publicbuild/noopen/open` - a stand-in `open` so the rebuilt server doesn't open a browser.
-- `probe_debug_collapse.js` - browser check of Visual Scoring's collapsible "Debugging visual
-  matching" section: `node tests/probe_debug_collapse.js http://localhost:4235/ <screenshot dir>`
+- `probe_debug_collapse.js` - browser check of Visual Scoring's collapsible "Debugging the
+  camera" section: `node tests/probe_debug_collapse.js http://localhost:4235/ <screenshot dir>`
   against a test server (`HOME=tests/tmphome PORT=4235 node server/server.js`).
 - `probe_walking_paths.js` - walks synthetic people through the camera page's real detection loop
-  (`PMCCueDebug.posesOverride`) to check walking paths: a player out of view for a moment comes back
-  on their path with the same track id and name; nobody off the path, nobody two lost players could
-  be, and nobody after 12 s does; crossing walkers keep their ids; a returning player bent over a
-  shot is credited to them. `node tests/probe_walking_paths.js http://localhost:4236/ [--calibrated]`
+  (`PMCCueDebug.posesOverride`) to check walking paths - nameless "w<n>" tracks since player
+  recognition went (2026-12-10): someone out of view for a moment comes back on their path with the
+  same track id; nobody off the path, nobody two lost paths could be, and nobody after 12 s does;
+  crossing walkers keep their ids; back on their path bent over a shot - the same track, bent, and
+  nobody named. `node tests/probe_walking_paths.js http://localhost:4236/ [--calibrated]`
   against a test server (`HOME=tests/tmphome PORT=4236 node server/server.js`).
-- `probe_new_day_shirts.js` - seeds the camera page's same-device sample store with yesterday's
-  samples (synthetic colour counts) and checks a new day: a player in a new shirt - even another
-  player's colour from yesterday - is still recognized by trousers, cap and build; a stranger in a
-  player's old shirt isn't; the appearance models and the "plenty pressed" count use only today's
-  samples; a day runs 5 a.m. to 5 a.m. `node tests/probe_new_day_shirts.js http://localhost:4237/`
-  against a test server (`HOME=tests/tmphome PORT=4237 node server/server.js`).
 - `probe_room_map.js` - the camera page's room map against a synthetic camera and room: the
   camera's lens, position and height from the table calibration (also with the corners tapped the
   other way round, with tapping errors, and looking nearly straight down); the room's shape from a
   ray-traced depth map (the table's size, the floor, a cabinet, the walls, the camera); synthetic
-  walkers projected through the camera into the real detection loop - their spots, who they are,
-  where one who walked out of view could be, back on their path; every debugging id in the SVG.
-  `node tests/probe_room_map.js http://localhost:4237/ [screenshot.png]` against a test server
-  (`HOME=tests/tmphome PORT=4237 node server/server.js`).
-- `probe_camera_icon_states.js` - the scoreboard with two players and the same-device camera in its
-  iframe (fake video, a synthetic calibrated camera, synthetic people): each score card's camera
-  icon through its states - light grey (nothing known), yellow (someone in view carrying the
-  player's walking path), green (a sure look), blue (out of view, placed by the walking path, then
-  by the room map), grey again once the camera stops talking - its size (60px) with the name left
-  where it was, no flashing, and the colour kept across a redraw of the cards.
-  `node tests/probe_camera_icon_states.js http://localhost:4237/ [screenshot dir]` against a test
+  walkers projected through the camera into the real detection loop - their spots, each a nameless
+  track (no names, no odds), where one who walked out of view could be (a spot just out of the
+  camera's sight, the circle capped at 5 ft), back on their path; time spent; every debugging id in
+  the SVG. `node tests/probe_room_map.js http://localhost:4237/ [screenshot.png]` against a test
   server (`HOME=tests/tmphome PORT=4237 node server/server.js`).
 - `probe_account_pages.js` - 👤 the account pages (signup, signin, forgot-password, reset-password,
   verify-email, account - js/account-client.js, css/account.css) against the backend's contract, with
@@ -288,19 +276,6 @@ Not part of the app - helpers for testing and for running this machine's own cop
   leaves a tournament in progress alone; Abandon takes out only that tournament's racks and ratings,
   not a casual game meanwhile; a league match's score changed and one deleted, the standings
   following. Its own file server on 4252. `node tests/probe_tournament_fixes.js`.
-- `probe_out_of_view.js` - out of view: a named player who walks out of the picture keeps a tag at
-  the edge they left by (name, time, arrow), is kept past the 12 s a hidden player is looked for,
-  and gets their path and name back coming in at that edge; hidden mid-picture as long: no name;
-  two named players gone the same way: the next one in gets neither; the room map's tag spot just
-  out of the camera's sight, its circle capped at 5 ft. Synthetic people as probe_walking_paths.js.
-  `node tests/probe_out_of_view.js http://localhost:4236/` against a test server
-  (`HOME=tests/tmphome PORT=4236 node server/server.js`).
-- `probe_expected_shooter.js` - the turn order as a hint for the camera: a keypad switch in
-  Straight Pool sends "expected-shooter" (not in 8-Ball, not the camera's own pick); the relay
-  passes it to the camera; camera.html keeps it for Playing players and uses it to break ties and
-  for a shooter nobody's looks name - never over a clear match of someone else.
-  `node tests/probe_expected_shooter.js http://localhost:4236/` against a test server
-  (`HOME=tests/tmphome PORT=4236 node server/server.js`).
 - `make_voice_pdf.js` - makes `docs/voice-commands.pdf` (and its .html): how to talk to the
   scoreboard, every sentence (from js/voice.js's own SHEET and english.json, so it can't drift),
   the Siri Shortcut set-up with this computer's address, troubleshooting, recording marks.
@@ -397,9 +372,10 @@ Not part of the app - helpers for testing and for running this machine's own cop
   the app key (?device=) for Siri and the iPad camera app; paired-devices.json 600, hashes only; in
   a browser: the pairing screen, camera.html?pair= pairs by itself, the computer's 📱 panel; the
   camera viewer keeps no script/picture/link/style/onclick. `node tests/probe_pairing.js [dir]`.
-- `test_privacy.js` - appearance samples not refreshed in 90 days are forgotten (the server's copy
-  and camera.html's, the same); the Challonge proxy forwards only the app's five calls.
-  `node tests/test_privacy.js`.
+- `test_privacy.js` - the camera keeps nothing about who anyone is (since 2026-12-10): the relay
+  stores and forwards no samples or names (a camera's enroll-add / player_up reaches no listener,
+  nothing written in its home folder), camera.html has no sample store; the Challonge proxy forwards
+  only the app's five calls. `node tests/test_privacy.js`.
 - `probe_win_banner.js` - one tap per rack (4258): a race to 5 takes exactly 5 taps on +, each rack
   a banner ("Kim won rack 3 · 3–0"), never a dialog, no duplicate toast, nothing focused; nothing
   appears under the + for 600 ms (the race-won screen too comes after); one race-won screen that
@@ -453,10 +429,10 @@ Not part of the app - helpers for testing and for running this machine's own cop
   too; a reload keeps it; in Teams too (by team - probe_team_play). `node tests/probe_fix_score.js [screenshot dir]`.
 - `probe_record_tracking.js` - 🎬 a recording switches the camera's tracking on (4354), a second
   page saying "recording" on the pmc-recorder channel: no camera set up - said, nothing on; this
-  device's camera - 📷 recognition, 🎱 ball tracking, 🎯 cue detection ticked, the camera page
+  device's camera - 📷 camera tracking, 🎱 ball tracking, 🎯 cue detection ticked, the camera page
   starts with them on; unticked mid-recording and ⏸ pause/resume - stay off; a new recording - on
   again; a separate phone - sent once it reports (only what's off), and the 🎱 box reaches it.
-  `node tests/probe_record_tracking.js [screenshot dir]`.
+  `PORT=… node tests/probe_record_tracking.js [screenshot dir]`.
 - `probe_team_play.js` - team play (4355): Current Session's Individual / Teams, 🎱 Winner Stays and
   🔁 Rotating Teams (the Players section's switches; Rotating Teams greyed in Individual); team
   Straight Pool with the voice caught - "Bob and Luc" / the 🏷️ team name, never one player, a
@@ -557,10 +533,10 @@ Not part of the app - helpers for testing and for running this machine's own cop
   a rack game's + "Win the rack for Kim", a points game's "Add a point for Kim" / "Take a point
   from Kim"; the score is a real button (Enter picks the player); one polite live region reads
   "Kim won rack 1 ... Score: Kim 1, Jo 0" (the win banner isn't a second one); reduced motion
-  stops the score flash; the camera icon's ✓ ≈ ↗ – shapes and their spoken names; in French the
-  + says "Gagner la manche pour Kim", no English label is left, and End night's share is French
-  ("Kim bat Jo"); camera.html?lang=french has French tabs and title; docs/tagalog-review.md is
-  written. `node tests/probe_accessibility.js [screenshot dir]`.
+  stops the score flash; the camera on, no camera icon on the cards (gone with player recognition);
+  in French the + says "Gagner la manche pour Kim", no English label is left, and End night's share
+  is French ("Kim bat Jo"); camera.html?lang=french has French tabs (no Enroll) and title;
+  docs/tagalog-review.md is written. `node tests/probe_accessibility.js [screenshot dir]`.
 - **tagalog_review.js** — writes docs/tagalog-review.md: the Tagalog strings still in English
   (identical to English, then mostly English words), for review. `node tests/tagalog_review.js`.
 - **test_tiebreaks.js** — round robin and Swiss tie-breaks (P20), no browser: level on wins →
@@ -644,15 +620,6 @@ Not part of the app - helpers for testing and for running this machine's own cop
   table's corners): 12 in beyond the far rail is 12 in out, where the felt's plane put those feet
   over the table; at the table = within the limit and inside the playing area if one is drawn.
   `node tests/test_rail_distance.js`.
-- **test_camera_learning.js** — what a score teaches the camera (P25), no browser, camera.html's
-  handleTurnConfirmed: a score for the camera's own pick teaches nothing unless the player in view
-  already matched that name beyond doubt; a player picked by hand is learned (first sample or one
-  more) unless the player in view is clearly someone else; an older scoreboard that doesn't say
-  who picked - only a sure match. `node tests/test_camera_learning.js`.
-- **probe_camera_calls.js** — the camera's picks on an iPad board (P25), its own server on 4280:
-  a score for the camera's pick says "picked: camera", one after a number key "picked: hand";
-  Visual Scoring shows "📷 Camera right 2 of 3 tonight" from the corrections (then 3 of 4), kept
-  after a reload, another day's count not shown. `node tests/probe_camera_calls.js [shots]`.
 - **probe_play_area.js** — who's at the table with a calibrated camera (P25): a synthetic camera
   and synthetic people through camera.html?embedded=1 - 100 in off the near rail isn't at the
   table; 12 in beyond the far rail is, 40 in isn't (feet on the floor); Table tab › ✏️ Draw the
@@ -681,22 +648,36 @@ Not part of the app - helpers for testing and for running this machine's own cop
   throwaway home folder: for good keeps all; 30 days sends the 40-day-old recording to the Trash,
   keeps the 10-day-old one, cuts a not-yet-cut cue as a clip first (with ffmpeg); other values
   read as for good. `node tests/test_recorder_retention.js`.
-- **probe_camera_simple.js** — a simpler camera (P27), its own server on 4285, the scoreboard
-  with this device's camera on a synthetic table video (the cue ball rolling across, looped): no
-  Visual Scoring before a camera; Simple mode in five steps (📷 Set Up Camera, this device's
-  camera, Start, Simple mode in the camera's checklist, the table calibrated by its four corners)
-  - the checklist all done and gone; DINOv2, depth and room tags never downloaded, no Room map /
-  Enroll tab; the rolled ball is a shot on the board ("🎯 1 shot tonight", the player up lights,
-  the selection stays); nobody near the table - one look a second; the picture shifted - "📷 The
-  camera has moved" over the board, OK hides it, moved back clears it.
+- **probe_camera_simple.js** — a simpler camera (P27), its own server on 4285 (or PORT), the
+  scoreboard with this device's camera on a synthetic table video (the cue ball rolling across,
+  looped): no Visual Scoring before a camera; set up in four steps (📷 Set Up Camera, this device's
+  camera, Start, the table calibrated by its four corners - Simple mode, what the camera always is
+  since player recognition went, 2026-12-10, has no box any more) - the checklist all done and gone;
+  DINOv2, depth, room tags and any appearance model never downloaded, no Room map / Enroll tab; the
+  rolled ball is a shot on the board ("🎯 1 shot tonight", the player up lights, the selection
+  stays); nobody near the table - one look a second; the picture shifted - "📷 The picture no longer
+  matches the table calibration", a quiet line over the board, OK hides it, moved back clears it.
   `node tests/probe_camera_simple.js [shots]`.
+- **probe_camera_moved.js** — "the camera has moved" only when it did (the owner, 2026-12-12: false
+  alerts while playing, many of them). The scoreboard with this device's camera (a still table) and
+  record.html in another tab, 🎥 Follow the shooter gliding its crop all along: two minutes
+  (MOVED_MINUTES) of the app changing the picture - the camera page's zoom slider (looked at while
+  dragged), upside down, the scoreboard's Capture Settings zoom, the camera reopened past 1x -
+  never "moved", not one strike, nothing on the board, the kept picture (the camera's own, before
+  the zoom and turn) never replaced; no look in the first 10 s after the camera reopens; a real
+  shift: moved after two looks, ONE quiet line (a status, taps through it but its OK) naming
+  auto-framing; shifted back and forth 4 times: no second line, the camera's log says it once;
+  calibrated again: armed again, OK hides it, not again - not even after a reload. Uses the
+  worktree's server: `node tests/probe_camera_moved.js http://localhost:6040/ [shots]` (6040-6059).
+  On the code before the fix, one minute of zooming gave 8 banners.
 - **test_camera_light.js** — a lighter camera (P27), no browser: capture capped at 1080p (3x zoom
-  asks for 1920 x 1080); DINOv2, Labs and Simple mode off by default; a paid build
-  (PMC_PAID_BUILD=1) leaves OSNet's weights and loader out, a free one has them; the five About
-  pages carry OSNet's Market-1501 licence note. `node tests/test_camera_light.js`.
+  asks for 1920 x 1080); Labs off by default, no Simple mode / appearance model / match setting
+  left; the public build (needs installer/node_modules' esbuild) carries no OSNet and no
+  camera/dino.js, DINOv2's weights stay (room tags); the five About pages say what the camera uses
+  (MoveNet, DINOv2, Depth Anything V2), no OSNet. `node tests/test_camera_light.js`.
 - **measure_camera_cpu.js** — not a pass/fail test: the camera page with nobody in view for a
   minute - CPU seconds per minute (every Chrome process), the page's main thread, pose passes.
-  Run before and after a change. `node tests/measure_camera_cpu.js [seconds] [--simple]`.
+  Run before and after a change. `node tests/measure_camera_cpu.js [seconds]`.
 - **probe_voice_bar.js** — voice that works in a bar (P28), its own server on 4286, sentences
   handed in as the recognizer would: "add 3 points to Kim" - a big "🎤 Heard: …" with ↩ Undo, and
   "undo" said puts it back; the banner's Undo after "Jo plus 2"; "play 9-ball" undone; "undo"
@@ -1195,11 +1176,12 @@ Not part of the app - helpers for testing and for running this machine's own cop
   managers at once - the 409 path and the pull path (offline: the queue kept in the record, pushed when
   back) - both games kept and the race's wins added up; a note changed on both: the session's kept, C's
   copy listed under ☁️ and downloaded as a backup; back to 📱 On this device stops the syncing; 🔒
-  managers-only documents: contacts, camera samples and Recover Data copies up as `private:<key>` (the
-  Challonge push records not at all), B (a player) never gets them - not stored, in no answer his device
-  got, "missing" by key - nor sends his own contacts, and fetches them once A makes him a manager; C (a
-  manager) gets them all; an earlier build's session (them under their plain names): C's device moves
-  them and deletes the old documents (and the push records'), a player's device drops its old copy, a
+  managers-only documents: contacts and Recover Data copies up as `private:<key>` (the Challonge push
+  records not at all, nor - since player recognition went, 2026-12-10 - the camera's old samples), B (a
+  player) never gets them - not stored, in no answer his device got, "missing" by key - nor sends his own
+  contacts, and fetches them once A makes him a manager; C (a manager) gets them all; an earlier build's
+  session (them under their plain names): C's device moves them and deletes the old documents (the
+  camera samples' and the push records' deleted, not moved), a player's device drops its old copy, a
   player no longer reads them; the Mac app: Online disabled ("needs poolmastercounter.com"); no page
   errors; (2026-12-07) the panel's 📐 look (1.1rem words, 44px+ buttons, the code's box sized to the
   23-character code with Join beside it - 390px too -, the request form's fields and button the same width,

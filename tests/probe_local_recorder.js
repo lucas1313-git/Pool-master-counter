@@ -19,7 +19,7 @@ const path = require("path");
 const { execFileSync } = require("child_process");
 const EXE = "/Users/lucmartin/.cache/puppeteer/chrome/mac_arm-154.0.8037.57/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
 const REPO = path.join(__dirname, "..");
-const PORT = 4247, BASE = "http://localhost:" + PORT + "/";
+const PORT = +process.env.PORT || 4247, BASE = "http://localhost:" + PORT + "/";
 const OUT = process.argv[2];
 let fails = 0;
 function check(label, ok, extra) { console.log((ok ? "PASS " : "FAIL ") + label + (extra !== undefined && !ok ? "  " + JSON.stringify(extra) : "")); if (!ok) fails++; }
@@ -136,7 +136,7 @@ function makeY4m(file) {
   await sleep(1500);
   let st = await page.evaluate(() => ({ s: window.PMCLocalRecorder._state(), status: document.getElementById("lrec-status").textContent, preview: !document.getElementById("lrec-preview").classList.contains("hidden"), cueBtn: !document.getElementById("recorder-cue-group").classList.contains("hidden"), auto: !document.getElementById("btn-recorder-auto").classList.contains("hidden") }));
   check("● Start recording: recording (" + st.s.mime + "), the picture shown, \"● Recording 0:0x\"", st.s.recording && /mp4/.test(st.s.mime) && st.preview && /^● Recording 0:0\d/.test(st.status), st);
-  check("...the score card's ⭐ Cue is there; 🎯 Auto cue isn't (player recognition is off)", st.cueBtn && !st.auto, st);
+  check("...the score card's ⭐ Cue is there; 🎯 Auto cue isn't (the camera's tracking is off)", st.cueBtn && !st.auto, st);
   if (OUT) await (await page.$("#local-record-panel")).screenshot({ path: OUT + "/local_recording.png" });
   await sleep(6000);
   await page.evaluate(() => document.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true })));

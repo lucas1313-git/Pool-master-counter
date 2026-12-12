@@ -4,9 +4,10 @@
 // The recording page (record.html) says "recording" over the "pmc-recorder" BroadcastChannel - here
 // a second page in the same browser says it instead:
 // - no camera set up: "Recording without a camera ..." and nothing switched on;
-// - this device's camera (same-device), everything off: 📷 Camera player recognition, 🎱 Ball
-//   tracking and 🎯 Cue stick detection ticked, the camera's own settings on, the camera page starts
-//   with its Ball tracking and Cue stick detection boxes ticked, "Recording: player recognition ...";
+// - this device's camera (same-device), everything off: 📷 Camera tracking (it was "Camera player
+//   recognition" until 2026-12-10), 🎱 Ball tracking and 🎯 Cue stick detection ticked, the camera's
+//   own settings on, the camera page starts with its Ball tracking and Cue stick detection boxes
+//   ticked, "Recording: camera tracking ...";
 // - ball tracking and cue detection unticked during the recording, then ⏸ pause and resume (the same
 //   recording): they stay off;
 // - a new recording: on again - the running camera told;
@@ -14,7 +15,7 @@
 //   using (and only once); already on - nothing sent; cue off - only that one; the 🎱 box unticked
 //   here - sent to the phone too;
 // - no page errors.
-// Its own file server on 4354.
+// Its own file server on 4354 (or PORT).
 // usage: node tests/probe_record_tracking.js [screenshot dir]
 const puppeteer = require("puppeteer-core");
 const http = require("http");
@@ -22,7 +23,7 @@ const fs = require("fs");
 const path = require("path");
 const EXE = "/Users/lucmartin/.cache/puppeteer/chrome/mac_arm-154.0.8037.57/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
 const REPO = path.join(__dirname, "..");
-const PORT = 4354, BASE = "http://localhost:" + PORT + "/";
+const PORT = +process.env.PORT || 4354, BASE = "http://localhost:" + PORT + "/";
 const OUT = process.argv[2];
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml", ".bin": "application/octet-stream" };
 let fails = 0;
@@ -99,13 +100,13 @@ function board(camera) {
     // ---- this device's camera, everything off ----
     await open({ cameraWizardCompleted: true, sameDeviceCameraSetUp: true }, { cueDetectionEnabled: false, ballTrackingEnabled: false, walkingPathsEnabled: true });
     b = await board$();
-    check("before: recognition, ball tracking, cue detection off; the camera not started", !b.recognition && !b.balls && !b.boxCue && !b.camBalls && !b.iframe, b);
+    check("before: camera tracking, ball tracking, cue detection off; the camera not started", !b.recognition && !b.balls && !b.boxCue && !b.camBalls && !b.iframe, b);
     await say(2000, true);
     await sleep(600);
     t = await toast(); b = await board$();
     if (OUT) await page.screenshot({ path: path.join(OUT, "record_tracking_toast.png") });
-    check("a recording starts: 📷 recognition, 🎱 ball tracking, 🎯 cue detection ticked; the camera's own settings on; \"" + t.slice(0, 60) + "...\"",
-      b.recognition && b.balls && b.boxRecognition && b.boxBalls && b.boxCue && b.camCue === true && b.camBalls === true && /player recognition, cue detection and ball tracking/.test(t), { b, t });
+    check("a recording starts: 📷 camera tracking, 🎱 ball tracking, 🎯 cue detection ticked; the camera's own settings on; \"" + t.slice(0, 60) + "...\"",
+      b.recognition && b.balls && b.boxRecognition && b.boxBalls && b.boxCue && b.camCue === true && b.camBalls === true && /camera tracking, cue detection and ball tracking/.test(t), { b, t });
     check("the camera page starts (" + b.iframe + ")", /camera\.html/.test(b.iframe), b);
     await cameraUp();
     await sleep(1500);
@@ -140,13 +141,13 @@ function board(camera) {
     // ---- a separate phone ----
     await open({ cameraWizardCompleted: true, sameDeviceCameraSetUp: false });
     await page.evaluate(() => { window.__patches = []; window.PMCCameraBridge.onCaptureSettingsChange((p) => window.__patches.push(p)); });
-    const phoneSays = (values) => page.evaluate((v) => window.PMCCameraBridge.reportCameraSettings(Object.assign({ walkingPathsEnabled: true, simpleMode: false }, v), true), values);
+    const phoneSays = (values) => page.evaluate((v) => window.PMCCameraBridge.reportCameraSettings(Object.assign({ walkingPathsEnabled: true }, v), true), values);
     const patches = () => page.evaluate(() => window.__patches.slice());
     await say(4000, true);
     await sleep(600);
     b = await board$();
     let ps = await patches();
-    check("phone not heard from: recognition and ball tracking ticked here, nothing sent yet", b.recognition && b.balls && ps.length === 0, { b, ps });
+    check("phone not heard from: camera tracking and ball tracking ticked here, nothing sent yet", b.recognition && b.balls && ps.length === 0, { b, ps });
     await phoneSays({ cueDetectionEnabled: false, ballTrackingEnabled: false });
     await phoneSays({ cueDetectionEnabled: false, ballTrackingEnabled: false });
     ps = await patches();

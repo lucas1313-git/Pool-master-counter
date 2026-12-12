@@ -2850,86 +2850,6 @@ input[type="number"] {
   border-color: var(--accent);
 }
 
-/* Fixed 18x18 per explicit request - a roster-row badge, not meant to
-   draw the eye the way the rating/team badges do. */
-.roster-camera-enrolled {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  color: var(--accent);
-  flex: none;
-}
-.roster-camera-enrolled svg { width: 18px; height: 18px; display: block; }
-
-.roster-camera-enroll-btn {
-  background: var(--bg-panel);
-  color: var(--text-dim);
-  border: 1px solid var(--border);
-  font-size: 0.78rem;
-  padding: 6px 10px;
-  flex: none;
-}
-.roster-camera-enroll-btn:hover {
-  color: var(--accent);
-  border-color: var(--accent);
-}
-
-/* Shown only while the camera sees someone bent over at the table it
-   can't put a name to - "non-disturbing" per explicit request: small,
-   doesn't block the scoreboard underneath, self-clears the moment the
-   situation resolves (matched, or they stand up) without needing to be
-   dismissed, though a close button is still offered for "that's not
-   actually someone shooting" cases. */
-/* The banner floats where it appears - just under the scorecards - over
-   whatever is there, instead of taking room (it comes and goes with the
-   camera, and used to push every section below it up and down). The
-   anchor is the only part in the page flow, and it's zero height. */
-.unmatched-shooter-banner-anchor {
-  position: relative;
-  height: 0;
-  z-index: 30;
-}
-.unmatched-shooter-banner {
-  position: absolute;
-  top: 8px;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  width: max-content;
-  max-width: 92%;
-  margin: 0;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
-  background: rgba(0, 0, 0, 0.85);
-  border: 2px solid var(--accent);
-  color: var(--text);
-  padding: 12px 22px;
-  border-radius: 999px;
-  font-size: 1.35rem;
-  font-weight: 700;
-}
-/* Focus Mode: the cards reach the bottom of the screen and nothing is
-   under them, so it floats just above their bottom edge instead. */
-#app.focus-mode .unmatched-shooter-banner {
-  top: auto;
-  bottom: 10px;
-}
-.unmatched-shooter-banner-icon { font-size: 2rem; line-height: 1; }
-.unmatched-shooter-banner-dismiss {
-  background: none;
-  border: none;
-  color: var(--text-dim);
-  font-size: 1.8rem;
-  line-height: 1;
-  padding: 0 0 0 6px;
-  cursor: pointer;
-}
-.unmatched-shooter-banner-dismiss:hover { color: var(--accent); }
-
 .empty-hint {
   color: var(--text-dim);
   font-size: 0.9rem;
@@ -3382,102 +3302,6 @@ input[type="number"] {
   container-type: inline-size;
 }
 
-/* ---------- Scorecard camera-recognition badge ---------- */
-/* Built once per card (see buildIndividualPanel), always present and
-   absolutely positioned against the card - its state (see
-   updateCameraIconsOnScorecard) only ever recolors it, never toggles
-   its presence, so it can never push the player name/score stack up or
-   down. The panel reserves room for it via padding-top below, set once
-   per card build rather than live per camera event. */
-.player-panel:has(.scorecard-camera-badge) {
-  padding-top: 52px;
-}
-/* Drawn over the card's top band (the drag handle - top:8px, 42px tall,
-   see .score-card-drag-handle) and, being 60px, a little past the
-   card's own top edge - so the larger icon still never pushes the name
-   down: the panel's padding-top stays as it was. It's only a status
-   icon, never a control: pointer-events:none lets a press on it reach
-   the drag handle underneath, so the handle still drags from anywhere
-   along its length. The camera icon itself stays on the card's centre
-   line (shifted back by half its own width, not half the whole row) -
-   its +/? marks extend to its right without pushing it off centre. */
-.scorecard-camera-badge {
-  position: absolute;
-  top: -6px;
-  height: 60px;
-  left: 50%;
-  transform: translateX(-30px);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: #d3d3d3;
-  z-index: 3;
-  pointer-events: none;
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.65));
-}
-.scorecard-camera-badge-icon { width: 60px; height: 60px; display: block; }
-.scorecard-camera-badge-icon svg { width: 60px; height: 60px; display: block; }
-/* The handle's grip moves to its right end on a card showing the camera
-   icon, so the icon (and its clock/+/? marks) never runs into it. */
-.player-panel:has(.scorecard-camera-badge) .score-card-drag-handle {
-  justify-content: flex-end;
-  padding-right: 14px;
-}
-#app.focus-mode .scorecard-camera-badge {
-  height: var(--cam-size, clamp(60px, 16cqw, 88px));
-  transform: translateX(calc(var(--cam-size, clamp(60px, 16cqw, 88px)) / -2));
-}
-#app.focus-mode .scorecard-camera-badge-icon,
-#app.focus-mode .scorecard-camera-badge-icon svg {
-  width: var(--cam-size, clamp(60px, 16cqw, 88px));
-  height: var(--cam-size, clamp(60px, 16cqw, 88px));
-}
-
-/* How the camera knows this player right now (see camera.html's
-   playerStates) - steady colours, no flashing: green, in view and
-   recognized by how they look; yellow, someone in view taken for them
-   by extrapolation (their walking path, a near match, a guess); blue,
-   out of view but the camera has an idea where; light grey with a white
-   lens, not seen. */
-.scorecard-camera-badge.cam-recognized { color: #2ecc71; }
-.scorecard-camera-badge.cam-suspected { color: #ffd60a; }
-.scorecard-camera-badge.cam-located { color: #4dabf7; }
-.scorecard-camera-badge.cam-none { color: #d3d3d3; }
-/* ...and its shape (P19), never colour alone: a round tag on the icon's
-   lower right - ✓ recognized, ≈ taken for them, ↗ out of view, – not
-   seen - ringed in the state's colour. */
-.scorecard-camera-badge-icon { position: relative; }
-.scorecard-camera-badge-mark {
-  position: absolute;
-  right: -6%;
-  bottom: -4%;
-  width: 44%;
-  height: 44%;
-  border-radius: 50%;
-  border: 2px solid currentColor;
-  background: #15110f;
-  color: #fff;
-  font-weight: 800;
-  font-size: clamp(15px, 4.4cqw, 24px);
-  line-height: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-}
-.scorecard-camera-badge-mark:empty { display: none; }
-
-/* A fresh sample just landed for this player - self-clears on its own
-   after a few seconds (see SCORECARD_CAMERA_PLUS_MS), nothing to click. */
-.scorecard-camera-badge-plus { display: none; font-size: 2rem; font-weight: 800; color: var(--accent); }
-.scorecard-camera-badge.show-plus .scorecard-camera-badge-plus { display: inline; }
-
-/* The camera's best (unconfirmed) guess for who's bent over right now -
-   tap this player on the keypad to confirm, same action the
-   "unmatched shooter" scorecard banner above already prompts for. */
-.scorecard-camera-badge-question { display: none; font-size: 2.6rem; font-weight: 800; color: var(--danger); }
-.scorecard-camera-badge.show-question .scorecard-camera-badge-question { display: inline; }
-
 /* ---------- Keyboard/keypad scoring shortcut ---------- */
 
 .keypad-number-badge {
@@ -3515,15 +3339,6 @@ input[type="number"] {
 .is-keypad-selected {
   box-shadow: 0 0 0 4px var(--accent) inset;
   background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 12%, var(--card-top)) 0%, var(--card-bottom) 100%);
-}
-
-/* A camera sample press for this player (see flashScoreCardForCameraPress):
-   the border, in the complementary colour of the normal one. */
-.player-panel.camera-ack-flash,
-.member-card.camera-ack-flash,
-.camera-ack-flash {
-  border-color: var(--camera-ack-color) !important;
-  box-shadow: 0 0 0 6px var(--camera-ack-color) inset, 0 0 18px 2px var(--camera-ack-color) !important;
 }
 
 .is-keypad-selected .keypad-number-badge {
@@ -3654,17 +3469,6 @@ input[type="number"] {
     right: 6px;
     height: 30px;
     font-size: 1rem;
-  }
-  .scorecard-camera-badge { height: 48px; gap: 4px; transform: translateX(-24px); }
-  .scorecard-camera-badge-icon,
-  .scorecard-camera-badge-icon svg { width: 48px; height: 48px; }
-  .scorecard-camera-badge-plus,
-  .scorecard-camera-badge-question { font-size: 1.5rem; }
-  /* No room for the grip next to the camera's marks on a phone-width
-     card - the glyph steps aside while they show (the bar still drags). */
-  .player-panel:has(.scorecard-camera-badge.show-plus) .score-card-drag-handle,
-  .player-panel:has(.scorecard-camera-badge.show-question) .score-card-drag-handle {
-    color: transparent;
   }
 }
 
@@ -9270,23 +9074,30 @@ body.network-guest-mode #header-group-start {
 /* (in the 🎤 Voice Control sheet, over the sentences - 2026-12-07) */
 .voice-sheet-clicker { padding: 16px 24px 0; }
 
-/* the camera moved since the table was calibrated: amber, with an OK */
-.camera-trouble-banner.camera-moved { background: #9a6700; }
+/* the camera's picture no longer matching the table calibration: a quiet
+   line, not an alarm - small, taps going through it but for its OK; once
+   per calibration (renderCameraTroubleBanner) */
+.camera-trouble-banner.camera-moved {
+  top: 6px;
+  max-width: min(92vw, 760px);
+  padding: 6px 8px 6px 14px;
+  border-radius: 10px;
+  border: 1px solid #9a6700;
+  background: rgba(48, 34, 0, 0.92);
+  color: #ffe2a0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.35;
+  box-shadow: none;
+  pointer-events: none;
+}
+.camera-trouble-banner.camera-moved .camera-trouble-ok { pointer-events: auto; min-height: 36px; padding: 4px 14px; }
 .camera-trouble-ok { margin-left: 12px; font-size: 1rem; vertical-align: middle; }
-/* Simple mode: a shot the camera saw, on the card of the player up */
+/* A shot the camera saw, on the card of the player up (lightBoardShooter) */
 .player-panel.camera-shot-pulse { animation: camera-shot-pulse 1.3s ease-out; }
 @keyframes camera-shot-pulse { 0% { box-shadow: 0 0 0 0 rgba(94, 201, 138, 0.9); } 100% { box-shadow: 0 0 0 26px rgba(94, 201, 138, 0); } }
 @media (prefers-reduced-motion: reduce) { .player-panel.camera-shot-pulse { animation: none; outline: 4px solid #5ec98a; } }
 .camera-table-line { margin: 0 0 12px; font-weight: 600; }
-.simple-mode-hidden { display: none !important; }
-
-/* "Camera right 7 of 9 tonight" - top of Visual Scoring, from the
-   operator's corrections (see judgeCameraCall). */
-.camera-accuracy-line {
-  margin: 4px 0 12px;
-  font-size: 1.15rem;
-  font-weight: 700;
-}
 
 /* The camera's three status lights (connection, models, camera),
    mirrored from the camera page into Select Camera and Capture
@@ -9337,101 +9148,18 @@ body.network-guest-mode #header-group-start {
   background: var(--accent);
 }
 
-/* Capture Settings: Enroll players / Table calibration, and under them
-   how many of the roster are enrolled - its light (green: everyone,
-   red: someone missing) in front of the text. */
+/* Capture Settings: Table calibration. */
 .camera-capture-actions {
   margin: 4px 0 6px;
 }
 
-.camera-enrollment-status {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 12px;
-  font-size: 0.9rem;
-  color: var(--text);
-}
-
-/* A short note under a setting's own label (Tracking's "Enhance player
-   recognition" under Cue stick detection). */
+/* A short note under a setting's own label (Tracking's "A cue over the
+   table counts as a shot" under Cue stick detection). */
 .setting-comment {
   display: block;
   font-size: 0.8rem;
   opacity: 0.8;
   margin-top: 2px;
-}
-
-/* Matching sensitivity slider, 0-6, with the numbers (and what 0, 3 and
-   6 mean) right under their stops. The thumb size is fixed so the scale
-   can line up with where the thumb actually sits: stop i is at
-   thumb/2 + (width - thumb) * i/6. */
-.match-slider {
-  --match-thumb: 22px;
-  margin: 4px 0 2px;
-}
-
-.match-slider input[type="range"] {
-  width: 100%;
-  margin: 0;
-  accent-color: var(--accent);
-  height: var(--match-thumb);
-}
-
-.match-slider input[type="range"]::-webkit-slider-thumb {
-  width: var(--match-thumb);
-  height: var(--match-thumb);
-}
-
-.match-slider-scale {
-  position: relative;
-  height: 4.1em;
-  font-size: 0.8rem;
-  color: var(--text-dim);
-}
-
-.match-tick {
-  position: absolute;
-  top: 0;
-  left: calc(var(--match-thumb) / 2 + (100% - var(--match-thumb)) * var(--i) / 6);
-  transform: translateX(-50%);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  /* At most about a third of the slider each, so on a narrow screen a
-     long label wraps onto a second line instead of running into the
-     next one ("Default" sits in the middle third). */
-  max-width: 32%;
-  text-align: center;
-  line-height: 1.3;
-}
-
-/* The end labels hug their edge instead of centring past it. */
-.match-tick[style*="--i:0"] {
-  left: 0;
-  transform: none;
-  align-items: flex-start;
-  padding-left: calc(var(--match-thumb) / 2 - 0.3em);
-}
-
-.match-tick[style*="--i:6"] {
-  left: auto;
-  right: 0;
-  transform: none;
-  align-items: flex-end;
-  padding-right: calc(var(--match-thumb) / 2 - 0.3em);
-}
-
-.match-tick[style*="--i:0"] > span {
-  text-align: left;
-}
-
-.match-tick[style*="--i:6"] > span {
-  text-align: right;
-}
-
-.match-tick b {
-  color: var(--text);
 }
 
 /* Visual Scoring: a checkbox, its text and its "?" stay on one line -
@@ -12585,36 +12313,16 @@ body.bar-mode .player-panel.card-v2 .player-name-text::after {
   border-color: var(--text);
   font-size: clamp(2rem, 7cqw, 3rem);
 }
-/* (the camera icon over the card's top: the name starts under it) */
-.player-panel.card-v2:has(.scorecard-camera-badge) {
-  padding-top: 52px;
-}
-#app.focus-mode .player-panel.card-v2:has(.scorecard-camera-badge) {
-  padding-top: 12px;
-}
-/* (on the board the room is kept above the name, not in the card's
-   padding, so a short card can give less of it - see below; while
-   arranging, the drag handle's padding already keeps it) */
-#app.focus-mode .player-panel.card-v2:has(.scorecard-camera-badge):not(:has(.score-card-drag-handle)) > .player-name {
-  margin-top: 72px;
-}
-
 /* A short card - a short window, two rows of cards on a phone, the
    rotation's timeline and Winner Stays above them (2026-12-01, the
    user: "the screen is spilling out of the viewport"): the name, the
-   camera icon, the label and the + give up some of their height, in
-   step with the card's, so it all stays inside the card; the score
-   takes what's left (fitScoreDigits). A tall card is as before. */
+   label and the + give up some of their height, in step with the
+   card's, so it all stays inside the card; the score takes what's left
+   (fitScoreDigits). A tall card is as before. */
 @container (max-height: 460px) {
-  #app.focus-mode .player-panel.card-v2 > * {
-    --cam-size: clamp(40px, min(16cqw, 15cqh), 88px);
-  }
   #app.focus-mode .player-panel.card-v2 .player-name {
     font-size: clamp(1.25rem, min(16cqw, 11cqh), 6rem);
     min-height: 0;
-  }
-  #app.focus-mode .player-panel.card-v2:has(.scorecard-camera-badge):not(:has(.score-card-drag-handle)) > .player-name {
-    margin-top: calc(var(--cam-size) - 14px);
   }
   #app.focus-mode .card-plus-zone .btn-ball.plus {
     min-height: clamp(56px, 28cqh, 130px);
@@ -12630,14 +12338,6 @@ body.bar-mode .player-panel.card-v2 .player-name-text::after {
     display: none;
   }
 }
-/* (narrow too - a phone: the room over the name already clears the number
-   and ⇄ for the most part - see the narrow card's padding further down) */
-@container (max-width: 300px) and (max-height: 460px) {
-  #app.focus-mode .player-panel.card-v2:has(.scorecard-camera-badge):not(:has(.score-card-drag-handle)) > .player-name {
-    padding-top: max(0px, calc(56px - var(--cam-size)));
-  }
-}
-
 /* the hill: one more win takes it */
 .player-panel.is-on-hill {
   border-color: var(--accent);
@@ -12657,11 +12357,6 @@ body.bar-mode .player-panel.card-v2 .player-name-text::after {
   font-size: 0.95rem;
   white-space: nowrap;
   pointer-events: none;
-}
-.player-panel:has(.scorecard-camera-badge) .card-hill-tag {
-  left: auto;
-  right: 64px;
-  transform: none;
 }
 /* ⛰️ on the hill: a brass ribbon across the card's top edge, notched at both ends, as big as the card allows (js/app.js
    buildHillRibbon - 2026-12-09, the review: "ON THE HILL as a brass ribbon on the card, never a popup") */
@@ -14860,9 +14555,6 @@ html.feature-off-leagues [data-feature~="leagues"],
 html.feature-off-challonge [data-feature~="challonge"],
 html.feature-off-multiTables [data-feature~="multiTables"],
 html.feature-off-camera [data-feature~="camera"],
-html.feature-off-camera .scorecard-camera-badge,
-html.feature-off-camera .roster-camera-enrolled,
-html.feature-off-camera .roster-camera-enroll-btn,
 html.feature-off-recording [data-feature~="recording"],
 html.feature-off-voiceControl [data-feature~="voiceControl"],
 html.feature-off-audioScore [data-feature~="audioScore"],
@@ -15492,7 +15184,6 @@ body.bar-mode .player-panel.card-v2 .rating-pronostic,
 body.bar-mode .player-panel.card-v2 .player-link-icon,
 body.bar-mode .player-panel.card-v2 .player-name-real,
 body.bar-mode .player-panel.card-v2 .player-name-translated,
-body.bar-mode .player-panel.card-v2 .scorecard-camera-badge,
 body.bar-mode .player-panel.card-v2 .keypad-number-badge,
 body.bar-mode .player-panel.card-v2 .run-streak-badge {
   display: none !important;
