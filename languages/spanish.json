@@ -3661,7 +3661,7 @@
   "cameraWizard.remoteViewerFrameTitle": "Configuración remota de la cámara",
   "wizard.noPlayersYet": "Aún no hay jugadores: vuelve atrás y añade algunos.",
   "cam.pageTitle": "Pool Master Counter - Reconocimiento por cámara",
-  "cam.tabRecognize": "Reconocer",
+  "cam.tabRecognize": "Seguimiento",
   "cam.tabTable": "Mesa",
   "cam.tabRoomMap": "Mapa de la sala",
   "cam.restartCamera": "Reiniciar la cámara",
