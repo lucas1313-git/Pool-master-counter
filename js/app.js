@@ -33165,6 +33165,12 @@
   // security review 2026-12-06). A session made before this has them as
   // documents: a manager's device deletes those (js/cloud-sync.js migrate).
   var CLOUD_DEVICE_ONLY = ["poolMasterCounter.challongeDayPushes.v1", "poolMasterCounter.challongeRacePushes.v1"];
+  // ...and the camera's player samples aren't synced at all since player
+  // recognition went (2026-12-10): a session made before 2026-12-06 still
+  // holding them under the plain name, readable by a player, has them deleted
+  // by a manager's device instead of moved to "private:" (js/cloud-sync.js
+  // migrate). (A "private:" copy from 2026-12-06 to -10 is left, unread.)
+  var CLOUD_DROPPED = CLOUD_DEVICE_ONLY.concat([CLOUD_BIG_PREFIX + "cameraEnrollments"]);
 
   // Values from the session were written by other people's devices: their
   // shape is checked before anything here reads them (js/cloud-sync.js has
@@ -33471,7 +33477,7 @@
       lsKeys: cloudSyncedLsKeys(),
       bigNames: CLOUD_BIG_NAMES,
       privateKeys: cloudPrivateKeys(),
-      droppedKeys: CLOUD_DEVICE_ONLY,
+      droppedKeys: CLOUD_DROPPED,
       validate: cloudValidate,
       merge: cloudMergeOptions(),
       reload: cloudReload,

@@ -5839,8 +5839,10 @@
     });
     take(pairs);
     // Back in view: somewhere along the line they were walking when they
-    // vanished (or where they vanished, if standing still). A lost path two
-    // bodies could equally be joins neither: no guessing.
+    // vanished (or where they vanished, if standing still). A body two lost
+    // paths could equally be - or a lost path two bodies could equally be -
+    // joins neither: no guessing. (While paths carried names this held only
+    // between two differently named ones; the ids are all there is now.)
     var lost = [];
     walkingPaths.forEach(function (path) {
       var gap = now - path.seenAt;
@@ -5855,7 +5857,7 @@
     });
     take(lost.filter(function (p) {
       return lost.every(function (q) {
-        var rival = q !== p && q.path === p.path && q.o !== p.o;
+        var rival = q !== p && ((q.o === p.o && q.path !== p.path) || (q.path === p.path && q.o !== p.o));
         return !rival || p.cost <= q.cost * PATH_CLEAR_RATIO;
       });
     }));
