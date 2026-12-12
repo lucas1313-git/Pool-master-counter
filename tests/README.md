@@ -669,7 +669,7 @@ Not part of the app - helpers for testing and for running this machine's own cop
   auto-framing; shifted back and forth 4 times: no second line, the camera's log says it once;
   calibrated again: armed again, OK hides it, not again - not even after a reload. Uses the
   worktree's server: `node tests/probe_camera_moved.js http://localhost:6040/ [shots]` (6040-6059).
-  On the code before the fix, one minute of zooming gave 8 banners.
+  On the code before the fix, one minute of zooming gave 8 banners. (The check is OFF in the app since 2026-12-12 - the owner trusts the calibration as made: camera.html MOVE_CHECK_ON; this probe drives it by hand, for the day it's switched back on.)
 - **test_camera_light.js** — a lighter camera (P27), no browser: capture capped at 1080p (3x zoom
   asks for 1920 x 1080); Labs off by default, no Simple mode / appearance model / match setting
   left; the public build (needs installer/node_modules' esbuild) carries no OSNet and no

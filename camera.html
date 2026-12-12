@@ -715,8 +715,8 @@
   </div>
 </div>
 
-<script src="js/camera-i18n.js?v=20261212a"></script>
-<script src="js/pairing.js?v=20261212a"></script>
+<script src="js/camera-i18n.js?v=20261212b"></script>
+<script src="js/pairing.js?v=20261212b"></script>
 <script src="camera/tfjs.js"></script>
 <script src="camera/pose-detection.js"></script>
 <script src="camera/depth.js"></script>
@@ -6459,6 +6459,11 @@
   // picture matches again, not again until the table's calibrated again
   // (renderCameraTroubleBanner). This page's log says it once per
   // calibration too.
+  // OFF since 2026-12-12 - the owner: "i dont want to turn auto framing off, assume that the calibration is done, when I
+  // do it manualy, don't waiste time testing it": the table's calibration is trusted as made, nothing looks for a move
+  // (its MX Brio's own auto-framing moves the picture, and they keep it on). The check below stays, unused, for a
+  // camera that's really knocked one day - MOVE_CHECK_ON = true brings it back.
+  var MOVE_CHECK_ON = false;
   var MOVE_CHECK_MS = 15000, MOVE_W = 80, MOVE_H = 45, MOVE_SHIFT = 3, MOVE_SETTLE_MS = 10000;
   var moveCheck = { at: 0, strikes: 0, moved: false, said: false, saidBack: false };
   var moveSettleUntil = 0;
@@ -6640,7 +6645,7 @@
         detectTick++;
         if (window.PMCCueDebug.posesOverride) poses = window.PMCCueDebug.posesOverride(poses);
         if (nearTable(poses)) lastNearTableAt = Date.now();
-        else noteViewIdle(Date.now());
+        else if (MOVE_CHECK_ON) noteViewIdle(Date.now());
         followWalkingPaths(poses, Date.now());
         noteRoomMapPoses(poses, Date.now());
         lastPoseCount = (poses || []).length;
