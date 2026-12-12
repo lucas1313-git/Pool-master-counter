@@ -1,4 +1,4 @@
-// "Debugging visual matching" folds like Capture Settings: collapsed with its summary, opens and
+// "Debugging the camera" (it was "Debugging visual matching" until 2026-12-10) folds like Capture Settings: collapsed with its summary, opens and
 // closes from its header or summary, and starts open after a reload while a debug mode is on.
 // usage: node tests/probe_debug_collapse.js http://localhost:4235/ <screenshot dir>
 const puppeteer = require("puppeteer-core");

@@ -27,7 +27,7 @@ const fs = require("fs");
 const path = require("path");
 const EXE = "/Users/lucmartin/.cache/puppeteer/chrome/mac_arm-154.0.8037.57/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
 const REPO = path.join(__dirname, "..");
-const PORT = 4266, BASE = "http://localhost:" + PORT + "/";
+const PORT = +process.env.PORT || 4266, BASE = "http://localhost:" + PORT + "/";
 const OUT = process.argv[2];
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml" };
 let fails = 0;

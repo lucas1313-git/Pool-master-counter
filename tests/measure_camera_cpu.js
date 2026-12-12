@@ -5,8 +5,9 @@
 //   the page, the GPU process that runs the models, the rest);
 // - the page's main thread busy (DevTools' TaskDuration) per minute;
 // - pose-model passes per minute.
-// Prints one JSON line; run it on the code before and after a change to compare.
-// usage: node tests/measure_camera_cpu.js [seconds, default 60] [--simple]
+// Prints one JSON line; run it on the code before and after a change to compare. (--simple, for Simple
+// mode, went with player recognition on 2026-12-10: the camera is always what Simple mode was.)
+// usage: node tests/measure_camera_cpu.js [seconds, default 60]
 const puppeteer = require("puppeteer-core");
 const http = require("http");
 const fs = require("fs");
@@ -16,7 +17,6 @@ const EXE = "/Users/lucmartin/.cache/puppeteer/chrome/mac_arm-154.0.8037.57/chro
 const REPO = path.join(__dirname, "..");
 const PORT = 4284, BASE = "http://localhost:" + PORT + "/";
 const SECONDS = parseInt(process.argv[2], 10) || 60;
-const SIMPLE = process.argv.includes("--simple");
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml", ".bin": "application/octet-stream" };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -48,11 +48,10 @@ function treeCpu(rootPid) {
   try {
     const page = await browser.newPage();
     await page.goto(BASE + "manifest.json");
-    await page.evaluate((simple) => {
+    await page.evaluate(() => {
       localStorage.clear();
       localStorage.setItem("pmc-camera-wizard-done", "1");
-      if (simple) localStorage.setItem("pmc-camera-settings", JSON.stringify({ simpleMode: true }));
-    }, SIMPLE);
+    });
     await page.goto(BASE + "camera.html?embedded=1", { waitUntil: "networkidle2" });
     await page.waitForFunction(() => /ready/.test(document.getElementById("labelModels").textContent) && document.getElementById("video").videoWidth > 0, { timeout: 120000, polling: 250 });
     await page.evaluate(() => { window.__passes = 0; window.PMCCueDebug.posesOverride = (p) => { window.__passes++; return p; }; });
@@ -65,7 +64,7 @@ function treeCpu(rootPid) {
     await sleep(SECONDS * 1000);
     const c1 = treeCpu(pid), t1 = await task(), p1 = await page.evaluate(() => window.__passes), secs = (Date.now() - at) / 1000;
     const perMin = (x) => Math.round(x * 60 / secs * 10) / 10;
-    console.log(JSON.stringify({ seconds: Math.round(secs), cpuSecondsPerMinute: perMin(c1 - c0), mainThreadSecondsPerMinute: perMin(t1 - t0), posePassesPerMinute: Math.round((p1 - p0) * 60 / secs), simple: SIMPLE }));
+    console.log(JSON.stringify({ seconds: Math.round(secs), cpuSecondsPerMinute: perMin(c1 - c0), mainThreadSecondsPerMinute: perMin(t1 - t0), posePassesPerMinute: Math.round((p1 - p0) * 60 / secs) }));
   } finally {
     await browser.close();
     site.close();
