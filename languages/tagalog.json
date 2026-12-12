@@ -3979,7 +3979,7 @@
   "rec.followReady": "handa na - buo ang mesa, makikita rin ang susunod na tumitira",
   "rec.winCount": "🏆 {{n}}",
   "rec.winLegend": "🏆 mga panalong tira",
-  "cameraTrouble.moved": "📷 Gumalaw ang camera mula nang i-calibrate ang mesa - i-calibrate ulit sa Table tab ng camera.",
+  "cameraTrouble.moved": "📷 Hindi na tugma ang larawan sa calibration ng mesa. Hindi gumalaw ang camera? Patayin ang sarili nitong auto-framing (Logi Options+, Center Stage). Gumalaw? I-calibrate ulit sa Table tab ng camera.",
   "players.cameraLabs": "🧪 Labs",
   "visualScoring.labsComment": "Room map, hugis ng kuwarto at room tags (mga 30 MB pa)",
   "players.cameraLabsHelpAria": "Ano ang Labs?",

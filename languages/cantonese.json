@@ -3979,7 +3979,7 @@
   "rec.followReady": "準備好 - 成張枱喺畫面，下一個出桿嘅人都會影埋",
   "rec.winCount": "🏆 {{n}}",
   "rec.winLegend": "🏆 致勝一桿",
-  "cameraTrouble.moved": "📷 校正球枱之後鏡頭郁過，請喺鏡頭嘅「球枱」分頁再校正一次。",
+  "cameraTrouble.moved": "📷 畫面同球枱校正對唔上。鏡頭冇郁過？請熄咗佢自己嘅自動取景（Logi Options+、Center Stage）。郁過？請喺鏡頭嘅「球枱」分頁再校正一次。",
   "players.cameraLabs": "🧪 實驗室",
   "visualScoring.labsComment": "房間地圖、房間形狀同物件標籤（多大約 30 MB）",
   "players.cameraLabsHelpAria": "實驗室係咩？",

@@ -3979,7 +3979,7 @@
   "rec.followReady": "ready - the whole table in, the next shooter taken in too",
   "rec.winCount": "🏆 {{n}}",
   "rec.winLegend": "🏆 winning shots",
-  "cameraTrouble.moved": "📷 The camera has moved since the table was calibrated - calibrate it again on the camera's Table tab.",
+  "cameraTrouble.moved": "📷 The picture no longer matches the table calibration. Camera not moved? Turn off its own auto-framing (Logi Options+, Center Stage). Moved? Calibrate again on the camera's Table tab.",
   "players.cameraLabs": "🧪 Labs",
   "visualScoring.labsComment": "Room map, room shape and room tags (about 30 MB more)",
   "players.cameraLabsHelpAria": "What is Labs?",

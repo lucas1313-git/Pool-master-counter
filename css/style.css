@@ -9074,8 +9074,24 @@ body.network-guest-mode #header-group-start {
 /* (in the 🎤 Voice Control sheet, over the sentences - 2026-12-07) */
 .voice-sheet-clicker { padding: 16px 24px 0; }
 
-/* the camera moved since the table was calibrated: amber, with an OK */
-.camera-trouble-banner.camera-moved { background: #9a6700; }
+/* the camera's picture no longer matching the table calibration: a quiet
+   line, not an alarm - small, taps going through it but for its OK; once
+   per calibration (renderCameraTroubleBanner) */
+.camera-trouble-banner.camera-moved {
+  top: 6px;
+  max-width: min(92vw, 760px);
+  padding: 6px 8px 6px 14px;
+  border-radius: 10px;
+  border: 1px solid #9a6700;
+  background: rgba(48, 34, 0, 0.92);
+  color: #ffe2a0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.35;
+  box-shadow: none;
+  pointer-events: none;
+}
+.camera-trouble-banner.camera-moved .camera-trouble-ok { pointer-events: auto; min-height: 36px; padding: 4px 14px; }
 .camera-trouble-ok { margin-left: 12px; font-size: 1rem; vertical-align: middle; }
 /* A shot the camera saw, on the card of the player up (lightBoardShooter) */
 .player-panel.camera-shot-pulse { animation: camera-shot-pulse 1.3s ease-out; }

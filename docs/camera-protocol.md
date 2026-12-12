@@ -54,16 +54,23 @@ certificate.
 
 ### `camera-status` - the three status lights
 ```json
-{ "type": "camera-status", "status": { "link": "connected", "models": "ready", "camera": "active", "view": "ok" } }
+{ "type": "camera-status", "status": { "link": "connected", "models": "ready", "camera": "active", "view": "ok", "viewFor": 1797000000000 } }
 ```
 | light | codes |
 |---|---|
 | `link` | `connecting`, `connected`, `disconnected`, `same-device` |
 | `models` | `loading`, `ready`, `failed` |
 | `camera` | `starting`, `active`, `stopped`, `error` |
-| `view` | `ok`, `moved` (the camera moved since the table was calibrated - the board says so) |
+| `view` | `ok`, `moved` (the camera's own picture - before the app's zoom and turn - no longer matches the one kept after the table was calibrated: the camera moved, or its own auto-framing is on) |
+| `viewFor` | the table calibration's time (ms) that `view` is about; `0` when not calibrated |
 
 Send on connect and on every change.
+
+How often `moved` can come: the camera looks only while nobody's near the table, at most every 15 s,
+never in the first 10 s after the camera (re)opens, and says `moved` after two looks in a row that
+don't match. The app's zoom, its upside-down turn and the recording's 🎥 Follow the shooter crop
+never count. The board shows one quiet line (a status, not an alert) per `viewFor`: gone on OK or
+when `view` is `ok` again, and not shown again until the table is calibrated again.
 
 ### `shot` - the table busy, and the shots
 ```json

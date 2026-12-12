@@ -3979,7 +3979,7 @@
   "rec.followReady": "listo - toda la mesa dentro, el próximo tirador también",
   "rec.winCount": "🏆 {{n}}",
   "rec.winLegend": "🏆 tiros ganadores",
-  "cameraTrouble.moved": "📷 La cámara se ha movido desde que se calibró la mesa: vuelve a calibrarla en la pestaña Mesa de la cámara.",
+  "cameraTrouble.moved": "📷 La imagen ya no coincide con la calibración de la mesa. ¿La cámara no se movió? Desactiva su encuadre automático (Logi Options+, Center Stage). ¿Se movió? Vuelve a calibrarla en la pestaña Mesa de la cámara.",
   "players.cameraLabs": "🧪 Laboratorio",
   "visualScoring.labsComment": "Mapa de la sala, forma de la sala y etiquetas (unos 30 MB más)",
   "players.cameraLabsHelpAria": "¿Qué es el Laboratorio?",

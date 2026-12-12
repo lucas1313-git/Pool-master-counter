@@ -54491,26 +54491,50 @@
   // banner on the board, so it's seen from the table, not only in Visual
   // Scoring. Gone when the camera is back.
   var CAMERA_TROUBLE = { frozen: "cameraTrouble.frozen", stopped: "cameraTrouble.stopped", restarting: "cameraTrouble.stopped" };
-  // The camera moved since the table was calibrated (camera.html's
-  // noteViewIdle): said on the board too, until it's OK'd or the camera's
-  // back / calibrated again.
-  var cameraMovedDismissed = false;
+  // The camera's picture no longer matching the table calibration
+  // (camera.html's noteViewIdle: the camera moved, or its own auto-framing
+  // is on): a quiet line on the board, not an alarm - a status, small, taps
+  // going through it but for its OK - and ONCE per table calibration
+  // (status.viewFor, the calibration's time): gone on OK or when the
+  // picture matches again, and not back until the table's calibrated again
+  // (kept on this device: a reload doesn't bring it back either). It used
+  // to come back each time the camera said it was back - a picture going
+  // to and fro filled an evening with banners (2026-12-12, the owner).
+  var CAMERA_MOVED_DONE_KEY = "pmc-camera-moved-done";
+  var cameraMovedDoneFor = (function () { try { return localStorage.getItem(CAMERA_MOVED_DONE_KEY); } catch (e) { return null; } })();
+  var cameraMovedShowingFor = null; // the calibration the line is up for
+  function cameraMovedDone(forCalibration) {
+    cameraMovedDoneFor = forCalibration;
+    try { localStorage.setItem(CAMERA_MOVED_DONE_KEY, forCalibration); } catch (e) {}
+  }
   function renderCameraTroubleBanner(live) {
     var el = document.getElementById("camera-trouble-banner");
     if (!el) return;
     var on = state.cameraInputEnabled && live;
     var key = on ? CAMERA_TROUBLE[cameraStatusCodes.camera] : null;
-    if (cameraStatusCodes.view !== "moved") cameraMovedDismissed = false;
-    var moved = !key && on && cameraStatusCodes.view === "moved" && !cameraMovedDismissed;
+    var forCalibration = String(cameraStatusCodes.viewFor || 0);
+    var moved = !key && on && cameraStatusCodes.view === "moved" && forCalibration !== cameraMovedDoneFor;
+    // (up, then gone for whatever reason - or another calibration's now: that one's said)
+    if (cameraMovedShowingFor !== null && (!moved || cameraMovedShowingFor !== forCalibration)) {
+      cameraMovedDone(cameraMovedShowingFor);
+      cameraMovedShowingFor = null;
+      moved = moved && forCalibration !== cameraMovedDoneFor;
+    }
+    if (moved) cameraMovedShowingFor = forCalibration;
     el.classList.toggle("hidden", !key && !moved);
     el.classList.toggle("camera-moved", moved);
+    el.setAttribute("role", moved ? "status" : "alert");
     el.textContent = key ? T(key) : moved ? T("cameraTrouble.moved") : "";
     if (moved) {
       var ok = document.createElement("button");
       ok.type = "button";
       ok.className = "btn camera-trouble-ok";
       ok.textContent = T("common.ok");
-      ok.addEventListener("click", function () { cameraMovedDismissed = true; renderCameraTroubleBanner(true); });
+      ok.addEventListener("click", function () {
+        if (cameraMovedShowingFor !== null) cameraMovedDone(cameraMovedShowingFor);
+        cameraMovedShowingFor = null;
+        renderCameraTroubleBanner(true);
+      });
       el.appendChild(document.createTextNode(" "));
       el.appendChild(ok);
     }
@@ -54565,7 +54589,7 @@
   }
   window.PMCCameraBridge.reportCameraStatus = function (status, fromRelay) {
     if (!status || typeof status !== "object" || !cameraMessageCounts(fromRelay)) return;
-    cameraStatusCodes = { link: status.link || null, models: status.models || null, camera: status.camera || null, view: status.view || null };
+    cameraStatusCodes = { link: status.link || null, models: status.models || null, camera: status.camera || null, view: status.view || null, viewFor: typeof status.viewFor === "number" ? status.viewFor : 0 };
     renderCameraStatusLights();
   };
   window.PMCCameraBridge.reportCameraPresence = function (count) {

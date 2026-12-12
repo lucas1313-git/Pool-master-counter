@@ -9,8 +9,9 @@
 // - the rolled cue ball is a shot on the board - "🎯 1 shot tonight", the player up (Kim, on the
 //   number pad) lights, and the selection stays where it was (no names from the camera);
 // - nobody near the table: one look a second;
-// - the camera moved (the picture shifted, as a knock would): "📷 The camera has moved since the
-//   table was calibrated" over the board, OK hides it; moved back: the camera says so;
+// - the camera moved (the picture shifted, as a knock would): "📷 The picture no longer matches the
+//   table calibration" - a quiet line over the board, OK hides it; moved back: the camera says so
+//   (more in probe_camera_moved.js);
 // - no page errors.
 // Its own file server on 4285 (or PORT).
 // usage: node tests/probe_camera_simple.js [screenshot dir]
@@ -177,9 +178,9 @@ const SHOT = repeat(32, frame(A)).concat(Array.from({ length: 6 }, (_, i) => fra
     await cam.evaluate(() => window.PMCCueDebug.checkMoved());
     const moved = await cam.evaluate(() => window.PMCCueDebug.checkMoved());
     await sleep(400);
-    const banner = await page.evaluate(() => { const b = document.getElementById("camera-trouble-banner"); return { shown: !b.classList.contains("hidden"), text: b.textContent, amber: b.classList.contains("camera-moved") }; });
+    const banner = await page.evaluate(() => { const b = document.getElementById("camera-trouble-banner"); return { shown: !b.classList.contains("hidden"), text: b.textContent, quiet: b.classList.contains("camera-moved") && b.getAttribute("role") === "status" }; });
     if (OUT) await page.screenshot({ path: path.join(OUT, "camera_moved_banner.png") });
-    check("the camera moved (the picture shifted): \"" + banner.text.trim() + "\" over the board", kept.kept && moved.moved && banner.shown && banner.amber && /has moved/.test(banner.text), { kept, moved, banner });
+    check("the camera moved (the picture shifted): \"" + banner.text.trim() + "\" over the board", kept.kept && moved.moved && banner.shown && banner.quiet && /no longer matches/.test(banner.text), { kept, moved, banner });
     await page.evaluate(() => document.querySelector("#camera-trouble-banner .camera-trouble-ok").click());
     await sleep(200);
     const gone = await page.evaluate(() => document.getElementById("camera-trouble-banner").classList.contains("hidden"));

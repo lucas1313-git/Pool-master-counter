@@ -46,11 +46,19 @@ function check(label, ok, extra) { console.log((ok ? "PASS " : "FAIL ") + label 
   cam.say({ type: "candidate", player_name: "Ann", closestName: "Ann", stance: "bent", angle: 50 });
   board.say({ type: "enroll-get" });
   const got = board.sent.slice(before);
+  // (the camera's status: its codes and the calibration's time it's about, nothing else)
+  const beforeStatus = board.sent.length;
+  cam.say({ type: "camera-status", status: { link: "connected", models: "ready", camera: "active", view: "moved", viewFor: 1797000000000, player_name: "Ann" } });
+  cam.say({ type: "camera-status", status: { link: "connected", view: "sideways", viewFor: "Ann" } });
+  const statuses = board.sent.slice(beforeStatus).map((m) => m.status);
   const files = fs.readdirSync(home);
   process.env.HOME = realHome;
   fs.rmSync(home, { recursive: true, force: true });
   check("the relay keeps and forwards no samples or names: only the nameless candidate reaches the board, nothing written in its home folder",
     typeof relay.expireStaleSamples === "undefined" && got.length === 1 && got[0].type === "candidate" && !/Ann/.test(JSON.stringify(got)) && files.length === 0, { got, files });
+  check("...the camera's status: its codes and the calibration's time (\"moved\" said once per calibration), anything else dropped",
+    statuses.length === 2 && JSON.stringify(statuses[0]) === JSON.stringify({ link: "connected", models: "ready", camera: "active", view: "moved", viewFor: 1797000000000 }) &&
+    statuses[1].view === "ok" && statuses[1].viewFor === 0 && !/Ann/.test(JSON.stringify(statuses)), statuses);
   const html = fs.readFileSync(path.join(ROOT, "camera.html"), "utf8");
   check("the camera page has no sample store (no enrollments, descriptors or appearance samples)",
     !/pmc-camera-local-enrollments|enroll-add|cameraEnrollments|SAMPLE_KEEP_DAYS|regionHistogram|descriptors/.test(html));

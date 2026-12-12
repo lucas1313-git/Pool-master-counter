@@ -54,8 +54,9 @@
 //     { type: "camera-settings-request" } (listener -> cameras)
 //     { type: "camera-settings-state", settings: {...} }
 //       (camera -> listeners; what the camera is actually using)
-//     { type: "camera-status", status: { link, models, camera, view: "ok" | "moved" } }
-//       (camera -> listeners; its status lights, as codes)
+//     { type: "camera-status", status: { link, models, camera, view: "ok" | "moved", viewFor } }
+//       (camera -> listeners; its status lights, as codes; viewFor: the
+//       table calibration's time - the board says "moved" once per calibration)
 //     { type: "camera-presence", cameras: N }
 //       (relay -> listeners; on a listener's hello, and whenever a
 //       camera connects or drops)
@@ -265,7 +266,7 @@ function createCameraRelay(WebSocket) {
         // The camera's three status lights (connection, models, camera),
         // as codes - the tablet shows the same lights in Visual Scoring.
         if (msg.type === "camera-status" && ws.role === "camera" && msg.status && typeof msg.status === "object") {
-          broadcastToListeners({ type: "camera-status", status: { link: msg.status.link, models: msg.status.models, camera: msg.status.camera, view: msg.status.view === "moved" ? "moved" : "ok" } });
+          broadcastToListeners({ type: "camera-status", status: { link: msg.status.link, models: msg.status.models, camera: msg.status.camera, view: msg.status.view === "moved" ? "moved" : "ok", viewFor: typeof msg.status.viewFor === "number" && isFinite(msg.status.viewFor) ? msg.status.viewFor : 0 } });
           return;
         }
 

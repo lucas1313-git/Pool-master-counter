@@ -1258,7 +1258,7 @@
   }
   function reportCameraStatus() {
     if (isViewer) return;
-    send({ type: "camera-status", status: { link: statusCodes.link, models: statusCodes.models, camera: statusCodes.camera, view: moveCheck && moveCheck.moved ? "moved" : "ok" } });
+    send({ type: "camera-status", status: { link: statusCodes.link, models: statusCodes.models, camera: statusCodes.camera, view: moveCheck && moveCheck.moved ? "moved" : "ok", viewFor: (calibration && calibration.at) || 0 } });
   }
 
   // ---- Model loading (tfjs + MoveNet pose-detection, vendored - no CDN) ----
@@ -1547,8 +1547,7 @@
       var m = viewMap(was, now);
       if (calibration && calibration.h) {
         calibration.h = homographyAfterView(calibration.h, m);
-        delete calibration.viewEdges; // (another picture: kept again from the next quiet look)
-        saveCalibration();
+        saveCalibration(); // (the move check's picture is the camera's own, before the zoom and turn: kept as it is)
         resetBallTracking("picture changed");
         renderCalibrationStatus();
       }
@@ -4603,7 +4602,11 @@
     // keeping the camera going (tests)
     setStallMs: function (ms) { STALL_MS = ms; },
     setViewOffset: function (o) { viewOffsetForTests = o; },
-    checkMoved: function () { noteViewIdle(Date.now(), true); return { moved: moveCheck.moved, strikes: moveCheck.strikes, last: lastMoveCheck, kept: !!(calibration && calibration.viewEdges) }; },
+    checkMoved: function () {
+      var r = noteViewIdle(Date.now(), true), k = calibration && calibration.cameraEdges, sum = 0;
+      if (k && k.edges) for (var i = 0; i < k.edges.length; i++) sum = (sum * 31 + k.edges.charCodeAt(i)) % 1000000007;
+      return { moved: moveCheck.moved, strikes: moveCheck.strikes, last: lastMoveCheck, kept: !!(k && k.edges), settling: r === "settling", look: r || null, view: { zoom: viewInEffect.zoom, flip: !!viewInEffect.flip }, space: k ? "camera" : null, ref: k && k.edges ? k.edges.length + ":" + sum : null };
+    },
     work: function () { return { idle: detectionIdle(Date.now()), labs: settings.labsEnabled, downloads: JSON.parse(JSON.stringify(Object.keys(downloads).reduce(function (o, k) { o[k] = { got: downloads[k].got, want: downloads[k].want, done: downloads[k].done }; return o; }, {}))) }; },
     cameraHealth: function () { return { frozen: stall.frozen, retries: cameraRetries, restarting: !!cameraRetryTimer, trackId: currentStream && currentStream.getVideoTracks()[0] ? currentStream.getVideoTracks()[0].id : null, wakeWanted: wakeWanted, wakeHeld: !!wakeLock }; },
     endTrack: function () { var t = currentStream && currentStream.getVideoTracks()[0]; if (t) t.dispatchEvent(new Event("ended")); },
@@ -5103,6 +5106,14 @@
       var raw = localStorage.getItem(CALIBRATION_STORAGE_KEY);
       if (raw) calibration = JSON.parse(raw);
     } catch (e) {}
+    // (stored before 2026-12-12: given its time - the scoreboard says "no
+    // longer matches" once per calibration - and the move check's copy of
+    // the zoomed picture dropped: the camera's own is kept from the next look)
+    if (calibration && (!calibration.at || calibration.viewEdges)) {
+      if (!calibration.at) calibration.at = Date.now();
+      delete calibration.viewEdges;
+      saveCalibration();
+    }
     renderCalibrationStatus();
   }
   function saveCalibration() {
@@ -5503,7 +5514,7 @@
     // actually spans (x runs along the corner1->corner2 edge, whichever
     // one that was) - tableLength/tableWidth alone lose that, see
     // calibXExtent's own comment.
-    calibration = { tableLength: edge1IsWidth ? d2 : d1, tableWidth: edge1IsWidth ? d1 : d2, xExtent: d1, yExtent: d2, h: H };
+    calibration = { tableLength: edge1IsWidth ? d2 : d1, tableWidth: edge1IsWidth ? d1 : d2, xExtent: d1, yExtent: d2, h: H, at: Date.now() };
     saveCalibration();
     resetBallTracking("recalibrated");
     // The one moment guaranteed to show an empty table - nobody's bent
@@ -6427,25 +6438,43 @@
   // ---- The camera moved ----
   // A camera knocked or turned no longer looks at the table it was
   // calibrated on: every position on the table is off. When nobody's near
-  // the table, every 15 s, the picture's edges (a small grey copy - edges,
-  // so the lights changing doesn't count) are lined up against the ones
-  // kept when the table was calibrated: lined up best a few steps away, or
-  // not at all, twice running = moved. The scoreboard is told (camera
-  // status: view "moved") until the table is calibrated again or the
-  // camera's back where it was.
-  var MOVE_CHECK_MS = 15000, MOVE_W = 80, MOVE_H = 45, MOVE_SHIFT = 3;
-  var moveCheck = { at: 0, strikes: 0, moved: false };
+  // the table, every 15 s, the camera's OWN picture - as the camera sends
+  // it, before this page's zoom and turn (frameSource) - is shrunk to a
+  // small grey copy whose edges (so the lights changing doesn't count) are
+  // lined up against the ones kept from the first quiet look after the
+  // table was calibrated: lined up best a few steps away, or not at all,
+  // twice running = moved. The zoom, the turn and the recording page's
+  // 🎥 Follow the shooter (a crop of the recording only) never change that
+  // picture, so they can't count. (Until 2026-12-12 the copy was the zoomed
+  // picture, thrown away at each zoom or turn and taken again at the next
+  // look - at times still the old zoom on screen, or the reopened camera's
+  // first frames - and from then on every look said "moved": the owner's
+  // "the camera is not moving" alerts.) No look in the first 10 s after
+  // the camera (re)opens: exposure and focus settling. A camera's own
+  // auto-framing (the MX Brio's in Logi Options+, Center Stage) really
+  // moves the picture - nothing here can undo it, so the words name it.
+  // How often it's said: the camera status (view "moved", viewFor = the
+  // calibration's time) changes at most every 15 s, and the scoreboard
+  // shows ONE quiet line per table calibration - gone on OK or when the
+  // picture matches again, not again until the table's calibrated again
+  // (renderCameraTroubleBanner). This page's log says it once per
+  // calibration too.
+  var MOVE_CHECK_MS = 15000, MOVE_W = 80, MOVE_H = 45, MOVE_SHIFT = 3, MOVE_SETTLE_MS = 10000;
+  var moveCheck = { at: 0, strikes: 0, moved: false, said: false, saidBack: false };
+  var moveSettleUntil = 0;
+  function settleMoveCheck() { moveSettleUntil = Date.now() + MOVE_SETTLE_MS; }
   var moveCanvas = document.createElement("canvas");
   moveCanvas.width = MOVE_W; moveCanvas.height = MOVE_H;
   var moveCtx = moveCanvas.getContext("2d", { willReadFrequently: true });
-  var viewOffsetForTests = null; // { dx, dy } in the small copy's pixels: the picture shifted (tests)
+  var viewOffsetForTests = null; // { dx, dy } in the small copy's pixels: the camera's picture shifted (tests)
   function viewEdges() {
-    if (!videoEl.videoWidth) return null;
+    var src = frameSource();
+    if (!src || !src.videoWidth || !src.videoHeight || src.readyState < 2) return null;
     moveCtx.setTransform(1, 0, 0, 1, 0, 0);
     moveCtx.fillStyle = "#000";
     moveCtx.fillRect(0, 0, MOVE_W, MOVE_H);
     if (viewOffsetForTests) moveCtx.setTransform(1, 0, 0, 1, viewOffsetForTests.dx, viewOffsetForTests.dy);
-    try { moveCtx.drawImage(videoEl, 0, 0, MOVE_W, MOVE_H); } catch (e) { return null; }
+    try { moveCtx.drawImage(src, 0, 0, MOVE_W, MOVE_H); } catch (e) { return null; }
     var px = moveCtx.getImageData(0, 0, MOVE_W, MOVE_H).data, g = new Float32Array(MOVE_W * MOVE_H), e = new Uint8Array(MOVE_W * MOVE_H), i, x, y;
     for (i = 0; i < g.length; i++) g[i] = 0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2];
     for (y = 1; y < MOVE_H - 1; y++) for (x = 1; x < MOVE_W - 1; x++) {
@@ -6454,6 +6483,11 @@
       e[i] = Math.min(255, Math.sqrt(gx * gx + gy * gy));
     }
     return e;
+  }
+  // the camera's picture's shape (width / height): another shape is another picture - kept again
+  function cameraPictureShape() {
+    var src = frameSource();
+    return src && src.videoHeight ? Math.round(src.videoWidth / src.videoHeight * 100) / 100 : 0;
   }
   // how alike the kept edges and today's are, today's shifted by (dx, dy)
   function edgesAlike(a, b, dx, dy) {
@@ -6467,16 +6501,20 @@
   }
   function decodeEdges(str) { var bin = atob(str), e = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) e[i] = bin.charCodeAt(i); return e; }
   function encodeEdges(e) { var bin = ""; for (var i = 0; i < e.length; i++) bin += String.fromCharCode(e[i]); return btoa(bin); }
+  // returns what it did (tests): "settling" (too soon after the camera
+  // (re)opened), "kept" (the picture kept), "compared"
   function noteViewIdle(now, force) {
     if (isViewer || !calibration || stall.frozen || cameraRetryTimer) return;
     if (!force && now - moveCheck.at < MOVE_CHECK_MS) return;
+    if (now < moveSettleUntil) return "settling";
     moveCheck.at = now;
     var cur = viewEdges();
     if (!cur) return;
-    // (the first quiet look after calibrating is the one kept)
-    if (!calibration.viewEdges) { calibration.viewEdges = encodeEdges(cur); saveCalibration(); return; }
-    var ref = decodeEdges(calibration.viewEdges);
-    if (ref.length !== cur.length) { calibration.viewEdges = encodeEdges(cur); saveCalibration(); return; }
+    // (the first quiet look after calibrating is the one kept - the camera's own picture)
+    var kept = calibration.cameraEdges, shape = cameraPictureShape();
+    if (!kept || !kept.edges || kept.shape !== shape) { calibration.cameraEdges = { edges: encodeEdges(cur), shape: shape }; saveCalibration(); return "kept"; }
+    var ref = decodeEdges(kept.edges);
+    if (ref.length !== cur.length) { calibration.cameraEdges = { edges: encodeEdges(cur), shape: shape }; saveCalibration(); return "kept"; }
     var zero = edgesAlike(ref, cur, 0, 0), best = zero, at = { dx: 0, dy: 0 };
     for (var dy = -MOVE_SHIFT; dy <= MOVE_SHIFT; dy++) for (var dx = -MOVE_SHIFT; dx <= MOVE_SHIFT; dx++) {
       if (!dx && !dy) continue;
@@ -6489,17 +6527,22 @@
     if (shifted || lost) {
       if (++moveCheck.strikes >= 2 && !moveCheck.moved) {
         moveCheck.moved = true;
-        logActivity("The camera has moved since the table was calibrated - calibrate it again (Table tab)");
+        if (!moveCheck.said) { moveCheck.said = true; logActivity("The picture no longer matches the table calibration: the camera moved - or its own auto-framing is on (Logi Options+, Center Stage). Calibrate again on the Table tab once it's still."); }
         reportCameraStatus();
       }
     } else {
       moveCheck.strikes = 0;
-      if (moveCheck.moved) { moveCheck.moved = false; logActivity("The camera's back where the table was calibrated"); reportCameraStatus(); }
+      if (moveCheck.moved) {
+        moveCheck.moved = false;
+        if (!moveCheck.saidBack) { moveCheck.saidBack = true; logActivity("The picture matches the table calibration again"); }
+        reportCameraStatus();
+      }
     }
+    return "compared";
   }
   var lastMoveCheck = null;
   function forgetViewMoved() {
-    moveCheck = { at: 0, strikes: 0, moved: false };
+    moveCheck = { at: 0, strikes: 0, moved: false, said: false, saidBack: false };
     reportCameraStatus();
   }
 
@@ -6524,6 +6567,7 @@
   function noteFreshStream() {
     stall.changedAt = Date.now();
     stall.sample = null;
+    settleMoveCheck();
   }
   function isTestCamera() {
     var t = currentStream && currentStream.getVideoTracks()[0];
@@ -6850,7 +6894,7 @@
     var px = [[0, 0], [xExt, 0], [xExt, yExt], [0, yExt]].map(function (p) { var q = applyInverseHomography(inv, p[0], p[1]); return [q.x, q.y]; });
     var H = computeHomography(px, [[0, 0], [yExt, 0], [yExt, xExt], [0, xExt]]);
     if (!H) return false;
-    calibration = { tableLength: calibration.tableLength, tableWidth: calibration.tableWidth, xExtent: yExt, yExtent: xExt, h: H };
+    calibration = { tableLength: calibration.tableLength, tableWidth: calibration.tableWidth, xExtent: yExt, yExtent: xExt, h: H, at: Date.now() };
     saveCalibration();
     resetBallTracking("recalibrated");
     walkingPaths = [];

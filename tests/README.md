@@ -655,8 +655,21 @@ Not part of the app - helpers for testing and for running this machine's own cop
   since player recognition went, 2026-12-10, has no box any more) - the checklist all done and gone;
   DINOv2, depth, room tags and any appearance model never downloaded, no Room map / Enroll tab; the
   rolled ball is a shot on the board ("🎯 1 shot tonight", the player up lights, the selection
-  stays); nobody near the table - one look a second; the picture shifted - "📷 The camera has moved"
-  over the board, OK hides it, moved back clears it. `node tests/probe_camera_simple.js [shots]`.
+  stays); nobody near the table - one look a second; the picture shifted - "📷 The picture no longer
+  matches the table calibration", a quiet line over the board, OK hides it, moved back clears it.
+  `node tests/probe_camera_simple.js [shots]`.
+- **probe_camera_moved.js** — "the camera has moved" only when it did (the owner, 2026-12-12: false
+  alerts while playing, many of them). The scoreboard with this device's camera (a still table) and
+  record.html in another tab, 🎥 Follow the shooter gliding its crop all along: two minutes
+  (MOVED_MINUTES) of the app changing the picture - the camera page's zoom slider (looked at while
+  dragged), upside down, the scoreboard's Capture Settings zoom, the camera reopened past 1x -
+  never "moved", not one strike, nothing on the board, the kept picture (the camera's own, before
+  the zoom and turn) never replaced; no look in the first 10 s after the camera reopens; a real
+  shift: moved after two looks, ONE quiet line (a status, taps through it but its OK) naming
+  auto-framing; shifted back and forth 4 times: no second line, the camera's log says it once;
+  calibrated again: armed again, OK hides it, not again - not even after a reload. Uses the
+  worktree's server: `node tests/probe_camera_moved.js http://localhost:6040/ [shots]` (6040-6059).
+  On the code before the fix, one minute of zooming gave 8 banners.
 - **test_camera_light.js** — a lighter camera (P27), no browser: capture capped at 1080p (3x zoom
   asks for 1920 x 1080); Labs off by default, no Simple mode / appearance model / match setting
   left; the public build (needs installer/node_modules' esbuild) carries no OSNet and no

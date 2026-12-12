@@ -3979,7 +3979,7 @@
   "rec.followReady": "prêt - toute la table dans l'image, le prochain tireur montré aussi",
   "rec.winCount": "🏆 {{n}}",
   "rec.winLegend": "🏆 coups gagnants",
-  "cameraTrouble.moved": "📷 La caméra a bougé depuis le calibrage de la table : refaites-le dans l’onglet Table de la caméra.",
+  "cameraTrouble.moved": "📷 L’image ne correspond plus au calibrage de la table. La caméra n’a pas bougé ? Coupez son recadrage automatique (Logi Options+, Center Stage). Elle a bougé ? Refaites le calibrage dans l’onglet Table de la caméra.",
   "players.cameraLabs": "🧪 Labo",
   "visualScoring.labsComment": "Plan de la salle, forme de la pièce et étiquettes (environ 30 Mo de plus)",
   "players.cameraLabsHelpAria": "Qu’est-ce que le Labo ?",
