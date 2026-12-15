@@ -46189,7 +46189,7 @@
     }
     if (toastParts.length) showToast(toastParts.join(" "));
     if (method === "sms") {
-      sendTextTo(withChannel, smsDraft());
+      sendTextTo(withChannel, smsDraft(), document.getElementById("contact-sheet-sms-separate").checked);
       return;
     }
     var to = withChannel
@@ -46474,9 +46474,12 @@
     var box = document.getElementById("contact-sheet-sms-text");
     return box ? box.value.replace(/\s+$/, "") : "";
   }
-  function sendTextTo(names, body) {
+  // (separate - 2026-12-16, the owner: "i also need the option to send the sms separately": a text of their own to
+  // each person, not one to a group - the sheet then has a button per person, their name and the number it goes to)
+  var SMS_SEPARATE_KEY = "poolMasterCounter.smsSeparate.v1";
+  function sendTextTo(names, body, separate) {
     var lib = addressBookLib();
-    var parts = lib ? lib.inParts(names, SMS_MAX_PEOPLE) : [names];
+    var parts = separate ? names.map(function (n) { return [n]; }) : lib ? lib.inParts(names, SMS_MAX_PEOPLE) : [names];
     if (parts.length <= 1) {
       window.location.href = smsGroupHref(names.map(textNumberFor), body);
       return;
@@ -46489,19 +46492,20 @@
     card.setAttribute("aria-modal", "true");
     var close = function () { if (overlay.parentNode) overlay.parentNode.removeChild(overlay); };
     var el = function (tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
-    card.appendChild(el("h3", "confirm-modal-title", T("contactSheet.smsPartsTitle", { n: names.length, parts: parts.length })));
-    card.appendChild(el("p", "player-stats-note", T("contactSheet.smsPartsIntro", { max: SMS_MAX_PEOPLE })));
+    card.appendChild(el("h3", "confirm-modal-title", separate ? T("contactSheet.smsSeparateTitle", { n: names.length }) : T("contactSheet.smsPartsTitle", { n: names.length, parts: parts.length })));
+    card.appendChild(el("p", "player-stats-note", separate ? T("contactSheet.smsSeparateIntro") : T("contactSheet.smsPartsIntro", { max: SMS_MAX_PEOPLE })));
     if (body) card.appendChild(el("p", "sms-parts-message", body.length > 240 ? body.slice(0, 240) + "…" : body));
     parts.forEach(function (part, i) {
       var b = el("button", "btn btn-primary sms-part-btn");
       b.type = "button";
-      b.appendChild(el("span", "sms-part-title", T("contactSheet.smsPartButton", { i: i + 1, parts: parts.length, count: part.length })));
-      b.appendChild(el("span", "sms-part-names", part.join(", ")));
+      var title = separate ? part[0] : T("contactSheet.smsPartButton", { i: i + 1, parts: parts.length, count: part.length });
+      b.appendChild(el("span", "sms-part-title", title));
+      b.appendChild(el("span", "sms-part-names", separate ? textNumberFor(part[0]) : part.join(", ")));
       b.addEventListener("click", function () {
         b.classList.add("is-opened");
         b.classList.remove("btn-primary");
         b.classList.add("btn-ghost");
-        b.querySelector(".sms-part-title").textContent = "✓ " + T("contactSheet.smsPartButton", { i: i + 1, parts: parts.length, count: part.length });
+        b.querySelector(".sms-part-title").textContent = "✓ " + title;
         window.location.href = smsGroupHref(part.map(textNumberFor), body);
       });
       card.appendChild(b);
@@ -56689,6 +56693,17 @@
   // 📒 the address book: the players matched to it, and the country code texts leave out
   document.getElementById("btn-contact-sheet-address-book").addEventListener("click", openAddressBookMatch);
   document.getElementById("btn-contact-sheet-drop-code").addEventListener("click", dropHomeCodeFromSavedNumbers);
+  // 💬 one text per person, or one to the group: the choice kept on this device
+  (function () {
+    var box = document.getElementById("contact-sheet-sms-separate");
+    try { box.checked = localStorage.getItem(SMS_SEPARATE_KEY) === "1"; } catch (e) {}
+    box.addEventListener("change", function () {
+      try {
+        if (box.checked) localStorage.setItem(SMS_SEPARATE_KEY, "1");
+        else localStorage.removeItem(SMS_SEPARATE_KEY);
+      } catch (e) {}
+    });
+  })();
   // 💬 the message written on the sheet: kept on this device while it's being written
   (function () {
     var box = document.getElementById("contact-sheet-sms-text");

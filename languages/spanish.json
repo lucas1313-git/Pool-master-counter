@@ -5258,5 +5258,8 @@
   "contactSheet.smsTextPlaceholder": "Escribe tu mensaje aquí: ya estará en Mensajes cuando toques Enviar SMS a la selección",
   "contactSheet.smsPartsTitle": "💬 {{n}} personas: {{parts}} SMS",
   "contactSheet.smsPartsIntro": "Nunca más de {{max}} personas por SMS. Toca cada parte: Mensajes se abre con sus personas y tu mensaje; envíalo, vuelve y toca la siguiente.",
-  "contactSheet.smsPartButton": "SMS {{i}} de {{parts}} · {{count}} personas"
+  "contactSheet.smsPartButton": "SMS {{i}} de {{parts}} · {{count}} personas",
+  "contactSheet.smsSeparate": "Enviar por separado: un SMS a cada persona, no un SMS de grupo",
+  "contactSheet.smsSeparateTitle": "💬 {{n}} personas: un SMS para cada una",
+  "contactSheet.smsSeparateIntro": "Toca cada nombre: Mensajes se abre con esa persona y tu mensaje; envíalo, vuelve y toca el siguiente."
 }

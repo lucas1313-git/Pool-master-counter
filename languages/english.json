@@ -5258,5 +5258,8 @@
   "contactSheet.smsTextPlaceholder": "Write your message here - it's already in Messages when you tap Text Selected",
   "contactSheet.smsPartsTitle": "💬 {{n}} people: {{parts}} texts",
   "contactSheet.smsPartsIntro": "Never more than {{max}} people to one text. Tap each part: Messages opens with its people and your message - send it, come back, then tap the next.",
-  "contactSheet.smsPartButton": "Text {{i}} of {{parts}} · {{count}} people"
+  "contactSheet.smsPartButton": "Text {{i}} of {{parts}} · {{count}} people",
+  "contactSheet.smsSeparate": "Send separately: one text to each person, not a group text",
+  "contactSheet.smsSeparateTitle": "💬 {{n}} people: one text each",
+  "contactSheet.smsSeparateIntro": "Tap each name: Messages opens with that person and your message - send it, come back, then tap the next."
 }

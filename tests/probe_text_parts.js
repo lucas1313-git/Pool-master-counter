@@ -7,6 +7,9 @@
 // - everyone selected, 💬 Text Selected: "💬 12 people: 2 texts" - Text 1 of 2 · 6 people, Text 2 of 2 · 6 people, each
 //   with its names; a part tapped opens Messages with its six numbers and the message, and is marked ✓;
 // - three people's 💬 Gets texts unticked: nine left - one text, straight to Messages, the message in it;
+// - "Send separately: one text to each person, not a group text" (2026-12-16, "the option to send the sms separately"):
+//   ticked, kept after a reload; 💬 Text Selected then lists a button per person, each opening Messages with that
+//   number alone and the message, marked ✓ once opened; unticked: the group text as before;
 // - no page errors.
 // Its own file server on 5243.   usage: node tests/probe_text_parts.js [screenshot dir]
 const puppeteer = require("puppeteer-core");
@@ -130,6 +133,29 @@ const MESSAGE = "Pool tonight at 8 - who's in? 🎱";
     await selectAllAndText();
     const nine = lastSms();
     check("three people's 💬 Gets texts unticked - nine left: one text, straight to Messages with the message, no parts", nine === "sms://open?addresses=" + [0, 1, 2, 3, 4, 5, 6, 7, 8].map(num).join(",") + "&body=" + encodeURIComponent(MESSAGE) && !(await partsSheet()), { nine });
+    // ---- one text per person (2026-12-16, the owner: "i also need the option to send the sms separately") ----
+    await openSheet();
+    const sepRow = await page.evaluate(() => { const b = document.getElementById("contact-sheet-sms-separate"); return { shown: b.getClientRects().length > 0, checked: b.checked, words: b.closest("label").textContent.trim(), inWrite: !!b.closest("#contact-sheet-write") }; });
+    check("“Send separately: one text to each person, not a group text” with the writing tools at the top - off until ticked", sepRow.shown && !sepRow.checked && sepRow.inWrite && /^Send separately: one text to each person/.test(sepRow.words), sepRow);
+    await page.click("#contact-sheet-sms-separate");
+    await openSheet();
+    check("...ticked: kept after a reload", await page.$eval("#contact-sheet-sms-separate", (b) => b.checked));
+    await selectAllAndText();
+    sheet = await partsSheet();
+    if (OUT) await page.screenshot({ path: path.join(OUT, "text_separate.png") });
+    check("everyone selected (nine get texts): “💬 9 people: one text each” - a button per person, the name and the number it goes to, nothing sent yet",
+      !!sheet && sheet.title === "💬 9 people: one text each" && sheet.parts.length === 9 && sheet.parts[0] === "Ann | " + num(0) && sheet.parts[8] === "Ivy | " + num(8) && lastSms() === "", { sheet, navs });
+    await page.evaluate(() => document.querySelectorAll(".sms-parts-overlay .sms-part-btn")[1].click());
+    await sleep(500);
+    const one = lastSms();
+    sheet = await partsSheet();
+    check("Bob tapped: Messages opens with his number alone and the message (“" + one + "”); he's marked ✓, the others still to send",
+      one === "sms:" + num(1) + "&body=" + encodeURIComponent(MESSAGE) && sheet.parts[1] === "✓ Bob | " + num(1) && sheet.parts[0] === "Ann | " + num(0), { one, parts: sheet.parts });
+    await openSheet();
+    await page.click("#contact-sheet-sms-separate");
+    await selectAllAndText();
+    const together = lastSms();
+    check("...unticked again: one group text to the nine, as before", together === "sms://open?addresses=" + [0, 1, 2, 3, 4, 5, 6, 7, 8].map(num).join(",") + "&body=" + encodeURIComponent(MESSAGE) && !(await partsSheet()), together);
     check("no page errors", errors.length === 0, errors);
   } catch (e) {
     check("the probe ran to its end", false, String(e && e.stack || e));

@@ -5258,5 +5258,8 @@
   "contactSheet.smsTextPlaceholder": "Isulat dito ang mensahe mo - nasa Messages na ito kapag tinap mo ang I-text ang Napili",
   "contactSheet.smsPartsTitle": "💬 {{n}} tao: {{parts}} text",
   "contactSheet.smsPartsIntro": "Hindi hihigit sa {{max}} tao sa isang text. I-tap ang bawat bahagi: magbubukas ang Messages kasama ang mga tao nito at ang mensahe mo - ipadala, bumalik, saka i-tap ang susunod.",
-  "contactSheet.smsPartButton": "Text {{i}} sa {{parts}} · {{count}} tao"
+  "contactSheet.smsPartButton": "Text {{i}} sa {{parts}} · {{count}} tao",
+  "contactSheet.smsSeparate": "Ipadala nang hiwalay: isang text sa bawat tao, hindi group text",
+  "contactSheet.smsSeparateTitle": "💬 {{n}} tao: tig-isang text",
+  "contactSheet.smsSeparateIntro": "I-tap ang bawat pangalan: magbubukas ang Messages kasama ang taong iyon at ang mensahe mo - ipadala, bumalik, saka i-tap ang susunod."
 }
