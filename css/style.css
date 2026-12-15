@@ -7204,10 +7204,71 @@ input[type="number"].title-number-input,
 .contact-sheet-texts input[type="checkbox"] {
   margin-top: 0;
 }
-/* (FargoRate: a line of its own under the boxes, its status, 🔎 Find and the ID link side by side - as it was in the
-   grid this row used to be) */
+/* (FargoRate: a box like the others - its caption, then one small control - on the row's one line. 2026-12-16, the
+   owner: "They should be in one line".) */
 .contact-sheet-fields > .contact-sheet-fargo-field {
-  flex: 1 1 100%;
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: 2px;
+  grid-column: auto;
+}
+.contact-sheet-fargo-caption {
+  font-size: 0.72rem;
+  line-height: 1.2;
+  opacity: 0.7;
+}
+.contact-sheet-fargo-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  white-space: nowrap;
+}
+.contact-sheet-fargo-find {
+  min-height: 44px;
+  padding: 8px 12px;
+}
+.contact-sheet-fargo-icon {
+  min-width: 32px;
+  min-height: 44px;
+  text-decoration: none;
+  font-size: 1.05rem;
+}
+/* One line, wherever the screen is wide enough for it (an iPad on its side, a computer): nothing wraps - the name,
+   nickname and email boxes give way, the phone keeps the room its whole number takes, the rest are as wide as their
+   words. Narrower (an iPad upright, a phone): the boxes wrap as before. */
+@media (min-width: 1000px) {
+  .contact-sheet-fields {
+    flex-wrap: nowrap;
+  }
+  .contact-sheet-fields > label {
+    flex: 1 1 110px;
+    min-width: 56px;
+  }
+  /* (the nickname gives way first: the name and the email are what's read) */
+  .contact-sheet-fields > label:nth-of-type(2) {
+    flex: 0.5 1 80px;
+  }
+  .contact-sheet-fields > .contact-sheet-phone-field {
+    flex: 0 0 calc(10.8rem + 28px);
+    min-width: calc(10.8rem + 28px);
+  }
+  .contact-sheet-fields > .contact-sheet-report,
+  .contact-sheet-fields > label.contact-sheet-texts,
+  .contact-sheet-fields > .contact-sheet-fargo-field {
+    flex: 0 0 auto;
+    min-width: 0;
+  }
+  /* (a hint under the report or the tick - "by the Club", "add a phone number first" - wraps under it, not along the row) */
+  .contact-sheet-fields > .contact-sheet-report {
+    max-width: 9.5rem;
+  }
+  .contact-sheet-fields > label.contact-sheet-texts {
+    max-width: 10.5rem;
+  }
 }
 .contact-sheet-fields > label.contact-sheet-texts {
   flex-direction: row;

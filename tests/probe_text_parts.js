@@ -10,8 +10,9 @@
 // - "Send separately: one text to each person, not a group text" (2026-12-16, "the option to send the sms separately"):
 //   ticked, kept after a reload; 💬 Text Selected then lists a button per person, each opening Messages with that
 //   number alone and the message, marked ✓ once opened; unticked: the group text as before;
-// - a row with FargoRate on (2026-12-16, "what are these buttons not aligned"): report and Gets texts level with the
-//   boxes, FargoRate on its own line under them, the row's tick and 🗑 level with the boxes;
+// - a row with FargoRate on (2026-12-16, "what are these buttons not aligned", "They should be in one line"): at 1000
+//   wide and more everything on ONE line and level - the boxes, 🔔 report, 💬 Gets texts, FargoRate's 🔎 Search (linked:
+//   ✅ rating 📈 ✕), the row's tick and 🗑; "or enter Fargo ID" in the search sheet; an iPad upright wraps, nothing cut;
 // - no page errors.
 // Its own file server on 5243.   usage: node tests/probe_text_parts.js [screenshot dir]
 const puppeteer = require("puppeteer-core");
@@ -158,26 +159,44 @@ const MESSAGE = "Pool tonight at 8 - who's in? 🎱";
     await selectAllAndText();
     const together = lastSms();
     check("...unticked again: one group text to the nine, as before", together === "sms://open?addresses=" + [0, 1, 2, 3, 4, 5, 6, 7, 8].map(num).join(",") + "&body=" + encodeURIComponent(MESSAGE) && !(await partsSheet()), together);
-    // ---- a row with FargoRate on: everything level (2026-12-16, the owner, of such a row: "The UI is ugly, what are these
-    // buttons not aligned") ----
-    await page.evaluate(() => localStorage.setItem("poolMasterCounter.fargoEnabled.v1", "1"));
-    for (const [w, h] of [[1180, 900], [820, 1180]]) {
+    // ---- a row with FargoRate on: one line, everything level (2026-12-16, the owner, of such a row: "The UI is ugly, what
+    // are these buttons not aligned", then "They should be in one line") ----
+    await page.evaluate(() => {
+      localStorage.setItem("poolMasterCounter.fargoEnabled.v1", "1");
+      const c = JSON.parse(localStorage.getItem("poolMasterCounter.contacts.v1"));
+      Object.assign(c.Bob, { fargoId: "1000012345", fargoName: "Bob B", fargoRating: 512, fargoFetchedAt: Date.now() });
+      localStorage.setItem("poolMasterCounter.contacts.v1", JSON.stringify(c));
+    });
+    const rowOf = (name) => page.evaluate((name) => {
+      const li = [...document.querySelectorAll("#contact-sheet-list > li.contact-sheet-row")].find((x) => x.dataset.name === name);
+      const mid = (e) => { const r = e.getBoundingClientRect(); return Math.round(r.top + r.height / 2); };
+      const tel = li.querySelector("input[type=tel]"), fargo = li.querySelector(".contact-sheet-fargo-controls");
+      const kids = [...li.querySelector(".contact-sheet-fields").children].map((k) => Math.round(k.getBoundingClientRect().top));
+      return { tel: mid(tel), name: mid(li.querySelector(".contact-sheet-fields input[type=text]")), report: mid(li.querySelector(".contact-sheet-report-btn")), texts: mid(li.querySelector(".contact-sheet-texts input")),
+        fargo: mid(fargo), fargoWords: fargo.textContent.trim(), tick: mid(li.querySelector(":scope > input[type=checkbox]")), bin: mid(li.querySelector(".contact-sheet-remove-btn")),
+        lines: Math.max(...kids) - Math.min(...kids) < 36 ? 1 : 2, height: Math.round(li.getBoundingClientRect().height), whole: tel.scrollWidth <= tel.clientWidth,
+        sideways: document.documentElement.scrollWidth > innerWidth };
+    }, name);
+    const near = (a, b) => Math.abs(a - b) <= 6;
+    for (const [w, h] of [[1180, 900], [1080, 810], [1000, 760]]) {
       await page.setViewport({ width: w, height: h });
       await openSheet();
-      const row = await page.evaluate(() => {
-        const li = document.querySelector("#contact-sheet-list > li.contact-sheet-row");
-        const mid = (e) => { const r = e.getBoundingClientRect(); return Math.round(r.top + r.height / 2); };
-        const tel = li.querySelector("input[type=tel]"), name = li.querySelector(".contact-sheet-fields input[type=text]"), fargo = li.querySelector(".contact-sheet-fargo-field");
-        const fr = fargo.getBoundingClientRect(), fields = li.querySelector(".contact-sheet-fields").getBoundingClientRect();
-        return { tel: mid(tel), report: mid(li.querySelector(".contact-sheet-report-btn")), texts: mid(li.querySelector(".contact-sheet-texts input")), tick: mid(li.querySelector(":scope > input[type=checkbox]")), bin: mid(li.querySelector(".contact-sheet-remove-btn")),
-          name: mid(name), fargoTop: Math.round(fr.top), boxesBottom: Math.round(tel.getBoundingClientRect().bottom), fargoWide: fr.width > fields.width * 0.9, fargoOneLine: fr.height < 70 };
-      });
-      const near = (a, b) => Math.abs(a - b) <= 5;
-      check("a row with FargoRate on, " + w + " wide: 🔔 report and 💬 Gets texts level with the phone box; FargoRate on a line of its own under the boxes, its parts side by side",
-        near(row.report, row.tel) && near(row.texts, row.tel) && row.fargoTop >= row.boxesBottom && row.fargoWide && row.fargoOneLine, row);
-      if (w === 1180) check("...the row's tick and 🗑 level with the name box", near(row.tick, row.name) && near(row.bin, row.name), row);
+      const row = await rowOf("Ann");
+      check("a row with FargoRate on, " + w + " wide: ONE line - name, nickname, email, the whole phone number, 🔔 report, 💬 Gets texts and FargoRate's “" + row.fargoWords + "” level with one another, the row's tick and 🗑 too",
+        row.lines === 1 && row.height < 110 && row.whole && !row.sideways && [row.name, row.report, row.texts, row.fargo, row.tick, row.bin].every((y) => near(y, row.tel)) && row.fargoWords === "🔎 Search", row);
     }
+    const linked = await rowOf("Bob");
+    check("...a player linked to FargoRate: “✅ 512”, 📈 and ✕ in its place, still one line", linked.lines === 1 && near(linked.fargo, linked.tel) && /^✅ 512\s*📈\s*✕$/.test(linked.fargoWords), linked);
     if (OUT) await (await page.$("#contact-sheet-list > li.contact-sheet-row")).screenshot({ path: path.join(OUT, "contact_row.png") });
+    await page.evaluate(() => [...document.querySelectorAll("#contact-sheet-list > li.contact-sheet-row")].find((x) => x.dataset.name === "Ann").querySelector(".contact-sheet-fargo-find").click());
+    await sleep(400);
+    const fargoSheet = await page.evaluate(() => { const o = document.getElementById("fargo-search-overlay"); return { open: !o.classList.contains("hidden"), idLink: (document.getElementById("btn-fargo-enter-id") || {}).textContent, name: document.getElementById("fargo-search-input").value }; });
+    check("🔎 Search opens “Find a Player on FargoRate” with her name in it, “or enter Fargo ID” there now", fargoSheet.open && fargoSheet.idLink === "or enter Fargo ID" && fargoSheet.name === "Ann", fargoSheet);
+    await page.click("#btn-fargo-search-close");
+    await page.setViewport({ width: 820, height: 1180 });
+    await openSheet();
+    const upright = await rowOf("Ann");
+    check("an iPad upright (820): the boxes wrap onto a second line - no sideways scroll, the whole number showing, 🔔 report and 💬 Gets texts level with each other", !upright.sideways && upright.whole && upright.lines >= 2 && near(upright.report, upright.texts), upright);
     check("no page errors", errors.length === 0, errors);
   } catch (e) {
     check("the probe ran to its end", false, String(e && e.stack || e));

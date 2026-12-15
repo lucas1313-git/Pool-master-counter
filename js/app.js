@@ -39599,84 +39599,84 @@
   // who already knows their Fargo id. Linked: the cached Local/Fargo
   // comparison (buildFargoComparisonBadge, same as the Player Page) plus
   // an Unlink control.
+  // (2026-12-16, the owner, of the row: "They should be in one line" - the FargoRate part is a box like the others
+  // now, small enough to sit on the row's one line: its caption, then 🔎 Search for a player not linked yet - the
+  // search sheet has "or enter Fargo ID" - or, linked, ✅ and the rating, 📈 the Fargo history and ✕ to unlink. The
+  // comparison with this app's own rating, and its refresh, are on the player's page.)
   function buildFargoContactField(name, contact) {
     var wrap = document.createElement("div");
     wrap.className = "contact-sheet-fargo-field";
     var labelSpan = document.createElement("span");
+    labelSpan.className = "contact-sheet-fargo-caption";
     labelSpan.textContent = T("fargo.fieldLabel");
     wrap.appendChild(labelSpan);
+    var controls = document.createElement("div");
+    controls.className = "contact-sheet-fargo-controls";
+    wrap.appendChild(controls);
 
     if (!contact.fargoId) {
-      // Explicit "no" - not just an empty space where a status could be -
-      // so it reads the same at a glance as the "yes, #id" state below,
-      // rather than looking like the field just hasn't loaded yet.
-      var noOfficialBadge = document.createElement("span");
-      noOfficialBadge.className = "fargo-official-status is-none";
-      noOfficialBadge.textContent = T("fargo.noOfficialRating");
-      wrap.appendChild(noOfficialBadge);
-
       var findBtn = document.createElement("button");
       findBtn.type = "button";
-      findBtn.className = "btn btn-ghost";
-      findBtn.textContent = T("fargo.findButton");
+      findBtn.className = "btn btn-ghost contact-sheet-fargo-find";
+      findBtn.textContent = T("fargo.searchButton");
+      findBtn.title = T("fargo.noOfficialRating");
+      findBtn.setAttribute("aria-label", T("fargo.findButton") + " - " + name);
       findBtn.addEventListener("click", function () {
         openFargoSearchOverlay(name);
       });
-      wrap.appendChild(findBtn);
-
-      var manualLink = document.createElement("button");
-      manualLink.type = "button";
-      manualLink.className = "btn-link-small";
-      manualLink.textContent = T("fargo.enterIdLink");
-      manualLink.addEventListener("click", function () {
-        promptModal(T("fargo.enterIdPrompt"), "", function (value) {
-          var fargoId = (value || "").trim();
-          if (!fargoId) return;
-          fetchFargoPlayer(fargoId, true).then(function (data) {
-            if (!data) {
-              showToast(T("fargo.lookupFailed"));
-              return;
-            }
-            setPlayerContact(name, {
-              fargoId: data.fargoId,
-              fargoName: data.name,
-              fargoLocation: data.location,
-              fargoRating: data.rating,
-              fargoRobustness: data.robustness,
-              fargoFetchedAt: Date.now()
-            });
-            renderContactSheetPage();
-            showToast(T("fargo.linked", { name: data.name || name }));
-          });
-        });
-      });
-      wrap.appendChild(manualLink);
+      controls.appendChild(findBtn);
       return wrap;
     }
 
-    // The direct answer to "does this player have an official FargoRate
-    // rating" - a plain yes + the number, distinct from (and shown
-    // before) the local-vs-Fargo comparison badge below, which is about
-    // comparing two numbers rather than just confirming one exists.
     var hasOfficialBadge = document.createElement("span");
     hasOfficialBadge.className = "fargo-official-status is-linked";
-    hasOfficialBadge.textContent = T("fargo.hasOfficialRating", { rating: contact.fargoRating != null ? contact.fargoRating : "—" });
-    wrap.appendChild(hasOfficialBadge);
+    hasOfficialBadge.textContent = "✅ " + (contact.fargoRating != null ? contact.fargoRating : "—");
+    hasOfficialBadge.title = T("fargo.hasOfficialRating", { rating: contact.fargoRating != null ? contact.fargoRating : "—" });
+    controls.appendChild(hasOfficialBadge);
 
-    wrap.appendChild(buildFargoComparisonBadge(name, renderContactSheetPage));
-    wrap.appendChild(buildFargoHistoryLink(contact.fargoId));
+    var history = buildFargoHistoryLink(contact.fargoId);
+    history.setAttribute("aria-label", history.textContent);
+    history.title = history.textContent;
+    history.textContent = "📈";
+    history.classList.add("contact-sheet-fargo-icon");
+    controls.appendChild(history);
 
     var unlinkBtn = document.createElement("button");
     unlinkBtn.type = "button";
-    unlinkBtn.className = "btn-link-small";
-    unlinkBtn.textContent = T("fargo.unlinkButton");
+    unlinkBtn.className = "btn-link-small contact-sheet-fargo-icon";
+    unlinkBtn.textContent = "✕";
+    unlinkBtn.title = T("fargo.unlinkButton");
+    unlinkBtn.setAttribute("aria-label", T("fargo.unlinkButton") + " - " + name);
     unlinkBtn.addEventListener("click", function () {
       unlinkFargoPlayer(name);
       renderContactSheetPage();
     });
-    wrap.appendChild(unlinkBtn);
+    controls.appendChild(unlinkBtn);
 
     return wrap;
+  }
+  // a player linked by their Fargo ID, typed (the search sheet's "or enter Fargo ID")
+  function linkFargoById(name) {
+    promptModal(T("fargo.enterIdPrompt"), "", function (value) {
+      var fargoId = (value || "").trim();
+      if (!fargoId) return;
+      fetchFargoPlayer(fargoId, true).then(function (data) {
+        if (!data) {
+          showToast(T("fargo.lookupFailed"));
+          return;
+        }
+        setPlayerContact(name, {
+          fargoId: data.fargoId,
+          fargoName: data.name,
+          fargoLocation: data.location,
+          fargoRating: data.rating,
+          fargoRobustness: data.robustness,
+          fargoFetchedAt: Date.now()
+        });
+        renderContactSheetPage();
+        showToast(T("fargo.linked", { name: data.name || name }));
+      });
+    });
   }
 
   // Links out to this player's real page on FargoRate's own FairMatch
@@ -39712,6 +39712,14 @@
     fargoSearchOverlay.classList.remove("hidden");
     fargoSearchInput.focus({ preventScroll: true });
   }
+
+  // ("or enter Fargo ID", in the search sheet since the row's FargoRate part became one small box)
+  document.getElementById("btn-fargo-enter-id").addEventListener("click", function () {
+    var name = fargoSearchTargetName;
+    if (!name) return;
+    closeFargoSearchOverlay();
+    linkFargoById(name);
+  });
 
   function closeFargoSearchOverlay() {
     fargoSearchOverlay.classList.add("hidden");
@@ -39910,7 +39918,9 @@
     };
     fields.appendChild(textsWrap);
 
-    if (fargoEnabled) fields.appendChild(buildFargoContactField(name, contact));
+    // (this device's own record: the Fargo link is kept there - `contact` above is only the email and the phone, with
+    // the Club's filling in, so a linked player read as not linked on this sheet)
+    if (fargoEnabled) fields.appendChild(buildFargoContactField(name, getPlayerContact(name)));
 
     li.appendChild(fields);
     li.appendChild(buildPlayerLinkIcon(name));
