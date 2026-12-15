@@ -24504,9 +24504,27 @@
   // Reformats on every keystroke, always placing the cursor at the end -
   // simplest behavior for a short, mostly-typed-left-to-right field like
   // this, at the cost of mid-string editing not being caret-perfect.
+  // (2026-12-15, the owner: "the input always edit the last digit, so I cannot remove the 1, it goes to the end and
+  // removes the last number" - the number laid out again on every keystroke used to leave the cursor at its end,
+  // wherever the change was made: a 1 deleted at the front, and the next backspace took the last digit. The cursor
+  // now stays where it was: after as many of the number's own characters - digits and a leading + - as before.)
   function wirePhoneFormatting(input) {
     input.addEventListener("input", function () {
-      input.value = formatPhoneNumberForActiveLanguage(input.value);
+      var typed = input.value, caret = null;
+      try { caret = input.selectionStart; } catch (e) { caret = null; }
+      var formatted = formatPhoneNumberForActiveLanguage(typed);
+      if (formatted === typed) return;
+      var own = function (text) { return text.replace(/[^\d+]/g, "").length; };
+      var atEnd = caret === null || caret >= typed.length;
+      var before = atEnd ? 0 : own(typed.slice(0, caret));
+      input.value = formatted;
+      if (atEnd || document.activeElement !== input) return;
+      var pos = 0, seen = 0;
+      while (pos < formatted.length && seen < before) {
+        if (/[\d+]/.test(formatted.charAt(pos))) seen++;
+        pos++;
+      }
+      try { input.setSelectionRange(pos, pos); } catch (e) {}
     });
   }
 
@@ -46232,6 +46250,30 @@
     if (link && link.phone) return lib.forTexting(link.phone, ""); // (as the address book has it, digit for digit)
     return lib.forTexting(saved, homeCallingCode());
   }
+  // 🧹 The country code out of the saved numbers, all at once (2026-12-15, the owner, taking the 1 off number by
+  // number): this sheet's own numbers that start with this device's country code, written the way they're dialled
+  // at home ("+1 (514) 555-1234" → "(514) 555-1234"). A Club's roster keeps its own; texts leave the code out anyway.
+  function savedNumbersWithHomeCode() {
+    var lib = addressBookLib(), home = homeCallingCode();
+    if (!lib || !home) return [];
+    return Object.keys(PLAYER_CONTACTS).filter(function (name) {
+      var phone = PLAYER_CONTACTS[name] && PLAYER_CONTACTS[name].phone;
+      if (!phone || contactSheetRosterEntry(name)) return false;
+      var local = lib.forTexting(phone, home);
+      return !!local && local.charAt(0) !== "+" && local !== lib.forTexting(phone, "");
+    });
+  }
+  function dropHomeCodeFromSavedNumbers() {
+    var lib = addressBookLib(), home = homeCallingCode(), names = savedNumbersWithHomeCode();
+    if (!names.length) { showToast(T("addressBook.dropNone", { code: home ? "+" + home : "" }), "📒 "); return; }
+    confirmModal(T("addressBook.dropConfirm", { n: names.length, code: "+" + home, example: PLAYER_CONTACTS[names[0]].phone, after: formatPhoneNumberForActiveLanguage(lib.forTexting(PLAYER_CONTACTS[names[0]].phone, home)) }), function () {
+      names.forEach(function (name) {
+        setPlayerContact(name, { phone: formatPhoneNumberForActiveLanguage(lib.forTexting(PLAYER_CONTACTS[name].phone, home)) });
+      });
+      showToast(T("addressBook.dropDone", { n: names.length }), "📒 ");
+      renderContactSheetPage();
+    });
+  }
   function renderHomeCodePicker() {
     var pick = document.getElementById("contact-sheet-home-code");
     if (!pick || !addressBookLib()) return;
@@ -56586,6 +56628,7 @@
   btnContactSheetVcard.addEventListener("click", exportSelectedToAddressBook);
   // 📒 the address book: the players matched to it, and the country code texts leave out
   document.getElementById("btn-contact-sheet-address-book").addEventListener("click", openAddressBookMatch);
+  document.getElementById("btn-contact-sheet-drop-code").addEventListener("click", dropHomeCodeFromSavedNumbers);
   document.getElementById("contact-sheet-home-code").addEventListener("change", function (e) {
     try { localStorage.setItem(HOME_CODE_KEY, e.target.value); } catch (err) { noteSaveFailure("country code", err); }
     renderHomeCodePicker();

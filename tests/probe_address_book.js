@@ -12,6 +12,8 @@
 // - a reload keeps the matches;
 // - 💬 Gets texts ("a registered to receive sms checkmark"): a box on every row, ticked for whoever has a number; unticked,
 //   that player is left out of 💬 Text Selected and named in the toast; kept after a reload; nobody ticked: no text;
+// - a number edited in its box: the cursor stays where the change is made ("I cannot remove the 1, it goes to the end
+//   and removes the last number"); 🧹 Take it off the saved numbers: the country code off them all at once, asked first;
 // - no page errors.
 // Its own file server on 5242.   usage: node tests/probe_address_book.js [screenshot dir]
 const puppeteer = require("puppeteer-core");
@@ -173,6 +175,42 @@ const VCF = [
     href = await textAll();
     toastNow = await page.evaluate(() => document.getElementById("page-toast").textContent);
     check("...nobody ticked: no text at all - “None of the selected players is registered to receive texts.”", href === "" && /None of the selected players is registered to receive texts/.test(toastNow), { href, toastNow });
+    // ---- a number edited in its box: the cursor stays where the change is made (2026-12-15, the owner: "the input always
+    // edit the last digit, so I cannot remove the 1, it goes to the end and removes the last number") ----
+    await openSheet();
+    const phoneBox = (name) => page.evaluateHandle((name) => [...document.querySelectorAll("#contact-sheet-list > li.contact-sheet-row")].find((li) => li.dataset.name === name).querySelector("input[type=tel]"), name);
+    const boxState = (h) => h.evaluate((e) => ({ value: e.value, caret: e.selectionStart }));
+    const zedBox = await phoneBox("Zed");
+    const zed0 = await boxState(zedBox);
+    await zedBox.evaluate((e) => { e.focus(); e.setSelectionRange(2, 2); });
+    await page.keyboard.press("Backspace");
+    const zed1 = await boxState(zedBox);
+    await page.keyboard.press("Backspace");
+    const zed2 = await boxState(zedBox);
+    await page.keyboard.press("Tab");
+    await sleep(300);
+    const zedSaved = await page.evaluate((k) => JSON.parse(localStorage.getItem(k)).Zed.phone, CONTACTS);
+    check("Zed's “+1 (450) 555-7777”, the cursor after the 1: backspace takes the 1, backspace again the + - the cursor still at the front, every other digit there (“" + zed2.value + "”), saved so",
+      zed0.value === "+1 (450) 555-7777" && zed1.caret === 1 && zed2.value === "(450) 555-7777" && zed2.caret === 0 && zedSaved === "(450) 555-7777", { zed0, zed1, zed2, zedSaved });
+    const bobBox = await phoneBox("Bob");
+    await bobBox.evaluate((e) => { e.focus(); e.setSelectionRange(3, 3); });
+    await page.keyboard.press("Backspace");
+    const bob1 = await boxState(bobBox);
+    await page.keyboard.type("3");
+    const bob2 = await boxState(bobBox);
+    await page.keyboard.press("Tab");
+    await sleep(300);
+    check("Bob's “(438) 555-0002”: a digit in the middle taken out and typed back - the cursor stays there, the number whole again", bob1.value === "(485) 550-002" && bob1.caret === 2 && bob2.value === "(438) 555-0002" && bob2.caret === 3, { bob1, bob2 });
+    // ---- 🧹 the country code off the saved numbers, all at once ----
+    await page.evaluate(() => { const m = document.getElementById("contact-sheet-more"); if (m) m.open = true; });
+    await page.click("#btn-contact-sheet-drop-code");
+    await sleep(400);
+    const dropAsk = await page.evaluate(() => { const o = document.getElementById("confirm-modal-overlay"); return o && !o.classList.contains("hidden") ? o.textContent.replace(/\s+/g, " ").trim() : ""; });
+    await page.evaluate(() => document.getElementById("btn-confirm-modal-ok").click());
+    await sleep(500);
+    const afterDrop = await page.evaluate((k) => { const c = JSON.parse(localStorage.getItem(k)); return { Ann: c.Ann.phone, Luc: c.Luc.phone, Bob: c.Bob.phone, toast: document.getElementById("page-toast").textContent }; }, CONTACTS);
+    check("🧹 Take it off the saved numbers: asks first (“…+1 off 1 saved numbers? For example +1 (514) 555-1234 becomes (514) 555-1234…”), then Ann's is (514) 555-1234 - France's number and Bob's as they were",
+      /country code \+1 off 1 saved numbers\? For example \+1 \(514\) 555-1234 becomes \(514\) 555-1234/.test(dropAsk) && afterDrop.Ann === "(514) 555-1234" && afterDrop.Luc === "+33 6 12 34 56 78" && afterDrop.Bob === "(438) 555-0002" && /taken off 1 numbers/.test(afterDrop.toast), { dropAsk, afterDrop });
     check("no page errors", errors.length === 0, errors);
   } catch (e) {
     check("the probe ran to its end", false, String(e && e.stack || e));

@@ -5249,5 +5249,9 @@
   "contactSheet.textsAria": "{{name}} is registered to receive texts",
   "contactSheet.textsNeedsPhone": "add a phone number first",
   "contactSheet.skippedTextsOff": "Not registered for texts, skipped: {{names}}.",
-  "contactSheet.noneGetTexts": "None of the selected players is registered to receive texts."
+  "contactSheet.noneGetTexts": "None of the selected players is registered to receive texts.",
+  "addressBook.dropButton": "🧹 Take it off the saved numbers",
+  "addressBook.dropConfirm": "Take the country code {{code}} off {{n}} saved numbers? For example {{example}} becomes {{after}}. Numbers of other countries stay as they are.",
+  "addressBook.dropDone": "Country code taken off {{n}} numbers.",
+  "addressBook.dropNone": "No saved number starts with the country code {{code}}."
 }

@@ -5249,5 +5249,9 @@
   "contactSheet.textsAria": "{{name}} está registrado para recibir SMS",
   "contactSheet.textsNeedsPhone": "añade primero un número de teléfono",
   "contactSheet.skippedTextsOff": "No registrados para SMS, omitidos: {{names}}.",
-  "contactSheet.noneGetTexts": "Ninguno de los jugadores seleccionados está registrado para recibir SMS."
+  "contactSheet.noneGetTexts": "Ninguno de los jugadores seleccionados está registrado para recibir SMS.",
+  "addressBook.dropButton": "🧹 Quitarlo de los números guardados",
+  "addressBook.dropConfirm": "¿Quitar el prefijo {{code}} de {{n}} números guardados? Por ejemplo, {{example}} pasa a ser {{after}}. Los números de otros países se quedan como están.",
+  "addressBook.dropDone": "Prefijo quitado de {{n}} números.",
+  "addressBook.dropNone": "Ningún número guardado empieza por el prefijo {{code}}."
 }

@@ -5249,5 +5249,9 @@
   "contactSheet.textsAria": "Nakarehistro si {{name}} para tumanggap ng text",
   "contactSheet.textsNeedsPhone": "magdagdag muna ng numero ng telepono",
   "contactSheet.skippedTextsOff": "Hindi nakarehistro para sa text, nilaktawan: {{names}}.",
-  "contactSheet.noneGetTexts": "Wala sa mga napiling manlalaro ang nakarehistro para tumanggap ng text."
+  "contactSheet.noneGetTexts": "Wala sa mga napiling manlalaro ang nakarehistro para tumanggap ng text.",
+  "addressBook.dropButton": "🧹 Alisin ito sa mga naka-save na numero",
+  "addressBook.dropConfirm": "Alisin ang country code na {{code}} sa {{n}} naka-save na numero? Halimbawa, ang {{example}} ay magiging {{after}}. Hindi gagalawin ang mga numero ng ibang bansa.",
+  "addressBook.dropDone": "Naalis ang country code sa {{n}} numero.",
+  "addressBook.dropNone": "Walang naka-save na numerong nagsisimula sa country code na {{code}}."
 }

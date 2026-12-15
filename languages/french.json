@@ -5249,5 +5249,9 @@
   "contactSheet.textsAria": "{{name}} est inscrit pour recevoir les SMS",
   "contactSheet.textsNeedsPhone": "ajoutez d'abord un numéro de téléphone",
   "contactSheet.skippedTextsOff": "Non inscrits aux SMS, ignorés : {{names}}.",
-  "contactSheet.noneGetTexts": "Aucun des joueurs sélectionnés n'est inscrit pour recevoir les SMS."
+  "contactSheet.noneGetTexts": "Aucun des joueurs sélectionnés n'est inscrit pour recevoir les SMS.",
+  "addressBook.dropButton": "🧹 L'enlever des numéros enregistrés",
+  "addressBook.dropConfirm": "Enlever l'indicatif {{code}} de {{n}} numéros enregistrés ? Par exemple {{example}} devient {{after}}. Les numéros d'autres pays restent tels quels.",
+  "addressBook.dropDone": "Indicatif enlevé de {{n}} numéros.",
+  "addressBook.dropNone": "Aucun numéro enregistré ne commence par l'indicatif {{code}}."
 }

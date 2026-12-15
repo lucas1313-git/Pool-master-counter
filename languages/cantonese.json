@@ -5249,5 +5249,9 @@
   "contactSheet.textsAria": "{{name}} 已登記收短訊",
   "contactSheet.textsNeedsPhone": "請先加電話號碼",
   "contactSheet.skippedTextsOff": "未登記收短訊，已略過：{{names}}。",
-  "contactSheet.noneGetTexts": "揀咗嘅玩家冇一個登記咗收短訊。"
+  "contactSheet.noneGetTexts": "揀咗嘅玩家冇一個登記咗收短訊。",
+  "addressBook.dropButton": "🧹 喺已儲存嘅號碼度刪走",
+  "addressBook.dropConfirm": "將 {{n}} 個已儲存號碼嘅國家區號 {{code}} 刪走？例如 {{example}} 會變成 {{after}}。其他國家嘅號碼唔會改。",
+  "addressBook.dropDone": "已刪走 {{n}} 個號碼嘅國家區號。",
+  "addressBook.dropNone": "冇已儲存嘅號碼係以國家區號 {{code}} 開頭。"
 }
