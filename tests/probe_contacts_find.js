@@ -368,10 +368,11 @@ async function signUpConfirmed(name, email) {
       const input = document.getElementById("contact-sheet-find"), list = document.getElementById("contact-sheet-list"), panel = document.getElementById("contact-sheet-controls-panel");
       return { label: document.querySelector('label[for="contact-sheet-find"]').textContent, placeholder: input.placeholder, type: input.type,
         // (B6, 2026-12-09: 🔎 Find and the list first - the ticked count between them - the panel with ➕ and More… after)
-        between: !!(input.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING) && !!(input.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING) && input.parentNode.nextElementSibling.nextElementSibling === list && !!(list.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING),
+        // (2026-12-15, the owner: "I need the contact sheet controls at the top of the window": the panel, then 🔎 Find right over the list)
+        between: !!(panel.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING) && !!(input.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING) && input.parentNode.nextElementSibling.nextElementSibling === list,
         all: document.querySelectorAll("#contact-sheet-list > li.contact-sheet-row").length, count: document.getElementById("contact-sheet-find-count").textContent };
     });
-    check("📇 the Contact sheet: “🔎 Find” first, right over the list (“Name, email or phone”), every row shown, no count while it's empty",
+    check("📇 the Contact sheet: “🔎 Find” right over the list, under the tools (“Name, email or phone”), every row shown, no count while it's empty",
       appLayout.label === "🔎 Find" && appLayout.placeholder === "Name, email or phone" && appLayout.type === "search" && appLayout.between && appLayout.all === 7 && appLayout.count === "", appLayout);
     await a.click("#contact-sheet-find");
     await a.keyboard.type("zoe");

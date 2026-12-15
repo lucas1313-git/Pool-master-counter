@@ -80,7 +80,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
-<link rel="stylesheet" href="css/style.css?v=20261215d">
+<link rel="stylesheet" href="css/style.css?v=20261215e">
 <script>
   // Applied synchronously, before the stylesheet paints, so a saved theme
   // never flashes the default look first.
@@ -2852,20 +2852,22 @@
     <h1 data-i18n="contactSheet.heading">Contact Sheet</h1>
   </header>
 
-  <!-- 🔎 Find and the list first (B6 of the signed-in night test, 2026-12-09: the people before the tools), the
-       ticked count under the box; adding, the 🏛 Club shown and the bulk actions under "More…" after the list.
-       Find (2026-12-08, the owner: "add a find in my contact players one by one" - js/app.js contactSheetFindApply):
-       the rows shown narrowed as it's typed - a name, an email or a phone; with 🏛 Show too; ✅ Select All picks the
-       rows shown -->
-  <div class="row contact-sheet-find-row" id="contact-sheet-find-row">
-    <label for="contact-sheet-find" class="contact-sheet-find-label" data-i18n="contactSheet.find">🔎 Find</label>
-    <input type="search" id="contact-sheet-find" maxlength="100" autocomplete="off" spellcheck="false" autocapitalize="none" enterkeyhint="search" data-i18n-placeholder="contactSheet.findPlaceholder" placeholder="Name, email or phone" aria-describedby="contact-sheet-find-count">
-    <p id="contact-sheet-find-count" class="player-stats-note contact-sheet-find-count" aria-live="polite"></p>
-  </div>
-  <p id="contact-sheet-selected-summary" class="player-stats-note"></p>
-  <ul id="contact-sheet-list" class="contact-sheet-list"></ul>
-
   <section class="panel" id="contact-sheet-controls-panel">
+    <!-- 💬 to write to the players, first and always in view (2026-12-15, the owner: "I need the contact sheet controls
+         at the top of the window, I can't find the sms compose button that let me write sms"): ✅ Select All, the
+         text's message, 💬 Text Selected and ✉️ Email Selected - they were folded under More…, after the whole list.
+         The message goes into Messages with the numbers; more than 9 people: in parts (js/app.js sendTextTo) -->
+    <div class="contact-sheet-write" id="contact-sheet-write">
+      <label class="contact-sheet-sms-text-field" for="contact-sheet-sms-text">
+        <span data-i18n="contactSheet.smsTextLabel">💬 The text's message</span>
+        <textarea id="contact-sheet-sms-text" class="day-notes-textarea" rows="3" maxlength="1200" data-i18n-placeholder="contactSheet.smsTextPlaceholder" placeholder="Write your message here - it's already in Messages when you tap Text Selected"></textarea>
+      </label>
+      <div class="row">
+        <button type="button" id="btn-contact-sheet-select-all" class="btn btn-ghost" data-i18n="contactSheet.selectAll">✅ Select All</button>
+        <button type="button" id="btn-contact-sheet-sms" class="btn btn-primary" data-i18n="contactSheet.smsSelected">💬 Text Selected</button>
+        <button type="button" id="btn-contact-sheet-email" class="btn btn-primary" data-i18n="contactSheet.emailSelected">✉️ Email Selected</button>
+      </div>
+    </div>
     <!-- ➕ a player straight onto the sheet - a name is enough (js/app.js contactSheetAddPlayer); in a Club you manage,
          onto its roster too -->
     <form class="contact-sheet-add" id="contact-sheet-add-form" novalidate>
@@ -2892,23 +2894,12 @@
     <details class="contact-sheet-more" id="contact-sheet-more">
       <summary class="btn btn-ghost" data-i18n="club.contactMore">More…</summary>
       <div class="row">
-        <button type="button" id="btn-contact-sheet-select-all" class="btn btn-ghost" data-i18n="contactSheet.selectAll">✅ Select All</button>
         <button type="button" id="btn-contact-sheet-import-rosters" class="btn btn-ghost" data-i18n="contactSheet.importRosters">📥 Import Names From Past Player Lists</button>
       </div>
       <div class="row">
         <button type="button" id="btn-contact-sheet-import-json" class="btn btn-ghost" data-i18n="contactSheet.importJson">📥 Import Contacts From JSON</button>
         <button type="button" id="btn-contact-sheet-export-json" class="btn btn-ghost" data-i18n="contactSheet.exportJson">📤 Export Contacts To JSON</button>
         <input type="file" id="contact-sheet-import-json-file-input" accept="application/json" class="hidden">
-      </div>
-      <!-- 💬 the text's message, written here (2026-12-15, the owner: "I would also like to be able to write the sms text in
-           the contact sheet"): it goes into Messages with the numbers; more than 9 people: in parts (js/app.js sendTextTo) -->
-      <label class="contact-sheet-sms-text-field" for="contact-sheet-sms-text">
-        <span data-i18n="contactSheet.smsTextLabel">💬 The text's message</span>
-        <textarea id="contact-sheet-sms-text" class="day-notes-textarea" rows="3" maxlength="1200" data-i18n-placeholder="contactSheet.smsTextPlaceholder" placeholder="Write your message here - it's already in Messages when you tap Text Selected"></textarea>
-      </label>
-      <div class="row">
-        <button type="button" id="btn-contact-sheet-email" class="btn btn-primary" data-i18n="contactSheet.emailSelected">✉️ Email Selected</button>
-        <button type="button" id="btn-contact-sheet-sms" class="btn btn-primary" data-i18n="contactSheet.smsSelected">💬 Text Selected</button>
       </div>
       <!-- 📒 the address book (2026-12-15, the owner: "When I try to sms people, the system adds the country code to the
            phone numbers, this breaks the connection with my address book. I would also like to match the names in my
@@ -2950,6 +2941,21 @@
       <p class="player-stats-note" data-i18n="fargo.enabledHint">Looks up players on FargoRate.com's public player search (no account needed) so you can link a player's real Fargo ID and compare it to this app's own local rating. This uses an unofficial public lookup, not an official FargoRate service.</p>
     </details>
   </section>
+
+  <!-- The tools first (2026-12-15, the owner: "I need the contact sheet controls at the top of the window" - they came
+       after the list since B6 of the signed-in night test, 2026-12-09), 💬 writing to the players at their head; then
+       🔎 Find right over the list, the ticked count between them. More… keeps the bulk actions folded.
+       Find (2026-12-08, the owner: "add a find in my contact players one by one" - js/app.js contactSheetFindApply):
+       the rows shown narrowed as it's typed - a name, an email or a phone; with 🏛 Show too; ✅ Select All picks the
+       rows shown -->
+  <div class="row contact-sheet-find-row" id="contact-sheet-find-row">
+    <label for="contact-sheet-find" class="contact-sheet-find-label" data-i18n="contactSheet.find">🔎 Find</label>
+    <input type="search" id="contact-sheet-find" maxlength="100" autocomplete="off" spellcheck="false" autocapitalize="none" enterkeyhint="search" data-i18n-placeholder="contactSheet.findPlaceholder" placeholder="Name, email or phone" aria-describedby="contact-sheet-find-count">
+    <p id="contact-sheet-find-count" class="player-stats-note contact-sheet-find-count" aria-live="polite"></p>
+  </div>
+  <p id="contact-sheet-selected-summary" class="player-stats-note"></p>
+  <ul id="contact-sheet-list" class="contact-sheet-list"></ul>
+
 
   <div id="fargo-search-overlay" class="confirm-modal-overlay hidden">
     <div class="confirm-modal-card">
@@ -3872,41 +3878,41 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
 
 <div id="day-report-print-view" class="hidden"></div>
 
-<script src="js/analytics.js?v=20261215d"></script>
-<script src="js/pairing.js?v=20261215d"></script>
-<script src="js/big-store.js?v=20261215d"></script>
-<script src="js/cloud-sync.js?v=20261215d"></script>
-<script src="js/mp4-clip.js?v=20261215d"></script>
-<script src="js/recording-consent.js?v=20261215d"></script>
-<script src="js/local-recorder.js?v=20261215d"></script>
-<script src="js/lib/pool-day.js?v=20261215d"></script>
-<script src="js/lib/race-math.js?v=20261215d"></script>
-<script src="js/lib/leaderboard-methods.js?v=20261215d"></script>
-<script src="js/lib/pdf-images.js?v=20261215d"></script>
-<script src="js/lib/history-charts.js?v=20261215d"></script>
-<script src="js/lib/handicaps.js?v=20261215d"></script>
-<script src="js/lib/brackets.js?v=20261215d"></script>
-<script src="js/lib/league.js?v=20261215d"></script>
-<script src="js/lib/events.js?v=20261215d"></script>
-<script src="js/lib/chips.js?v=20261215d"></script>
-<script src="js/lib/highlights.js?v=20261215d"></script>
-<script src="js/lib/score-bug.js?v=20261215d"></script>
-<script src="js/lib/payouts.js?v=20261215d"></script>
-<script src="js/lib/night-timeline.js?v=20261215d"></script>
-<script src="js/lib/day-races.js?v=20261215d"></script>
-<script src="js/night-map.js?v=20261215d"></script>
-<script src="js/night-braid.js?v=20261215d"></script>
-<script src="js/night-play.js?v=20261215d"></script>
+<script src="js/analytics.js?v=20261215e"></script>
+<script src="js/pairing.js?v=20261215e"></script>
+<script src="js/big-store.js?v=20261215e"></script>
+<script src="js/cloud-sync.js?v=20261215e"></script>
+<script src="js/mp4-clip.js?v=20261215e"></script>
+<script src="js/recording-consent.js?v=20261215e"></script>
+<script src="js/local-recorder.js?v=20261215e"></script>
+<script src="js/lib/pool-day.js?v=20261215e"></script>
+<script src="js/lib/race-math.js?v=20261215e"></script>
+<script src="js/lib/leaderboard-methods.js?v=20261215e"></script>
+<script src="js/lib/pdf-images.js?v=20261215e"></script>
+<script src="js/lib/history-charts.js?v=20261215e"></script>
+<script src="js/lib/handicaps.js?v=20261215e"></script>
+<script src="js/lib/brackets.js?v=20261215e"></script>
+<script src="js/lib/league.js?v=20261215e"></script>
+<script src="js/lib/events.js?v=20261215e"></script>
+<script src="js/lib/chips.js?v=20261215e"></script>
+<script src="js/lib/highlights.js?v=20261215e"></script>
+<script src="js/lib/score-bug.js?v=20261215e"></script>
+<script src="js/lib/payouts.js?v=20261215e"></script>
+<script src="js/lib/night-timeline.js?v=20261215e"></script>
+<script src="js/lib/day-races.js?v=20261215e"></script>
+<script src="js/night-map.js?v=20261215e"></script>
+<script src="js/night-braid.js?v=20261215e"></script>
+<script src="js/night-play.js?v=20261215e"></script>
 <script src="js/lib/name-lookalikes.js?v=20261209a8"></script>
-<script src="js/lib/address-book.js?v=20261215d"></script>
+<script src="js/lib/address-book.js?v=20261215e"></script>
 <script src="js/lib/rating.js?v=20261207rating1"></script>
-<script src="js/app.js?v=20261215d"></script>
-<script src="js/camera-client.js?v=20261215d"></script>
-<script src="js/voice.js?v=20261215d"></script>
+<script src="js/app.js?v=20261215e"></script>
+<script src="js/camera-client.js?v=20261215e"></script>
+<script src="js/voice.js?v=20261215e"></script>
 <script>
   // The app opens with no network (sw.js, P21) - on http(s) only, not in the iOS app
   if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol) && !(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) {
-    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261215d").catch(function () {}); });
+    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261215e").catch(function () {}); });
   }
 </script>
 </body>

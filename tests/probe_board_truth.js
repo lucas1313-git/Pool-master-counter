@@ -273,11 +273,12 @@ async function signUpConfirmed(email, name) {
       const page = document.getElementById("view-contact-sheet-page");
       const order = [...page.children].map((n) => n.id || n.className);
       const more = document.getElementById("contact-sheet-more");
-      return { findFirst: order.indexOf("contact-sheet-find-row") < order.indexOf("contact-sheet-controls-panel") && order.indexOf("contact-sheet-list") < order.indexOf("contact-sheet-controls-panel"),
+      // (2026-12-15, the owner: "I need the contact sheet controls at the top of the window": the tools, then 🔎 Find and the list)
+      return { findFirst: order.indexOf("contact-sheet-controls-panel") < order.indexOf("contact-sheet-find-row") && order.indexOf("contact-sheet-find-row") < order.indexOf("contact-sheet-list"),
         ids: document.querySelectorAll("#contact-sheet-list .contact-sheet-id-input").length, mergeInMore: !!(more && more.contains(document.getElementById("btn-contact-sheet-merge-selected"))),
         merge: document.getElementById("btn-contact-sheet-merge-selected").textContent.trim() };
     });
-    check("B6: 🔎 Find and the list first, the bulk actions under More…, no ID column; merge says “" + layout.merge + "”", layout.findFirst && layout.ids === 0 && layout.mergeInMore && /pick 2/.test(layout.merge) && /0 selected/.test(layout.merge), layout);
+    check("B6: the tools at the top, then 🔎 Find right over the list, the bulk actions under More…, no ID column; merge says “" + layout.merge + "”", layout.findFirst && layout.ids === 0 && layout.mergeInMore && /pick 2/.test(layout.merge) && /0 selected/.test(layout.merge), layout);
     await o1.evaluate(() => { const li = [...document.querySelectorAll("#contact-sheet-list li.contact-sheet-row")].find((x) => x.dataset.name === "Bob"); li.querySelector("input[type=checkbox]").click(); });
     const merge1 = await o1.evaluate(() => document.getElementById("btn-contact-sheet-merge-selected").textContent.trim());
     check("...one ticked: “" + merge1 + "”", /1 selected/.test(merge1), merge1);

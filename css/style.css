@@ -15964,3 +15964,13 @@ body.bar-mode .player-panel.card-v2 .bar-guest-tag {
   font-size: 0.9rem;
   overflow-wrap: anywhere;
 }
+
+/* 💬 the 📇 Contact sheet's writing tools, at the head of its controls (index.html #contact-sheet-write) */
+.contact-sheet-write {
+  padding-bottom: 12px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.contact-sheet-write .contact-sheet-sms-text-field {
+  margin-top: 0;
+}
