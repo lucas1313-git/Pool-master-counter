@@ -5253,5 +5253,10 @@
   "addressBook.dropButton": "🧹 喺已儲存嘅號碼度刪走",
   "addressBook.dropConfirm": "將 {{n}} 個已儲存號碼嘅國家區號 {{code}} 刪走？例如 {{example}} 會變成 {{after}}。其他國家嘅號碼唔會改。",
   "addressBook.dropDone": "已刪走 {{n}} 個號碼嘅國家區號。",
-  "addressBook.dropNone": "冇已儲存嘅號碼係以國家區號 {{code}} 開頭。"
+  "addressBook.dropNone": "冇已儲存嘅號碼係以國家區號 {{code}} 開頭。",
+  "contactSheet.smsTextLabel": "💬 短訊內容",
+  "contactSheet.smsTextPlaceholder": "喺呢度寫你嘅訊息 - 撳「發短訊畀已揀嘅人」嗰陣已經喺「訊息」入面",
+  "contactSheet.smsPartsTitle": "💬 {{n}}個人：{{parts}} 個短訊",
+  "contactSheet.smsPartsIntro": "每個短訊最多 {{max}} 個人。逐個部分撳：「訊息」會開啟，入面已經有嗰部分嘅人同你嘅訊息 - 傳送之後返嚟，再撳下一個。",
+  "contactSheet.smsPartButton": "短訊 {{i}} / {{parts}} · {{count}} 個人"
 }

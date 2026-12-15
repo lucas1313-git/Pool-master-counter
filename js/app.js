@@ -39887,7 +39887,10 @@
       setPlayerContact(name, { phone: phoneInput.value.trim() });
       redrawReport();
     });
-    fields.appendChild(contactSheetFieldWrap("contactSheet.phone", phoneInput));
+    // (📞 wide enough for the whole number - css .contact-sheet-phone-field)
+    var phoneField = contactSheetFieldWrap("contactSheet.phone", phoneInput);
+    phoneField.className = "contact-sheet-phone-field";
+    fields.appendChild(phoneField);
     // (🔔 report: it needs an email or a phone - drawn again when one is typed)
     var reportWrap = contactSheetReportToggle(name);
     var redrawReport = function () {
@@ -46186,7 +46189,7 @@
     }
     if (toastParts.length) showToast(toastParts.join(" "));
     if (method === "sms") {
-      window.location.href = smsGroupHref(withChannel.map(textNumberFor));
+      sendTextTo(withChannel, smsDraft());
       return;
     }
     var to = withChannel
@@ -46446,14 +46449,73 @@
   // `sms:a,b` with each number %-encoded is read as one odd number, or only its first, by iPhone, iPad and Mac
   // Messages and by most Android apps. The numbers go as digits (a leading + kept); Apple's Messages takes several as
   // `sms://open?addresses=a,b`, Android's apps as `sms:a;b`, anything else `sms:a,b`.
-  function smsGroupHref(phones) {
+  // (body: the message already written - 2026-12-15 - after "&" for Apple's Messages, "?" for the others)
+  function smsGroupHref(phones, body) {
     var nums = phones.map(function (ph) {
       var raw = String(ph || "").trim(), digits = raw.replace(/\D/g, "");
       return (raw.charAt(0) === "+" ? "+" : "") + digits;
     }).filter(function (n) { return n.replace(/\D/g, "").length >= 3; });
-    var ua = navigator.userAgent || "";
-    if (nums.length > 1 && /iPhone|iPad|iPod|Macintosh/.test(ua)) return "sms://open?addresses=" + nums.join(",");
-    return "sms:" + nums.join(/Android/.test(ua) ? ";" : ",");
+    var ua = navigator.userAgent || "", apple = /iPhone|iPad|iPod|Macintosh/.test(ua);
+    var text = body ? "body=" + encodeURIComponent(body) : "";
+    if (nums.length > 1 && apple) return "sms://open?addresses=" + nums.join(",") + (text ? "&" + text : "");
+    return "sms:" + nums.join(/Android/.test(ua) ? ";" : ",") + (text ? (apple ? "&" : "?") + text : "");
+  }
+
+  // ---- 💬 A text written here, sent in parts (2026-12-15, the owner: "I need to be able to send the sms in parts,
+  // never more than 9 phones, so if there are 12 people, send 2 sms to 6 person. I would also like to be able to
+  // write the sms text in the contact sheet") ----
+  // The message typed on the 📇 Contact sheet (kept on this device while it's being written - SMS_DRAFT_KEY) goes into
+  // Messages with the numbers. Nine people or fewer: one text, straight to Messages. More: as few texts as hold them at
+  // nine each, the people spread evenly (12 → 6 + 6) - a sheet with a button for each part, which opens Messages with
+  // that part's people and the message, and is marked once opened. The day report by text goes the same way.
+  var SMS_MAX_PEOPLE = 9;
+  var SMS_DRAFT_KEY = "poolMasterCounter.smsDraft.v1";
+  function smsDraft() {
+    var box = document.getElementById("contact-sheet-sms-text");
+    return box ? box.value.replace(/\s+$/, "") : "";
+  }
+  function sendTextTo(names, body) {
+    var lib = addressBookLib();
+    var parts = lib ? lib.inParts(names, SMS_MAX_PEOPLE) : [names];
+    if (parts.length <= 1) {
+      window.location.href = smsGroupHref(names.map(textNumberFor), body);
+      return;
+    }
+    var overlay = document.createElement("div");
+    overlay.className = "confirm-modal-overlay address-book-overlay sms-parts-overlay";
+    var card = document.createElement("div");
+    card.className = "confirm-modal-card";
+    card.setAttribute("role", "dialog");
+    card.setAttribute("aria-modal", "true");
+    var close = function () { if (overlay.parentNode) overlay.parentNode.removeChild(overlay); };
+    var el = function (tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
+    card.appendChild(el("h3", "confirm-modal-title", T("contactSheet.smsPartsTitle", { n: names.length, parts: parts.length })));
+    card.appendChild(el("p", "player-stats-note", T("contactSheet.smsPartsIntro", { max: SMS_MAX_PEOPLE })));
+    if (body) card.appendChild(el("p", "sms-parts-message", body.length > 240 ? body.slice(0, 240) + "…" : body));
+    parts.forEach(function (part, i) {
+      var b = el("button", "btn btn-primary sms-part-btn");
+      b.type = "button";
+      b.appendChild(el("span", "sms-part-title", T("contactSheet.smsPartButton", { i: i + 1, parts: parts.length, count: part.length })));
+      b.appendChild(el("span", "sms-part-names", part.join(", ")));
+      b.addEventListener("click", function () {
+        b.classList.add("is-opened");
+        b.classList.remove("btn-primary");
+        b.classList.add("btn-ghost");
+        b.querySelector(".sms-part-title").textContent = "✓ " + T("contactSheet.smsPartButton", { i: i + 1, parts: parts.length, count: part.length });
+        window.location.href = smsGroupHref(part.map(textNumberFor), body);
+      });
+      card.appendChild(b);
+    });
+    var foot = el("div", "confirm-modal-actions");
+    var done = el("button", "btn btn-ghost", T("common.close"));
+    done.type = "button";
+    done.addEventListener("click", close);
+    foot.appendChild(done);
+    card.appendChild(foot);
+    overlay.appendChild(card);
+    overlay.addEventListener("click", function (e) { if (e.target === overlay) close(); });
+    overlay.addEventListener("keydown", function (e) { if (e.key === "Escape") close(); });
+    document.body.appendChild(overlay);
   }
 
   // Flexible parser for a contacts JSON import: accepts our own export
@@ -56247,13 +56309,11 @@
     commitLeaderboardSnapshot();
     trackDayReportShared("sms");
     function openSmsCompose() {
-      var to = reportOptedInContacts("sms")
-        .map(function (c) {
-          // (📒 as the address book has it, or without this device's country code - textNumberFor)
-          return encodeURIComponent(textNumberFor(c.name) || c.contact.phone);
-        })
-        .join(",");
-      window.location.href = "sms:" + to + "&body=" + encodeURIComponent(text);
+      // (📒 the numbers as the address book has them, or without this device's country code - textNumberFor; 💬 nine
+      // people at most to a text, in parts beyond - sendTextTo)
+      var people = reportOptedInContacts("sms").map(function (c) { return c.name; });
+      if (!people.length) { window.location.href = "sms:&body=" + encodeURIComponent(text); return; }
+      sendTextTo(people, text);
     }
     if (dayReportAttachBackupCheckbox.checked || dayReportAttachColorfulCheckbox.checked) {
       shareReportWithAttachments(text, openSmsCompose);
@@ -56629,6 +56689,17 @@
   // 📒 the address book: the players matched to it, and the country code texts leave out
   document.getElementById("btn-contact-sheet-address-book").addEventListener("click", openAddressBookMatch);
   document.getElementById("btn-contact-sheet-drop-code").addEventListener("click", dropHomeCodeFromSavedNumbers);
+  // 💬 the message written on the sheet: kept on this device while it's being written
+  (function () {
+    var box = document.getElementById("contact-sheet-sms-text");
+    try { box.value = localStorage.getItem(SMS_DRAFT_KEY) || ""; } catch (e) {}
+    box.addEventListener("input", function () {
+      try {
+        if (box.value) localStorage.setItem(SMS_DRAFT_KEY, box.value);
+        else localStorage.removeItem(SMS_DRAFT_KEY);
+      } catch (e) {}
+    });
+  })();
   document.getElementById("contact-sheet-home-code").addEventListener("change", function (e) {
     try { localStorage.setItem(HOME_CODE_KEY, e.target.value); } catch (err) { noteSaveFailure("country code", err); }
     renderHomeCodePicker();

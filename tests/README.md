@@ -830,6 +830,13 @@ Not part of the app - helpers for testing and for running this machine's own cop
   with no network at all opens all the same; the server back, the new worker takes over
   with its cache whole and the old one goes. Its own file server on 4311:
   `node tests/probe_update_bad_network.js`.
+- **probe_text_parts.js** — 💬 a text written on the 📇 Contact sheet and sent in parts (2026-12-15, "see the whole number
+  in the input ... send the sms in parts, never more than 9 phones, so if there are 12 people, send 2 sms to 6 person
+  ... write the sms text in the contact sheet"): twelve players - every phone box shows its whole number (1180 and
+  820 wide); the message typed on the sheet, kept after a reload; everyone selected: "12 people: 2 texts", each part
+  opening Messages with its six numbers and the message and marked ✓; nine people: one text straight to Messages.
+  The splitting: js/lib/address-book.js inParts (its unit test). Its own file server on 5243:
+  `node tests/probe_text_parts.js [shots]`.
 - **probe_address_book.js** — 📒 the address book (2026-12-15, "the system adds the country code to the phone numbers,
   this breaks the connection with my address book ... match the names in my address book with the names I have in the
   game, if they are not in the address book add them"): an iPad in Canada - 💬 Text Selected sends the numbers without

@@ -81,3 +81,17 @@ test("matching: an entry's numbers come back as the address book wrote them", ()
   assert.deepEqual(A.match([], BOOK), []);
   assert.deepEqual(how(A.match([{ name: "Ann" }], [])), { Ann: "none" });
 });
+
+test("a text in parts: never more than 9 to one, the parts as even as they come", () => {
+  const n = (k) => Array.from({ length: k }, (_, i) => i + 1);
+  const sizes = (k) => A.inParts(n(k), 9).map((p) => p.length);
+  assert.deepEqual(sizes(0), []);
+  assert.deepEqual(sizes(1), [1]);
+  assert.deepEqual(sizes(9), [9]);
+  assert.deepEqual(sizes(10), [5, 5]);
+  assert.deepEqual(sizes(12), [6, 6], "the owner's example: 12 people, 2 texts to 6");
+  assert.deepEqual(sizes(18), [9, 9]);
+  assert.deepEqual(sizes(19), [7, 6, 6]);
+  assert.deepEqual(sizes(20), [7, 7, 6]);
+  assert.deepEqual(A.inParts(n(12), 9).flat(), n(12), "everyone once, in order");
+});

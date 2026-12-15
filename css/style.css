@@ -7153,12 +7153,38 @@ input[type="number"].title-number-input,
   flex-shrink: 0;
 }
 
+/* (boxes side by side, each at least 140px and sharing the row's width - the phone's wider: the whole number shows,
+   "+1 (514) 555-1234" and its like - 2026-12-15, the owner: "I need to see the whole number in the input") */
 .contact-sheet-fields {
   flex: 1;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
   gap: 8px;
   min-width: 0;
+}
+.contact-sheet-fields > * {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+.contact-sheet-fields > .contact-sheet-phone-field {
+  /* (10rem of digits - "+1 (514) 555-1234" takes under 9 - and the box's padding; it grows with the text size) */
+  flex: 1 1 calc(10rem + 28px);
+  min-width: min(100%, calc(10rem + 28px));
+}
+.contact-sheet-fields .contact-sheet-phone-field input {
+  font-variant-numeric: tabular-nums;
+}
+/* (🔔 report and 💬 Gets texts: as wide as their words, beside the boxes) */
+.contact-sheet-fields > .contact-sheet-report,
+.contact-sheet-fields > .contact-sheet-texts {
+  flex: 0 1 auto;
+  align-self: flex-end;
+}
+.contact-sheet-fields > label.contact-sheet-texts {
+  flex-direction: row;
+  font-size: 0.95rem;
+  opacity: 1;
 }
 
 .contact-sheet-fields label {
@@ -15900,4 +15926,41 @@ body.bar-mode .player-panel.card-v2 .bar-guest-tag {
 }
 .contact-sheet-texts input[type="checkbox"]:disabled + span {
   color: var(--text-dim);
+}
+
+/* 💬 the text's message on the 📇 Contact sheet, and the sheet of its parts (js/app.js sendTextTo) */
+.contact-sheet-sms-text-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 4px 0 8px;
+  font-weight: 600;
+}
+.contact-sheet-sms-text-field textarea {
+  font-weight: 400;
+  margin-bottom: 0;
+}
+.sms-parts-message {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.25);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.sms-part-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+  min-height: 56px;
+}
+.sms-part-title {
+  font-weight: 800;
+}
+.sms-part-names {
+  font-weight: 400;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
 }

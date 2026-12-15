@@ -5253,5 +5253,10 @@
   "addressBook.dropButton": "🧹 Quitarlo de los números guardados",
   "addressBook.dropConfirm": "¿Quitar el prefijo {{code}} de {{n}} números guardados? Por ejemplo, {{example}} pasa a ser {{after}}. Los números de otros países se quedan como están.",
   "addressBook.dropDone": "Prefijo quitado de {{n}} números.",
-  "addressBook.dropNone": "Ningún número guardado empieza por el prefijo {{code}}."
+  "addressBook.dropNone": "Ningún número guardado empieza por el prefijo {{code}}.",
+  "contactSheet.smsTextLabel": "💬 El mensaje del SMS",
+  "contactSheet.smsTextPlaceholder": "Escribe tu mensaje aquí: ya estará en Mensajes cuando toques Enviar SMS a la selección",
+  "contactSheet.smsPartsTitle": "💬 {{n}} personas: {{parts}} SMS",
+  "contactSheet.smsPartsIntro": "Nunca más de {{max}} personas por SMS. Toca cada parte: Mensajes se abre con sus personas y tu mensaje; envíalo, vuelve y toca la siguiente.",
+  "contactSheet.smsPartButton": "SMS {{i}} de {{parts}} · {{count}} personas"
 }

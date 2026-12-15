@@ -5253,5 +5253,10 @@
   "addressBook.dropButton": "🧹 L'enlever des numéros enregistrés",
   "addressBook.dropConfirm": "Enlever l'indicatif {{code}} de {{n}} numéros enregistrés ? Par exemple {{example}} devient {{after}}. Les numéros d'autres pays restent tels quels.",
   "addressBook.dropDone": "Indicatif enlevé de {{n}} numéros.",
-  "addressBook.dropNone": "Aucun numéro enregistré ne commence par l'indicatif {{code}}."
+  "addressBook.dropNone": "Aucun numéro enregistré ne commence par l'indicatif {{code}}.",
+  "contactSheet.smsTextLabel": "💬 Le message du SMS",
+  "contactSheet.smsTextPlaceholder": "Écrivez votre message ici - il est déjà dans Messages quand vous touchez SMS à la sélection",
+  "contactSheet.smsPartsTitle": "💬 {{n}} personnes : {{parts}} SMS",
+  "contactSheet.smsPartsIntro": "Jamais plus de {{max}} personnes par SMS. Touchez chaque partie : Messages s'ouvre avec ses destinataires et votre message - envoyez, revenez, puis touchez la suivante.",
+  "contactSheet.smsPartButton": "SMS {{i}} sur {{parts}} · {{count}} personnes"
 }

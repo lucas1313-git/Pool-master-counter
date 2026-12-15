@@ -152,7 +152,22 @@
     return out;
   }
 
-  var api = { homeCode: homeCode, forTexting: forTexting, match: match, fold: fold, samePhone: samePhone, isCode: isCode, codes: function () { return Object.keys(TRUNK); } };
+  // a list in as few parts as hold it at `max` each, the parts as even as they come: 12 at 9 → 6 + 6, 20 → 7 + 7 + 6
+  // (2026-12-15, the owner: "send the sms in parts, never more than 9 phones, so if there are 12 people, send 2 sms
+  // to 6 person")
+  function inParts(items, max) {
+    var list = Array.isArray(items) ? items : [], cap = Math.max(1, Math.floor(max) || 1);
+    if (!list.length) return [];
+    var count = Math.ceil(list.length / cap), base = Math.floor(list.length / count), extra = list.length % count, out = [], at = 0;
+    for (var i = 0; i < count; i++) {
+      var size = base + (i < extra ? 1 : 0);
+      out.push(list.slice(at, at + size));
+      at += size;
+    }
+    return out;
+  }
+
+  var api = { homeCode: homeCode, forTexting: forTexting, match: match, fold: fold, samePhone: samePhone, isCode: isCode, inParts: inParts, codes: function () { return Object.keys(TRUNK); } };
   root.PMCLib = root.PMCLib || {};
   root.PMCLib.addressBook = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;

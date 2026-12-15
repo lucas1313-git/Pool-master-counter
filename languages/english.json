@@ -5253,5 +5253,10 @@
   "addressBook.dropButton": "🧹 Take it off the saved numbers",
   "addressBook.dropConfirm": "Take the country code {{code}} off {{n}} saved numbers? For example {{example}} becomes {{after}}. Numbers of other countries stay as they are.",
   "addressBook.dropDone": "Country code taken off {{n}} numbers.",
-  "addressBook.dropNone": "No saved number starts with the country code {{code}}."
+  "addressBook.dropNone": "No saved number starts with the country code {{code}}.",
+  "contactSheet.smsTextLabel": "💬 The text's message",
+  "contactSheet.smsTextPlaceholder": "Write your message here - it's already in Messages when you tap Text Selected",
+  "contactSheet.smsPartsTitle": "💬 {{n}} people: {{parts}} texts",
+  "contactSheet.smsPartsIntro": "Never more than {{max}} people to one text. Tap each part: Messages opens with its people and your message - send it, come back, then tap the next.",
+  "contactSheet.smsPartButton": "Text {{i}} of {{parts}} · {{count}} people"
 }
