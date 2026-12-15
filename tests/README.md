@@ -830,6 +830,14 @@ Not part of the app - helpers for testing and for running this machine's own cop
   with no network at all opens all the same; the server back, the new worker takes over
   with its cache whole and the old one goes. Its own file server on 4311:
   `node tests/probe_update_bad_network.js`.
+- **probe_address_book.js** — 📒 the address book (2026-12-15, "the system adds the country code to the phone numbers,
+  this breaks the connection with my address book ... match the names in my address book with the names I have in the
+  game, if they are not in the address book add them"): an iPad in Canada - 💬 Text Selected sends the numbers without
+  +1 (France's keeps +33), "Keep numbers as saved" as saved; 📒 Match with my address book reads a contacts file
+  (.vcf): found by number or name (ticked), a guess to confirm, the ones not in it; the matches kept on the device
+  only and a text then going to the address book's own number; ➕ one contacts file with the missing players; kept
+  after a reload. The rules: js/lib/address-book.js (tests/unit/address-book.test.js). Its own file server on 5242:
+  `node tests/probe_address_book.js [shots]`.
 - **probe_report_preview.js** — 👁 Publish Daily Report › Preview of the message (2026-12-09, "preview the message
   while I'll select compact table or detailed"): three racks, then under Report format the very text the buttons
   send - Table and Compact: 📋 Copy's grid in fixed-width letters, and the plain list Email / Text / Share send

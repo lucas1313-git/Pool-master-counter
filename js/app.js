@@ -40008,6 +40008,7 @@
   }
 
   function renderContactSheetPage() {
+    renderHomeCodePicker(); // (📒 the country code texts leave out)
     var names = contactSheetShownNames();
     contactSheetRosterLoad(false); // (📇 B6: the roster's emails and phones - drawn again once read)
     // Drop selections for anyone no longer in the list (e.g. after a
@@ -46106,7 +46107,7 @@
     if (method === "sms") {
       var rawNumbers = withChannel
         .map(function (n) {
-          return contactForSending(n).phone;
+          return textNumberFor(n);
         })
         .join(", ");
       if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -46116,7 +46117,7 @@
     }
     if (toastParts.length) showToast(toastParts.join(" "));
     if (method === "sms") {
-      window.location.href = smsGroupHref(withChannel.map(function (n) { return contactForSending(n).phone; }));
+      window.location.href = smsGroupHref(withChannel.map(textNumberFor));
       return;
     }
     var to = withChannel
@@ -46125,6 +46126,227 @@
       })
       .join(",");
     window.location.href = "mailto:" + to;
+  }
+
+  // ---- 📒 The address book (2026-12-15, the owner: "When I try to sms people, the system adds the country code to
+  // the phone numbers, this breaks the connection with my address book. I would also like to match the names in my
+  // address book with the names I have in the game, if they are not in the address book add them") ----
+  // A text goes to the number as the address book writes it when the player is matched to an entry (📒 Match with
+  // my address book - the matches kept on this device only: ADDRESS_BOOK_LINKS_KEY, never in a Club nor a backup);
+  // otherwise to the saved number without this device's own country code (HOME_CODE_KEY: "auto" - worked out from
+  // the device's region - a code picked, or "off": numbers as saved). js/lib/address-book.js has the rules.
+  var HOME_CODE_KEY = "poolMasterCounter.homeCallingCode.v1";
+  var ADDRESS_BOOK_LINKS_KEY = "poolMasterCounter.addressBookLinks.v1";
+  function addressBookLib() { return window.PMCLib && window.PMCLib.addressBook; }
+  function homeCodeSetting() {
+    var v = "auto";
+    try { v = localStorage.getItem(HOME_CODE_KEY) || "auto"; } catch (e) {}
+    return v === "off" || v === "auto" || (addressBookLib() && addressBookLib().isCode(v)) ? v : "auto";
+  }
+  function homeCodeAuto() {
+    var lib = addressBookLib(), zone = "";
+    try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) {}
+    return lib ? lib.homeCode(navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || ""], zone, activeLanguageCode) : "";
+  }
+  // the code numbers are stripped of ("" - none: as saved)
+  function homeCallingCode() {
+    var v = homeCodeSetting();
+    return v === "off" ? "" : v === "auto" ? homeCodeAuto() : v;
+  }
+  function loadAddressBookLinks() {
+    var v = null;
+    try { v = JSON.parse(localStorage.getItem(ADDRESS_BOOK_LINKS_KEY) || "null"); } catch (e) { v = null; }
+    var out = {};
+    if (v && typeof v === "object" && !Array.isArray(v)) {
+      Object.keys(v).forEach(function (k) {
+        var e = v[k];
+        if (/^(__proto__|constructor|prototype)$/.test(k) || !e || typeof e !== "object") return;
+        out[k] = { name: String(e.name || "").slice(0, 120), phone: String(e.phone || "").slice(0, 40), email: String(e.email || "").slice(0, 254) };
+      });
+    }
+    return out;
+  }
+  var ADDRESS_BOOK_LINKS = loadAddressBookLinks();
+  function addressBookLinkFor(name) {
+    var k = normalizeNameKey(name);
+    return Object.prototype.hasOwnProperty.call(ADDRESS_BOOK_LINKS, k) ? ADDRESS_BOOK_LINKS[k] : null;
+  }
+  function saveAddressBookLinks() {
+    try { localStorage.setItem(ADDRESS_BOOK_LINKS_KEY, JSON.stringify(ADDRESS_BOOK_LINKS)); } catch (e) { noteSaveFailure("address book matches", e); }
+  }
+  // the number a text to this player goes to
+  function textNumberFor(name) {
+    var lib = addressBookLib(), link = addressBookLinkFor(name), saved = contactForSending(name).phone;
+    if (!lib) return saved;
+    if (link && link.phone) return lib.forTexting(link.phone, ""); // (as the address book has it, digit for digit)
+    return lib.forTexting(saved, homeCallingCode());
+  }
+  function renderHomeCodePicker() {
+    var pick = document.getElementById("contact-sheet-home-code");
+    if (!pick || !addressBookLib()) return;
+    var auto = homeCodeAuto(), now = homeCodeSetting();
+    pick.textContent = "";
+    var add = function (value, text) { var o = document.createElement("option"); o.value = value; o.textContent = text; pick.appendChild(o); };
+    add("auto", auto ? T("addressBook.codeAuto", { code: "+" + auto }) : T("addressBook.codeAutoNone"));
+    ["1", "33", "34", "44", "52", "63", "852", "32", "41", "49", "39", "61"].forEach(function (c) { add(c, "+" + c); });
+    if (now !== "auto" && now !== "off" && !pick.querySelector('option[value="' + now + '"]')) add(now, "+" + now);
+    add("off", T("addressBook.codeOff"));
+    pick.value = now;
+  }
+
+  // 📒 Match with my address book: the address book read - picked with the device's own picker where the browser has
+  // one (navigator.contacts), else from a contacts file exported from it (.vcf) - then each player beside the entry
+  // found for them: the same name, the same number or address, or a guess to confirm. The ticked ones are kept (a
+  // text then goes to the address book's own number); the players it doesn't have go into one contacts file to add.
+  function addressBookPlayers() {
+    return contactSheetShownNames().map(function (name) {
+      var c = contactWithClub(name), mine = getPlayerContact(name);
+      return { name: name, phone: c.phone, email: c.email, nickname: mine.nickname || "" };
+    });
+  }
+  function openAddressBookMatch() {
+    var lib = addressBookLib();
+    if (!lib) return;
+    var overlay = document.createElement("div");
+    overlay.className = "confirm-modal-overlay address-book-overlay";
+    var card = document.createElement("div");
+    card.className = "confirm-modal-card";
+    card.setAttribute("role", "dialog");
+    card.setAttribute("aria-modal", "true");
+    var close = function () { if (overlay.parentNode) overlay.parentNode.removeChild(overlay); };
+    var el = function (tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
+    var button = function (cls, text, run) { var b = el("button", "btn " + cls, text); b.type = "button"; b.addEventListener("click", run); return b; };
+    var start = function () {
+      card.textContent = "";
+      card.appendChild(el("h3", "confirm-modal-title", T("addressBook.title")));
+      card.appendChild(el("p", "player-stats-note", T("addressBook.intro")));
+      var actions = el("div", "address-book-ways");
+      var canPick = !!(navigator.contacts && typeof navigator.contacts.select === "function");
+      if (canPick) {
+        actions.appendChild(button("btn-primary", T("addressBook.pick"), function () {
+          navigator.contacts.select(["name", "tel", "email"], { multiple: true }).then(function (list) {
+            var entries = (list || []).map(function (c) { return { name: (c.name || [])[0] || "", phones: c.tel || [], emails: c.email || [] }; });
+            if (entries.length) results(entries);
+          }, function () {});
+        }));
+      }
+      var file = document.createElement("input");
+      file.type = "file";
+      file.accept = ".vcf,text/vcard,text/x-vcard";
+      file.className = "hidden";
+      file.id = "address-book-file-input";
+      file.addEventListener("change", function () {
+        var f = file.files && file.files[0];
+        file.value = "";
+        if (!f) return;
+        var reader = new FileReader();
+        reader.onload = function () {
+          var entries = parseVCardFile(String(reader.result || ""));
+          if (!entries.length) { alertModal(T("contactSheet.noValidContactsInFile")); return; }
+          results(entries);
+        };
+        reader.readAsText(f);
+      });
+      actions.appendChild(button(canPick ? "btn-ghost" : "btn-primary", T("addressBook.file"), function () { file.click(); }));
+      actions.appendChild(file);
+      card.appendChild(actions);
+      card.appendChild(el("p", "player-stats-note", T("addressBook.fileHint")));
+      var foot = el("div", "confirm-modal-actions");
+      foot.appendChild(button("btn-ghost", T("common.cancel"), close));
+      card.appendChild(foot);
+    };
+    var results = function (entries) {
+      var rows = lib.match(addressBookPlayers(), entries);
+      card.textContent = "";
+      card.appendChild(el("h3", "confirm-modal-title", T("addressBook.title")));
+      var boxes = [];
+      var group = function (title, list, checked, describe) {
+        if (!list.length) return;
+        card.appendChild(el("h4", "address-book-group", title + " (" + list.length + ")"));
+        var ul = el("ul", "address-book-list");
+        list.forEach(function (r) {
+          var li = el("li"), lab = el("label", "gs-toggle");
+          if (r.entry) {
+            var box = document.createElement("input");
+            box.type = "checkbox";
+            box.checked = checked;
+            lab.appendChild(box);
+            boxes.push({ box: box, row: r });
+          }
+          var words = el("span", "address-book-words");
+          words.appendChild(el("strong", null, r.name));
+          words.appendChild(el("span", "address-book-detail", describe(r)));
+          lab.appendChild(words);
+          li.appendChild(lab);
+          ul.appendChild(li);
+        });
+        card.appendChild(ul);
+      };
+      var entryWords = function (r) { return "→ " + r.entry.name + (r.entry.phones[0] ? " · " + r.entry.phones[0] : r.entry.emails[0] ? " · " + r.entry.emails[0] : ""); };
+      var found = rows.filter(function (r) { return r.how === "name" || r.how === "contact"; });
+      var guesses = rows.filter(function (r) { return r.how === "guess"; });
+      var missing = rows.filter(function (r) { return r.how === "none"; });
+      card.appendChild(el("p", "player-stats-note", T("addressBook.resultIntro", { entries: entries.length, players: rows.length })));
+      group(T("addressBook.groupFound"), found, true, entryWords);
+      group(T("addressBook.groupGuess"), guesses, false, entryWords);
+      group(T("addressBook.groupMissing"), missing, false, function (r) {
+        var c = contactWithClub(r.name);
+        return c.phone || c.email ? "· " + (c.phone || c.email) : "· " + T("addressBook.nameOnly");
+      });
+      var foot = el("div", "confirm-modal-actions");
+      if (boxes.length) {
+        foot.appendChild(button("btn-primary", T("addressBook.save"), function () {
+          var kept = 0;
+          boxes.forEach(function (b) {
+            var k = normalizeNameKey(b.row.name);
+            if (!b.box.checked) { delete ADDRESS_BOOK_LINKS[k]; return; }
+            ADDRESS_BOOK_LINKS[k] = { name: b.row.entry.name, phone: b.row.entry.phones[0] || "", email: b.row.entry.emails[0] || "" };
+            kept++;
+          });
+          saveAddressBookLinks();
+          showToast(T("addressBook.saved", { n: kept }), "📒 ");
+          // (the players still missing stay on screen, to add)
+          if (!missing.length) close();
+        }));
+      }
+      if (missing.length) {
+        foot.appendChild(button(boxes.length ? "btn-ghost" : "btn-primary", T("addressBook.addMissing", { n: missing.length }), function () {
+          shareAddressBookFile(missing.map(function (r) { return r.name; }));
+        }));
+      }
+      foot.appendChild(button("btn-ghost", T("common.close"), close));
+      card.appendChild(foot);
+      if (missing.length) card.appendChild(el("p", "player-stats-note", T("addressBook.addHint")));
+    };
+    start();
+    overlay.appendChild(card);
+    overlay.addEventListener("click", function (e) { if (e.target === overlay) close(); });
+    overlay.addEventListener("keydown", function (e) { if (e.key === "Escape") close(); });
+    document.body.appendChild(overlay);
+  }
+  // the players the address book doesn't have, as one contacts file to open with it: each with the number a text
+  // would go to (no country code of home - the address book and the texts then say the same) and their address
+  function shareAddressBookFile(names) {
+    var lib = addressBookLib();
+    var text = names.map(function (name) {
+      var c = contactForSending(name), mine = getPlayerContact(name);
+      var lines = ["BEGIN:VCARD", "VERSION:3.0", "FN:" + vCardEscape(name), "N:" + vCardEscape(name) + ";;;;"];
+      if (mine.nickname) lines.push("NICKNAME:" + vCardEscape(mine.nickname));
+      if (c.email) lines.push("EMAIL;TYPE=INTERNET:" + vCardEscape(c.email));
+      if (c.phone) lines.push("TEL;TYPE=CELL:" + vCardEscape(lib ? lib.forTexting(c.phone, homeCallingCode()) : c.phone));
+      lines.push("NOTE:Pool Master Counter player");
+      lines.push("END:VCARD");
+      return lines.join("\r\n");
+    }).join("\r\n");
+    var file = new File([text], "pool-master-counter-players.vcf", { type: "text/vcard" });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      navigator.share({ files: [file] }).catch(function (err) {
+        if (err && err.name === "AbortError") return;
+        downloadFileObject(file);
+      });
+    } else {
+      downloadFileObject(file);
+    }
   }
 
   // One text to several numbers (2026-12-07, the owner: "right now sms selected only send sms to one player"): a plain
@@ -46253,7 +46475,8 @@
         var lines = ["BEGIN:VCARD", "VERSION:3.0", "FN:" + vCardEscape(name), "N:" + vCardEscape(name) + ";;;;"];
         if (c.nickname) lines.push("NICKNAME:" + vCardEscape(c.nickname));
         if (c.email) lines.push("EMAIL;TYPE=INTERNET:" + vCardEscape(c.email));
-        if (c.phone) lines.push("TEL;TYPE=CELL:" + vCardEscape(c.phone));
+        // (📒 the number as a text goes to it - no country code of home: the address book and the texts say the same)
+        if (c.phone) lines.push("TEL;TYPE=CELL:" + vCardEscape(addressBookLib() ? addressBookLib().forTexting(c.phone, homeCallingCode()) : c.phone));
         lines.push("NOTE:Pool Master Counter player");
         lines.push("END:VCARD");
         return lines.join("\r\n");
@@ -46323,6 +46546,7 @@
       var nickname = "";
       var email = "";
       var phone = "";
+      var phones = [], emails = [], mobile = ""; // (📒 every number and address, for the address book's matching)
       block.split("\n").forEach(function (rawLine) {
         var line = rawLine.trim();
         if (!line || /^END:VCARD/i.test(line)) return;
@@ -46338,15 +46562,20 @@
           givenName = vCardUnescape(parts[1] || "");
         } else if (key === "NICKNAME" && !nickname) {
           nickname = vCardUnescape(value.split(",")[0]);
-        } else if (key === "EMAIL" && !email) {
-          email = vCardUnescape(value);
-        } else if (key === "TEL" && !phone) {
-          phone = vCardUnescape(value);
+        } else if (key === "EMAIL" || /^ITEM\d+\.EMAIL$/.test(key)) {
+          if (!email) email = vCardUnescape(value);
+          emails.push(vCardUnescape(value));
+        } else if (key === "TEL" || /^ITEM\d+\.TEL$/.test(key)) {
+          if (!phone) phone = vCardUnescape(value);
+          phones.push(vCardUnescape(value));
+          // (the number a text goes to: the mobile one, when the card says which)
+          if (!mobile && /CELL|IPHONE|MOBILE/i.test(line.slice(0, colonIdx))) mobile = vCardUnescape(value);
         }
       });
       var name = (fn || [givenName, familyName].filter(Boolean).join(" ")).trim();
       if (!name) return;
-      contacts.push({ name: name, nickname: nickname, email: email, phone: phone });
+      if (mobile) phones = [mobile].concat(phones.filter(function (t) { return t !== mobile; }));
+      contacts.push({ name: name, nickname: nickname, email: email, phone: phone, given: givenName, family: familyName, phones: phones, emails: emails });
     });
     return contacts;
   }
@@ -55925,7 +56154,8 @@
     function openSmsCompose() {
       var to = reportOptedInContacts("sms")
         .map(function (c) {
-          return encodeURIComponent(c.contact.phone);
+          // (📒 as the address book has it, or without this device's country code - textNumberFor)
+          return encodeURIComponent(textNumberFor(c.name) || c.contact.phone);
         })
         .join(",");
       window.location.href = "sms:" + to + "&body=" + encodeURIComponent(text);
@@ -56301,6 +56531,12 @@
   });
   btnContactSheetExportJson.addEventListener("click", exportContactsToJson);
   btnContactSheetVcard.addEventListener("click", exportSelectedToAddressBook);
+  // 📒 the address book: the players matched to it, and the country code texts leave out
+  document.getElementById("btn-contact-sheet-address-book").addEventListener("click", openAddressBookMatch);
+  document.getElementById("contact-sheet-home-code").addEventListener("change", function (e) {
+    try { localStorage.setItem(HOME_CODE_KEY, e.target.value); } catch (err) { noteSaveFailure("country code", err); }
+    renderHomeCodePicker();
+  });
   btnContactSheetImportVcard.addEventListener("click", function () {
     contactSheetImportVcardFileInput.click();
   });

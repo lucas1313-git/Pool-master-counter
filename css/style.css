@@ -15827,3 +15827,59 @@ body.bar-mode .player-panel.card-v2 .bar-guest-tag {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* 📒 the address book (js/app.js openAddressBookMatch): its button and the country code on the 📇 Contact sheet, and the
+   sheet - each player beside the entry found for them */
+.address-book-row {
+  align-items: center;
+}
+.address-book-code {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  color: var(--text-dim);
+}
+.address-book-overlay {
+  z-index: 3000;
+}
+.address-book-overlay .confirm-modal-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: left;
+  max-width: 560px;
+  max-height: 85vh;
+  overflow-y: auto;
+}
+.address-book-ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.address-book-group {
+  margin: 6px 0 0;
+  font-size: 1rem;
+}
+.address-book-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+.address-book-list .gs-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.address-book-words {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  min-width: 0;
+}
+.address-book-detail {
+  color: var(--text-dim);
+}

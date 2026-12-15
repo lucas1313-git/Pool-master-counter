@@ -724,7 +724,8 @@ const byName = (list, n) => list.find((p) => p.name === n) || {};
     const smsHref = navs.filter((u) => u.startsWith("sms:")).pop() || "";
     const smsToast = await a1.evaluate(() => document.getElementById("page-toast").textContent);
     check("💬 Text Selected: one text to everyone with a number - Luc (this sheet's) and Moe (Bill's roster's, for its manager) - “" + smsHref + "”; Bob and Kim named as left out",
-      smsHref === "sms://open?addresses=+15550101234,+15550103333" && /Bob/.test(smsToast) && /Kim/.test(smsToast), { smsHref, smsToast, navs });
+      smsHref === "sms://open?addresses=5550101234,5550103333" && // (📒 2026-12-15: without this device's country code - en-US, +1 - tests/probe_address_book.js)
+       /Bob/.test(smsToast) && /Kim/.test(smsToast), { smsHref, smsToast, navs });
     // (a test's Chrome opens one outside app per page - the email from the sheet opened again, Bill's Club picked again)
     const billPicked = async () => {
       await openApp(a1, "#contact-sheet");

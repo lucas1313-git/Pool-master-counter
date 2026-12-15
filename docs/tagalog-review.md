@@ -6,7 +6,7 @@ Some are English on purpose - the app's Taglish keeps a few pool and app words a
 practice, Winner stays, bracket). Keep those where they read naturally; translate the rest.
 Written by `node tests/tagalog_review.js` - run it again after changes.
 
-## Identical to English (292)
+## Identical to English (296)
 
 | Key | English (= Tagalog now) |
 |---|---|
@@ -65,6 +65,11 @@ Written by `node tests/tagalog_review.js` - run it again after changes.
 | `history.skunkWin` | 🦨 Skunk! |
 | `leaderboard.bannerTitle` | 🏆 Hall of Fame 🏆 |
 | `leaderboard.heading` | Leaderboard |
+| `club.joinedLeaderboard` | 🏆 Leaderboard |
+| `manage.allColRating` | Rating |
+| `manage.allColAccount` | Account |
+| `manage.allColContact` | Contact |
+| `manage.allFilterClub` | 🏛 Club |
 | `leaderboard.reasonPoints` | (+ pts) |
 | `leaderboard.shareHeading` | 🏆 Leaderboard — Pool Master Counter |
 | `leaderboard.statRating` | rating |
@@ -113,7 +118,6 @@ Written by `node tests/tagalog_review.js` - run it again after changes.
 | `visualScoring.placementCamera` | CAMERA |
 | `visualScoring.trackingTitle` | Tracking |
 | `visualScoring.lightCameraUnknown` | Camera: - |
-| `visualScoring.matchDefault` | Default |
 | `players.standby` | Standby |
 | `scoreboard.fairRaceTarget` | Race to |
 | `scoreboard.fargoRaceTarget` | Race to · Fargo |
@@ -171,6 +175,7 @@ Written by `node tests/tagalog_review.js` - run it again after changes.
 | `pair.codeLabel` | Pairing code |
 | `rec.signTitle` | 📷 CAMERA IN USE |
 | `board.menu` | Menu |
+| `acctMenu.siteAdmin` | 🛡 Site admin |
 | `board.menuAria` | Menu |
 | `board.menuBack` | ‹ Menu |
 | `board.statusRace` | Race to |
@@ -213,7 +218,6 @@ Written by `node tests/tagalog_review.js` - run it again after changes.
 | `manage.playerPhone` | Phone |
 | `manage.roleManager` | Manager |
 | `manage.roleStarter` | 🎱 Game starter |
-| `manage.allGraveTab` | 🪦 Graveyard |
 | `manage.allOwner` | owner |
 | `manage.allEmailLabel` | Email |
 | `manage.allPhoneLabel` | Phone |
@@ -254,9 +258,7 @@ Written by `node tests/tagalog_review.js` - run it again after changes.
 | `rec.back1m` | ⏪ 1 min |
 | `rec.fwd1m` | 1 min ⏩ |
 | `rec.goLive` | 🔴 Live |
-| `players.cameraSimpleMode` | 🎱 Simple mode |
 | `players.cameraLabs` | 🧪 Labs |
-| `visualScoring.simpleModeOn` | Simple mode |
 | `shotClock.extended` | : extension, +25 s |
 | `voice.section.shotClock` | Shot clock |
 | `nightPlay.timeline` | Timeline |
@@ -302,8 +304,10 @@ Written by `node tests/tagalog_review.js` - run it again after changes.
 | `cloud.codeLabel` | Invite code |
 | `club.lbPickLabel` | 🏛 Club |
 | `club.historyRating` | Rating → |
+| `manage.rosterAccountEmail` | Account: |
+| `acct.lastNightRating` | Rating → |
 
-## Mostly English words (19)
+## Mostly English words (18)
 
 | Key | English | Tagalog now |
 |---|---|---|
@@ -312,7 +316,6 @@ Written by `node tests/tagalog_review.js` - run it again after changes.
 | `ballsLeft.keypadHint` | Number pad: type it, Enter = OK | Number pad: i-type, Enter = OK |
 | `payouts.sidePotPlaceholder` | e.g. Break and run | hal. Break and run |
 | `playerPage.clubTeamWinRate` | Team win rate | Win rate ng team |
-| `visualScoring.lightRecognitionOff` | Camera recognition: off | Camera recognition: naka-off |
 | `cameraWizard.remoteViewerHeading` | Camera Setup (Remote) | Setup ng Camera (Remote) |
 | `scoreboard.gameModeAria` | Rotation on or off | Rotation on o off |
 | `wizard.formatTournament` | 🏆 Tournament Elimination — bracket-style knockout | 🏆 Tournament Elimination — bracket-style na knockout |
