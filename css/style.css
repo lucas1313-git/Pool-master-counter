@@ -7175,11 +7175,39 @@ input[type="number"].title-number-input,
 .contact-sheet-fields .contact-sheet-phone-field input {
   font-variant-numeric: tabular-nums;
 }
-/* (🔔 report and 💬 Gets texts: as wide as their words, beside the boxes) */
+/* (🔔 report and 💬 Gets texts: as wide as their words, beside the boxes and level with them - set down by the height
+   of a box's caption, so the button, the tick and the boxes share one line whatever else is in the row. 2026-12-16,
+   the owner, of a row with FargoRate on: "The UI is ugly, what are these buttons not aligned" - they sat at the row's
+   foot, under a FargoRate block squeezed into a column.) */
+.contact-sheet-fields label > span {
+  line-height: 1.2;
+}
 .contact-sheet-fields > .contact-sheet-report,
 .contact-sheet-fields > .contact-sheet-texts {
   flex: 0 1 auto;
-  align-self: flex-end;
+  align-self: flex-start;
+  margin-top: calc(0.72rem * 1.2 + 2px);
+  min-height: 44px;
+}
+/* (the row's own tick, its › and its 🗑: level with the boxes too, not with their captions) */
+.contact-sheet-row > input[type="checkbox"] {
+  margin-top: calc(0.72rem * 1.2 + 2px + 12px);
+}
+.contact-sheet-row > .player-link-icon,
+.contact-sheet-row > .contact-sheet-remove-btn {
+  margin-top: calc(0.72rem * 1.2 + 2px);
+  align-self: flex-start;
+}
+.contact-sheet-row > .player-link-icon {
+  margin-top: calc(0.72rem * 1.2 + 2px + 8px);
+}
+.contact-sheet-texts input[type="checkbox"] {
+  margin-top: 0;
+}
+/* (FargoRate: a line of its own under the boxes, its status, 🔎 Find and the ID link side by side - as it was in the
+   grid this row used to be) */
+.contact-sheet-fields > .contact-sheet-fargo-field {
+  flex: 1 1 100%;
 }
 .contact-sheet-fields > label.contact-sheet-texts {
   flex-direction: row;
