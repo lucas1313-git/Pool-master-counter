@@ -5244,5 +5244,10 @@
   "addressBook.save": "Use the address book's numbers",
   "addressBook.saved": "Matched: {{n}}. Their texts now go to your address book's own numbers.",
   "addressBook.addMissing": "➕ Add these {{n}} to my address book",
-  "addressBook.addHint": "Adding makes one contacts file with those players: choose Contacts in the share sheet (or open the file), then Add All Contacts."
+  "addressBook.addHint": "Adding makes one contacts file with those players: choose Contacts in the share sheet (or open the file), then Add All Contacts.",
+  "contactSheet.textsToggle": "💬 Gets texts",
+  "contactSheet.textsAria": "{{name}} is registered to receive texts",
+  "contactSheet.textsNeedsPhone": "add a phone number first",
+  "contactSheet.skippedTextsOff": "Not registered for texts, skipped: {{names}}.",
+  "contactSheet.noneGetTexts": "None of the selected players is registered to receive texts."
 }

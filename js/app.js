@@ -23953,6 +23953,9 @@
       reportOptIn: patch.reportOptIn !== undefined ? !!patch.reportOptIn : !!existing.reportOptIn,
       // (said yes to being in ✨ Tonight's highlights reels - P35)
       highlightsOk: patch.highlightsOk !== undefined ? !!patch.highlightsOk : !!existing.highlightsOk,
+      // (💬 not registered to receive texts - the 📇 Contact sheet's "Gets texts" box unticked: 💬 Text Selected and
+      // the texted day report leave them out. Kept as the "off": a contact from before the box gets texts, as then.)
+      textsOff: patch.textsOff !== undefined ? !!patch.textsOff : !!existing.textsOff,
       notifyMethod: patch.notifyMethod !== undefined ? patch.notifyMethod : existing.notifyMethod || "email",
       // This player's linked real-world FargoRate identity (see the
       // FargoRate lookups section above) - "" fargoId means unlinked.
@@ -24262,6 +24265,7 @@
         clubTeam: tc.clubTeam || sc.clubTeam || "",
         reportOptIn: !!(tc.reportOptIn || sc.reportOptIn),
         highlightsOk: !!(tc.highlightsOk || sc.highlightsOk),
+        textsOff: !!(tc.textsOff || sc.textsOff), // (either said no texts: none)
         notifyMethod: tc.notifyMethod || sc.notifyMethod || "email",
         fargoId: fargoSide ? fargoSide.fargoId : "",
         fargoName: fargoSide ? fargoSide.fargoName : "",
@@ -24583,7 +24587,7 @@
         if (!entry.contact || !entry.contact.reportOptIn || entry.linked) return false;
         if (isPlayerGraveyarded(entry.name)) return false;
         var entryMethod = entry.contact.notifyMethod || "email";
-        if (method === "sms") return entryMethod === "sms" && entry.contact.phone;
+        if (method === "sms") return entryMethod === "sms" && entry.contact.phone && !entry.contact.textsOff; // (💬 registered for texts)
         return entryMethod !== "sms" && entry.contact.email;
       });
   }
@@ -39874,6 +39878,16 @@
       reportWrap = fresh;
     };
     fields.appendChild(reportWrap);
+    // (💬 Gets texts: registered to receive them - it needs a phone, so it's drawn again with the report's toggle)
+    var textsWrap = contactSheetTextsToggle(name);
+    var redrawReportOnly = redrawReport;
+    redrawReport = function () {
+      redrawReportOnly();
+      var freshTexts = contactSheetTextsToggle(name);
+      textsWrap.parentNode.replaceChild(freshTexts, textsWrap);
+      textsWrap = freshTexts;
+    };
+    fields.appendChild(textsWrap);
 
     if (fargoEnabled) fields.appendChild(buildFargoContactField(name, contact));
 
@@ -39902,6 +39916,38 @@
   // popup): a player of this device's Club linked to an account - the Club's server keeps it (POST .../players/:id/update
   // { reportEmail }, the Club's admins; the player's own choice to say no is theirs); anyone else - this device's
   // contact flag, as before (it needs their email or phone: the report goes by one of them).
+  // 💬 Gets texts (2026-12-15, the owner: "I also need a registered to receive sms checkmark so I can choose who would
+  // get a text when I select everyone, people that are not to receive it would not get one"): a box on each 📇 Contact
+  // sheet row, ticked for whoever has a number until it's unticked (kept with the contact - textsOff). 💬 Text Selected
+  // and the day report by text go only to the ticked.
+  function getsTexts(name) {
+    return !getPlayerContact(name).textsOff;
+  }
+  function contactSheetTextsToggle(name) {
+    var wrap = document.createElement("label");
+    wrap.className = "contact-sheet-texts";
+    var box = document.createElement("input");
+    box.type = "checkbox";
+    var hasPhone = !!contactWithClub(name).phone;
+    box.checked = hasPhone && getsTexts(name);
+    box.disabled = !hasPhone;
+    box.setAttribute("aria-label", T("contactSheet.textsAria", { name: name }));
+    box.addEventListener("change", function () {
+      setPlayerContact(name, { textsOff: !box.checked });
+      updateDayReportRecipientsLine();
+    });
+    wrap.appendChild(box);
+    var words = document.createElement("span");
+    words.textContent = T("contactSheet.textsToggle");
+    wrap.appendChild(words);
+    if (!hasPhone) {
+      var hint = document.createElement("span");
+      hint.className = "contact-sheet-report-hint";
+      hint.textContent = T("contactSheet.textsNeedsPhone");
+      wrap.appendChild(hint);
+    }
+    return wrap;
+  }
   function contactSheetReportToggle(name) {
     var wrap = document.createElement("div");
     wrap.className = "contact-sheet-report";
@@ -46089,21 +46135,26 @@
     var names = Object.keys(contactSheetSelected).filter(function (n) {
       return contactSheetSelected[n];
     });
+    // (💬 2026-12-15, the owner: "I also need a registered to receive sms checkmark so I can choose who would get a
+    // text when I select everyone, people that are not to receive it would not get one": a text leaves out whoever's
+    // "Gets texts" box is unticked - named in the toast, apart from those with no number)
+    var notRegistered = method === "sms" ? names.filter(function (n) { return !!contactForSending(n).phone && !getsTexts(n); }) : [];
     var withChannel = names.filter(function (n) {
       var c = contactForSending(n);
-      return method === "sms" ? !!c.phone : !!c.email;
+      return method === "sms" ? !!c.phone && getsTexts(n) : !!c.email;
     });
     var skipped = names.filter(function (n) {
-      return withChannel.indexOf(n) === -1;
+      return withChannel.indexOf(n) === -1 && notRegistered.indexOf(n) === -1;
     });
     if (!withChannel.length) {
-      showToast(T(method === "sms" ? "contactSheet.noPhonesSelected" : "contactSheet.noEmailsSelected"));
+      showToast(T(method === "sms" ? (notRegistered.length ? "contactSheet.noneGetTexts" : "contactSheet.noPhonesSelected") : "contactSheet.noEmailsSelected"));
       return;
     }
     var toastParts = [];
     if (skipped.length) {
       toastParts.push(T(method === "sms" ? "contactSheet.skippedNoPhone" : "contactSheet.skippedNoEmail", { names: skipped.join(", ") }));
     }
+    if (notRegistered.length) toastParts.push(T("contactSheet.skippedTextsOff", { names: notRegistered.join(", ") }));
     if (method === "sms") {
       var rawNumbers = withChannel
         .map(function (n) {
@@ -46382,6 +46433,7 @@
           clubTeam: entry.clubTeam || "",
           reportOptIn: !!entry.reportOptIn,
           highlightsOk: !!entry.highlightsOk,
+          textsOff: !!entry.textsOff,
           notifyMethod: entry.notifyMethod || "email",
           updatedAt: entry.updatedAt || 0
         };
@@ -46399,6 +46451,7 @@
           clubTeam: entry.clubTeam || "",
           reportOptIn: !!entry.reportOptIn,
           highlightsOk: !!entry.highlightsOk,
+          textsOff: !!entry.textsOff,
           notifyMethod: entry.notifyMethod || "email",
           updatedAt: entry.updatedAt || 0
         };

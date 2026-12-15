@@ -5244,5 +5244,10 @@
   "addressBook.save": "Usar los números de la agenda",
   "addressBook.saved": "Emparejados: {{n}}. Sus SMS ahora van a los números de tu agenda.",
   "addressBook.addMissing": "➕ Añadir estos {{n}} a mi agenda",
-  "addressBook.addHint": "Al añadir se crea un archivo de contactos con esos jugadores: elige Contactos en la hoja de compartir (o abre el archivo) y luego Añadir todos los contactos."
+  "addressBook.addHint": "Al añadir se crea un archivo de contactos con esos jugadores: elige Contactos en la hoja de compartir (o abre el archivo) y luego Añadir todos los contactos.",
+  "contactSheet.textsToggle": "💬 Recibe SMS",
+  "contactSheet.textsAria": "{{name}} está registrado para recibir SMS",
+  "contactSheet.textsNeedsPhone": "añade primero un número de teléfono",
+  "contactSheet.skippedTextsOff": "No registrados para SMS, omitidos: {{names}}.",
+  "contactSheet.noneGetTexts": "Ninguno de los jugadores seleccionados está registrado para recibir SMS."
 }

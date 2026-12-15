@@ -15883,3 +15883,21 @@ body.bar-mode .player-panel.card-v2 .bar-guest-tag {
 .address-book-detail {
   color: var(--text-dim);
 }
+
+/* 💬 Gets texts on each 📇 Contact sheet row (js/app.js contactSheetTextsToggle): a box big enough for a finger */
+.contact-sheet-texts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.contact-sheet-texts input[type="checkbox"] {
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+}
+.contact-sheet-texts input[type="checkbox"]:disabled + span {
+  color: var(--text-dim);
+}

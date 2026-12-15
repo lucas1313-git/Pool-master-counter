@@ -5244,5 +5244,10 @@
   "addressBook.save": "Gamitin ang mga numero ng address book",
   "addressBook.saved": "Naitugma: {{n}}. Sa sariling mga numero ng address book mo na mapupunta ang mga text nila.",
   "addressBook.addMissing": "➕ Idagdag ang {{n}} na ito sa address book ko",
-  "addressBook.addHint": "Gagawa ang pagdagdag ng isang contacts file na may mga manlalarong iyon: piliin ang Contacts sa share sheet (o buksan ang file), pagkatapos ay Add All Contacts."
+  "addressBook.addHint": "Gagawa ang pagdagdag ng isang contacts file na may mga manlalarong iyon: piliin ang Contacts sa share sheet (o buksan ang file), pagkatapos ay Add All Contacts.",
+  "contactSheet.textsToggle": "💬 Tumatanggap ng text",
+  "contactSheet.textsAria": "Nakarehistro si {{name}} para tumanggap ng text",
+  "contactSheet.textsNeedsPhone": "magdagdag muna ng numero ng telepono",
+  "contactSheet.skippedTextsOff": "Hindi nakarehistro para sa text, nilaktawan: {{names}}.",
+  "contactSheet.noneGetTexts": "Wala sa mga napiling manlalaro ang nakarehistro para tumanggap ng text."
 }

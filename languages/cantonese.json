@@ -5244,5 +5244,10 @@
   "addressBook.save": "用通訊錄嘅號碼",
   "addressBook.saved": "已配對：{{n}}。之後傳畀佢哋嘅短訊會用你通訊錄嘅號碼。",
   "addressBook.addMissing": "➕ 將呢 {{n}} 個加入通訊錄",
-  "addressBook.addHint": "加入嗰陣會整一個包含呢啲玩家嘅聯絡人檔案：喺分享選單揀「通訊錄」（或者打開個檔案），再撳「加入所有聯絡人」。"
+  "addressBook.addHint": "加入嗰陣會整一個包含呢啲玩家嘅聯絡人檔案：喺分享選單揀「通訊錄」（或者打開個檔案），再撳「加入所有聯絡人」。",
+  "contactSheet.textsToggle": "💬 收短訊",
+  "contactSheet.textsAria": "{{name}} 已登記收短訊",
+  "contactSheet.textsNeedsPhone": "請先加電話號碼",
+  "contactSheet.skippedTextsOff": "未登記收短訊，已略過：{{names}}。",
+  "contactSheet.noneGetTexts": "揀咗嘅玩家冇一個登記咗收短訊。"
 }

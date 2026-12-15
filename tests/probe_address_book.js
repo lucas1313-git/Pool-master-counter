@@ -9,7 +9,10 @@
 // - "Use the address book's numbers": the matches kept on this device only - the saved contacts untouched - and a
 //   text then goes to the address book's own number (its mobile one), digit for digit;
 // - "➕ Add these 2 to my address book": one contacts file with Gérard (his name) and Zed (his number without +1);
-// - a reload keeps the matches; no page errors.
+// - a reload keeps the matches;
+// - 💬 Gets texts ("a registered to receive sms checkmark"): a box on every row, ticked for whoever has a number; unticked,
+//   that player is left out of 💬 Text Selected and named in the toast; kept after a reload; nobody ticked: no text;
+// - no page errors.
 // Its own file server on 5242.   usage: node tests/probe_address_book.js [screenshot dir]
 const puppeteer = require("puppeteer-core");
 const http = require("http");
@@ -150,6 +153,26 @@ const VCF = [
     await openSheet();
     href = await textAll();
     check("...after another reload too", href === "sms://open?addresses=5145559999,4385550002,0612345678,4505557777", href);
+    // ---- 💬 Gets texts (2026-12-15, the owner: "I also need a registered to receive sms checkmark so I can choose who
+    // would get a text when I select everyone, people that are not to receive it would not get one") ----
+    const boxes = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll("#contact-sheet-list > li.contact-sheet-row")].map((li) => { const b = li.querySelector(".contact-sheet-texts input"); return [li.dataset.name, b ? (b.disabled ? "off:" + li.querySelector(".contact-sheet-texts").textContent.trim() : b.checked ? "yes" : "no") : "none"]; })));
+    await openSheet();
+    let bx = await boxes();
+    check("💬 Gets texts on every row: ticked for whoever has a number, Gérard's off until he has one (“add a phone number first”)", bx.Ann === "yes" && bx.Bob === "yes" && bx.Luc === "yes" && bx.Zed === "yes" && /^off:.*Gets texts.*add a phone number first/.test(bx["Gérard"]), bx);
+    await page.evaluate(() => [...document.querySelectorAll("#contact-sheet-list > li.contact-sheet-row")].find((li) => li.dataset.name === "Bob").querySelector(".contact-sheet-texts input").click());
+    await sleep(200);
+    href = await textAll();
+    let toastNow = await page.evaluate(() => document.getElementById("page-toast").textContent);
+    check("...Bob's unticked, everyone selected: the text goes to the others only (“" + href + "”) - “Not registered for texts, skipped: Bob.”, Gérard named apart (no phone)",
+      href === "sms://open?addresses=5145559999,0612345678,4505557777" && /Not registered for texts, skipped: Bob\./.test(toastNow) && /No phone on file, skipped: Gérard\./.test(toastNow), { href, toastNow });
+    await openSheet();
+    bx = await boxes();
+    check("...kept with the contact: still unticked after a reload", bx.Bob === "no" && bx.Ann === "yes" && (await page.evaluate((k) => JSON.parse(localStorage.getItem(k)).Bob.textsOff, CONTACTS)) === true, bx);
+    await page.evaluate(() => [...document.querySelectorAll("#contact-sheet-list > li.contact-sheet-row")].filter((li) => ["Ann", "Luc", "Zed"].includes(li.dataset.name)).forEach((li) => li.querySelector(".contact-sheet-texts input").click()));
+    await sleep(200);
+    href = await textAll();
+    toastNow = await page.evaluate(() => document.getElementById("page-toast").textContent);
+    check("...nobody ticked: no text at all - “None of the selected players is registered to receive texts.”", href === "" && /None of the selected players is registered to receive texts/.test(toastNow), { href, toastNow });
     check("no page errors", errors.length === 0, errors);
   } catch (e) {
     check("the probe ran to its end", false, String(e && e.stack || e));

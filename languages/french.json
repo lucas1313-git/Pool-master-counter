@@ -5244,5 +5244,10 @@
   "addressBook.save": "Utiliser les numéros du carnet",
   "addressBook.saved": "Associés : {{n}}. Leurs SMS partent désormais vers les numéros de votre carnet.",
   "addressBook.addMissing": "➕ Ajouter ces {{n}} à mon carnet d'adresses",
-  "addressBook.addHint": "L'ajout crée un fichier de contacts avec ces joueurs : choisissez Contacts dans la feuille de partage (ou ouvrez le fichier), puis Ajouter tous les contacts."
+  "addressBook.addHint": "L'ajout crée un fichier de contacts avec ces joueurs : choisissez Contacts dans la feuille de partage (ou ouvrez le fichier), puis Ajouter tous les contacts.",
+  "contactSheet.textsToggle": "💬 Reçoit les SMS",
+  "contactSheet.textsAria": "{{name}} est inscrit pour recevoir les SMS",
+  "contactSheet.textsNeedsPhone": "ajoutez d'abord un numéro de téléphone",
+  "contactSheet.skippedTextsOff": "Non inscrits aux SMS, ignorés : {{names}}.",
+  "contactSheet.noneGetTexts": "Aucun des joueurs sélectionnés n'est inscrit pour recevoir les SMS."
 }
