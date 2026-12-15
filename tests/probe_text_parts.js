@@ -13,6 +13,8 @@
 // - a row with FargoRate on (2026-12-16, "what are these buttons not aligned", "They should be in one line"): at 1000
 //   wide and more everything on ONE line and level - the boxes, 🔔 report, 💬 Gets texts, FargoRate's 🔎 Search (linked:
 //   ✅ rating 📈 ✕), the row's tick and 🗑; "or enter Fargo ID" in the search sheet; an iPad upright wraps, nothing cut;
+// - signed in, the account's phone one of the sheet's: that row is left out of a text to several, and named ("my name
+//   got removed from the conversation and I couldn't send the sms");
 // - no page errors.
 // Its own file server on 5243.   usage: node tests/probe_text_parts.js [screenshot dir]
 const puppeteer = require("puppeteer-core");
@@ -197,6 +199,24 @@ const MESSAGE = "Pool tonight at 8 - who's in? 🎱";
     await openSheet();
     const upright = await rowOf("Ann");
     check("an iPad upright (820): the boxes wrap onto a second line - no sideways scroll, the whole number showing, 🔔 report and 💬 Gets texts level with each other", !upright.sideways && upright.whole && upright.lines >= 2 && near(upright.report, upright.texts), upright);
+    // ---- signed in: my own number out of a group text (2026-12-16, the owner: "in my tablet ... my name got removed from
+    // the conversation and I couldn't send the sms") - the account's phone is Ann's on the sheet, with its +1 ----
+    await page.setViewport({ width: 1180, height: 900 });
+    await page.setRequestInterception(true);
+    page.on("request", (r) => {
+      const u = r.url();
+      if (/\/api\/account\/config$/.test(u)) return r.respond({ status: 200, contentType: "application/json", body: JSON.stringify({ minPasswordLength: 10 }) });
+      if (/\/api\/account\/me$/.test(u)) return r.respond({ status: 200, contentType: "application/json", body: JSON.stringify({ user: { id: "u1", email: "me@example.com", name: "Ann", phone: "+15145551210", emailVerified: true } }) });
+      if (/\/api\/account\//.test(u)) return r.respond({ status: 200, contentType: "application/json", body: JSON.stringify({ spaces: [], requests: [], inviteRequests: [] }) });
+      r.continue();
+    });
+    await openSheet();
+    await sleep(800);
+    await selectAllAndText();
+    const withoutMe = lastSms();
+    const meToast = await page.evaluate(() => document.getElementById("page-toast").textContent);
+    check("signed in (the account's phone is Ann's): everyone selected - the group text goes to the eight others, “Your own number is left out of the group (Ann).”",
+      withoutMe === "sms://open?addresses=" + [1, 2, 3, 4, 5, 6, 7, 8].map(num).join(",") + "&body=" + encodeURIComponent(MESSAGE) && /Your own number is left out of the group \(Ann\)\./.test(meToast), { withoutMe, meToast });
     check("no page errors", errors.length === 0, errors);
   } catch (e) {
     check("the probe ran to its end", false, String(e && e.stack || e));

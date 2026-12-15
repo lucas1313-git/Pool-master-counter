@@ -5261,5 +5261,6 @@
   "contactSheet.smsPartButton": "Text {{i}} of {{parts}} · {{count}} people",
   "contactSheet.smsSeparate": "Send separately: one text to each person, not a group text",
   "contactSheet.smsSeparateTitle": "💬 {{n}} people: one text each",
-  "contactSheet.smsSeparateIntro": "Tap each name: Messages opens with that person and your message - send it, come back, then tap the next."
+  "contactSheet.smsSeparateIntro": "Tap each name: Messages opens with that person and your message - send it, come back, then tap the next.",
+  "contactSheet.skippedMe": "Your own number is left out of the group ({{names}})."
 }

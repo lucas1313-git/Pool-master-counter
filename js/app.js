@@ -39954,6 +39954,14 @@
   function getsTexts(name) {
     return !getPlayerContact(name).textsOff;
   }
+  // the signed-in person's own row on the sheet: its phone the account's (country code or not), or its email the account's
+  function contactIsMe(name) {
+    var u = (cloudAccount && cloudAccount.user) || accountMenuUser || null, lib = addressBookLib();
+    if (!u) return false;
+    var c = contactForSending(name);
+    if (c.email && typeof u.email === "string" && c.email.trim().toLowerCase() === u.email.trim().toLowerCase()) return true;
+    return !!(lib && c.phone && typeof u.phone === "string" && u.phone && lib.samePhone(c.phone, u.phone));
+  }
   function contactSheetTextsToggle(name) {
     var wrap = document.createElement("label");
     wrap.className = "contact-sheet-texts";
@@ -40086,6 +40094,13 @@
 
   function renderContactSheetPage() {
     renderHomeCodePicker(); // (📒 the country code texts leave out)
+    // (💬 who's signed in, known before a text is written: their own number stays out of a group - contactIsMe)
+    if (cloudReady() && !accountMenuUser && !(cloudAccount && cloudAccount.user)) {
+      window.PMCCloud.available().then(function (yes) {
+        if (!yes) return;
+        window.PMCCloud.me().then(function (user) { if (user && !user.error) accountMenuUser = user; }, function () {});
+      }, function () {});
+    }
     var names = contactSheetShownNames();
     contactSheetRosterLoad(false); // (📇 B6: the roster's emails and phones - drawn again once read)
     // Drop selections for anyone no longer in the list (e.g. after a
@@ -46174,8 +46189,15 @@
       var c = contactForSending(n);
       return method === "sms" ? !!c.phone && getsTexts(n) : !!c.email;
     });
+    // (💬 2026-12-16, the owner: "in my tablet ... my name got removed from the conversation and I couldn't send the
+    // sms" - a text to a group with the sender's own number in it: Messages takes that number out, and on an iPad
+    // the group then may not send. The signed-in person's own row - their account's phone or email - is left out of
+    // a text to several people, and named.)
+    var mine = method === "sms" && withChannel.length > 1 ? withChannel.filter(contactIsMe) : [];
+    if (mine.length && mine.length < withChannel.length) withChannel = withChannel.filter(function (n) { return mine.indexOf(n) === -1; });
+    else mine = [];
     var skipped = names.filter(function (n) {
-      return withChannel.indexOf(n) === -1 && notRegistered.indexOf(n) === -1;
+      return withChannel.indexOf(n) === -1 && notRegistered.indexOf(n) === -1 && mine.indexOf(n) === -1;
     });
     if (!withChannel.length) {
       showToast(T(method === "sms" ? (notRegistered.length ? "contactSheet.noneGetTexts" : "contactSheet.noPhonesSelected") : "contactSheet.noEmailsSelected"));
@@ -46186,6 +46208,7 @@
       toastParts.push(T(method === "sms" ? "contactSheet.skippedNoPhone" : "contactSheet.skippedNoEmail", { names: skipped.join(", ") }));
     }
     if (notRegistered.length) toastParts.push(T("contactSheet.skippedTextsOff", { names: notRegistered.join(", ") }));
+    if (mine.length) toastParts.push(T("contactSheet.skippedMe", { names: mine.join(", ") }));
     if (method === "sms") {
       var rawNumbers = withChannel
         .map(function (n) {
@@ -56326,6 +56349,8 @@
       // (📒 the numbers as the address book has them, or without this device's country code - textNumberFor; 💬 nine
       // people at most to a text, in parts beyond - sendTextTo)
       var people = reportOptedInContacts("sms").map(function (c) { return c.name; });
+      // (the sender's own number out of a text to several - contactIsMe)
+      if (people.length > 1 && people.some(function (n) { return !contactIsMe(n); })) people = people.filter(function (n) { return !contactIsMe(n); });
       if (!people.length) { window.location.href = "sms:&body=" + encodeURIComponent(text); return; }
       sendTextTo(people, text);
     }

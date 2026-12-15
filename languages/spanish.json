@@ -5261,5 +5261,6 @@
   "contactSheet.smsPartButton": "SMS {{i}} de {{parts}} · {{count}} personas",
   "contactSheet.smsSeparate": "Enviar por separado: un SMS a cada persona, no un SMS de grupo",
   "contactSheet.smsSeparateTitle": "💬 {{n}} personas: un SMS para cada una",
-  "contactSheet.smsSeparateIntro": "Toca cada nombre: Mensajes se abre con esa persona y tu mensaje; envíalo, vuelve y toca el siguiente."
+  "contactSheet.smsSeparateIntro": "Toca cada nombre: Mensajes se abre con esa persona y tu mensaje; envíalo, vuelve y toca el siguiente.",
+  "contactSheet.skippedMe": "Tu propio número queda fuera del grupo ({{names}})."
 }

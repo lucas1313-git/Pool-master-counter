@@ -5261,5 +5261,6 @@
   "contactSheet.smsPartButton": "短訊 {{i}} / {{parts}} · {{count}} 個人",
   "contactSheet.smsSeparate": "分開傳送：每人一個短訊，唔係群組短訊",
   "contactSheet.smsSeparateTitle": "💬 {{n}} 個人：每人一個短訊",
-  "contactSheet.smsSeparateIntro": "逐個名撳：「訊息」會開啟，入面已經有嗰個人同你嘅訊息 - 傳送之後返嚟，再撳下一個。"
+  "contactSheet.smsSeparateIntro": "逐個名撳：「訊息」會開啟，入面已經有嗰個人同你嘅訊息 - 傳送之後返嚟，再撳下一個。",
+  "contactSheet.skippedMe": "你自己嘅號碼唔會加入群組（{{names}}）。"
 }

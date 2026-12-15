@@ -5261,5 +5261,6 @@
   "contactSheet.smsPartButton": "Text {{i}} sa {{parts}} · {{count}} tao",
   "contactSheet.smsSeparate": "Ipadala nang hiwalay: isang text sa bawat tao, hindi group text",
   "contactSheet.smsSeparateTitle": "💬 {{n}} tao: tig-isang text",
-  "contactSheet.smsSeparateIntro": "I-tap ang bawat pangalan: magbubukas ang Messages kasama ang taong iyon at ang mensahe mo - ipadala, bumalik, saka i-tap ang susunod."
+  "contactSheet.smsSeparateIntro": "I-tap ang bawat pangalan: magbubukas ang Messages kasama ang taong iyon at ang mensahe mo - ipadala, bumalik, saka i-tap ang susunod.",
+  "contactSheet.skippedMe": "Hindi isinama ang sarili mong numero sa grupo ({{names}})."
 }
