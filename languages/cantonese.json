@@ -5262,5 +5262,20 @@
   "contactSheet.smsSeparate": "分開傳送：每人一個短訊，唔係群組短訊",
   "contactSheet.smsSeparateTitle": "💬 {{n}} 個人：每人一個短訊",
   "contactSheet.smsSeparateIntro": "逐個名撳：「訊息」會開啟，入面已經有嗰個人同你嘅訊息 - 傳送之後返嚟，再撳下一個。",
-  "contactSheet.skippedMe": "你自己嘅號碼唔會加入群組（{{names}}）。"
+  "contactSheet.skippedMe": "你自己嘅號碼唔會加入群組（{{names}}）。",
+  "clubPlace.toggle": "📍 按我身處嘅地方建議 Club",
+  "clubPlace.note": "你幫某個 Club 記分嘅地點會被記低 - 只留喺呢部裝置，唔會傳去任何地方。返到嗰個地點，應用程式會問你使唔使轉去嗰個 Club。",
+  "clubPlace.rememberHere": "📍 我喺呢度幫 {{club}} 打",
+  "clubPlace.remembered": "已記低：你喺呢度幫 {{club}} 打。",
+  "clubPlace.noFix": "裝置未能夠準確知道自己喺邊。請等陣再試。",
+  "clubPlace.denied": "裝置冇提供位置。請喺裝置設定容許呢個網站使用位置，然後再剔選一次。",
+  "clubPlace.count": "已記低地點嘅 Club：{{names}}。",
+  "clubPlace.countNone": "仲未記低任何地點：幫某個 Club 記一局，或者喺嗰度嗰陣撳上面個按鈕。",
+  "clubPlace.forget": "清除已記低嘅地點",
+  "clubPlace.forgetConfirm": "清除呢部裝置為你啲 Club 記低嘅所有地點？",
+  "clubPlace.forgot": "地點已清除。",
+  "clubPlace.askSwitch": "📍 你喺 {{club}}。你而家幫 {{now}} 打 - 想唔想轉去 {{club}} Club？",
+  "clubPlace.askUse": "📍 你喺 {{club}}。想唔想幫 {{club}} Club 打？",
+  "clubPlace.yes": "轉去 {{club}}",
+  "clubPlace.no": "遲啲先"
 }

@@ -5262,5 +5262,20 @@
   "contactSheet.smsSeparate": "Envoyer séparément : un SMS à chaque personne, pas un SMS de groupe",
   "contactSheet.smsSeparateTitle": "💬 {{n}} personnes : un SMS chacune",
   "contactSheet.smsSeparateIntro": "Touchez chaque nom : Messages s'ouvre avec cette personne et votre message - envoyez, revenez, puis touchez le suivant.",
-  "contactSheet.skippedMe": "Votre propre numéro est retiré du groupe ({{names}})."
+  "contactSheet.skippedMe": "Votre propre numéro est retiré du groupe ({{names}}).",
+  "clubPlace.toggle": "📍 Proposer mon Club selon l'endroit où je suis",
+  "clubPlace.note": "L'endroit où vous marquez une partie pour un Club est retenu - sur cet appareil seulement, jamais envoyé ailleurs. De retour à cet endroit, l'application demande s'il faut passer à ce Club.",
+  "clubPlace.rememberHere": "📍 Je joue pour {{club}} ici",
+  "clubPlace.remembered": "Retenu : c'est ici que vous jouez pour {{club}}.",
+  "clubPlace.noFix": "L'appareil n'a pas pu se situer assez précisément. Réessayez dans un instant.",
+  "clubPlace.denied": "L'appareil n'a pas donné sa position. Autorisez la localisation pour ce site dans les réglages de l'appareil, puis cochez de nouveau.",
+  "clubPlace.count": "Endroits retenus pour : {{names}}.",
+  "clubPlace.countNone": "Aucun endroit retenu pour l'instant : marquez une partie pour un Club, ou utilisez le bouton ci-dessus quand vous y êtes.",
+  "clubPlace.forget": "Oublier les endroits",
+  "clubPlace.forgetConfirm": "Oublier tous les endroits retenus pour vos Clubs sur cet appareil ?",
+  "clubPlace.forgot": "Endroits oubliés.",
+  "clubPlace.askSwitch": "📍 Vous êtes à {{club}}. Vous jouez pour {{now}} - voulez-vous passer au Club {{club}} ?",
+  "clubPlace.askUse": "📍 Vous êtes à {{club}}. Voulez-vous jouer pour le Club {{club}} ?",
+  "clubPlace.yes": "Passer à {{club}}",
+  "clubPlace.no": "Pas maintenant"
 }

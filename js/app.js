@@ -11270,9 +11270,172 @@
   }
   // A pick: this device plays for that Club from now on - its data downloaded, the page loaded again (and the sheet it
   // was picked in, opened again: data-reopen); "" - no Club: back to this device only (cloudPickLocal, asked first)
+  // ---- 📍 The Club of the place (2026-12-16, the owner: "I would like you to use the location. So when I am using a
+  // club at a certain place and I go back to that place, it should go by default to that club. It should ask me
+  // though, if I want to switch club, if I'm in another club ... oh, you're at Georgian Vault, would you like to
+  // switch for the Georgian Vault club?") ----
+  // Off until ticked (☁️ Where your data lives › 📍 Suggest my Club from where I am): the device then asks, once, for
+  // its location. A place is remembered for a Club where a game is scored for it - or with "📍 I play for it here" -
+  // on this device only (CLUB_PLACES_KEY: never in a Club, a backup or a request). Back at one, as the app opens or
+  // comes back to the front, the Club of the place is offered when another one - or none - is played for: yes switches
+  // (chooseClub), no isn't asked again for six hours. The rules: js/lib/club-places.js.
+  var CLUB_PLACES_KEY = "poolMasterCounter.clubPlaces.v1";
+  var clubPlaceNearId = null, clubPlaceLastCheck = 0, clubPlaceLastSaved = {}, clubPlaceAsking = false;
+  function clubPlacesLib() { return window.PMCLib && window.PMCLib.clubPlaces; }
+  function clubPlacesLoad() {
+    var v = null;
+    try { v = JSON.parse(localStorage.getItem(CLUB_PLACES_KEY) || "null"); } catch (e) { v = null; }
+    var lib = clubPlacesLib(), out = { on: false, places: [], declined: {} };
+    if (!v || typeof v !== "object" || Array.isArray(v)) return out;
+    out.on = v.on === true;
+    out.places = lib ? lib.clean(v.places) : [];
+    if (v.declined && typeof v.declined === "object" && !Array.isArray(v.declined)) {
+      Object.keys(v.declined).slice(0, 60).forEach(function (k) { if (!/^(__proto__|constructor|prototype)$/.test(k) && typeof v.declined[k] === "number") out.declined[k] = v.declined[k]; });
+    }
+    return out;
+  }
+  function clubPlacesSave(data) {
+    try { localStorage.setItem(CLUB_PLACES_KEY, JSON.stringify(data)); } catch (e) { noteSaveFailure("the Clubs' places", e); }
+  }
+  function clubPlacesCan() {
+    return !!(clubPlacesLib() && cloudReady() && navigator.geolocation && typeof navigator.geolocation.getCurrentPosition === "function");
+  }
+  // where the device is → Promise<{ lat, lon, accuracy } | null> (null: not given, not known in time)
+  function clubPlaceHere(fresh) {
+    return new Promise(function (done) {
+      var over = setTimeout(function () { done(null); }, 12000);
+      try {
+        navigator.geolocation.getCurrentPosition(function (pos) {
+          clearTimeout(over);
+          var c = pos && pos.coords;
+          done(c && typeof c.latitude === "number" && typeof c.longitude === "number" ? { lat: c.latitude, lon: c.longitude, accuracy: c.accuracy } : null);
+        }, function () { clearTimeout(over); done(null); }, { enableHighAccuracy: false, timeout: 10000, maximumAge: fresh ? 0 : 120000 });
+      } catch (e) { clearTimeout(over); done(null); }
+    });
+  }
+  // this spot remembered for the Club played for (said: by its button - answered with a toast; else quietly, when a
+  // game is scored: at most once a half hour for a Club)
+  function clubPlaceRemember(said) {
+    var data = clubPlacesLoad(), sp = cloudIsOnline() ? clubSpaceNow() : null;
+    if (!data.on || !sp || !clubPlacesCan()) return;
+    if (!said && Date.now() - (clubPlaceLastSaved[sp.id] || 0) < 30 * 60000) return;
+    clubPlaceLastSaved[sp.id] = Date.now();
+    clubPlaceHere(!!said).then(function (here) {
+      if (!here || !(here.accuracy <= 500)) { // (too vague a fix to call it a place)
+        if (said) showToast(T("clubPlace.noFix"), "📍 ");
+        if (!said) clubPlaceLastSaved[sp.id] = 0;
+        return;
+      }
+      var now = clubPlacesLoad();
+      now.places = clubPlacesLib().remember(now.places, { id: sp.id, name: sp.name, lat: here.lat, lon: here.lon, at: Date.now() });
+      delete now.declined[sp.id];
+      clubPlacesSave(now);
+      clubPlaceNearId = sp.id;
+      if (said) showToast(T("clubPlace.remembered", { club: sp.name }), "📍 ");
+      renderClubPlaceBox();
+    });
+  }
+  // back somewhere: the Club of the place offered (as the app starts, and when it comes back to the front - a few
+  // minutes apart at least; never over another question)
+  function clubPlaceCheck() {
+    var data = clubPlacesLoad();
+    if (!data.on || !data.places.length || !clubPlacesCan() || clubPlaceAsking || clubSwitching || cloudBusy) return;
+    if (Date.now() - clubPlaceLastCheck < 5 * 60000) return;
+    if (document.querySelector(".confirm-modal-overlay:not(.hidden)")) return;
+    clubPlaceLastCheck = Date.now();
+    Promise.all([barAccount(), clubPlaceHere(false)]).then(function (r) {
+      var acct = r[0], here = r[1];
+      if (!acct || !acct.user || !here) return;
+      var current = cloudIsOnline() ? clubSpaceNow() : null;
+      var fresh = clubPlacesLoad();
+      var d = clubPlacesLib().decide({ places: fresh.places, here: here, currentId: current ? current.id : "", myClubs: acct.spaces || [], declined: fresh.declined, now: Date.now() });
+      clubPlaceNearId = d.near || null;
+      if (!d.ask || clubPlaceAsking || document.querySelector(".confirm-modal-overlay:not(.hidden)")) return;
+      clubPlaceAsking = true;
+      var words = d.from === "club" ? T("clubPlace.askSwitch", { club: d.name, now: current.name }) : T("clubPlace.askUse", { club: d.name });
+      // (two named answers - "Switch to …" / "Not now"; a tap beside the question is "Not now": never a switch nobody chose)
+      var no = function () {
+        clubPlaceAsking = false;
+        clubPlaceTurnedDown(d.id);
+      };
+      keepOrChangeModal(words, T("clubPlace.yes", { club: d.name }), function () {
+        clubPlaceAsking = false;
+        chooseClub(d.id, "");
+      }, T("clubPlace.no"), no, no);
+    }, function () {});
+  }
+  function clubPlaceTurnedDown(id) {
+    var data = clubPlacesLoad();
+    data.declined[id] = Date.now();
+    clubPlacesSave(data);
+  }
+  // the setting, in ☁️ Where your data lives
+  function renderClubPlaceBox() {
+    var box = document.getElementById("club-place-box");
+    if (!box) return;
+    box.classList.toggle("hidden", !clubPlacesCan());
+    if (!clubPlacesCan()) return;
+    var data = clubPlacesLoad(), sp = cloudIsOnline() ? clubSpaceNow() : null;
+    document.getElementById("club-place-on").checked = data.on;
+    var here = document.getElementById("btn-club-place-here");
+    here.classList.toggle("hidden", !(data.on && sp));
+    if (sp) here.textContent = T("clubPlace.rememberHere", { club: sp.name });
+    var clubs = {};
+    data.places.forEach(function (p) { clubs[p.id] = p.name || "?"; });
+    var names = Object.keys(clubs).map(function (k) { return clubs[k]; });
+    document.getElementById("club-place-count").textContent = data.on ? (names.length ? T("clubPlace.count", { names: names.join(", ") }) : T("clubPlace.countNone")) : "";
+    document.getElementById("btn-club-place-forget").classList.toggle("hidden", !(data.on && data.places.length));
+  }
+  function wireClubPlaces() {
+    var on = document.getElementById("club-place-on");
+    if (!on) return;
+    on.addEventListener("change", function () {
+      var data = clubPlacesLoad();
+      if (!on.checked) {
+        data.on = false;
+        clubPlacesSave(data);
+        renderClubPlaceBox();
+        return;
+      }
+      // (ticked: the device's own question - Allow - then the setting is on; refused: it stays off, and says why)
+      on.disabled = true;
+      clubPlaceHere(true).then(function (here) {
+        on.disabled = false;
+        if (!here) {
+          on.checked = false;
+          showToast(T("clubPlace.denied"), "📍 ");
+          return;
+        }
+        var now = clubPlacesLoad();
+        now.on = true;
+        clubPlacesSave(now);
+        renderClubPlaceBox();
+      });
+    });
+    document.getElementById("btn-club-place-here").addEventListener("click", function () { clubPlaceRemember(true); });
+    document.getElementById("btn-club-place-forget").addEventListener("click", function () {
+      confirmModal(T("clubPlace.forgetConfirm"), function () {
+        var data = clubPlacesLoad();
+        data.places = [];
+        data.declined = {};
+        clubPlacesSave(data);
+        clubPlaceNearId = null;
+        showToast(T("clubPlace.forgot"), "📍 ");
+        renderClubPlaceBox();
+      });
+    });
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "visible") clubPlaceCheck();
+    });
+    renderClubPlaceBox();
+    setTimeout(clubPlaceCheck, 2500);
+  }
+
   function chooseClub(id, reopen) {
     var here = cloudIsOnline() ? clubSpaceNow() : null;
     if ((here ? here.id : "") === id) return;
+    // (📍 another Club picked by hand at a place remembered for one: that one isn't offered again for a while)
+    if (clubPlaceNearId && clubPlaceNearId !== id) clubPlaceTurnedDown(clubPlaceNearId);
     clubSwitching = true; // (🌙 no night closed under a switch on its way - maybeCloseIdleNight)
     if (!id) {
       cloudPickLocal();
@@ -33681,6 +33844,7 @@
   }
   function renderOnlinePanel(refresh) {
     if (!cloudReady() || !document.getElementById("online-panel")) return;
+    renderClubPlaceBox();
     var s = window.PMCCloud.status(), on = s.mode === "online";
     if (on) cloudChoosing = false;
     var local = document.getElementById("cloud-where-local"), online = document.getElementById("cloud-where-online");
@@ -35340,6 +35504,7 @@
       var clientId = clubDeviceId() + ":" + g.ts;
       if (o.games.some(function (e) { return e.clientId === clientId; }) || o.posted.some(function (e) { return e.clientId === clientId; })) return;
       var entry = { spaceId: sp.id, clientId: clientId, ts: g.ts, via: via, at: Date.now(), snap: clubSnap(g), tries: 0 };
+      if (via !== "import") clubPlaceRemember(false); // (📍 where this Club is played for - the setting on, quietly)
       // (🎱 its table - this device's, when it scores one - and its rack number in its race: 1, 2, 3... counted on this
       // board, the same rack sent by two devices being one - C1.2)
       var mine = clubTablesNow.mine;
@@ -57204,6 +57369,7 @@
   // (🏛 the front page's Club pick: this device switched first when it plays for another - the button's game after
   // the switch's reload)
   if (!startIntent) startIntent = takeStartAfterClubSwitch();
+  wireClubPlaces(); // (📍 the Club of the place: its setting, and the question when back there)
   if (takeClubWanted(startIntent)) startIntent = null;
   // (nor over a page the address opens - a reloaded League or Tournament
   // page stays that page - nor once a league is running on this device:

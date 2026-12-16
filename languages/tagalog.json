@@ -5262,5 +5262,20 @@
   "contactSheet.smsSeparate": "Ipadala nang hiwalay: isang text sa bawat tao, hindi group text",
   "contactSheet.smsSeparateTitle": "💬 {{n}} tao: tig-isang text",
   "contactSheet.smsSeparateIntro": "I-tap ang bawat pangalan: magbubukas ang Messages kasama ang taong iyon at ang mensahe mo - ipadala, bumalik, saka i-tap ang susunod.",
-  "contactSheet.skippedMe": "Hindi isinama ang sarili mong numero sa grupo ({{names}})."
+  "contactSheet.skippedMe": "Hindi isinama ang sarili mong numero sa grupo ({{names}}).",
+  "clubPlace.toggle": "📍 Imungkahi ang Club ko ayon sa kinaroroonan ko",
+  "clubPlace.note": "Tinatandaan kung saan ka nag-iskor ng laro para sa isang Club - sa device na ito lang, hindi ipinapadala kahit saan. Pagbalik mo sa lugar na iyon, tatanungin ka ng app kung lilipat sa Club na iyon.",
+  "clubPlace.rememberHere": "📍 Dito ako naglalaro para sa {{club}}",
+  "clubPlace.remembered": "Natandaan: dito ka naglalaro para sa {{club}}.",
+  "clubPlace.noFix": "Hindi matukoy ng device nang sapat na tumpak kung nasaan ito. Subukang muli mamaya.",
+  "clubPlace.denied": "Hindi ibinigay ng device ang lokasyon nito. Payagan ang Location para sa site na ito sa settings ng device, saka i-tick ulit ito.",
+  "clubPlace.count": "May natatandaang lugar para sa: {{names}}.",
+  "clubPlace.countNone": "Wala pang natatandaang lugar: mag-iskor ng laro para sa isang Club, o gamitin ang button sa itaas habang naroon ka.",
+  "clubPlace.forget": "Kalimutan ang mga lugar",
+  "clubPlace.forgetConfirm": "Kalimutan ang lahat ng lugar na natatandaan para sa mga Club mo sa device na ito?",
+  "clubPlace.forgot": "Nakalimutan na ang mga lugar.",
+  "clubPlace.askSwitch": "📍 Nasa {{club}} ka. Naglalaro ka para sa {{now}} - gusto mo bang lumipat sa Club na {{club}}?",
+  "clubPlace.askUse": "📍 Nasa {{club}} ka. Gusto mo bang maglaro para sa Club na {{club}}?",
+  "clubPlace.yes": "Lumipat sa {{club}}",
+  "clubPlace.no": "Hindi muna"
 }

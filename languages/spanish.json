@@ -5262,5 +5262,20 @@
   "contactSheet.smsSeparate": "Enviar por separado: un SMS a cada persona, no un SMS de grupo",
   "contactSheet.smsSeparateTitle": "💬 {{n}} personas: un SMS para cada una",
   "contactSheet.smsSeparateIntro": "Toca cada nombre: Mensajes se abre con esa persona y tu mensaje; envíalo, vuelve y toca el siguiente.",
-  "contactSheet.skippedMe": "Tu propio número queda fuera del grupo ({{names}})."
+  "contactSheet.skippedMe": "Tu propio número queda fuera del grupo ({{names}}).",
+  "clubPlace.toggle": "📍 Sugerir mi Club según dónde estoy",
+  "clubPlace.note": "Se recuerda el lugar donde anotas una partida para un Club: solo en este dispositivo, nunca se envía a ningún sitio. De vuelta en ese lugar, la aplicación pregunta si quieres cambiar a ese Club.",
+  "clubPlace.rememberHere": "📍 Aquí juego para {{club}}",
+  "clubPlace.remembered": "Recordado: aquí es donde juegas para {{club}}.",
+  "clubPlace.noFix": "El dispositivo no pudo ubicarse con suficiente precisión. Inténtalo de nuevo en un momento.",
+  "clubPlace.denied": "El dispositivo no dio su ubicación. Permite la ubicación para este sitio en los ajustes del dispositivo y vuelve a marcar esta casilla.",
+  "clubPlace.count": "Lugares recordados para: {{names}}.",
+  "clubPlace.countNone": "Todavía no hay ningún lugar recordado: anota una partida para un Club o usa el botón de arriba cuando estés allí.",
+  "clubPlace.forget": "Olvidar los lugares",
+  "clubPlace.forgetConfirm": "¿Olvidar todos los lugares recordados para tus Clubs en este dispositivo?",
+  "clubPlace.forgot": "Lugares olvidados.",
+  "clubPlace.askSwitch": "📍 Estás en {{club}}. Estás jugando para {{now}}: ¿quieres cambiar al Club {{club}}?",
+  "clubPlace.askUse": "📍 Estás en {{club}}. ¿Quieres jugar para el Club {{club}}?",
+  "clubPlace.yes": "Cambiar a {{club}}",
+  "clubPlace.no": "Ahora no"
 }

@@ -5262,5 +5262,20 @@
   "contactSheet.smsSeparate": "Send separately: one text to each person, not a group text",
   "contactSheet.smsSeparateTitle": "💬 {{n}} people: one text each",
   "contactSheet.smsSeparateIntro": "Tap each name: Messages opens with that person and your message - send it, come back, then tap the next.",
-  "contactSheet.skippedMe": "Your own number is left out of the group ({{names}})."
+  "contactSheet.skippedMe": "Your own number is left out of the group ({{names}}).",
+  "clubPlace.toggle": "📍 Suggest my Club from where I am",
+  "clubPlace.note": "Where you score a game for a Club is remembered - on this device only, never sent anywhere. Back at that place, the app asks whether to switch to that Club.",
+  "clubPlace.rememberHere": "📍 I play for {{club}} here",
+  "clubPlace.remembered": "Remembered: this is where you play for {{club}}.",
+  "clubPlace.noFix": "The device couldn't tell where it is closely enough. Try again in a moment.",
+  "clubPlace.denied": "The device didn't give its location. Allow Location for this site in the device's settings, then tick this again.",
+  "clubPlace.count": "Places remembered for: {{names}}.",
+  "clubPlace.countNone": "No place remembered yet: score a game for a Club, or use the button above while you're there.",
+  "clubPlace.forget": "Forget the places",
+  "clubPlace.forgetConfirm": "Forget every place remembered for your Clubs on this device?",
+  "clubPlace.forgot": "Places forgotten.",
+  "clubPlace.askSwitch": "📍 You're at {{club}}. You're playing for {{now}} - would you like to switch to the {{club}} Club?",
+  "clubPlace.askUse": "📍 You're at {{club}}. Would you like to play for the {{club}} Club?",
+  "clubPlace.yes": "Switch to {{club}}",
+  "clubPlace.no": "Not now"
 }

@@ -16063,3 +16063,19 @@ body.bar-mode .player-panel.card-v2 .bar-guest-tag {
 .contact-sheet-write .contact-sheet-sms-text-field {
   margin-top: 0;
 }
+
+/* 📍 The Club of the place, in ☁️ Where your data lives (js/app.js renderClubPlaceBox) */
+.club-place-box {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.club-place-box .checkbox-row {
+  color: var(--text);
+  font-weight: 600;
+  min-height: 44px;
+}
+.club-place-box .checkbox-row input[type="checkbox"] {
+  width: 22px;
+  height: 22px;
+}

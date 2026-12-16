@@ -80,7 +80,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
-<link rel="stylesheet" href="css/style.css?v=20261216d">
+<link rel="stylesheet" href="css/style.css?v=20261216e">
 <script>
   // Applied synchronously, before the stylesheet paints, so a saved theme
   // never flashes the default look first.
@@ -1099,6 +1099,21 @@
       <div class="cloud-progress hidden" id="cloud-progress-box"><progress id="cloud-progress" max="100" value="0"></progress> <span id="cloud-progress-text" aria-live="polite"></span></div>
       <div class="cloud-online-box hidden" id="cloud-online-box"></div>
       <div class="cloud-kept-box hidden" id="cloud-kept-box"></div>
+      <!-- 📍 The Club of the place (2026-12-16, the owner: "when I am using a club at a certain place and I go back to
+           that place, it should go by default to that club. It should ask me though, if I want to switch club"): off
+           until ticked; the places stay on this device (js/app.js wireClubPlaces, js/lib/club-places.js) -->
+      <div class="club-place-box hidden" id="club-place-box">
+        <label class="checkbox-row">
+          <input type="checkbox" id="club-place-on">
+          <span data-i18n="clubPlace.toggle">📍 Suggest my Club from where I am</span>
+        </label>
+        <p class="player-stats-note" data-i18n="clubPlace.note">Where you score a game for a Club is remembered - on this device only, never sent anywhere. Back at that place, the app asks whether to switch to that Club.</p>
+        <div class="row">
+          <button type="button" id="btn-club-place-here" class="btn btn-ghost hidden"></button>
+          <button type="button" id="btn-club-place-forget" class="btn btn-ghost hidden" data-i18n="clubPlace.forget">Forget the places</button>
+        </div>
+        <p class="player-stats-note" id="club-place-count" aria-live="polite"></p>
+      </div>
     </div>
   </section>
 
@@ -3885,41 +3900,42 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
 
 <div id="day-report-print-view" class="hidden"></div>
 
-<script src="js/analytics.js?v=20261216d"></script>
-<script src="js/pairing.js?v=20261216d"></script>
-<script src="js/big-store.js?v=20261216d"></script>
-<script src="js/cloud-sync.js?v=20261216d"></script>
-<script src="js/mp4-clip.js?v=20261216d"></script>
-<script src="js/recording-consent.js?v=20261216d"></script>
-<script src="js/local-recorder.js?v=20261216d"></script>
-<script src="js/lib/pool-day.js?v=20261216d"></script>
-<script src="js/lib/race-math.js?v=20261216d"></script>
-<script src="js/lib/leaderboard-methods.js?v=20261216d"></script>
-<script src="js/lib/pdf-images.js?v=20261216d"></script>
-<script src="js/lib/history-charts.js?v=20261216d"></script>
-<script src="js/lib/handicaps.js?v=20261216d"></script>
-<script src="js/lib/brackets.js?v=20261216d"></script>
-<script src="js/lib/league.js?v=20261216d"></script>
-<script src="js/lib/events.js?v=20261216d"></script>
-<script src="js/lib/chips.js?v=20261216d"></script>
-<script src="js/lib/highlights.js?v=20261216d"></script>
-<script src="js/lib/score-bug.js?v=20261216d"></script>
-<script src="js/lib/payouts.js?v=20261216d"></script>
-<script src="js/lib/night-timeline.js?v=20261216d"></script>
-<script src="js/lib/day-races.js?v=20261216d"></script>
-<script src="js/night-map.js?v=20261216d"></script>
-<script src="js/night-braid.js?v=20261216d"></script>
-<script src="js/night-play.js?v=20261216d"></script>
+<script src="js/analytics.js?v=20261216e"></script>
+<script src="js/pairing.js?v=20261216e"></script>
+<script src="js/big-store.js?v=20261216e"></script>
+<script src="js/cloud-sync.js?v=20261216e"></script>
+<script src="js/mp4-clip.js?v=20261216e"></script>
+<script src="js/recording-consent.js?v=20261216e"></script>
+<script src="js/local-recorder.js?v=20261216e"></script>
+<script src="js/lib/pool-day.js?v=20261216e"></script>
+<script src="js/lib/race-math.js?v=20261216e"></script>
+<script src="js/lib/leaderboard-methods.js?v=20261216e"></script>
+<script src="js/lib/pdf-images.js?v=20261216e"></script>
+<script src="js/lib/history-charts.js?v=20261216e"></script>
+<script src="js/lib/handicaps.js?v=20261216e"></script>
+<script src="js/lib/brackets.js?v=20261216e"></script>
+<script src="js/lib/league.js?v=20261216e"></script>
+<script src="js/lib/events.js?v=20261216e"></script>
+<script src="js/lib/chips.js?v=20261216e"></script>
+<script src="js/lib/highlights.js?v=20261216e"></script>
+<script src="js/lib/score-bug.js?v=20261216e"></script>
+<script src="js/lib/payouts.js?v=20261216e"></script>
+<script src="js/lib/night-timeline.js?v=20261216e"></script>
+<script src="js/lib/day-races.js?v=20261216e"></script>
+<script src="js/night-map.js?v=20261216e"></script>
+<script src="js/night-braid.js?v=20261216e"></script>
+<script src="js/night-play.js?v=20261216e"></script>
 <script src="js/lib/name-lookalikes.js?v=20261209a8"></script>
-<script src="js/lib/address-book.js?v=20261216d"></script>
+<script src="js/lib/address-book.js?v=20261216e"></script>
+<script src="js/lib/club-places.js?v=20261216e"></script>
 <script src="js/lib/rating.js?v=20261207rating1"></script>
-<script src="js/app.js?v=20261216d"></script>
-<script src="js/camera-client.js?v=20261216d"></script>
-<script src="js/voice.js?v=20261216d"></script>
+<script src="js/app.js?v=20261216e"></script>
+<script src="js/camera-client.js?v=20261216e"></script>
+<script src="js/voice.js?v=20261216e"></script>
 <script>
   // The app opens with no network (sw.js, P21) - on http(s) only, not in the iOS app
   if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol) && !(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) {
-    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261216d").catch(function () {}); });
+    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261216e").catch(function () {}); });
   }
 </script>
 </body>

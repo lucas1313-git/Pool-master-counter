@@ -830,6 +830,14 @@ Not part of the app - helpers for testing and for running this machine's own cop
   with no network at all opens all the same; the server back, the new worker takes over
   with its cache whole and the old one goes. Its own file server on 4311:
   `node tests/probe_update_bad_network.js`.
+- **probe_club_places.js** — 📍 the Club of the place (2026-12-16, "use the location ... when I go back to that place, it
+  should go by default to that club. It should ask me though"), against the real accounts backend (5372; needs
+  `cd accounts && npm ci` once), the browser's location set by the test: the setting off until ticked; a rack scored
+  for "Georgian Vault" remembers the place, on the device only (nothing of it in any request); a second Club made
+  there: "📍 You're at Georgian Vault. You're playing for Le Bar du Coin - would you like to switch…" - Not now: no
+  switch, not asked again for six hours; Switch: the device plays for it; no question when already there, somewhere
+  else, for a Club no longer hers, or with the setting off; a place remembered by hand; Forget the places. The rules:
+  js/lib/club-places.js (tests/unit/club-places.test.js). `node tests/probe_club_places.js [shots]`.
 - **probe_text_parts.js** — 💬 a text written on the 📇 Contact sheet and sent in parts (2026-12-15, "see the whole number
   in the input ... send the sms in parts, never more than 9 phones, so if there are 12 people, send 2 sms to 6 person
   ... write the sms text in the contact sheet"): twelve players - every phone box shows its whole number (1180 and
