@@ -5277,5 +5277,12 @@
   "clubPlace.askSwitch": "📍 Estás en {{club}}. Estás jugando para {{now}}: ¿quieres cambiar al Club {{club}}?",
   "clubPlace.askUse": "📍 Estás en {{club}}. ¿Quieres jugar para el Club {{club}}?",
   "clubPlace.yes": "Cambiar a {{club}}",
-  "clubPlace.no": "Ahora no"
+  "clubPlace.no": "Ahora no",
+  "manage.allCountedBadge": "✅ Cuenta para las puntuaciones",
+  "manage.notCountedTitle": "{{club}} no cuenta oficialmente para las puntuaciones.",
+  "manage.notCountedPending": "⏳ Espera aprobación: sus partidas todavía no cambian la puntuación de nadie.",
+  "manage.notCountedExcluded": "🚫 Queda fuera de las puntuaciones: sus partidas no cambian la puntuación de nadie.",
+  "manage.notCountedFlags": "Ocultar o mostrar un 🚩 aviso no cambia eso.",
+  "manage.notCountedCount": "✅ Contar sus partidas para las puntuaciones",
+  "manage.notCountedLeave": "Dejarlo como está"
 }

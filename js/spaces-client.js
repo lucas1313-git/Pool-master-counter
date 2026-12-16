@@ -4186,6 +4186,56 @@
     });
     return nodes_(span);
   }
+  // A popup over the page: its lines ([key, english, vars] each), then its buttons - { words: [key, english], cls, run }.
+  // Any button closes it, Escape too; run comes after.
+  function popup(lines, buttons) {
+    var d = el("dialog", "mg-popup");
+    lines.forEach(function (w, i) { d.appendChild(sentence(el("p", i ? "mg-popup-line" : "mg-popup-title"), w[0], w[1], w[2])); });
+    var row = el("div", "row-actions");
+    var close = function () {
+      try { if (d.open && typeof d.close === "function") d.close(); } catch (e) {}
+      if (d.parentNode) d.parentNode.removeChild(d);
+    };
+    buttons.forEach(function (b) {
+      var x = button(b.cls || "small-btn", b.words[0], b.words[1]);
+      x.addEventListener("click", function () { close(); if (b.run) b.run(); });
+      row.appendChild(x);
+    });
+    d.appendChild(row);
+    d.addEventListener("close", function () { if (d.parentNode) d.parentNode.removeChild(d); });
+    document.body.appendChild(d);
+    try { d.showModal(); } catch (e) { d.setAttribute("open", ""); }
+    return d;
+  }
+  // After a 🚩 flag is hidden or shown again on a Club that isn't counted (2026-12-16, the owner: "many clubs had a flag,
+  // when I changed the flag, it was not clear that the club will be counted for ratings, maybe a popup telling this club
+  // is not officially counted for rating would clarify"): the popup says so, and why - a flag looked at changes nothing
+  // of that - with the way to count it right there.
+  function ratingsReminder(sp, id, o) {
+    // (how the Club stands now, asked of the server: the row may have been drawn before someone changed it)
+    A.api("GET", path("admin", "spaces", id)).then(function (r) {
+      var now = r.ok && r.data.space && typeof r.data.space.ratingsMode === "string" ? r.data.space.ratingsMode : sp.ratingsMode;
+      ratingsReminderFor(sp, id, o, now);
+    }, function () { ratingsReminderFor(sp, id, o, sp.ratingsMode); });
+  }
+  function ratingsReminderFor(sp, id, o, mode) {
+    if (mode !== "pending" && mode !== "excluded") return;
+    popup([
+      ["manage.notCountedTitle", "{{club}} is not officially counted for ratings.", { club: who(sp.name) }],
+      mode === "pending" ? ["manage.notCountedPending", "⏳ It is waiting for approval: its games don't change anyone's rating yet."]
+        : ["manage.notCountedExcluded", "🚫 It is left out of the ratings: its games don't change anyone's rating."],
+      ["manage.notCountedFlags", "Hiding or showing a 🚩 flag doesn't change that."]
+    ], [
+      { words: ["manage.notCountedCount", "✅ Count its games for ratings"], cls: "small-btn go", run: function () {
+        A.api("POST", path("admin", "spaces", id, "ratings"), { mode: "counted" }).then(function (r) {
+          if (r.ok) return Promise.resolve(o.reload()).then(function () { note(o.status, "ok", ["manage.allNowCounted", "✅ {{club}}'s games count for ratings now - every rating worked out again.", { club: who(sp.name) }]); });
+          if (signedOut(r)) return toSignIn();
+          note(o.status, "error", words(r.error));
+        });
+      } },
+      { words: ["manage.notCountedLeave", "Leave it as it is"] }
+    ]);
+  }
   function flagLine(sp, id, code, d, reviewed, o) {
     var li = el("li", "all-flag-line" + (reviewed ? " flag-reviewed" : ""));
     if (reviewed) li.hidden = !showReviewed;
@@ -4205,7 +4255,7 @@
       busy(btn, true);
       return A.api("POST", path("admin", "spaces", id, "flags", code, how), {}).then(function (r) {
         busy(btn, false);
-        if (r.ok) return Promise.resolve(o.reload()).then(function () { note(o.status, "ok", okWords); });
+        if (r.ok) return Promise.resolve(o.reload()).then(function () { note(o.status, "ok", okWords); ratingsReminder(sp, id, o); });
         if (signedOut(r)) return toSignIn();
         note(o.status, "error", words(r.error));
         if (r.status === 409) return Promise.resolve(o.reload());
@@ -4234,6 +4284,9 @@
     var marks = el("div", "row-sub all-marks");
     if (sp.ratingsMode === "pending") marks.appendChild(say(el("span", "badge state-pending"), "manage.allPendingBadge", "⏳ Waiting for approval"));
     if (sp.ratingsMode === "excluded") marks.appendChild(say(el("span", "badge state-denied"), "manage.allExcludedBadge", "🚫 Not counted for ratings"));
+    // (2026-12-16, the owner: "it was not clear that the club will be counted for ratings" - said on every Club, not only
+    // the ones held back)
+    if (sp.ratingsMode !== "pending" && sp.ratingsMode !== "excluded") marks.appendChild(say(el("span", "badge state-approved"), "manage.allCountedBadge", "✅ Counted for ratings"));
     if (marks.firstChild) li.appendChild(marks);
     if (typeof sp.ratingsChangedAt === "number") {
       var to = sp.ratingsChangedTo || sp.ratingsMode, by = sp.ratingsChangedBy && typeof sp.ratingsChangedBy.name === "string" && sp.ratingsChangedBy.name ? who(sp.ratingsChangedBy.name) : words_("manage.someone", "Someone");

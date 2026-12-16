@@ -344,3 +344,29 @@ table.all-players .all-clubs .small-btn.off { opacity: 0.5; text-decoration: lin
 table.all-players .all-contact, table.all-players .all-added { overflow-wrap: anywhere; min-width: 8em; }
 button.all-sort { font-weight: 800; color: inherit; padding: 0; min-height: 36px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* A popup over the page (js/spaces-client.js popup): "… is not officially counted for ratings" after a 🚩 flag is changed */
+dialog.mg-popup {
+  max-width: min(460px, calc(100vw - 32px));
+  padding: 20px 22px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--panel, #241010);
+  color: var(--text);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
+}
+dialog.mg-popup::backdrop {
+  background: rgba(0, 0, 0, 0.6);
+}
+.mg-popup-title {
+  margin: 0 0 10px;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+.mg-popup-line {
+  margin: 0 0 8px;
+  color: var(--text-dim);
+}
+dialog.mg-popup .row-actions {
+  margin-top: 14px;
+}

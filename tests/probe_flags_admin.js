@@ -10,6 +10,8 @@
 // - 🚫 picked: asked "Leave Raf Practice Room's N games out of every rating?" - Cancel changes nothing;
 // - ✅ Approve: asked "Count Raf Practice Room's N games for every rating?" - then counted, "✅ Approved by The Boss, …";
 // - ✓ Looked at it: the flag hidden (the server: reviewedFlags), back with "Show the 🚩 flags already looked at";
+// - 🪧 a flag changed on a Club that isn't counted: a popup says "… is not officially counted for ratings" and why, with
+//   "✅ Count its games for ratings" / "Leave it as it is"; every Club's row says how it stands ("✅ Counted for ratings" too);
 // - 🗑 Delete…: its form (why, its players); Cancel;
 // - 🌐 All Clubs on /admin → /manage's All Clubs in view (the address back to /manage), the same guard there;
 //   🛡 Site admin in /manage's header for the super manager only; in the board's 👤 My account for the super manager only;
@@ -224,9 +226,9 @@ async function resetPassword(c, email) {
     await until(() => ap.evaluate(() => /count for ratings now/.test(document.getElementById("sessionsStatus").textContent)), 10000);
     row = await until(async () => { const r = await rowState(ap); return r && /Approved by/.test(r.trail) && r; });
     const after = await rafRow();
-    check("...✅ Approve: asked “Count Raf Practice Room's " + n + " games for every rating?” (“✅ Count them”), then “✅ Raf Practice Room's games count for ratings now…” - counted on the server, “" + (row && row.trail) + "”, no ⏳, no Approve",
+    check("...✅ Approve: asked “Count Raf Practice Room's " + n + " games for every rating?” (“✅ Count them”), then “✅ Raf Practice Room's games count for ratings now…” - counted on the server, “" + (row && row.trail) + "”, the badge “✅ Counted for ratings”, no Approve",
       askedIn && askedIn.q === "Count Raf Practice Room's " + n + " games for every rating?" && askedIn.yes === "✅ Count them" && after.ratingsMode === "counted" && after.ratingsChangedBy.name === "The Boss"
-        && /^✅ Approved by The Boss, \w+ \d+, \d{4}/.test(row.trail) && row.badges.length === 0 && row.mode === "counted" && row.buttons.join() === "🗑 Delete…"
+        && /^✅ Approved by The Boss, \w+ \d+, \d{4}/.test(row.trail) && row.badges.join() === "✅ Counted for ratings" && row.mode === "counted" && row.buttons.join() === "🗑 Delete…"
         && /Raf Practice Room's games count for ratings now/.test(await status(ap)), { askedIn, row, after: after.ratingsChangedBy });
 
     // ✓ Looked at it: hidden until there's something new; "Show the 🚩 flags already looked at" shows it
@@ -240,6 +242,29 @@ async function resetPassword(c, email) {
     row = await rowState(ap);
     check("...“Show the 🚩 flags already looked at”: back, dimmed, “✓ Looked at by The Boss, …” and “↺ Show it again”",
       !row.flags[0].hidden && /✓ Looked at by The Boss, /.test(row.flags[0].tools) && /↺ Show it again/.test(row.flags[0].tools), row);
+    // 🪧 a flag changed on a Club that isn't counted (2026-12-16, the owner: "when I changed the flag, it was not clear that
+    // the club will be counted for ratings, maybe a popup telling this club is not officially counted for rating would
+    // clarify"): no popup while it's counted (the lines above); put on hold, a flag shown again - the popup says so
+    const popupNow = () => ap.evaluate(() => { const d = document.querySelector("dialog.mg-popup"); return d && d.open ? { title: d.querySelector(".mg-popup-title").textContent, lines: [...d.querySelectorAll(".mg-popup-line")].map((p) => p.textContent), buttons: [...d.querySelectorAll("button")].map((b) => b.textContent) } : null; });
+    const flagButton = (label) => ap.evaluate((ROW, label) => { const b = [...eval("(" + ROW + ")")("Raf Practice Room").querySelectorAll(".all-flag-line button")].find((x) => x.textContent === label); if (b) b.click(); return !!b; }, ROW.toString(), label);
+    check("(a flag looked at on a counted Club: no popup)", !(await popupNow()));
+    check("(Raf Practice Room put on hold again, through the API)", (await boss("POST", "/admin/spaces/" + raf.id + "/ratings", { mode: "pending" })).status === 200);
+    await flagButton("↺ Show it again");
+    let pop = await until(() => popupNow(), 10000);
+    row = await rowState(ap);
+    check("↺ Show it again on a Club on hold: a popup - “Raf Practice Room is not officially counted for ratings.”, “⏳ It is waiting for approval…”, “Hiding or showing a 🚩 flag doesn't change that.” - “✅ Count its games for ratings” / “Leave it as it is”; its badge “⏳ Waiting for approval”",
+      !!pop && pop.title === "Raf Practice Room is not officially counted for ratings." && /^⏳ It is waiting for approval: its games don't change anyone's rating yet\.$/.test(pop.lines[0]) && pop.lines[1] === "Hiding or showing a 🚩 flag doesn't change that."
+        && pop.buttons.join("|") === "✅ Count its games for ratings|Leave it as it is" && row.badges.join() === "⏳ Waiting for approval", { pop, badges: row && row.badges });
+    if (OUT) { fs.mkdirSync(OUT, { recursive: true }); await ap.screenshot({ path: path.join(OUT, "flags-not-counted-popup.png") }); }
+    await ap.evaluate(() => [...document.querySelectorAll("dialog.mg-popup button")].find((b) => b.textContent === "Leave it as it is").click());
+    await sleep(300);
+    check("...Leave it as it is: closed, still on hold", !(await popupNow()) && (await rafRow()).ratingsMode === "pending");
+    await flagButton("✓ Looked at it");
+    pop = await until(() => popupNow(), 10000);
+    await ap.evaluate(() => [...document.querySelectorAll("dialog.mg-popup button")].find((b) => /^✅ Count its games/.test(b.textContent)).click());
+    await until(() => ap.evaluate(() => /games count for ratings now/.test(document.getElementById("sessionsStatus").textContent)), 10000);
+    row = await rowState(ap);
+    check("✓ Looked at it: the popup again - ✅ Count its games for ratings: counted on the server, “✅ Counted for ratings” on its row", !!pop && (await rafRow()).ratingsMode === "counted" && row.badges.join() === "✅ Counted for ratings" && row.mode === "counted", { pop, row });
     await ap.evaluate(() => document.querySelector("#tab-sessions label.all-reviewed input").click());
 
     // 🗑 Delete…: its form - why, its players - then Cancel

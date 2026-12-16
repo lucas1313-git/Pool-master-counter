@@ -5277,5 +5277,12 @@
   "clubPlace.askSwitch": "📍 你喺 {{club}}。你而家幫 {{now}} 打 - 想唔想轉去 {{club}} Club？",
   "clubPlace.askUse": "📍 你喺 {{club}}。想唔想幫 {{club}} Club 打？",
   "clubPlace.yes": "轉去 {{club}}",
-  "clubPlace.no": "遲啲先"
+  "clubPlace.no": "遲啲先",
+  "manage.allCountedBadge": "✅ 計評分",
+  "manage.notCountedTitle": "{{club}} 未正式計評分。",
+  "manage.notCountedPending": "⏳ 佢等緊批准：佢嘅局數暫時唔會改變任何人嘅評分。",
+  "manage.notCountedExcluded": "🚫 佢唔計評分：佢嘅局數唔會改變任何人嘅評分。",
+  "manage.notCountedFlags": "隱藏或者顯示 🚩 標記都唔會改變呢點。",
+  "manage.notCountedCount": "✅ 將佢嘅局數計入評分",
+  "manage.notCountedLeave": "保持原狀"
 }

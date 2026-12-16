@@ -96,6 +96,20 @@ describe('message content', () => {
 
   // Security review 2026-12-06: anyone can sign up with someone else's address, and the name typed at
   // sign-up went into the greeting - text of the sender's choosing, from our domain, to any address.
+  // (2026-12-16, the owner: "the email title should have the little logo rooster")
+  it('puts the rooster logo beside the title, from the site the link goes to', () => {
+    const m = verificationEmail('a@example.com', 'https://poolmastercounter.com/verify-email?token=abc');
+    assert.match(m.html, /<img src="https:\/\/poolmastercounter\.com\/icons\/icon-192\.png" width="40" height="40" alt=""/);
+    assert.match(m.html, /<img [^>]*><\/td><td[^>]*><h1[^>]*>Confirm your email<\/h1>/);
+    assert.equal((m.html.match(/<img /g) ?? []).length, 1);
+    assert.doesNotMatch(m.text, /icon-192/);
+  });
+  it('leaves the logo out when the link is not an https one, and never fetches from another site than the link\'s', () => {
+    assert.doesNotMatch(verificationEmail('a@example.com', 'http://localhost:4901/verify-email?token=abc').html, /<img /);
+    const odd = passwordResetEmail('a@example.com', 'https://example.org/reset-password?token="><script>');
+    assert.match(odd.html, /<img src="https:\/\/example\.org\/icons\/icon-192\.png"/);
+    assert.doesNotMatch(odd.html, /<script>/);
+  });
   it('never puts the name typed at sign-up into the confirmation or reset email', async () => {
     const h = new Harness();
     try {

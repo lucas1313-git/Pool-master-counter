@@ -5277,5 +5277,12 @@
   "clubPlace.askSwitch": "📍 Nasa {{club}} ka. Naglalaro ka para sa {{now}} - gusto mo bang lumipat sa Club na {{club}}?",
   "clubPlace.askUse": "📍 Nasa {{club}} ka. Gusto mo bang maglaro para sa Club na {{club}}?",
   "clubPlace.yes": "Lumipat sa {{club}}",
-  "clubPlace.no": "Hindi muna"
+  "clubPlace.no": "Hindi muna",
+  "manage.allCountedBadge": "✅ Bilang sa ratings",
+  "manage.notCountedTitle": "Hindi opisyal na bilang sa ratings ang {{club}}.",
+  "manage.notCountedPending": "⏳ Naghihintay ito ng approval: hindi pa binabago ng mga laro nito ang rating ninuman.",
+  "manage.notCountedExcluded": "🚫 Hindi ito bilang sa ratings: hindi binabago ng mga laro nito ang rating ninuman.",
+  "manage.notCountedFlags": "Hindi iyon nababago ng pagtatago o pagpapakita ng 🚩 flag.",
+  "manage.notCountedCount": "✅ Ibilang sa ratings ang mga laro nito",
+  "manage.notCountedLeave": "Hayaan na lang"
 }

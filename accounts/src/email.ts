@@ -216,11 +216,29 @@ function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
 }
 
+/**
+ * The app's logo - the little rooster - for an email's title (2026-12-16, the owner: "In the management emails, the
+ * email title should have the little logo rooster"): the site's own icon, from the site the email's link goes to
+ * (a picture in an email has to be fetched from somewhere; a mail app that shows no pictures shows the title alone).
+ * No logo when the link isn't an https one (a development link, say): nothing fetched from anywhere else.
+ */
+function logoFor(link: string): string {
+  let origin = '';
+  try {
+    const u = new URL(link);
+    if (u.protocol === 'https:') origin = u.origin;
+  } catch {
+    origin = '';
+  }
+  if (!origin) return '';
+  return `<td style="padding:0 12px 0 0;vertical-align:middle"><img src="${escapeHtml(origin)}/icons/icon-192.png" width="40" height="40" alt="" style="display:block;border:0;border-radius:50%"></td>`;
+}
+
 function layout(title: string, greeting: string, lines: string[], button: string, link: string, after: string): string {
   const paragraphs = lines.map((l) => `<p style="margin:0 0 16px">${escapeHtml(l)}</p>`).join('');
   return `<!doctype html><html><body style="margin:0;padding:24px;background:#f4f4f4;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1a1a1a">
 <div style="max-width:520px;margin:0 auto;background:#ffffff;border-radius:12px;padding:28px">
-<h1 style="font-size:20px;margin:0 0 16px">${escapeHtml(title)}</h1>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px;border-collapse:collapse"><tr>${logoFor(link)}<td style="vertical-align:middle"><h1 style="font-size:20px;margin:0">${escapeHtml(title)}</h1></td></tr></table>
 <p style="margin:0 0 16px">${escapeHtml(greeting)}</p>${paragraphs}
 <p style="margin:24px 0"><a href="${escapeHtml(link)}" style="background:#0b6e4f;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:8px;display:inline-block;font-weight:600">${escapeHtml(button)}</a></p>
 <p style="margin:0 0 16px;font-size:13px;color:#555">If the button doesn't work, copy this link into your browser:<br><span style="word-break:break-all">${escapeHtml(link)}</span></p>

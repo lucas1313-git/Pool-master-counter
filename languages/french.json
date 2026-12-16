@@ -5277,5 +5277,12 @@
   "clubPlace.askSwitch": "📍 Vous êtes à {{club}}. Vous jouez pour {{now}} - voulez-vous passer au Club {{club}} ?",
   "clubPlace.askUse": "📍 Vous êtes à {{club}}. Voulez-vous jouer pour le Club {{club}} ?",
   "clubPlace.yes": "Passer à {{club}}",
-  "clubPlace.no": "Pas maintenant"
+  "clubPlace.no": "Pas maintenant",
+  "manage.allCountedBadge": "✅ Compte pour les cotes",
+  "manage.notCountedTitle": "{{club}} ne compte pas officiellement pour les cotes.",
+  "manage.notCountedPending": "⏳ Il attend l'approbation : ses parties ne changent encore la cote de personne.",
+  "manage.notCountedExcluded": "🚫 Il est laissé hors des cotes : ses parties ne changent la cote de personne.",
+  "manage.notCountedFlags": "Masquer ou afficher un 🚩 signalement n'y change rien.",
+  "manage.notCountedCount": "✅ Compter ses parties pour les cotes",
+  "manage.notCountedLeave": "Laisser tel quel"
 }

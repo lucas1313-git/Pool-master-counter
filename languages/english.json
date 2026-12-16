@@ -5277,5 +5277,12 @@
   "clubPlace.askSwitch": "📍 You're at {{club}}. You're playing for {{now}} - would you like to switch to the {{club}} Club?",
   "clubPlace.askUse": "📍 You're at {{club}}. Would you like to play for the {{club}} Club?",
   "clubPlace.yes": "Switch to {{club}}",
-  "clubPlace.no": "Not now"
+  "clubPlace.no": "Not now",
+  "manage.allCountedBadge": "✅ Counted for ratings",
+  "manage.notCountedTitle": "{{club}} is not officially counted for ratings.",
+  "manage.notCountedPending": "⏳ It is waiting for approval: its games don't change anyone's rating yet.",
+  "manage.notCountedExcluded": "🚫 It is left out of the ratings: its games don't change anyone's rating.",
+  "manage.notCountedFlags": "Hiding or showing a 🚩 flag doesn't change that.",
+  "manage.notCountedCount": "✅ Count its games for ratings",
+  "manage.notCountedLeave": "Leave it as it is"
 }
