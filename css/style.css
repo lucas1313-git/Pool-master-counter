@@ -13505,6 +13505,21 @@ body.bar-mode .player-panel.card-v2 .player-name-text::after {
   font-weight: 800;
   overflow-wrap: anywhere;
 }
+/* 🌙 Finish the night: the sheet's one way to close the night and start again at 0–0 - full width in its foot, always
+   in sight (it used to sit under the standings) */
+.end-night-finish {
+  display: block;
+  width: 100%;
+  min-height: 50px;
+  margin: 10px 0 0;
+  font-size: 1.05rem;
+  font-weight: 800;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.end-night-finish.hidden {
+  display: none;
+}
 /* 🌙 Tonight in the Club: close, email, CSV, and each game's "Change winner…" / "Take back…" (js/app.js tonightPanel)
    - sized for the table, its buttons wrapping on a phone */
 .end-night-tonight {

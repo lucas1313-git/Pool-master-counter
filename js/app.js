@@ -9298,12 +9298,23 @@
     } catch (e) {}
     return at;
   }
+  // Anything of a night left on the board: a game in its history, a ball mid-rack - or wins still shown with no game
+  // behind them (a score set by hand, a history emptied on another device): that board isn't at 0–0 either.
+  function boardHasScore() {
+    if (boardGameGoing()) return true;
+    var some = function (o) { return !!o && Object.keys(o).some(function (k) { return (Number(o[k]) || 0) > 0; }); };
+    return some(state.playerWins) || some(state.teamWins) || (state.players || []).some(function (p) { return p && (p.balls || 0) > 0; });
+  }
+  // (this device may put the board back to 0–0: its own board, or a Club's it scores - not one it only watches)
+  function boardMayClose() {
+    return !clubSpaceNow() || (clubWrites() && !clubTableWatching());
+  }
   // the night closed on this board; tonight's 🕐 guests sent home (their names)
   function closeNightOnBoard(via) {
     state.nightStartedBy = null; // (🌙 the next night's starter: whoever scores its first game)
     exportAllPlayerStats();
     var gone = barGuestsSendHome();
-    clubTableEndNight();
+    clubTableEndNight(true); // (quietly: what's said is the night closed, the board at 0–0)
     state.currentGame.queueStreak = null;
     state.queue = [];
     state.teamQueue = [];
@@ -9318,7 +9329,7 @@
     // put its stale board's close over the one another device is scoring now; renderCloudStatus calls this at the first
     // "synced")
     if ((cloudIsOnline() && !idleSyncedOnce) || clubSwitching) return false;
-    if (!boardGameGoing()) return false;
+    if (!boardHasScore()) return false;
     var last = lastBoardEventAt();
     if (!last || Date.now() - last < NIGHT_IDLE_CLOSE_MS) return false;
     if (clubSpaceNow() && (!clubWrites() || clubTableWatching())) return false;
@@ -9328,24 +9339,57 @@
     trackAction("night_closed", { via: "idle" });
     return true;
   }
-  // 🌙 End night's own Close the night, for a night outside a Club's (or before its first game reached the Club)
-  function boardClosePanel() {
-    var box = document.createElement("div");
-    box.className = "end-night-board-close";
-    var b = document.createElement("button");
-    b.type = "button";
-    b.className = "btn btn-primary";
-    b.textContent = T("night.closeBoard");
-    b.addEventListener("click", function () {
-      confirmModal(T("night.closeBoardConfirm"), function () {
-        closeNightOnBoard("closed");
+  // 🌙 Finish the night (2026-12-17, the owner: "When I finish the night, I want the score to reset for a new night...
+  // I just say, finish the night, and the score got stuck there"). End night's one button for it, in the sheet's foot -
+  // always in sight, where "Close the night" sat under the standings (and was missing once the Club had closed its own
+  // night, or with wins on the board and no game behind them). It closes the Club's night when that's still open, and
+  // puts this board back to 0–0 whenever it has a score: the games filed in the players' stats, the same players.
+  // what there is to finish: { club: the Club's night to close (its data), board: this board to put back to 0–0 }
+  function finishNightWhat() {
+    var data = reportData(endNightDay || reportDayStr());
+    return {
+      club: data.club && data.session && !data.session.endedAt && clubWrites() ? data : null,
+      board: boardMayClose() && boardHasScore()
+    };
+  }
+  function renderFinishNight() {
+    var b = document.getElementById("btn-end-night-finish");
+    if (!b) return;
+    var what = finishNightWhat();
+    b.classList.toggle("hidden", !what.club && !what.board);
+    // (a table this device only watches: the Club's night is closed here, its board where it's scored)
+    b.textContent = T(what.board || !what.club ? "night.finish" : "tonight.close");
+    b.disabled = false;
+  }
+  function finishNight() {
+    var what = finishNightWhat(), day = endNightDay || reportDayStr();
+    if (!what.club && !what.board) return;
+    var ask = what.club
+      ? T(what.board ? "night.finishClubConfirm" : "tonight.closeConfirm", { club: clubNameWithSerial(what.club.club) })
+      : T("night.closeBoardConfirm");
+    confirmModal(ask, function () {
+      var b = document.getElementById("btn-end-night-finish");
+      var finish = function (clubError) {
+        if (b) b.disabled = false;
+        // (looked at again: the board as it is now - the Club's answer took a moment)
+        var reset = boardMayClose() && boardHasScore();
+        var gone = reset ? closeNightOnBoard("closed") : what.club && !clubError ? barGuestsSendHome() : [];
+        if (clubError && !reset) { showToast(clubError, "⚠️ "); return; }
         closeEndNight();
-        showToast(T("night.closedBoard"), "🌙 ");
+        if (clubError) showToast(T("night.finishedClubLater", { club: clubNameWithSerial(what.club.club), why: clubError }), "🌙 ");
+        else if (gone.length && what.club) showToast(T("tonight.closedGuests", { names: gone.join(", ") }), "🌙 ");
+        else showToast(T(reset ? "night.closedBoard" : "tonight.closed"), "🌙 ");
+        if (what.club && !clubError) tonightAfterChange(day);
         trackAction("night_closed", { via: "end_night" });
-      });
+      };
+      if (!what.club) return finish(null);
+      // (the Club's night first - its games are what each player's email is made of; a Club out of reach doesn't keep
+      // the board from starting again: the Club closes its own night at 5 a.m.)
+      if (b) b.disabled = true;
+      window.PMCCloud.api("POST", tonightBase(what.club) + "/update", { endedAt: Date.now() }).then(function (r) {
+        finish(r.ok ? null : r.error && r.error.message && r.status !== 0 ? r.error.message : cloudErrorText(r.error));
+      }, function (e) { finish(cloudErrorText(e)); });
     });
-    box.appendChild(b);
-    return box;
   }
 
   function renderEndNight() {
@@ -9418,7 +9462,7 @@
     });
     // 🏛 Tonight in the Club: close it, email its results, its CSV, a game's winner changed or taken back (D1)
     if (data.club && data.session && clubWrites()) body.appendChild(tonightPanel(day, data));
-    else if (boardGameGoing() && (!clubSpaceNow() || (clubWrites() && !clubTableWatching()))) body.appendChild(boardClosePanel());
+    renderFinishNight(); // (🌙 Finish the night, in the sheet's foot: the Club's night closed, this board back to 0–0)
     document.getElementById("btn-end-night-share").disabled = !data.players.length && !data.tournaments.length && !leagueNights.length;
     // (the picture card is the board's night - none for a league night alone)
     var pictureRow = document.querySelector("#end-night-overlay .end-night-picture");
@@ -9501,19 +9545,7 @@
       row.appendChild(b);
       return b;
     };
-    if (!closed) {
-      btn("tonight.close", "btn-primary", function () {
-        confirmModal(T("tonight.closeConfirm", { club: clubNameWithSerial(data.club) }), function () {
-          tonightPost(tonightBase(data) + "/update", { endedAt: Date.now() }).then(function (r) {
-            if (!r) return;
-            // (and on this board: its scores filed, 0–0 for the next night - the owner, 2026-12-09)
-            var gone = boardGameGoing() && !clubTableWatching() ? closeNightOnBoard("closed") : barGuestsSendHome();
-            showToast(gone.length ? T("tonight.closedGuests", { names: gone.join(", ") }) : T("tonight.closed"), "🌙 ");
-            tonightAfterChange(day);
-          });
-        });
-      });
-    }
+    // (🌙 closing it: the sheet's own "Finish the night" - finishNight)
     // 📧 by the server, with "Email me a copy"
     var copyLabel = document.createElement("label");
     copyLabel.className = "gs-toggle end-night-copy";
@@ -11803,6 +11835,7 @@
 
     document.getElementById("btn-end-night-close").addEventListener("click", closeEndNight);
     document.getElementById("btn-end-night-done").addEventListener("click", closeEndNight);
+    document.getElementById("btn-end-night-finish").addEventListener("click", finishNight);
     document.getElementById("btn-end-night-share").addEventListener("click", shareEndNight);
     endNightOverlay.addEventListener("click", function (e) { if (e.target === endNightOverlay) closeEndNight(); });
     document.getElementById("btn-bench-sheet-close").addEventListener("click", closeBenchSheet);
@@ -36664,7 +36697,8 @@
     trackAction("club_table_watch", { choice: "other" });
   }
   // 🌙 End night's Done: this device's table ends - its players free for another table
-  function clubTableEndNight() {
+  // (quiet === true: closeNightOnBoard's - the night closed says it; Done's click passes its event, and is told)
+  function clubTableEndNight(quiet) {
     var t = clubTablesNow.mine, sp = clubSpaceNow();
     if (!t || !sp) return;
     clubApi().endTable(t.id, { device: clubDeviceId() }, sp.id, clubHow()).then(function () {
@@ -36672,7 +36706,7 @@
       clubTablesNow.list = (clubTablesNow.list || []).filter(function (x) { return x.id !== t.id; });
       clubTableBaseline(); // (claimed again with the next seat or rack changed here, not before)
       clubTableRender();
-      showToast(T("table.endedMine", { n: t.number }), "🌙 ");
+      if (quiet !== true) showToast(T("table.endedMine", { n: t.number }), "🌙 ");
     }, function () {});
   }
   // (C1.2) a rack another device scored first: taken back here, and said - "Tony's rack was already scored on another device"

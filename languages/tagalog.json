@@ -5293,5 +5293,8 @@
   "night.leftRaceTie": "Sarado na ang race sa {{score}}: tabla, walang panalo.",
   "clubPlace.leaveMine": "Ikaw ang nagsimula ng gabi ngayong gabi: magsasara ito kapag nakaalis ka na.",
   "clubPlace.leaveTheirs": "Si {{name}} ang nagsimula ng gabi: magsasara ito kapag siya ang umalis, hindi kapag ikaw.",
-  "clubPlace.leaveSomeone": "Ibang tao"
+  "clubPlace.leaveSomeone": "Ibang tao",
+  "night.finish": "🌙 Tapusin ang gabi - balik sa 0–0 ang score",
+  "night.finishClubConfirm": "Tapusin ang gabing ito sa {{club}}? Matatanggap ng bawat player na may account ang gabi niya sa email, uuwi na ang mga bisita ngayong gabi, at magsisimula ulit sa 0–0 ang scoreboard na ito, pareho ang mga manlalaro.",
+  "night.finishedClubLater": "Magsisimula ulit sa 0–0 ang scoreboard. Hindi naisara mula rito ang gabi sa {{club}} ({{why}}) - kusa itong isasara ng Club pagsapit ng 5 a.m."
 }

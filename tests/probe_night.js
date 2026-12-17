@@ -21,6 +21,8 @@
 //   🧾 Changes to my record (the take-back, the change of winner) with 🚩 This is wrong (the change disputed), 📧 the
 //   night email turned off; back on the board the dot is gone;
 // - D5: ☰ Menu › 📝 Day Report › 📝 Today's report closes the menu with the panel on the screen; #day-report goes there;
+// - 🌙 Finish the night on the board (in End night's foot): with the Club's night already closed and the score still on
+//   the board, the board alone goes back to 0–0 and stays there; with the night open, the Club's night is closed too;
 // - no page errors.
 // usage: node tests/probe_night.js   (needs `cd accounts && npm ci` once)
 const puppeteer = require("puppeteer-core");
@@ -194,7 +196,9 @@ function poolDayNow() {
           rows: [...body.querySelectorAll(".end-night-table tr")].map((tr) => [...tr.children].map((td) => td.textContent).slice(0, 2).join(" ")),
           tonight: !!body.querySelector(".end-night-tonight"),
           buttons: [...body.querySelectorAll(".end-night-tonight-actions button")].map((b) => b.textContent),
-          games: [...body.querySelectorAll(".end-night-games li")].map((li) => li.querySelector(".end-night-game-text").textContent)
+          games: [...body.querySelectorAll(".end-night-games li")].map((li) => li.querySelector(".end-night-game-text").textContent),
+          // (🌙 Finish the night, in the sheet's foot - null when there's nothing to finish)
+          finish: ((f) => f && !f.classList.contains("hidden") && f.getBoundingClientRect().height > 0 ? f.textContent : null)(document.getElementById("btn-end-night-finish"))
         };
       }), 15000, 250);
     }
@@ -244,7 +248,7 @@ function poolDayNow() {
     check("🌙 End night: the Club's title - “" + (e1 && e1.club) + "”", !!e1 && e1.club.indexOf("🏛 Le Bar du Coin · " + serial + " - the night of ") === 0 && /→/.test(e1.club), e1);
     check("...the standings from the Club's games (Paul 2–1, Luc 1–1, Bob 0–1)", !!e1 && e1.rows.join("|") === "Paul 2–1|Luc 1–1|Bob 0–1", e1 && e1.rows);
     check("...with the rack still waiting: “1 game on this device isn't in the Club yet”", !!e1 && /^1 game on this device isn't in the Club yet/.test(e1.note), e1 && e1.note);
-    check("...🏛 Tonight in the Club: Close, Email, CSV - and each game's Change winner / Take back", !!e1 && e1.tonight && e1.buttons.some((b) => /Close the night/.test(b)) && e1.buttons.some((b) => /Email the night's results/.test(b)) && e1.buttons.some((b) => /CSV/.test(b)) && e1.games.length === 3, e1);
+    check("...🏛 Tonight in the Club: Email, CSV - and each game's Change winner / Take back; “" + (e1 && e1.finish) + "” in the sheet's foot", !!e1 && e1.tonight && /^🌙 Finish the night/.test(e1.finish || "") && !e1.buttons.some((b) => /Close the night/.test(b)) && e1.buttons.some((b) => /Email the night's results/.test(b)) && e1.buttons.some((b) => /CSV/.test(b)) && e1.games.length === 3, e1);
     blockGames = false;
     const sent = await until(async () => { const g = await games(club); return g.length === 4 && g; }, 60000, 500);
     check("(the rack reaches the Club)", !!sent);
@@ -403,6 +407,51 @@ function poolDayNow() {
     await sleep(2600);
     const d5b = await o1.evaluate(() => { const p = document.getElementById("day-notes-panel"); return { open: !p.classList.contains("collapsed"), top: Math.round(p.getBoundingClientRect().top), hash: location.hash }; });
     check("...#day-report: the same place (#settings/day-report)", d5b.open && d5b.top >= -2 && d5b.top < 120 && d5b.hash === "#settings/day-report", d5b);
+
+    // ---- 🌙 Finish the night on the board (2026-12-17, the owner: "I just say, finish the night, and the score got
+    // stuck there") ----
+    const boardNow = (pg) => pg.evaluate(() => {
+      const st = JSON.parse(localStorage.getItem("poolMasterCounter.state.v2") || "{}");
+      return { wins: Object.values(st.playerWins || {}).filter((n) => n > 0).length, history: (st.gameHistory || []).length, toast: (document.getElementById("page-toast") || {}).textContent || "",
+        sheet: !document.getElementById("end-night-overlay").classList.contains("hidden") };
+    });
+    const asked = (pg) => until(() => pg.evaluate(() => { const o = document.getElementById("confirm-modal-overlay"); return o && !o.classList.contains("hidden") ? o.querySelector(".confirm-modal-message").textContent : null; }), 5000, 100);
+    // the Club's night already closed (on /manage, above) and the night's score still on this board
+    await openApp(o1, "");
+    let bn = await boardNow(o1);
+    check("(the Club's night closed on /manage: the night's score is still on Olga's board)", bn.wins > 0, bn);
+    const f1 = await endNight(o1);
+    check("🌙 End night, the Club's night already closed: “" + (f1 && f1.finish) + "” is there all the same", !!f1 && /^🌙 Finish the night - scores back to 0–0$/.test(f1.finish || ""), f1);
+    await o1.click("#btn-end-night-finish");
+    const q1 = await asked(o1);
+    check("...asked once, for the board alone: “" + q1 + "”", /^Close tonight\?/.test(q1 || "") && /0–0/.test(q1 || ""), q1);
+    await o1.click("#btn-confirm-modal-ok");
+    bn = await until(async () => { const x = await boardNow(o1); return !x.wins && !x.history && !x.sheet && x; }, 8000, 200);
+    check("...yes: the board at 0–0, the sheet closed, “" + (bn && bn.toast.trim()) + "”", !!bn && /Night closed/.test(bn.toast), bn || await boardNow(o1));
+    await sleep(2500); // (the shared board synced: the reset stays)
+    bn = await boardNow(o1);
+    check("...and it stays at 0–0 once the Club has it", !bn.wins && !bn.history, bn);
+    const f2 = await endNight(o1);
+    check("...End night again: nothing left to finish, no button", !!f2 && !f2.finish, f2);
+    await o1.evaluate(() => document.getElementById("btn-end-night-close").click());
+
+    // the Club's night open again, a rack scored: Finish the night closes the Club's night and the board
+    const again = await O("POST", "/spaces/" + club + "/sessions/" + sessions.id + "/update", { endedAt: null, reason: "one more game" });
+    check("(the night opened again on /manage's API)", again.status === 200, again);
+    const before = (await games(club)).length;
+    await winRack(o1, 1);
+    const more = await until(async () => (await games(club)).length === before + 1, 60000, 500);
+    check("(one more rack, in the Club)", !!more);
+    const f3 = await endNight(o1);
+    check("🌙 End night, the night open: “" + (f3 && f3.finish) + "”", !!f3 && /^🌙 Finish the night - scores back to 0–0$/.test(f3.finish || ""), f3);
+    await o1.click("#btn-end-night-finish");
+    const q3 = await asked(o1);
+    check("...asked once, for the Club and the board: “" + q3 + "”", /^Finish tonight in Le Bar du Coin/.test(q3 || "") && /by email/.test(q3 || "") && /0–0/.test(q3 || ""), q3);
+    await o1.click("#btn-confirm-modal-ok");
+    const ended = await until(async () => { const x = ((await O("GET", "/spaces/" + club + "/sessions")).body.sessions || []).find((y) => y.id === sessions.id); return x && x.endedAt && x; }, 10000, 300);
+    check("...yes: the Club's night is closed", !!ended, ended);
+    bn = await until(async () => { const x = await boardNow(o1); return !x.wins && !x.history && !x.sheet && x; }, 8000, 200);
+    check("...and the board is at 0–0, the sheet closed, “" + (bn && bn.toast.trim()) + "”", !!bn && /Night closed: the board starts again at 0–0|The night is closed/.test(bn.toast), bn || await boardNow(o1));
 
     check("no page errors", errors.length === 0, errors);
   } catch (e) {

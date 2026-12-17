@@ -5293,5 +5293,8 @@
   "night.leftRaceTie": "La carrera se cierra con {{score}}: empate, sin ganador.",
   "clubPlace.leaveMine": "Tú empezaste la noche: se cierra cuando te hayas ido.",
   "clubPlace.leaveTheirs": "{{name}} empezó la noche: se cierra cuando se vaya, no cuando te vayas tú.",
-  "clubPlace.leaveSomeone": "Otra persona"
+  "clubPlace.leaveSomeone": "Otra persona",
+  "night.finish": "🌙 Terminar la noche - marcador de vuelta a 0–0",
+  "night.finishClubConfirm": "¿Terminar esta noche en {{club}}? Cada jugador con cuenta recibe su noche por correo, los invitados de hoy se van, y este marcador vuelve a 0–0 con los mismos jugadores.",
+  "night.finishedClubLater": "El marcador vuelve a 0–0. La noche en {{club}} no se pudo cerrar desde aquí ({{why}}) - el club la cierra solo a las 5 a. m."
 }

@@ -974,7 +974,8 @@ Not part of the app - helpers for testing and for running this machine's own cop
   names); /manage's 🌙 Tonight - Close the night, Paul's "Your night at Club № …", a put-back then needs a reason; Paul's
   👤 dot and 🌙 Your last night, /account's last night, 🧾 Changes to my record with 🚩 This is wrong, the night email
   turned off; ☰ Menu › 📝 Today's report and #day-report bring the panel on the screen; no page errors. ~2 min.
-  `node tests/probe_night.js`.
+  Then 🌙 Finish the night on the board (2026-12-17): the Club's night already closed and the score still there → the
+  board alone back to 0–0; the night open → the Club's night closed too. `node tests/probe_night.js`.
 - **probe_merge_safety.js** — 🔀 safe player merges on 🛠 Manage Clubs (2026-12-09, the signed-in night test: a manager
   merged the owner's player into his own), against the real accounts backend on 5800 (MERGE_PORT, 5800-5819): the
   owner's Merge… starts with no player picked, shows both players' games, rating and Clubs, asks a second time naming
@@ -1010,7 +1011,8 @@ Not part of the app - helpers for testing and for running this machine's own cop
 - **probe_night_idle.js** — 🌙 a night that closes itself (2026-12-09, the owner: "If I don't use the app for 8 hours, no
   event, consider the day done please"): the last rack 9 hours ago - the app opens at 0–0 with the same two players,
   "Last night is closed…", the racks filed in their stats; 2 hours ago - as it was; the 🍺 bar board's 🌙 → End night's
-  "🌙 Close the night", asked once → 0–0. Its own file server on 4797. `node tests/probe_night_idle.js [screenshot dir]`.
+  "🌙 Finish the night - scores back to 0–0" in the sheet's foot (2026-12-17: in sight, Done only closes the sheet),
+  asked once → 0–0; wins on the board with no game behind them are finished too, and close after 8 hours. Its own file server on 4797. `node tests/probe_night_idle.js [screenshot dir]`.
 - **probe_leaderboard_autoshow.js** — 🏆 the Leaderboard never opens by itself over a night being played (2026-12-09,
   the signed-in night test), its own server on 4796: 12 games tonight and the Leaderboard last shown long ago - the app
   opens on the board; the same games last night - on the Leaderboard, as before; a list of names with ratings has the

@@ -5293,5 +5293,8 @@
   "night.leftRaceTie": "La course est close à {{score}} : égalité, pas de gagnant.",
   "clubPlace.leaveMine": "Vous avez lancé la soirée : elle se clôt quand vous êtes parti.",
   "clubPlace.leaveTheirs": "{{name}} a lancé la soirée : elle se clôt à son départ, pas au vôtre.",
-  "clubPlace.leaveSomeone": "Quelqu'un d'autre"
+  "clubPlace.leaveSomeone": "Quelqu'un d'autre",
+  "night.finish": "🌙 Terminer la soirée - scores remis à 0–0",
+  "night.finishClubConfirm": "Terminer la soirée de {{club}} ? Chaque joueur relié à un compte reçoit sa soirée par courriel, les invités de ce soir partent, et ce tableau repart à 0–0 avec les mêmes joueurs.",
+  "night.finishedClubLater": "Le tableau repart à 0–0. La soirée de {{club}} n'a pas pu être fermée d'ici ({{why}}) - le club la ferme lui-même à 5 h."
 }

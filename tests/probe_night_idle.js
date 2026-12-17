@@ -4,7 +4,9 @@
 // - the board's last rack 9 hours ago: the app opens at 0–0 with the same two players, "Last night is closed…" said, the
 //   3 racks filed in Ann's and Bob's stats;
 // - the last rack 2 hours ago: the board as it was (2–1);
-// - the 🍺 bar board has 🌙 in its strip: End night, its "🌙 Close the night", asked once - then 0–0 there too;
+// - the 🍺 bar board has 🌙 in its strip: End night, its "🌙 Finish the night - scores back to 0–0" in the sheet's foot
+//   (in sight, full width - Done only closes the sheet), asked once - then 0–0 there too, and no button on a 0–0 board;
+// - wins on the board with no game behind them: Finish the night puts them back to 0–0, and so do 8 hours;
 // - no page errors.
 // Its own file server on 4797.   usage: node tests/probe_night_idle.js [screenshot dir]
 const puppeteer = require("puppeteer-core");
@@ -92,16 +94,60 @@ function board(hoursAgo) {
     check("🍺 the bar board: 🌙 in its strip", moon, moon);
     await pg.click("#btn-bar-end-night");
     await sleep(500);
-    const close = await pg.evaluate(() => { const x = [...document.querySelectorAll(".end-night-board-close button")][0]; return x ? x.textContent : null; });
-    check("...🌙: End night, with “🌙 Close the night”", close === "🌙 Close the night", close);
-    await pg.click(".end-night-board-close button");
+    // (2026-12-17, the owner: "I just say, finish the night, and the score got stuck there" - the one button for it is in
+    // the sheet's foot, in sight without scrolling; Done only closes the sheet)
+    const finishBtn = () => pg.evaluate(() => {
+      const x = document.getElementById("btn-end-night-finish"), sheet = document.querySelector("#end-night-overlay .end-night-sheet").getBoundingClientRect(), r = x.getBoundingClientRect();
+      return { text: x.textContent, shown: !x.classList.contains("hidden") && r.height > 0, inSight: r.top >= sheet.top && r.bottom <= Math.min(sheet.bottom, innerHeight), wide: r.width > sheet.width * 0.8,
+        inBody: !!document.querySelector("#end-night-body .btn-primary") };
+    });
+    let fin = await finishBtn();
+    check("...🌙: End night, with “" + fin.text + "” in its foot - full width, in sight, the only close there is", fin.shown && fin.inSight && fin.wide && !fin.inBody && /^🌙 Finish the night - scores back to 0–0$/.test(fin.text), fin);
+    if (OUT) await pg.screenshot({ path: path.join(OUT, "night-finish-bar.png") });
+    await pg.click("#btn-end-night-done");
+    await sleep(300);
+    b = await look(pg);
+    check("...Done only closes the sheet: the board as it was", b.wins.join() === "1,2" && b.history === 3, b);
+    await pg.click("#btn-bar-end-night");
+    await sleep(500);
+    await pg.click("#btn-end-night-finish");
     await sleep(300);
     const asked = await pg.evaluate(() => { const o = document.getElementById("confirm-modal-overlay"); return o && !o.classList.contains("hidden") ? o.querySelector(".confirm-modal-message").textContent : null; });
     check("...asked once: “" + asked + "”", /Close tonight\?/.test(asked || ""), asked);
     await pg.click("#btn-confirm-modal-ok");
     await sleep(500);
     b = await look(pg);
-    check("...yes: 0–0, the night's racks filed, “" + b.toast.trim() + "”", b.wins.every((n) => !n) && b.history === 0 && b.filed === 3 && /Night closed/.test(b.toast), b);
+    const sheetGone = await pg.evaluate(() => document.getElementById("end-night-overlay").classList.contains("hidden"));
+    check("...yes: 0–0, the night's racks filed, the sheet closed, “" + b.toast.trim() + "”", b.wins.every((n) => !n) && b.history === 0 && b.filed === 3 && /Night closed/.test(b.toast) && sheetGone, b);
+    await pg.click("#btn-bar-end-night");
+    await sleep(500);
+    fin = await finishBtn();
+    check("...a board at 0–0: nothing to finish, no button", !fin.shown, fin);
+    await pg.browserContext().close();
+
+    // wins still on the board with no game behind them (a score set by hand, a history emptied elsewhere): finished too
+    const stuck = JSON.parse(board(30));
+    stuck.gameHistory = [];
+    pg = await device(JSON.stringify(stuck), { "poolMasterCounter.lastBoardEvent.v1": String(Date.now() - 3600000) });
+    b = await look(pg);
+    check("yesterday's 2–1 with no game in the history: still on the board", b.wins.join() === "1,2" && b.history === 0, b);
+    await pg.evaluate(() => document.getElementById("btn-board-end-night").click());
+    await sleep(500);
+    fin = await finishBtn();
+    check("...🌙 End night offers “Finish the night” for it", fin.shown && fin.inSight, fin);
+    if (OUT) await pg.screenshot({ path: path.join(OUT, "night-finish-stuck.png") });
+    await pg.click("#btn-end-night-finish");
+    await sleep(300);
+    await pg.click("#btn-confirm-modal-ok");
+    await sleep(500);
+    b = await look(pg);
+    check("...yes: the board at 0–0, the same two at the table (" + b.players.join(", ") + ")", b.wins.every((n) => !n) && b.players.join() === "Ann,Bob", b);
+    await pg.browserContext().close();
+
+    // ...and after 8 hours it closes by itself, like any night
+    pg = await device(JSON.stringify(stuck), { "poolMasterCounter.lastBoardEvent.v1": String(Date.now() - 9 * 3600000) });
+    b = await look(pg);
+    check("the same board, its last score 9 hours ago: 0–0 by itself, “" + b.toast.trim() + "”", b.wins.every((n) => !n) && /Last night is closed/.test(b.toast), b);
     await pg.browserContext().close();
 
     check("no page errors", errors.length === 0, errors);

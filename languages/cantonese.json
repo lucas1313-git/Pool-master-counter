@@ -5293,5 +5293,8 @@
   "night.leftRaceTie": "搶局賽以 {{score}} 結束：打和，冇贏家。",
   "clubPlace.leaveMine": "今晚係你開始嘅：你離開咗就會結束。",
   "clubPlace.leaveTheirs": "今晚係 {{name}} 開始嘅：佢離開先會結束，你離開唔會。",
-  "clubPlace.leaveSomeone": "其他人"
+  "clubPlace.leaveSomeone": "其他人",
+  "night.finish": "🌙 結束今晚 - 分數返回 0–0",
+  "night.finishClubConfirm": "結束 {{club}} 今晚？每個有帳戶嘅球員會收到佢自己今晚嘅電郵，今晚嘅嘉賓會走，呢塊記分板由 0–0 重新開始，球員照舊。",
+  "night.finishedClubLater": "記分板由 0–0 重新開始。{{club}} 今晚喺呢度收唔到（{{why}}）- 球會朝早 5 點會自己收。"
 }
