@@ -9278,7 +9278,10 @@
       try { localStorage.setItem(BOARD_EVENT_KEY, String(Date.now())); } catch (e) {}
       // (📍 where the night is played - for 🌙 the night closed when it's left; a board just emptied - a night closed, a
       // new session - is no game being played)
-      if ((state.gameHistory || []).length || (state.players || []).some(function (p) { return p && (p.balls || 0) > 0; })) nightPlaceNote();
+      if ((state.gameHistory || []).length || (state.players || []).some(function (p) { return p && (p.balls || 0) > 0; })) {
+        nightStarterNote(); // (who started the night: whoever scores its first rack or point)
+        nightPlaceNote();
+      }
     }
     boardEventSig = sig;
   }
@@ -9297,6 +9300,7 @@
   }
   // the night closed on this board; tonight's 🕐 guests sent home (their names)
   function closeNightOnBoard(via) {
+    state.nightStartedBy = null; // (🌙 the next night's starter: whoever scores its first game)
     exportAllPlayerStats();
     var gone = barGuestsSendHome();
     clubTableEndNight();
@@ -11385,9 +11389,42 @@
   // won" (a tie: no winner), then the night is closed as 🌙 End night does it (closeNightOnBoard). Never on a board this
   // device only follows, under an open sheet, or before an online board has caught up - as the 8-hour close.
   var nightPlaceNotedAt = 0, nightLeaveChecking = false;
-  function nightPlaceNote() {
+  // Whose leaving closes the night (2026-12-17, the owner: "I means the manger that started the evening"): the one who
+  // started it - whoever scored its first rack or point. Kept on the board itself (state.nightStartedBy: their
+  // account's id and name, or - signed out - this device's id), so every device of a Club knows; gone when the night
+  // is closed, and out of date after a day. Only that person's devices note the night's place and close it by
+  // leaving; a night nobody is down for (begun before this was kept) is closed by leaving only on a board that isn't
+  // shared.
+  var NIGHT_STARTER_MAX_AGE_MS = 24 * 3600 * 1000;
+  function nightMe() {
+    var u = (cloudAccount && cloudAccount.user) || accountMenuUser || null;
+    return { userId: u && typeof u.id === "string" ? u.id : "", name: u && typeof u.name === "string" ? u.name.slice(0, 80) : "", device: clubDeviceId() };
+  }
+  function nightStarter() {
+    var st = state.nightStartedBy;
+    if (!st || typeof st !== "object" || typeof st.at !== "number" || Date.now() - st.at > NIGHT_STARTER_MAX_AGE_MS || st.at > Date.now() + 60000) return null;
+    return { userId: typeof st.userId === "string" ? st.userId : "", name: typeof st.name === "string" ? st.name : "", device: typeof st.device === "string" ? st.device : "", at: st.at };
+  }
+  // (called as a score is saved: the field goes out with that save)
+  function nightStarterNote() {
+    if (nightStarter()) return;
+    if (clubSpaceNow() && (!clubWrites() || clubTableWatching())) return;
+    var me = nightMe();
+    state.nightStartedBy = { userId: me.userId, name: me.name, device: me.userId ? "" : me.device, at: Date.now() };
+  }
+  // true: this device is the starter's; false: someone else's night; null: nobody is down for it
+  function nightStartedByMe() {
+    var st = nightStarter(), me = nightMe();
+    if (!st) return null;
+    return st.userId ? st.userId === me.userId : st.device === me.device;
+  }
+  function nightLeaveMine() {
+    var mine = nightStartedByMe();
+    return mine === true || (mine === null && !cloudIsOnline());
+  }
+  function nightPlaceNote(now) {
     var data = clubPlacesLoad();
-    if (!data.leave || !clubPlacesCan() || Date.now() - nightPlaceNotedAt < 10 * 60000) return;
+    if (!data.leave || !clubPlacesCan() || !nightLeaveMine() || (!now && Date.now() - nightPlaceNotedAt < 10 * 60000)) return;
     nightPlaceNotedAt = Date.now();
     clubPlaceHere(false).then(function (here) {
       if (!here || !(here.accuracy <= 500)) { nightPlaceNotedAt = 0; return; }
@@ -11398,10 +11435,14 @@
   }
   function nightLeaveCheck() {
     var data = clubPlacesLoad();
-    if (!data.leave || !data.night || !clubPlacesCan() || nightLeaveChecking) return;
+    if (!data.leave || !clubPlacesCan() || nightLeaveChecking) return;
     if ((cloudIsOnline() && !idleSyncedOnce) || clubSwitching || cloudBusy) return;
     if (!boardGameGoing()) return;
     if (clubSpaceNow() && (!clubWrites() || clubTableWatching())) return;
+    // (only the one who started the night; their other device - a phone that hasn't scored - learns the night's place
+    // the first time it's opened with the night on: where it is then)
+    if (!nightLeaveMine()) return;
+    if (!data.night) { nightPlaceNote(true); return; }
     if (Date.now() - lastBoardEventAt() < 5 * 60000 || topDialog()) return;
     nightLeaveChecking = true;
     var lib = clubPlacesLib();
@@ -11459,6 +11500,11 @@
     var data = clubPlacesLoad(), sp = cloudIsOnline() ? clubSpaceNow() : null;
     document.getElementById("club-place-on").checked = data.on;
     document.getElementById("club-place-leave").checked = data.leave;
+    var whose = document.getElementById("club-place-leave-who"), st = nightStarter(), mine = nightStartedByMe();
+    whose.textContent = !data.leave || !boardGameGoing() ? ""
+      : mine === true ? T("clubPlace.leaveMine")
+      : mine === false ? T("clubPlace.leaveTheirs", { name: st.name || T("clubPlace.leaveSomeone") })
+      : "";
     var here = document.getElementById("btn-club-place-here");
     here.classList.toggle("hidden", !(data.on && sp));
     if (sp) here.textContent = T("clubPlace.rememberHere", { club: sp.name });
@@ -14599,12 +14645,26 @@
     // device has shown it. The race's racks were just filed away - startNewSession - so a watcher never sees them.)
     var sides = raceSidesAtWin(lastTournamentWinSnapshot);
     var wonEntry = (lastTournamentWinSnapshot.gameHistory || [])[0] || {};
+    // (a race stopped for its leader - ⏹ "Most games won", 🌙 the place left - when the newest rack was someone else's:
+    // the race's own winners and score, not that rack's. One against one or each for themselves; a team race keeps
+    // what its newest rack says, as before. 2026-12-17)
+    var stoppedFor = null;
+    if (winnerIds.length && !wonEntry.isTeam && !winnerIds.every(function (id) { return (wonEntry.winnerIds || []).indexOf(id) !== -1; })) {
+      var snapWins = lastTournamentWinSnapshot.playerWins || {};
+      var best = winnerIds.reduce(function (m, id) { return Math.max(m, snapWins[id] || 0); }, 0);
+      var rest = Object.keys(snapWins).filter(function (id) { return winnerIds.indexOf(id) === -1; }).reduce(function (m, id) { return Math.max(m, snapWins[id] || 0); }, 0);
+      stoppedFor = {
+        names: winnerIds.map(function (id) { var p = getPlayer(id); return p ? p.name : ""; }).filter(Boolean).slice(0, 8),
+        score: best + "–" + rest
+      };
+      sides = null;
+    }
     state.lastRaceWon = {
       id: String(wonEntry.raceId || wonEntry.ts || new Date().toISOString()).slice(0, 80),
       names: names,
-      winnerNames: (wonEntry.winnerNames || []).slice(0, 8),
+      winnerNames: stoppedFor ? stoppedFor.names : (wonEntry.winnerNames || []).slice(0, 8),
       target: target,
-      score: sides ? sides.score : null,
+      score: stoppedFor ? stoppedFor.score : sides ? sides.score : null,
       at: Date.now()
     };
     raceWinSeen(state.lastRaceWon.id);
@@ -33532,7 +33592,8 @@
     var m = {};
     m[STORAGE_KEY] = {
       counters: [["playerWins", "*"], ["teamWins", "*"], ["teamMvpWins", "*"], ["comboWins", "*"], ["gamesPlayedCount"]],
-      derived: [["currentGame", "startedAt"]],
+      // (nightStartedBy: two devices scoring a night's first racks at once - the Club's stands, nothing to tell)
+      derived: [["currentGame", "startedAt"], ["nightStartedBy"], ["nightStartedBy", "*"]],
       after: cloudKeepTwoSeated
     };
     m[RATINGS_KEY] = {

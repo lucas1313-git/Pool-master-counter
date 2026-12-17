@@ -5286,9 +5286,12 @@
   "manage.notCountedCount": "✅ Contar sus partidas para las puntuaciones",
   "manage.notCountedLeave": "Dejarlo como está",
   "clubPlace.leaveToggle": "🌙 Cerrar la noche cuando me haya ido (a unos 1,6 km)",
-  "clubPlace.leaveNote": "El lugar donde se anotan las partidas de esta noche es el lugar de la noche. Cuando la aplicación se encuentra a unos 1,6 km de allí, cierra la noche; una carrera en curso se cierra a favor de quien haya ganado más partidas (empate: sin ganador).",
+  "clubPlace.leaveNote": "El lugar donde se anotan las partidas de esta noche es el lugar de la noche. Cuando quien empezó la noche (quien anotó su primera partida) se encuentra con la aplicación a unos 1,6 km de allí, esta cierra la noche; una carrera en curso se cierra a favor de quien haya ganado más partidas (empate: sin ganador). Que se vaya otra persona no cambia nada.",
   "night.leftBy": "la aplicación: se dejó el lugar",
   "night.leftClosed": "📍 Estás a {{distance}} de donde se jugó la noche: la noche está cerrada. Sus partidas están en las estadísticas de los jugadores y en el informe del día; el marcador vuelve a 0–0.",
   "night.leftRaceWon": "La carrera está cerrada: {{names}} la gana {{score}}, con más partidas ganadas.",
-  "night.leftRaceTie": "La carrera se cierra con {{score}}: empate, sin ganador."
+  "night.leftRaceTie": "La carrera se cierra con {{score}}: empate, sin ganador.",
+  "clubPlace.leaveMine": "Tú empezaste la noche: se cierra cuando te hayas ido.",
+  "clubPlace.leaveTheirs": "{{name}} empezó la noche: se cierra cuando se vaya, no cuando te vayas tú.",
+  "clubPlace.leaveSomeone": "Otra persona"
 }

@@ -8,6 +8,9 @@
 //   race-won screen), the night closed (the board back to 0–0), "📍 You're 1.4 mi from where the night was played…";
 // - a tie (1–1): the race closed with no winner, the night closed;
 // - not closed: a rack scored a minute ago; a position sure only to 3 km; the box unticked;
+// - only the one who started the night ("I means the manger that started the evening"): its first score puts them down
+//   for it on the board - this device, signed out; the account, signed in; a night another device or another manager
+//   started isn't closed by this one leaving, and the box says whose night it is;
 // - no page errors.
 // Its own file server on 5244.   usage: node tests/probe_leave_closes_night.js [screenshot dir]
 const puppeteer = require("puppeteer-core");
@@ -39,23 +42,35 @@ async function until(fn, ms, step) { const end = Date.now() + (ms || 8000); for 
   const errors = [];
   try {
     // a device of its own, at the Vault, a race to 5 on its board
-    async function device() {
+    // (me: signed in as { id, name } - the accounts' answers made up here; starter: who is down for the night already)
+    async function device(me, starter) {
       const ctx = await browser.createBrowserContext();
       await ctx.overridePermissions("http://localhost:" + PORT, ["geolocation"]);
       const page = await ctx.newPage();
       page.on("pageerror", (e) => errors.push(e.message));
+      if (me) {
+        await page.setRequestInterception(true);
+        page.on("request", (r) => {
+          const u = r.url();
+          if (/\/api\/account\/config$/.test(u)) return r.respond({ status: 200, contentType: "application/json", body: JSON.stringify({ minPasswordLength: 10 }) });
+          if (/\/api\/account\/me$/.test(u)) return r.respond({ status: 200, contentType: "application/json", body: JSON.stringify({ user: { id: me.id, email: me.id + "@example.com", name: me.name, phone: null, emailVerified: true } }) });
+          if (/\/api\/account\//.test(u)) return r.respond({ status: 200, contentType: "application/json", body: JSON.stringify({ spaces: [], requests: [], inviteRequests: [] }) });
+          r.continue();
+        });
+      }
       await page.setBypassServiceWorker(true);
       await page.setViewport({ width: 1180, height: 900 });
       await page.setGeolocation(VAULT);
       await page.goto(BASE + "manifest.json");
-      await page.evaluate((k) => {
+      await page.evaluate((k, starter) => {
         localStorage.clear();
         localStorage.setItem(k, JSON.stringify({ players: ["Ann", "Bob"].map((n) => ({ id: n.toLowerCase(), name: n, playing: true, balls: 0 })), playerWins: {}, teamWins: {}, teamMvpWins: {}, gameHistory: [], gamesPlayedCount: 0,
+          nightStartedBy: starter ? Object.assign({ at: Date.now() }, starter) : undefined,
           currentGame: { gameType: "8ball", target: 1, unit: "rack", mode: "individual", queueEnabled: false }, raceToWinsTarget: 5, rotation: { enabled: false, order: [], every: 1 } }));
         ["onboardingSeen", "boardTipsSeen", "migratedFromRepo", "homeScreenTipSeen"].forEach((x) => localStorage.setItem("poolMasterCounter." + x + ".v1", "1"));
         localStorage.setItem("poolMasterCounter.features.v1", JSON.stringify({ preset: "full" }));
         localStorage.setItem("poolMasterCounter.leaderboardLastShown.v1", String(Date.now() + 86400000));
-      }, STATE);
+      }, STATE, starter || null);
       return page;
     }
     const open = async (page, hash) => { await page.goto("about:blank"); await page.goto(BASE + "index.html" + (hash || ""), { waitUntil: "networkidle2" }); await sleep(1200); };
@@ -145,6 +160,52 @@ async function until(fn, ms, step) { const end = Date.now() + (ms || 8000); for 
     await open(c, "");
     await sleep(6500);
     check("the box unticked: nothing closed, ten minutes on and 2.2 km away", (await st(c)).gameHistory.length === 1);
+    // ---- only the one who started the night (2026-12-17, the owner: "I means the manger that started the evening") ----
+    const whose = async (page) => { await open(page, "#settings/online"); await sleep(500); return page.evaluate(() => document.getElementById("club-place-leave-who").textContent); };
+    // signed out: the device that scored the night's first rack
+    const d = await device();
+    await tick(d);
+    await toBoard(d);
+    await sleep(400);
+    await win(d, "Ann");
+    await until(async () => { const p = await places(d); return p && p.night; }, 8000);
+    const by = (await st(d)).nightStartedBy;
+    check("the night's first rack: its starter kept on the board - signed out, this device", !!by && by.userId === "" && /^[A-Za-z0-9]{8,24}$/.test(by.device) && typeof by.at === "number", by);
+    check("...☁️ the box says “You started tonight's night: it closes when you've left.”", (await whose(d)) === "You started tonight's night: it closes when you've left.");
+    await d.evaluate((k) => { const x = JSON.parse(localStorage.getItem(k)); x.nightStartedBy.device = "someoneElse123456"; localStorage.setItem(k, JSON.stringify(x)); }, STATE);
+    await age(d, 10);
+    await d.setGeolocation(FAR);
+    await open(d, "");
+    await sleep(6500);
+    check("a night another device started: 2.2 km away, ten minutes on - nothing closed", (await st(d)).gameHistory.length === 1);
+    // signed in: the account that scored it
+    const luc = await device({ id: "u-luc", name: "Luc" });
+    await tick(luc);
+    await toBoard(luc);
+    await sleep(400);
+    await win(luc, "Ann"); await win(luc, "Ann"); await win(luc, "Bob");
+    await until(async () => { const p = await places(luc); return p && p.night; }, 8000);
+    const byLuc = (await st(luc)).nightStartedBy;
+    check("signed in as Luc: the night is down to his account (“Luc”), not to a device", !!byLuc && byLuc.userId === "u-luc" && byLuc.name === "Luc" && byLuc.device === "", byLuc);
+    await age(luc, 10);
+    await luc.setGeolocation(FAR);
+    await open(luc, "");
+    const lucClosed = await until(async () => { const x = await st(luc); return x.gameHistory.length === 0 && x; }, 14000, 300);
+    check("...Luc 2.2 km away: his night closes, the race for Ann (2–1, though Bob won the last rack) - and nobody is down for the next night", !!lucClosed && lucClosed.lastRaceWon && lucClosed.lastRaceWon.winnerNames.join() === "Ann" && lucClosed.lastRaceWon.score === "2–1" && !lucClosed.nightStartedBy, lucClosed && { last: lucClosed.lastRaceWon, by: lucClosed.nightStartedBy });
+    const mona = await device({ id: "u-mona", name: "Mona" }, { userId: "u-luc", name: "Luc", device: "" });
+    await tick(mona);
+    await toBoard(mona);
+    await sleep(400);
+    await win(mona, "Bob");
+    await sleep(1500);
+    const monaState = await st(mona), monaPlaces = await places(mona);
+    check("Mona, another manager, scores on the night Luc started: it stays Luc's, and her device keeps no night's place", monaState.nightStartedBy.userId === "u-luc" && !monaPlaces.night, { by: monaState.nightStartedBy, night: monaPlaces.night });
+    check("...her box says “Luc started tonight's night: it closes when they've left, not when you do.”", (await whose(mona)) === "Luc started tonight's night: it closes when they've left, not when you do.");
+    await age(mona, 10);
+    await mona.setGeolocation(FAR);
+    await open(mona, "");
+    await sleep(6500);
+    check("...Mona 2.2 km away: nothing closed - it isn't her night to close", (await st(mona)).gameHistory.length === 1);
     check("no page errors", errors.length === 0, errors);
   } catch (e) {
     check("the probe ran to its end", false, String(e && e.stack || e));

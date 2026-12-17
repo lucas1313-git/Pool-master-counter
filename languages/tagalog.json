@@ -5286,9 +5286,12 @@
   "manage.notCountedCount": "✅ Ibilang sa ratings ang mga laro nito",
   "manage.notCountedLeave": "Hayaan na lang",
   "clubPlace.leaveToggle": "🌙 Isara ang gabi kapag nakaalis na ako (mga isang milya ang layo)",
-  "clubPlace.leaveNote": "Ang lugar kung saan iniiskor ang mga laro ngayong gabi ang lugar ng gabi. Kapag mga isang milya na ang layo ng app mula roon, isasara nito ang gabi; ang kasalukuyang race ay isasara para sa may pinakamaraming panalong laro (tabla: walang panalo).",
+  "clubPlace.leaveNote": "Ang lugar kung saan iniiskor ang mga laro ngayong gabi ang lugar ng gabi. Kapag ang nagsimula ng gabi - ang nag-iskor ng unang laro nito - ay mga isang milya na ang layo mula roon habang bukas ang app, isasara nito ang gabi; ang kasalukuyang race ay isasara para sa may pinakamaraming panalong laro (tabla: walang panalo). Walang nababago kapag iba ang umalis.",
   "night.leftBy": "ang app - iniwan ang lugar",
   "night.leftClosed": "📍 {{distance}} ka na mula sa pinaglaruan ngayong gabi: sarado na ang gabi. Nasa stats ng mga manlalaro at sa Day Report ang mga laro nito - magsisimula ulit ang board sa 0–0.",
   "night.leftRaceWon": "Sarado na ang race: nanalo si {{names}} {{score}}, sa pinakamaraming panalong laro.",
-  "night.leftRaceTie": "Sarado na ang race sa {{score}}: tabla, walang panalo."
+  "night.leftRaceTie": "Sarado na ang race sa {{score}}: tabla, walang panalo.",
+  "clubPlace.leaveMine": "Ikaw ang nagsimula ng gabi ngayong gabi: magsasara ito kapag nakaalis ka na.",
+  "clubPlace.leaveTheirs": "Si {{name}} ang nagsimula ng gabi: magsasara ito kapag siya ang umalis, hindi kapag ikaw.",
+  "clubPlace.leaveSomeone": "Ibang tao"
 }

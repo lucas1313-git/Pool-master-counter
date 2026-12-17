@@ -5286,9 +5286,12 @@
   "manage.notCountedCount": "✅ Count its games for ratings",
   "manage.notCountedLeave": "Leave it as it is",
   "clubPlace.leaveToggle": "🌙 Close the night when I've left (about a mile away)",
-  "clubPlace.leaveNote": "Where tonight's games are scored is the night's place. When the app finds itself about a mile from there, it closes the night; a race under way is closed for whoever has won the most games (a tie: no winner).",
+  "clubPlace.leaveNote": "Where tonight's games are scored is the night's place. When whoever started the night - the one who scored its first game - finds the app about a mile from there, it closes the night; a race under way is closed for whoever has won the most games (a tie: no winner). Anyone else leaving changes nothing.",
   "night.leftBy": "the app - the place was left",
   "night.leftClosed": "📍 You're {{distance}} from where the night was played: the night is closed. Its games are in the players' stats and the Day Report - the board starts again at 0–0.",
   "night.leftRaceWon": "The race is closed: {{names}} won it {{score}}, with the most games.",
-  "night.leftRaceTie": "The race is closed at {{score}}: a tie, no winner."
+  "night.leftRaceTie": "The race is closed at {{score}}: a tie, no winner.",
+  "clubPlace.leaveMine": "You started tonight's night: it closes when you've left.",
+  "clubPlace.leaveTheirs": "{{name}} started tonight's night: it closes when they've left, not when you do.",
+  "clubPlace.leaveSomeone": "Someone else"
 }

@@ -5286,9 +5286,12 @@
   "manage.notCountedCount": "✅ 將佢嘅局數計入評分",
   "manage.notCountedLeave": "保持原狀",
   "clubPlace.leaveToggle": "🌙 我離開咗（大約一英里遠）就結束當晚",
-  "clubPlace.leaveNote": "今晚記分嘅地方就係當晚嘅地點。應用程式發現自己離開嗰度大約一英里，就會結束當晚；進行緊嘅搶局賽會判畀贏得最多局嘅人（打和：冇贏家）。",
+  "clubPlace.leaveNote": "今晚記分嘅地方就係當晚嘅地點。開始當晚嘅人（即係記第一局嗰個）帶住應用程式離開嗰度大約一英里，應用程式就會結束當晚；進行緊嘅搶局賽會判畀贏得最多局嘅人（打和：冇贏家）。其他人離開唔會有任何改變。",
   "night.leftBy": "應用程式 - 已離開地點",
   "night.leftClosed": "📍 你離開當晚嘅地點已經 {{distance}}：當晚已結束。啲賽事已記入玩家統計同每日報告 - 計分板由 0–0 重新開始。",
   "night.leftRaceWon": "搶局賽已結束：{{names}} 以 {{score}} 勝出，贏得最多局。",
-  "night.leftRaceTie": "搶局賽以 {{score}} 結束：打和，冇贏家。"
+  "night.leftRaceTie": "搶局賽以 {{score}} 結束：打和，冇贏家。",
+  "clubPlace.leaveMine": "今晚係你開始嘅：你離開咗就會結束。",
+  "clubPlace.leaveTheirs": "今晚係 {{name}} 開始嘅：佢離開先會結束，你離開唔會。",
+  "clubPlace.leaveSomeone": "其他人"
 }
