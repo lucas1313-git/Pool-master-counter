@@ -830,6 +830,13 @@ Not part of the app - helpers for testing and for running this machine's own cop
   with no network at all opens all the same; the server back, the new worker takes over
   with its cache whole and the old one goes. Its own file server on 4311:
   `node tests/probe_update_bad_network.js`.
+- **probe_leave_closes_night.js** — 🌙 gone from the place, the night closed (2026-12-17, "When my location changes,
+  about 1 mile, close the evening and the games, if there is a race and I am gone, close it with the most win games"),
+  the browser's location set by the test: the box off until ticked; racks scored at a place make it the night's; still
+  there, a position sure only to 3 km, a rack scored a minute ago, the box unticked: nothing closed; 2.2 km away: the
+  race closed for the leader (the race-won screen, "Interrupted … most games won"), the night closed, the board at
+  0–0; a tie: no winner. The rule: js/lib/club-places.js `left` (tests/unit/club-places.test.js). Its own file server
+  on 5244: `node tests/probe_leave_closes_night.js [shots]`.
 - **probe_club_places.js** — 📍 the Club of the place (2026-12-16, "use the location ... when I go back to that place, it
   should go by default to that club. It should ask me though"), against the real accounts backend (5372; needs
   `cd accounts && npm ci` once), the browser's location set by the test: the setting off until ticked; a rack scored

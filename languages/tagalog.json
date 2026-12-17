@@ -5284,5 +5284,11 @@
   "manage.notCountedExcluded": "🚫 Hindi ito bilang sa ratings: hindi binabago ng mga laro nito ang rating ninuman.",
   "manage.notCountedFlags": "Hindi iyon nababago ng pagtatago o pagpapakita ng 🚩 flag.",
   "manage.notCountedCount": "✅ Ibilang sa ratings ang mga laro nito",
-  "manage.notCountedLeave": "Hayaan na lang"
+  "manage.notCountedLeave": "Hayaan na lang",
+  "clubPlace.leaveToggle": "🌙 Isara ang gabi kapag nakaalis na ako (mga isang milya ang layo)",
+  "clubPlace.leaveNote": "Ang lugar kung saan iniiskor ang mga laro ngayong gabi ang lugar ng gabi. Kapag mga isang milya na ang layo ng app mula roon, isasara nito ang gabi; ang kasalukuyang race ay isasara para sa may pinakamaraming panalong laro (tabla: walang panalo).",
+  "night.leftBy": "ang app - iniwan ang lugar",
+  "night.leftClosed": "📍 {{distance}} ka na mula sa pinaglaruan ngayong gabi: sarado na ang gabi. Nasa stats ng mga manlalaro at sa Day Report ang mga laro nito - magsisimula ulit ang board sa 0–0.",
+  "night.leftRaceWon": "Sarado na ang race: nanalo si {{names}} {{score}}, sa pinakamaraming panalong laro.",
+  "night.leftRaceTie": "Sarado na ang race sa {{score}}: tabla, walang panalo."
 }

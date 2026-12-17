@@ -80,7 +80,19 @@
     return { ask: true, near: spot.id, id: spot.id, name: typeof mine.name === "string" && mine.name ? mine.name : spot.name, from: current ? "club" : "none" };
   }
 
-  var api = { distance: distance, remember: remember, forget: forget, near: near, decide: decide, clean: clean, NEAR_M: NEAR_M, ASK_AGAIN_MS: ASK_AGAIN_MS };
+  // 🌙 Gone from where the night is played (2026-12-17, the owner: "When my location changes, about 1 mile, close the
+  // evening and the games"): night - where its last game was scored, { lat, lon } - against here, { lat, lon, accuracy }.
+  // Gone when here is a mile (LEAVE_M) away even at the nearest the position's own accuracy allows; a position vaguer
+  // than SURE_M says nothing - nor does no night place. → { gone, distance (m, rounded) }
+  var LEAVE_M = 1600, SURE_M = 400;
+  function left(night, here) {
+    if (!night || !num(night.lat) || !num(night.lon) || !here || !num(here.lat) || !num(here.lon)) return { gone: false, distance: null };
+    var d = distance(night, here), acc = num(here.accuracy) && here.accuracy > 0 ? here.accuracy : 0;
+    if (acc > SURE_M) return { gone: false, distance: Math.round(d) };
+    return { gone: d - acc >= LEAVE_M, distance: Math.round(d) };
+  }
+
+  var api = { distance: distance, remember: remember, forget: forget, near: near, decide: decide, clean: clean, left: left, NEAR_M: NEAR_M, ASK_AGAIN_MS: ASK_AGAIN_MS, LEAVE_M: LEAVE_M };
   root.PMCLib = root.PMCLib || {};
   root.PMCLib.clubPlaces = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;

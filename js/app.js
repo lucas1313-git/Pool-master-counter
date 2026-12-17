@@ -9276,6 +9276,9 @@
     var sig = JSON.stringify([state.playerWins, state.teamWins, (state.gameHistory || []).length, (state.players || []).map(function (p) { return p && p.balls || 0; })]);
     if (boardEventSig !== null && sig !== boardEventSig) {
       try { localStorage.setItem(BOARD_EVENT_KEY, String(Date.now())); } catch (e) {}
+      // (📍 where the night is played - for 🌙 the night closed when it's left; a board just emptied - a night closed, a
+      // new session - is no game being played)
+      if ((state.gameHistory || []).length || (state.players || []).some(function (p) { return p && (p.balls || 0) > 0; })) nightPlaceNote();
     }
     boardEventSig = sig;
   }
@@ -11285,9 +11288,13 @@
   function clubPlacesLoad() {
     var v = null;
     try { v = JSON.parse(localStorage.getItem(CLUB_PLACES_KEY) || "null"); } catch (e) { v = null; }
-    var lib = clubPlacesLib(), out = { on: false, places: [], declined: {} };
+    var lib = clubPlacesLib(), out = { on: false, leave: false, night: null, places: [], declined: {} };
     if (!v || typeof v !== "object" || Array.isArray(v)) return out;
     out.on = v.on === true;
+    // (🌙 the night closed when its place is left: its own box - ticked with the first one until it's said otherwise;
+    // night: where the night's last game was scored)
+    out.leave = v.leave === true || (v.leave === undefined && out.on);
+    if (v.night && typeof v.night === "object" && typeof v.night.lat === "number" && typeof v.night.lon === "number") out.night = { lat: v.night.lat, lon: v.night.lon, at: typeof v.night.at === "number" ? v.night.at : 0 };
     out.places = lib ? lib.clean(v.places) : [];
     if (v.declined && typeof v.declined === "object" && !Array.isArray(v.declined)) {
       Object.keys(v.declined).slice(0, 60).forEach(function (k) { if (!/^(__proto__|constructor|prototype)$/.test(k) && typeof v.declined[k] === "number") out.declined[k] = v.declined[k]; });
@@ -11301,15 +11308,15 @@
     return !!(clubPlacesLib() && cloudReady() && navigator.geolocation && typeof navigator.geolocation.getCurrentPosition === "function");
   }
   // where the device is → Promise<{ lat, lon, accuracy } | null> (null: not given, not known in time)
-  function clubPlaceHere(fresh) {
+  function clubPlaceHere(fresh, wait) {
     return new Promise(function (done) {
-      var over = setTimeout(function () { done(null); }, 12000);
+      var over = setTimeout(function () { done(null); }, wait || 12000);
       try {
         navigator.geolocation.getCurrentPosition(function (pos) {
           clearTimeout(over);
           var c = pos && pos.coords;
           done(c && typeof c.latitude === "number" && typeof c.longitude === "number" ? { lat: c.latitude, lon: c.longitude, accuracy: c.accuracy } : null);
-        }, function () { clearTimeout(over); done(null); }, { enableHighAccuracy: false, timeout: 10000, maximumAge: fresh ? 0 : 120000 });
+        }, function () { clearTimeout(over); done(null); }, { enableHighAccuracy: false, timeout: wait ? Math.max(1000, wait - 500) : 10000, maximumAge: fresh ? 0 : 120000 });
       } catch (e) { clearTimeout(over); done(null); }
     });
   }
@@ -11369,6 +11376,80 @@
     data.declined[id] = Date.now();
     clubPlacesSave(data);
   }
+  // ---- 🌙 Gone from the place: the night closed (2026-12-17, the owner: "When my location changes, about 1 mile, close
+  // the evening and the games, if there is a race and I am gone, close it with the most win games") ----
+  // Its own box under 📍 (on with it until unticked). Where a rack or a point is scored is the night's place (kept on
+  // this device with the Clubs' places, at most every ten minutes). As the app opens, comes back to the front, and
+  // every few minutes while it's open: a mile from there - the position sure enough to say so, twice in a row, and
+  // nothing scored in the last five minutes - a race under way is stopped as ⏹ Stop the race does it with "Most games
+  // won" (a tie: no winner), then the night is closed as 🌙 End night does it (closeNightOnBoard). Never on a board this
+  // device only follows, under an open sheet, or before an online board has caught up - as the 8-hour close.
+  var nightPlaceNotedAt = 0, nightLeaveChecking = false;
+  function nightPlaceNote() {
+    var data = clubPlacesLoad();
+    if (!data.leave || !clubPlacesCan() || Date.now() - nightPlaceNotedAt < 10 * 60000) return;
+    nightPlaceNotedAt = Date.now();
+    clubPlaceHere(false).then(function (here) {
+      if (!here || !(here.accuracy <= 500)) { nightPlaceNotedAt = 0; return; }
+      var now = clubPlacesLoad();
+      now.night = { lat: here.lat, lon: here.lon, at: Date.now() };
+      clubPlacesSave(now);
+    });
+  }
+  function nightLeaveCheck() {
+    var data = clubPlacesLoad();
+    if (!data.leave || !data.night || !clubPlacesCan() || nightLeaveChecking) return;
+    if ((cloudIsOnline() && !idleSyncedOnce) || clubSwitching || cloudBusy) return;
+    if (!boardGameGoing()) return;
+    if (clubSpaceNow() && (!clubWrites() || clubTableWatching())) return;
+    if (Date.now() - lastBoardEventAt() < 5 * 60000 || topDialog()) return;
+    nightLeaveChecking = true;
+    var lib = clubPlacesLib();
+    // (a fresh fix, not one kept from a minute ago - that one may be from before the trip)
+    clubPlaceHere(true).then(function (here) {
+      if (!lib.left(data.night, here).gone) return null;
+      // (once more: a second position that says "still there" calls it off - a browser that gives no second one
+      // within a few seconds leaves the first to stand)
+      return clubPlaceHere(true, 6000).then(function (again) { return !again ? here : lib.left(data.night, again).gone ? again : null; });
+    }).then(function (here) {
+      nightLeaveChecking = false;
+      if (!here || !boardGameGoing() || topDialog() || Date.now() - lastBoardEventAt() < 5 * 60000) return;
+      closeNightOnLeaving(lib.left(data.night, here).distance);
+    }, function () { nightLeaveChecking = false; });
+  }
+  function closeNightOnLeaving(metres) {
+    var said = "", wonRace = false;
+    // (a race with a rack in it: closed for whoever won the most - a tie, nobody)
+    if (isRacing() && !quickCounterMode) {
+      var sides = stopRaceSides();
+      if (sides.some(function (s) { return s.wins > 0; })) {
+        var winners = stopWinners(sides, "most");
+        var interrupted = { by: T("night.leftBy"), how: winners.length ? "most" : "none", at: new Date().toISOString() };
+        if (winners.length > 1) {
+          interrupted.how = "none";
+          interrupted.tie = sides.map(function (s) { return s.wins; }).sort(function (a, b) { return b - a; }).join("–");
+          winners = [];
+        }
+        said = winners.length ? T("night.leftRaceWon", { names: stopSideNames(winners), score: sides.map(function (s) { return s.wins; }).sort(function (a, b) { return b - a; }).join("–") })
+          : T("night.leftRaceTie", { score: interrupted.tie || "" });
+        wonRace = winners.length > 0;
+        stopRaceNow(winners, interrupted);
+      }
+    }
+    closeNightOnBoard("left");
+    var now = clubPlacesLoad();
+    now.night = null;
+    clubPlacesSave(now);
+    // (in miles where miles are used, else kilometres)
+    var miles = /^(en-US|en-GB|en-LR|my-MM)\b/i.test(navigator.language || "");
+    var far = miles ? (metres / 1609.344).toFixed(1) + " mi" : (metres / 1000).toFixed(1) + " km";
+    var words = T("night.leftClosed", { distance: far }) + (said ? " " + said : "");
+    showBannerNotice(words, true);
+    // (a race just closed for its leader: its race-won screen is up, over the board's line - the same words on it)
+    if (wonRace) milestoneDetails.appendChild(playerStatsRow("🌙", words.replace(/^📍\s*/, "")));
+    trackAction("night_closed", { via: "left" });
+  }
+
   // the setting, in ☁️ Where your data lives
   function renderClubPlaceBox() {
     var box = document.getElementById("club-place-box");
@@ -11377,6 +11458,7 @@
     if (!clubPlacesCan()) return;
     var data = clubPlacesLoad(), sp = cloudIsOnline() ? clubSpaceNow() : null;
     document.getElementById("club-place-on").checked = data.on;
+    document.getElementById("club-place-leave").checked = data.leave;
     var here = document.getElementById("btn-club-place-here");
     here.classList.toggle("hidden", !(data.on && sp));
     if (sp) here.textContent = T("clubPlace.rememberHere", { club: sp.name });
@@ -11392,7 +11474,7 @@
     on.addEventListener("change", function () {
       var data = clubPlacesLoad();
       if (!on.checked) {
-        data.on = false;
+        data.on = false; // (data.leave, read above, is saved as it stands: the other box keeps its own tick)
         clubPlacesSave(data);
         renderClubPlaceBox();
         return;
@@ -11412,6 +11494,31 @@
         renderClubPlaceBox();
       });
     });
+    // (🌙 the night closed when its place is left: ticked - the device's location asked for, as above)
+    var leave = document.getElementById("club-place-leave");
+    leave.addEventListener("change", function () {
+      var data = clubPlacesLoad();
+      if (!leave.checked) {
+        data.leave = false;
+        data.night = null;
+        clubPlacesSave(data);
+        renderClubPlaceBox();
+        return;
+      }
+      leave.disabled = true;
+      clubPlaceHere(true).then(function (here) {
+        leave.disabled = false;
+        if (!here) {
+          leave.checked = false;
+          showToast(T("clubPlace.denied"), "📍 ");
+          return;
+        }
+        var now = clubPlacesLoad();
+        now.leave = true;
+        clubPlacesSave(now);
+        renderClubPlaceBox();
+      });
+    });
     document.getElementById("btn-club-place-here").addEventListener("click", function () { clubPlaceRemember(true); });
     document.getElementById("btn-club-place-forget").addEventListener("click", function () {
       confirmModal(T("clubPlace.forgetConfirm"), function () {
@@ -11425,10 +11532,12 @@
       });
     });
     document.addEventListener("visibilitychange", function () {
-      if (document.visibilityState === "visible") clubPlaceCheck();
+      if (document.visibilityState === "visible") { clubPlaceCheck(); nightLeaveCheck(); }
     });
     renderClubPlaceBox();
     setTimeout(clubPlaceCheck, 2500);
+    setTimeout(nightLeaveCheck, 4000);
+    setInterval(nightLeaveCheck, 5 * 60 * 1000);
   }
 
   function chooseClub(id, reopen) {

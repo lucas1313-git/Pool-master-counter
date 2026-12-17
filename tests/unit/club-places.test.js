@@ -77,3 +77,21 @@ test("turned down: not asked again for six hours, then asked", () => {
   assert.equal(P.decide(Object.assign({}, base, { now: T0 + 5.9 * HOUR })).ask, false);
   assert.equal(P.decide(Object.assign({}, base, { now: T0 + 6.1 * HOUR })).ask, true);
 });
+
+test("gone from the night's place: a mile away, surely - not nearer, not on a vague position", () => {
+  const night = VAULT;
+  assert.deepEqual(P.left(night, Object.assign({ accuracy: 20 }, NEAR_VAULT)).gone, false, "60 m: still there");
+  assert.equal(P.left(night, Object.assign({ accuracy: 20 }, BAR)).gone, false, "1,614 m, sure to 20 m: maybe not a mile yet");
+  assert.equal(P.left(night, Object.assign({ accuracy: 5 }, BAR)).gone, true, "1,614 m, sure to 5 m: a mile");
+  const mileish = { lat: VAULT.lat + 0.0140, lon: VAULT.lon }; // (about 1,557 m north)
+  assert.equal(P.left(night, Object.assign({ accuracy: 10 }, mileish)).gone, false, "just under a mile");
+  const far = { lat: VAULT.lat + 0.02, lon: VAULT.lon }; // (about 2.2 km)
+  assert.equal(P.left(night, Object.assign({ accuracy: 30 }, far)).gone, true);
+  assert.equal(P.left(night, Object.assign({ accuracy: 350 }, far)).gone, true, "2.2 km, sure to 350 m: gone");
+  assert.equal(P.left(night, Object.assign({ accuracy: 2000 }, far)).gone, false, "sure to 2 km only: nothing said");
+  const edge = { lat: VAULT.lat + 0.0155, lon: VAULT.lon }; // (about 1,724 m)
+  assert.equal(P.left(night, Object.assign({ accuracy: 200 }, edge)).gone, false, "1.7 km but maybe 1.5: not yet");
+  assert.equal(P.left(null, Object.assign({ accuracy: 20 }, far)).gone, false, "no night place");
+  assert.equal(P.left(night, null).gone, false);
+  assert.ok(Math.abs(P.left(night, Object.assign({ accuracy: 20 }, far)).distance - 2224) < 20);
+});

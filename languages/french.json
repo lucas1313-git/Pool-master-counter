@@ -5284,5 +5284,11 @@
   "manage.notCountedExcluded": "🚫 Il est laissé hors des cotes : ses parties ne changent la cote de personne.",
   "manage.notCountedFlags": "Masquer ou afficher un 🚩 signalement n'y change rien.",
   "manage.notCountedCount": "✅ Compter ses parties pour les cotes",
-  "manage.notCountedLeave": "Laisser tel quel"
+  "manage.notCountedLeave": "Laisser tel quel",
+  "clubPlace.leaveToggle": "🌙 Clore la soirée quand je suis parti (à environ 1,6 km)",
+  "clubPlace.leaveNote": "L'endroit où les parties de ce soir sont marquées est le lieu de la soirée. Quand l'application se trouve à environ 1,6 km de là, elle clôt la soirée ; une course en cours est close au profit de celui qui a gagné le plus de parties (égalité : pas de gagnant).",
+  "night.leftBy": "l'application - le lieu a été quitté",
+  "night.leftClosed": "📍 Vous êtes à {{distance}} du lieu de la soirée : la soirée est close. Ses parties sont dans les statistiques des joueurs et le rapport du jour - le tableau repart à 0–0.",
+  "night.leftRaceWon": "La course est close : {{names}} l'emporte {{score}}, avec le plus de parties gagnées.",
+  "night.leftRaceTie": "La course est close à {{score}} : égalité, pas de gagnant."
 }
