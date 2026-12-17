@@ -704,6 +704,7 @@
 :root[data-theme="water-glass"] .group-session-install-link,
 :root[data-theme="water-glass"] .btn-playing.is-on,
 :root[data-theme="water-glass"] .team-toggle button.is-selected,
+:root[data-theme="water-glass"] .nick-pick-btn.is-selected,
 :root[data-theme="water-glass"] .player-page-panel-chip.is-active,
 :root[data-theme="water-glass"] .period-btn.is-active,
 :root[data-theme="water-glass"] .lrec-speed .btn.is-on,
@@ -726,6 +727,7 @@
 }
 :root[data-theme="water-glass"] .btn-playing.is-on,
 :root[data-theme="water-glass"] .team-toggle button.is-selected,
+:root[data-theme="water-glass"] .nick-pick-btn.is-selected,
 :root[data-theme="water-glass"] .player-page-panel-chip.is-active,
 :root[data-theme="water-glass"] .period-btn.is-active,
 :root[data-theme="water-glass"] .lrec-speed .btn.is-on,
@@ -2614,6 +2616,96 @@ input[type="number"] {
   flex: 1;
   min-width: 90px;
   font-weight: 600;
+}
+
+/* 🏷️ A nickname beside every name (js/app.js buildNicknameBox): its box, then "Shows: Nickname | Name" once there's a
+   nickname - on a 👥 Players row beside the name, on the 📇 Contact sheet under its caption. The row wraps on a phone. */
+.nick-box {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+}
+.nick-input {
+  min-width: 0;
+  max-width: 100%;
+}
+.roster-row .nick-input {
+  width: 9.5em;
+  min-height: 40px;
+  padding: 6px 10px;
+  font-size: 0.95rem;
+}
+.nick-pick {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+.nick-pick-label {
+  font-size: 0.78rem;
+  color: var(--text-dim);
+  margin-right: 6px;
+}
+.nick-pick-btn {
+  min-height: 38px;
+  padding: 4px 10px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  background: var(--bg-panel);
+  color: var(--text-dim);
+  border: 1px solid var(--border);
+  border-radius: 8px 0 0 8px;
+}
+.nick-pick-btn + .nick-pick-btn {
+  margin-left: -1px;
+  border-radius: 0 8px 8px 0;
+}
+.nick-pick-btn.is-selected {
+  position: relative;
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: var(--accent);
+}
+.roster-row .nick-box {
+  flex: 0 1 auto;
+}
+/* (the 📇 Contact sheet's: a box like the others - its caption, the nickname, and the choice under it) */
+.contact-sheet-fields > .contact-sheet-nick {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.contact-sheet-nick > span:first-child {
+  font-size: 0.72rem;
+  line-height: 1.2;
+  opacity: 0.7;
+}
+.contact-sheet-nick .nick-box {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 4px;
+}
+.contact-sheet-nick .nick-pick {
+  display: flex;
+}
+.contact-sheet-nick .nick-input {
+  width: 100%;
+}
+.contact-sheet-nick .nick-pick-label {
+  display: none;
+}
+.contact-sheet-nick .nick-pick-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 34px;
+  padding: 2px 4px;
+  font-size: 0.78rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .player-name-translated,
@@ -7249,8 +7341,9 @@ input[type="number"].title-number-input,
     min-width: 56px;
   }
   /* (the nickname gives way first: the name and the email are what's read) */
-  .contact-sheet-fields > label:nth-of-type(2) {
-    flex: 0.5 1 80px;
+  .contact-sheet-fields > .contact-sheet-nick {
+    flex: 0.5 1 124px;
+    min-width: 56px;
   }
   .contact-sheet-fields > .contact-sheet-phone-field {
     flex: 0 0 calc(10.8rem + 28px);

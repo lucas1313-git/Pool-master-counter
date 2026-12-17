@@ -5296,5 +5296,8 @@
   "clubPlace.leaveSomeone": "Someone else",
   "night.finish": "🌙 Finish the night - scores back to 0–0",
   "night.finishClubConfirm": "Finish tonight in {{club}}? Each player linked to an account gets their own night by email, tonight's guests go home, and this board starts again at 0–0 with the same players.",
-  "night.finishedClubLater": "The board starts again at 0–0. The night in {{club}} couldn't be closed from here ({{why}}) - the Club closes it by itself at 5 a.m."
+  "night.finishedClubLater": "The board starts again at 0–0. The night in {{club}} couldn't be closed from here ({{why}}) - the Club closes it by itself at 5 a.m.",
+  "nick.shows": "Shows:",
+  "nick.inputAria": "Nickname for {{name}}",
+  "nick.pickAria": "What the board shows for {{name}}: the nickname or the name"
 }

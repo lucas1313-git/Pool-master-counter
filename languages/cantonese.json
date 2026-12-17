@@ -5296,5 +5296,8 @@
   "clubPlace.leaveSomeone": "其他人",
   "night.finish": "🌙 結束今晚 - 分數返回 0–0",
   "night.finishClubConfirm": "結束 {{club}} 今晚？每個有帳戶嘅球員會收到佢自己今晚嘅電郵，今晚嘅嘉賓會走，呢塊記分板由 0–0 重新開始，球員照舊。",
-  "night.finishedClubLater": "記分板由 0–0 重新開始。{{club}} 今晚喺呢度收唔到（{{why}}）- 球會朝早 5 點會自己收。"
+  "night.finishedClubLater": "記分板由 0–0 重新開始。{{club}} 今晚喺呢度收唔到（{{why}}）- 球會朝早 5 點會自己收。",
+  "nick.shows": "顯示：",
+  "nick.inputAria": "{{name}} 嘅花名",
+  "nick.pickAria": "記分板顯示 {{name}} 嘅：花名定係名"
 }

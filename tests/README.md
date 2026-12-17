@@ -1008,6 +1008,12 @@ Not part of the app - helpers for testing and for running this machine's own cop
   (2026-12-10, finishing A8): "BigEd" over a card - Use Big Ed: he sits in, nobody new; a tap beside: the card as it
   was; Welcome New Player's "Big-Ed": asked, "No, add" adds it as typed. Its own file server on 4800.
   `node tests/probe_near_names.js`.
+- **probe_nickname.js** — 🏷️ a nickname beside every name (2026-12-17, the owner: "create an input beside every name
+  that I can add a nickname to that person... by default, that will be the nickname. If there is no nickname, use the
+  name"): 👥 Players has a Nickname box beside every name; "Bobby" typed → his card shows "Bobby" alone and "Shows:
+  Nickname | Name" appears; Name picked → the name; kept after a reload; a rack is recorded under the name; the
+  nickname emptied → the name; a team's card "Bobby & Ann Lee"; the 📇 Contact sheet's row has the same box and choice,
+  still on one line at 1180 wide. Its own file server on 5245. `node tests/probe_nickname.js [screenshot dir]`.
 - **probe_night_idle.js** — 🌙 a night that closes itself (2026-12-09, the owner: "If I don't use the app for 8 hours, no
   event, consider the day done please"): the last rack 9 hours ago - the app opens at 0–0 with the same two players,
   "Last night is closed…", the racks filed in their stats; 2 hours ago - as it was; the 🍺 bar board's 🌙 → End night's

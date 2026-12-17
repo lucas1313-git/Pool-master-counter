@@ -5970,8 +5970,9 @@
 
       var name = document.createElement("span");
       name.className = "roster-name";
-      buildPlayerNameLabel(name, p.name, false);
+      buildPlayerNameLabel(name, p.name, false, "name");
       row.appendChild(name);
+      row.appendChild(buildNicknameBox(p.name, renderAll)); // (🏷️ the nickname beside the name, and which one shows)
       row.appendChild(buildRatingBadge(p.name));
       row.appendChild(buildClubTeamBadge(p.name));
 
@@ -6730,6 +6731,8 @@
   // same first name - without that, two "John"s on screen at once would
   // be indistinguishable, which defeats the point of a short name.
   function shortDisplayNameForPlayer(player) {
+    var nick = shownNickname(player.name); // (🏷️ a nickname is the short name - said and shown as typed)
+    if (nick) return nick;
     var spaceIdx = player.name.indexOf(" ");
     if (spaceIdx <= 0) return player.name;
     // ("Player 2" - a number isn't a family name: always whole, never "Player" - the UX test of 2026-12-08 saw
@@ -6986,7 +6989,7 @@
       }
       selectKeypadPlayer(player.id, null, true);
     });
-    buildPlayerNameLabel(name, player.name, false);
+    buildPlayerNameLabel(name, player.name, false, "board"); // (🏷️ the nickname, or the name: the one chosen, alone)
     // The whole name, never only its first word (2026-12-09, the signed-in night test - C5: "Big Ed" showed as "Big",
     // "Big & Zoe" for a team): too long for the card, it's made smaller, then put on two lines - fitCardNames. (It used
     // to be the short display - shortDisplayNameForPlayer - which the voice and the small chips still use.)
@@ -7218,7 +7221,7 @@
     var name = document.createElement("div");
     name.className = "player-name team-card-name";
     // (the players' whole names - "Marc-André & Mia", "Big Ed & Zoe" - fitted to the card: fitCardNames; C5)
-    name.textContent = members.length ? members.map(function (p) { return p.name; }).join(" & ") : teamSlotLabel(teamId);
+    name.textContent = members.length ? members.map(function (p) { return boardNameFor(p.name); }).join(" & ") : teamSlotLabel(teamId);
     panel.appendChild(name);
     var who = document.createElement("div");
     who.className = "team-card-members";
@@ -24321,6 +24324,9 @@
       // (💬 not registered to receive texts - the 📇 Contact sheet's "Gets texts" box unticked: 💬 Text Selected and
       // the texted day report leave them out. Kept as the "off": a contact from before the box gets texts, as then.)
       textsOff: patch.textsOff !== undefined ? !!patch.textsOff : !!existing.textsOff,
+      // (🏷️ the name chosen over the nickname for the board - shownNickname. Kept as the exception: a nickname typed is
+      // what the board shows until "Name" is picked beside it.)
+      showName: patch.showName !== undefined ? !!patch.showName : !!existing.showName,
       notifyMethod: patch.notifyMethod !== undefined ? patch.notifyMethod : existing.notifyMethod || "email",
       // This player's linked real-world FargoRate identity (see the
       // FargoRate lookups section above) - "" fargoId means unlinked.
@@ -24631,6 +24637,7 @@
         reportOptIn: !!(tc.reportOptIn || sc.reportOptIn),
         highlightsOk: !!(tc.highlightsOk || sc.highlightsOk),
         textsOff: !!(tc.textsOff || sc.textsOff), // (either said no texts: none)
+        showName: !!(tc.nickname ? tc.showName : sc.showName), // (with the nickname it goes with)
         notifyMethod: tc.notifyMethod || sc.notifyMethod || "email",
         fargoId: fargoSide ? fargoSide.fargoId : "",
         fargoName: fargoSide ? fargoSide.fargoName : "",
@@ -25400,20 +25407,89 @@
   // translation for the active language - names don't machine-translate,
   // so this is the "if possible" path: a manually-entered nickname per
   // language rather than anything automatic.
-  function buildPlayerNameLabel(container, name, editable) {
-    // A nickname (set on the Contact Sheet) takes over as the name shown
+  // 🏷️ A nickname beside every name (2026-12-17, the owner: "create an input beside every name that I can add a
+  // nickname to that person. So when this person plays, I can choose either his nickname or his name. So preferably,
+  // by default, that will be the nickname. If there is no nickname, use the name."). The nickname is typed beside the
+  // name - 👥 Players' rows, the 📇 Contact sheet - and "Nickname | Name" beside it picks what the board shows: the
+  // nickname until Name is picked (the contact's showName). Only how the player is shown and said at the table - the
+  // card, a team's "Bobby & Ann", the voice: the records, the reports and the stats keep the name.
+  // the nickname the board shows for this name - "" when it shows the name (none typed, or Name picked)
+  function shownNickname(name) {
+    var c = getPlayerContact(name);
+    return c.nickname && !c.showName ? c.nickname : "";
+  }
+  function boardNameFor(name) {
+    return shownNickname(name) || name;
+  }
+  // The nickname box and its choice, for one name: [Nickname…] Shows: [Nickname | Name] (the choice once there's a
+  // nickname). onChange: what to draw again.
+  function buildNicknameBox(name, onChange) {
+    var box = document.createElement("span");
+    box.className = "nick-box";
+    var contact = getPlayerContact(name);
+    var input = document.createElement("input");
+    input.type = "text";
+    input.className = "nick-input cloud-change";
+    input.value = contact.nickname || "";
+    input.maxLength = 40;
+    input.placeholder = T("contactSheet.nickname");
+    input.setAttribute("aria-label", T("nick.inputAria", { name: name }));
+    input.setAttribute("autocapitalize", "words");
+    input.autocomplete = "off";
+    input.addEventListener("change", function () {
+      var typed = input.value.trim().replace(/\s+/g, " ");
+      // (a new nickname is what the board shows: the default)
+      setPlayerContact(name, typed && typed !== contact.nickname ? { nickname: typed, showName: false } : { nickname: typed });
+      onChange();
+    });
+    box.appendChild(input);
+    if (contact.nickname) {
+      var pick = document.createElement("span");
+      pick.className = "nick-pick cloud-change";
+      pick.setAttribute("role", "group");
+      pick.setAttribute("aria-label", T("nick.pickAria", { name: name }));
+      var said = document.createElement("span");
+      said.className = "nick-pick-label";
+      said.textContent = T("nick.shows");
+      pick.appendChild(said);
+      [["contactSheet.nickname", false, contact.nickname], ["contactSheet.name", true, name]].forEach(function (o) {
+        var b = document.createElement("button");
+        b.type = "button";
+        var on = !!contact.showName === o[1];
+        b.className = "nick-pick-btn" + (on ? " is-selected" : "");
+        b.setAttribute("aria-pressed", on ? "true" : "false");
+        b.textContent = T(o[0]);
+        b.title = o[2]; // (what it shows: "Bobby", "Robert Smith")
+        b.addEventListener("click", function () {
+          if (on) return;
+          setPlayerContact(name, { showName: o[1] });
+          onChange();
+        });
+        pick.appendChild(b);
+      });
+      box.appendChild(pick);
+    }
+    return box;
+  }
+
+  // show: undefined - "Bobby (Robert Smith)", the nickname with the name after it (lists, stats); "board" - what the
+  // board shows, alone (a card); "name" - the name alone (a row with the nickname box beside it)
+  function buildPlayerNameLabel(container, name, editable, show) {
+    // A nickname (set beside the name - 👥 Players, the 📇 Contact Sheet) takes over as the name shown
     // everywhere this helper is used - the scoreboard included, since
-    // that's the whole point of one - with the real name kept visible in
-    // parens right after it. The real name (`name`) still drives every
+    // that's the whole point of one - unless "Name" was picked for the player. The real name (`name`)
+    // still drives every
     // lookup below (translation, stats, rename) - the nickname is purely
     // a display overlay, never a second identity.
-    var nickname = getPlayerContact(name).nickname;
+    var nickname = show === "name" ? "" : shownNickname(name);
     if (nickname) {
       container.appendChild(document.createTextNode(nickname));
-      var realNameSpan = document.createElement("span");
-      realNameSpan.className = "player-name-real";
-      realNameSpan.textContent = "(" + name + ")";
-      container.appendChild(realNameSpan);
+      if (show !== "board") {
+        var realNameSpan = document.createElement("span");
+        realNameSpan.className = "player-name-real";
+        realNameSpan.textContent = "(" + name + ")";
+        container.appendChild(realNameSpan);
+      }
     } else {
       container.appendChild(document.createTextNode(name));
     }
@@ -40206,15 +40282,14 @@
     // (The permanent local id - getOrCreatePlayerLocalId - is no longer shown: an internal anchor nobody reads or
     // types - B6, 2026-12-09.)
 
-    var nicknameInput = document.createElement("input");
-    nicknameInput.type = "text";
-    nicknameInput.value = contact.nickname || "";
-    nicknameInput.placeholder = T("contactSheet.nicknamePlaceholder");
-    nicknameInput.addEventListener("change", function () {
-      setPlayerContact(name, { nickname: nicknameInput.value.trim() });
-      renderAll();
-    });
-    fields.appendChild(contactSheetFieldWrap("contactSheet.nickname", nicknameInput));
+    // (🏷️ the nickname and "Nickname | Name" - what the board shows: the same box as 👥 Players' rows)
+    var nickWrap = document.createElement("div");
+    nickWrap.className = "contact-sheet-nick";
+    var nickLabel = document.createElement("span");
+    nickLabel.textContent = T("contactSheet.nickname");
+    nickWrap.appendChild(nickLabel);
+    nickWrap.appendChild(buildNicknameBox(name, function () { renderContactSheetPage(); renderAll(); }));
+    fields.appendChild(nickWrap);
 
     var emailInput = document.createElement("input");
     emailInput.type = "email";
@@ -44544,7 +44619,7 @@
           return {
             id: p.id,
             name: p.name,
-            nickname: getPlayerContact(p.name).nickname || "",
+            nickname: shownNickname(p.name), // (🏷️ "" when the name is what shows)
             team: p.teamId || null,
             score: p.balls || 0,
             wins: state.playerWins[p.id] || 0,
@@ -46944,6 +47019,7 @@
           reportOptIn: !!entry.reportOptIn,
           highlightsOk: !!entry.highlightsOk,
           textsOff: !!entry.textsOff,
+          showName: !!entry.showName,
           notifyMethod: entry.notifyMethod || "email",
           updatedAt: entry.updatedAt || 0
         };
@@ -46962,6 +47038,7 @@
           reportOptIn: !!entry.reportOptIn,
           highlightsOk: !!entry.highlightsOk,
           textsOff: !!entry.textsOff,
+          showName: !!entry.showName,
           notifyMethod: entry.notifyMethod || "email",
           updatedAt: entry.updatedAt || 0
         };
