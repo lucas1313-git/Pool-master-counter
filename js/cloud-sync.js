@@ -22,7 +22,8 @@
 //   comes in is checked (JSON only, no __proto__/constructor/prototype keys, the shape app.js expects),
 //   written to localStorage / IndexedDB, and app.js reloads its in-memory copies without a page reload.
 //   Applied only at a quiet moment (no popup open, nothing being typed, no tap in the last 1.5 s) on a
-//   device that can score, so a remote change never lands under a half-finished tap.
+//   device that can score, so a remote change never lands under a half-finished tap - and at the latest
+//   20 s after the device was last touched, whatever is open on it (app.js cloudQuiet, 2026-12-18).
 // - Two devices changing the same key (a 409, or a change arriving for a key with unsent changes here):
 //   a three-way merge against the last synced value (kept in IndexedDB, "pmc-cloud"):
 //     · a side that didn't change a part takes the other side's;
@@ -2638,6 +2639,9 @@
     }
     document.addEventListener("pointerdown", function () { lastInputAt = Date.now(); }, true);
     document.addEventListener("keydown", function () { lastInputAt = Date.now(); }, true);
+    // (text that comes without a key: dictation, a paste, the keyboard's suggestions - 2026-12-18: what's left alone
+    // for a while no longer holds the other devices' changes back, so "being typed" has to see these too)
+    document.addEventListener("input", function () { lastInputAt = Date.now(); }, true);
     listenTabs();
     // (on whenever this device is online - from the start, or from a session made or picked later)
     document.addEventListener("visibilitychange", function () {

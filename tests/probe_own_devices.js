@@ -6,6 +6,10 @@
 // - their second device picks the Club: NOT watching (nothing hidden, no "is scoring this table" banner), the same board;
 // - it scores a rack: no question - it takes the table over by itself; the first device gets the rack at its next sync,
 //   isn't watching either, and scores again without a question - every game on Table 1, no second table;
+// - what's left selected or open on a device doesn't keep the other's changes out (2026-12-18, the owner: "When I use
+//   the DB in one device, I need all devices with the same login and db setting to sync"): a tick box left selected -
+//   the other's rack comes in within seconds; the cursor left in a name box - held while it's typed into, in once the
+//   device has been left alone 20 s; 🌙 Tonight left open - in under the open sheet;
 // - a device whose last event here was 9 hours ago opens: the 8-hour rule waits for the shared board's latest - the
 //   night going on elsewhere isn't closed;
 // - no page errors.
@@ -238,6 +242,40 @@ async function signUpConfirmed(email, name) {
     const three = await until(async () => { const g = await games(club); return g.length === 3 && g; }, 12000, 300);
     check("...and scores again: no question, 3 racks in the Club, all Table 1", asked1 === null && !!three && three.every((g) => g.tableId === t1.id), { asked1, three, toasts: await toasts(o1), outbox: await outbox(o1), games: (await games(club)).length });
 
+    // ---- what's left selected or open on a device doesn't keep the other device's changes out (2026-12-18, the owner:
+    // "When I use the DB in one device, I need all devices with the same login and db setting to sync") ----
+    const racksOn = async (pg) => Object.values((await board(pg)).playerWins || {}).reduce((a, b) => a + b, 0);
+    await openApp(o2, "#settings/players");
+    await synced(o2);
+    // a tick box left selected (a tap leaves it so on an iPad), the device just touched: no hold at all
+    const ticked = await o2.evaluate(() => { const x = [...document.querySelectorAll("#players-panel input[type=checkbox]")].find((c) => c.getClientRects().length); if (x) x.focus(); return !!x && document.activeElement === x; });
+    await o2.keyboard.press("Shift"); // (touched just now - nothing changed)
+    await sleep(6000);
+    await winRack(o1, 1);
+    const tick = await until(async () => (await racksOn(o2)) === 4, 14000, 400);
+    check("a tick box left selected on the second device: the first's rack comes in within seconds (4 racks)", ticked && !!tick, { ticked, racks: await racksOn(o2) });
+    // the cursor left in a name box: held while it's being typed into, in once the device has been left alone 20 s
+    await o2.evaluate(() => document.getElementById("new-player-name").focus());
+    await o2.keyboard.press("Shift");
+    await sleep(6000);
+    await o2.keyboard.press("Shift");
+    await winRack(o1, 1);
+    await sleep(9000);
+    const held = await racksOn(o2);
+    const inBox = await o2.evaluate(() => document.activeElement && document.activeElement.id);
+    const left = await until(async () => (await racksOn(o2)) === 5, 30000, 500);
+    check("the cursor left in a name box: held while it's typed into (" + held + " racks 9 s on), in once the device is left alone 20 s (5 racks)", inBox === "new-player-name" && held === 4 && !!left, { inBox, held, racks: await racksOn(o2) });
+    // 🌙 Tonight left open on it: the same
+    await openApp(o2, "");
+    await synced(o2);
+    await o2.evaluate(() => document.getElementById("btn-board-end-night").click());
+    await until(() => o2.evaluate(() => !document.getElementById("end-night-overlay").classList.contains("hidden")), 5000, 100);
+    await sleep(21000);
+    await winRack(o1, 1);
+    const sheet = await until(async () => (await racksOn(o2)) === 6, 20000, 500);
+    const stillOpen = await o2.evaluate(() => !document.getElementById("end-night-overlay").classList.contains("hidden"));
+    check("🌙 Tonight left open on it: the first's next rack comes in under the open sheet (6 racks)", !!sheet && stillOpen, { racks: await racksOn(o2), stillOpen });
+
     // a device whose last event was 9 hours ago: the 8-hour rule waits for the shared board's latest
     await synced(o1); // (the first device's board up - the shared board's latest has 3 racks)
     await o2.evaluate(() => localStorage.setItem("poolMasterCounter.lastBoardEvent.v1", String(Date.now() - 9 * 3600 * 1000)));
@@ -246,7 +284,7 @@ async function signUpConfirmed(email, name) {
     await sleep(2500);
     const after = Object.values((await board(o2)).playerWins || {}).reduce((a, b) => a + b, 0);
     const closedToast = (await toasts(o2)).find((t) => /Last night is closed/.test(t));
-    check("a device last used 9 hours ago opens: the night going on elsewhere isn't closed (" + after + " racks on its board)", after === 3 && !closedToast, { after, closedToast });
+    check("a device last used 9 hours ago opens: the night going on elsewhere isn't closed (" + after + " racks on its board)", after === 6 && !closedToast, { after, closedToast });
 
     check("no page errors", errors.length === 0, errors);
   } catch (e) {

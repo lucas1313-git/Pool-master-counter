@@ -999,7 +999,9 @@ Not part of the app - helpers for testing and for running this machine's own cop
   OWN_DEVICES_PORT): the second device of the same account isn't watching (nothing hidden, no "is scoring" banner),
   scores without a question and takes the table over by itself; the first gets that rack at its next sync and scores
   again without a question - every game on Table 1; a device last used 9 hours ago doesn't close the night going on
-  elsewhere (the 8-hour rule waits for the shared board's latest). `node tests/probe_own_devices.js`.
+  elsewhere (the 8-hour rule waits for the shared board's latest). And what's left selected or open on a device doesn't
+  keep the other's changes out (2026-12-18): a tick box left selected, the cursor left in a name box (in after 20 s
+  left alone), 🌙 Tonight left open. `node tests/probe_own_devices.js`.
 - **probe_wizard_rotation.js** — 🧙 the wizard's step 4 (the rotation) is a draft too (2026-12-10, finishing C3): rotation
   on with 9-Ball added - the board still plays 8-Ball; Cancel - the rotation back as it was; again then 🎱 Start - the
   game is 9-Ball, and still after a reload (the rotation's game is now saved with the fresh session). Its own file

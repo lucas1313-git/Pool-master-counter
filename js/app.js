@@ -33909,11 +33909,27 @@
 
   // A moment to take in a change from the session: no popup open, nothing
   // being typed, no tap in the last 1.5 s (a player's device: only not typing).
+  // (2026-12-18, the owner: "When I use the DB in one device, I need all devices with the same login and db setting to
+  // sync". A device held the other devices' changes back for as long as a box was selected or a sheet was open - with
+  // no end: a tick box or a list left selected after a tap (an iPad keeps it selected), a cursor left in a name box,
+  // 🌙 Tonight or a race's win left open, and that device showed the old scores until someone touched it the right
+  // way. Now only what is typed into holds a change back, and nothing holds one once the device has been left alone
+  // for CLOUD_HOLD_MS.)
+  var CLOUD_HOLD_MS = 20000;
+  // (a box text goes into, or a list being picked from - not a tick box, a radio or a button a tap left selected)
+  function cloudTypingInto(el) {
+    if (!isTypingIntoField(el)) return false;
+    if (el.tagName !== "INPUT") return true;
+    var type = String(el.type || "text").toLowerCase();
+    return ["checkbox", "radio", "button", "submit", "reset", "range", "file", "color", "image"].indexOf(type) === -1;
+  }
   function cloudQuiet() {
-    if (isTypingIntoField(document.activeElement)) return false;
+    var idle = Date.now() - window.PMCCloud.lastInput();
+    if (idle > CLOUD_HOLD_MS) return true; // (left alone: whatever is open or selected here, the change comes in)
+    if (cloudTypingInto(document.activeElement)) return false;
     if (cloudViewOnly()) return true;
     if (topDialog() || isAnyOverlayOpen()) return false;
-    return Date.now() - window.PMCCloud.lastInput() > 1500;
+    return idle > 1500;
   }
 
   function cloudNotice(code, info) {
