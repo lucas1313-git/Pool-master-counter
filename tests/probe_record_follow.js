@@ -7,7 +7,7 @@
 // view -> "ready", still your zoom; a player down on a shot at the left -> the crop glides (not a
 // jump) to take them in with the whole table, the red patch now in the recorded picture, the
 // dashed box in the small picture; they stand up -> kept a few seconds, then glides back to your
-// zoom; a moved zoom is there at once; zoom 1x -> no room; another camera -> doesn't follow, says
+// zoom; a moved zoom is there at once; zoom 1x -> framed on the table by itself, the shooter followed from there; another camera -> doesn't follow, says
 // so; switched off -> your zoom; the camera's shots kept with the recording (their balls into the
 // pockets: where a winning shot's clip ends) - GET /api/rec/<id>/shots.
 // usage: node tests/probe_record_follow.js http://localhost:4235/   (server: HOME=tests/tmphome PORT=4235 node server/server.js)
@@ -114,7 +114,18 @@ const rectNear = (r, w, tol) => !!r && near(r.x, w.x, tol) && near(r.y, w.y, tol
   await rec.evaluate(() => { const z = document.getElementById("zoom"); z.value = 1; z.dispatchEvent(new Event("input")); z.dispatchEvent(new Event("change")); });
   await sleep(700);
   s = await st();
-  check("zoom 1x: \"" + s.text + "\"", s.why === "noRoom" && /no room/.test(s.text), s);
+  // (2026-12-18: no zoom chosen - the recording frames the table by itself, 0.07 of room around it, and follows from there)
+  check("zoom 1x: \"" + s.text + "\" - framed on the table by itself (0.54 of the picture)", s.why === "tableAuto" && /framed on the table by itself/.test(s.text) && rectNear(s.target, { x: 0.23, y: 0.23, s: 0.54 }, 0.002) && rectNear(s.live, { x: 0.23, y: 0.23, s: 0.54 }, 0.006), s);
+  stop();
+  stop = keepSending({ aiming: true, shooter: SHOOTER });
+  await sleep(4500);
+  s = await st();
+  check("...a player down on a shot at 1x: the crop glides to take them in (0.75), the player in the recorded picture", s.why === "shooter" && rectNear(s.target, { x: 0.02, y: 0.165, s: 0.75 }, 0.002) && rectNear(s.live, { x: 0.02, y: 0.165, s: 0.75 }, 0.012) && (await red()) > 100, Object.assign({ red: await red() }, s));
+  stop();
+  stop = keepSending({ aiming: false, shooter: null });
+  await sleep(9000);
+  s = await st();
+  check("...stood up: back on the table a few seconds after", s.why === "tableAuto" && rectNear(s.live, { x: 0.23, y: 0.23, s: 0.54 }, 0.012), s);
   await rec.evaluate(() => { const z = document.getElementById("zoom"); z.value = 2; z.dispatchEvent(new Event("input")); z.dispatchEvent(new Event("change")); });
   stop();
 

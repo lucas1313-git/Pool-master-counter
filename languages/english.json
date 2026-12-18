@@ -5299,5 +5299,6 @@
   "night.finishedClubLater": "The board starts again at 0–0. The night in {{club}} couldn't be closed from here ({{why}}) - the Club closes it by itself at 5 a.m.",
   "nick.shows": "Shows:",
   "nick.inputAria": "Nickname for {{name}}",
-  "nick.pickAria": "What the board shows for {{name}}: the nickname or the name"
+  "nick.pickAria": "What the board shows for {{name}}: the nickname or the name",
+  "rec.followReadyAuto": "ready - framed on the table by itself (your zoom is at 1×), the next shooter taken in too"
 }

@@ -5299,5 +5299,6 @@
   "night.finishedClubLater": "記分板由 0–0 重新開始。{{club}} 今晚喺呢度收唔到（{{why}}）- 球會朝早 5 點會自己收。",
   "nick.shows": "顯示：",
   "nick.inputAria": "{{name}} 嘅花名",
-  "nick.pickAria": "記分板顯示 {{name}} 嘅：花名定係名"
+  "nick.pickAria": "記分板顯示 {{name}} 嘅：花名定係名",
+  "rec.followReadyAuto": "準備好 - 自動對準張枱（你嘅放大係 1×），下一個出桿嘅人都會影埋"
 }

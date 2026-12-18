@@ -5299,5 +5299,6 @@
   "night.finishedClubLater": "El marcador vuelve a 0–0. La noche en {{club}} no se pudo cerrar desde aquí ({{why}}) - el club la cierra solo a las 5 a. m.",
   "nick.shows": "Muestra:",
   "nick.inputAria": "Apodo de {{name}}",
-  "nick.pickAria": "Lo que muestra el marcador para {{name}}: el apodo o el nombre"
+  "nick.pickAria": "Lo que muestra el marcador para {{name}}: el apodo o el nombre",
+  "rec.followReadyAuto": "listo - encuadrado solo en la mesa (tu zoom está en 1×), el próximo tirador también"
 }

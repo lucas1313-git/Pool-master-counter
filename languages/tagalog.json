@@ -5299,5 +5299,6 @@
   "night.finishedClubLater": "Magsisimula ulit sa 0–0 ang scoreboard. Hindi naisara mula rito ang gabi sa {{club}} ({{why}}) - kusa itong isasara ng Club pagsapit ng 5 a.m.",
   "nick.shows": "Ipinapakita:",
   "nick.inputAria": "Palayaw ni {{name}}",
-  "nick.pickAria": "Ang ipinapakita ng scoreboard para kay {{name}}: palayaw o pangalan"
+  "nick.pickAria": "Ang ipinapakita ng scoreboard para kay {{name}}: palayaw o pangalan",
+  "rec.followReadyAuto": "handa na - kusang naka-frame sa mesa (nasa 1× ang zoom mo), makikita rin ang susunod na tumitira"
 }

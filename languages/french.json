@@ -5299,5 +5299,6 @@
   "night.finishedClubLater": "Le tableau repart à 0–0. La soirée de {{club}} n'a pas pu être fermée d'ici ({{why}}) - le club la ferme lui-même à 5 h.",
   "nick.shows": "Affiche :",
   "nick.inputAria": "Surnom de {{name}}",
-  "nick.pickAria": "Ce que le tableau affiche pour {{name}} : le surnom ou le nom"
+  "nick.pickAria": "Ce que le tableau affiche pour {{name}} : le surnom ou le nom",
+  "rec.followReadyAuto": "prêt - cadré tout seul sur la table (votre zoom est à 1×), le prochain tireur montré aussi"
 }

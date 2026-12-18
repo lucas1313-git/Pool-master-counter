@@ -47,6 +47,7 @@
   .inset [hidden] { display: none; }
   .follow-bar { margin-top: 6px; }
   .follow-bar .dim { flex: 1; min-width: 200px; }
+  .follow-bar .dim.follow-warn { color: #ffb84d; font-weight: 700; }
   .rec-badge { position: absolute; left: 12px; top: 10px; background: rgba(0,0,0,0.65); color: var(--text); border-radius: 8px; padding: 4px 10px; font-weight: 800; font-variant-numeric: tabular-nums; }
   .rec-badge.on { color: var(--rec); }
   .rec-badge.paused { color: var(--accent); }
@@ -217,18 +218,18 @@
 </main>
 <div class="toast" id="toast" hidden></div>
 
-<script src="js/analytics.js?v=20261218a"></script>
-<script src="js/camera-i18n.js?v=20261218a"></script>
-<script src="js/pairing.js?v=20261218a"></script>
-<script src="js/recording-consent.js?v=20261218a"></script>
-<script src="js/big-store.js?v=20261218a"></script>
-<script src="js/lib/night-timeline.js?v=20261218a"></script>
-<script src="js/lib/winning-shots.js?v=20261218a"></script>
-<script src="js/lib/score-bug.js?v=20261218a"></script>
-<script src="js/lib/pool-day.js?v=20261218a"></script>
-<script src="js/mp4-clip.js?v=20261218a"></script>
-<script src="js/rec-store.js?v=20261218a"></script>
-<script src="js/cue-viewer.js?v=20261218a"></script>
+<script src="js/analytics.js?v=20261218b"></script>
+<script src="js/camera-i18n.js?v=20261218b"></script>
+<script src="js/pairing.js?v=20261218b"></script>
+<script src="js/recording-consent.js?v=20261218b"></script>
+<script src="js/big-store.js?v=20261218b"></script>
+<script src="js/lib/night-timeline.js?v=20261218b"></script>
+<script src="js/lib/winning-shots.js?v=20261218b"></script>
+<script src="js/lib/score-bug.js?v=20261218b"></script>
+<script src="js/lib/pool-day.js?v=20261218b"></script>
+<script src="js/mp4-clip.js?v=20261218b"></script>
+<script src="js/rec-store.js?v=20261218b"></script>
+<script src="js/cue-viewer.js?v=20261218b"></script>
 <script>
 (function () {
   "use strict";
@@ -515,6 +516,7 @@
   var FOLLOW_HOLD_MS = 4000;   // the shooter kept in this long after last seen down on the shot
   var FOLLOW_FRESH_MS = 6000;  // no word from the camera page this long: back to your zoom
   var FOLLOW_MARGIN = 0.03;    // room around the table (its pockets, its rails)
+  var FOLLOW_AUTO_MARGIN = 0.07; // ...and when the recording frames the table by itself (no zoom chosen)
   var FOLLOW_PAD = 0.03;       // ...and around the shooter
   var FOLLOW_STEADY = 0.025;   // a smaller change than this isn't worth a move (no wobbling)
   var framing = null;          // the camera page's last word: { table, shooter, aiming, camera, aspect, at }
@@ -535,14 +537,18 @@
     if (!framing || now - framing.at > FOLLOW_FRESH_MS) return { rect: base, why: "noCamera" };
     if (!sameCamera(framing)) return { rect: base, why: "otherCamera" };
     if (!framing.table) return { rect: base, why: "noTable" };
-    if (base.s > 0.999) return { rect: base, why: "noRoom" };
-    var x0 = base.x, y0 = base.y, x1 = base.x + base.s, y1 = base.y + base.s;
+    // No zoom chosen (1x - a recording page just opened, the website's first time): the recording frames the table by
+    // itself, a little room around it, and takes the shooter in from there. (2026-12-18, the owner, of a reel made on
+    // the website: "there's no more zoom and pan to follow the players. So the camera is always very static, which
+    // makes for a boring video" - at 1x Follow the shooter only said "zoom in on the table first" and never moved.)
+    var auto = base.s > 0.999;
+    var x0 = auto ? 1 : base.x, y0 = auto ? 1 : base.y, x1 = auto ? 0 : base.x + base.s, y1 = auto ? 0 : base.y + base.s;
     var take = function (b, pad) { x0 = Math.min(x0, b[0] - pad); y0 = Math.min(y0, b[1] - pad); x1 = Math.max(x1, b[2] + pad); y1 = Math.max(y1, b[3] + pad); };
-    take(framing.table, FOLLOW_MARGIN);
+    take(framing.table, auto ? FOLLOW_AUTO_MARGIN : FOLLOW_MARGIN);
     var shooting = !!follow.shooter && now - follow.seenAt < FOLLOW_HOLD_MS;
     if (shooting) take(follow.shooter, FOLLOW_PAD);
     var s = Math.min(1, Math.max(x1 - x0, y1 - y0));
-    return { rect: { x: Math.min(Math.max((x0 + x1 - s) / 2, 0), 1 - s), y: Math.min(Math.max((y0 + y1 - s) / 2, 0), 1 - s), s: s }, why: shooting ? "shooter" : "table" };
+    return { rect: { x: Math.min(Math.max((x0 + x1 - s) / 2, 0), 1 - s), y: Math.min(Math.max((y0 + y1 - s) / 2, 0), 1 - s), s: s }, why: shooting ? "shooter" : auto ? "tableAuto" : "table" };
   }
   // the worker told where to go (snap: there at once)
   function updateFollow(snap) {
@@ -570,9 +576,9 @@
       : why === "noCamera" ? CT("rec.followNoCamera", "waiting for the camera page (📷 Set Up Camera on the scoreboard, table calibrated)")
       : why === "otherCamera" ? CT("rec.followOtherCamera", "the camera page uses another camera ({{camera}}) - it follows with the same one only", { camera: other })
       : why === "noTable" ? CT("rec.followNoTable", "calibrate the table on the camera page")
-      : why === "noRoom" ? CT("rec.followNoRoom", "zoom in on the table first - the whole picture leaves no room to move")
       : why === "shooter" ? CT("rec.followShooter", "following the shooter")
       : why === "table" ? CT("rec.followReady", "ready - the whole table in, the next shooter taken in too")
+      : why === "tableAuto" ? CT("rec.followReadyAuto", "ready - framed on the table by itself (your zoom is at 1×), the next shooter taken in too")
       : "";
   }
   // the small picture: the table (dotted) and what's recorded right now (dashed)
@@ -583,11 +589,13 @@
     el.style.width = ((b[2] - b[0]) * 100) + "%"; el.style.height = ((b[3] - b[1]) * 100) + "%";
   }
   function drawFollow() {
-    var on = follow.why === "table" || follow.why === "shooter", base = baseRect(), l = follow.live;
+    var on = follow.why === "table" || follow.why === "tableAuto" || follow.why === "shooter", base = baseRect(), l = follow.live;
     placeBox($("tableBox"), on ? framing.table : null);
     var differs = on && l && (Math.abs(l.x - base.x) > 0.004 || Math.abs(l.y - base.y) > 0.004 || Math.abs(l.s - base.s) > 0.004);
     placeBox($("liveBox"), differs ? [l.x, l.y, l.x + l.s, l.y + l.s] : null);
     $("followText").textContent = followText(follow.why);
+    // (on, and not following: said so it's seen - a still recording makes a still reel)
+    $("followText").classList.toggle("follow-warn", !!settings.follow && !on && follow.why !== "off");
   }
   $("followToggle").checked = !!settings.follow;
   $("followToggle").disabled = !cropSupported;
