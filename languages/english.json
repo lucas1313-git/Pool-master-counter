@@ -4215,7 +4215,7 @@
   "rec.winEntered": "the win is entered",
   "rec.winBallLead": "🔍",
   "rec.winBallAfter": "s after the ball that won it went in (found in the video)",
-  "rec.winBallTitle": "The recording looked at again, frame by frame: the last ball into a pocket before the win was entered, with a cue on the table before it - each clip ends this many seconds after it, as long a clip as the numbers make. Not found: by hand.",
+  "rec.winBallTitle": "The recording looked at again, frame by frame: the last ball into a pocket before the win was entered, with a cue on the table before it - each clip ends this many seconds after it, as long a clip as the numbers make. Not found: after the balls last stopped rolling. Nothing seen rolling: by hand.",
   "rec.winByHand": "✋ by hand:",
   "rec.winRespanned": "🏆 {{n}} winning shots cut again, with the new start and stop.",
   "rec.capRaceTo": "Race to {{n}}",
@@ -5300,5 +5300,7 @@
   "nick.shows": "Shows:",
   "nick.inputAria": "Nickname for {{name}}",
   "nick.pickAria": "What the board shows for {{name}}: the nickname or the name",
-  "rec.followReadyAuto": "ready - framed on the table by itself (your zoom is at 1×), the next shooter taken in too"
+  "rec.followReadyAuto": "ready - framed on the table by itself (your zoom is at 1×), the next shooter taken in too",
+  "rec.endsLead": "Ends",
+  "rec.endMoved": "✋ its end moved by hand"
 }

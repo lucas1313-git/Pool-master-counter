@@ -4215,7 +4215,7 @@
   "rec.winEntered": "ilagay ang panalo",
   "rec.winBallLead": "🔍",
   "rec.winBallAfter": "s pagkapasok ng bolang nagpanalo (nakita sa video)",
-  "rec.winBallTitle": "Sinuri ulit ang recording, frame por frame: ang huling bolang pumasok sa butas bago ilagay ang panalo, na may tako sa mesa bago iyon - bawat clip ay natatapos ilang segundong ito pagkatapos, kasinghaba ng ibinibigay ng mga numero. Kung hindi nakita: mano-mano.",
+  "rec.winBallTitle": "Sinuri ulit ang recording, frame por frame: ang huling bolang pumasok sa butas bago ilagay ang panalo, na may tako sa mesa bago iyon - bawat clip ay natatapos ilang segundong ito pagkatapos, kasinghaba ng ibinibigay ng mga numero. Kung hindi nakita: pagkatapos huling tumigil sa paggulong ang mga bola. Walang nakitang gumulong: mano-mano.",
   "rec.winByHand": "✋ mano-mano:",
   "rec.winRespanned": "🏆 {{n}} panalong tira ang pinutol ulit, sa bagong simula at hinto.",
   "rec.capRaceTo": "Race to {{n}}",
@@ -5300,5 +5300,7 @@
   "nick.shows": "Ipinapakita:",
   "nick.inputAria": "Palayaw ni {{name}}",
   "nick.pickAria": "Ang ipinapakita ng scoreboard para kay {{name}}: palayaw o pangalan",
-  "rec.followReadyAuto": "handa na - kusang naka-frame sa mesa (nasa 1× ang zoom mo), makikita rin ang susunod na tumitira"
+  "rec.followReadyAuto": "handa na - kusang naka-frame sa mesa (nasa 1× ang zoom mo), makikita rin ang susunod na tumitira",
+  "rec.endsLead": "Nagtatapos",
+  "rec.endMoved": "✋ inilipat nang mano-mano ang dulo"
 }

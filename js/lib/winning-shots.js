@@ -240,25 +240,54 @@
   // again" - 4 Dec: the other player's shot at the far end, the 8 in 9 s after the ball in the clip
   // ended by)
   // -> { at, how: "moving" | "unseen" } or null (nothing seen rolling, or not looked at)
+  // (2026-12-18, the user: "When I click the win button, that's when the video clip stops ... I don't
+  // want to have to wait for the button to be clicked": the table not seen right up to the win's entry -
+  // whoever entered it standing between the camera and the table - tells nothing about the balls: a
+  // stretch not seen only counts when the table was seen again UNSEEN_CLEAR_MS before the win was entered)
+  var UNSEEN_CLEAR_MS = 3000, DROP_ROLL_MS = 6000;
   function settled(at, still, notBefore) {
     if (!still) return null;
     var since = Math.max(at - LOOK_BACK_MS, notBefore || 0), best = null;
     [["moving", still.moved], ["unseen", still.hidden]].forEach(function (k) {
       (Array.isArray(k[1]) ? k[1] : []).forEach(function (r) {
         if (!r || !(r[0] <= at) || !(r[1] >= since)) return;
+        if (k[0] === "unseen" && r[1] > at - UNSEEN_CLEAR_MS) return;
         var end = Math.min(r[1], at);
         if (!best || end > best.at) best = { at: end, how: k[0] };
       });
     });
     return best;
   }
+  // The last ball the recording showed going into a pocket before the win was entered (still.drops:
+  // times, or { at }), balls seen rolling in the 6 s before it - not a hand at a pocket, a shadow
+  // -> ms or null
+  function lastDrop(at, still, notBefore) {
+    if (!still || !Array.isArray(still.drops)) return null;
+    var since = Math.max(at - LOOK_BACK_MS, notBefore || 0), rolls = Array.isArray(still.moved) ? still.moved : [], best = null;
+    still.drops.forEach(function (d) {
+      var t = d && typeof d === "object" ? d.at : d;
+      if (typeof t !== "number" || !(t <= at) || !(t >= since)) return;
+      if (!rolls.some(function (r) { return r && r[0] <= t + 500 && r[1] >= t - DROP_ROLL_MS; })) return;
+      if (best === null || t > best) best = t;
+    });
+    return best;
+  }
   // The moment the winning shot was over: its ball in (see ballIn) - the balls seen rolling after it,
   // or the table not to be seen (see settled): when they stopped, or it could be seen again - a ball
-  // in only decides it when it was the last thing to happen (ballAt: that ball in, gone by)
-  // -> { at, how: "pocket" | "still" | "moving" | "unseen", ballAt } or null (no shot to go by)
+  // in only decides it when it was the last thing to happen (ballAt: that ball in, gone by).
+  // No shot found - no cue ball seen hit, no cue seen before a ball in - but the recording looked at
+  // (2026-12-18, the user: "go back in time and find ... the last cue shooting, and then the ball fall
+  // in the pocket, and then you show right away the score ... I don't want to have to wait for the
+  // button"): what it showed all the same - the last ball in with balls rolling (see lastDrop), or
+  // when the balls last stopped rolling - rather than the moment the win was entered
+  // -> { at, how: "pocket" | "still" | "moving" | "unseen", ballAt } or null (nothing to go by)
   function shotEnd(at, shots, notBefore, still) {
-    var b = ballIn(at, shots, notBefore), m = b ? settled(at, still, notBefore) : null;
-    if (!b) return null;
+    var b = ballIn(at, shots, notBefore), m = settled(at, still, notBefore);
+    if (!b) {
+      var d = lastDrop(at, still, notBefore);
+      if (d !== null && (!m || m.at <= d)) return { at: d, how: "pocket" };
+      return m ? { at: m.at, how: m.how, ballAt: d } : null;
+    }
     if (m && m.at > b.at) return { at: m.at, how: m.how, ballAt: b.how === "pocket" ? b.at : null };
     return b;
   }

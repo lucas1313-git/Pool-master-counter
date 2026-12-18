@@ -4215,7 +4215,7 @@
   "rec.winEntered": "（以記低贏局嗰刻計）",
   "rec.winBallLead": "🔍 致勝嗰粒波入袋之後",
   "rec.winBallAfter": "秒（喺影片入面搵到）",
-  "rec.winBallTitle": "錄影逐格再睇一次：記低贏局之前最後一粒入袋嘅波，之前張枱有支桿 - 每段片喺佢之後呢個秒數停，長度照數字計。搵唔到：照手動。",
+  "rec.winBallTitle": "錄影逐格再睇一次：記低贏局之前最後一粒入袋嘅波，之前張枱有支桿 - 每段片喺佢之後呢個秒數停，長度照數字計。搵唔到：照啲波最後停低嗰刻。乜都見唔到滾：照手動。",
   "rec.winByHand": "✋ 手動：",
   "rec.winRespanned": "🏆 {{n}} 個致勝一桿已經用新嘅開始同停時間重新剪過。",
   "rec.capRaceTo": "搶 {{n}}",
@@ -5300,5 +5300,7 @@
   "nick.shows": "顯示：",
   "nick.inputAria": "{{name}} 嘅花名",
   "nick.pickAria": "記分板顯示 {{name}} 嘅：花名定係名",
-  "rec.followReadyAuto": "準備好 - 自動對準張枱（你嘅放大係 1×），下一個出桿嘅人都會影埋"
+  "rec.followReadyAuto": "準備好 - 自動對準張枱（你嘅放大係 1×），下一個出桿嘅人都會影埋",
+  "rec.endsLead": "結束喺",
+  "rec.endMoved": "✋手動改咗結尾"
 }

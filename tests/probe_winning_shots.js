@@ -11,7 +11,8 @@
 //   time in the clips") "winning shot Luc vs Bob-8-Ball-3-2-<date>-<time>", "...Bob vs
 //   Luc-8-Ball-3-3-...", "...Luc vs Bob-8-Ball-4-3-...", each cut into Clips/ under that name, 30 s
 //   long (25 s before the win to 5 s after - Bob's, whose ball the camera saw go in at 82 s: 30 s
-//   ending 2 s after that); the game before the recording not among them; the
+//   ending 2 s after that - under each one's name, why it ends there: "Ends ✋ 5.0 s after the win was
+//   clicked" in colour, "Ends 📷 2.0 s after the ball in"); the game before the recording not among them; the
 //   first one already there under its old name ("...-8-Ball-1-0", its clip cut): named again, its
 //   clip renamed with it, not made twice;
 // - green: their rows' names and ⬇ links, their marks on the recording's timeline; the legend;
@@ -194,6 +195,12 @@ const GREEN = "rgb(79, 209, 139)";
 
     const listed = () => page.evaluate(() => ({ filter: document.querySelector(".cv-filter").hidden ? null : document.querySelector(".cv-filter span").textContent, rows: [...document.querySelectorAll(".cv-rows tr[data-id]")].map((r) => (r.classList.contains("win") ? "🏆 " : "") + r.querySelector("td.n").textContent) }));
     let shown = await listed();
+    // (2026-12-18, the user: "When I click the win button, that's when the video clip stops ... The video
+    // should stop when the ball falls into the pocket") under each one's name, why it ends there - by the
+    // win's entry in colour - the name still the cell's only text
+    const whys = await page.evaluate(() => [...document.querySelectorAll(".cv-rows tr.win td.n")].map((td) => ({ why: td.getAttribute("data-why"), hand: td.classList.contains("hand"), drawn: getComputedStyle(td, "::after").content, color: getComputedStyle(td, "::after").color })));
+    check("under each winning shot's name, why its clip ends there: by the win's entry (in colour), Bob's by the ball in", whys.length === 3 && whys[0].why === "Ends ✋ 5.0 s after the win was clicked" && whys[0].hand && whys[0].color === "rgb(255, 184, 77)" &&
+      whys[1].why === "Ends 📷 2.0 s after the ball in" && !whys[1].hand && whys[1].color !== "rgb(255, 184, 77)" && whys[2].hand && whys.every((w) => w.drawn.indexOf(w.why) !== -1), whys);
     check("then the list: the day's winning shots, all of them, in the order won - \"" + shown.filter + "\"", /^🏆 .+: the day's 3 winning shots, in the order they were won\. ☑ All, then ⬇ Export, 📤 Share or 🎞 One video \(all of them in one, with captions\) takes them all\.$/.test(shown.filter || "") && JSON.stringify(shown.rows) === JSON.stringify(want.map((n) => "🏆 " + n)), shown);
     await page.evaluate(() => document.querySelector(".cv-filter button.cv-filter-off").click());
     await sleep(200);

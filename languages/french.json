@@ -4215,7 +4215,7 @@
   "rec.winEntered": "la saisie de la victoire",
   "rec.winBallLead": "🔍",
   "rec.winBallAfter": "s après l'entrée de la bille gagnante (trouvée dans la vidéo)",
-  "rec.winBallTitle": "L'enregistrement revu image par image : la dernière bille dans une poche avant la saisie de la victoire, avec une queue sur la table avant - chaque clip finit ce nombre de secondes après, aussi long que le donnent les chiffres. Pas trouvée : à la main.",
+  "rec.winBallTitle": "L'enregistrement revu image par image : la dernière bille dans une poche avant la saisie de la victoire, avec une queue sur la table avant - chaque clip finit ce nombre de secondes après, aussi long que le donnent les chiffres. Pas trouvée : après le dernier arrêt des billes. Rien vu rouler : à la main.",
   "rec.winByHand": "✋ à la main :",
   "rec.winRespanned": "🏆 {{n}} coups gagnants recoupés, avec le nouveau début et la nouvelle fin.",
   "rec.capRaceTo": "Premier à {{n}}",
@@ -5300,5 +5300,7 @@
   "nick.shows": "Affiche :",
   "nick.inputAria": "Surnom de {{name}}",
   "nick.pickAria": "Ce que le tableau affiche pour {{name}} : le surnom ou le nom",
-  "rec.followReadyAuto": "prêt - cadré tout seul sur la table (votre zoom est à 1×), le prochain tireur montré aussi"
+  "rec.followReadyAuto": "prêt - cadré tout seul sur la table (votre zoom est à 1×), le prochain tireur montré aussi",
+  "rec.endsLead": "Fin :",
+  "rec.endMoved": "✋ fin déplacée à la main"
 }

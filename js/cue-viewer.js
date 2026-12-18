@@ -155,6 +155,10 @@
     ".cv .cv-legend .lg { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin: 0 4px 0 8px; vertical-align: -1px; }",
     ".cv .cv-tl .h { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; }",
     ".cv .dim { color: var(--text-dim, #c9a2a2); font-size: 0.9rem; }",
+    // (🏆 why a winning shot's clip ends where it does - ✋ by the win's entry, no shot found: said in colour)
+    // (drawn from the cell's own data-why: the name stays the cell's only text)
+    ".cv td.n[data-why]::after { content: attr(data-why); display: block; font-weight: 400; font-size: 0.82rem; color: var(--text-dim, #c9a2a2); margin-top: 2px; }",
+    ".cv td.n.hand[data-why]::after { color: #ffb84d; }",
     ".cv td.x { width: 1%; white-space: nowrap; text-align: right; }",
     ".cv button.cv-del { min-height: 32px; padding: 4px 9px; }",
     ".cv button.cv-del.sure { background: #b3261e; border-color: #b3261e; color: #fff; font-weight: 800; }",
@@ -286,7 +290,7 @@
         '<span>' + esc(tr("rec.winButton", "🏆 Winning shots")) + ':</span>' +
         '<label>' + esc(tr("rec.winStart", "Start")) + ' <input type="number" class="cv-win-from" min="2" max="600" step="1"> ' + esc(tr("rec.winSecsBefore", "s before")) + '</label>' +
         '<span>' + esc(tr("rec.winStop", "Stop")) + ':</span>' +
-        '<label title="' + esc(tr("rec.winBallTitle", "The recording looked at again, frame by frame: the last ball into a pocket before the win was entered, with a cue on the table before it - each clip ends this many seconds after it, as long a clip as the numbers make. Not found: by hand.")) + '"><input type="radio" class="cv-win-shot" name="cv-win-end-' + mountN + '"> ' + esc(tr("rec.winBallLead", "🔍")) +
+        '<label title="' + esc(tr("rec.winBallTitle", "The recording looked at again, frame by frame: the last ball into a pocket before the win was entered, with a cue on the table before it - each clip ends this many seconds after it, as long a clip as the numbers make. Not found: after the balls last stopped rolling. Nothing seen rolling: by hand.")) + '"><input type="radio" class="cv-win-shot" name="cv-win-end-' + mountN + '"> ' + esc(tr("rec.winBallLead", "🔍")) +
         ' <input type="number" class="cv-win-tail" min="0" max="30" step="0.5"> ' + esc(tr("rec.winBallAfter", "s after the ball that won it went in (found in the video)")) + '</label>' +
         '<label><input type="radio" class="cv-win-hand" name="cv-win-end-' + mountN + '"> ' + esc(tr("rec.winByHand", "✋ by hand:")) + ' <input type="number" class="cv-win-to" min="0" max="120" step="1"> ' + esc(tr("rec.secondsUnit", "s")) +
         ' <select class="cv-win-when"><option value="before">' + esc(tr("rec.winBefore", "before")) + '</option><option value="after">' + esc(tr("rec.winAfter", "after")) + '</option></select> ' + esc(tr("rec.winEntered", "the win is entered")) + '</label></div>' +
@@ -1107,6 +1111,23 @@
         '<label><input type="checkbox" class="cv-day-clicked"' + (dayKinds.clicked ? " checked" : "") + "> " + esc(tr("rec.dayClicked", "⭐ Clicked cues")) + "</label>" +
         '<button class="cv-filter-off">' + esc(tr("rec.winDayOff", "✕ Show every cue")) + "</button>";
     }
+    // 🏆 why a winning shot's clip ends where it does (2026-12-18, the user: "When I click the win button,
+    // that's when the video clip stops ... The video should stop when the ball falls into the pocket"):
+    // under its name - so long after the ball in, the balls' stop, the table seen again; ✋ so long
+    // after the win was entered (no shot found in the video) - moved by hand since: said so
+    function endWhy(c) {
+      if (c.kind !== "win" || !c.winAt || !c.endedAt) return null;
+      var secs = function (ms) { return (Math.round(Math.abs(ms) / 100) / 10).toFixed(1); };
+      var moved = typeof c.autoEnd === "number" && Math.abs(c.endedAt - c.autoEnd) >= 1000, how = c.ballHow || "pocket";
+      var text = moved ? tr("rec.endMoved", "✋ its end moved by hand") :
+        c.ballInAt ? (how === "still" ? tr("rec.dbgSwitchStill", "📷 {{s}} s after the balls stopped", { s: secs(c.endedAt - c.ballInAt) }) :
+          how === "moving" ? tr("rec.dbgSwitchMoving", "📷 {{s}} s after the balls stopped moving", { s: secs(c.endedAt - c.ballInAt) }) :
+          how === "unseen" ? tr("rec.dbgSwitchUnseen", "📷 {{s}} s after the table was seen again", { s: secs(c.endedAt - c.ballInAt) }) :
+          tr("rec.dbgSwitchShot", "📷 {{s}} s after the ball in", { s: secs(c.endedAt - c.ballInAt) })) :
+        c.endedAt <= c.winAt ? tr("rec.dbgSwitchHandBefore", "✋ {{s}} s before the win was clicked", { s: secs(c.endedAt - c.winAt) }) :
+        tr("rec.dbgSwitchHandAfter", "✋ {{s}} s after the win was clicked", { s: secs(c.endedAt - c.winAt) });
+      return { text: tr("rec.endsLead", "Ends") + " " + text, hand: !moved && !c.ballInAt };
+    }
     function renderRows() {
       var list = shownCues();
       var rows = q(".cv-rows");
@@ -1115,8 +1136,8 @@
       // (the recording page's short list: its newest 12 - and a way to all of them)
       var cap = winsDay || showAll || !opts.compact ? 1000 : 12;
       rows.innerHTML = list.slice(0, cap).map(function (c) {
-        var game = c.kind === "game";
-        return '<tr data-id="' + esc(c.id) + '" class="' + (sel && sel.id === c.id ? "sel " : "") + (game ? "game " : "") + (c.kind === "win" ? "win " : "") + (c.endedAt ? "" : "open") + '"><td class="pk"><input type="checkbox" class="cv-pick" data-id="' + esc(c.id) + '"' + (picked[c.id] ? " checked" : "") + ' aria-label="Check this cue"></td><td class="n">' + esc(c.name || nameFor(c) + (c.endedAt ? "" : " (still marking)")) + (c.keep ? ' <span class="kept" title="Kept for good">📌</span>' : "") + '</td><td class="dim" style="white-space:nowrap">' + esc(when(c.startedAt)) + '</td><td class="dim">' + (game ? "▶" : c.endedAt ? esc(len(c.endedAt - c.startedAt)) : "...") + "</td><td>" +
+        var game = c.kind === "game", why = endWhy(c);
+        return '<tr data-id="' + esc(c.id) + '" class="' + (sel && sel.id === c.id ? "sel " : "") + (game ? "game " : "") + (c.kind === "win" ? "win " : "") + (c.endedAt ? "" : "open") + '"><td class="pk"><input type="checkbox" class="cv-pick" data-id="' + esc(c.id) + '"' + (picked[c.id] ? " checked" : "") + ' aria-label="Check this cue"></td><td class="n' + (why && why.hand ? " hand" : "") + '"' + (why ? ' data-why="' + esc(why.text) + '"' : "") + '>' + esc(c.name || nameFor(c) + (c.endedAt ? "" : " (still marking)")) + (c.keep ? ' <span class="kept" title="Kept for good">📌</span>' : "") + '</td><td class="dim" style="white-space:nowrap">' + esc(when(c.startedAt)) + '</td><td class="dim">' + (game ? "▶" : c.endedAt ? esc(len(c.endedAt - c.startedAt)) : "...") + "</td><td>" +
           (c.clip ? '<a class="cv-btn" href="/api/rec/clips/' + encodeURIComponent(c.clip) + '" download="' + esc(c.clip) + '" title="The exported clip">⬇</a>' : "") + "</td>" +
           '<td class="x"><button class="cv-del" data-del="cue" data-id="' + esc(c.id) + '" title="Delete this cue (the recording stays)">🗑</button></td></tr>';
       }).join("") + (list.length > cap ? '<tr class="more"><td colspan="6" class="dim">' + esc(tr("rec.listCut", "The newest {{shown}} of {{n}} cues.", { shown: cap, n: list.length })) + ' <button class="cv-more">' + esc(tr("rec.listAll", "Show all {{n}}", { n: list.length })) + "</button></td></tr>" : "");

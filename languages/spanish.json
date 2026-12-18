@@ -4215,7 +4215,7 @@
   "rec.winEntered": "de anotar la victoria",
   "rec.winBallLead": "🔍",
   "rec.winBallAfter": "s después de entrar la bola ganadora (encontrada en el video)",
-  "rec.winBallTitle": "La grabación revisada imagen por imagen: la última bola en una tronera antes de anotar la victoria, con un taco en la mesa antes - cada clip termina estos segundos después, tan largo como lo dan los números. No encontrada: a mano.",
+  "rec.winBallTitle": "La grabación revisada imagen por imagen: la última bola en una tronera antes de anotar la victoria, con un taco en la mesa antes - cada clip termina estos segundos después, tan largo como lo dan los números. No encontrada: después de que las bolas dejaron de rodar. Nada visto rodar: a mano.",
   "rec.winByHand": "✋ a mano:",
   "rec.winRespanned": "🏆 {{n}} tiros ganadores cortados otra vez, con el nuevo inicio y fin.",
   "rec.capRaceTo": "Carrera a {{n}}",
@@ -5300,5 +5300,7 @@
   "nick.shows": "Muestra:",
   "nick.inputAria": "Apodo de {{name}}",
   "nick.pickAria": "Lo que muestra el marcador para {{name}}: el apodo o el nombre",
-  "rec.followReadyAuto": "listo - encuadrado solo en la mesa (tu zoom está en 1×), el próximo tirador también"
+  "rec.followReadyAuto": "listo - encuadrado solo en la mesa (tu zoom está en 1×), el próximo tirador también",
+  "rec.endsLead": "Termina",
+  "rec.endMoved": "✋ final movido a mano"
 }
