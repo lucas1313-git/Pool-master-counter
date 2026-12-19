@@ -1,7 +1,7 @@
 // One name per idea (P18), at 1180x820:
 // - the board: Kim beats Jo one rack in an 8-Ball race to 15 - Recent Games says "Kim won 8-Ball", no
 //   "(target 1)"; then Jo wins 9 (10 games: the Leaderboard's all-time minimum);
-// - ☰ Menu: "All players" once (in Stats), no "Global stats"; the header says "📊 All players";
+// - ☰ Menu: "All players" once (in Stats), no "Global stats"; the header says "📊 All Players Stats";
 // - the Leaderboard: Kim "1 win" (not "1 wins"), Jo "9 wins"; the MVP formula folded under
 //   "ⓘ How the MVP score works", closed;
 // - the tournament page heading follows the format: Elimination, Round Robin, Swiss;
@@ -89,7 +89,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await page.evaluate(() => document.getElementById("btn-board-menu-close").click());
   const allPlayers = all.filter((r) => /All players|Global stats/i.test(r.text));
   const header = await page.evaluate(() => document.getElementById("btn-open-global-stats").textContent.trim());
-  check("☰ Menu: \"All players\" once (Stats), no \"Global stats\"; the header says \"📊 All players\"", allPlayers.length === 1 && allPlayers[0].under === "menu.stats" && !all.some((r) => /global/i.test(r.key + r.text)) && header === "📊 All players", { allPlayers, header });
+  check("☰ Menu: \"All players\" once (Stats), no \"Global stats\"; the header says \"📊 All Players Stats\"", allPlayers.length === 1 && allPlayers[0].under === "menu.stats" && !all.some((r) => /global/i.test(r.key + r.text)) && header === "📊 All Players Stats", { allPlayers, header });
 
   // ---- the Leaderboard ----
   await page.evaluate(() => document.getElementById("btn-open-leaderboard").click());
@@ -126,7 +126,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await page.evaluate(() => document.querySelector(".player-link-icon") && document.querySelector(".player-link-icon").click());
   await sleep(600);
   const save = await page.evaluate(() => ({ page: !document.getElementById("view-player-page").classList.contains("hidden"), text: document.getElementById("btn-player-page-export").textContent.trim(), back: document.getElementById("btn-return-to-global-stats").textContent.trim() }));
-  check("a player's page: \"💾 Save to history\", back to \"📊 All players\"", save.page && save.text === "💾 Save to history" && save.back === "📊 All players", save);
+  check("a player's page: \"💾 Save to history\", back to \"📊 All Players Stats\"", save.page && save.text === "💾 Save to history" && save.back === "📊 All Players Stats", save);
 
   // ---- French plurals ----
   await page.evaluate(() => localStorage.setItem("poolMasterCounter.language.v1", "french"));
