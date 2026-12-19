@@ -89,8 +89,9 @@ Chaque couleur qui doit se lire clairement sur un fond de couleur d'accent (bout
 - **Victoire de tournoi** — la progression de chaque carte vers l'objectif de victoires de la session (un grand nombre en gras qui se lit d'un coup d'œil depuis l'autre bout de la table). L'atteindre est une victoire de Tournoi — voir [Tournois](#tournois-élimination-simple-double-et-round-robin).
 - Le **Classement** montre la progression en direct vers l'objectif de victoires, par équipe et individuellement.
 - Les **pop-up Objectif, Sur la colline, et Partie changée** célèbrent une victoire de course, avertissent quand quelqu'un est à une victoire de l'objectif, et annoncent quand la rotation change de type de partie. Gagner tout l'objectif de course jusqu'à N joue la même fanfare Ode à la Joie qu'un champion de Tournoi à élimination — voir [Son](#son).
-- **« Ne pas enregistrer les statistiques de parties et de joueurs »** — cochez pour jouer une session purement en mémoire : rien n'est enregistré (ni état, ni statistiques de carrière, ni classements) tant que ce n'est pas décoché. Les victoires comptent quand même en direct à l'écran pour le reste de cet onglet du navigateur, mais rien ne survit à un rechargement — utile pour une session d'entraînement jetable qui ne doit pas compter.
-- **Annuler la dernière victoire**, **Réinitialiser la partie en cours**, **Partager le classement** (e-mail pré-rempli), et **Exporter la session** (JSON) sont tous à un geste de distance.
+- **Entraînement (non enregistré)** — dans **🎱 Jeu** (ou Session en cours sur la page complète) : une session purement en mémoire ; rien n'est enregistré (ni état, ni statistiques de carrière, ni classements) tant qu'il n'est pas arrêté. Il demande avant de s'activer, et **ENTRAÎNEMENT · NON ENREGISTRÉ** reste sur le tableau tout du long. Les victoires comptent quand même en direct pour le reste de cet onglet, mais rien ne survit à un rechargement — utile pour une session d'entraînement jetable qui ne doit pas compter.
+- **🔊 Sons** (☰ Menu › Sons) — **Tous**, **Victoires seulement** (par défaut : un rack ou une course gagnés, plus les chronos et bips de repère activés) ou **Aucun**, et un volume. **Célébrations**, au même endroit, active ou non le grand écran de course gagnée.
+- **↩ Annuler** (au-dessus des cartes de score et dans le bandeau de chaque victoire) reprend le dernier point marqué — un point ou une manche gagnée — avec le tableau exactement comme avant (scores, places, classements), jusqu'à 20 fois ; **🔄 Changer le gagnant** donne la dernière manche au bon joueur, et **Parties récentes** propose ✏️ Modifier (gagnant, score) et 🗑 Supprimer sur chaque partie du jour. **Réinitialiser la partie en cours**, **Partager le classement** (e-mail pré-rempli) et **Exporter la session** (JSON) sont à un geste de distance.
 - **Nouvelle partie** démarre une session neuve ; s'il y a des parties non sauvegardées, l'application propose de les enregistrer d'abord dans les statistiques de carrière, de passer la sauvegarde, ou d'annuler.
 - **Parties récentes** liste tout ce qui a été joué cette session.
 
@@ -190,7 +191,15 @@ Appuyez sur **❓ Aide** — présent sur chaque page (la page principale, l'Ass
 
 ## Mode Focus
 
-Appuyez sur **Mode Focus** (ou terminez l'Assistant de configuration) pour masquer tous les panneaux de configuration/statistiques et n'afficher que le tableau de score en direct — idéal une fois que tout le monde est prêt à jouer et que vous voulez juste les compteurs de billes à l'écran. Appuyez sur **Tout afficher** pour retrouver le reste de la page.
+Le tableau de score est l'écran d'accueil : l'application s'ouvre toujours sur le tableau (Mode Focus). Sa barre du haut a **☰ Menu**, une ligne qui dit ce qui se joue (« 8-Ball · Course à 5 · Le gagnant reste »), **↩ Annuler** et **🎱 Jeu**.
+
+- **🎱 Jeu** réunit tout ce qui concerne la partie : type de jeu, objectif, course, rotation (8/9 en alternance et 8/9/10 prêts à choisir), le gagnant reste, équipes (réparties A/B automatiquement), chrono, chrono de coup et entraînement (non enregistré). Rien ne change avant **Appliquer**, et le bandeau dit ce qui a changé.
+- **☰ Menu** réunit tout le reste : ▶️ Nouvelle partie, 🌙 Fin de soirée (le classement de la soirée, le MVP, la meilleure série, les duels et les variations de classement, un seul Partager - le texte et, si vous voulez, une carte image, jamais de sauvegarde - et la soirée archivée), Joueurs, Tournoi, Ligue, Stats, Rapport du jour, Sauvegarde et restauration (les réinitialisations y sont aussi), Caméra, Enregistrement, Voix, Challonge, Aide, Thème et Langue - et sous Plus, l'assistant, Multi-tables et la page complète (**🎱 Retour au tableau** y ramène).
+- Chaque carte : le nom, le score, puis un grand **+**. Un jeu aux points a aussi un petit − rond pour retirer un point ; annuler, c'est le rôle de ↩ Annuler. **⇄** sur une carte remplace ce joueur par quelqu'un du banc (ou quelqu'un de nouveau). Les poignées des cartes n'apparaissent que dans **☰ Menu › Joueurs › Placer les joueurs**. Une carte s'éclaire pour le joueur au tir, et pour un joueur à une victoire de la course.
+- **Le gagnant reste** : deux à la table, les autres en file. Le 8-Ball, 9-Ball, 10-Ball, la Straight Pool, le One Pocket et le Snooker se jouent à deux - à partir de trois joueurs En jeu, le gagnant reste s'active tout seul (le bandeau le dit), donc un rack ne donne de résultat qu'aux deux qui l'ont joué. Le tableau montre la série du gagnant (« 🔥 Kim : 3 de suite ») et qui suit ; les changements de place sont dits dans le bandeau. Pas de course par défaut - choisissez **Course à n** avec lui dans 🎱 Jeu pour une course par duel (le premier à l'atteindre reste) - et un « victoires de suite au plus » facultatif.
+- **Équipes** : les joueurs en jeu sont répartis A, B, A, B. Une carte par équipe - « Équipe A 3 – 2 Équipe B » au-dessus - avec un seul nombre et un grand **+** ; **Crédit** (ou les numéros du pavé) indique, si vous voulez, qui a empoché la bille gagnante.
+- Quand personne ne joue encore, le tableau propose **▶️ Nouvelle partie**. Les joueurs ajoutés dans l'assistant sont En jeu tout de suite.
+- **Premier lancement** : un seul écran - deux noms (ou Joueur 1 / Joueur 2), le jeu (8, 9, 10, Straight Pool, One Pocket), la course (5) et **▶️ Commencer** - directement au tableau, avec trois astuces la première fois (+, ↩ Annuler, 🎱 Jeu). En dessous : les autres formules (l'assistant : tournoi, ligue, 3 joueurs ou plus, équipes) et **Restaurer une sauvegarde**. Ni e-mail, ni téléphone, ni classement demandés - la page d'un joueur a **📇 E-mail et téléphone** pour plus tard.
 
 ## Sauvegarde, import/export et sécurité des données
 
@@ -209,7 +218,15 @@ Tout vit dans le stockage local du navigateur sur cet appareil précis — il n'
 
 ## Données et confidentialité
 
-Toutes les données — joueurs, statistiques, rotations, tournois, tout — restent dans le stockage local du navigateur sur l'appareil utilisé. Rien n'est envoyé à un serveur. Effacer les données de site de votre navigateur pour cette page, ou changer d'appareil/de navigateur, repart de zéro à moins d'avoir exporté et importé une sauvegarde au préalable.
+Toutes les données — joueurs, statistiques, rotations, tournois, tout — restent dans le stockage du navigateur sur l'appareil utilisé ; pas de compte, pas de nuage à nous. Certaines choses quittent l'appareil, et seulement quand vous les utilisez :
+
+- **🎤 Les commandes vocales** utilisent la reconnaissance vocale du navigateur, qui envoie ce que vous dites à Apple (Safari) ou Google (Chrome) pour le transformer en texte.
+- **La reconnaissance des joueurs par caméra** fonctionne sur l'appareil, ou sur le serveur de votre propre ordinateur, sur votre propre Wi-Fi. Elle garde pour chaque joueur des échantillons d'apparence (des nombres qui décrivent son allure, pas des photos) ; quelqu'un qui n'a pas été vu depuis 90 jours est oublié, et **📷 Oublier sur la caméra** (sur la page d'un joueur) l'efface tout de suite. La photo de la salle vide et le calibrage de la table restent sur l'appareil.
+- **Les enregistrements** restent sur l'appareil (ou votre ordinateur) jusqu'à ce que vous les sauvegardiez ou les partagiez. Le son est coupé sauf si vous l'activez, et le premier enregistrement sur un appareil vous demande de prévenir tout le monde à la table — avec une affiche « Caméra en marche » à imprimer.
+- **Le serveur de votre ordinateur** (l'application de bureau) ne répond qu'aux appareils jumelés avec le code qu'il affiche — voir `server/README.md`.
+- **Partager un rapport, Google Drive, Challonge et FargoRate** envoient ce que vous choisissez de partager à ces services. La sauvegarde jointe à un rapport (désactivée sauf si vous l'activez) n'inclut ni contacts, ni données de caméra, ni photos.
+
+Effacer les données de site de votre navigateur pour cette page, ou changer d'appareil/de navigateur, repart de zéro à moins d'avoir exporté et importé une sauvegarde au préalable.
 
 ## Lancer l'application
 

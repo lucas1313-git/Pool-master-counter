@@ -1,4 +1,4 @@
-// "Debugging visual matching" folds like Capture Settings: collapsed with its summary, opens and
+// "Debugging the camera" (it was "Debugging visual matching" until 2026-12-10) folds like Capture Settings: collapsed with its summary, opens and
 // closes from its header or summary, and starts open after a reload while a debug mode is on.
 // usage: node tests/probe_debug_collapse.js http://localhost:4235/ <screenshot dir>
 const puppeteer = require("puppeteer-core");
@@ -7,6 +7,12 @@ const BASE = process.argv[2], OUT = process.argv[3];
 let fails = 0;
 function check(label, ok, extra) { console.log((ok ? "PASS " : "FAIL ") + label + (extra !== undefined ? "  " + JSON.stringify(extra) : "")); if (!ok) fails++; }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// The app opens on the board (Focus Mode); this probe works in the panels, so 🔍 Show All once it's up.
+const showAll = async (pg) => {
+  // (a reload stays where it was since every place has an address - #settings: the full page already)
+  await pg.waitForFunction(() => document.getElementById("app") && (document.getElementById("app").classList.contains("focus-mode") || /^#settings/.test(location.hash) && history.state && history.state.pmcNav), { timeout: 10000 });
+  await pg.evaluate(() => { if (document.getElementById("app").classList.contains("focus-mode")) document.getElementById("btn-toggle-focus").click(); });
+};
 (async () => {
   const browser = await puppeteer.launch({ executablePath: EXE, headless: "new", defaultViewport: { width: 1280, height: 900 } });
   const page = await browser.newPage();
@@ -14,9 +20,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(BASE + "manifest.json");
   await page.evaluate(() => { localStorage.clear(); localStorage.setItem("poolMasterCounter.onboardingSeen.v1", "1"); localStorage.setItem("poolMasterCounter.migratedFromRepo.v1", "1"); });
-  await page.goto(BASE, { waitUntil: "networkidle2" });
+  await page.goto(BASE, { waitUntil: "networkidle2" }); await showAll(page);
   await sleep(800);
-  // open Visual Scoring, Capture Settings, turn camera recognition on (the debug section shows then)
+  // open Visual Scoring (📷 Set Up Camera - it stays out of the way until then), Capture
+  // Settings, turn camera recognition on (the debug section shows then)
+  await page.evaluate(() => document.getElementById("btn-open-camera-wizard-header").click());
+  await sleep(300);
   await page.evaluate(() => {
     const vs = document.getElementById("visual-scoring-panel"); if (vs.classList.contains("collapsed")) document.getElementById("btn-toggle-visual-scoring-panel").click();
     const cb = document.getElementById("camera-input-checkbox"); if (!cb.checked) cb.click();
@@ -49,7 +58,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   // turn debug info on, reload: starts open
   await page.click("#camera-debug-checkbox");
   await sleep(600);
-  await page.reload({ waitUntil: "networkidle2" });
+  await page.reload({ waitUntil: "networkidle2" }); await showAll(page);
   await sleep(1200);
   await page.evaluate(() => { const vs = document.getElementById("visual-scoring-panel"); if (vs.classList.contains("collapsed")) document.getElementById("btn-toggle-visual-scoring-panel").click(); });
   await sleep(500);
@@ -58,7 +67,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check("debug info on: after a reload it starts open", on && !s.collapsed && s.checkboxVisible, { on, s });
   await page.click("#camera-debug-checkbox");
   await sleep(600);
-  await page.reload({ waitUntil: "networkidle2" });
+  await page.reload({ waitUntil: "networkidle2" }); await showAll(page);
   await sleep(1200);
   await page.evaluate(() => { const vs = document.getElementById("visual-scoring-panel"); if (vs.classList.contains("collapsed")) document.getElementById("btn-toggle-visual-scoring-panel").click(); });
   await sleep(500);

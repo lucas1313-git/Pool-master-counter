@@ -1,0 +1,1657 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="strict-origin">
+<script>
+// (✉️ a manager's link from "a player asks to join" - /manage?request=<code>: the code out of the address bar at
+// once - the history, a copied address, analytics and every Referer never see it - and kept for this tab only
+// until it's answered: through signing in too, never in ?next=)
+// (💾 a backup the app just staged - /manage?import=<id> (its 💾 Restore, online, sends the manager here): the same -
+// out of the address at once, kept for this tab until it's merged or discarded)
+// (✉️ the scoreboard's 👤 My account › Invite a player - /manage?club=<id>&show=invite: that Club opened at its
+// invitations - out of the address too, kept for this tab until it's opened, through signing in; 🚩 a flag's
+// show=activity&kind=&actor=: its Activity, filtered)
+(function () {
+  try {
+    var u = new URL(location.href), t = u.searchParams.get("request"), i = u.searchParams.get("import"), c = u.searchParams.get("club");
+    if (!t && i === null && c === null) return;
+    if (c !== null && /^[A-Za-z0-9_-]{8,64}$/.test(c)) {
+      // (🚩 a flag's link - show=activity&kind=<kind>&actor=<account id>: that Club's Activity, filtered to it)
+      var sh = u.searchParams.get("show"), kind = u.searchParams.get("kind") || "", actor = u.searchParams.get("actor") || "";
+      // (🌙 the night's results email - show=tonight&session=<id>: that Club's 🌙 Tonight, for that night - 2026-12-09)
+      var sid = u.searchParams.get("session") || "";
+      var show = sh === "invite" ? "invite"
+        : sh === "tonight" ? { block: "tonight", session: /^[0-9a-f-]{36}$/.test(sid) ? sid : null }
+        : sh === "activity" ? { block: "activity", kind: /^[a-z]{1,20}$/.test(kind) ? kind : "", actor: /^[0-9a-f-]{36}$/.test(actor) ? actor : "" } : null;
+      try { sessionStorage.setItem("pmcSpaces.openClub", JSON.stringify({ id: c, show: show })); } catch (e) {}
+    }
+    if (t) {
+      window.PMCInviteRequestToken = t;
+      try { sessionStorage.setItem("pmcSpaces.inviteRequest", t); } catch (e) {}
+    }
+    if (i !== null && /^[0-9a-f-]{36}$/.test(i)) {
+      window.PMCImportId = i;
+      try { sessionStorage.setItem("pmcSpaces.import", i); } catch (e) {}
+    }
+    u.searchParams.delete("request");
+    u.searchParams.delete("import");
+    u.searchParams.delete("club");
+    u.searchParams.delete("show");
+    u.searchParams.delete("kind");
+    u.searchParams.delete("actor");
+    u.searchParams.delete("session");
+    history.replaceState(null, "", u.pathname + u.search + u.hash);
+  } catch (e) {}
+})();
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Your Clubs - Pool Master Counter</title>
+<link rel="icon" href="icons/favicon-32.png">
+<link rel="stylesheet" href="css/account.css?v=20261219blag1">
+<link rel="stylesheet" href="css/manage.css?v=20261219blag1">
+</head>
+<body>
+<!-- 👥 My shared sessions (js/spaces-client.js; the backend's "spaces", docs/sessions-api.md): the sessions I'm
+     in with my role; start one (I own it); join one with an invite code - in at once as a player, and if I
+     like asking to be a manager too; ✉️ request an invitation from a manager by their email (my player name
+     with it), and the ones I sent (take one back); my requests (take one back) and the invitations sent to my
+     address that wait for me (accept, decline). ✉️ A manager's link (/manage?request=…): who asks, the name they
+     asked for, Add to session (one click) or Decline. A session I own or help manage: its requests, members
+     (roles, removing, the player name each is on the scoreboard), invite code, invitations by email, ➕ players
+     from its contacts, and - the owner - rename, hand over, delete; its activity. A player: their role, ask to
+     be a manager, leave. Not signed in: sign in, then back here. No usage tracking on this page (it shows
+     people's emails), and nothing in its address but /manage.
+     🏛 Clubs part 2 (docs/clubs-api.md): each Club's serial number (discreet, copyable); a Club's players (add by
+     matching, edit, merge), its sessions and games (take one back), its Leaderboard; 🤝 hand-overs offered to me
+     (Accept / Decline) - and manager invitations, which now wait in "Invitations for you"; 💾 my backup imports
+     waiting to be merged, and one opened (/manage?import=<id>, the id out of the address at once): its summary, the
+     Clubs where its players already play ("5 of these 6 players are in Bill's Club"), each player matched, then
+     merge into one of my Clubs (the suggested one picked) or a new Club, or discard it. -->
+<header class="acct-top">
+  <p class="brand">🎱 Pool Master Counter</p>
+  <div class="top-links">
+    <!-- (🛡 super managers only - GET /spaces's superManager: one home for the super admin, 2026-12-09) -->
+    <a class="btn" id="siteAdminLink" data-page="admin" href="admin.html" data-i18n="admin.title" hidden>🛡 Site admin</a>
+    <a class="btn" data-page="account" href="account.html" data-i18n="manage.myAccount">👤 My account</a>
+    <a class="btn" href="index.html" data-i18n="acct.backToScoreboard">← Back to the scoreboard</a>
+  </div>
+</header>
+<main class="wide">
+  <div id="listView">
+    <!-- ✉️ the request a manager's emailed link opened (drawn by the script below, as text only) -->
+    <section class="card landing" id="requestCard" aria-labelledby="requestTitle" hidden>
+      <h2 id="requestTitle" tabindex="-1" data-i18n="manage.landingTitle">A player asks to join</h2>
+      <p class="status" id="requestStatus" role="status" aria-live="polite"></p>
+      <div id="requestBody"></div>
+    </section>
+
+    <section class="card" aria-labelledby="title">
+      <div class="block-head">
+        <h1 id="title" data-i18n="manage.title">Your Clubs</h1>
+        <button type="button" class="secondary" id="refreshBtn" data-i18n="manage.refresh">🔄 Refresh</button>
+      </div>
+      <p class="help" data-i18n="manage.intro">A Club is one group's shared scoreboard: its players, games and history. Its owner and managers decide who gets in.</p>
+      <p class="status" id="status" role="status" aria-live="polite" tabindex="-1"></p>
+      <p class="intro" id="loading" data-i18n="acct.loading">Loading…</p>
+      <!-- (a super manager's own address, before its one reset - GET /me's superManagerSetup: /admin's notice here too, E8.1) -->
+      <div class="setup-notice" id="setupNotice" hidden>
+        <p data-i18n="admin.setupNeeded">To switch on your super manager rights, choose a new password once with “Forgot your password?”. It proves this email address is yours. You'll be signed in with your new password.</p>
+        <p><a class="cta" data-page="forgot-password" href="forgot-password.html" data-i18n="acct.forgotLink">Forgot your password?</a></p>
+      </div>
+      <!-- 🎉 a new membership, said once (E4.2, 2026-12-09: "joining while signed in happens silently") -->
+      <div class="joined-card" id="joinedCard" role="status" hidden></div>
+      <ul class="rows" id="spaceList"></ul>
+    </section>
+    <!-- 👑 🌐 All Clubs (2026-12-08, the owner: super admins "have access to all teams, players and their info ... they
+         also can manage all clubs together"): super managers only - every Club, each opened with full rights; every
+         Club's players together (find, their details, ✏️ edit, ✉️ / 💬 the ones ticked). -->
+    <section class="card" id="allCard" aria-labelledby="allTitle" hidden>
+      <div class="block-head">
+        <h2 id="allTitle" tabindex="-1" data-i18n="manage.allTitle">🌐 All Clubs</h2>
+        <span class="badge role-owner" data-i18n="manage.siteManagerBadge">Super manager</span>
+      </div>
+      <p class="help" data-i18n="manage.allHelp">You run every Club: open any of them with full rights, or see every Club's players together.</p>
+      <div class="all-tabs" role="tablist">
+        <button type="button" class="secondary" id="allClubsTab" role="tab" aria-selected="true" aria-controls="allList" data-i18n="manage.allClubsTab">🏛 Every Club</button>
+        <button type="button" class="secondary" id="allPlayersTab" role="tab" aria-selected="false" aria-controls="allList" data-i18n="manage.allPlayersTab">👥 Every player</button>
+        <button type="button" class="secondary" id="allGraveTab" role="tab" aria-selected="false" aria-controls="allList" data-i18n="manage.allGraveTab">🪦 Deleted Clubs</button>
+      </div>
+      <div class="field">
+        <label for="allFind" data-i18n="manage.allFind">🔎 Find</label>
+        <input id="allFind" type="search" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="80" dir="auto">
+      </div>
+      <div class="row-actions all-tools" id="allTools" hidden>
+        <button type="button" class="small-btn" id="allSelect" data-i18n="manage.allSelectShown">✅ Select the ones shown</button>
+        <button type="button" class="small-btn" id="allEmail" data-i18n="manage.allEmail">✉️ Email the ones ticked</button>
+        <button type="button" class="small-btn" id="allText" data-i18n="manage.allText">💬 Text the ones ticked</button>
+        <span class="muted" id="allPicked" aria-live="polite"></span>
+      </div>
+      <!-- 👥 Every player's filters (E8.2, 2026-12-09, the signed-in night test: "👥 Every player is too thin") -->
+      <div class="row-actions all-filters" id="allFilters" hidden>
+        <label class="all-filter"><span data-i18n="manage.allFilterClub">🏛 Club</span>
+          <select id="allFilterClub"><option value="" data-i18n="manage.allFilterEveryClub">Every Club</option></select>
+        </label>
+        <label class="check-line all-filter"><input type="checkbox" id="allNoContact"> <span data-i18n="manage.allFilterNoContact">No contact</span></label>
+        <label class="check-line all-filter"><input type="checkbox" id="allNoGames"> <span data-i18n="manage.allFilterNoGames">No games</span></label>
+        <label class="check-line all-filter"><input type="checkbox" id="allRecent"> <span data-i18n="manage.allFilterRecent">Added in the last 24 h</span></label>
+      </div>
+      <p class="status" id="allStatus" role="status" aria-live="polite"></p>
+      <ul class="rows" id="allList"></ul>
+      <div class="all-table-wrap" id="allTableWrap" hidden></div>
+      <button type="button" class="secondary" id="allMore" hidden data-i18n="manage.allMore">Show more</button>
+    </section>
+
+    <section class="card" id="invitesCard" aria-labelledby="invitesTitle" hidden>
+      <h2 id="invitesTitle" data-i18n="manage.invitesTitle">Invitations for you</h2>
+      <ul class="rows" id="inviteList"></ul>
+    </section>
+
+    <!-- 🤝 Clubs offered to me: a hand-over waits for my Accept -->
+    <section class="card" id="handoversCard" aria-labelledby="handoversTitle" hidden>
+      <h2 id="handoversTitle" data-i18n="manage.handoversTitle">Clubs offered to you</h2>
+      <p class="status" id="handoversStatus" role="status" aria-live="polite"></p>
+      <ul class="rows" id="handoverList"></ul>
+    </section>
+
+    <!-- ⏳ players other Clubs ask for (2026-12-09, the signed-in night test: a manager pulled players of other Clubs
+         into his own): "Raf wants to add Kayla to Le Bar du Coin" - Accept or Decline, as the owner of a Club she plays
+         in (or her own request, if she's linked: also on her account page). GET /api/account/players/requests -->
+    <section class="card" id="rosterRequestsCard" aria-labelledby="rosterRequestsTitle" hidden>
+      <h2 id="rosterRequestsTitle" data-i18n="manage.rosterRequestsTitle">⏳ Players other Clubs ask for</h2>
+      <p class="status" id="rosterRequestsStatus" role="status" aria-live="polite"></p>
+      <ul class="rows" id="rosterRequestList"></ul>
+    </section>
+
+    <!-- 💾 my backups staged as imports: open one to merge it, or discard it -->
+    <section class="card" id="importsCard" aria-labelledby="importsTitle" hidden>
+      <h2 id="importsTitle" data-i18n="manage.importsTitle">Your backup imports</h2>
+      <p class="help" data-i18n="manage.importsHelp">Backups you sent from the app wait here until you merge them into a Club. Each one is kept for 14 days.</p>
+      <p class="status" id="importsStatus" role="status" aria-live="polite"></p>
+      <ul class="rows" id="importList"></ul>
+    </section>
+
+    <!-- 🔑 in at once with the code (2026-12-07): the box just wide enough for XXXXX-XXXXX-XXXXX-XXXXX, Join beside it -->
+    <section class="card" id="joinCard" aria-labelledby="joinTitle" hidden>
+      <h2 id="joinTitle" data-i18n="manage.joinTitle">Join a Club with your invite code</h2>
+      <p class="help" data-i18n="manage.joinHelpNow">Got an invite code from a Club's owner or manager? Type it to join right away, as a player.</p>
+      <p class="status" id="joinStatus" role="status" aria-live="polite"></p>
+      <form id="joinForm" method="post" novalidate>
+        <div class="field">
+          <label for="inviteCode" data-i18n="manage.codeLabel">Invite code</label>
+          <div class="inline-row">
+            <input id="inviteCode" class="code-input" name="inviteCode" type="text" size="23" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="29" placeholder="XXXXX-XXXXX-XXXXX-XXXXX" aria-describedby="inviteCode-error">
+            <button type="submit" class="primary inline" id="joinBtn" data-i18n="manage.joinButton">Join</button>
+          </div>
+          <p class="field-error" id="inviteCode-error" hidden></p>
+        </div>
+        <label class="check-line"><input type="checkbox" id="alsoManager"> <span data-i18n="manage.joinAlsoManager">Also ask to be a manager (the owner answers)</span></label>
+      </form>
+    </section>
+
+    <!-- ✉️ no code: ask a manager by their email - the same answer whoever the address is; the email carries no typed text -->
+    <section class="card" id="askCard" aria-labelledby="askTitle" hidden>
+      <h2 id="askTitle" data-i18n="manage.requestTitle">Request an invitation</h2>
+      <p class="help" data-i18n="manage.requestHelp">No code? Ask a Club manager by email: they get a link that adds you under your player name.</p>
+      <p class="status" id="askStatus" role="status" aria-live="polite"></p>
+      <form id="askForm" class="same-width" method="post" novalidate>
+        <div class="field">
+          <label for="managerEmail" data-i18n="manage.managerEmailLabel">Manager's email</label>
+          <input id="managerEmail" name="managerEmail" type="email" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="254" aria-describedby="managerEmail-error">
+          <p class="field-error" id="managerEmail-error" hidden></p>
+        </div>
+        <div class="field">
+          <label for="askPlayerName" data-i18n="manage.playerNameLabel">Your player name</label>
+          <input id="askPlayerName" name="playerName" type="text" autocomplete="off" spellcheck="false" maxlength="320" dir="auto" aria-describedby="askPlayerName-error">
+          <p class="field-error" id="askPlayerName-error" hidden></p>
+        </div>
+        <div class="field field-button"><button type="submit" class="primary" data-i18n="manage.sendRequest">Send request</button></div>
+      </form>
+      <div id="askedBlock" hidden>
+        <h3 data-i18n="manage.myInviteRequestsTitle">Invitations you asked for</h3>
+        <p class="status" id="askedStatus" role="status" aria-live="polite"></p>
+        <ul class="rows" id="askedList"></ul>
+      </div>
+    </section>
+
+    <section class="card" id="requestsCard" aria-labelledby="requestsTitle" hidden>
+      <h2 id="requestsTitle" data-i18n="manage.myRequestsTitle">Your requests</h2>
+      <p class="status" id="requestsStatus" role="status" aria-live="polite"></p>
+      <ul class="rows" id="requestList"></ul>
+    </section>
+
+    <section class="card" id="createCard" aria-labelledby="createTitle" hidden>
+      <h2 id="createTitle" data-i18n="manage.createTitle">Create new Club</h2>
+      <p class="help" id="createHelp" data-i18n="manage.createHelp">You'll own it: you let players in, and you can name managers to help you.</p>
+      <!-- (2026-12-08: Club admins and super managers create Clubs - GET /spaces's canCreateClub) -->
+      <p class="help" id="createAdminsOnly" hidden data-i18n="manage.createAdminsOnly">Only Club admins create Clubs. Join a Club with its invite code; its owner can make you a manager.</p>
+      <p class="status" id="createStatus" role="status" aria-live="polite"></p>
+      <form id="createForm" method="post" novalidate>
+        <div class="field">
+          <label for="newName" data-i18n="manage.createLabel">Club name</label>
+          <div class="inline-row">
+            <input id="newName" class="name-input" name="name" type="text" autocomplete="off" maxlength="320" dir="auto" aria-describedby="newName-error">
+            <button type="submit" class="primary inline" data-i18n="manage.createButton">Create the Club</button>
+          </div>
+          <p class="field-error" id="newName-error" hidden></p>
+        </div>
+      </form>
+    </section>
+  </div>
+
+  <div id="spaceView" hidden>
+    <section class="card" id="spaceCard" aria-labelledby="sp-name"></section>
+  </div>
+
+  <!-- 💾 one import: drawn by the script below, as text only -->
+  <div id="importView" hidden>
+    <section class="card" id="importCard" aria-labelledby="importTitle">
+      <div class="toolbar">
+        <button type="button" class="link-btn" id="importBack" data-i18n="manage.backToList">← All my Clubs</button>
+        <button type="button" class="secondary" id="importRefresh" data-i18n="manage.refresh">🔄 Refresh</button>
+      </div>
+      <h2 id="importTitle" tabindex="-1" data-i18n="manage.importTitle">Merge a backup into a Club</h2>
+      <p class="status" id="importStatus" role="status" aria-live="polite" tabindex="-1"></p>
+      <div id="importBody"></div>
+    </section>
+  </div>
+</main>
+<script src="js/camera-i18n.js?v=20261209g2"></script>
+<script src="js/account-client.js?v=20261209trust2"></script>
+<script src="js/lib/name-lookalikes.js?v=20261209a8"></script>
+<script src="js/spaces-client.js?v=20261219blag1"></script>
+<script>
+(function () {
+  var A = window.PMCAccount, S = window.PMCSpaces, el = S.el, add = S.add;
+  var $ = function (id) { return document.getElementById(id); };
+  var listView = $("listView"), spaceView = $("spaceView"), importView = $("importView"), statusEl = $("status");
+  var myClubs = []; // my Clubs as the list last read them (GET /spaces): an import's target picker, merged imports' names
+
+  var panel = S.panel($("spaceCard"), {
+    prefix: "sp",
+    back: ["manage.backToList", "← All my Clubs"],
+    viewPath: function (id) { return S.path("spaces", id); },
+    eventsPath: function (id, before) { return S.path("spaces", id, "events") + "?limit=25" + (before ? "&before=" + encodeURIComponent(before) : ""); },
+    onBack: back,
+    onGone: function () { toList(["manage.gone", "That Club isn't there any more: it was deleted, or you're no longer in it."], "error"); },
+    onLeft: function (name) { toList(["manage.left", "You've left {{name}}.", { name: S.who(name) }], "ok"); },
+    onDeleted: function (name) { toList(["manage.deleted", "{{name}} is deleted. A super manager can bring it back within 30 days.", { name: S.who(name) }], "ok"); }
+  });
+
+  // ---- the list ↔ a Club ↔ an import (Back and Forward too; the address stays as it is) ----
+  try { history.replaceState(null, ""); } catch (e) {}
+  function open(id, push, firstNote, show) {
+    id = S.spaceId(id);
+    if (!id) return;
+    if (push) { try { history.pushState({ pmcSpace: id }, ""); } catch (e) {} }
+    S.closeConfirm();
+    listView.hidden = true;
+    importView.hidden = true;
+    spaceView.hidden = false;
+    window.scrollTo(0, 0);
+    panel.open(id, firstNote, show);
+  }
+  function showList(w, kind) {
+    S.closeConfirm();
+    spaceView.hidden = true;
+    importView.hidden = true;
+    listView.hidden = false;
+    S.note(statusEl, kind, w || null);
+    return refresh();
+  }
+  function back() {
+    if (history.state && (history.state.pmcSpace || history.state.pmcImport)) history.back();
+    else showList();
+  }
+  function toList(w, kind) {
+    try { if (history.state && (history.state.pmcSpace || history.state.pmcImport)) history.replaceState(null, ""); } catch (e) {}
+    showList(w, kind);
+  }
+  window.addEventListener("popstate", function (ev) {
+    var id = ev.state && S.spaceId(ev.state.pmcSpace), iid = ev.state && S.isId(ev.state.pmcImport) ? ev.state.pmcImport : null;
+    if (id) open(id, false);
+    else if (iid) openImport(iid, false);
+    else { dropImportId(); showList(); }
+  });
+
+  // ---- my sessions, my requests, my invitations ----
+  // (one read at a time; asked for again meanwhile - after a change - it's read once more when that one's in)
+  var refreshing = null, again = false;
+  function refresh() {
+    if (refreshing) { again = true; return refreshing; }
+    var btn = $("refreshBtn");
+    S.busy(btn, true);
+    // (the Clubs first: listing them makes email invitations to my address memberships - then the rest)
+    refreshing = A.api("GET", "spaces").then(function (first) {
+      return Promise.all([first, A.api("GET", "spaces/requests"), A.api("GET", "spaces/invites"), A.api("GET", "spaces/invite-requests"),
+        A.api("GET", "spaces/handovers"), A.api("GET", "imports")]);
+    }).then(function (rs) {
+      refreshing = null;
+      S.busy(btn, false);
+      if (again) { again = false; return refresh(); }
+      $("loading").hidden = true;
+      if (rs.some(S.signedOut)) { S.toSignIn(); return; }
+      if (!rs[0].ok) { S.note(statusEl, "error", S.words(rs[0].error)); return; }
+      // (who may create a Club: Club admins and super managers - GET /spaces's canCreateClub, 2026-12-08)
+      var canCreate = rs[0].data.canCreateClub !== false;
+      // ("You're not in any Club yet" isn't said over an invitation waiting for me - E7, 2026-12-09)
+      var invitesWaiting = rs[2].ok && Array.isArray(rs[2].data.invites) ? rs[2].data.invites.filter(function (inv) { return inv && S.isId(inv.id); }).length : 0;
+      drawSpaces(Array.isArray(rs[0].data.spaces) ? rs[0].data.spaces : [], canCreate, invitesWaiting);
+      drawJoined(Array.isArray(rs[0].data.spaces) ? rs[0].data.spaces : []);
+      $("createForm").hidden = !canCreate;
+      $("createHelp").hidden = !canCreate;
+      $("createAdminsOnly").hidden = canCreate;
+      allShow(rs[0].data.superManager === true);
+      drawInvites(rs[2].ok && Array.isArray(rs[2].data.invites) ? rs[2].data.invites : []);
+      drawHandovers(rs[4].ok && Array.isArray(rs[4].data.handovers) ? rs[4].data.handovers : []);
+      drawImports(rs[5].ok && Array.isArray(rs[5].data.imports) ? rs[5].data.imports : []);
+      drawRequests(rs[1].ok && Array.isArray(rs[1].data.requests) ? rs[1].data.requests : []);
+      drawAsked(rs[3].ok && Array.isArray(rs[3].data.inviteRequests) ? rs[3].data.inviteRequests : []);
+      loadRosterRequests();
+      $("joinCard").hidden = false;
+      $("askCard").hidden = false;
+      $("createCard").hidden = false;
+      var bad = [rs[1], rs[2], rs[3], rs[4], rs[5]].filter(function (r) { return !r.ok; })[0];
+      if (bad) S.note(statusEl, "error", S.words(bad.error));
+    });
+    return refreshing;
+  }
+  $("refreshBtn").addEventListener("click", function () { S.note(statusEl, "", null); refresh(); });
+
+  function drawSpaces(list, canCreate, invitesWaiting) {
+    var ul = S.clear($("spaceList"));
+    var shown = 0;
+    myClubs = list.filter(function (s) { return s && S.spaceId(s.id) && typeof s.name === "string"; });
+    list.forEach(function (s) {
+      var id = s && S.spaceId(s.id);
+      if (!id) return;
+      var li = el("li", "plain"), b = el("button", "open-row");
+      b.type = "button";
+      var main = add(el("span", "row-main"), el("bdi", "row-title", s.name), S.roleBadge(s.role));
+      // (🔔 who came in by its code, or asked, that I haven't marked seen - a Club I own or manage: 2026-12-09)
+      if (typeof s.newJoins === "number" && s.newJoins > 0) main.appendChild(S.say(el("span", "badge state-pending"), "manage.newJoinsBadge", "🆕 {{n}}", { n: s.newJoins }));
+      var sub = el("span", "row-sub");
+      var n = Number(s.memberCount) || 0;
+      sub.appendChild(S.say(el("span"), n === 1 ? "manage.memberCountOne" : "manage.memberCount", n === 1 ? "1 member" : "{{n}} members", { n: n }));
+      if (s.playerName) {
+        sub.appendChild(document.createTextNode(" · "));
+        sub.appendChild(S.sentence(el("span"), "manage.linkedAs", "on the scoreboard: {{player}}", { player: S.who(s.playerName) }));
+      }
+      // (its serial number, discreet)
+      if (S.serial(s.serial)) add(sub, document.createTextNode(" · "), S.say(el("span", "serial"), "manage.serialShort", "№ {{serial}}", { serial: s.serial }));
+      add(b, main, sub);
+      b.addEventListener("click", function () { open(id, true); });
+      ul.appendChild(add(li, b));
+      shown++;
+    });
+    if (!shown && !invitesWaiting) {
+      ul.appendChild(add(el("li", "plain"), canCreate
+        ? S.say(el("p", "empty"), "manage.noSessions", "You're not in any Club yet. Start one below, or join one with an invite code.")
+        : S.say(el("p", "empty"), "manage.noSessionsJoin", "You're not in any Club yet. Join one with an invite code below.")));
+    }
+  }
+
+  // ---- 🎉 "You joined Le Bar du Coin as a player" (E4.2, 2026-12-09, the signed-in night test: "joining while signed in
+  // happens silently") - once per membership and device (the board's card shares the list): a membership of the last 7
+  // days (GET /spaces's joinedAt), not a Club I own. 🏛 Follow its board and 🏆 Leaderboard go to the scoreboard, which
+  // switches to that Club (the front page's own way: poolMasterCounter.clubWanted.v1) ----
+  var JOINED_SEEN_KEY = "pmcClub.joinedSeen.v1", CLUB_WANTED_KEY = "poolMasterCounter.clubWanted.v1";
+  function joinedSeen() {
+    try { var v = JSON.parse(localStorage.getItem(JOINED_SEEN_KEY) || "[]"); return Array.isArray(v) ? v.filter(function (x) { return typeof x === "string"; }) : []; } catch (e) { return []; }
+  }
+  function drawJoined(list) {
+    var box = $("joinedCard");
+    if (!box.hidden) return; // (said this visit already)
+    var weekAgo = Date.now() - 7 * 86400000, seen = joinedSeen();
+    var fresh = list.filter(function (s) { return s && S.spaceId(s.id) && typeof s.name === "string" && s.role !== "owner" && typeof s.joinedAt === "number" && s.joinedAt > weekAgo && seen.indexOf(s.id + ":" + s.joinedAt) === -1; })
+      .sort(function (a, b) { return b.joinedAt - a.joinedAt; });
+    if (!fresh.length) return;
+    var sp = fresh[0];
+    try { localStorage.setItem(JOINED_SEEN_KEY, JSON.stringify(seen.concat([sp.id + ":" + sp.joinedAt]).slice(-50))); } catch (e) {}
+    S.clear(box);
+    var line = sp.role === "manager" ? ["club.joinedAsManager", "🎉 You joined {{club}} as a manager"] : sp.role === "starter" ? ["club.joinedAsStarter", "🎉 You joined {{club}} as a 🎱 game starter"] : ["club.joinedAsPlayer", "🎉 You joined {{club}} as a player"];
+    box.appendChild(S.sentence(el("p", "joined-line"), line[0], line[1], { club: S.who(sp.name) }));
+    var row = el("div", "row-actions");
+    var toBoard = function (hash) {
+      try { localStorage.setItem(CLUB_WANTED_KEY, sp.id); } catch (e) {}
+      location.href = "index.html" + hash;
+    };
+    var follow = S.button("small-btn go", "club.joinedFollow", "🏛 Follow its board");
+    follow.addEventListener("click", function () { toBoard(""); });
+    var lb = S.button("small-btn", "club.joinedLeaderboard", "🏆 Leaderboard");
+    lb.addEventListener("click", function () { toBoard("#leaderboard"); });
+    var shut = S.button("small-btn", "manage.joinedDismiss", "OK");
+    shut.addEventListener("click", function () { box.hidden = true; });
+    add(row, follow, lb, shut);
+    box.appendChild(row);
+    box.hidden = false;
+  }
+
+  // ---- 👑 🌐 All Clubs (super managers - 2026-12-08, the owner: super admins "have access to all teams, players and
+  // their info, they can edit and use all the tools across all clubs. they also can manage all clubs together"):
+  // 🏛 every Club, each opened here with full rights (GET /admin/spaces); 👥 every Club's players together (GET
+  // /admin/players): found by name, email, phone or Club, their details ✏️ changed through one of their Clubs,
+  // ✉️ / 💬 to the ones ticked (Bcc: nobody sees the others' addresses).
+  var all = { tab: "clubs", cursor: null, rows: [], picked: Object.create(null), seq: 0, timer: null, loaded: false, sort: { key: "name", dir: 1 }, clubsListed: false };
+  // (/admin's 🌐 All Clubs comes here as /manage#all-clubs: the card in view once it's drawn - the address back to
+  // /manage at once; and 🚩 "Show the flags already looked at", over 🏛 Every Club - 2026-12-09)
+  var allWanted = location.hash === "#all-clubs";
+  if (allWanted) { try { history.replaceState(history.state, "", location.pathname + location.search); } catch (e) {} }
+  var allReviewed = S.flagToggle($("allList"));
+  $("allList").parentNode.insertBefore(allReviewed, $("allList"));
+  function allShow(on) {
+    $("allCard").hidden = !on;
+    $("siteAdminLink").hidden = !on;
+    if (on && !all.loaded) {
+      all.loaded = true;
+      allLoad(false).then(function () {
+        if (!allWanted) return;
+        allWanted = false;
+        $("allCard").scrollIntoView({ block: "start" });
+        $("allTitle").focus({ preventScroll: true });
+      });
+    }
+  }
+  function allTab(t) {
+    if (all.tab === t) return;
+    all.tab = t;
+    $("allClubsTab").setAttribute("aria-selected", t === "clubs" ? "true" : "false");
+    $("allPlayersTab").setAttribute("aria-selected", t === "players" ? "true" : "false");
+    $("allGraveTab").setAttribute("aria-selected", t === "grave" ? "true" : "false");
+    $("allTools").hidden = t !== "players";
+    $("allFilters").hidden = t !== "players";
+    $("allTableWrap").hidden = t !== "players";
+    $("allList").hidden = t === "players";
+    allReviewed.hidden = t !== "clubs";
+    if (t === "players") allFilterClubs();
+    allLoad(false);
+  }
+  function allLoad(more, keepNote) {
+    var n = ++all.seq, q = $("allFind").value.trim().slice(0, 80);
+    var p = (all.tab === "clubs" ? "admin/spaces?deleted=none&limit=50" : all.tab === "grave" ? "admin/spaces?deleted=only&limit=50" : "admin/players?limit=100" + allFilterQuery()) + (q ? "&q=" + encodeURIComponent(q) : "");
+    if (more && all.cursor) p += "&cursor=" + encodeURIComponent(all.cursor);
+    S.busy($("allMore"), true);
+    return A.api("GET", p).then(function (r) {
+      if (n !== all.seq) return;
+      S.busy($("allMore"), false);
+      if (!r.ok) {
+        if (S.signedOut(r)) return S.toSignIn();
+        S.note($("allStatus"), "error", S.words(r.error));
+        return;
+      }
+      if (!keepNote) S.note($("allStatus"), "", null);
+      var list = all.tab === "players" ? r.data.players : r.data.spaces;
+      if (!Array.isArray(list)) list = [];
+      if (!more) { all.rows = []; S.clear($("allList")); }
+      all.rows = all.rows.concat(list);
+      all.cursor = typeof r.data.cursor === "string" ? r.data.cursor : null;
+      $("allMore").hidden = !all.cursor;
+      if (all.tab === "players") drawPlayersTable();
+      else list.forEach(function (x) { $("allList").appendChild(all.tab === "clubs" ? allClubRow(x) : allGraveRow(x)); });
+      if (!all.rows.length && all.tab !== "players") {
+        $("allList").appendChild(add(el("li", "plain"), all.tab === "grave"
+          ? S.say(el("p", "empty"), "manage.allGraveEmpty", "No Club in the Graveyard.")
+          : S.say(el("p", "empty"), "manage.allNone", "Nothing matches.")));
+      }
+      // (⏳ how many Clubs wait for approval - said above the Clubs)
+      if (all.tab === "clubs" && !more) {
+        var waiting = list.filter(function (x) { return x && x.ratingsMode === "pending"; }).length;
+        if (waiting && !keepNote) S.note($("allStatus"), "info", [waiting === 1 ? "manage.allWaitingOne" : "manage.allWaiting", waiting === 1 ? "⏳ 1 Club waits for your approval: its games don't count for ratings yet." : "⏳ {{n}} Clubs wait for your approval: their games don't count for ratings yet.", { n: waiting }]);
+      }
+      allCount();
+    });
+  }
+  // 🏛 a Club: opened here with full rights; under it its ⏳ / 🚫, who changed its ratings last, its 🚩 flags (who's
+  // behind each, a link to its Activity, ✓ Looked at it), the ✅ / ⏳ / 🚫 drop list (asked first), ✅ Approve and 🗑
+  // Delete… - the same as on /admin (js/spaces-client.js clubGuard, 2026-12-09, the signed-in night test)
+  function allClubRow(sp) {
+    var id = sp && S.spaceId(sp.id), li = el("li");
+    if (!id) return li;
+    var b = el("button", "open-row");
+    b.type = "button";
+    var sub = el("span", "row-sub"), n = Number(sp.memberCount) || 0, g = Number(sp.gameCount) || 0;
+    if (sp.owner && sp.owner.email) add(sub, S.sentence(el("span"), "manage.allOwner", "owner {{owner}}", { owner: S.who(sp.owner.name || sp.owner.email) }), document.createTextNode(" · "));
+    add(sub, S.say(el("span"), n === 1 ? "manage.memberCountOne" : "manage.memberCount", n === 1 ? "1 member" : "{{n}} members", { n: n }), document.createTextNode(" · "),
+      S.say(el("span"), g === 1 ? "manage.allGameOne" : "manage.allGames", g === 1 ? "1 game" : "{{n}} games", { n: g }));
+    if (S.serial(sp.serial)) add(sub, document.createTextNode(" · "), S.say(el("span", "serial"), "manage.serialShort", "№ {{serial}}", { serial: sp.serial }));
+    add(b, add(el("span", "row-main"), el("bdi", "row-title", sp.name)), sub);
+    b.addEventListener("click", function () { open(id, true); });
+    li.appendChild(b);
+    S.clubGuard(li, sp, { status: $("allStatus"), reload: function () { return allLoad(false, true); } });
+    return li;
+  }
+  // 🪦 A deleted Club: why, when, its players with it - ↺ Restore (all of it back) or Delete now (for good, its name typed)
+  function allGraveRow(sp) {
+    var id = sp && S.spaceId(sp.id), li = el("li");
+    if (!id) return li;
+    var main = add(el("div", "row-main"), el("bdi", "row-title", sp.name));
+    var sub = el("div", "row-sub");
+    if (typeof sp.deletedAt === "number") sub.appendChild(S.say(el("span"), "manage.allDeletedOn", "deleted {{date}}", { date: S.day(sp.deletedAt) }));
+    if (typeof sp.purgeAt === "number") add(sub, document.createTextNode(" · "), S.say(el("span"), "manage.allPurgeOn", "removed for good {{date}}", { date: S.day(sp.purgeAt) }));
+    var n = Number(sp.graveyardCount) || 0;
+    if (n) add(sub, document.createTextNode(" · "), S.say(el("span"), n === 1 ? "manage.allGravePlayersOne" : "manage.allGravePlayers", n === 1 ? "🪦 1 player with it" : "🪦 {{n}} players with it", { n: n }));
+    add(li, main, sub);
+    if (sp.deletedReason) li.appendChild(S.sentence(el("p", "muted all-reason"), "manage.allReasonShown", "Why: {{reason}}", { reason: S.who(sp.deletedReason) }));
+    var row = el("div", "row-actions");
+    if (n) {
+      var who = S.button("small-btn", "manage.allGraveWho", "🪦 Who?");
+      who.addEventListener("click", function () {
+        S.busy(who, true);
+        A.api("GET", S.path("admin", "spaces", id, "graveyard")).then(function (r) {
+          S.busy(who, false);
+          if (!r.ok) { S.note($("allStatus"), "error", S.words(r.error)); return; }
+          var names = (r.data.players || []).map(function (p) { return p.name; }).filter(Boolean);
+          var old = li.querySelector(".all-grave-names");
+          if (old) old.remove();
+          li.insertBefore(el("p", "row-sub all-grave-names", names.join(", ")), row);
+        });
+      });
+      row.appendChild(who);
+    }
+    var back = S.button("small-btn go", "manage.allRestore", "↺ Restore");
+    back.addEventListener("click", function () {
+      S.busy(back, true);
+      A.api("POST", S.path("admin", "spaces", id, "restore"), {}).then(function (r) {
+        S.busy(back, false);
+        if (r.ok) {
+          // (a Club still ⏳ waiting for approval: its games don't count yet - said so: E8.4, 2026-12-09)
+          var waiting = r.data.space && r.data.space.ratingsMode === "pending";
+          S.note($("allStatus"), "ok", waiting
+            ? ["manage.allRestoredWaiting", "{{club}} is back, {{n}} players with it (still ⏳ waiting for approval).", { club: S.who(sp.name), n: r.data.playersRestored || 0 }]
+            : ["manage.allRestored", "{{club}} is back, {{n}} players with it - their games count for ratings again.", { club: S.who(sp.name), n: r.data.playersRestored || 0 }]);
+          return allLoad(false, true);
+        }
+        if (S.signedOut(r)) return S.toSignIn();
+        S.note($("allStatus"), "error", S.words(r.error));
+      });
+    });
+    var now = S.button("small-btn danger", "manage.allPurge", "Delete now…");
+    now.addEventListener("click", function () {
+      S.confirm(row, {
+        words: ["manage.allPurgeConfirm", "Remove {{club}} for good now? Its games, its data and its Graveyard players go - there's no way back.", { club: S.who(sp.name) }],
+        typeName: sp.name,
+        yes: ["manage.allPurgeYes", "Remove it for good"],
+        onYes: function () {
+          return A.api("POST", S.path("admin", "spaces", id, "purge"), {}).then(function (r) {
+            if (r.ok) {
+              S.note($("allStatus"), "ok", r.data.purged === "gone"
+                ? ["manage.allPurged", "{{club}} is removed for good.", { club: S.who(sp.name) }]
+                : ["manage.allPurgedPartly", "{{club}} is being removed: the rest goes tonight.", { club: S.who(sp.name) }]);
+              return allLoad(false, true);
+            }
+            if (S.signedOut(r)) return S.toSignIn();
+            S.note($("allStatus"), "error", S.words(r.error));
+          });
+        }
+      });
+    });
+    add(row, back, now);
+    li.appendChild(row);
+    return li;
+  }
+  // 👥 Every player as one compact table (E8.2, 2026-12-09, the signed-in night test: "a list of tall cards with an
+  // unexplained 'Q 423'"): name, Rating, games, Clubs (off-roster ones greyed), account, contact, added by - each column
+  // sorted by a tap on its heading; the filters (a Club, no contact, no games, added in the last 24 h) asked of the server
+  var ALL_COLUMNS = [
+    { key: "name", words: ["manage.allColName", "Name"], value: function (p) { return String(p.name || "").toLowerCase(); } },
+    { key: "rating", words: ["manage.allColRating", "Rating"], value: function (p) { return typeof p.rating === "number" ? p.rating : -1; } },
+    { key: "games", words: ["manage.allColGames", "Games"], value: function (p) { return Number(p.games) || 0; } },
+    { key: "clubs", words: ["manage.allColClubs", "Clubs"], value: function (p) { return Array.isArray(p.clubs) ? p.clubs.length : 0; } },
+    { key: "account", words: ["manage.allColAccount", "Account"], value: function (p) { return p.hasAccount === true ? 1 : 0; } },
+    { key: "contact", words: ["manage.allColContact", "Contact"], value: function (p) { var c = p.contact || {}; return String(c.email || c.phone || "~").toLowerCase(); } },
+    { key: "added", words: ["manage.allColAdded", "Added by"], value: function (p) { return Number(p.addedAt) || 0; } }
+  ];
+  function allFilterQuery() {
+    var q = "", club = $("allFilterClub").value;
+    if (S.spaceId(club)) q += "&club=" + encodeURIComponent(club);
+    if ($("allNoContact").checked) q += "&noContact=1";
+    if ($("allNoGames").checked) q += "&noGames=1";
+    if ($("allRecent").checked) q += "&recent=1";
+    return q;
+  }
+  // (the Club filter's choices: every live Club, read once)
+  function allFilterClubs() {
+    if (all.clubsListed) return;
+    all.clubsListed = true;
+    A.api("GET", "admin/spaces?deleted=none&limit=100").then(function (r) {
+      if (!r.ok || !Array.isArray(r.data.spaces)) { all.clubsListed = false; return; }
+      var pick = $("allFilterClub");
+      r.data.spaces.forEach(function (sp) {
+        if (!sp || !S.spaceId(sp.id) || typeof sp.name !== "string") return;
+        var o = el("option", null, sp.name + (S.serial(sp.serial) ? " · " + sp.serial : ""));
+        o.value = sp.id;
+        pick.appendChild(o);
+      });
+    });
+  }
+  ["allFilterClub", "allNoContact", "allNoGames", "allRecent"].forEach(function (id) {
+    $(id).addEventListener("change", function () { allLoad(false); });
+  });
+  function drawPlayersTable() {
+    var wrap = S.clear($("allTableWrap"));
+    var rows = all.rows.filter(function (p) { return p && S.isId(p.playerId); });
+    if (!rows.length) { wrap.appendChild(S.say(el("p", "empty"), "manage.allNone", "Nothing matches.")); return; }
+    var col = ALL_COLUMNS.filter(function (c) { return c.key === all.sort.key; })[0] || ALL_COLUMNS[0];
+    rows.sort(function (a, b) {
+      var x = col.value(a), y = col.value(b);
+      return (x < y ? -1 : x > y ? 1 : 0) * all.sort.dir || String(a.name).localeCompare(String(b.name));
+    });
+    var table = el("table", "all-players");
+    var head = el("tr");
+    head.appendChild(add(el("th"), S.say(el("span", "visually-hidden"), "manage.allColPick", "Pick")));
+    ALL_COLUMNS.forEach(function (c) {
+      var th = el("th");
+      var on = c.key === all.sort.key;
+      th.setAttribute("aria-sort", on ? (all.sort.dir > 0 ? "ascending" : "descending") : "none");
+      var b = S.say(el("button", "link-btn all-sort"), c.words[0], c.words[1]);
+      b.type = "button";
+      if (on) b.appendChild(document.createTextNode(all.sort.dir > 0 ? " ▲" : " ▼"));
+      b.addEventListener("click", function () {
+        all.sort = { key: c.key, dir: on ? -all.sort.dir : (c.key === "name" || c.key === "contact" ? 1 : -1) };
+        drawPlayersTable();
+      });
+      add(head, add(th, b));
+    });
+    head.appendChild(el("th"));
+    var body = el("tbody");
+    add(table, add(el("thead"), head), body);
+    rows.forEach(function (p) {
+      var id = p.playerId, c = p.contact || {}, clubs = Array.isArray(p.clubs) ? p.clubs.filter(function (k) { return k && S.spaceId(k.id); }) : [];
+      var tr = el("tr");
+      var box = el("input");
+      box.type = "checkbox";
+      box.className = "all-pick";
+      box.checked = !!all.picked[id];
+      S.sayAttr(box, "aria-label", "manage.allPick", "Select {{name}}", { name: p.name });
+      box.addEventListener("change", function () { if (box.checked) all.picked[id] = p; else delete all.picked[id]; allCount(); });
+      tr.appendChild(add(el("td"), box));
+      tr.appendChild(add(el("td", "all-name"), el("bdi", null, p.name)));
+      tr.appendChild(el("td", "all-num", typeof p.rating === "number" ? String(Math.round(p.rating)) : "—"));
+      tr.appendChild(el("td", "all-num", String(Number(p.games) || 0)));
+      var where = el("td", "all-clubs");
+      clubs.forEach(function (k) {
+        var go = el("button", "small-btn" + (k.active === false ? " off" : ""));
+        go.type = "button";
+        if (k.rosterName && k.rosterName !== p.name) S.sentence(go, "manage.allInClubAs", "🏛 {{club}} as {{name}}", { club: S.who(k.name), name: S.who(k.rosterName) });
+        else S.sentence(go, "manage.allInClub", "🏛 {{club}}", { club: S.who(k.name) });
+        if (k.active === false) S.sayAttr(go, "title", "manage.allOffRoster", "Off this Club's roster");
+        go.addEventListener("click", function () { open(k.id, true); });
+        where.appendChild(go);
+      });
+      tr.appendChild(where);
+      tr.appendChild(p.hasAccount === true ? S.say(el("td", "all-yes"), "manage.allHasAccount", "✓") : el("td", "muted", "—"));
+      var contact = el("td", "all-contact");
+      if (c.email) contact.appendChild(el("bdi", null, c.email));
+      if (c.phone) add(contact, c.email ? el("br") : null, el("bdi", null, c.phone));
+      if (!c.email && !c.phone) contact.appendChild(S.say(el("span", "muted"), "manage.allNoContact", "no email or phone"));
+      tr.appendChild(contact);
+      var added = el("td", "all-added");
+      if (p.addedBy) added.appendChild(el("bdi", null, p.addedBy));
+      if (typeof p.addedAt === "number") add(added, p.addedBy ? el("br") : null, el("span", "muted", S.day(p.addedAt)));
+      tr.appendChild(added);
+      var tools = el("td");
+      if (clubs.length) {
+        var edit = S.button("small-btn", "manage.allEdit", "✏️ Edit");
+        edit.addEventListener("click", function () {
+          // (the editor in a full-width row under the player's)
+          var next = tr.nextSibling;
+          if (next && next.className === "all-edit-row") { body.removeChild(next); return; }
+          var cell = el("td");
+          cell.colSpan = ALL_COLUMNS.length + 2;
+          var holder = el("div");
+          cell.appendChild(holder);
+          body.insertBefore(add(el("tr", "all-edit-row"), cell), tr.nextSibling);
+          allEditor(cell, holder, p, clubs[0].id);
+        });
+        tools.appendChild(edit);
+      }
+      tr.appendChild(tools);
+      body.appendChild(tr);
+    });
+    wrap.appendChild(table);
+  }
+  // ✏️ a player's email and phone - the same person in every Club they play in: changed through one of them
+  function allEditor(li, row, p, clubId) {
+    if (li.querySelector(".all-edit")) return;
+    var c = p.contact || {}, f = el("form", "all-edit");
+    f.noValidate = true;
+    var mk = function (type, key, english, value) {
+      var field = el("div", "field"), lab = el("label"), input = el("input");
+      input.type = type;
+      input.id = "all-" + type + "-" + p.playerId;
+      input.value = value || "";
+      input.autocomplete = "off";
+      input.maxLength = type === "email" ? 254 : 40;
+      lab.htmlFor = input.id;
+      S.say(lab, key, english);
+      add(f, add(field, lab, input));
+      return input;
+    };
+    var email = mk("email", "manage.allEmailLabel", "Email", c.email);
+    var phone = mk("tel", "manage.allPhoneLabel", "Phone", c.phone);
+    var save = S.say(el("button", "primary"), "manage.allSave", "Save");
+    save.type = "submit";
+    var cancel = S.button("small-btn", "manage.allCancel", "Cancel");
+    cancel.addEventListener("click", function () { li.removeChild(f); });
+    add(f, add(el("div", "row-actions"), save, cancel));
+    f.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      var body = {};
+      if (email.value.trim() !== (c.email || "")) body.email = email.value.trim();
+      if (phone.value.trim() !== (c.phone || "")) body.phone = phone.value.trim();
+      if (!Object.keys(body).length) { li.removeChild(f); return; }
+      S.busy(save, true);
+      A.api("POST", S.path("spaces", clubId, "players", p.playerId, "update"), body).then(function (r) {
+        S.busy(save, false);
+        if (r.ok) {
+          S.note($("allStatus"), "ok", ["manage.allSaved", "{{name}}'s details are saved, in every Club they play in.", { name: S.who(p.name) }]);
+          return allLoad(false, true);
+        }
+        if (S.signedOut(r)) return S.toSignIn();
+        S.note($("allStatus"), "error", S.words(r.error));
+      });
+    });
+    li.insertBefore(f, row);
+    email.focus();
+  }
+  function allCount() {
+    var n = Object.keys(all.picked).length;
+    S.say($("allPicked"), n ? "manage.allPickedN" : "", n ? "{{n}} ticked" : "", { n: n });
+  }
+  function allPickedList() { return Object.keys(all.picked).map(function (k) { return all.picked[k]; }); }
+  $("allClubsTab").addEventListener("click", function () { allTab("clubs"); });
+  $("allPlayersTab").addEventListener("click", function () { allTab("players"); });
+  $("allGraveTab").addEventListener("click", function () { allTab("grave"); });
+  $("allFind").addEventListener("input", function () {
+    clearTimeout(all.timer);
+    all.timer = setTimeout(function () { allLoad(false); }, 250);
+  });
+  $("allMore").addEventListener("click", function () { allLoad(true); });
+  $("allSelect").addEventListener("click", function () {
+    var shown = all.rows.filter(function (p) { return p && S.isId(p.playerId); });
+    var every = shown.length && shown.every(function (p) { return all.picked[p.playerId]; });
+    shown.forEach(function (p) { if (every) delete all.picked[p.playerId]; else all.picked[p.playerId] = p; });
+    Array.prototype.forEach.call($("allTableWrap").querySelectorAll(".all-pick"), function (b) { b.checked = !every; });
+    allCount();
+  });
+  $("allEmail").addEventListener("click", function () {
+    var to = allPickedList().map(function (p) { return p.contact && p.contact.email; }).filter(Boolean);
+    if (!to.length) { S.note($("allStatus"), "error", ["manage.allNoEmail", "None of the ones ticked has an email."]); return; }
+    location.href = "mailto:?bcc=" + to.map(encodeURIComponent).join(",");
+  });
+  $("allText").addEventListener("click", function () {
+    // (as the app's 💬: digits, a leading + kept; Apple's Messages takes several as sms://open?addresses=)
+    var nums = allPickedList().map(function (p) {
+      var raw = String((p.contact && p.contact.phone) || "").trim();
+      return (raw.charAt(0) === "+" ? "+" : "") + raw.replace(/\D/g, "");
+    }).filter(function (n) { return n.replace(/\D/g, "").length >= 7; });
+    if (!nums.length) { S.note($("allStatus"), "error", ["manage.allNoPhone", "None of the ones ticked has a phone number."]); return; }
+    var ua = navigator.userAgent || "";
+    location.href = nums.length > 1 && /iPhone|iPad|iPod|Macintosh/.test(ua) ? "sms://open?addresses=" + nums.join(",") : "sms:" + nums.join(/Android/.test(ua) ? ";" : ",");
+  });
+
+  function drawInvites(list) {
+    var ul = S.clear($("inviteList"));
+    list = list.filter(function (inv) { return inv && S.isId(inv.id); });
+    $("invitesCard").hidden = !list.length;
+    list.forEach(function (inv) {
+      var li = el("li");
+      add(li, add(el("div", "row-main"), el("bdi", "row-title", inv.spaceName), S.roleBadge(inv.role)),
+        inv.role === "starter" ? S.say(el("div", "row-sub"), "manage.invitedAsStarter", "You're invited to start and score its games, until {{date}}.", { date: S.day(inv.expiresAt) })
+          : S.say(el("div", "row-sub"), inv.role === "manager" ? "manage.invitedAsManager" : "manage.invitedAsPlayer", inv.role === "manager" ? "You're invited to help manage it, until {{date}}." : "You're invited to play in it, until {{date}}.", { date: S.day(inv.expiresAt) }));
+      var row = el("div", "row-actions");
+      var yes = S.button("small-btn go", "manage.accept", "Accept");
+      var no = S.button("small-btn danger", "manage.decline", "Decline…");
+      yes.addEventListener("click", function () {
+        S.busy(yes, true);
+        A.api("POST", S.path("spaces", "invites", inv.id, "accept"), {}).then(function (r) {
+          S.busy(yes, false);
+          if (r.ok) { say(statusEl, "ok", ["manage.accepted", "You're in {{name}} now.", { name: S.who(inv.spaceName) }]); return refresh(); }
+          failed(r);
+        });
+      });
+      no.addEventListener("click", function () {
+        S.confirm(row, {
+          words: ["manage.declineConfirm", "Decline the invitation to {{name}}?", { name: S.who(inv.spaceName) }],
+          yes: ["manage.declineYes", "Decline"],
+          onYes: function () {
+            return A.api("POST", S.path("spaces", "invites", inv.id, "decline"), {}).then(function (r) {
+              if (r.ok) { say(statusEl, "ok", ["manage.declined", "Invitation declined."]); return refresh(); }
+              failed(r);
+            });
+          }
+        });
+      });
+      add(row, yes, no);
+      ul.appendChild(add(li, row));
+    });
+  }
+
+  // 🤝 the Clubs offered to me: Accept (I own it, the owner becomes a manager), Decline, or open it first
+  function drawHandovers(list) {
+    var ul = S.clear($("handoverList"));
+    list = list.filter(function (h) { return h && S.spaceId(h.spaceId) && typeof h.spaceName === "string"; });
+    $("handoversCard").hidden = !list.length;
+    list.forEach(function (h) {
+      var li = el("li");
+      add(li, add(el("div", "row-main"), el("bdi", "row-title", h.spaceName), S.serial(h.serial) ? S.say(el("span", "serial"), "manage.serialShort", "№ {{serial}}", { serial: h.serial }) : null),
+        S.say(el("div", "row-sub"), "manage.handoverListLine", "Its owner wants to hand it to you, until {{date}}. Accept it to become its owner.", { date: S.day(h.expiresAt) }));
+      var row = el("div", "row-actions");
+      var yes = S.button("small-btn go", "manage.handoverAccept", "Accept the Club");
+      var no = S.button("small-btn danger", "manage.decline", "Decline…");
+      var look = S.button("small-btn", "admin.openSession", "Open the Club");
+      yes.addEventListener("click", function () {
+        S.busy(yes, true);
+        A.api("POST", S.path("spaces", h.spaceId, "transfer", "accept"), {}).then(function (r) {
+          S.busy(yes, false);
+          if (r.ok) { say(statusEl, "ok", ["manage.handoverAccepted", "You own {{name}} now.", { name: S.who(h.spaceName) }]); return refresh(); }
+          failed(r, $("handoversStatus"));
+        });
+      });
+      no.addEventListener("click", function () {
+        S.confirm(row, {
+          words: ["manage.handoverDeclineConfirm", "Decline {{name}}? It stays with its owner.", { name: S.who(h.spaceName) }],
+          yes: ["manage.declineYes", "Decline"],
+          onYes: function () {
+            return A.api("POST", S.path("spaces", h.spaceId, "transfer", "decline"), {}).then(function (r) {
+              if (r.ok) { S.note($("handoversStatus"), "ok", ["manage.handoverDeclined", "Hand-over declined: the Club stays with its owner."]); return refresh(); }
+              failed(r, $("handoversStatus"));
+            });
+          }
+        });
+      });
+      look.addEventListener("click", function () { open(h.spaceId, true); });
+      add(row, yes, no, look);
+      ul.appendChild(add(li, row));
+    });
+  }
+
+  // ⏳ players other Clubs ask for: the owner of a Club where an unlinked player plays answers (a linked player answers
+  // her own - here too, and on her account page). Accepted: she's on that roster, her games there count; declined:
+  // she's off it for good (asked first).
+  function loadRosterRequests() {
+    return A.api("GET", "players/requests").then(function (r) {
+      if (!r.ok) { if (S.signedOut(r)) return S.toSignIn(); S.note($("rosterRequestsStatus"), "error", S.words(r.error)); return; }
+      drawRosterRequests(Array.isArray(r.data.rosterRequests) ? r.data.rosterRequests : []);
+    });
+  }
+  function drawRosterRequests(list) {
+    var ul = S.clear($("rosterRequestList"));
+    list = list.filter(function (q) { return q && S.isId(q.playerId) && S.spaceId(q.spaceId) && typeof q.clubName === "string"; });
+    $("rosterRequestsCard").hidden = !list.length && !$("rosterRequestsStatus").textContent;
+    list.forEach(function (q) {
+      var li = el("li");
+      var asker = q.requestedBy && typeof q.requestedBy.name === "string" && q.requestedBy.name ? S.who(q.requestedBy.name) : { t: ["manage.someone", "Someone"] };
+      var line = q.as === "player" || !q.playerName
+        ? S.sentence(el("p", "row-title"), "manage.rosterRequestYou", "{{who}} wants to add you to {{club}}", { who: asker, club: S.who(q.clubName) })
+        : S.sentence(el("p", "row-title"), "manage.rosterRequestLine", "{{who}} wants to add {{player}} to {{club}}", { who: asker, player: S.who(q.playerName), club: S.who(q.clubName) });
+      add(li, line, add(el("div", "row-sub"), S.serial(q.serial) ? S.say(el("span", "serial"), "manage.serialShort", "№ {{serial}}", { serial: q.serial }) : null,
+        S.say(el("span"), "manage.rosterRequestHelp", " · Until it's accepted, games with them there don't count.")));
+      var row = el("div", "row-actions");
+      var yes = S.button("small-btn go", "manage.rosterRequestAccept", "Accept");
+      var no = S.button("small-btn danger", "manage.decline", "Decline…");
+      var base = S.path("players", q.playerId, "roster-requests", q.spaceId);
+      yes.addEventListener("click", function () {
+        S.busy(yes, true);
+        A.api("POST", base + "/accept", {}).then(function (r) {
+          S.busy(yes, false);
+          if (r.ok) { S.note($("rosterRequestsStatus"), "ok", ["manage.rosterRequestAccepted", "Accepted: on {{club}}'s roster now.", { club: S.who(q.clubName) }]); return loadRosterRequests(); }
+          if (S.signedOut(r)) return S.toSignIn();
+          S.note($("rosterRequestsStatus"), "error", S.words(r.error));
+          return loadRosterRequests();
+        });
+      });
+      no.addEventListener("click", function () {
+        S.confirm(row, {
+          words: ["manage.rosterRequestDeclineAsk", "Decline? They stay off {{club}}'s roster, and its games with them never count.", { club: S.who(q.clubName) }],
+          yes: ["manage.declineYes", "Decline"],
+          onYes: function () {
+            return A.api("POST", base + "/decline", {}).then(function (r) {
+              if (r.ok) { S.note($("rosterRequestsStatus"), "ok", ["manage.rosterRequestDeclined", "Declined."]); return loadRosterRequests(); }
+              if (S.signedOut(r)) return S.toSignIn();
+              S.note($("rosterRequestsStatus"), "error", S.words(r.error));
+              return loadRosterRequests();
+            });
+          }
+        });
+      });
+      add(row, yes, no);
+      ul.appendChild(add(li, row));
+    });
+  }
+
+  // 💾 my imports: the ones waiting (open, discard), then - folded - the merged, discarded and expired ones
+  function importState(im) {
+    if (im.status === "merged" || im.status === "discarded") return im.status;
+    return typeof im.expiresAt === "number" && im.expiresAt <= Date.now() ? "expired" : "waiting";
+  }
+  function importTitle(im) {
+    return typeof im.label === "string" && im.label ? el("bdi", "row-title", im.label) : S.say(el("span", "row-title"), "manage.importUntitled", "Backup sent {{date}}", { date: S.day(im.createdAt) });
+  }
+  function clubName(id) {
+    var c = myClubs.filter(function (x) { return x.id === id; })[0];
+    return c ? c.name : "";
+  }
+  var IMPORT_STATES = {
+    waiting: ["manage.importWaiting", "Waiting to be merged", "pending"], merged: ["manage.importMergedBadge", "Merged", "approved"],
+    discarded: ["manage.importDiscardedBadge", "Discarded", "other"], expired: ["manage.stateExpired", "Expired", "other"]
+  };
+  function drawImports(list) {
+    var ul = S.clear($("importList"));
+    list = list.filter(function (im) { return im && S.isId(im.id); });
+    $("importsCard").hidden = !list.length;
+    var waiting = list.filter(function (im) { return importState(im) === "waiting"; }), done = list.filter(function (im) { return importState(im) !== "waiting"; });
+    var row = function (im) {
+      var st = importState(im), w = IMPORT_STATES[st];
+      var li = el("li");
+      add(li, add(el("div", "row-main"), importTitle(im), S.say(el("span", "badge state-" + w[2]), w[0], w[1])));
+      if (st === "waiting") li.appendChild(S.say(el("div", "row-sub"), "manage.importKeptUntil", "Kept until {{date}}: merge it or discard it before then.", { date: S.day(im.expiresAt) }));
+      else if (st === "merged") {
+        var res = im.result && typeof im.result === "object" ? im.result : {}, name = clubName(im.spaceId);
+        li.appendChild(name ? S.sentence(el("div", "row-sub"), "manage.importMergedInto", "Merged into {{club}} on {{date}} · games added: {{n}}", { club: S.who(name), date: S.day(im.mergedAt), n: Number(res.gamesAdded) || 0 })
+          : S.say(el("div", "row-sub"), "manage.importMergedOn", "Merged on {{date}} · games added: {{n}}", { date: S.day(im.mergedAt), n: Number(res.gamesAdded) || 0 }));
+      } else li.appendChild(S.say(el("div", "row-sub"), "manage.importStarted", "Sent {{date}}", { date: S.day(im.createdAt) }));
+      if (st === "waiting") {
+        var actions = el("div", "row-actions");
+        var go = S.button("small-btn go", "manage.importOpen", "Open and merge");
+        var drop = S.button("small-btn danger", "manage.importDiscard", "Discard…");
+        go.addEventListener("click", function () { openImport(im.id, true); });
+        drop.addEventListener("click", function () {
+          S.confirm(actions, {
+            words: ["manage.importDiscardConfirm", "Discard this import? Nothing from it goes into any Club."],
+            yes: ["manage.importDiscardYes", "Discard it"],
+            onYes: function () {
+              return A.api("POST", S.path("imports", im.id, "discard"), {}).then(function (r) {
+                if (r.ok) { if (importId() === im.id) dropImportId(); S.note($("importsStatus"), "ok", ["manage.importDiscarded", "Import discarded."]); return refresh(); }
+                failed(r, $("importsStatus"));
+              });
+            }
+          });
+        });
+        li.appendChild(add(actions, go, drop));
+      }
+      return li;
+    };
+    waiting.forEach(function (im) { ul.appendChild(row(im)); });
+    if (done.length) {
+      var more = el("details", "more");
+      more.appendChild(S.say(el("summary"), "manage.importsEarlier", "Earlier imports ({{n}})", { n: done.length }));
+      var inner = el("ul", "rows");
+      done.forEach(function (im) { inner.appendChild(row(im)); });
+      more.appendChild(inner);
+      ul.appendChild(add(el("li", "plain"), more));
+    }
+  }
+
+  function drawRequests(list) {
+    var ul = S.clear($("requestList"));
+    list = list.filter(function (rq) { return rq && S.isId(rq.id); });
+    // (waiting ones first, then the answered ones, newest first as they come)
+    list = list.filter(function (rq) { return rq.status === "pending"; }).concat(list.filter(function (rq) { return rq.status !== "pending"; }));
+    $("requestsCard").hidden = !list.length;
+    list.forEach(function (rq) {
+      var li = el("li");
+      add(li, add(el("div", "row-main"), el("bdi", "row-title", rq.spaceName), S.stateBadge(rq.status)),
+        S.say(el("div", "row-sub"), rq.kind === "manager" ? "manage.reqToManage" : "manage.reqToJoin", rq.kind === "manager" ? "To be a manager · asked {{date}}" : "To join · asked {{date}}", { date: S.day(rq.createdAt) }));
+      if (rq.status === "pending") {
+        var row = el("div", "row-actions");
+        var cancel = S.button("small-btn danger", "manage.takeBack", "Take back…");
+        cancel.addEventListener("click", function () {
+          S.confirm(row, {
+            words: ["manage.cancelConfirm", "Take back your request for {{name}}?", { name: S.who(rq.spaceName) }],
+            yes: ["manage.cancelYes", "Take it back"],
+            onYes: function () {
+              return A.api("POST", S.path("spaces", "requests", rq.id, "cancel"), {}).then(function (r) {
+                if (r.ok) { S.note($("requestsStatus"), "ok", ["manage.cancelled", "Request taken back."]); return refresh(); }
+                failed(r, $("requestsStatus"));
+              });
+            }
+          });
+        });
+        li.appendChild(add(row, cancel));
+      }
+      ul.appendChild(li);
+    });
+  }
+
+  // ✉️ the invitations I asked managers for: to whom (a hint of the address I typed), as whom, how it stands
+  function drawAsked(list) {
+    var ul = S.clear($("askedList"));
+    list = list.filter(function (rq) { return rq && S.isId(rq.id); });
+    list = list.filter(function (rq) { return rq.status === "pending"; }).concat(list.filter(function (rq) { return rq.status !== "pending"; }));
+    $("askedBlock").hidden = !list.length;
+    list.forEach(function (rq) {
+      var li = el("li");
+      add(li, add(el("div", "row-main"), el("bdi", "row-title", rq.playerName), S.stateBadge(rq.status)),
+        S.sentence(el("div", "row-sub"), "manage.inviteRequestTo", "To {{hint}} · as {{name}} · asked {{date}}", { hint: S.who(rq.emailHint), name: S.who(rq.playerName), date: S.day(rq.createdAt) }));
+      if (rq.status === "accepted" && rq.spaceName) li.appendChild(S.sentence(el("div", "row-sub"), "manage.inviteRequestAddedTo", "Added to {{session}}", { session: S.who(rq.spaceName) }));
+      if (rq.status === "pending") {
+        var row = el("div", "row-actions");
+        var cancel = S.button("small-btn danger", "manage.takeBack", "Take back…");
+        cancel.addEventListener("click", function () {
+          S.confirm(row, {
+            words: ["manage.inviteRequestCancelConfirm", "Take back your request to {{hint}}? Its link stops working.", { hint: S.who(rq.emailHint) }],
+            yes: ["manage.cancelYes", "Take it back"],
+            onYes: function () {
+              return A.api("POST", S.path("spaces", "invite-requests", rq.id, "cancel"), {}).then(function (r) {
+                if (r.ok) { S.note($("askedStatus"), "ok", ["manage.cancelled", "Request taken back."]); return refresh(); }
+                failed(r, $("askedStatus"));
+              });
+            }
+          });
+        });
+        li.appendChild(add(row, cancel));
+      }
+      ul.appendChild(li);
+    });
+  }
+
+  // a word at the top of the list, brought into view
+  function say(target, kind, w) {
+    S.note(target, kind, w);
+    if (target === statusEl) { statusEl.focus({ preventScroll: true }); statusEl.scrollIntoView({ block: "nearest" }); }
+  }
+  function failed(r, target) {
+    if (S.signedOut(r)) { S.toSignIn(); return; }
+    say(target || statusEl, "error", S.words(r.error));
+    if (r.status === 404 || r.status === 409) refresh();
+  }
+
+  // ---- start a session: I'm its owner, and it opens ----
+  var cf = A.form($("createForm"), null);
+  cf.onSubmit(function () {
+    S.note($("createStatus"), "", null);
+    if (!cf.check([{ name: "name", required: ["manage.errNameRequired", "Give the Club a name."] }])) return;
+    var name = S.norm(cf.field("name").value);
+    if (S.chars(name) > 80) { cf.error("name", ["manage.errName", "Use 1 to 80 characters for the name (letters, numbers, spaces and emoji)."]); return cf.field("name"); }
+    return A.api("POST", "spaces", { name: name }).then(function (r) {
+      if (r.ok && r.data.space && S.spaceId(r.data.space.id)) {
+        cf.field("name").value = "";
+        open(r.data.space.id, true, ["manage.created", "Club created. Give its invite code to your players."]);
+        return;
+      }
+      if (S.signedOut(r)) { S.toSignIn(); return "leave"; }
+      if (!r.ok && r.error.field === "name") { cf.error("name", S.words(r.error)); return cf.field("name"); }
+      S.note($("createStatus"), "error", S.words(r.ok ? { error: "server_error" } : r.error));
+    });
+  });
+
+  // ---- join with an invite code: in at once, as a player (and, ticked, asking to be a manager too) ----
+  var jf = A.form($("joinForm"), null);
+  jf.onSubmit(function () {
+    S.note($("joinStatus"), "", null);
+    if (!jf.check([{ name: "inviteCode", required: ["manage.errCodeRequired", "Type the invite code."] }])) return;
+    var as = $("alsoManager").checked ? "manager" : "player";
+    var body = { inviteCode: jf.field("inviteCode").value.trim() };
+    if (as === "manager") body.as = "manager";
+    return A.api("POST", "spaces/join", body).then(function (r) {
+      // (🚪 a Club whose new members by code need approval: a join request waits - 2026-12-09)
+      if (r.ok && r.data.waiting === true) {
+        jf.field("inviteCode").value = "";
+        $("alsoManager").checked = false;
+        var asked = r.data.request && typeof r.data.request.spaceName === "string" ? r.data.request.spaceName : "";
+        S.note($("joinStatus"), "ok", ["manage.joinWaiting", "Your request to join {{name}} is waiting: its owner or a manager lets you in.", { name: S.who(asked) }]);
+        return refresh();
+      }
+      if (r.ok) {
+        jf.field("inviteCode").value = "";
+        $("alsoManager").checked = false;
+        var name = r.data.space && typeof r.data.space.name === "string" ? r.data.space.name : "";
+        S.note($("joinStatus"), "ok", as === "manager"
+          ? ["manage.joinedAskedManager", "You're in {{name}} as a player. Your request to manage it waits for its owner or a super manager.", { name: S.who(name) }]
+          : ["manage.joined", "You're in {{name}} now, as a player.", { name: S.who(name) }]);
+        return refresh();
+      }
+      if (S.signedOut(r)) { S.toSignIn(); return "leave"; }
+      if (r.error.field === "inviteCode") { jf.error("inviteCode", S.words(r.error, "code")); return jf.field("inviteCode"); }
+      S.note($("joinStatus"), "error", S.words(r.error, as));
+    });
+  });
+
+  // ---- ✉️ request an invitation: a manager's email and my player name (the same answer whoever the address is) ----
+  var af = A.form($("askForm"), null);
+  af.onSubmit(function () {
+    S.note($("askStatus"), "", null);
+    if (!af.check([
+      { name: "managerEmail", required: ["manage.errManagerEmail", "Enter the manager's email address."], email: true },
+      { name: "playerName", required: ["manage.errPlayerNameNeeded", "Enter the name you want on the scoreboard."] }
+    ])) return;
+    var playerName = S.norm(af.field("playerName").value);
+    if (S.chars(playerName) > 80) { af.error("playerName", ["manage.errPlayerName", "Use 1 to 80 characters for the player name."]); return af.field("playerName"); }
+    return A.api("POST", "spaces/invite-requests", { managerEmail: af.field("managerEmail").value.trim(), playerName: playerName }).then(function (r) {
+      if (r.ok) {
+        af.field("managerEmail").value = "";
+        af.field("playerName").value = "";
+        S.note($("askStatus"), "ok", ["manage.requestSent", "Sent. If that email belongs to a Club manager, they'll get your request."]);
+        return refresh();
+      }
+      if (S.signedOut(r)) { S.toSignIn(); return "leave"; }
+      if (r.error.field === "managerEmail") { af.error("managerEmail", ["acct.errEmailInvalid", "Enter an email address like name@example.com."]); return af.field("managerEmail"); }
+      if (r.error.field === "playerName") { af.error("playerName", S.words(r.error)); return af.field("playerName"); }
+      S.note($("askStatus"), "error", S.words(r.error));
+    });
+  });
+
+  // ---- ✉️ a manager's emailed link: who asks, as whom; Add to session (one click) or Decline ----
+  // (the code came in the address and was taken out of it at once - kept for this tab until it's answered or gone)
+  var REQUEST_KEY = "pmcSpaces.inviteRequest";
+  function requestToken() {
+    var t = window.PMCInviteRequestToken || null;
+    if (!t) { try { t = sessionStorage.getItem(REQUEST_KEY); } catch (e) {} }
+    return typeof t === "string" && /^[A-Za-z0-9_-]{43}$/.test(t) ? t : null;
+  }
+  function dropRequestToken() {
+    window.PMCInviteRequestToken = null;
+    try { sessionStorage.removeItem(REQUEST_KEY); } catch (e) {}
+  }
+  function landing() {
+    var token = requestToken();
+    if (!token) { dropRequestToken(); return; }
+    var card = $("requestCard"), body = S.clear($("requestBody")), st = $("requestStatus");
+    card.hidden = false;
+    S.note(st, "info", ["acct.loading", "Loading…"]);
+    A.api("POST", "spaces/invite-requests/view", { token: token }).then(function (r) {
+      S.note(st, "", null);
+      if (S.signedOut(r)) { S.toSignIn(); return; }
+      if (!r.ok) {
+        if (r.status === 404) dropRequestToken();
+        S.note(st, "error", r.status === 404 ? ["manage.landingGone", "This link has expired, was already answered, or isn't for the account you're signed in with."] : S.words(r.error));
+        return;
+      }
+      var rq = r.data.request || {}, email = typeof rq.requesterEmail === "string" ? rq.requesterEmail : "", wanted = typeof rq.playerName === "string" ? rq.playerName : "";
+      var spaces = (Array.isArray(r.data.spaces) ? r.data.spaces : []).filter(function (s) { return s && S.spaceId(s.id) && typeof s.name === "string"; });
+      body.appendChild(S.sentence(el("p", "asks"), "manage.landingAsks", "{{email}} asks to join as {{name}}.", { email: S.who(email), name: S.who(wanted) }));
+      var row = el("div", "row-actions");
+      var addBtn = null, select = null;
+      if (spaces.length) {
+        var field = el("div", "field");
+        select = el("select");
+        select.id = "requestSpace";
+        var lab = S.say(el("label"), "manage.landingPick", "Add to");
+        lab.htmlFor = select.id;
+        if (spaces.length > 1) {
+          var none = document.createElement("option");
+          none.value = "";
+          S.say(none, "manage.landingChoose", "Choose a Club…");
+          select.appendChild(none);
+        }
+        spaces.forEach(function (s) {
+          var o = document.createElement("option");
+          o.value = s.id;
+          if (s.requesterIsMember) S.say(o, "manage.landingAlreadyIn", "{{session}} (already in it)", { session: s.name });
+          else o.textContent = s.name;
+          select.appendChild(o);
+        });
+        add(field, lab, select);
+        body.appendChild(field);
+        addBtn = S.button("small-btn go", "manage.landingAdd", "Add to Club");
+        row.appendChild(addBtn);
+      } else {
+        body.appendChild(S.say(el("p", "help"), "manage.landingNoSessions", "You don't own or manage a Club yet. Create one below, then open the link again."));
+      }
+      var no = S.button("small-btn danger", "manage.landingDecline", "Decline…");
+      row.appendChild(no);
+      body.appendChild(row);
+      var answered = function (w, kind) {
+        dropRequestToken();
+        S.clear(body);
+        S.note(st, kind || "ok", w);
+        st.focus({ preventScroll: true });
+        return refresh();
+      };
+      if (addBtn) addBtn.addEventListener("click", function () {
+        var sid = S.spaceId(select.value);
+        if (!sid) { S.note(st, "error", ["manage.errPickSession", "Choose the Club to add them to."]); select.focus(); return; }
+        var sname = spaces.filter(function (s) { return s.id === sid; })[0].name;
+        S.busy(addBtn, true);
+        A.api("POST", "spaces/invite-requests/accept", { token: token, spaceId: sid }).then(function (a) {
+          S.busy(addBtn, false);
+          if (a.ok) {
+            return answered(a.data.linked === true
+              ? ["manage.landingAdded", "{{email}} is in {{session}} now, as {{name}}.", { email: S.who(email), session: S.who(sname), name: S.who(wanted) }]
+              : ["manage.landingAddedUnlinked", "{{email}} is in {{session}} now. Another member has the name {{name}}: link them under Members.", { email: S.who(email), session: S.who(sname), name: S.who(wanted) }]);
+          }
+          if (S.signedOut(a)) { S.toSignIn(); return; }
+          if (a.status === 404 && !a.error.field) { dropRequestToken(); S.clear(body); S.note(st, "error", ["manage.landingGone", "This link has expired, was already answered, or isn't for the account you're signed in with."]); return; }
+          S.note(st, "error", S.words(a.error));
+        });
+      });
+      no.addEventListener("click", function () {
+        S.confirm(row, {
+          words: ["manage.landingDeclineConfirm", "Decline {{email}}'s request? Its link stops working.", { email: S.who(email) }],
+          yes: ["manage.landingDeclineYes", "Decline"],
+          onYes: function () {
+            return A.api("POST", "spaces/invite-requests/decline", { token: token }).then(function (d) {
+              if (d.ok) return answered(["manage.landingDeclined", "Request declined."]);
+              if (S.signedOut(d)) { S.toSignIn(); return; }
+              if (d.status === 404) { dropRequestToken(); S.clear(body); S.note(st, "error", ["manage.landingGone", "This link has expired, was already answered, or isn't for the account you're signed in with."]); return; }
+              S.note(st, "error", S.words(d.error));
+            });
+          }
+        });
+      });
+      $("requestTitle").focus({ preventScroll: true });
+    });
+  }
+
+  // ---- 💾 one import (docs/clubs-api.md "Importing a backup"): what it holds, where its players already play, each
+  // player matched (the server's automatic match, a candidate, or a new player), then merged into one of my Clubs or a
+  // new one - or discarded. Only its uploader sees it (the server answers 404 to anyone else). ----
+  // (the id came in the address and was taken out of it at once - kept for this tab until it's merged, discarded,
+  // gone, or left for the list: "Your backup imports" opens it again)
+  var IMPORT_KEY = "pmcSpaces.import";
+  function importId() {
+    var t = window.PMCImportId || null;
+    if (!t) { try { t = sessionStorage.getItem(IMPORT_KEY); } catch (e) {} }
+    return S.isId(t) ? t : null;
+  }
+  function dropImportId() {
+    window.PMCImportId = null;
+    try { sessionStorage.removeItem(IMPORT_KEY); } catch (e) {}
+  }
+  var imp = null; // the import open: { id, data, rows: [{ p, select, nameBox, nameInput, err, touched }], ... }
+  var importStatus = $("importStatus"), importBody = $("importBody");
+  $("importBack").addEventListener("click", function () { S.closeConfirm(); dropImportId(); back(); });
+  $("importRefresh").addEventListener("click", function () { if (imp) loadImport(imp.id, $("importRefresh")); });
+  function openImport(iid, push) {
+    if (!S.isId(iid)) return;
+    if (push) { try { history.pushState({ pmcImport: iid }, ""); } catch (e) {} }
+    window.PMCImportId = iid;
+    try { sessionStorage.setItem(IMPORT_KEY, iid); } catch (e) {}
+    S.closeConfirm();
+    listView.hidden = true;
+    spaceView.hidden = true;
+    importView.hidden = false;
+    window.scrollTo(0, 0);
+    imp = { id: iid };
+    loadImport(iid, null);
+  }
+  function importSay(kind, w) {
+    S.note(importStatus, kind, w);
+    if (w) { importStatus.focus({ preventScroll: true }); importStatus.scrollIntoView({ block: "nearest" }); }
+  }
+  var importTicket = 0;
+  function loadImport(iid, btn) {
+    var mine = ++importTicket;
+    S.busy(btn, true);
+    S.clear(importBody);
+    S.note(importStatus, "info", ["acct.loading", "Loading…"]);
+    // (my Clubs with it: the target picker lists those I own or manage)
+    return Promise.all([A.api("GET", S.path("imports", iid)), A.api("GET", "spaces")]).then(function (rs) {
+      S.busy(btn, false);
+      if (mine !== importTicket) return;
+      S.note(importStatus, "", null);
+      if (rs.some(S.signedOut)) { S.toSignIn(); return; }
+      var r = rs[0];
+      if (rs[1].ok && Array.isArray(rs[1].data.spaces)) myClubs = rs[1].data.spaces.filter(function (s) { return s && S.spaceId(s.id) && typeof s.name === "string"; });
+      if (!r.ok) {
+        if (r.status === 404) { dropImportId(); importSay("error", ["manage.importGone", "This import isn't there: it was discarded, has expired, or was sent from another account."]); return; }
+        importSay("error", S.words(r.error));
+        return;
+      }
+      var im = r.data.import && typeof r.data.import === "object" ? r.data.import : {};
+      var st = importState(im);
+      if (st !== "waiting") return importFinished(im, st);
+      drawImport(iid, r.data, im);
+    });
+  }
+  // merged, discarded or expired: one sentence (and the way to the Club it went into)
+  function importFinished(im, st) {
+    dropImportId();
+    S.clear(importBody);
+    if (st === "merged") {
+      var name = clubName(im.spaceId);
+      importSay("info", name ? ["manage.importWasMerged", "This import was merged into {{club}} on {{date}}.", { club: S.who(name), date: S.day(im.mergedAt) }]
+        : ["manage.importWasMergedNoName", "This import was merged on {{date}}.", { date: S.day(im.mergedAt) }]);
+      if (S.spaceId(im.spaceId) && name) {
+        var go = S.button("small-btn go", "admin.openSession", "Open the Club");
+        go.addEventListener("click", function () { open(im.spaceId, true); });
+        importBody.appendChild(add(el("div", "row-actions"), go));
+      }
+      return;
+    }
+    if (st === "discarded") return importSay("info", ["manage.importWasDiscarded", "This import was discarded."]);
+    importSay("error", ["manage.importExpired", "This import expired on {{date}}. Send the backup again from the app.", { date: S.day(im.expiresAt) }]);
+  }
+  function count(key, english, n) { return S.say(el("span"), n === 1 ? key + "One" : key, n === 1 ? english[0] : english[1], { n: n }); }
+  function drawImport(iid, data, im) {
+    var body = S.clear(importBody);
+    var all = (Array.isArray(data.players) ? data.players : []).filter(function (p) { return p && typeof p.key === "string" && typeof p.name === "string"; });
+    var playing = all.filter(function (p) { return Number(p.games) > 0; }).sort(function (a, b) { return a.name.localeCompare(b.name); });
+    var clubs = (Array.isArray(data.clubs) ? data.clubs : []).filter(function (x) { return x && S.spaceId(x.id) && typeof x.name === "string"; });
+    var managed = myClubs.filter(function (s) { return s.role === "owner" || s.role === "manager"; });
+    imp = { id: iid, data: data, im: im, rows: [], playing: playing };
+
+    // what it holds
+    var facts = el("p", "facts import-facts");
+    add(facts, count("manage.importPlayers", ["1 player", "{{n}} players"], Number(im.players) || playing.length),
+      count("manage.importGames", ["1 game", "{{n}} games"], Number(im.games) || 0));
+    if (typeof im.firstGameAt === "number" && typeof im.lastGameAt === "number") facts.appendChild(S.say(el("span"), "manage.importRange", "{{from}} to {{to}}", { from: S.day(im.firstGameAt), to: S.day(im.lastGameAt) }));
+    body.appendChild(facts);
+    if (typeof im.label === "string" && im.label) body.appendChild(S.sentence(el("p", "help"), "manage.importLabel", "From {{label}}", { label: S.who(im.label) }));
+    body.appendChild(S.say(el("p", "help"), "manage.importKeptUntil", "Kept until {{date}}: merge it or discard it before then.", { date: S.day(im.expiresAt) }));
+    if (Number(im.skipped) > 0) body.appendChild(S.say(el("p", "help"), "manage.importSkipped", "Entries of the backup that couldn't be read, left out: {{n}}.", { n: Number(im.skipped) }));
+
+    // where its players already play - the server names only my own Clubs (owner or manager)
+    var notice = el("div", "suggest");
+    notice.id = "importSuggest";
+    notice.setAttribute("role", "note");
+    if (clubs.length) {
+      clubs.forEach(function (x, i) {
+        var m = Number(x.matched) || 0;
+        var line = S.sentence(el("p", i ? "more-club" : "first-club"), m === 1 ? "manage.importSuggestOne" : "manage.importSuggest", m === 1 ? "1 of these {{of}} players is in {{club}}." : "{{matched}} of these {{of}} players are in {{club}}.", { matched: m, of: Number(x.of) || 0, club: S.who(x.name) });
+        if (S.serial(x.serial)) add(line, document.createTextNode(" "), S.say(el("span", "serial"), "manage.serialShort", "№ {{serial}}", { serial: x.serial }));
+        notice.appendChild(line);
+      });
+      notice.appendChild(S.say(el("p", "hint"), "manage.importSuggestHint", "That's probably where it belongs: it's picked below."));
+    } else {
+      notice.appendChild(S.say(el("p", "first-club"), "manage.importNoSuggest", "None of these players are on the roster of a Club you manage."));
+    }
+    body.appendChild(notice);
+
+    // where it goes: one of my Clubs (the suggested one picked) or a new Club
+    var where = el("fieldset", "choice import-target");
+    where.appendChild(S.say(el("legend"), "manage.importWhere", "Where should it go?"));
+    var radio = function (value, key, english) {
+      var l = el("label"), r = el("input");
+      r.type = "radio";
+      r.name = "importTarget";
+      r.value = value;
+      r.id = "importTarget-" + value;
+      add(l, r, S.say(el("span"), key, english));
+      where.appendChild(l);
+      return r;
+    };
+    var intoClub = radio("club", "manage.importIntoClub", "Merge into one of my Clubs");
+    var intoNew = radio("new", "manage.importIntoNew", "Create a new Club");
+    body.appendChild(where);
+    var clubField = el("div", "field");
+    var pick = el("select");
+    pick.id = "importClub";
+    var pickLabel = S.say(el("label"), "manage.importClubLabel", "Club");
+    pickLabel.htmlFor = pick.id;
+    managed.forEach(function (s) {
+      var o = document.createElement("option");
+      o.value = s.id;
+      o.textContent = s.name + (S.serial(s.serial) ? " (" + s.serial + ")" : "");
+      pick.appendChild(o);
+    });
+    var suggested = clubs.filter(function (x) { return managed.some(function (s) { return s.id === x.id; }); })[0];
+    if (suggested) pick.value = suggested.id;
+    add(clubField, pickLabel, pick);
+    var newField = el("div", "field");
+    var newName = el("input");
+    newName.type = "text";
+    newName.id = "importNewName";
+    newName.maxLength = 320;
+    newName.autocomplete = "off";
+    newName.dir = "auto";
+    newName.value = typeof im.label === "string" ? im.label : "";
+    var newLabel = S.say(el("label"), "manage.importNewName", "The new Club's name");
+    newLabel.htmlFor = newName.id;
+    var newErr = el("p", "field-error");
+    newErr.id = "importNewName-error";
+    newErr.hidden = true;
+    newName.setAttribute("aria-describedby", newErr.id);
+    newName.addEventListener("input", function () { newName.removeAttribute("aria-invalid"); newErr.hidden = true; });
+    add(newField, newLabel, newName, S.say(el("p", "hint"), "manage.importNewHint", "You'll own it, and it gets its own Club number."), newErr);
+    body.appendChild(add(el("div", "import-where"), clubField, newField));
+    if (managed.length) intoClub.checked = true;
+    else {
+      intoClub.disabled = true;
+      intoNew.checked = true;
+      clubField.appendChild(S.say(el("p", "hint"), "manage.importNoClubs", "You don't own or manage a Club yet."));
+    }
+    var targetId = function () { return intoClub.checked ? S.spaceId(pick.value) : null; };
+    var showWhere = function () {
+      clubField.hidden = !intoClub.checked && managed.length > 0;
+      newField.hidden = !intoNew.checked;
+      imp.rows.forEach(function (row) { if (!row.touched) row.setDefault(targetId()); });
+    };
+    [intoClub, intoNew].forEach(function (r) { r.addEventListener("change", showWhere); });
+    pick.addEventListener("change", showWhere);
+
+    // its players: each matched - automatically, to a candidate, or a new player
+    body.appendChild(S.say(el("h3"), "manage.importPlayersTitle", "Its players"));
+    body.appendChild(S.say(el("p", "help"), "manage.importPlayersHelp", "Match each player of the backup to a player you know, or keep them as a new player."));
+    var ul = el("ul", "rows import-players");
+    playing.forEach(function (p, i) { var row = importRow(p, i); imp.rows.push(row); ul.appendChild(row.li); });
+    if (!playing.length) ul.appendChild(add(el("li", "plain"), S.say(el("p", "empty"), "manage.importNoPlayers", "No games in this backup.")));
+    body.appendChild(ul);
+    var idle = all.length - playing.length;
+    if (idle > 0) body.appendChild(S.say(el("p", "hint"), "manage.importIdle", "Names without games in the backup, left out: {{n}}.", { n: idle }));
+
+    // merge (after a look at what it will do) or discard
+    var actions = el("div", "row-actions import-actions");
+    var review = S.button("small-btn go", "manage.importReview", "Review the merge…");
+    review.id = "importReview";
+    var drop = S.button("small-btn danger", "manage.importDiscard", "Discard…");
+    drop.id = "importDiscard";
+    add(actions, review, drop);
+    body.appendChild(actions);
+    showWhere();
+    review.addEventListener("click", function () { reviewMerge(actions, intoClub, pick, newName, newErr, managed); });
+    drop.addEventListener("click", function () {
+      S.confirm(actions, {
+        words: ["manage.importDiscardConfirm", "Discard this import? Nothing from it goes into any Club."],
+        yes: ["manage.importDiscardYes", "Discard it"],
+        onYes: function () {
+          return A.api("POST", S.path("imports", iid, "discard"), {}).then(function (r) {
+            if (r.ok) { dropImportId(); toList(["manage.importDiscarded", "Import discarded."], "ok"); return; }
+            if (S.signedOut(r)) { S.toSignIn(); return; }
+            if (r.status === 404 || r.status === 409) return loadImport(iid, null);
+            importSay("error", S.words(r.error));
+          });
+        }
+      });
+    });
+    $("importTitle").focus({ preventScroll: true });
+  }
+  // one imported player: the choices - its automatic match first, then the candidates, then "a new player"
+  function importRow(p, i) {
+    var li = el("li");
+    li.setAttribute("data-import-key", p.key);
+    var n = Number(p.games) || 0;
+    add(li, add(el("div", "row-main"), el("bdi", "row-title", p.name), count("manage.importGames", ["1 game", "{{n}} games"], n)));
+    var contact = p.contact && typeof p.contact === "object" ? p.contact : {};
+    if (contact.email || contact.phone) {
+      var c = el("div", "row-sub contact");
+      if (typeof contact.email === "string" && contact.email) c.appendChild(el("bdi", null, contact.email));
+      if (contact.email && contact.phone) c.appendChild(document.createTextNode(" · "));
+      if (typeof contact.phone === "string" && contact.phone) c.appendChild(el("bdi", null, contact.phone));
+      li.appendChild(c);
+    }
+    var cands = (Array.isArray(p.candidates) ? p.candidates : []).filter(function (x) { return x && S.isId(x.playerId); });
+    var auto = p.automatic && S.isId(p.automatic.playerId) ? p.automatic : null;
+    var autoCand = auto ? cands.filter(function (x) { return x.playerId === auto.playerId; })[0] : null;
+    if (auto) li.appendChild(autoCand && autoCand.name
+      ? S.sentence(el("p", "auto-match"), "manage.importAuto", "Matched automatically to {{name}}: the same email and phone.", { name: S.who(autoCand.name) })
+      : S.say(el("p", "auto-match"), "manage.importAutoHidden", "Matched automatically to a player already known in another Club: the same email and phone."));
+    var f = el("div", "field");
+    var select = el("select");
+    select.id = "importMap-" + i;
+    var lab = S.sentence(el("label"), "manage.importMapLabel", "{{name}} is", { name: S.who(p.name) });
+    lab.htmlFor = select.id;
+    var opt = function (value, key, english, vars) {
+      var o = document.createElement("option");
+      o.value = value;
+      S.say(o, key, english, vars);
+      select.appendChild(o);
+    };
+    var how = function (x) {
+      return (Array.isArray(x.match) ? x.match : []).map(function (m) {
+        return m === "email" ? A.T("manage.matchEmail", "same email") : m === "phone" ? A.T("manage.matchPhone", "same phone") : m === "name" ? A.T("manage.matchName", "same name") : "";
+      }).filter(Boolean).join(", ");
+    };
+    var clubsOf = function (x) {
+      return (Array.isArray(x.clubs) ? x.clubs : []).filter(function (k) { return k && typeof k.name === "string"; }).map(function (k) { return k.name; }).join(", ");
+    };
+    if (auto) {
+      if (autoCand && autoCand.name) opt("p:" + auto.playerId, "manage.importOptAuto", "{{name}} (same email and phone)", { name: autoCand.name });
+      else opt("p:" + auto.playerId, "manage.importOptAutoHidden", "The player known by this email and phone");
+    }
+    cands.forEach(function (x) {
+      if (auto && x.playerId === auto.playerId) return;
+      var clubs = clubsOf(x);
+      if (clubs) opt("p:" + x.playerId, "manage.importOptCandidate", "{{name}} ({{how}}) - {{clubs}}", { name: x.name || "", how: how(x), clubs: clubs });
+      else opt("p:" + x.playerId, "manage.importOptCandidateNoClub", "{{name}} ({{how}})", { name: x.name || "", how: how(x) });
+    });
+    opt("new", "manage.importOptNew", "A new player");
+    add(f, lab, select);
+    li.appendChild(f);
+    // the name on the target roster - for a new player (or when the server says the name is taken there)
+    var nameBox = el("div", "field import-name");
+    var nameInput = el("input");
+    nameInput.type = "text";
+    nameInput.id = "importName-" + i;
+    nameInput.maxLength = 320;
+    nameInput.autocomplete = "off";
+    nameInput.dir = "auto";
+    nameInput.value = p.name;
+    var nameLab = S.say(el("label"), "manage.addPlayerName", "Name in this Club");
+    nameLab.htmlFor = nameInput.id;
+    add(nameBox, nameLab, nameInput);
+    li.appendChild(nameBox);
+    var err = el("p", "field-error");
+    err.id = "importMap-" + i + "-error";
+    err.hidden = true;
+    select.setAttribute("aria-describedby", err.id);
+    li.appendChild(err);
+    var row = { p: p, li: li, select: select, nameBox: nameBox, nameInput: nameInput, err: err, touched: false, nameShown: false, auto: auto, cands: cands };
+    var showName = function () { nameBox.hidden = !(select.value === "new" || row.nameShown); };
+    row.setDefault = function (target) {
+      var v = "new";
+      if (auto) v = "p:" + auto.playerId;
+      else {
+        var here = target ? cands.filter(function (x) { return (x.clubs || []).some(function (k) { return k && k.id === target; }); }) : [];
+        here.sort(function (a, b) { return (b.match || []).length - (a.match || []).length; });
+        var byContact = cands.filter(function (x) { return (x.match || []).some(function (m) { return m === "email" || m === "phone"; }); });
+        if (here.length) v = "p:" + here[0].playerId;
+        else if (byContact.length === 1) v = "p:" + byContact[0].playerId;
+      }
+      select.value = v;
+      showName();
+    };
+    row.error = function (w) { S.sentence(err, w); err.hidden = false; select.setAttribute("aria-invalid", "true"); };
+    select.addEventListener("change", function () { row.touched = true; err.hidden = true; select.removeAttribute("aria-invalid"); showName(); });
+    nameInput.addEventListener("input", function () { err.hidden = true; });
+    return row;
+  }
+  // the choices as the merge sends them, and what each player becomes - shown before anything is written
+  function reviewMerge(actions, intoClub, pick, newName, newErr, managed) {
+    importSay("", null);
+    imp.rows.forEach(function (row) { row.err.hidden = true; });
+    var target = intoClub.checked ? S.spaceId(pick.value) : null, clubLabel;
+    var payload = { players: [] };
+    if (intoClub.checked) {
+      var club = managed.filter(function (s) { return s.id === target; })[0];
+      if (!club) { importSay("error", ["manage.errPickSession", "Choose the Club to add them to."]); pick.focus(); return; }
+      payload.spaceId = club.id;
+      clubLabel = club.name;
+    } else {
+      var nm = S.norm(newName.value);
+      if (!nm || S.chars(nm) > 80) { newName.setAttribute("aria-invalid", "true"); S.sentence(newErr, ["manage.errName", "Use 1 to 80 characters for the name (letters, numbers, spaces and emoji)."]); newErr.hidden = false; newName.focus(); return; }
+      payload.newClubName = nm;
+      clubLabel = nm;
+    }
+    var list = el("ul", "mapping"), matched = 0, fresh = 0, bad = null;
+    imp.rows.forEach(function (row) {
+      var v = row.select.value, entry = { key: row.p.key };
+      var name = S.norm(row.nameInput.value);
+      if (!row.nameBox.hidden) {
+        if (!name || S.chars(name) > 80) { bad = bad || row; row.error(["manage.errPlayerName", "Use 1 to 80 characters for the player name."]); return; }
+        if (name !== row.p.name) entry.name = name;
+      }
+      var li = el("li");
+      if (v === "new") {
+        entry["new"] = true;
+        fresh++;
+        S.sentence(li, "manage.mapNew", "{{imported}} → a new player, {{name}}", { imported: S.who(row.p.name), name: S.who(name || row.p.name) });
+      } else {
+        entry.playerId = v.slice(2);
+        matched++;
+        var cand = row.cands.filter(function (x) { return x.playerId === entry.playerId; })[0];
+        if (cand && cand.name) S.sentence(li, "manage.mapExisting", "{{imported}} → {{name}}", { imported: S.who(row.p.name), name: S.who(cand.name) });
+        else S.sentence(li, "manage.mapKnown", "{{imported}} → the player known by that email and phone", { imported: S.who(row.p.name) });
+      }
+      payload.players.push(entry);
+      list.appendChild(li);
+    });
+    if (bad) { bad.nameInput.focus(); return; }
+    var summary = el("div", "merge-summary");
+    add(summary, S.say(el("p", "summary-line"), "manage.importSummary", "Games: {{games}} · players matched: {{matched}} · new players: {{fresh}}", { games: Number(imp.im.games) || 0, matched: matched, fresh: fresh }), list);
+    S.confirm(actions, {
+      words: payload.spaceId ? ["manage.importConfirmMerge", "Merge this backup into {{club}}?", { club: S.who(clubLabel) }] : ["manage.importConfirmNew", "Create the Club {{club}} with this backup?", { club: S.who(clubLabel) }],
+      yes: ["manage.importMergeYes", "Merge now"],
+      danger: false,
+      body: summary,
+      onYes: function () { return doMerge(payload, clubLabel); }
+    });
+  }
+  function doMerge(payload, clubLabel) {
+    var iid = imp.id, sent = payload.players;
+    return A.api("POST", S.path("imports", iid, "merge"), payload).then(function (r) {
+      if (r.ok) {
+        dropImportId();
+        return mergedView(r.data, clubLabel);
+      }
+      if (S.signedOut(r)) { S.toSignIn(); return; }
+      var fld = r.error && r.error.field ? r.error.field : "", m = /^players\[(\d+)\]\.(name|playerId|key)$/.exec(fld);
+      if (m) {
+        var entry = sent[Number(m[1])], row = entry && imp.rows.filter(function (x) { return x.p.key === entry.key; })[0];
+        if (row) {
+          if (m[2] === "name") { row.nameShown = true; row.nameBox.hidden = false; }
+          row.error(S.words(r.error, "import"));
+          (m[2] === "name" ? row.nameInput : row.select).focus();
+          return;
+        }
+      }
+      if (fld === "newClubName") { importSay("error", S.words(r.error)); return; }
+      // (404: the import gone - or a Club that isn't mine to merge into; 409 without a field: it was finished meanwhile)
+      if (r.status === 404 || (r.status === 409 && r.error.error === "conflict" && !fld)) {
+        return A.api("GET", S.path("imports", iid)).then(function (again) {
+          if (!again.ok && again.status === 404) { dropImportId(); S.clear(importBody); importSay("error", ["manage.importGone", "This import isn't there: it was discarded, has expired, or was sent from another account."]); return; }
+          if (again.ok && again.data.import && importState(again.data.import) !== "waiting") return importFinished(again.data.import, importState(again.data.import));
+          importSay("error", S.words(r.error, r.status === 404 ? "importClub" : "import"));
+        });
+      }
+      importSay("error", S.words(r.error, "import"));
+    });
+  }
+  function mergedView(d, clubLabel) {
+    var body = S.clear(importBody);
+    var sn = S.serial(d.serial);
+    importSay("ok", sn ? ["manage.importMerged", "Merged into {{club}} (№ {{serial}}).", { club: S.who(clubLabel), serial: sn }] : ["manage.importMergedNoSerial", "Merged into {{club}}.", { club: S.who(clubLabel) }]);
+    var res = el("div", "merge-result");
+    res.id = "importResult";
+    add(res, S.say(el("p"), "manage.importResultGames", "Games added: {{added}} · already recorded: {{dupes}} · left out: {{skipped}}", { added: Number(d.gamesAdded) || 0, dupes: Number(d.duplicatesSkipped) || 0, skipped: Number(d.gamesSkipped) || 0 }),
+      S.say(el("p"), "manage.importResultPlayers", "New players: {{fresh}} · players matched: {{matched}}", { fresh: Number(d.playersNew) || 0, matched: Number(d.playersMatched) || 0 }));
+    if (d.ratingsPending === true) res.appendChild(S.say(el("p", "hint"), "manage.importRatingsPending", "The ratings are still being worked out: they'll be ready shortly."));
+    body.appendChild(res);
+    if (S.spaceId(d.spaceId)) {
+      var go = S.button("small-btn go", "admin.openSession", "Open the Club");
+      go.addEventListener("click", function () { open(d.spaceId, true); });
+      body.appendChild(add(el("div", "row-actions"), go));
+    }
+  }
+
+  // ---- signed in? (not: sign in, then back here - a manager's link and an import wait in this tab, not in the address) ----
+  A.me().then(function (user) {
+    if (user === null) { S.toSignIn(); return; }
+    if (user.error) { $("loading").hidden = true; S.note(statusEl, "error", S.words(user.error)); return; }
+    $("setupNotice").hidden = user.superManagerSetup !== true;
+    landing();
+    refresh();
+    var iid = importId();
+    if (iid) openImport(iid, true);
+    else dropImportId();
+    // (✉️ a Club asked for in the address - Invite a player: opened at its invitations, once)
+    var asked = null;
+    try { asked = JSON.parse(sessionStorage.getItem("pmcSpaces.openClub") || "null"); sessionStorage.removeItem("pmcSpaces.openClub"); } catch (e) {}
+    if (!iid && asked && S.spaceId(asked.id)) open(asked.id, true, null, asked.show);
+  });
+})();
+</script>
+</body>
+</html>

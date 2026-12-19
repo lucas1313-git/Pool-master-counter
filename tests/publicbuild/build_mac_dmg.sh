@@ -10,7 +10,7 @@
 set -e
 REPO=/Users/lucmartin/Pool-master-counter
 # Node 24, like the workflow (Node's single-executable support differs between versions)
-N24=${N24:-/private/tmp/claude-501/-Users-lucmartin/955cf1c9-ee76-47df-9aa6-1e62c9263742/scratchpad/node-v24.21.0-darwin-arm64/bin/node}
+N24=${N24:-$HOME/.cache/pmc-node/node-v24.21.0-darwin-arm64/bin/node}  # official Node 24 (nodejs.org); Homebrew's node@24 lacks a library
 IDENTITY="Developer ID Application: Luc Martin (UFAU7GCXKV)"
 DMG=PoolMasterCounter-mac-arm64.dmg
 [ -x "$N24" ] || { echo "Node 24 not found at $N24 - set N24=<path to a node v24 binary>"; exit 1; }
@@ -32,7 +32,7 @@ const fs = require("fs"), path = require("path");
 const site = process.argv[1], assets = {};
 const add = (rel) => { assets[rel] = path.join(site, rel); };
 const walk = (rel) => fs.readdirSync(path.join(site, rel), { withFileTypes: true }).forEach((e) => { const r = rel + "/" + e.name; if (e.isDirectory()) walk(r); else if (e.isFile()) add(r); });
-["index.html", "manifest.json", "camera.html"].forEach(add);
+["index.html", "manifest.json", "camera.html", "record.html", "cues.html", "overlay.html", "follow.html", "sw.js"].forEach(add);
 ["css", "js", "languages", "icons", "camera"].forEach(walk);
 fs.mkdirSync("generated", { recursive: true });
 fs.writeFileSync("generated/sea-config.json", JSON.stringify({ main: "generated/bundle.js", output: "generated/sea-prep.blob", disableExperimentalSEAWarning: true, useSnapshot: false, useCodeCache: false, assets }, null, 2) + "\n");

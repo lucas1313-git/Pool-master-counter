@@ -1,0 +1,741 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Your account - Pool Master Counter</title>
+<link rel="icon" href="icons/favicon-32.png">
+<link rel="stylesheet" href="css/account.css?v=20261209trust3">
+</head>
+<body>
+<!-- 👤 Who's signed in (GET /api/account/me - not signed in: on to the sign-in page): name, email (always
+     confirmed - sign-in needs that), phone number (📞 add it if the account has none, or change it), 👥 Manage my
+     Clubs (and 🛡 Site admin for a site manager), change the password, 🔑 passkeys, sign out -->
+<header class="acct-top">
+  <p class="brand">🎱 Pool Master Counter</p>
+  <a class="btn" href="index.html" data-i18n="acct.backToScoreboard">← Back to the scoreboard</a>
+</header>
+<main>
+  <section class="card" aria-labelledby="title">
+    <h1 id="title" data-i18n="acct.accountTitle">Your account</h1>
+    <p class="status" id="status" role="status" aria-live="polite"></p>
+    <p class="intro" id="loading" data-i18n="acct.loading">Loading…</p>
+    <!-- (a super manager's own address, before its one reset - GET /me's superManagerSetup: the same notice as /admin's,
+         here and on /manage too - E8.1, 2026-12-09) -->
+    <div class="setup-notice" id="setupNotice" hidden>
+      <p data-i18n="admin.setupNeeded">To switch on your super manager rights, choose a new password once with “Forgot your password?”. It proves this email address is yours. You'll be signed in with your new password.</p>
+      <p><a class="cta" data-page="forgot-password" href="forgot-password.html" data-i18n="acct.forgotLink">Forgot your password?</a></p>
+    </div>
+    <div id="who" hidden>
+      <dl class="details">
+        <div><dt data-i18n="acct.name">Name</dt><dd id="userName"></dd></div>
+        <div>
+          <dt data-i18n="acct.email">Email</dt>
+          <dd><span id="userEmail"></span><br><span class="badge" id="verifiedBadge"></span></dd>
+        </div>
+        <div><dt data-i18n="acct.phone">Phone number</dt><dd id="userPhone"></dd></div>
+      </dl>
+      <!-- 👥 my Clubs (manage.html) - and, for a super manager (GET /me says superManager), admin.html -->
+      <p class="actions space-links" style="margin-top:20px">
+        <a class="btn" id="manageLink" data-page="manage" href="manage.html" data-i18n="manage.linkFromAccount">👥 Manage my Clubs</a>
+        <a class="btn" id="adminLink" data-page="admin" href="admin.html" data-i18n="admin.linkFromAccount" hidden>🛡 Site admin</a>
+      </p>
+      <div class="card-foot"><button type="button" class="secondary" id="signOutBtn" data-i18n="acct.signOut">Sign out</button></div>
+    </div>
+  </section>
+
+  <!-- 🎱 Your player (2026-12-09, the signed-in night test: a manager's sock puppet linked itself to a player's history;
+       players were pulled into Clubs without being asked): GET /api/account/players/me and /players/requests -
+       the player linked to this account and the Clubs they play in ("Remove me from this roster" for a Club I'm not a
+       member of); or "🔗 Is this you?" (Yes - a manager of that Club confirms; No); and "Raf wants to add you to
+       Le Bar du Coin" (Accept / Decline). Hidden when there's none of these -->
+  <section class="card" id="playerCard" aria-labelledby="playerTitle" hidden>
+    <h2 id="playerTitle" data-i18n="acct.myPlayerTitle">🎱 Your player</h2>
+    <p class="status" id="playerStatus" role="status" aria-live="polite"></p>
+    <div id="playerBody"></div>
+  </section>
+
+  <!-- 🌙 Your last night (2026-12-09, the signed-in night test, D3.3: players were never told how their night went):
+       GET /api/account/players/me/nights?limit=1 - the Club, the night, games, wins-losses, races won, rating before →
+       after, best streak, and its games. Hidden with no night yet. The "Your night at Club № …" email links here -->
+  <section class="card" id="nightCard" aria-labelledby="nightTitle" hidden>
+    <h2 id="nightTitle" tabindex="-1" data-i18n="acct.lastNightTitle">🌙 Your last night</h2>
+    <div id="nightBody"></div>
+  </section>
+
+  <!-- 🧾 Changes to my record (2026-12-09, D4): GET /api/account/players/me/changes - games taken back, put back or
+       edited, games added with an earlier date, rating moves over 50 points, being added to or taken off a roster,
+       merged or renamed; each with its Club and who did it, and "🚩 This is wrong" (the super admin is told). Seen when
+       shown (the dot on the scoreboard's 👤 My account goes) -->
+  <section class="card" id="changesCard" aria-labelledby="changesTitle" hidden>
+    <h2 id="changesTitle" tabindex="-1" data-i18n="acct.changesTitle">🧾 Changes to my record</h2>
+    <p class="status" id="changesStatus" role="status" aria-live="polite"></p>
+    <ul class="passkey-list" id="changesList"></ul>
+    <p class="hint" id="changesNone" data-i18n="acct.changesNone" hidden>Nothing has changed on your record in the last 60 days.</p>
+  </section>
+
+  <!-- 📧 Emails we send you (2026-12-09, D3.2 / D4): your night after each night ends, a daily note when your record
+       changed - each can be turned off. GET / POST /api/account/players/me/emails -->
+  <section class="card" id="emailsCard" aria-labelledby="emailsTitle" hidden>
+    <h2 id="emailsTitle" tabindex="-1" data-i18n="acct.emailsTitle">📧 Emails we send you</h2>
+    <p class="status" id="emailsStatus" role="status" aria-live="polite"></p>
+    <label class="check-line"><input type="checkbox" id="emailNight"> <span data-i18n="acct.emailNight">Your night, after each night ends (games, wins and losses, your rating)</span></label>
+    <label class="check-line"><input type="checkbox" id="emailChanges"> <span data-i18n="acct.emailChanges">A note when your record changed (once a day at most)</span></label>
+  </section>
+
+  <!-- 📞 the phone number (2026-12-07): an account made before sign-up asked for it gets "Add your phone number",
+       with the same notice as sign-up; POST /api/account/phone/change -->
+  <section class="card" id="phoneCard" aria-labelledby="phoneTitle" hidden>
+    <h2 id="phoneTitle" data-i18n="acct.phoneChangeTitle">Your phone number</h2>
+    <form id="phoneForm" method="post" novalidate>
+      <p class="status" id="phoneStatus" role="status" aria-live="polite"></p>
+      <div class="field">
+        <label for="phone" data-i18n="acct.phone">Phone number</label>
+        <input id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" required maxlength="40" spellcheck="false" autocorrect="off" aria-describedby="phone-error phoneNotice">
+        <p class="field-error" id="phone-error" hidden></p>
+      </div>
+      <p class="notice" id="phoneNotice" data-i18n="acct.contactNotice">We'll use your email and phone number to send you game results and invitations.</p>
+      <button type="submit" class="primary" data-i18n="acct.phoneSave">Save the number</button>
+    </form>
+  </section>
+
+  <section class="card" id="passwordCard" aria-labelledby="pwTitle" hidden>
+    <h2 id="pwTitle" data-i18n="acct.changePasswordTitle">Change your password</h2>
+    <form id="pwForm" method="post" novalidate>
+      <!-- (for password managers: whose password this is) -->
+      <input type="email" id="pwUser" autocomplete="username" hidden readonly tabindex="-1">
+      <p class="status" id="pwStatus" role="status" aria-live="polite"></p>
+      <div class="field">
+        <label for="currentPassword" data-i18n="acct.currentPassword">Current password</label>
+        <div class="pw-wrap">
+          <input id="currentPassword" name="currentPassword" type="password" autocomplete="current-password" required aria-describedby="currentPassword-error">
+          <button type="button" class="pw-toggle" aria-controls="currentPassword" aria-label="Show password"><span>Show</span></button>
+        </div>
+        <p class="field-error" id="currentPassword-error" hidden></p>
+      </div>
+      <div class="field">
+        <label for="newPassword" data-i18n="acct.newPassword">New password</label>
+        <div class="pw-wrap">
+          <input id="newPassword" name="newPassword" type="password" autocomplete="new-password" required aria-describedby="newPassword-hint newPassword-error">
+          <button type="button" class="pw-toggle" aria-controls="newPassword" aria-label="Show password"><span>Show</span></button>
+        </div>
+        <p class="hint" id="newPassword-hint"></p>
+        <p class="field-error" id="newPassword-error" hidden></p>
+      </div>
+      <button type="submit" class="primary" data-i18n="acct.changePasswordButton">Change password</button>
+    </form>
+  </section>
+
+  <!-- 🔑 Passkeys (2026-12-08, the owner: "yes to passkey"): the list (name, added, last used; ✏️ rename, 🗑 remove -
+       asked first, right there), 🔑 Add a passkey (the password first: a passkey outlives a password change, so a
+       session alone mustn't add one - accounts/src/passkeys.ts). GET/POST /api/account/passkeys... Where the browser
+       can't make passkeys, only an account that has some sees this (to rename or remove them) -->
+  <section class="card" id="passkeyCard" aria-labelledby="passkeyTitle" hidden>
+    <h2 id="passkeyTitle" data-i18n="acct.passkeysTitle">🔑 Passkeys</h2>
+    <p class="intro" data-i18n="acct.passkeysIntro">Sign in with Face ID, Touch ID or your device's PIN instead of your password. A passkey saved in iCloud Keychain or Google Password Manager works on all your devices.</p>
+    <p class="status" id="passkeyStatus" role="status" aria-live="polite"></p>
+    <ul class="passkey-list" id="passkeyList"></ul>
+    <p class="hint" id="passkeyNone" data-i18n="acct.passkeysNone" hidden>No passkeys yet.</p>
+    <p class="hint" id="passkeyFull" hidden></p>
+    <p class="actions" id="passkeyAddRow"><button type="button" class="secondary" id="passkeyAddBtn" data-i18n="acct.passkeyAdd">🔑 Add a passkey</button></p>
+    <form id="passkeyForm" method="post" novalidate hidden>
+      <!-- (for password managers: whose password this is) -->
+      <input type="email" id="pkUser" autocomplete="username" hidden readonly tabindex="-1">
+      <div class="field">
+        <label for="pkPassword" data-i18n="acct.passkeyConfirmPassword">Your password, to confirm it's you</label>
+        <div class="pw-wrap">
+          <input id="pkPassword" name="currentPassword" type="password" autocomplete="current-password" required aria-describedby="pkPassword-error">
+          <button type="button" class="pw-toggle" aria-controls="pkPassword" aria-label="Show password"><span>Show</span></button>
+        </div>
+        <p class="field-error" id="pkPassword-error" hidden></p>
+      </div>
+      <button type="submit" class="primary" data-i18n="acct.passkeyContinue">Continue</button>
+      <button type="button" class="secondary" id="passkeyCancel" data-i18n="acct.cancel">Cancel</button>
+    </form>
+  </section>
+</main>
+<script src="js/camera-i18n.js?v=20261209g2"></script>
+<script src="js/account-client.js?v=20261209trust2"></script>
+<script>
+(function () {
+  var A = window.PMCAccount;
+  var $ = function (id) { return document.getElementById(id); };
+  var statusEl = $("status");
+  var pw = A.form($("pwForm"), $("pwStatus"));
+  var ph = A.form($("phoneForm"), $("phoneStatus"));
+  function toLogin() { location.replace(A.page("signin")); }
+  function show(kind, msg) { statusEl.className = "status " + kind; A.say(statusEl, msg); }
+
+  // 📞 the number (as text), or "not given yet" - and the card's title: add it, or change it
+  function drawPhone(phone) {
+    var has = typeof phone === "string" && phone !== "";
+    if (has) $("userPhone").textContent = phone;
+    else A.say($("userPhone"), "acct.phoneNone", "Not given yet");
+    var t = $("phoneTitle");
+    t.setAttribute("data-i18n", has ? "acct.phoneChangeTitle" : "acct.phoneAddTitle");
+    A.say(t, has ? ["acct.phoneChangeTitle", "Your phone number"] : ["acct.phoneAddTitle", "Add your phone number"]);
+    if (has && !ph.field("phone").value) ph.field("phone").value = phone;
+    $("phoneCard").hidden = false;
+  }
+
+  function render(user) {
+    $("loading").hidden = true;
+    $("pkUser").value = user.email || "";
+    $("userName").textContent = user.name || "—";
+    $("userEmail").textContent = user.email || "";
+    drawPhone(user.phone);
+    $("pwUser").value = user.email || "";
+    $("adminLink").hidden = user.superManager !== true;
+    $("setupNotice").hidden = user.superManagerSetup !== true;
+    var badge = $("verifiedBadge");
+    badge.className = "badge " + (user.emailVerified ? "ok" : "warn");
+    A.say(badge, user.emailVerified ? ["acct.verified", "✓ Confirmed"] : ["acct.notVerified", "Not confirmed yet"]);
+    $("who").hidden = false;
+    $("passwordCard").hidden = false;
+  }
+  function load() {
+    return A.me().then(function (user) {
+      // (null: not signed in - or a session for an address not confirmed, which the backend refuses)
+      if (user === null) { toLogin(); return; }
+      if (user.error) { $("loading").hidden = true; show("error", A.message(user.error)); return; }
+      render(user);
+      loadPasskeys();
+      loadPlayer();
+      loadNight();
+      loadChanges();
+      loadEmails();
+      // (🔒 "Password and security" from the scoreboard's 👤 My account - account.html#security: there once it shows)
+      if (location.hash === "#security") {
+        $("passwordCard").scrollIntoView({ block: "start" });
+        $("currentPassword").focus({ preventScroll: true });
+      }
+    });
+  }
+  var flash = A.takeFlash();
+  if (flash) show("ok", flash);
+  load();
+
+  A.config().then(function (cfg) {
+    A.say($("newPassword-hint"), "acct.passwordHint", "At least {{n}} characters - a few unrelated words make a strong password.", { n: cfg.minPasswordLength });
+  });
+  pw.onSubmit(function () {
+    return A.config().then(function () {
+      var ok = pw.check([
+        { name: "currentPassword", required: ["acct.errCurrentRequired", "Enter your current password."] },
+        { name: "newPassword", required: ["acct.errPasswordRequired", "Enter your password."], minLength: true }
+      ]);
+      if (!ok) return;
+      var v = pw.values();
+      return A.api("POST", "password/change", { currentPassword: v.currentPassword, newPassword: v.newPassword }).then(function (r) {
+        if (r.ok) {
+          pw.field("currentPassword").value = "";
+          pw.field("newPassword").value = "";
+          pw.status("ok", ["acct.passwordChanged", "Your password has been changed."]);
+          return;
+        }
+        // (both answer 401: told apart by the code - signed out meanwhile, or a wrong current password;
+        // 403 email_not_verified: a session for an address not confirmed, refused and ended by the backend)
+        if (r.error.error === "not_signed_in" || r.error.error === "email_not_verified") { toLogin(); return "leave"; }
+        if (r.error.error === "invalid_credentials") { pw.error("currentPassword", ["acct.errWrongCurrent", "That isn't your current password."]); return pw.field("currentPassword"); }
+        return pw.showError(r.error, { weak_password: "newPassword" });
+      });
+    });
+  });
+
+  ph.onSubmit(function () {
+    if (!ph.check([{ name: "phone", required: ["acct.errPhoneRequired", "Enter your phone number."], phone: true }])) return;
+    return A.api("POST", "phone/change", { phone: ph.values().phone }).then(function (r) {
+      if (r.ok) {
+        var saved = r.data.user && typeof r.data.user.phone === "string" ? r.data.user.phone : ph.values().phone;
+        ph.field("phone").value = saved;
+        drawPhone(saved);
+        ph.status("ok", ["acct.phoneSaved", "Your phone number is saved."]);
+        return;
+      }
+      if (r.error.error === "not_signed_in" || r.error.error === "email_not_verified") { toLogin(); return "leave"; }
+      if (r.error.field === "phone") { ph.error("phone", ["acct.errPhoneInvalid", "Enter a phone number with 7 to 15 digits, like +1 555 123 4567."]); return ph.field("phone"); }
+      return ph.showError(r.error);
+    });
+  });
+
+  // ---- 🔑 passkeys ----
+  var PK = A.passkeys, T = A.T;
+  var pk = A.form($("passkeyForm"), $("passkeyStatus"));
+  var keys = { list: [], max: 10, loaded: false };
+  var LOCALES = { english: "en", french: "fr", spanish: "es", tagalog: "fil", cantonese: "zh-HK" };
+  function when(ms, withTime) {
+    var code = window.PMCCameraI18n && window.PMCCameraI18n.code;
+    var o = { day: "numeric", month: "short", year: "numeric" };
+    if (withTime) { o.hour = "numeric"; o.minute = "2-digit"; }
+    try { return new Date(ms).toLocaleString(LOCALES[code] || "en", o); } catch (e) { return new Date(ms).toDateString(); }
+  }
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+  function button(cls, key, english, onClick, type) {
+    var b = el("button", cls, T(key, english));
+    b.type = type || "button";
+    if (onClick) b.addEventListener("click", onClick);
+    return b;
+  }
+  // (a passkey's name was typed by its owner: always as text)
+  function label(p) { return p.name || p.provider || T("acct.passkeyDefaultName", "Passkey"); }
+  function loadPasskeys() {
+    return A.config().then(function (c) {
+      // (a backend without the passkey routes yet: no card)
+      return c.passkeys ? A.api("GET", "passkeys") : { ok: false, status: 0, error: { error: "unavailable" } };
+    }).then(function (r) {
+      if (!r.ok) {
+        if (r.error.error === "not_signed_in" || r.error.error === "email_not_verified") toLogin();
+        return; // (the card stays hidden: the rest of the page works)
+      }
+      keys.list = Array.isArray(r.data.passkeys) ? r.data.passkeys : [];
+      keys.max = Number(r.data.max) > 0 ? Number(r.data.max) : 10;
+      keys.loaded = true;
+      drawPasskeys();
+      PK.signalAccepted(r.data);
+      if (location.hash === "#passkeys") $("passkeyCard").scrollIntoView({ block: "start" });
+    });
+  }
+  function drawPasskeys() {
+    if (!keys.loaded) return;
+    var ul = $("passkeyList");
+    ul.textContent = "";
+    keys.list.forEach(function (p) { ul.appendChild(passkeyItem(p)); });
+    var full = keys.list.length >= keys.max, adding = !$("passkeyForm").hidden;
+    $("passkeyNone").hidden = keys.list.length > 0;
+    $("passkeyFull").hidden = !full || !PK.supported();
+    if (full) A.say($("passkeyFull"), "acct.errPasskeyLimit", "You have {{n}} passkeys already. Remove one first.", { n: keys.max });
+    $("passkeyAddRow").hidden = !PK.supported() || full || adding;
+    $("passkeyCard").hidden = !PK.supported() && keys.list.length === 0;
+  }
+  function passkeyItem(p) {
+    var li = el("li", "passkey");
+    li.setAttribute("data-id", p.id);
+    var name = el("p", "pk-name", "🔑 " + label(p));
+    if (p.synced) { name.appendChild(document.createTextNode(" ")); name.appendChild(el("span", "badge ok", T("acct.passkeySynced", "Synced"))); }
+    var meta = el("p", "pk-meta", T("acct.passkeyAddedOn", "Added {{date}}", { date: when(p.createdAt) }) + " · " +
+      (p.lastUsedAt ? T("acct.passkeyLastUsed", "Last used {{date}}", { date: when(p.lastUsedAt, true) }) : T("acct.passkeyNeverUsed", "Not used yet")));
+    var below = el("div", "pk-actions");
+    li.appendChild(name);
+    li.appendChild(meta);
+    li.appendChild(below);
+    function actions() {
+      below.textContent = "";
+      below.className = "pk-actions";
+      var rename = button("secondary small", "acct.passkeyRename", "✏️ Rename", renameForm);
+      below.appendChild(rename);
+      below.appendChild(button("secondary small danger", "acct.passkeyRemove", "🗑 Remove", askRemove));
+      return rename;
+    }
+    function failed(r) {
+      if (r.error.error === "not_signed_in" || r.error.error === "email_not_verified") { toLogin(); return true; }
+      if (r.status === 404) { loadPasskeys(); return true; } // (removed elsewhere meanwhile)
+      return false;
+    }
+    function renameForm() {
+      below.textContent = "";
+      below.className = "pk-rename";
+      var form = el("form", "pk-rename-form");
+      form.method = "post";
+      form.noValidate = true;
+      var field = el("div", "field");
+      var input = el("input");
+      input.id = "pkName-" + p.id;
+      input.type = "text";
+      input.maxLength = 60;
+      input.autocomplete = "off";
+      input.value = p.name || "";
+      input.placeholder = p.provider || T("acct.passkeyDefaultName", "Passkey");
+      input.setAttribute("aria-describedby", input.id + "-error");
+      var lab = el("label", "", T("acct.passkeyNameLabel", "Name"));
+      lab.htmlFor = input.id;
+      var err = el("p", "field-error");
+      err.id = input.id + "-error";
+      err.hidden = true;
+      field.appendChild(lab);
+      field.appendChild(input);
+      field.appendChild(err);
+      var row = el("div", "pk-actions");
+      var save = button("secondary small", "acct.save", "Save", null, "submit");
+      row.appendChild(save);
+      row.appendChild(button("secondary small", "acct.cancel", "Cancel", function () { actions().focus(); }));
+      form.appendChild(field);
+      form.appendChild(row);
+      below.appendChild(form);
+      form.addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        if (save.disabled) return;
+        save.disabled = true;
+        A.api("POST", "passkeys/" + encodeURIComponent(p.id) + "/rename", { name: input.value }).then(function (r) {
+          save.disabled = false;
+          if (r.ok && r.data.passkey) {
+            keys.list = keys.list.map(function (q) { return q.id === p.id ? r.data.passkey : q; });
+            drawPasskeys();
+            pk.status("ok", ["acct.passkeyRenamed", "The passkey's name is saved."]);
+            return;
+          }
+          if (failed(r)) return;
+          input.setAttribute("aria-invalid", "true");
+          A.say(err, r.error.field === "name" ? ["acct.errPasskeyName", "Use at most {{n}} characters, with no special symbols.", { n: 60 }] : A.message(r.error));
+          err.hidden = false;
+          input.focus();
+        });
+      });
+      input.focus();
+      input.select();
+    }
+    function askRemove() {
+      below.textContent = "";
+      below.className = "pk-confirm";
+      below.appendChild(el("p", "", T("acct.passkeyRemoveConfirm", "Remove this passkey? You can still sign in with your password.")));
+      var row = el("div", "pk-actions");
+      var yes = button("secondary small danger", "acct.passkeyRemoveYes", "Yes, remove it", function () {
+        if (yes.disabled) return;
+        yes.disabled = true;
+        A.api("POST", "passkeys/" + encodeURIComponent(p.id) + "/delete", {}).then(function (r) {
+          if (r.ok) {
+            pk.status("ok", ["acct.passkeyRemoved", "Passkey removed. If your device still offers it, delete it there too."]);
+            loadPasskeys().then(function () { if (!$("passkeyAddRow").hidden) $("passkeyAddBtn").focus(); });
+            return;
+          }
+          yes.disabled = false;
+          if (!failed(r)) pk.status("error", A.message(r.error));
+        });
+      });
+      row.appendChild(yes);
+      row.appendChild(button("secondary small", "acct.passkeyKeep", "Keep it", function () { actions().focus(); }));
+      below.appendChild(row);
+      yes.focus();
+    }
+    actions();
+    return li;
+  }
+  function closeAdd() {
+    $("passkeyForm").hidden = true;
+    pk.field("currentPassword").value = "";
+    drawPasskeys();
+  }
+  $("passkeyAddBtn").addEventListener("click", function () {
+    pk.clear();
+    $("passkeyForm").hidden = false;
+    drawPasskeys();
+    pk.field("currentPassword").focus();
+  });
+  $("passkeyCancel").addEventListener("click", function () { pk.clear(); closeAdd(); $("passkeyAddBtn").focus(); });
+  pk.onSubmit(function () {
+    if (!pk.check([{ name: "currentPassword", required: ["acct.errCurrentRequired", "Enter your current password."] }])) return;
+    return PK.add(pk.values().currentPassword).then(function (r) {
+      if (r.ok) {
+        closeAdd();
+        pk.status("ok", ["acct.passkeyAdded", "Passkey added. Next time, sign in with it - no password."]);
+        return loadPasskeys().then(function () { return $("passkeyAddBtn"); });
+      }
+      var code = r.error.error;
+      if (code === "not_signed_in" || code === "email_not_verified") { toLogin(); return "leave"; }
+      if (code === "invalid_credentials") { pk.error("currentPassword", ["acct.errWrongCurrent", "That isn't your current password."]); return pk.field("currentPassword"); }
+      if (code === "limit_reached") { closeAdd(); pk.status("error", ["acct.errPasskeyLimit", "You have {{n}} passkeys already. Remove one first.", { n: keys.max }]); return; }
+      if (code === "passkey_cancelled") { pk.status("info", ["acct.passkeyAddCancelled", "No passkey was added."]); return; }
+      if (code === "passkey_failed") { pk.status("error", ["acct.errPasskeyAddFailed", "The passkey couldn't be added. Please try again."]); return; }
+      if (code === "passkey_exists" || code === "conflict") { pk.status("error", ["acct.errPasskeyExists", "This device already has a passkey for your account."]); return; }
+      pk.status("error", A.message(r.error));
+    });
+  });
+  // ---- 🎱 your player ----
+  var mine = { player: null, suggestion: null, requests: [] };
+  var playerStatus = function (kind, w) { $("playerStatus").className = "status " + kind; A.say($("playerStatus"), w); };
+  function loadPlayer() {
+    return Promise.all([A.api("GET", "players/me"), A.api("GET", "players/requests")]).then(function (rs) {
+      if (rs.some(function (r) { return !r.ok && (r.error.error === "not_signed_in" || r.error.error === "email_not_verified"); })) { toLogin(); return; }
+      if (!rs[0].ok) return; // (a backend without Clubs: no card - the rest of the page works)
+      mine.player = rs[0].data.player && typeof rs[0].data.player === "object" ? rs[0].data.player : null;
+      mine.suggestion = rs[0].data.suggestion && typeof rs[0].data.suggestion === "object" ? rs[0].data.suggestion : null;
+      mine.requests = rs[1].ok && Array.isArray(rs[1].data.rosterRequests) ? rs[1].data.rosterRequests.filter(function (q) { return q && q.as === "player" && typeof q.clubName === "string"; }) : [];
+      drawPlayer();
+    });
+  }
+  // (every name here was typed by someone else - a Club's, a player's, a manager's: as text only)
+  function clubLabel(c) { return c.name + (typeof c.serial === "string" && c.serial ? " (№ " + c.serial + ")" : ""); }
+  function drawPlayer() {
+    var body = $("playerBody");
+    body.textContent = "";
+    var p = mine.player, sg = mine.suggestion;
+    $("playerCard").hidden = !p && !sg && !mine.requests.length && !$("playerStatus").textContent;
+    mine.requests.forEach(function (q) { body.appendChild(requestItem(q)); });
+    if (p) {
+      body.appendChild(el("p", "pk-name", T("acct.myPlayerLine", "You play as {{name}} - rating {{rating}}.", { name: p.name || "", rating: Math.round(Number(p.rating) || 0) })));
+      var ul = el("ul", "passkey-list");
+      (Array.isArray(p.clubs) ? p.clubs : []).forEach(function (c) { if (c && typeof c.name === "string") ul.appendChild(clubItem(c)); });
+      if (ul.firstChild) body.appendChild(ul);
+    } else if (sg && sg.club && typeof sg.club.name === "string") {
+      body.appendChild(suggestionItem(sg));
+    }
+  }
+  function clubItem(c) {
+    var li = el("li", "passkey");
+    // ("(left)" / "(not on the roster)" beside a Club - E6.2, 2026-12-09, the signed-in night test)
+    var tag = c.left === true ? " " + T("acct.myPlayerLeftTag", "(left)") : c.active === false ? " " + T("acct.myPlayerOffTag", "(not on the roster)") : "";
+    li.appendChild(el("p", "pk-name", clubLabel(c) + tag));
+    li.appendChild(el("p", "pk-meta", (c.left === true ? T("acct.myPlayerLeft", "You left this Club: your games there stay in its history and in your rating.")
+      : c.member ? (c.active === false ? T("acct.myPlayerMemberOff", "You're a member, but not on its player list - ask a manager.") : T("acct.myPlayerMember", "You're a member of this Club."))
+        : T("acct.myPlayerNotMember", "You're on its roster, not a member.")) +
+      (typeof c.playerName === "string" && c.playerName ? " · " + T("acct.myPlayerNameThere", "Your name there: {{name}}", { name: c.playerName }) : "")));
+    // 🔔 the Club's night results by email (2026-12-09, D2.1 - the same choice as the scoreboard's "🔔 Send me the day's
+    // report"): on unless I turned it off; POST /players/me/clubs/:id/report
+    if (typeof c.id === "string" && typeof c.reportEmail === "boolean") {
+      var rl = el("label", "check-line"), rb = el("input");
+      rb.type = "checkbox";
+      rb.checked = c.reportEmail;
+      rl.appendChild(rb);
+      rl.appendChild(el("span", "", T("acct.clubReport", "🔔 Email me this Club's night results")));
+      rb.addEventListener("change", function () {
+        rb.disabled = true;
+        A.api("POST", "players/me/clubs/" + encodeURIComponent(c.id) + "/report", { on: rb.checked }).then(function (r) {
+          rb.disabled = false;
+          if (r.ok) { c.reportEmail = r.data.reportEmail === true; rb.checked = c.reportEmail; playerStatus("ok", c.reportEmail ? ["acct.clubReportOn", "{{club}}'s night results will be emailed to you.", { club: c.name }] : ["acct.clubReportOff", "No more night results from {{club}}.", { club: c.name }]); return; }
+          rb.checked = !rb.checked;
+          playerStatus("error", A.message(r.error));
+        });
+      });
+      li.appendChild(rl);
+    }
+    // ("Remove me from this roster" - a Club I'm not a member of: asked first, right there)
+    if (c.member === false && typeof c.id === "string") {
+      var below = el("div", "pk-actions");
+      var ask = button("secondary small danger", "acct.myPlayerRemove", "Remove me from this roster", function () {
+        below.textContent = "";
+        below.className = "pk-confirm";
+        below.appendChild(el("p", "", T("acct.myPlayerRemoveConfirm", "Take your player off {{club}}'s roster? Your games there stay. If they put you back, you'll be asked first.", { club: c.name })));
+        var row = el("div", "pk-actions");
+        var yes = button("secondary small danger", "acct.myPlayerRemoveYes", "Yes, remove me", function () {
+          if (yes.disabled) return;
+          yes.disabled = true;
+          A.api("POST", "players/me/clubs/" + encodeURIComponent(c.id) + "/leave", {}).then(function (r) {
+            if (r.ok) { playerStatus("ok", ["acct.myPlayerRemoved", "You're off {{club}}'s roster.", { club: c.name }]); return loadPlayer(); }
+            yes.disabled = false;
+            playerStatus("error", A.message(r.error));
+          });
+        });
+        row.appendChild(yes);
+        row.appendChild(button("secondary small", "acct.cancel", "Cancel", drawPlayer));
+        below.appendChild(row);
+        yes.focus();
+      });
+      below.appendChild(ask);
+      li.appendChild(below);
+    }
+    return li;
+  }
+  // 🔗 "Is this you?" - a player whose address is this account's: ask a manager of that Club to link them (or say no)
+  function suggestionItem(sg) {
+    var box = el("div", "pk-confirm");
+    box.appendChild(el("p", "pk-name", T("acct.myPlayerIsThisYou", "🔗 Is this you? {{name}} at {{club}}", { name: sg.name || "", club: clubLabel(sg.club) })));
+    if (sg.requested) {
+      box.appendChild(el("p", "pk-meta", T("acct.myPlayerAsked", "Asked: a manager of {{club}} confirms it's you, then your player shows here.", { club: sg.club.name })));
+      return box;
+    }
+    box.appendChild(el("p", "pk-meta", T("acct.myPlayerIsThisYouHelp", "A manager of that Club entered your email for this player. Say yes and a manager of the Club confirms it.")));
+    var row = el("div", "pk-actions");
+    var send = function (btn, what, w) {
+      if (btn.disabled) return;
+      btn.disabled = true;
+      A.api("POST", "players/" + encodeURIComponent(sg.playerId) + "/" + what, {}).then(function (r) {
+        btn.disabled = false;
+        if (r.ok) { playerStatus("ok", w); return loadPlayer(); }
+        playerStatus("error", A.message(r.error));
+      });
+    };
+    var yes = button("secondary small", "acct.myPlayerYes", "Yes, that's me", function () { send(yes, "claim", ["acct.myPlayerAskedNow", "Asked. A manager of the Club confirms it's you."]); });
+    var no = button("secondary small", "acct.myPlayerNo", "No, that's not me", function () { send(no, "not-me", ["acct.myPlayerNotMe", "Got it: we won't offer that player again."]); });
+    row.appendChild(yes);
+    row.appendChild(no);
+    box.appendChild(row);
+    return box;
+  }
+  // ⏳ "Raf wants to add you to Le Bar du Coin": Accept (my games there count) or Decline (off that roster for good)
+  function requestItem(q) {
+    var box = el("div", "pk-confirm");
+    var by = q.requestedBy && typeof q.requestedBy.name === "string" && q.requestedBy.name ? q.requestedBy.name : T("acct.myPlayerSomeone", "Someone");
+    box.appendChild(el("p", "pk-name", T("acct.myPlayerWantsToAdd", "{{who}} wants to add you to {{club}}", { who: by, club: clubLabel({ name: q.clubName, serial: q.serial }) })));
+    box.appendChild(el("p", "pk-meta", T("acct.myPlayerWantsHelp", "Until you accept, your games there don't count and it isn't one of your Clubs.")));
+    var row = el("div", "pk-actions");
+    var base = "players/" + encodeURIComponent(q.playerId) + "/roster-requests/" + encodeURIComponent(q.spaceId) + "/";
+    var answer = function (btn, how, w) {
+      if (btn.disabled) return;
+      btn.disabled = true;
+      A.api("POST", base + how, {}).then(function (r) {
+        btn.disabled = false;
+        if (r.ok) { playerStatus("ok", w); return loadPlayer(); }
+        playerStatus("error", A.message(r.error));
+        return loadPlayer();
+      });
+    };
+    var yes = button("secondary small", "acct.myPlayerAccept", "Accept", function () { answer(yes, "accept", ["acct.myPlayerAccepted", "You're on {{club}}'s roster now.", { club: q.clubName }]); });
+    var no = button("secondary small danger", "acct.myPlayerDecline", "Decline", function () { answer(no, "decline", ["acct.myPlayerDeclined", "Declined: you're not on {{club}}'s roster.", { club: q.clubName }]); });
+    row.appendChild(yes);
+    row.appendChild(no);
+    box.appendChild(row);
+    return box;
+  }
+
+  // ---- 🌙 your last night (2026-12-09, the signed-in night test, D3.3) ----
+  // (the server's numbers; names - the Club's, the players' - are other people's typing: as text only)
+  var night = null;
+  function num(v) { return typeof v === "number" && isFinite(v) ? Math.round(v) : null; }
+  function loadNight() {
+    return A.api("GET", "players/me/nights?limit=1").then(function (r) {
+      if (!r.ok) return; // (a backend without nights: no card)
+      var list = Array.isArray(r.data.nights) ? r.data.nights : [];
+      night = list[0] && typeof list[0] === "object" && list[0].club && typeof list[0].club.name === "string" ? list[0] : null;
+      drawNight();
+      if (location.hash === "#last-night" && night) $("nightCard").scrollIntoView({ block: "start" });
+    });
+  }
+  function drawNight() {
+    var body = $("nightBody");
+    body.textContent = "";
+    $("nightCard").hidden = !night;
+    if (!night) return;
+    var club = clubLabel(night.club);
+    body.appendChild(el("p", "pk-name", T("acct.lastNightClub", "{{club}} - the night of {{day}}", { club: club, day: typeof night.day === "string" ? night.day : "" })));
+    var nums = el("div", "night-numbers");
+    var games = num(night.games) || 0, wins = num(night.wins) || 0, losses = num(night.losses) || 0;
+    nums.appendChild(el("span", "", games === 1 ? T("acct.lastNightGamesOne", "1 game") : T("acct.lastNightGames", "{{n}} games", { n: games })));
+    nums.appendChild(el("span", "", T("acct.lastNightRecord", "{{wins}} won - {{losses}} lost", { wins: wins, losses: losses })));
+    if (num(night.racesWon)) nums.appendChild(el("span", "", num(night.racesWon) === 1 ? T("acct.lastNightRacesOne", "🏆 1 race won") : T("acct.lastNightRaces", "🏆 {{n}} races won", { n: num(night.racesWon) })));
+    if (num(night.ratingBefore) !== null && num(night.ratingAfter) !== null) nums.appendChild(el("span", "", T("acct.lastNightRating", "Rating {{before}} → {{after}}", { before: num(night.ratingBefore), after: num(night.ratingAfter) })));
+    if (num(night.bestStreak) > 1) nums.appendChild(el("span", "", T("acct.lastNightStreak", "🔥 Best streak: {{n}} in a row", { n: num(night.bestStreak) })));
+    body.appendChild(nums);
+    var ul = el("ul", "night-games");
+    (Array.isArray(night.list) ? night.list : []).forEach(function (g) {
+      if (!g || typeof g !== "object") return;
+      var li = el("li");
+      li.appendChild(el("span", g.won ? "won" : "lost", g.won ? T("acct.lastNightWon", "Won") : T("acct.lastNightLost", "Lost")));
+      var names = function (xs) { return (Array.isArray(xs) ? xs : []).filter(function (n) { return typeof n === "string"; }).join(", "); };
+      li.appendChild(el("span", "", T("acct.lastNightAgainst", "against {{names}}", { names: names(g.opponents) }) + (names(g.teammates) ? " · " + T("acct.lastNightWith", "with {{names}}", { names: names(g.teammates) }) : "")));
+      var meta = [];
+      if (typeof g.playedAt === "number") meta.push(when(g.playedAt, true));
+      if (typeof g.gameLabel === "string" && g.gameLabel) meta.push(g.gameLabel);
+      if (num(g.delta) !== null && num(g.delta) !== 0) meta.push((g.delta > 0 ? "▲" : "▼") + Math.abs(num(g.delta)));
+      if (meta.length) li.appendChild(el("span", "pk-meta", meta.join(" · ")));
+      ul.appendChild(li);
+    });
+    if (ul.firstChild) body.appendChild(ul);
+  }
+
+  // ---- 🧾 changes to my record (2026-12-09, D4) ----
+  var changes = { list: [], loaded: false };
+  var changesStatus = function (kind, w) { $("changesStatus").className = "status " + kind; A.say($("changesStatus"), w); };
+  function loadChanges() {
+    return A.api("GET", "players/me/changes").then(function (r) {
+      if (!r.ok || !r.data.player) return; // (no player linked, or a backend without it: no card)
+      changes.list = (Array.isArray(r.data.changes) ? r.data.changes : []).filter(function (c) { return c && typeof c.kind === "string" && c.club && typeof c.club.name === "string"; });
+      changes.loaded = true;
+      drawChanges();
+      if (location.hash === "#changes") $("changesCard").scrollIntoView({ block: "start" });
+      // (shown: seen - the dot on the scoreboard's 👤 My account goes)
+      if (r.data.unseen > 0) A.api("POST", "players/me/changes/seen", {});
+    });
+  }
+  // a game in a line: "Ana beat Bo" (its sides as the server names them)
+  function gameLine(g) {
+    if (!g || typeof g !== "object") return "";
+    var side = function (xs) { return (Array.isArray(xs) ? xs : []).map(function (p) { return p && typeof p.name === "string" ? p.name : ""; }).filter(Boolean).join(", "); };
+    return T("acct.changeGame", "{{winners}} beat {{losers}}", { winners: side(g.winners), losers: side(g.losers) });
+  }
+  function changeWords(c) {
+    var d = c.detail && typeof c.detail === "object" ? c.detail : {}, game = gameLine(c.game);
+    switch (c.kind) {
+      case "voided": return T("acct.changeVoided", "A game was taken back: {{game}}", { game: game });
+      case "restored": return T("acct.changeRestored", "A game was put back: {{game}}", { game: game });
+      case "edited": return T("acct.changeEdited", "A game's winner was changed: {{game}} → {{now}}", { game: game, now: gameLine(d.corrected) });
+      case "backdated": return num(d.games) > 1 ? T("acct.changeBackdatedMany", "{{n}} games were added with an earlier date", { n: num(d.games) }) : T("acct.changeBackdated", "A game was added with an earlier date: {{game}}", { game: game });
+      case "rating_jump": return T("acct.changeRatingJump", "Your rating moved {{delta}} points in one game: {{game}}", { delta: (num(d.delta) > 0 ? "+" : "") + (num(d.delta) || 0), game: game });
+      case "roster_added": return T("acct.changeRosterAdded", "You were put on the roster");
+      case "roster_removed": return T("acct.changeRosterRemoved", "You were taken off the roster");
+      case "merged": return T("acct.changeMerged", "{{from}} was merged into you", { from: typeof d.fromName === "string" ? d.fromName : "" });
+      case "unmerged": return T("acct.changeUnmerged", "A merge was undone: {{from}} is apart from you again", { from: typeof d.fromName === "string" ? d.fromName : "" });
+      case "renamed": return T("acct.changeRenamed", "You were renamed {{old}} → {{new}}", { old: typeof d.oldName === "string" ? d.oldName : "", "new": typeof d.newName === "string" ? d.newName : "" });
+      default: return T("acct.changeOther", "Your record changed");
+    }
+  }
+  function drawChanges() {
+    if (!changes.loaded) return;
+    var ul = $("changesList");
+    ul.textContent = "";
+    $("changesCard").hidden = false;
+    $("changesNone").hidden = changes.list.length > 0;
+    changes.list.forEach(function (c) {
+      var li = el("li", "passkey");
+      var head = el("p", "pk-name", changeWords(c));
+      if (c["new"]) { head.appendChild(document.createTextNode(" ")); head.appendChild(el("span", "badge change-new", T("acct.changeNewBadge", "New"))); }
+      li.appendChild(head);
+      var who = c.actor && typeof c.actor.name === "string" && c.actor.name ? c.actor.name : null;
+      li.appendChild(el("p", "pk-meta", [clubLabel(c.club), who ? T("acct.changeBy", "by {{name}}", { name: who }) : T("acct.changeBySystem", "by the Club's server"), typeof c.at === "number" ? when(c.at, true) : ""]
+        .concat(typeof c.reason === "string" && c.reason && !/^(board|held):/.test(c.reason) ? [T("acct.changeWhy", "why: {{reason}}", { reason: c.reason })] : []).filter(Boolean).join(" · ")));
+      var row = el("div", "pk-actions");
+      if (c.disputed) row.appendChild(el("span", "badge warn", T("acct.changeDisputed", "🚩 You said this is wrong: the site's admin is told")));
+      else if (typeof c.id === "number" || typeof c.id === "string") {
+        var flag = button("secondary small danger", "acct.changeDispute", "🚩 This is wrong", function () {
+          if (flag.disabled) return;
+          flag.disabled = true;
+          A.api("POST", "players/me/changes/" + encodeURIComponent(String(c.id)) + "/dispute", {}).then(function (r) {
+            flag.disabled = false;
+            if (r.ok) { c.disputed = true; drawChanges(); changesStatus("ok", ["acct.changeDisputedNow", "Thanks: the site's admin will look at it."]); return; }
+            changesStatus("error", A.message(r.error));
+          });
+        });
+        row.appendChild(flag);
+      }
+      li.appendChild(row);
+      ul.appendChild(li);
+    });
+  }
+
+  // ---- 📧 emails we send you (2026-12-09, D3.2 / D4) ----
+  function loadEmails() {
+    return A.api("GET", "players/me/emails").then(function (r) {
+      if (!r.ok) return;
+      $("emailNight").checked = r.data.nightEmail !== false;
+      $("emailChanges").checked = r.data.changesEmail !== false;
+      $("emailsCard").hidden = false;
+      if (location.hash === "#emails") $("emailsCard").scrollIntoView({ block: "start" });
+    });
+  }
+  [["emailNight", "nightEmail"], ["emailChanges", "changesEmail"]].forEach(function (pair) {
+    var box = $(pair[0]);
+    box.addEventListener("change", function () {
+      var body = {};
+      body[pair[1]] = box.checked;
+      box.disabled = true;
+      A.api("POST", "players/me/emails", body).then(function (r) {
+        box.disabled = false;
+        var s = $("emailsStatus");
+        if (r.ok) { box.checked = r.data[pair[1]] !== false; s.className = "status ok"; A.say(s, ["acct.emailsSaved", "Saved."]); return; }
+        box.checked = !box.checked;
+        s.className = "status error";
+        A.say(s, A.message(r.error));
+      });
+    });
+  });
+
+  // (dates and the words written here, again in the user's language once its file is in)
+  A.onLanguage = function () { drawPasskeys(); drawPlayer(); drawNight(); drawChanges(); };
+
+  $("signOutBtn").addEventListener("click", function () {
+    var b = $("signOutBtn");
+    b.disabled = true;
+    A.api("POST", "logout").then(function (r) {
+      if (r.ok || r.status === 401) { A.flash("acct.signedOutFlash"); toLogin(); return; }
+      b.disabled = false;
+      show("error", A.message(r.error));
+    });
+  });
+})();
+</script>
+</body>
+</html>

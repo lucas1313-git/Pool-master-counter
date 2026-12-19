@@ -89,8 +89,9 @@ Cada color que necesita leerse con claridad sobre un fondo de color de acento (b
 - **Victoria de torneo** — el progreso propio de cada tarjeta hacia la meta de victorias de la sesión (un número grande y en negrita que se lee de un vistazo desde el otro lado de la mesa). Completarlo es una victoria de Torneo — ver [Torneos](#torneos-eliminación-simple-doble-y-round-robin).
 - La **Clasificación** muestra el progreso en vivo hacia la meta de victorias, tanto por equipo como individualmente.
 - Los **avisos de Meta, En la cima, y Partida cambiada** celebran una victoria de carrera, avisan cuando alguien está a una victoria de conseguirla, y anuncian cuando la rotación cambia de tipo de partida. Ganar toda la meta de carrera hasta N reproduce la misma fanfarria Oda a la Alegría que recibe un campeón de Torneo de cuadro — ver [Sonido](#sonido).
-- **«No registrar estadísticas de partidas ni datos de jugadores»** — márcalo para jugar una sesión puramente en memoria: nada se guarda (ni estado, ni estadísticas de carrera, ni clasificaciones) hasta que se desmarque. Las victorias siguen contando en vivo en pantalla durante el resto de esta pestaña del navegador, pero nada sobrevive a una recarga — útil para una sesión de práctica desechable que no debe contar.
-- **Deshacer última victoria**, **Restablecer partida actual**, **Compartir clasificación** (correo prellenado), y **Exportar sesión** (JSON) están todos a un toque de distancia.
+- **Práctica (no se guarda)** — en **🎱 Juego** (o Sesión actual en la página completa): una sesión puramente en memoria; nada se guarda (ni estado, ni estadísticas de carrera, ni clasificaciones) hasta que se quite. Pregunta antes de activarse, y **PRÁCTICA · NO SE GUARDA** se queda en el marcador todo el tiempo. Las victorias siguen contando en vivo durante el resto de esta pestaña, pero nada sobrevive a una recarga — útil para una sesión de práctica desechable que no debe contar.
+- **🔊 Sonidos** (☰ Menú › Sonidos) — **Todos**, **Solo victorias** (por defecto: un rack o una carrera ganados, más los relojes y marcas que activaste) o **Ninguno**, y un volumen. **Celebraciones**, en el mismo sitio, activa o no la gran pantalla de carrera ganada.
+- **↩ Deshacer** (sobre las tarjetas de puntuación y en el aviso de cada victoria) quita la última anotación — un punto o una partida ganada — con el marcador exactamente como estaba (puntos, puestos, clasificaciones), hasta 20 veces; **🔄 Cambiar ganador** da la última partida al jugador correcto, y **Partidas recientes** tiene ✏️ Editar (ganador, resultado) y 🗑 Borrar en cada partida de hoy. **Restablecer partida actual**, **Compartir clasificación** (correo prellenado) y **Exportar sesión** (JSON) están a un toque de distancia.
 - **Nueva partida** inicia una sesión nueva; si hay partidas sin guardar, ofrece guardarlas primero en las estadísticas de carrera, omitir el guardado, o cancelar.
 - **Partidas recientes** lista todo lo jugado en esta sesión.
 
@@ -190,7 +191,15 @@ Toca **❓ Ayuda** — está en cada página (la página principal, el Asistente
 
 ## Modo Enfoque
 
-Toca **Modo Enfoque** (o termina el Asistente de configuración) para ocultar todos los paneles de configuración/estadísticas y mostrar solo el marcador en vivo — ideal una vez que todos están listos para jugar y solo quieres los contadores de bolas en pantalla. Toca **Mostrar todo** para recuperar el resto de la página.
+El marcador es la pantalla de inicio: la app siempre se abre en el marcador (Modo Enfoque). Su barra de arriba tiene **☰ Menú**, una línea que dice qué se juega («8-Ball · Carrera a 5 · El ganador se queda»), **↩ Deshacer** y **🎱 Juego**.
+
+- **🎱 Juego** reúne todo lo de la partida: tipo de juego, meta, carrera, rotación (8/9 alternando y 8/9/10 listos para elegir), el ganador se queda, equipos (repartidos A/B automáticamente), tiempo, reloj de tiro y práctica (no se guarda). Nada cambia hasta **Aplicar**, y el cartel dice qué cambió.
+- **☰ Menú** reúne todo lo demás: ▶️ Partida nueva, 🌙 Fin de la noche (la clasificación de la noche, el MVP, la mejor racha, los enfrentamientos y los cambios de clasificación, un solo Compartir - el texto y, si quieres, una tarjeta con imagen, nunca una copia - y la noche archivada), Jugadores, Torneo, Liga, Estadísticas, Informe del día, Copia y restauración (los reinicios también están ahí), Cámara, Grabación, Voz, Challonge, Ayuda, Tema e Idioma - y en Más, el asistente, Varias mesas y la página completa (**🎱 Volver al marcador** regresa).
+- Cada tarjeta: el nombre, el marcador y un **+** grande. Un juego a puntos también tiene un − pequeño y redondo para quitar un punto; deshacer es cosa de ↩ Deshacer. **⇄** en una tarjeta cambia a ese jugador por alguien del banquillo (o alguien nuevo). Las asas de las tarjetas solo aparecen en **☰ Menú › Jugadores › Colocar a los jugadores**. Una tarjeta se ilumina para quien tira, y para quien está a una victoria de la carrera.
+- **El ganador se queda**: dos en la mesa, los demás en fila. El 8-Ball, 9-Ball, 10-Ball, la Straight Pool, el One Pocket y el Snooker se juegan de a dos - con tres o más Jugando, el ganador se queda se activa solo (el cartel lo dice), así que un rack solo da resultado a los dos que lo jugaron. El marcador muestra la racha del ganador («🔥 Kim: 3 seguidas») y quién sigue; los cambios de sitio se dicen en el cartel. Sin carrera por defecto - elige **Carrera a n** con él en 🎱 Juego para una carrera por pareja (el primero en llegar se queda) - y un «máximo de victorias seguidas» opcional.
+- **Equipos**: quienes juegan se reparten A, B, A, B. Una tarjeta por equipo - «Equipo A 3 – 2 Equipo B» encima - con un solo número y un **+** grande; **Crédito** (o los números del teclado) indica, si quieres, quién metió la bola ganadora.
+- Si todavía no juega nadie, el marcador ofrece **▶️ Partida nueva**. Los jugadores añadidos en el asistente quedan Jugando enseguida.
+- **Primer arranque**: una sola pantalla - dos nombres (o Jugador 1 / Jugador 2), el juego (8, 9, 10, Straight Pool, One Pocket), la carrera (5) y **▶️ Empezar** - directo al marcador, con tres consejos la primera vez (+, ↩ Deshacer, 🎱 Juego). Debajo: más formatos (el asistente: torneo, liga, 3 o más jugadores, equipos) y **Restaurar una copia**. No se pide correo, teléfono ni clasificación - la página de un jugador tiene **📇 Correo y teléfono** para después.
 
 ## Copia de seguridad, importar/exportar y seguridad de datos
 
@@ -209,7 +218,15 @@ Todo vive en el almacenamiento local del navegador en ese dispositivo — no hay
 
 ## Datos y privacidad
 
-Todos los datos — jugadores, estadísticas, rotaciones, torneos, todo — permanecen en el almacenamiento local del navegador en el dispositivo que estás usando. Nada se envía a un servidor. Borrar los datos del sitio de tu navegador para esta página, o cambiar de dispositivo/navegador, empieza de cero a menos que hayas exportado e importado una copia de seguridad primero.
+Todos los datos — jugadores, estadísticas, rotaciones, torneos, todo — permanecen en el almacenamiento del navegador del dispositivo que usas; no hay cuenta ni nube nuestra. Algunas cosas sí salen del dispositivo, y solo cuando las usas:
+
+- **🎤 Los comandos de voz** usan el reconocimiento de voz del navegador, que envía lo que dices a Apple (Safari) o Google (Chrome) para convertirlo en texto.
+- **El reconocimiento de jugadores por cámara** funciona en el dispositivo, o en el servidor de tu propia computadora, en tu propio Wi-Fi. Guarda muestras de apariencia de cada jugador (números que describen su aspecto, no fotos); a quien no se ve en 90 días se le olvida, y **📷 Olvidar en la cámara** (en la página de un jugador) lo borra al instante. La foto del local vacío y la calibración de la mesa se quedan en el dispositivo.
+- **Las grabaciones** se quedan en el dispositivo (o tu computadora) hasta que las guardes o compartas. El sonido está apagado a menos que lo actives, y la primera grabación en un dispositivo te pide avisar a todos en la mesa — con un cartel «Cámara en uso» para imprimir.
+- **El servidor de tu computadora** (la app de escritorio) solo responde a los dispositivos emparejados con el código que muestra — ver `server/README.md`.
+- **Compartir un informe, Google Drive, Challonge y FargoRate** envían lo que eliges compartir a esos servicios. La copia adjunta a un informe (apagada salvo que la actives) no incluye contactos, datos de cámara ni fotos.
+
+Borrar los datos del sitio de tu navegador para esta página, o cambiar de dispositivo/navegador, empieza de cero a menos que hayas exportado e importado una copia de seguridad primero.
 
 ## Cómo ejecutarlo
 

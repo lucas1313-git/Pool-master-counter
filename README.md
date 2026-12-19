@@ -22,6 +22,7 @@ A touch-friendly pool scoring app for phone, tablet, or desktop. It runs entirel
 - [Today's Notes & Day Report](#todays-notes--day-report)
 - [Help & Guide](#help--guide)
 - [Focus Mode](#focus-mode)
+- [🧩 Features: Basic or Full](#-features-basic-or-full)
 - [Backup, import/export & data safety](#backup-importexport--data-safety)
 - [Names are case-insensitive](#names-are-case-insensitive)
 - [Data & privacy](#data--privacy)
@@ -89,8 +90,9 @@ Every color that needs to read clearly against an accent-colored background (but
 - **Tourney win** — each card's own progress toward the session's race-to-wins milestone (a large, bold number so it reads at a glance from across the table). Completing it is a Tournament win — see [Tournaments](#tournaments-single-double--round-robin).
 - **Standings** show live progress toward the race-to-wins milestone, both by team and individually.
 - **Milestone, On-the-Hill, and Game Changed pop-ups** celebrate a race-to win, warn when someone is one win from it, and announce when the rotation switches game types. Winning the whole race-to-N milestone plays the same Ode to Joy fanfare a bracket Tournament champion gets — see [Sound](#sound).
-- **"Do not record games statistics and players data"** — check it to play a purely in-memory session: nothing is saved (no state, career stats, or ratings) until it's unchecked. Wins still count live on screen for the rest of the browser tab, but none of it survives a reload — useful for a throwaway practice session that shouldn't count.
-- **Undo Last Win**, **Reset Current Game**, **Share Standings** (pre-filled email), and **Export Session** (JSON) are all one tap away.
+- **Practice (not saved)** — in **🎱 Game** (or Current Session on the full page): a purely in-memory session; nothing is saved (no state, career stats, or ratings) until it's turned off. It asks before it goes on, and **PRACTICE · NOT SAVED** stays on the board the whole time. Wins still count live on screen for the rest of the browser tab, but none of it survives a reload — useful for a throwaway practice session that shouldn't count.
+- **🔊 Sounds** (☰ Menu › Sounds) — **All** (the default: every point beeps too), **Wins only** (a rack or race won, plus any clock or cue tick you switched on) or **Off**, and a volume. **Celebrations** there turns the big race-won screen on or off.
+- **↩ Undo** (above the score cards and in each win's banner) takes back the last score — a point or a rack won — with the board exactly as it was (scores, seats, ratings), up to 20 times; **🔄 Change winner** gives the last rack to the right player, and **Recent Games** has ✏️ Edit (who won, the score) and 🗑 Delete on every game today. **Reset Current Game**, **Share Standings** (pre-filled email), and **Export Session** (JSON) are one tap away.
 - **New Game** starts a fresh session; if there are unsaved games it offers to save them to career stats first, skip saving, or cancel.
 - **Recent Games** lists everything played this session.
 
@@ -108,11 +110,13 @@ Turn on **Rotate game types automatically** to have the app cycle through a sequ
 
 Tap **🏆 Tournament** (or choose Tournament Elimination in the wizard) to run a knockout bracket — or a round robin — instead of a regular session.
 
-**Format** — three choices, each explained inline before you pick:
+**Format** — five choices, each explained inline before you pick:
 
 - **Double Elimination** — lose once, drop to a losers bracket for a second chance; lose twice and you're out. The default: fairer, but longer.
 - **Single Elimination** — lose once and you're out. Faster, no losers bracket or grand final.
 - **Round Robin** — no elimination at all. Every player faces every other player exactly once (match order is a random shuffle — there's no seeding to speak of), and once every match has a result, whoever has the most match wins is champion; a tie at the top makes every tied player a champion together. Best for a casual group where everyone should get equal games in, especially with a small group.
+- **🇨🇭 Swiss** — no elimination either: a fixed number of rounds, each pairing players with similar records; the most match wins at the end is champion.
+- **🪙 Chip Tournament** — chips by rating, one waiting line, out when your chips run out; see [Chip tournaments](#-chip-tournaments).
 
 Setup is otherwise the same regardless of format: pick the game type, per-match target, race-to for each match, and check off who's competing.
 
@@ -121,6 +125,26 @@ Setup is otherwise the same regardless of format: pick the game type, per-match 
 - Each match plays out on the same familiar +/− scoreboard used everywhere else; the currently active match is highlighted and can't be re-triggered accidentally.
 - The eventual champion (or co-champions, in a Round Robin tie) gets a 👑, and the finishing fanfare plays about a second later — see [Sound](#sound).
 - Every rack played in a tournament still counts toward each player's career stats, rating, and the All Players graphs — it isn't a separate, disconnected pool of data.
+
+### 🪙 Chip tournaments
+
+The weekly favourite: everyone gets **chips by rating** and waits in **one line**; the next two in line go to the first free table; the **loser of each game gives up a chip** and is out at 0; the **last player with chips wins**.
+
+- **The chip chart** (in the wizard, under the format): rating bands to chips — by default 4 chips up to a rating of 399, 3 up to 549, 2 above — so weaker players have more lives. Add, change or remove bands; the chart is kept for every chip tournament after (and goes in backups).
+- **Tables**: with several, the next game goes to the next free table on its own (the multi-table queue, as in the other formats); nobody plays the player they just played while someone else is waiting. A player who comes off a table goes to the back of the line, the winner first.
+- **The board** shows everyone with their chips (●●○), where they are (at table 2 · next game against Jo · 3rd in line · out, 9th) and the latest games; **📺 Next up** on the TV shows the live tables, the next game and everyone's chips.
+- **Late players** get their chips from the chart and join the back of the line; **a withdrawn player** is out at once. A finished game's result can't be changed (its chip has already moved the line on) — undo a rack while the game is still on the table instead.
+- Final placings: the champion, then the last one out, and so on.
+
+### 💰 Payouts, side pots and a Calcutta
+
+Bookkeeping only: nothing is paid or charged. **💰 Payouts** on the tournament screen (the host's device) keeps the money for the event:
+
+- **Entry fee, green fee, added money and house cut.** The prize pool is the entry fees, less the house cut (a percent of the entries, rounded down), plus added money; green fees are the house's. It updates live, late players included: "Collect $25 from each of the 16 players · Prize pool: $388".
+- **A payout table by field size**, best place first, in percent: 70/30 up to 8 players, 50/30/20 up to 16, 6 places up to 24, 8 up to 32, 16 up to 64. Edit this field's row in place, or ✏️ every row (add, remove, back to the defaults); the table is kept for every tournament after and goes in backups. A shared place (single elimination's 3rd–4th) splits the places it covers. Every share is a whole currency unit; what rounding leaves over goes to the winner, so the shares always add up to the pool.
+- **Side pots** (a break-and-run pot...): a buy-in times the entries, to its winner.
+- **A Calcutta**: a buyer and a bid for each player; the bids less the house cut are split by where each player finishes, with the same table, and paid to their buyer.
+- When it's over the champion banner says what the winner takes (and who collects the Calcutta), the placings show each place's share, and the Day Report's tournament line lists every payout, side pot and Calcutta share (the CSV has a Payouts column). Changed after the end, they follow.
 
 ### Race-to-N sessions count as Tournaments too
 
@@ -170,9 +194,55 @@ Every player has an automatic, Elo-style rating inspired by the scale [FargoRate
 
 This is a from-scratch implementation matched to FargoRate's *published* odds and scale — not a reverse-engineered clone of Fargo's own algorithm, which recomputes every player's rating together in a proprietary daily global optimization and isn't something that can run client-side in a static app.
 
+### Fargo Fair-Match races
+
+With **⚖️ Use ratings to balance the race** on, the underdog's race is shortened from the rating gap so the match is close to a coin flip. Turn on **Use real FargoRate ratings** on the Contact Sheet and link players to their Fargo IDs there (🔎 Find on Fargo, or enter the ID): when every player in the match is linked, the race comes from FargoRate's own fair-match chart instead (the FAQ on fargorate.com, "What does a particular Fargo Rating difference mean?"). There, the two races are in the same ratio as the games each player is expected to win: the weaker player's race is the stronger player's divided by 2 for every 100 points, rounded to a whole game. In a race to 9 that's 9–8 at a 17-point gap, 9–5 at 100, 9–2 at 200 and 9–1 at 317, FargoRate's published table. The board says **⚖️ Fargo Fair-Match** and each card shows the Fargo rating it used ("Race to 5 · Fargo 500"); anyone not linked, or FargoRate off, and it's this app's own ratings as before. Tournaments with balanced races do the same, match by match.
+
+FargoRate doesn't publish a file format for sending results in (leagues enter scores in its League Management System, tournaments go through its own tools), so there's no FargoRate export, and nothing is ever sent to FargoRate. The app only looks players up.
+
+## 💾 Back up now, on a computer
+
+After the file's name, **"Where should the backup go?"**: **☁️ Google Drive - the linked folder** (when a Drive folder link is set and this computer can reach it), **☁️ Google Drive - <account>** for each Google Drive this Mac syncs with Google Drive for desktop (into My Drive › Pool Master Counter Backups - no link needed), **📤 Share…** (the computer's share menu) or **⬇️ Downloads**. With no Google Drive on the computer, **☁️ Google Drive (drop it in on the web)** downloads it and opens drive.google.com to drag it in. Phones and tablets: the share sheet, as before.
+
 ## Sound
 
 Every sound is synthesized on the fly with the Web Audio API — no audio files, nothing to download. A win or loss plays a short tone; reaching a race-to-N milestone (a regular session or a bracket Tournament) plays a bigger fanfare: the full 30-note main theme of Beethoven's 9th Symphony ("Ode to Joy"), pitched low and drenched in a synthetic reverb tail for a deep, triumphant feel, starting about a second after the win is announced so it doesn't step on the announcement itself.
+
+### 🎬 Recording on the website
+
+On poolmastercounter.com in **Chrome or Edge on a computer**, 🎬 Record opens the same recording page as the Mac's, in a tab of its own: the camera, 🔍 zoom and 🎥 follow, ⏺ ⏸ ⏹, ⭐ Mark / ✔ Finish, 🎯 Auto cue, 🎱 game marks, the cues list and 🗑 Delete. It talks with the scoreboard in the other tab just as on the Mac. The browser saves the video itself, so there's no server:
+
+- **📁 Choose a folder** once (Movies is a good choice: a "Pool Master Counter" folder is made inside it, the Mac's own). The files are the same as the Mac's: a folder per recording with `session.json` and `part-001.mp4`..., then `cues.json`. Chrome asks to allow the folder again on a later visit, unless you pick **"Allow on every visit"**.
+- **Nothing is lost if the tab closes**: the file being recorded is kept in the browser as it comes, and written to the folder when it ends (every 10 minutes, ⏸ or ⏹), or the next time the page opens.
+- **🗑 Delete** moves a recording to **Deleted recordings** inside that folder, from where you can put it back or empty it yourself.
+- **Clips are cut by the browser too**: ⬇ Export, 📌 Save, 📤 Share, 🏆 Winning shots and 📁 daily cue folders. Like ffmpeg on the Mac, it copies the frames without re-encoding, so a clip takes a moment, and a clip that crosses into the next 10-minute file is joined into one. They land in `Clips/` (or the day's folder), and old recordings are cleaned up (Keep recordings) after their cues are saved as clips.
+- **🔍 Finding the last shot** works too: the browser decodes the recording with its own video decoder and runs the Mac's same shot-finding code (about 13 s per win for 1080p, against a few on the Mac). What it finds is kept in the recording's `scan.json`, the same file the Mac uses, so neither looks twice.
+- **The Mac's recordings** in the same folder can be cut and looked through from the website too.
+- **🎞 One video** too: score cards with the rolling score and Ratings, captions, 🧊 3D scenes, 🐞 debug, with sound. The browser decodes each clip, draws every picture with what goes over it, encodes it again (H.264 and AAC) and writes the video into `Highlights/` as it goes. About 5 times faster than real time for 1080p on a Mac; the file's index sits at its end, which every player reads.
+
+Safari, an iPad, or any browser that can't save to a folder keeps the in-app **🎬 Record this session**.
+
+### ☑ Clips, together
+
+A checkbox on every cue - on the Mac's Cues page and in this device's own recordings - and a bar above them: **☑ All**, **🗑 Delete** (asked twice), **⬇ Export** (each cut out and downloaded), **📌 Save (keep forever)** (cut out and kept for good: never cleaned up, and it stays - with its clip - when its recording is deleted; 📌 on its row) and **📤 Share** (the device's share menu - on an iPad the share sheet: a first tap gets them ready, "📤 Share now" opens it, as Safari asks).
+
+### 🐢 Slow motion and 📁 daily cue folders
+
+- **Slow motion**, to look at a foul: under the player (the Mac's Cues page and recording page, and this device's own recordings) - **1×, ½×, ¼×, ⅛×**, kept from one clip to the next, and **◀ 1 frame / 1 frame ▶** (paused, a frame at a time). On the Mac, keys too: **,** and **.** a frame back / on, **s** slower (1 → ½ → ¼ → ⅛ → 1).
+- **📁 A folder of each day's cues**, in the recordings folder (Movies › Pool Master Counter): **"Pool Master Cues 2026-10-29 Jo - Kim - Lee"** - everyone on that day's cues, A to Z (a long night: "+ n more") - with each ⭐ cue cut out as a clip (not the 🎱 game marks). A day is made once it's over (looked at every hour, the last 14 days); **📁 Make today's folder now** on the Cues page does it at once, **↻ Bring up to date** adds what's new (renaming it if someone new came). **🗑 Delete** (asked twice) sends it to the Trash - and it isn't made again on its own (deleted in the Finder: the same); 📁 Make it brings it back.
+
+### 🎱 Game marks
+
+While a recording runs (the Mac's 🎬 Recording page or this device's own), every new game - a rack or a game won, a new game started - drops a **🎱 game mark** on it: "🎱 Game 4 · 8-Ball · Kim v Jo", the moment the game started. They're **blue**, apart from your **⭐ cues (gold)** - blue lines on a recording's timeline and blue rows in the cues list (with a legend), ▶ to play from the start of that game. A game mark is a moment, not a clip: nothing to export, it never goes in a highlight reel, and it doesn't hold back the "keep recordings N days" clean-up.
+
+## ✨ Tonight's highlights
+
+☰ › **✨ Tonight's highlights** makes a reel of the night from the recorder's cues (the ⭐ button, the "/" key, voice "mark", Auto cue) — on the Mac's recorder or this device's own 🎬 Record this session.
+
+- **The best moments first**: each cue is matched by time to what the scoreboard recorded around it — a race won, a rack won, a break-and-run or another rack tag (when events are tracked), a long run — and the best go in until the reel is about a minute long, then play in the order they happened. **The whole night**, or **one player's minute**.
+- **Only players who said yes**: everyone on tonight's cues is listed with a "says yes" box (kept with their contact, and in backups). A clip with anyone on it who hasn't said yes is left out — and the sheet names who.
+- **A small score bug** burned into each clip (the race as it stood, the game, why it's in: "Kim 2 – 1 Jo · 9-Ball · 🏆 Kim wins the race"); **16:9** (TV) or **9:16** (phone), the picture filled and centred; **sound off** unless ticked.
+- **On the Mac** ffmpeg cuts and joins it (the reel lands in Movies › Pool Master Counter › Highlights); **on the iPad** the device's own recorder cuts each clip and the reel is played into a picture and recorded as it plays — about as long as the reel takes. Then **📤 Share** or **⬇️ Save**.
 
 ## Today's Notes & Day Report
 
@@ -190,7 +260,31 @@ Tap **❓ Help** — it's on every page (the main page, the Setup Wizard, All Pl
 
 ## Focus Mode
 
-Tap **Focus Mode** (or finish the Setup Wizard) to hide every setup/stats panel and show only the live scoreboard — ideal once everyone's ready to play and you just want ball counters on screen. Tap **Show All** to bring the rest of the page back.
+The scoreboard is the home screen: the app always opens on the board (Focus Mode). Its top bar has **☰ Menu**, **🔍 Show all** (the full page - **🎱 Back to the board** returns), one line saying what's being played ("8-Ball · Race to 5 · Winner stays"), **↩ Undo** and **🎱 Game**.
+
+- **🎱 Game** holds everything about the game: game type, target, race, rotation (with 8/9 alternate and 8/9/10 ready to pick), Winner Stays, teams (split A/B automatically), timer, shot clock and practice (not saved). Nothing changes until **Apply**, and the banner says what did.
+- **☰ Menu** holds everything else: ▶️ New game, 🌙 End night (tonight's standings, MVP, best run, matchups and rating changes, one Share - text plus an optional picture card, never a backup - and the night archived), **📋 Standings** and **🔍 See all (the full page)** straight from its first page (**🎱 Back to the board** returns), Players, Tournament, League, Stats, Day Report, Backup & Restore (the resets are in there too), Camera, Recording, ✨ Tonight's highlights, Voice, Challonge, Help, Theme and Language - and under More, the Setup Wizard and Multi Tables.
+- Each card is the name, the score, then a big **+**. A points game also has a small round − for a point taken back; undoing is ↩ Undo's job. **⇄** on a card swaps that player for someone on the bench (or someone new). The cards' drag handles only show in **☰ Menu › Players › Arrange the seats**. A card lights up for the shooter, and for a player on the hill.
+- **🎱 Balls left**: after a rack or a points game is won (not 9-Ball, 10-Ball or 15 Ball Rotation), the banner opens a "Balls left on the table" row by itself - type it on the **number pad** ("1" "2" = 12, up to 15) and press **Enter**, or use − / + and **✔ OK**; Escape (or waiting) closes it. The number pad selects players again as soon as it's closed.
+- **🔄 The game rotation's timeline** is on the board, under the top bar, while a rotation runs: the games in order with the one being played lit ("**8-Ball** → 9-Ball → 10-Ball"), a dot for each game until the next change, "8-Ball (1 of 3 games)", and ◀ / ▶ to move it by hand ("Change game every" is in 🎱 Game).
+- **🔄 Game changes** in a rotation get a big popup ("Rack them for **9-Ball**", the rotation with this game lit, what comes next) - once the balls left are in; **Enter** or **Let's go!** closes it.
+- **⏹ Stop a race early** (☰ Menu › ⏹ Stop the race…, while one is on) or a tournament (⋯ More › ⏹ Stop and pick the winner): who wins - **No winner**, **Most games won** (racks, in a tournament) or **In Fire 🔥** (the hottest run of wins right now; a tie wins together) - and **who decides**: All players, or one of them. It then ends as a won one would (the race-won screen, archived; the tournament's champion and placings), marked "⏹ Stopped early by Kim - in fire"; no winner: it just ends. The Day Report says **"Interrupted results by Kim: Jo wins the race to 5 (in fire)"**.
+- **Winner Stays**: the switch is on the board, under the top bar, whenever a third player is on the roster (also in 🎱 Game and the Players section). Two at the table, the rest in line. 8-Ball, 9-Ball, 10-Ball, Straight Pool, One Pocket and Snooker are two at a time - with three or more marked Playing, Winner Stays goes on by itself (the banner says so), so a rack only ever gives a result to the two who played it. The board shows the winner's streak ("🔥 Kim: 3 in a row") and who's next; seat changes are said in the banner. There's no race by default - pick **Race to n** with it in 🎱 Game for a race for each pairing (the first to it stays) - and an optional "most wins in a row".
+- **🏁 Two races at once**: someone new sits down in the middle of a race (⇄, or Playing in the roster) - the app asks: 🏁 race 2 with them (v whoever stays), they wait their turn, or they join this race. Race 1 then waits with its score, and whether the newcomer is at the table decides which race the board scores (each its own wins and race-to; the top bar shows the other one's score). The first one won ends as any race does - the race-won screen, the stats - and then everyone plays the other one with Winner Stays: the winner stays, the next in line comes in (the newcomer first), the loser goes to the back, and its score is kept - one race for the whole line (the wins add up, never back to 0 - 0) until someone reaches it; ↩ Undo this win brings both back.
+- **Teams**: whoever's playing (with Winner Stays, the line too) is split into as many teams as there are pairs - A, B, C... in turn (four players: A, B, A, B; a player's 🏷️ team name doesn't pair anyone). With three teams or more at a two-player game, **Winner Stays for teams**: two teams at the table, the losing team goes to the back of the line and the next team comes in (the streak and "Next up" on the board, 15 Ball Rotation can still have every team at the table with Winner Stays off). **Each pair is a team of its own**: its wins are kept under its players - change partners (Rotating Teams, a sub) and the card shows that pair's own score (0 if they haven't won together yet), and theirs comes back when they play together again; the standings list every pair. One card per team, headed by its players in big type ("Bob & Luc", with "Team A" small under it) - "Bob & Luc 3 – 2 Kim & Jo" above them - with one number and one big **+**; **Credit** (or the keypad's numbers) picks who potted the winning ball, if you want to.
+- With nobody playing yet, the board offers **▶️ New game**. Players added in the Setup Wizard are Playing straight away.
+- **First launch** is one screen: two names (or Player 1 / Player 2), the game (8, 9, 10, Straight Pool, One Pocket), the race (5) and **▶️ Start** - straight to the board, with three tips the first time (+, ↩ Undo, 🎱 Game). Under it: more setups (the wizard: tournament, league, 3+ players, teams) and **Restore a backup**. No email, phone or rating is asked - a player's page has **📇 Email & phone** for later.
+
+## 🧩 Features: Basic or Full
+
+**☰ Menu › 🧩 Features** (a panel on the full page) shows only what you use - for someone who just wants to keep score without learning anything.
+
+- **🌱 Basic** (chosen with a usability test - a 62-year-old who hates computers, on a phone and a tablet): the board (names, the score, +), ↩ Undo, 👥 Players with 🎱 Winner Stays, ✏️ Fix a score, ▶️ New game, 🌙 End night (who won tonight) and 💾 Backup & Restore. No full page: ⚙️ Quick settings holds ☰ Menu, ↩ Undo, ✏️ Fix a score, ▶️ New game, 🌙 End night and 👥 Players; ☰ Menu has New game, End night, 🧩 Features, Backup and Help. No balls-left question after a win, no tips, the race in the title not typed, a tap on the big number wins nothing.
+- **🧰 Full**: everything, as the app has always been - the default, for a device already in use and (for now) for a new one too.
+- **A box per feature** (35), in six groups: At the table (👥 Teams, 🎱 Winner Stays, 🔄 Game rotations, ⏱️ Shot clock, ⏰ Timed session, 🧪 Practice, 🎯 Breaks, fouls & innings, ⚪ Balls left, ✏️ Fix a score, 🏁 Race extras - Stop a race early, two races at once, 🎛️ Game settings - 🎱 Current game settings, the race typed in the title, more games on the first screen, ➕ Board extras - number-pad numbers, ⇄, the game clock, the race-won details, a tap on the score winning the rack), Scores & stats (📋 Standings, 🕘 Recent games, 🔢 Ratings, 🏆 Leaderboard, 📈 History graphs, 📊 All players & player pages), Reports (📝 Day report, 🌙 End night, 🧊 The night in 3D, 🤖 AI take), Tournaments & leagues (🏆 Tournaments, 🏅 Leagues, ☁️ Challonge, 🎯 Multi tables), Camera, video & voice (📷 Camera, 🎬 Recording & cues, 🎤 Voice Control, 🔊 Audio Score), People & data (📇 Contact sheet, 🧙 Game setup wizard, 💾 Backup & Restore, 🔍 The full page, 🎨 Theme, language & sounds, 💡 Tips). Changing a box after picking Basic or Full makes it **✏️ Custom**.
+- **Off means hidden, never deleted**: a feature's buttons, panels, ☰ Menu and ⚙️ Quick settings items, help lines, keys ("/" "*" for cues, 7 / 8 / 0 for the camera, "." to talk) and voice sentences go; its data stays exactly as it was, and switching it on again brings it all back. A hidden camera isn't started; a hidden Audio Score doesn't speak.
+- **A session switch that's on stays on the screen** until it's turned off (Teams, Winner Stays, a rotation, the shot clock, a timed session, Practice, breaks & fouls) - so hiding never strands one; its box says "On in this session".
+- This device's own choice, like the theme, and kept in a backup with it. In `js/app.js`, `BASIC_FOR_NEW_VISITORS` (one line, near the top) makes a new visitor start on Basic.
 
 ## Backup, import/export & data safety
 
@@ -209,7 +303,16 @@ Everything lives in the browser's local storage on that one device — there's n
 
 ## Data & privacy
 
-All data — players, stats, rotations, tournaments, everything — stays in the browser's local storage on the device you're using. Nothing is sent to a server. Clearing your browser's site data for this page, or switching devices/browsers, starts fresh unless you've exported and imported a backup first.
+All data — players, stats, rotations, tournaments, everything — stays in the browser's storage on the device you're using; there's no account and no cloud of ours. A few things do leave the device, and only when you use them:
+
+- **🎤 Voice commands** use the browser's own speech recognition, which sends what you say to Apple (Safari) or Google (Chrome) to be turned into text.
+- **The camera** (shots, cue sticks, balls) runs on the device, or on your own computer's server on your own Wi-Fi. It doesn't tell who anyone is and keeps nothing about anyone (player recognition and its appearance samples were removed on 2026-12-10). The empty-room photo and the table's calibration stay on the device.
+- **Recordings** stay on the device (or your computer) until you save or share them. Sound is off unless you turn it on, and the first recording on a device asks you to tell everyone at the table — with a printable "Camera in use" sign.
+- **Your computer's server** (the desktop app) only answers devices paired with the code it shows — see `server/README.md`.
+- **📊 Usage tracking** sends which buttons, screens and settings get used, and which games are played, to the app's Google Analytics — never names, scores, notes or anything typed. **Backup & Restore › 📊 Usage tracking › Turn off** stops it on a device. See `docs/usage-tracking.md`.
+- **Sharing a report, Google Drive, Challonge and FargoRate** send what you choose to share to those services. A report's attached backup (off unless you turn it on) leaves out contacts, camera data and photos.
+
+Clearing your browser's site data for this page, or switching devices/browsers, starts fresh unless you've exported and imported a backup first.
 
 ## Running it
 
@@ -217,8 +320,8 @@ This is a static site — no build step or dependencies.
 
 - **Locally:** open `index.html` in a browser, or serve the folder (e.g. `python3 -m http.server`) and visit it.
 - **Online:** enable GitHub Pages for this repo (Settings → Pages → deploy from the `main` branch) and it's live at `https://<username>.github.io/Pool-master-counter/`.
-- **Desktop app (no setup):** for the "Multi Tables" feature (formerly "Group Session") (a second phone on the same WiFi joining a live scoring session) and camera-based player recognition (see `server/README.md` for both), download a portable, zero-install binary from [Pool-master-counter-releases](https://github.com/lucas1313-git/Pool-master-counter-releases/releases/tag/desktop-latest) — no git, no Node, no terminal. It also generates its own HTTPS certificate automatically on first launch, so the camera page works with no mkcert/cert setup either. These are built by `installer/` (a self-contained subdirectory, same pattern as `server/`) whenever the `release` branch (below) is pushed, so `main`'s own dependency-free footprint described above is unaffected. Published to that separate public repo, not this one, so the download links keep working while this repo is private.
-- **Camera-based player recognition (optional, LAN-only):** a phone mounted over the table can recognize who's approaching and hint the tablet's keypad selection, running the relay server above with HTTPS enabled — see `server/README.md`'s own section for setup, enrollment, and mounting the phone.
+- **Desktop app (no setup):** for the "Multi Tables" feature (formerly "Group Session") (a second phone on the same WiFi joining a live scoring session) and the camera on a separate phone (see `server/README.md` for both), download a portable, zero-install binary from [Pool-master-counter-releases](https://github.com/lucas1313-git/Pool-master-counter-releases/releases/tag/desktop-latest) — no git, no Node, no terminal. It also generates its own HTTPS certificate automatically on first launch, so the camera page works with no mkcert/cert setup either. These are built by `installer/` (a self-contained subdirectory, same pattern as `server/`) whenever the `release` branch (below) is pushed, so `main`'s own dependency-free footprint described above is unaffected. Published to that separate public repo, not this one, so the download links keep working while this repo is private.
+- **The camera (optional, LAN-only):** a phone mounted over the table watches the shots, the cue sticks and the balls (Straight Pool credits, the recordings' winning shots and 🎥 Follow the shooter) - it doesn't tell who anyone is - running the relay server above with HTTPS enabled; see `server/README.md`'s own section for setup and mounting the phone.
 
 Three other branches exist alongside `main`:
 
@@ -238,4 +341,4 @@ Coverage includes cold boot, scoreboard scoring/win-detection/undo/the milestone
 - `css/style.css` — responsive, touch-friendly styling, theme colors, and layout for every panel and overlay
 - `js/app.js` — all app state, localStorage persistence, sound synthesis, and UI logic (single IIFE, no framework)
 - `docs/screenshots/` — the screenshots used in this README
-- `players/`, `settings/`, `stats/` — legacy data files from an earlier version of the app that stored data as JSON committed to the repo; kept only so a device's first launch can migrate that history into local storage. The app never writes to these directories anymore.
+- `settings/` — a legacy data file from an earlier version of the app that stored data as JSON committed to the repo. The app never writes to it. (The old `players/` and `stats/` - early players' stats - were removed on 2026-10-30; nothing reads them.)

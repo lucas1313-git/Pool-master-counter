@@ -6,8 +6,9 @@
 //   be - the plan must find the scale from the table, the floor, the cabinet where it is and as
 //   tall as it is, the far walls, the camera.
 // - People: synthetic walkers (3D bodies projected through the same camera, fed to the real
-//   detection loop through PMCCueDebug.posesOverride) - their spot on the map, who they are,
-//   where someone who walked out of view could be, and the SVG with every debugging id.
+//   detection loop through PMCCueDebug.posesOverride) - their spot on the map, each a nameless
+//   track of their own (w1, w2... - no names since player recognition went, 2026-12-10), where
+//   someone who walked out of view could be, and the SVG with every debugging id.
 // usage: node tests/probe_room_map.js http://localhost:4237/ [screenshot.png]
 // against a test server (`HOME=tests/tmphome PORT=4237 node server/server.js`).
 const puppeteer = require("puppeteer-core");
@@ -128,7 +129,7 @@ function bodyPose(cam, x, y) {
   page.on("console", (m) => { const t = m.text(); if (/\[PMC (room map|paths)\]/.test(t)) logs.push(t); });
   page.on("pageerror", (e) => logs.push("PAGE ERROR " + e.message));
   await page.goto(BASE + "manifest.json");
-  await page.evaluate(() => { localStorage.clear(); localStorage.setItem("pmc-camera-wizard-done", "1"); });
+  await page.evaluate(() => { localStorage.clear(); localStorage.setItem("pmc-camera-wizard-done", "1"); localStorage.setItem("pmc-camera-settings", JSON.stringify({ labsEnabled: true })); }); // (the Room map is in Labs)
   await page.goto(BASE + "camera.html?embedded=1", { waitUntil: "networkidle2" });
   await page.waitForFunction(() => document.getElementById("video").videoWidth > 0, { timeout: 60000, polling: 100 });
   const { W, H } = await page.evaluate(() => ({ W: document.getElementById("video").videoWidth, H: document.getElementById("video").videoHeight }));
@@ -189,14 +190,8 @@ function bodyPose(cam, x, y) {
   check("the far walls, and open floor left open", farWall > 10 && sideWall > 10 && openFloor === 0, "far wall " + farWall + " squares, side wall " + sideWall + ", open floor " + openFloor + " (" + plan.objects.length + " things)");
 
   // ---- 3: people ----
-  await page.evaluate((p) => {
-    // two players with samples (any samples - names come from the walking paths here)
-    const d = () => Array.from({ length: 208 }, (_, i) => (i === 3 ? 1 : 0));
-    const st = { alice: { displayName: "Alice", descriptors: [d(), d(), d()], info: [null, null, null] }, bob: { displayName: "Bob", descriptors: [d(), d(), d()], info: [null, null, null] } };
-    localStorage.setItem("pmc-camera-local-enrollments", JSON.stringify(st));
-  }, plan);
   await page.reload({ waitUntil: "networkidle2" });
-  await page.waitForFunction(() => document.getElementById("video").videoWidth > 0 && window.PMCRoomMapDebug.cameraModel() && Object.keys(window.PMCCameraDebug.getEnrollments()).length === 2, { timeout: 60000, polling: 100 });
+  await page.waitForFunction(() => document.getElementById("video").videoWidth > 0 && window.PMCRoomMapDebug.cameraModel(), { timeout: 60000, polling: 100 });
   await page.evaluate(() => {
     window.__people = []; window.__poses = []; window.__ticks = 0; window.__truth = {};
     window.PMCCueDebug.posesOverride = function () {
@@ -237,19 +232,15 @@ function bodyPose(cam, x, y) {
   await page.evaluate(() => { window.__people[0].vx = 0; });
   await looks(6);
   const ida = await pathOf(0), idb = await pathOf(1);
-  await page.evaluate((a, b) => {
-    const paths = window.PMCCueDebug.getWalkingPaths();
-    paths.find((p) => p.id === a).name = "Alice";
-    paths.find((p) => p.id === b).name = "Bob";
-  }, ida, idb);
   await looks(4);
-  let st = await page.evaluate((a, b) => { const t = window.PMCRoomMapDebug.tracks(); return { a: t[a] && { pos: t[a].pos, probs: t[a].probs, points: t[a].points.length }, b: t[b] && { pos: t[b].pos, probs: t[b].probs } }; }, ida, idb);
+  let st = await page.evaluate((a, b) => { const t = window.PMCRoomMapDebug.tracks(); return { a: t[a] && { pos: t[a].pos, keys: Object.keys(t[a]), points: t[a].points.length }, b: t[b] && { pos: t[b].pos } }; }, ida, idb);
   const alice = await page.evaluate(() => window.__people[0]);
   check("Alice on the map where she stands", st.a && Math.hypot(st.a.pos.x - alice.x, st.a.pos.y - alice.y) < 3, st.a ? "(" + st.a.pos.x.toFixed(1) + ", " + st.a.pos.y.toFixed(1) + ") vs (" + alice.x.toFixed(1) + ", " + alice.y.toFixed(1) + ")" : "no track");
   check("Bob too", st.b && Math.hypot(st.b.pos.x - 150, st.b.pos.y - 60) < 3, st.b ? "(" + st.b.pos.x.toFixed(1) + ", " + st.b.pos.y.toFixed(1) + ")" : "no track");
   check("the way Alice walked is kept", st.a && st.a.points >= 8, st.a && st.a.points + " points");
-  check("who is who: each path's name, nobody twice", st.a.probs.Alice >= 0.6 && st.b.probs.Bob >= 0.6 && st.a.probs.Bob < 0.2 && st.b.probs.Alice < 0.2,
-    "track " + ida + ": " + JSON.stringify(Object.fromEntries(Object.entries(st.a.probs).map(([k, v]) => [k, +v.toFixed(2)]))) + ", track " + idb + ": " + JSON.stringify(Object.fromEntries(Object.entries(st.b.probs).map(([k, v]) => [k, +v.toFixed(2)]))));
+  const named = await page.evaluate(() => window.PMCCueDebug.getWalkingPaths().filter((p) => "name" in p).length);
+  check("each person a track of their own (w1, w2...), with no name and no odds on it", /^w\d+$/.test(ida) && /^w\d+$/.test(idb) && ida !== idb && !st.a.keys.some((k) => /probs|evidence|pathName|top/.test(k)) && named === 0,
+    ida + " / " + idb + " - " + st.a.keys.join(","));
 
   // Bob walks off out of the picture (towards the camera's right edge)
   await page.evaluate(() => { const b = window.__people[1]; b.vx = 5; b.vy = -12; });
@@ -259,10 +250,10 @@ function bodyPose(cam, x, y) {
   await looks(10);
   await page.evaluate(() => document.getElementById("tabRoomMap").click());
   await new Promise((r) => setTimeout(r, 400));
-  const bobGhost = await page.evaluate(() => { const p = window.PMCRoomMapDebug.players().bob; return p && { inView: p.inView, last: p.last }; });
+  const bobGhost = await page.evaluate((b) => { const t = window.PMCRoomMapDebug.tracks()[b]; return t && { live: t.live, last: t.pos }; }, idb);
   const svg1 = await page.evaluate(() => document.getElementById("roomMapSvg").innerHTML);
-  check("Bob out of view: last seen where he left, a zone of where he could be", bobGhost && bobGhost.inView < 0.5 && bobGhost.last && Math.hypot(bobGhost.last.x - goneAt.x, bobGhost.last.y - goneAt.y) < 25 && /Bob - out of view \d+s/.test(svg1),
-    bobGhost ? "last (" + bobGhost.last.x.toFixed(0) + ", " + bobGhost.last.y.toFixed(0) + "), left the picture near (" + goneAt.x.toFixed(0) + ", " + goneAt.y.toFixed(0) + "), in view " + bobGhost.inView.toFixed(2) : "none");
+  check("Bob out of view: last seen where he left, a zone of where he could be", bobGhost && !bobGhost.live && bobGhost.last && Math.hypot(bobGhost.last.x - goneAt.x, bobGhost.last.y - goneAt.y) < 25 && new RegExp(idb + " - out of view \\d+s").test(svg1),
+    bobGhost ? "last (" + bobGhost.last.x.toFixed(0) + ", " + bobGhost.last.y.toFixed(0) + "), left the picture near (" + goneAt.x.toFixed(0) + ", " + goneAt.y.toFixed(0) + "), live " + bobGhost.live : "none");
   check("the zone leaves out what the camera sees", /mask="url\(#rmOutOfView\)"/.test(svg1) && /<mask id="rmOutOfView"/.test(svg1), (svg1.match(/>[^<]*out of view[^<]*</g) || []).join(" ") + " | " + svg1.length + " chars: " + (svg1.match(/<text[^>]*>[^<]*<\/text>/g) || []).map((t) => t.replace(/<[^>]+>/g, "")).join(" / ").slice(0, 400));
 
   if (SHOT) await (await page.$("#roomMapPanel")).screenshot({ path: SHOT.replace(/\.png$/, "-out-of-view.png") });
@@ -271,29 +262,41 @@ function bodyPose(cam, x, y) {
   await page.evaluate((p) => window.PMCRoomMapDebug.setPlan(p), plan);
   await page.evaluate(() => window.PMCRoomMapDebug.render());
   const svg2 = await page.evaluate(() => document.getElementById("roomMapSvg").innerHTML);
-  const ids = { table: /T {2}100×50in/.test(svg2), cam: /CAM {2}8\.0 ft up/.test(svg2), fov: />FOV</.test(svg2), objects: /class="rm-obj [a-z]+"/.test(svg2) && />o1 \d+in</.test(svg2), paths: new RegExp(">Alice {2}" + ida + "<").test(svg2), odds: /Alice \d+%/.test(svg2) };
-  check("the map shows T, CAM, FOV, o1.., the walking path ids and the odds", Object.values(ids).every(Boolean), JSON.stringify(ids));
+  const ids = { table: /T {2}100×50in/.test(svg2), cam: /CAM {2}8\.0 ft up/.test(svg2), fov: />FOV</.test(svg2), objects: /class="rm-obj [a-z]+"/.test(svg2) && />o1 \d+in</.test(svg2), paths: new RegExp(">" + ida + "<").test(svg2), noOdds: !/\d+%</.test(svg2) };
+  check("the map shows T, CAM, FOV, o1.., the walking path ids - and no names or odds", Object.values(ids).every(Boolean), JSON.stringify(ids));
   const people = await page.evaluate(() => document.getElementById("roomMapPeople").textContent);
-  check("the list below: tracks and players", new RegExp(ida).test(people) && /Bob.*out of view/.test(people), people.slice(0, 160));
+  check("the list below: the tracks, Bob's lost", new RegExp(ida + ".*in view").test(people) && new RegExp(idb + ".*lost \\d+s").test(people) && !/Who|Player/.test(people), people.slice(0, 200));
 
   // Bob walks back in along the way he left: the same walking path, in view again
   await page.evaluate(() => { const b = window.__people[1]; b.hidden = false; b.x -= 5 * 2; b.y += 12 * 2; b.vx = -5; b.vy = 12; });
   await page.waitForFunction(() => window.__poses.some((q) => q.who === 1), { timeout: 30000, polling: 50 });
   await page.evaluate(() => { const b = window.__people[1]; b.vx = 0; b.vy = 0; });
   await looks(6);
-  const back = await page.evaluate(() => { const p = window.PMCRoomMapDebug.players().bob; return { id: (window.__poses.find((q) => q.who === 1) || {}).id, inView: p.inView }; });
-  check("Bob back in view on his path: same track, in view", back.id === idb && back.inView >= 0.5, back.id + " (was " + idb + "), in view " + back.inView.toFixed(2));
+  const back = await page.evaluate((b) => { const t = window.PMCRoomMapDebug.tracks()[b]; return { id: (window.__poses.find((q) => q.who === 1) || {}).id, live: !!(t && t.live) }; }, idb);
+  check("Bob back in view on his path: same track, in view", back.id === idb && back.live, back.id + " (was " + idb + "), live " + back.live);
 
   // time spent, then the picture
   await page.evaluate(() => { document.getElementById("roomMapOpt-dwell").click(); });
   await new Promise((r) => setTimeout(r, 400));
-  const dwell = await page.evaluate(() => /s here<\/title>/.test(document.getElementById("roomMapSvg").innerHTML));
-  check("time spent squares", dwell);
+  const dwell = await page.evaluate(() => /s spent here<\/title>/.test(document.getElementById("roomMapSvg").innerHTML) && Object.keys(window.PMCRoomMapDebug.dwell()).length > 0);
+  check("time spent squares (everyone together)", dwell);
   if (SHOT) {
     const el = await page.$("#roomMapPanel");
     await el.screenshot({ path: SHOT });
     console.log("screenshot: " + SHOT);
   }
+  // where someone out of view could be, by itself (was probe_out_of_view.js's, whose named tags went
+  // with player recognition, 2026-12-10)
+  const z = await page.evaluate(() => {
+    const fov = [{ x: -100, y: -100 }, { x: 200, y: -100 }, { x: 200, y: 150 }, { x: -100, y: 150 }];
+    const now = Date.now();
+    const going = window.PMCRoomMapDebug.mapZone({ x: 150, y: 20, at: now - 60000, v: { x: 40, y: 0 } }, now, false, fov);
+    const still = window.PMCRoomMapDebug.mapZone({ x: 150, y: 20, at: now - 3000, v: { x: 0, y: 0 } }, now, false, fov);
+    return { going, goingOut: !window.PMCRoomMapDebug.pointInPolygon(going, fov), still, stillOut: !window.PMCRoomMapDebug.pointInPolygon(still, fov) };
+  });
+  check("out of view: the zone sits just out of the camera's sight, the way they went", z.goingOut && z.going.x > 200 && z.going.x < 240 && Math.abs(z.going.y - 20) < 1, JSON.stringify(z.going));
+  check("...its circle stops growing at 5 ft", z.going.r === 60, String(z.going.r));
+  check("...standing still when lost: pushed out of sight away from the table", z.stillOut, JSON.stringify(z.still));
   check("no page errors", !logs.some((l) => /PAGE ERROR/.test(l)), logs.filter((l) => /PAGE ERROR/.test(l)).join(" | "));
   await browser.close();
   const failed = results.filter((r) => !r.ok).length;

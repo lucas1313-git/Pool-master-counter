@@ -10,7 +10,7 @@ var path = require("path");
 
 var REPO_ROOT = path.resolve(__dirname, "..");
 var STATIC_ROOTS = ["css", "js", "languages", "icons", "camera"];
-var STATIC_FILES = ["index.html", "manifest.json", "camera.html"];
+var STATIC_FILES = ["index.html", "manifest.json", "camera.html", "record.html", "cues.html", "overlay.html", "follow.html", "sw.js"];
 
 var assets = {};
 
@@ -21,6 +21,10 @@ function addFile(repoRelativePath) {
   var key = repoRelativePath.split(path.sep).join("/");
   assets[key] = abs;
 }
+
+// (2026-12-10: a paid build, PMC_PAID_BUILD=1, used to leave OSNet out - its
+// weights' training data was research / non-commercial only. OSNet went with
+// player recognition, so every build carries the same files.)
 
 function walk(dirRelativePath) {
   var absDir = path.join(REPO_ROOT, dirRelativePath);

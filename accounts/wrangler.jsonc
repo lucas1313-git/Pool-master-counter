@@ -1,0 +1,66 @@
+// Pool Master Counter accounts API on Cloudflare Workers + D1. Separate from the site's Worker
+// (the repo-root wrangler.jsonc, "pool-master-counter-release"); deployed 2026-12-06 with `npx wrangler deploy`.
+// Deploy steps (for the owner to approve) are in README.md "Deploying to Cloudflare (later)".
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "pool-master-counter-accounts",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-01",
+  // node:crypto (scrypt for passwords, SHA-256, random bytes) and node:buffer.
+  "compatibility_flags": ["nodejs_compat"],
+
+  // Planned: same origin as the pages, so the session cookie is first-party. A route Worker runs in
+  // front of the site's Custom Domain Worker, which stays the origin for every other path.
+  "routes": [
+    { "pattern": "poolmastercounter.com/api/account/*", "zone_name": "poolmastercounter.com" }
+  ],
+  // (only there - not on the public workers.dev address)
+  "workers_dev": false,
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "pool-master-counter-accounts",
+      // (created 2026-12-06 on the owner's account)
+      "database_id": "3b9fd116-4ba0-40d0-b9ef-bdf531d67624",
+      "migrations_dir": "migrations"
+    }
+  ],
+
+  // Cloudflare Email Sending (the domain must be onboarded first; see README). Under `wrangler dev`
+  // it is simulated: messages are printed and saved locally, nothing is sent.
+  "send_email": [{ "name": "EMAIL" }],
+
+  // Not secret. Secrets (PASSWORD_PEPPER, TURNSTILE_SECRET, ...) go in with `wrangler secret put`,
+  // and in .dev.vars for local runs (see .dev.vars.example).
+  "vars": {
+    "ENVIRONMENT": "production",
+    "APP_ORIGIN": "https://poolmastercounter.com",
+    "ALLOWED_ORIGINS": "https://poolmastercounter.com",
+    "EMAIL_FROM": "no-reply@poolmastercounter.com",
+    "EMAIL_FROM_NAME": "Pool Master Counter",
+    // Cloudflare Turnstile on sign-up, forgot and "send the link again" (its secret: wrangler secret put TURNSTILE_SECRET)
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAGin2KnmS8uVLMZh",
+    // Shared sessions ("spaces", docs/sessions-api.md). Site managers: accounts whose CONFIRMED email is
+    // listed here (comma-separated), and whose password was set once with "Forgot password" (proof the
+    // mailbox is theirs; docs/security-review-2026-12-06-spaces.md), can see and do everything on every session.
+    "ADMIN_EMAILS": "lucas1313@gmail.com",
+    // Most bytes one session's data may take (50 MiB), sessions one user may own, and the cap on all
+    // sessions together (8 GiB - a D1 database stops at 10 GB, and sign-in lives in it too).
+    "SPACE_QUOTA_BYTES": "52428800",
+    "SPACES_PER_USER": "20",
+    "SPACES_TOTAL_BYTES": "8589934592"
+  },
+
+  // Daily housekeeping: expired sessions, old reset/verification links, stale rate-limit counters; shared
+  // sessions deleted 30 days ago purged, old deletions forgotten, old requests and invitations. Hourly (2026-12-09,
+  // the end of the evening): the nights whose pool day is over closed at their 5 a.m. - wherever the Club is - and their
+  // players' "Your night at" emails and record digests sent (src/worker.ts tells the two apart by the schedule).
+  "triggers": { "crons": ["17 3 * * *", "47 * * * *"] },
+
+  // Password hashing (scrypt) takes about 0.1-0.5 s of CPU per sign-in / sign-up: more than the
+  // Workers Free plan's 10 ms. Needs the Workers Paid plan, where this limit can be raised:
+  // "limits": { "cpu_ms": 5000 },
+
+  "observability": { "enabled": true }
+}

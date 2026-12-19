@@ -9,6 +9,20 @@ const BASE = process.argv[2];
 let fails = 0;
 function check(label, ok, extra) { console.log((ok ? "PASS " : "FAIL ") + label + (extra !== undefined ? "  " + JSON.stringify(extra) : "")); if (!ok) fails++; }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// (game logs, report archive... live in IndexedDB - js/big-store.js - under the generation in use)
+const readBig = (page, name) => page.evaluate((name) => new Promise((resolve) => {
+  const gen = localStorage.getItem("poolMasterCounter.bigStoreGen.v1") || "0";
+  const req = indexedDB.open("pmc-big", 1);
+  req.onupgradeneeded = () => req.result.createObjectStore("kv");
+  req.onerror = () => resolve(null);
+  req.onsuccess = () => {
+    try {
+      const get = req.result.transaction("kv", "readonly").objectStore("kv").get(name + "@" + gen);
+      get.onsuccess = () => { resolve(get.result === undefined ? null : get.result); req.result.close(); };
+      get.onerror = () => resolve(null);
+    } catch (e) { resolve(null); }
+  };
+}), name);
 const DAY = 86400000;
 const localDate = (ms) => { const d = new Date(ms); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
 (async () => {
@@ -38,7 +52,7 @@ const localDate = (ms) => { const d = new Date(ms); return d.getFullYear() + "-"
     await page.evaluate(() => { for (let i = 0; i < 4; i++) { const b = [...document.querySelectorAll("button")].find((x) => x.offsetParent && /^(Next game|Continue|OK|Close|Got it|Start next game|Done)/i.test(x.textContent.trim()) && x.closest("[class*='overlay'],[class*='modal'],[role='dialog']")); if (b) b.click(); } });
     await sleep(500);
   };
-  const archive = () => page.evaluate(() => JSON.parse(localStorage.getItem("poolMasterCounter.reportArchive.v1") || "[]").map((e) => ({ date: e.dateStr, games: (e.games || []).reduce((n, g) => n + (/×(\d+)/.test(g.label) ? +/×(\d+)/.exec(g.label)[1] : 1), 0), notes: e.notes || null })));
+  const archive = async () => ((await readBig(page, "reportArchive")) || []).map((e) => ({ date: e.dateStr, games: (e.games || []).reduce((n, g) => n + (/×(\d+)/.test(g.label) ? +/×(\d+)/.exec(g.label)[1] : 1), 0), notes: e.notes || null }));
   const hide = () => page.evaluate(() => { Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true }); document.dispatchEvent(new Event("visibilitychange")); Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true }); });
 
   await page.goto(BASE + "manifest.json");
@@ -78,6 +92,29 @@ const localDate = (ms) => { const d = new Date(ms); return d.getFullYear() + "-"
   check("...and the 3-days-ago note on that day only", a[0].notes === "Sam on fire" && !a[1].notes && !a[2].notes, a.map((e) => e.notes));
   const rows = await page.evaluate(() => document.querySelectorAll("#report-archive-list li").length);
   check("the archive list shows them", rows === 3, rows);
+  // View an archived day, then its 📤 Share: the picture of that day is shared (it used to do nothing -
+  // an archived day had no headings, and drawing the first one threw)
+  const popupP = new Promise((resolve) => browser.once("targetcreated", (t) => resolve(t.page())));
+  await page.evaluate(() => document.querySelectorAll("#report-archive-list li")[0].querySelectorAll("button")[0].click());
+  const popup = await popupP;
+  await sleep(800);
+  const card = await popup.evaluate(() => ({
+    title: document.title,
+    hero: document.querySelector(".hero h1").textContent,
+    headings: [...document.querySelectorAll(".section h2")].map((h) => h.textContent),
+    button: document.getElementById("shareReportBtn").textContent
+  }));
+  check("the archived day's card has its title and headings", /Pool Master Counter/.test(card.title) && /Pool Master Counter/.test(card.hero) && card.headings.length >= 2 && card.headings.every(Boolean), card);
+  const shared = await popup.evaluate(async () => {
+    let got = null;
+    navigator.canShare = () => true;
+    navigator.share = (d) => { got = d.files.map((f) => ({ name: f.name, type: f.type, size: f.size })); return Promise.resolve(); };
+    document.getElementById("shareReportBtn").click();
+    await new Promise((r) => setTimeout(r, 300));
+    return got;
+  });
+  check("its 📤 Share shares that day's picture", shared && shared.length === 1 && shared[0].name === "pool-master-counter-report-" + localDate(d3) + ".png" && shared[0].type === "image/png" && shared[0].size > 5000, shared);
+  await popup.close();
   // delete one: it stays deleted
   await page.evaluate(() => { const b = document.getElementById("btn-toggle-report-archive-panel"); if (document.getElementById("report-archive-panel").classList.contains("collapsed")) b.click(); });
   await sleep(300);
@@ -99,13 +136,15 @@ const localDate = (ms) => { const d = new Date(ms); return d.getFullYear() + "-"
   await sleep(300);
   a = await archive();
   check("leaving the app saves that day's report at once", a.some((e) => e.date === localDate(y) && e.games === 1), a);
-  // today: a game, leave - today's report doesn't count last night's game again
-  await at(0);
+  // today: a game, leave - today's report doesn't count last night's game again (played at noon:
+  // run between midnight and 5 a.m., "now" would still be last night's pool day)
+  const noon = new Date(now); noon.setHours(12, 0, 0, 0);
+  await at(noon.getTime() - now);
   await win("Sam");
   await hide();
   await sleep(300);
   a = await archive();
-  const today = a.find((e) => e.date === localDate(now));
+  const today = a.find((e) => e.date === localDate(noon.getTime()));
   check("today's report: only today's game (last night's isn't counted again)", today && today.games === 1, a);
   check("no page errors", errors.length === 0, errors);
   console.log(fails ? "ARCHIVE_FAIL (" + fails + ")" : "ARCHIVE_OK");

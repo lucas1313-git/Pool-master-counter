@@ -49,45 +49,66 @@ Session" page in the app once you open it through this server (not a
 plain `file://` or other static server - hosting only works when the app
 is being served by this relay).
 
-LAN-only, no login, no encryption - meant for a trusted local network
-(e.g. the WiFi at a pool hall), not the public internet. Don't port-forward
-this.
+LAN-only, no encryption on plain http - meant for a local network (e.g. the
+WiFi at a pool hall), not the public internet. Don't port-forward this.
 
-## Camera-based player recognition
+### Pairing devices
 
-An optional add-on: a phone mounted over the table watches for players
-approaching and tells the scoreboard who's up, via the same relay server.
-Group Session works fine without any of this.
+Anyone can reach the server on the WiFi, so it only answers devices paired
+with it (`pairing.js`): every `/api/...`, `/voice` and WebSocket request
+from an unpaired device gets `401`. The app's pages themselves stay open,
+so a new device can show the pairing screen.
+
+- **This computer** never needs pairing (a request from the machine itself,
+  not set off by some other website).
+- **A phone or tablet**: open the scoreboard on it and type the 6-digit code
+  shown on the computer under **📱 Paired devices** (also printed in the
+  console at start-up) - or scan that panel's QR code, or the Multi Tables
+  join QR, or the camera setup QR, which carry the code. Each code works
+  for 30 minutes; a paired device stays paired (a cookie). The panel lists
+  paired devices and forgets one, or all.
+- **The Siri Shortcut and the iPad camera app** can't type a code: they use
+  the address the panel shows (`...?device=<key>`) - for Siri, the 🎤 voice
+  sheet's steps already include it; for the iPad camera app, type it as the
+  scoreboard's address. `/voice` is POST-only.
+- Paired devices are kept in `~/.pool-master-counter/paired-devices.json`.
+
+## The camera (shots, cue sticks, balls)
+
+An optional add-on: a phone mounted over the table watches the players'
+bodies, the cue sticks and the balls, and tells the scoreboard when a
+shot is played, which balls went in (Straight Pool), and where the
+shooter is for the recordings - via the same relay server. Group Session
+works fine without any of this.
+
+**It doesn't tell who anyone is** (2026-12-10: player recognition -
+enrolling players, appearance samples, naming the shooter - was removed:
+"not accurate enough for being used"). Whose shot it is comes from the
+scoreboard: the player selected on its number pad or card, else whose
+turn its event bar says it is.
 
 **The easiest way to set this up is the in-app wizards, not the manual
-steps below** - once the relay is running, tap "🧙 Set Up Camera" in the
-tablet's Settings → Players panel for a guided link/QR code to the second
-phone, and that phone's own `camera.html` walks through the rest (camera
-permission, table calibration, enrollment, mounting) on its own first
-visit, or anytime via "🧙 Re-run Setup Wizard" in its Settings panel. The
-rest of this section is the manual/reference version of the same steps,
-useful if you want to understand what the wizards are actually doing or
-need to do one of them outside the guided flow.
+steps below** - once the relay is running, tap "📷 Set Up Camera" for a
+guided link/QR code to the second phone, and that phone's own
+`camera.html` walks through the rest (camera permission, table
+calibration, mounting) on its own first visit, or anytime via
+"🧙 Re-run Setup Wizard" in its Settings panel. The rest of this section
+is the manual/reference version of the same steps, useful if you want to
+understand what the wizards are actually doing or need to do one of them
+outside the guided flow.
 
-**This identifies players by clothing/body appearance and a "bent over the
-table" stance, not faces** - at a real table, a player's face usually
-isn't visible to a camera mounted to watch the table, even on approach.
 Pose detection runs entirely in the phone's browser via
 [`@tensorflow-models/pose-detection`](https://github.com/tensorflow/tfjs-models/tree/master/pose-detection)
 (MoveNet) and [`@tensorflow/tfjs`](https://github.com/tensorflow/tfjs)
 (Apache 2.0, vendored under `camera/` - see `camera/tfjs.LICENSE.txt`),
 loading its own model weights from `camera/models/`. Nothing leaves the
-LAN - the relay only ever sees small arrays of numbers (color-histogram
-"descriptors"), never images.
+LAN, and the relay only ever sees events, counts and boxes - never
+images (except the remote view's and remote calibration's small stills,
+on request) and never anything about who someone is.
 
-**Be realistic about what this is**: a coarse heuristic, not a precise
-system. It confuses two players in very similar clothing, it only
-recognizes *today's* outfit (clothing isn't a stable identity signal the
-way a face would be - re-enrollment is a normal start-of-session step, not
-a bug), and several thresholds need tuning on-site against the debug
-overlay before it's reliable at your actual table and lighting. It will
-never be as reliable as face recognition would have been if that had
-been usable here.
+**Be realistic about what this is**: a heuristic, not a precise system.
+Several thresholds need tuning on-site against the debug overlay before
+it's reliable at your actual table and lighting.
 
 ### HTTPS setup (required for the camera page)
 
@@ -177,79 +198,34 @@ Either way, this gives the camera real measurements, so "is this person
 close enough to the table to be shooting" becomes an actual calibrated
 distance from the rails rather than a guessed pixel threshold - and it
 works correctly from every side of the table, not just whichever one is
-closest to the camera. Saved to this phone's own storage; survives
-"Clear all enrollments" below. Skipping this entirely is fine too -
-recognition still runs, just without that distance check (it always
-passes) and without side-coverage tracking (see below).
+closest to the camera. Saved to this phone's own storage. The cue
+sticks, the balls, the pockets and the recordings' winning shots all
+need it; without it the camera only sees people bend over.
 
-### Enrolling and recognizing players
+### Watching the table
 
 Once HTTPS is running, open `https://<lan-ip>:<port>/camera.html` in
 Safari **on the phone that will watch the table** (not the tablet
 running the scoreboard). It needs camera permission the first time.
 
-- **Enroll a player, at the start of each session**: either tap the
-  "Enroll" tab, type the player's name **exactly as it appears on the
-  tablet** (matched case-insensitively, so "Alice"/"alice" are the same
-  person - but two *different* players sharing one name will collide,
-  and two players in very similar clothing may be confused for each
-  other, since this identifies clothing, not faces), then tap "Capture 8
-  samples" and stand normally facing the camera for a few seconds - *or
-  just skip straight to playing*, see the next point. Re-running capture
-  for the same name replaces their enrollment from scratch; deleting is a
-  tap-twice-to-confirm button next to their name in the same list.
-- **Or let normal play enroll players for you**: every time the operator
-  scores a real point on the tablet (not a foul/undo/correction - only a
-  genuine +1 counts), that confirms who the camera's current candidate
-  appearance belongs to, automatically - no separate enrollment ritual
-  needed at all. This only works for individual/teams games, not
-  tournament mode, in this version. **Have each player take their first
-  few shots from a different side of the table** - the Enroll tab shows
-  "N/4 sides" per player (once the Table tab is calibrated) and an overall
-  "still bootstrapping" vs. "ready" status, so you can see when everyone
-  has enough coverage to rely on. This supplements manual enrollment, it
-  doesn't replace it - do either, or both.
-- **Start a new session**: tap "Clear all (new session)" at the bottom of
-  the Enroll tab before re-enrolling everyone (manually or by play). Do
-  this every time players' clothes have changed since the last time this
-  was set up - typically every day - since a color-based appearance match
-  from yesterday's outfit won't match today's.
-- **Recognize**: switch to the "Recognize" tab (the default) and mount
-  the phone - see below. It identifies a player while they're upright and
-  approaching, then confirms the actual event only once they're also bent
-  over in a shooting stance (not just standing nearby) - both signals
-  come from the same on-device pose detection. Every confident recognition
-  also quietly adds that frame to the player's stored samples, so accuracy
-  keeps improving over the course of a session; nothing further to do.
-- **Settings** (gear panel at the bottom): appearance match distance, the
-  bent-over angle thresholds (two values, for stability - stance has to
-  clearly commit to bending before it counts, and clearly commit back to
-  upright before it resets), consecutive-frame and debounce timing, and
-  the max distance from the rail (needs the Table tab calibrated to mean
-  anything). All of this needs **on-site tuning** - watch the debug
-  overlay (draws the detected body box, stance, angle, and best-guess
-  match/distance) while adjusting, don't trust the shipped defaults as
-  final. These live in *this phone's own browser storage* - first launch
-  pre-fills match distance/debounce from whatever the tablet has
-  configured in its own camera settings (fetched once over the relay),
-  but any change you make here afterwards takes over.
-- **Known rough edges**: with only one person tracked at a time, the
-  moment players swap turns (the outgoing player still near the table
-  while the incoming one approaches) is the single most likely time for a
-  mismatch - there's no fix for this short of tracking multiple people at
-  once, which this doesn't do yet. If the camera never gets a confident
-  upright identification before someone bends over (bad lighting, standing
-  side-on), it falls back to matching the bent-over frame itself at a
-  stricter threshold rather than guessing wildly - expect this fallback
-  path to be the least reliable one. Auto-enrollment-from-scoring never
-  fires during tournament mode (it hooks the regular scoring function,
-  which tournament mode doesn't use) - enroll those players manually.
-- Nothing recognized here ever auto-confirms blindly on the tablet: a
-  camera match only switches the keypad's selected player (same
-  feedback as pressing their number on the physical keypad) when no
-  overlay - a win celebration, a settings dialog, etc. - is currently
-  open on the tablet, and the tablet's own "📷 Camera player recognition"
-  toggle (Settings → Players) has to be on.
+- **Recognize** (the default tab) shows what the camera notices: someone
+  upright or bent over at the table, a cue over the cloth, the shots.
+  A shot is a player getting down on it (bent over, or a cue held out
+  over the cloth) until the balls are still again somewhere else; the
+  scoreboard counts it and lights the card of its own shooter.
+- **Settings** (gear panel at the bottom): the bent-over angle
+  thresholds (two values, for stability - stance has to clearly commit to
+  bending before it counts, and clearly commit back to upright before it
+  resets), the max distance from the rail (needs the Table tab
+  calibrated to mean anything), ball tracking and cue detection. All of
+  this needs **on-site tuning** - watch the debug overlay (draws the
+  detected body box, stance, angle, the walking paths and the distance
+  from the rail) while adjusting. The scoreboard's Visual Scoring >
+  ⚙️ Capture Settings shows and changes the same values.
+- A ball the camera sees pocketed (Straight Pool, ball tracking on at
+  both ends) is credited on the tablet only when no overlay - a win
+  celebration, a settings dialog, etc. - is open, and the tablet's own
+  "📷 Camera tracking" switch is on.
 
 ### Mounting the phone
 
@@ -262,7 +238,6 @@ running the scoreboard). It needs camera permission the first time.
   put the phone to sleep mid-session; at minimum, turn off Auto-Lock
   (Settings → Display & Brightness → Auto-Lock → Never) - the page's own
   Wake Lock request helps but isn't supported on every iOS version.
-- **Framing**: aim for a roughly front-on view of a player's face as
-  they approach the table, not a view of the table itself - the
-  detector needs a face, not balls. Test with the debug overlay on
-  before leaving it unattended.
+- **Framing**: aim for the whole table and the floor round it, where the
+  players stand to shoot - high, looking down, along one of the long
+  sides. Test with the debug overlay on before leaving it unattended.

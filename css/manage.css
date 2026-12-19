@@ -1,0 +1,372 @@
+/* 👥 The Club pages (manage.html: my Clubs; admin.html: the super managers') - on top of
+   css/account.css: the same dark red and gold, wider for lists, buttons big enough to tap at the table,
+   a phone's width first (16px at the sides, nothing wider than the screen). */
+main.wide { max-width: 780px; }
+@media (max-width: 480px) {
+  main.wide { padding-left: 16px; padding-right: 16px; }
+}
+.acct-top .top-links { display: flex; gap: 8px; flex-wrap: wrap; }
+h3 { margin: 0 0 10px; font-size: 1.08rem; color: var(--text); }
+.card { min-width: 0; overflow-wrap: anywhere; }
+.muted { color: var(--text-dim); }
+.small { font-size: 0.92rem; }
+.help { margin: 0 0 14px; color: var(--text-dim); font-size: 0.97rem; }
+bdi.who, b.who { font-weight: 800; color: var(--text); }
+
+/* a block inside a card (members, requests, the invite code...) */
+.block { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--border); min-width: 0; }
+.block:first-of-type { margin-top: 6px; }
+.block-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 10px; }
+.block-head h2, .block-head h3 { margin: 0; }
+
+/* lists: one row per session, member, request... */
+ul.rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+ul.rows > li {
+  display: grid; gap: 8px; min-width: 0; padding: 12px 14px; border-radius: 12px;
+  background: rgba(0, 0, 0, 0.22); border: 1px solid var(--border);
+}
+.row-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; }
+.row-title { font-size: 1.12rem; font-weight: 800; min-width: 0; overflow-wrap: anywhere; }
+.row-sub { color: var(--text-dim); font-size: 0.95rem; min-width: 0; overflow-wrap: anywhere; }
+.row-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.empty { margin: 0; color: var(--text-dim); font-style: italic; }
+button.open-row {
+  font: inherit; color: inherit; text-align: left; width: 100%; min-height: 48px; cursor: pointer;
+  display: grid; gap: 4px; padding: 12px 14px; border-radius: 12px; background: rgba(0, 0, 0, 0.22); border: 1px solid var(--border);
+}
+button.open-row:hover { border-color: var(--accent); }
+ul.rows > li.plain { padding: 0; background: none; border: 0; }
+
+/* roles and states */
+.badge.role-owner { background: rgba(232, 185, 35, 0.2); color: var(--accent); }
+.badge.role-manager { background: rgba(120, 170, 255, 0.18); color: #a9c8ff; }
+.badge.role-player { background: rgba(255, 255, 255, 0.1); color: var(--text); }
+/* 🎱 a game starter (2026-12-08) */
+.badge.role-starter { background: rgba(76, 208, 125, 0.16); color: var(--ok); }
+.badge.state-deleted, .badge.state-denied { background: rgba(255, 90, 80, 0.16); color: var(--error); }
+.badge.state-pending { background: rgba(232, 185, 35, 0.16); color: var(--accent); }
+.badge.state-approved { background: rgba(76, 208, 125, 0.16); color: var(--ok); }
+.badge.state-other { background: rgba(255, 255, 255, 0.08); color: var(--text-dim); }
+.badge { margin-top: 0; vertical-align: middle; }
+
+/* small buttons inside rows (still 44px tall for a finger) */
+button.small-btn {
+  font: inherit; font-size: 0.97rem; font-weight: 700; min-height: 44px; padding: 8px 14px; cursor: pointer;
+  border: 2px solid var(--border-strong); border-radius: 10px; background: transparent; color: var(--text);
+}
+button.small-btn:hover { border-color: var(--accent); }
+button.small-btn.go { border-color: var(--accent); background: var(--accent); color: #1a0a0a; }
+button.small-btn.go:hover { background: #ffd34d; border-color: #ffd34d; }
+button.small-btn.danger, button.secondary.danger { border-color: rgba(255, 143, 135, 0.7); color: #ffd9d5; }
+button.small-btn.danger:hover, button.secondary.danger:hover { border-color: var(--error); background: rgba(255, 90, 80, 0.12); }
+button.danger-solid {
+  font: inherit; font-size: 1.05rem; font-weight: 800; min-height: 48px; padding: 10px 18px; cursor: pointer;
+  border: 2px solid var(--error); border-radius: 10px; background: #b8322a; color: #fff;
+}
+button.danger-solid:hover { background: #d23c33; }
+button:disabled { opacity: 0.55; cursor: not-allowed; }
+button.link-btn { font: inherit; font-weight: 700; color: var(--accent); background: none; border: 0; padding: 8px 0; min-height: 44px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+
+/* small forms inside a card (create, join, invite, rename...): a field and its button side by side when there's room */
+form.inline { display: grid; gap: 12px; }
+.field select, .field textarea {
+  font: inherit; font-size: 1.1rem; width: 100%; min-height: 54px; padding: 10px 12px;
+  background: var(--field); color: var(--text); border: 2px solid var(--border-strong); border-radius: 10px;
+}
+.field select:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px rgba(232, 185, 35, 0.35); }
+.choice { display: flex; gap: 10px 18px; flex-wrap: wrap; margin: 0; padding: 0; border: 0; min-width: 0; }
+.choice legend { font-weight: 700; margin-bottom: 6px; padding: 0; }
+.choice label { display: inline-flex; gap: 8px; align-items: center; min-height: 44px; font-size: 1.02rem; cursor: pointer; }
+.choice input { width: 22px; height: 22px; accent-color: var(--accent); }
+form.inline button.primary { width: auto; min-width: 180px; justify-self: start; }
+@media (max-width: 480px) { form.inline button.primary { width: 100%; } }
+
+/* (2026-12-07, the owner: "avoid these super wide input the invite code should be right the size of the invite code
+   ... and the join button should be right beside it, same for the request to join, the email input and the button
+   should be the same minimum width size") a field as wide as what goes in it, its button beside it - on the next
+   line only when the screen is too narrow for both */
+.inline-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; min-width: 0; }
+.field .inline-row input { width: auto; flex: 0 1 auto; max-width: 100%; min-width: 0; }
+button.primary.inline { width: auto; flex: 0 0 auto; min-height: 54px; padding: 10px 16px; }
+/* the code's box: 23 characters (XXXXX-XXXXX-XXXXX-XXXXX) of a monospace font and its padding - a little
+   smaller type on a phone, so Join still fits beside it */
+.field input.code-input {
+  width: calc(23ch + 32px);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: clamp(0.9rem, 3.6vw, 1.15rem);
+  text-transform: uppercase;
+}
+.field input.code-input::placeholder { text-transform: none; }
+.field input.name-input { width: 20rem; }
+/* request an invitation: the two fields and the button the same width, side by side when there's room */
+form.same-width { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 14px; }
+form.same-width > .field { flex: 0 1 13.5rem; min-width: 0; max-width: 100%; }
+form.same-width > .field-button button.primary { min-height: 54px; }
+form.same-width > .field-button button.primary { width: 100%; }
+.check-line { display: inline-flex; gap: 10px; align-items: center; min-height: 44px; font-size: 1.02rem; cursor: pointer; }
+.check-line input { width: 22px; height: 22px; flex: 0 0 auto; accent-color: var(--accent); }
+#askedBlock { margin-top: 20px; }
+
+/* ✉️ a manager's link: who asks, as whom, the session to add them to */
+.card.landing { border-color: var(--accent); }
+.landing .asks { margin: 0 0 14px; font-size: 1.15rem; overflow-wrap: anywhere; }
+.landing .field { margin: 0 0 14px; max-width: 26rem; }
+
+/* ➕ the session's contacts to add */
+ul.contact-list { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 4px; }
+ul.contact-list .check-line { align-items: flex-start; padding: 6px 0; }
+ul.contact-list input { margin-top: 2px; }
+.contact-words { display: flex; flex-wrap: wrap; gap: 0 10px; min-width: 0; overflow-wrap: anywhere; }
+form.contacts-form { gap: 8px; }
+/* ➕ Add players: the add form (form.add-player, below), then the contacts */
+h4.sub { margin: 18px 0 6px; font-size: 1rem; }
+.contact-none, .contact-onlist { font-style: italic; }
+/* 🔎 Find a contact, ➕ add them one by one (2026-12-08, the owner: "add a find in my contact players one by one"):
+   the find box over the list - the add form's box, as wide as a name and an email; each row's ➕ Add at its end
+   (44px, like every button here), how it went under the name; a row added: no box to tick, its result in place */
+.contacts-find { margin: 0 0 12px; max-width: 26rem; }
+.contacts-find input[type="search"] { -webkit-appearance: none; appearance: none; min-height: 48px; font-size: 1.05rem; }
+.contacts-find input[type="search"]::-webkit-search-decoration { -webkit-appearance: none; }
+.contacts-find-count:empty { display: none; }
+ul.contact-list > li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; min-width: 0; padding: 2px 0; border-top: 1px solid var(--border); }
+ul.contact-list > li:first-child { border-top: 0; }
+ul.contact-list > li > .check-line { flex: 1 1 12rem; min-width: 0; }
+ul.contact-list button.contact-add { flex: 0 0 auto; margin-left: auto; }
+.contact-result { flex: 1 0 100%; margin: 0 0 6px 32px; font-weight: 700; font-size: 0.95rem; overflow-wrap: anywhere; }
+.contact-result.ok { color: var(--ok); }
+.contact-result.error { color: var(--error); }
+.contact-result.info { color: var(--accent); }
+li.contact-done > .contact-words { flex: 1 1 12rem; padding: 10px 0 2px 32px; }
+
+/* the invite code: big, spaced, easy to read out at the table */
+.code {
+  display: block; margin: 0 0 12px; padding: 14px 12px; border-radius: 12px; text-align: center;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: clamp(0.95rem, 4.6vw, 1.45rem); font-weight: 800; letter-spacing: 0.05em;
+  background: var(--field); border: 2px dashed var(--border-strong); color: var(--accent); overflow-wrap: anywhere; user-select: all;
+}
+
+/* an in-page "are you sure?" under the button that asked */
+.confirm {
+  display: grid; gap: 12px; padding: 14px; border-radius: 12px; border: 2px solid var(--error);
+  background: rgba(255, 90, 80, 0.08); min-width: 0;
+}
+.confirm.calm { border-color: var(--accent); background: rgba(232, 185, 35, 0.07); }
+.confirm p { margin: 0; font-weight: 650; }
+.confirm .row-actions button { min-width: 120px; }
+
+/* the session's top: its name, my role, the way back to the list */
+.space-head { display: grid; gap: 8px; margin-bottom: 4px; }
+.space-head h2 { margin: 0; font-size: 1.5rem; overflow-wrap: anywhere; }
+.facts { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; color: var(--text-dim); font-size: 0.97rem; }
+
+/* the activity: one line per event */
+ul.events { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+ul.events li { display: grid; gap: 2px; padding: 8px 0; border-bottom: 1px solid var(--border); min-width: 0; }
+ul.events li:last-child { border-bottom: 0; }
+ul.events time { font-size: 0.88rem; color: var(--text-dim); }
+ul.events .event-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; }
+ul.events .event-meta .link-btn { min-height: 36px; padding: 4px 0; font-size: 0.92rem; }
+/* 🔎 a run of repeats as one line ("Sam took back 79 games · show"), its lines inside, indented (finding A7) */
+ul.events li.event-group { display: block; }
+ul.events li.event-group > time { display: block; }
+ul.events li.event-group > .link-btn { min-height: 36px; padding: 4px 0; font-size: 0.92rem; }
+ul.events .event-group-lines { margin: 6px 0 0 14px; padding-left: 10px; border-left: 2px solid var(--border); }
+.activity-filters { gap: 8px 14px; margin-bottom: 10px; }
+.activity-filters label { display: inline-flex; align-items: center; gap: 6px; }
+.activity-filters select { min-height: 40px; max-width: 100%; }
+.was-name { margin-inline-start: 6px; }
+details.more > summary { cursor: pointer; font-weight: 800; color: var(--accent); min-height: 44px; display: flex; align-items: center; }
+details.more > summary::marker { color: var(--accent); }
+
+/* admin.html: its tabs */
+.tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; }
+.tabs button {
+  font: inherit; font-size: 0.98rem; font-weight: 800; min-height: 44px; padding: 8px 14px; cursor: pointer;
+  border-radius: 999px; border: 2px solid var(--border-strong); background: transparent; color: var(--text);
+}
+.tabs button[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: #1a0a0a; }
+form.search { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto; gap: 12px; align-items: end; margin: 0 0 16px; }
+form.search.two { grid-template-columns: minmax(0, 1fr) auto; }
+form.search button.secondary { min-height: 54px; }
+@media (max-width: 600px) { form.search, form.search.two { grid-template-columns: minmax(0, 1fr); } }
+.toolbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 14px; }
+.denied { text-align: center; padding: 34px 20px; }
+.denied p { margin: 0; font-size: 1.2rem; font-weight: 700; }
+
+/* (a heading or a status line the page moves the focus to - for screen readers - draws no ring) */
+[tabindex="-1"]:focus { outline: none; }
+
+/* 🏛 Clubs part 2 (docs/clubs-api.md) */
+h4 { margin: 0 0 8px; font-size: 1rem; color: var(--text); }
+/* the Club's serial number: discreet - small, dim, under its name; the list rows carry it the same way */
+.serial-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; margin: -4px 0 0; font-size: 0.88rem; color: var(--text-dim); }
+.serial { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.86rem; color: var(--text-dim); letter-spacing: 0.02em; white-space: nowrap; }
+button.link-btn.serial-copy { min-height: 36px; padding: 4px 0; font-size: 0.86rem; }
+/* 🤝 a hand-over offered to me, or waiting for the member it was offered to */
+.offer { display: grid; gap: 10px; margin: 0 0 12px; padding: 14px; border-radius: 12px; border: 2px solid var(--accent); background: rgba(232, 185, 35, 0.08); }
+.offer p { margin: 0; font-weight: 650; }
+.offer-wait { margin: 0 0 10px; padding: 10px 12px; border-radius: 10px; border-left: 4px solid var(--accent); background: rgba(232, 185, 35, 0.08); }
+/* the small forms of a Club's blocks: add a player, a new session - their fields side by side when there's room */
+.add-block { display: grid; gap: 12px; margin: 0 0 16px; }
+form.add-player, form.add-session { display: grid; gap: 10px; padding: 14px; border-radius: 12px; border: 1px dashed var(--border-strong); background: rgba(0, 0, 0, 0.14); margin: 0 0 16px; }
+.add-block form.add-player { margin: 0; }
+.fields { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-start; min-width: 0; }
+.fields > .field { flex: 1 1 12rem; min-width: 0; max-width: 100%; }
+.fields .field input, .fields .field select { min-height: 48px; font-size: 1.05rem; }
+.picker ul.rows { margin: 0; }
+.picker .row-title { font-size: 1.05rem; }
+ul.rows .contact { font-size: 0.9rem; }
+details.more.off-roster { margin-top: 12px; }
+details.more > ul.rows { margin-top: 8px; }
+form.player-edit .fields > .field, form.player-merge .field { max-width: 22rem; }
+/* 🔀 a merge (2026-12-09): both players' games, rating and Clubs in the form; "merged from ... · ↺ Un-merge" under the kept one */
+form.player-merge .merge-facts { display: grid; gap: 4px; margin: 4px 0 8px; overflow-wrap: anywhere; }
+form.player-merge .merge-fact { margin: 0; }
+.merged-from button.link-btn.unmerge { min-height: 36px; padding: 4px 0; }
+/* a session's games */
+.badge.kind { background: rgba(120, 170, 255, 0.14); color: #a9c8ff; }
+div.games { display: grid; gap: 8px; padding-top: 4px; }
+ul.games { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
+ul.games > li { display: grid; gap: 4px; padding: 10px 0; border-top: 1px solid var(--border); min-width: 0; }
+ul.games > li:first-child { border-top: 0; }
+.game-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; overflow-wrap: anywhere; }
+.game-line .score { font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; }
+ul.games > li.voided .game-line > span:first-child, ul.games > li.voided .score { text-decoration: line-through; opacity: 0.7; }
+ul.games .row-actions button { min-height: 40px; }
+/* ↩ take-backs asked for, ⏳ games waiting for the owner, 🧹 Clean up (2026-12-09) */
+.trust-box { display: grid; gap: 8px; padding: 12px 14px; margin: 0 0 16px; border-radius: 12px; border: 1px solid var(--accent); background: rgba(232, 185, 35, 0.07); min-width: 0; }
+.trust-box h4 { margin: 0; }
+.trust-box .help { margin: 0; }
+.trust-item { display: grid; gap: 4px; padding: 10px 0; border-top: 1px solid var(--border); min-width: 0; overflow-wrap: anywhere; }
+.trust-item p { margin: 0; }
+.clean-up { margin: 0 0 16px; }
+.clean-up-form { margin-top: 10px; }
+/* the Club's Leaderboard: a small table, scrolled inside its box on a narrow screen (never the page) */
+.table-wrap { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; border-radius: 10px; border: 1px solid var(--border); }
+table.board { width: 100%; border-collapse: collapse; font-size: 0.98rem; }
+table.board th, table.board td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
+table.board td:nth-child(2) { white-space: normal; overflow-wrap: anywhere; min-width: 7rem; }
+table.board th { font-size: 0.86rem; color: var(--text-dim); font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+table.board .num { text-align: right; font-variant-numeric: tabular-nums; }
+table.board tbody tr:last-child td { border-bottom: 0; }
+table.board tr.provisional td:nth-child(3) { color: var(--text-dim); }
+/* 💾 an import: where its players already play - the notice that says where it belongs, big */
+.suggest { margin: 4px 0 18px; padding: 14px 16px; border-radius: 12px; border: 2px solid var(--accent); background: rgba(232, 185, 35, 0.12); display: grid; gap: 6px; }
+.suggest p { margin: 0; }
+.suggest .first-club { font-size: 1.2rem; font-weight: 800; }
+.suggest .more-club { font-weight: 650; }
+.import-facts { margin-bottom: 10px; font-size: 1.02rem; }
+.import-target { margin-bottom: 8px; }
+.import-where { display: grid; gap: 12px; margin: 0 0 18px; max-width: 26rem; }
+ul.import-players { margin-bottom: 14px; }
+ul.import-players .field { max-width: 30rem; }
+ul.import-players .field select, .import-where select, .import-where input { min-height: 48px; font-size: 1.05rem; }
+.auto-match { margin: 0; color: var(--ok); font-weight: 650; font-size: 0.95rem; }
+.import-actions { margin-top: 6px; }
+.merge-summary { display: grid; gap: 8px; }
+.merge-summary .summary-line { font-weight: 700; }
+ul.mapping { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 18rem; overflow-y: auto; overflow-wrap: anywhere; font-weight: 500; }
+.merge-result { display: grid; gap: 6px; margin: 0 0 14px; }
+.merge-result p { margin: 0; }
+/* admin.html: the ratings check's differences, as they come */
+ul.differences { list-style: none; margin: 12px 0 0; padding: 10px 12px; display: grid; gap: 4px; border-radius: 10px; background: var(--field); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.82rem; overflow-wrap: anywhere; }
+/* (the room a Club's games take, by its serial: as discreet) */
+.serial-use { font-size: 0.82rem; color: var(--text-dim); }
+.serial-use:empty { display: none; }
+
+/* a member's role, a drop list in their row (2026-12-08) - 44px for a finger, 16px text (no zoom on focus) */
+select.role-pick {
+  font: inherit; font-size: 1rem; font-weight: 700; min-height: 44px; padding: 8px 12px; cursor: pointer;
+  border: 2px solid var(--border-strong); border-radius: 10px; background: var(--field); color: var(--text);
+}
+select.role-pick:hover, select.role-pick:focus { border-color: var(--accent); }
+
+/* 👑 🌐 All Clubs (super managers): two tabs, every Club's players with their Clubs as buttons */
+.all-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 4px; }
+.all-tabs button[aria-selected="true"] { border-color: var(--accent); color: var(--accent); }
+#allFind { font-size: 1rem; min-height: 48px; }
+.all-tools { flex-wrap: wrap; align-items: center; }
+.all-clubs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.all-clubs button.small-btn { font-size: 0.92rem; padding: 6px 10px; overflow-wrap: anywhere; text-align: start; }
+.all-pick { width: 22px; height: 22px; margin-inline-end: 8px; vertical-align: middle; accent-color: var(--accent); }
+form.all-edit { display: grid; gap: 10px; margin-top: 10px; }
+form.all-edit input { font-size: 1rem; }
+
+/* 🛡 🌐 All Clubs: a Club's ⏳ / 🚫 and 🚩 marks, 🗑 its deletion with its players, 🪦 the Graveyard (2026-12-09) */
+.all-marks { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.badge.all-flag { background: rgba(255, 90, 80, 0.14); color: var(--error); }
+form.all-delete { display: grid; gap: 10px; margin-top: 12px; padding: 12px; border: 2px solid rgba(255, 143, 135, 0.5); border-radius: 12px; }
+form.all-delete h3 { margin: 0; }
+form.all-delete h4 { margin: 8px 0 4px; font-size: 1rem; }
+.all-people-list > li { padding: 8px 10px; }
+.all-people-list .check-line { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.all-people-list .check-line input { width: 22px; height: 22px; accent-color: var(--accent); }
+.all-reason, .all-grave-names { margin: 6px 0 0; overflow-wrap: anywhere; }
+/* 🛡 the same on /admin; each 🚩 flag a line - its words with who's behind it (each a link to their Activity), 🔎 See it
+   in Activity, ✓ Looked at it - the ones looked at dimmed, shown with "Show the flags already looked at"; "Approved by
+   Sam, Dec 9 3:25 AM" (2026-12-09, the signed-in night test) */
+ul.all-flags { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 6px; }
+ul.all-flags > li.all-flag-line { display: grid; gap: 2px; padding: 6px 10px; border-radius: 10px; background: rgba(255, 90, 80, 0.08); border: 1px solid rgba(255, 90, 80, 0.3); }
+.all-flag-words { color: var(--error); font-weight: 700; overflow-wrap: anywhere; }
+.all-flag-words a.who { color: inherit; font-weight: 800; text-underline-offset: 3px; }
+ul.all-flags > li.flag-reviewed { background: rgba(255, 255, 255, 0.04); border-color: var(--border); }
+li.flag-reviewed .all-flag-words { color: var(--text-dim); }
+.all-flag-tools { gap: 4px 12px; }
+a.flag-see { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; color: var(--accent); text-underline-offset: 3px; }
+.all-trail { margin: 4px 0 0; }
+label.all-reviewed { margin: 4px 0 8px; }
+/* compact one-line roster rows (2026-12-09, the signed-in night test: "roster cards are 172 px tall"): the name and its
+   badges, the rating line and Edit… / Merge… on one line where they fit; what opens under a row takes the whole width */
+ul.rows.roster { gap: 6px; }
+ul.rows.roster > li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; padding: 6px 10px; }
+ul.rows.roster > li > .row-main { flex: 0 1 auto; }
+ul.rows.roster > li > .row-sub { flex: 1 1 10em; }
+ul.rows.roster > li > .row-actions { margin-left: auto; gap: 6px; }
+ul.rows.roster > li > .row-actions button.small-btn { min-height: 40px; }
+ul.rows.roster > li > :is(form, .confirm, .link-request, .contact, div:not(.row-main):not(.row-sub):not(.row-actions)) { flex-basis: 100%; }
+ul.rows.roster .row-title { font-size: 1.02rem; }
+/* 🎉 a new membership (E4.2) and "ask a manager" (E6.2) */
+.joined-card { margin: 0 0 14px; padding: 12px 14px; border-radius: 12px; border: 2px solid var(--accent); background: rgba(232, 185, 35, 0.12); display: grid; gap: 8px; }
+.joined-line { margin: 0; font-size: 1.12rem; font-weight: 800; }
+.not-on-roster { color: var(--accent); font-weight: 700; }
+.my-request p { margin: 0 0 6px; }
+/* 👥 Every player as a table (E8.2): compact, sortable by its headings, off-roster Clubs greyed; scrolls sideways on a phone */
+.all-filters { gap: 8px 16px; margin: 6px 0 8px; }
+.all-filter { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
+.all-table-wrap { overflow-x: auto; }
+table.all-players { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+table.all-players th, table.all-players td { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+table.all-players th { white-space: nowrap; }
+table.all-players .all-num { text-align: right; font-variant-numeric: tabular-nums; }
+table.all-players .all-name { font-weight: 800; }
+table.all-players .all-clubs .small-btn { margin: 0 4px 4px 0; min-height: 36px; }
+table.all-players .all-clubs .small-btn.off { opacity: 0.5; text-decoration: line-through; }
+table.all-players .all-contact, table.all-players .all-added { overflow-wrap: anywhere; min-width: 8em; }
+button.all-sort { font-weight: 800; color: inherit; padding: 0; min-height: 36px; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* A popup over the page (js/spaces-client.js popup): "… is not officially counted for ratings" after a 🚩 flag is changed */
+dialog.mg-popup {
+  max-width: min(460px, calc(100vw - 32px));
+  padding: 20px 22px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--panel, #241010);
+  color: var(--text);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
+}
+dialog.mg-popup::backdrop {
+  background: rgba(0, 0, 0, 0.6);
+}
+.mg-popup-title {
+  margin: 0 0 10px;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+.mg-popup-line {
+  margin: 0 0 8px;
+  color: var(--text-dim);
+}
+dialog.mg-popup .row-actions {
+  margin-top: 14px;
+}

@@ -8,6 +8,11 @@ const [BASE, OUT] = process.argv.slice(2);
 let fails = 0;
 function check(label, ok, extra) { console.log((ok ? "PASS " : "FAIL ") + label + (extra !== undefined ? "  " + JSON.stringify(extra) : "")); if (!ok) fails++; }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// The app opens on the board (Focus Mode); this probe also looks at the Players section, so 🔍 Show All once it's up.
+const showAll = async (pg) => {
+  await pg.waitForFunction(() => document.getElementById("app") && document.getElementById("app").classList.contains("focus-mode"), { timeout: 10000 });
+  await pg.evaluate(() => document.getElementById("btn-toggle-focus").click());
+};
 (async () => {
   const browser = await puppeteer.launch({ executablePath: EXE, headless: "new", defaultViewport: { width: 1280, height: 900 } });
   const page = await browser.newPage();
@@ -15,7 +20,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(BASE + "manifest.json");
   await page.evaluate(() => { localStorage.clear(); localStorage.setItem("poolMasterCounter.onboardingSeen.v1", "1"); localStorage.setItem("poolMasterCounter.migratedFromRepo.v1", "1"); });
-  await page.goto(BASE, { waitUntil: "networkidle2" });
+  await page.goto(BASE, { waitUntil: "networkidle2" }); await showAll(page);
   await sleep(600);
   await page.evaluate(async () => {
     for (const n of ["Alex", "Sam", "Kim"]) {
@@ -26,7 +31,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   });
   await sleep(500);
   const row = () => page.evaluate(() => {
-    const items = [...document.querySelectorAll(".voice-toggle-row .focus-toggle-btn, .voice-toggle-row .game-mode-toggle, .voice-toggle-row .scoreboard-queue-toggle, .voice-toggle-row .voice-toggle-btn, .voice-toggle-row .format-info-btn, .voice-toggle-row select")]
+    const items = [...document.querySelectorAll(".voice-toggle-row .focus-toggle-btn, .voice-toggle-row .game-mode-toggle, .voice-toggle-row .scoreboard-queue-toggle, .voice-toggle-row .voice-toggle-btn, .voice-toggle-row .format-info-btn, .voice-toggle-row select, .voice-toggle-row .voice-hold-btn")]
       .filter((el) => el.offsetParent !== null)
       .map((el) => { const r = el.getBoundingClientRect(); return { el: el.id || el.className.split(" ")[0], top: Math.round(r.top), mid: Math.round(r.top + r.height / 2), h: Math.round(r.height), left: Math.round(r.left), right: Math.round(r.right) }; });
     return items;

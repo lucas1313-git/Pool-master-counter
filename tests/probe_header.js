@@ -1,4 +1,4 @@
-// The header's button groups: 4 bordered groups in the asked order, the first three primary,
+// The header's button groups: 4 bordered groups in the asked order, ▶️ New game the one primary,
 // line 1 = start / events / stats, line 2 = Contact Sheet + Set Up Camera + Help, Theme, Language; renamed buttons;
 // no sideways scroll; screenshots at several widths.
 // usage: node tests/probe_header.js http://localhost:4235/ <screenshot dir>
@@ -8,6 +8,11 @@ const [BASE, OUT] = process.argv.slice(2);
 let fails = 0;
 function check(label, ok, extra) { console.log((ok ? "PASS " : "FAIL ") + label + (extra !== undefined ? "  " + JSON.stringify(extra) : "")); if (!ok) fails++; }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// The app opens on the board (Focus Mode); this probe looks at the header, so 🔍 Show All once it's up.
+const showAll = async (pg) => {
+  await pg.waitForFunction(() => document.getElementById("app") && document.getElementById("app").classList.contains("focus-mode"), { timeout: 10000 });
+  await pg.evaluate(() => document.getElementById("btn-toggle-focus").click());
+};
 (async () => {
   const browser = await puppeteer.launch({ executablePath: EXE, headless: "new", defaultViewport: { width: 1280, height: 900 } });
   const page = await browser.newPage();
@@ -15,7 +20,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(BASE + "manifest.json");
   await page.evaluate(() => { localStorage.clear(); localStorage.setItem("poolMasterCounter.onboardingSeen.v1", "1"); localStorage.setItem("poolMasterCounter.migratedFromRepo.v1", "1"); });
-  await page.goto(BASE, { waitUntil: "networkidle2" });
+  await page.goto(BASE, { waitUntil: "networkidle2" }); await showAll(page);
   await sleep(800);
   const info = await page.evaluate(() => {
     const groups = [...document.querySelectorAll(".header-nav-group")].map((g) => ({ id: g.id, items: [...g.children].map((b) => b.textContent.trim()), primary: [...g.children].map((b) => b.classList.contains("btn-primary")), border: getComputedStyle(g).borderTopStyle }));
@@ -24,10 +29,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   });
   console.log(JSON.stringify(info));
   const g = Object.fromEntries(info.groups.map((x) => [x.id, x]));
-  check("group 1: Quick Game, Welcome New Player, Game Setup Wizard, all primary", JSON.stringify(g["header-group-start"].items) === JSON.stringify(["⚡ Quick Game", "👋 Welcome New Player", "🧙 Game Setup Wizard"]) && g["header-group-start"].primary.every(Boolean), g["header-group-start"]);
+  check("group 1: New game (the one primary), Welcome New Player, Game Setup Wizard", JSON.stringify(g["header-group-start"].items) === JSON.stringify(["▶️ New game", "👋 Welcome New Player", "🧙 Game Setup Wizard"]) && JSON.stringify(g["header-group-start"].primary) === JSON.stringify([true, false, false]), g["header-group-start"]);
   check("group 2: Tournament, League, Multi Tables", JSON.stringify(g["header-group-events"].items) === JSON.stringify(["🏆 Tournament", "🏆 League", "🎯 Multi Tables"]), g["header-group-events"].items);
-  check("group 3: Leaderboard, Global Stats", JSON.stringify(g["header-group-stats"].items) === JSON.stringify(["🏆 Leaderboard", "🌐 Global Stats"]), g["header-group-stats"].items);
-  check("group 4: Contact Sheet, Set Up Camera, Help", JSON.stringify(g["header-group-people"].items) === JSON.stringify(["📇 Contact Sheet", "📷 Set Up Camera", "❓ Help"]), g["header-group-people"].items);
+  check("group 3: Leaderboard, All Players Stats (once Global Stats)", JSON.stringify(g["header-group-stats"].items) === JSON.stringify(["🏆 Leaderboard", "📊 All Players Stats"]), g["header-group-stats"].items);
+  check("group 4: Contact Sheet, Set Up Camera, Record, Help", JSON.stringify(g["header-group-people"].items) === JSON.stringify(["📇 Contact Sheet", "📷 Set Up Camera", "🎬 Record", "❓ Help"]), g["header-group-people"].items);
   check("all four bordered", info.groups.every((x) => x.border === "solid"));
   check("line 2: Contact Sheet + Help, then Theme, then Language", JSON.stringify(info.lines[1]) === JSON.stringify(["header-group-people", "theme-select-row", "language-select-row"]), info.lines[1]);
   for (const w of [1280, 1024, 768, 390]) {
@@ -51,7 +56,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await page.evaluate(() => document.body.classList.remove("network-guest-mode"));
   for (const [lang, title] of [["english", "Multi Tables"], ["french", "Multi-tables"]]) {
     await page.evaluate((lang) => localStorage.setItem("poolMasterCounter.language.v1", lang), lang);
-    await page.goto(BASE, { waitUntil: "networkidle2" });
+    await page.goto(BASE, { waitUntil: "networkidle2" }); await showAll(page);
     await sleep(800);
     await page.evaluate(() => document.getElementById("btn-open-group-session").click());
     await sleep(600);

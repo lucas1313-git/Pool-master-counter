@@ -1,7 +1,8 @@
 {
   "name": "Pool Master Counter",
   "short_name": "Pool Counter",
-  "description": "Live pool/billiards scoreboard, stats, ratings, and tournaments.",
+  "description": "Free pool & billiards scoreboard: races, Winner Stays, teams, Ratings, leaderboards and tournaments. Works offline.",
+  "categories": ["sports", "utilities"],
   "start_url": "index.html",
   "scope": ".",
   "display": "standalone",

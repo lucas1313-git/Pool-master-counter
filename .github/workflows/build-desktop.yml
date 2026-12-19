@@ -17,6 +17,11 @@ on:
     paths:
       - "index.html"
       - "camera.html"
+      - "record.html"
+      - "cues.html"
+      - "overlay.html"
+      - "sw.js"
+      - "follow.html"
       - "manifest.json"
       - "css/**"
       - "js/**"
