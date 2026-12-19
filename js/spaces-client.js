@@ -3573,7 +3573,7 @@
               // (on the roster, the scoreboard's list not changed: rosterFailed's words, on the row too)
               rosterFailed(onList);
               var m = B.contacts.status.__mt;
-              said = { kind: "error", words: m ? [m[0], m[1], m[2]] : ["manage.errRosterBusy", "On the roster - but the scoreboard was saving at the same moment. On the scoreboard, use 🏛 Add from your Clubs."], done: true };
+              said = { kind: "error", words: m ? [m[0], m[1], m[2]] : ["manage.errRosterBusy", "On the roster - but the scoreboard was saving at the same moment. On the scoreboard, use 🏛 Import Players from your Clubs."], done: true };
             } else if (ir && !ir.ok) {
               why = words(ir.error);
               said = { kind: "error", words: res.added ? ["manage.contactRowNotInvited", "✓ On the roster - not invited: {{reason}}", { reason: T(why[0], why[1], why[2]) }] : why, done: false };
@@ -3832,9 +3832,9 @@
     function rosterFailed(r) {
       if (r.r && signedOut(r.r)) return toSignIn();
       if (r.why === "full") return notes("contacts", "error", ["manage.errRosterFull", "On the roster - but this Club's scoreboard has no room for more players."]);
-      if (r.why === "shape") return notes("contacts", "error", ["manage.errRosterShape", "On the roster - but the scoreboard can't be changed from this page. On the scoreboard, use 🏛 Add from your Clubs."]);
-      if (r.why === "busy") return notes("contacts", "error", ["manage.errRosterBusy", "On the roster - but the scoreboard was saving at the same moment. On the scoreboard, use 🏛 Add from your Clubs."]);
-      notes("contacts", "error", r.r && r.r.error ? words(r.r.error) : ["manage.errRosterBusy", "On the roster - but the scoreboard was saving at the same moment. On the scoreboard, use 🏛 Add from your Clubs."]);
+      if (r.why === "shape") return notes("contacts", "error", ["manage.errRosterShape", "On the roster - but the scoreboard can't be changed from this page. On the scoreboard, use 🏛 Import Players from your Clubs."]);
+      if (r.why === "busy") return notes("contacts", "error", ["manage.errRosterBusy", "On the roster - but the scoreboard was saving at the same moment. On the scoreboard, use 🏛 Import Players from your Clubs."]);
+      notes("contacts", "error", r.r && r.r.error ? words(r.r.error) : ["manage.errRosterBusy", "On the roster - but the scoreboard was saving at the same moment. On the scoreboard, use 🏛 Import Players from your Clubs."]);
     }
     // the contacts document (a big one put back together from its parts), checked entry by entry
     function loadContacts() {

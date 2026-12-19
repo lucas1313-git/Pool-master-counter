@@ -2466,6 +2466,49 @@ input[type="number"] {
   font: inherit;
 }
 
+/* ✍️ The Players panel's name box (the owner, 2026-12-19: "the input for Player name needs more enphasis, it is hard
+   to find"): first in the panel, the widest thing in its row, bigger and bolder, with the accent border and tint the
+   chosen Individual/Teams has - the rating box and Add keep their own size beside it. (js/app.js wraps the box in a
+   .name-autocomplete for its suggestions, so the width goes on the wrapper.) */
+.add-player-form-prominent > #new-player-name,
+.add-player-form-prominent > .name-autocomplete {
+  flex: 1 1 260px;
+}
+
+.add-player-form-prominent #new-player-name {
+  font-size: 1.3rem;
+  font-weight: 700;
+  padding: 14px 16px;
+  border: 2px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-card));
+}
+
+.add-player-form-prominent #new-player-name::placeholder {
+  color: var(--text);
+  opacity: 0.7;
+}
+
+.add-player-form-prominent #new-player-name:focus {
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.add-player-form-prominent #new-player-rating,
+.add-player-form-prominent #btn-add-player {
+  align-self: stretch;
+}
+
+.add-player-form-prominent #btn-add-player {
+  min-width: 96px;
+  font-size: 1.15rem;
+}
+
+/* 🔁 Rotating Teams in the Players panel: boxed and bold like Teams above it (the owner, 2026-12-19), a gap below it
+   like Winner Stays' */
+#rotating-teams-row {
+  margin-bottom: 10px;
+}
+
 /* ---------- Game rotation ---------- */
 
 .rotation-list {
