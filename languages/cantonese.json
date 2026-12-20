@@ -5314,5 +5314,6 @@
   "gameSetup.sumGameTo": "{{game}} 打到 {{target}}",
   "gameSetup.sumGameToUnit": "{{game}} 打到 {{target}} {{unit}}",
   "gameSetup.sumSep": "，",
-  "gameSetup.sumGames": "（{{games}}）"
+  "gameSetup.sumGames": "（{{games}}）",
+  "bk.keptOnline": "☁️ 已經存喺網上資料庫 - {{club}}。備份檔案係多一份副本。"
 }

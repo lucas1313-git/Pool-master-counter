@@ -5314,5 +5314,6 @@
   "gameSetup.sumGameTo": "{{game}} hanggang {{target}}",
   "gameSetup.sumGameToUnit": "{{game}} hanggang {{target}} {{unit}}",
   "gameSetup.sumSep": ", ",
-  "gameSetup.sumGames": "({{games}})"
+  "gameSetup.sumGames": "({{games}})",
+  "bk.keptOnline": "☁️ Nasa online database - {{club}}. Dagdag na kopya ang backup file."
 }

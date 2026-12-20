@@ -28086,6 +28086,8 @@
       : last.where === "drive" ? T("bk.lastDrive", { when: when, folder: last.folder || "Drive" })
       : last.where === "shared" ? T("bk.lastShared", { when: when })
       : T("bk.lastDevice", { when: when });
+    // (☁️ online: said first - a backup file is one more copy, not the only one)
+    if (backupKeptOnline()) text = T("bk.keptOnline", { club: clubNameWithSerial(window.PMCCloud.status().space) }) + " " + text;
     ["bk-last", "backup-panel-summary"].forEach(function (id) { var el = document.getElementById(id); if (el) el.textContent = text; });
     renderStorageMeter();
     renderPersistStatus();
@@ -28123,6 +28125,19 @@
     });
     return first;
   }
+  // ☁️ In the online database there is nothing to remind of (2026-12-20, the owner: "when I am using. The database,
+  // why do the system ask me to backup?"): online, everything a backup carries is the Club's on the server, sent
+  // within seconds of each save (js/cloud-sync.js). The strip stays away while that holds - nothing waiting to go,
+  // or the last exchange with the server under BACKUP_REMINDER_DAYS old. A device cut off for that long with
+  // changes still on it alone is reminded as any other.
+  var backupKeptWas = false;
+  function backupKeptOnline() {
+    if (!cloudIsOnline()) return false;
+    var s = window.PMCCloud.status();
+    if (!s || s.mode !== "online") return false;
+    if (!s.pending && !s.uploading) return true;
+    return s.lastSyncAt > 0 && Date.now() - s.lastSyncAt < BACKUP_REMINDER_DAYS * 86400000;
+  }
   function renderBackupReminder() {
     var el = document.getElementById("backup-reminder");
     if (!el) return;
@@ -28134,7 +28149,7 @@
     var since = last ? last.at : firstGameMs();
     var days = isFinite(since) ? Math.floor((Date.now() - since) / 86400000) : 0;
     var games = gamesSince(last ? last.at : 0);
-    var show = days >= BACKUP_REMINDER_DAYS && games > 0 && Date.now() > snooze && !noStatsMode;
+    var show = days >= BACKUP_REMINDER_DAYS && games > 0 && Date.now() > snooze && !noStatsMode && !backupKeptOnline();
     el.classList.toggle("hidden", !show);
     if (!show) return;
     document.getElementById("backup-reminder-text").textContent = last
@@ -34361,6 +34376,9 @@
   function renderCloudStatus(s) {
     if (!s && cloudReady()) s = window.PMCCloud.status();
     if (!s) return;
+    // (💾 the backup reminder and the Backup panel's line follow where the data lives)
+    var keptNow = backupKeptOnline();
+    if (keptNow !== backupKeptWas) { backupKeptWas = keptNow; renderLastBackup(); }
     // (📊 the syncing stopped on an error - once each time it does)
     if (s.mode === "online" && s.phase === "error" && cloudPhaseTracked !== "error") trackAction("app_error", { kind: "sync_failed" });
     cloudPhaseTracked = s.phase || null;

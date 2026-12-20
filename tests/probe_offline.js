@@ -146,6 +146,27 @@ const IPAD_UA = "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1
     await ctx.close();
   }
 
+  // ---- ...and none while the data is kept in the online database (2026-12-20, the owner: "when I am using. The
+  // database, why do the system ask me to backup?") ----
+  {
+    const game = { ts: new Date().toISOString(), gameType: "8ball", gameLabel: "8-Ball", target: 1, unit: "rack", winnerNames: ["Kim"], winnerIds: ["k"], opponentNames: ["Jo"], isTeam: false, summary: "Kim won 8-Ball" };
+    const old = { "poolMasterCounter.lastBackup.v1": JSON.stringify({ at: Date.now() - 9 * 86400000, where: "device", file: "x.json" }) };
+    const online = (more) => JSON.stringify(Object.assign({ v: 1, mode: "online", space: { id: "spaceABCD1234", name: "Georgian Vault", role: "owner" }, email: "", phase: "ready", cursor: 0, versions: {}, hashes: {}, sent: {}, pending: [], unseen: 0, lastSyncAt: Date.now() - 60000 }, more));
+    const look = async (record) => {
+      const { ctx, page } = await fresh();
+      await seed(page, KIM_JO([game]), Object.assign({ "poolMasterCounter.cloud.v1": record }, old));
+      await page.goto(BASE, { waitUntil: "networkidle2" });
+      await sleep(1200);
+      const r = await page.evaluate(() => ({ online: !!(window.PMCCloud && window.PMCCloud.isOnline()), shown: !document.getElementById("backup-reminder").classList.contains("hidden"), line: document.getElementById("bk-last").textContent }));
+      await ctx.close();
+      return r;
+    };
+    const kept = await look(online({}));
+    check("online, the last backup 9 days old and a game since: no reminder - Backup & Restore says it's kept in the online database, a file one more copy", kept.online && !kept.shown && /^☁️ Kept in the online database - Georgian Vault\. A backup file is one more copy\. Last backup/.test(kept.line), kept);
+    const cut = await look(online({ pending: ["poolMasterCounter.state.v2"], lastSyncAt: Date.now() - 8 * 86400000 }));
+    check("...a device cut off from it for 8 days with changes still waiting: reminded as any other, no \"kept online\"", cut.online && cut.shown && !/Kept in the online database/.test(cut.line), cut);
+  }
+
   // ---- an iPad in Safari ----
   {
     const { ctx, page } = await fresh(IPAD_UA);
