@@ -2111,6 +2111,151 @@ button:disabled {
   cursor: pointer;
 }
 
+/* 🔍 Show all, in three parts (2026-12-20, the owner: "clearly separate the main page as the top menu should be
+   also foldable. Then the game settings, which is everything in between the menu, that means the player,
+   everything ... And then the post game, which is everything after the game"): ☰ Menu (the header's buttons),
+   the score cards, 🎱 Play settings (players, rotation, recording, the game's setup), 🏁 After the game. Each part's
+   bar - a wide band in the theme's accent, its name big, what's inside in a line under it - folds the part: a tap,
+   or a swipe across it (js/app.js wirePageZones). What belongs to a part carries data-zone; folded, #app carries
+   zone-<part>-folded. The board (Focus Mode) has none of it. */
+.zone-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: calc(100% - 16px);
+  box-sizing: border-box;
+  margin: 26px 8px 10px;
+  padding: 12px 16px;
+  min-height: 56px;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border));
+  border-left: 6px solid var(--accent);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg-panel));
+  box-shadow: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  /* (a swipe across it folds it: the browser keeps the up-and-down scroll, the page takes the sideways move) */
+  touch-action: pan-y;
+  -webkit-tap-highlight-color: transparent;
+}
+.zone-bar-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.zone-bar-title {
+  font-size: 1.2rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.zone-bar-summary {
+  font-size: 0.85rem;
+  color: var(--text-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zone-bar .panel-chevron {
+  color: var(--accent);
+  transform: scale(1.3);
+}
+.zone-bar[aria-expanded="false"] .panel-chevron {
+  transform: rotate(-90deg) scale(1.6);
+}
+/* (the menu's bar sits in the header, under the logo: as wide as the header) */
+.app-header > .zone-bar {
+  width: 100%;
+  margin: 4px 0 0;
+}
+/* (the same day: "At the top would be that foldable menu, swipeable. After that, the scorecard. Under the scorecard,
+   a mega section called Play Settings ... And under that, a mega section also called ... After the Game": the two
+   mega sections under the score cards' stage - the first right under the stage's own room, each one's panels set in
+   from its bar, a rail in the accent down their left side: they read as what the bar holds) */
+#btn-zone-settings {
+  margin-top: 0;
+}
+#app:not(.focus-mode) > .panel[data-zone] {
+  margin-left: 34px;
+  box-shadow: -14px 0 0 -11px color-mix(in srgb, var(--accent) 60%, var(--border));
+}
+@media (max-width: 600px) {
+  #app:not(.focus-mode) > .panel[data-zone] {
+    margin-left: 22px;
+    margin-right: 10px;
+    box-shadow: -10px 0 0 -7px color-mix(in srgb, var(--accent) 60%, var(--border));
+  }
+}
+#app.focus-mode .zone-bar,
+#app.zone-menu-folded [data-zone="menu"],
+#app.zone-settings-folded [data-zone="settings"],
+#app.zone-post-folded [data-zone="post"] {
+  display: none !important;
+}
+/* 🦋 The board turning into the full page, and back (the same day, the owner: "a fade in, fade out in between the
+   section, like it's a metamorphic instead of a shift of view. So the score view turn into the score view from the
+   main section, and then the swipe down mega section appear" - then: "all the CSS changes from the focus mode into
+   the main mode to be animated, like 1 second animation, just to see a form of metamorphose of the UI" -
+   js/app.js morphFocusMode). For a second every piece of the board is a picture of its own (named there, only
+   while it lasts): each glides and is stretched from the shape it had to the shape it takes, its old look fading
+   into its new one; everything else fades over. */
+/* (the picture of the change lies over the page for that second: a tap goes through it to the page underneath -
+   already the new one - so a score tapped right after "Back to the board" still counts) */
+html.pmc-morph::view-transition { pointer-events: none; }
+html.pmc-morph::view-transition-group(*) {
+  animation-duration: 1s;
+  animation-timing-function: cubic-bezier(0.3, 0.1, 0.2, 1);
+}
+html.pmc-morph::view-transition-old(*),
+html.pmc-morph::view-transition-new(*) {
+  animation-duration: 1s;
+  animation-timing-function: ease-in-out;
+}
+/* (the full page arriving: the menu fades in as the cards settle, then the two mega sections slide down into place,
+   one after the other - each bar, then its panels) */
+@keyframes zone-slide-in {
+  from { opacity: 0; transform: translateY(-22px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes zone-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+#app.page-arriving > .app-header {
+  animation: zone-fade-in 0.8s ease-out both;
+}
+#app.page-arriving > .zone-bar,
+#app.page-arriving > .panel[data-zone] {
+  animation: zone-slide-in 0.45s cubic-bezier(0.22, 0.8, 0.24, 1) both;
+}
+#app.page-arriving > #btn-zone-settings { animation-delay: 0.5s; }
+#app.page-arriving > .panel[data-zone="settings"] { animation-delay: 0.6s; }
+#app.page-arriving > #btn-zone-post { animation-delay: 0.72s; }
+#app.page-arriving > .panel[data-zone="post"] { animation-delay: 0.82s; }
+/* (a browser without view transitions: the board fades in - opacity only, nothing that would hold its fixed parts) */
+@supports not (view-transition-name: none) {
+  #app.board-arriving > #scoreboard-panel,
+  #app.page-arriving > #scoreboard-panel {
+    animation: zone-fade-in 0.6s ease-out both;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #app.page-arriving > *,
+  #app.board-arriving > * {
+    animation: none !important;
+  }
+}
+
+/* (a panel's own bar and its folded line take a swipe too) */
+.collapsible-panel > .panel-toggle,
+.collapsible-panel > .panel-summary {
+  touch-action: pan-y;
+}
+
 .row {
   display: flex;
   align-items: center;

@@ -6,7 +6,7 @@ Some are English on purpose - the app's Taglish keeps a few pool and app words a
 practice, Winner stays, bracket). Keep those where they read naturally; translate the rest.
 Written by `node tests/tagalog_review.js` - run it again after changes.
 
-## Identical to English (296)
+## Identical to English (297)
 
 | Key | English (= Tagalog now) |
 |---|---|
@@ -306,6 +306,7 @@ Written by `node tests/tagalog_review.js` - run it again after changes.
 | `club.historyRating` | Rating → |
 | `manage.rosterAccountEmail` | Account: |
 | `acct.lastNightRating` | Rating → |
+| `zone.menu` | ☰ Menu |
 
 ## Mostly English words (18)
 

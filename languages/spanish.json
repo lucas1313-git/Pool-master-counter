@@ -5302,5 +5302,11 @@
   "nick.pickAria": "Lo que muestra el marcador para {{name}}: el apodo o el nombre",
   "rec.followReadyAuto": "listo - encuadrado solo en la mesa (tu zoom está en 1×), el próximo tirador también",
   "rec.endsLead": "Termina",
-  "rec.endMoved": "✋ final movido a mano"
+  "rec.endMoved": "✋ final movido a mano",
+  "zone.menu": "☰ Menú",
+  "zone.menuSummary": "Nueva partida, eventos, estadísticas, jugadores, tema e idioma",
+  "zone.settings": "🎱 Ajustes del juego",
+  "zone.settingsSummary": "Jugadores, rotación, grabación y configuración de la partida",
+  "zone.post": "🏁 Después de la partida",
+  "zone.postSummary": "Clasificación, informe del día, partidas pasadas, funciones, copias de seguridad y lo demás"
 }

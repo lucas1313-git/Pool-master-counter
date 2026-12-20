@@ -5302,5 +5302,11 @@
   "nick.pickAria": "What the board shows for {{name}}: the nickname or the name",
   "rec.followReadyAuto": "ready - framed on the table by itself (your zoom is at 1×), the next shooter taken in too",
   "rec.endsLead": "Ends",
-  "rec.endMoved": "✋ its end moved by hand"
+  "rec.endMoved": "✋ its end moved by hand",
+  "zone.menu": "☰ Menu",
+  "zone.menuSummary": "New game, events, stats, people, theme and language",
+  "zone.settings": "🎱 Play settings",
+  "zone.settingsSummary": "Players, the rotation, recording and the game's setup",
+  "zone.post": "🏁 After the game",
+  "zone.postSummary": "Standings, the day's report, past games, features, backups and the rest"
 }

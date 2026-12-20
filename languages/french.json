@@ -5302,5 +5302,11 @@
   "nick.pickAria": "Ce que le tableau affiche pour {{name}} : le surnom ou le nom",
   "rec.followReadyAuto": "prêt - cadré tout seul sur la table (votre zoom est à 1×), le prochain tireur montré aussi",
   "rec.endsLead": "Fin :",
-  "rec.endMoved": "✋ fin déplacée à la main"
+  "rec.endMoved": "✋ fin déplacée à la main",
+  "zone.menu": "☰ Menu",
+  "zone.menuSummary": "Nouvelle partie, événements, statistiques, joueurs, thème et langue",
+  "zone.settings": "🎱 Réglages du jeu",
+  "zone.settingsSummary": "Joueurs, rotation, enregistrement et réglage de la partie",
+  "zone.post": "🏁 Après la partie",
+  "zone.postSummary": "Classement, rapport du jour, parties passées, fonctions, sauvegardes et le reste"
 }

@@ -5302,5 +5302,11 @@
   "nick.pickAria": "記分板顯示 {{name}} 嘅：花名定係名",
   "rec.followReadyAuto": "準備好 - 自動對準張枱（你嘅放大係 1×），下一個出桿嘅人都會影埋",
   "rec.endsLead": "結束喺",
-  "rec.endMoved": "✋手動改咗結尾"
+  "rec.endMoved": "✋手動改咗結尾",
+  "zone.menu": "☰ 選單",
+  "zone.menuSummary": "新一局、賽事、統計、球員、主題同語言",
+  "zone.settings": "🎱 打波設定",
+  "zone.settingsSummary": "球員、輪換、錄影同球局設置",
+  "zone.post": "🏁 打完之後",
+  "zone.postSummary": "排名、當日報告、之前嘅球局、功能、備份同其他"
 }

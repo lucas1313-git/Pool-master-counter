@@ -80,7 +80,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
-<link rel="stylesheet" href="css/style.css?v=20261220b">
+<link rel="stylesheet" href="css/style.css?v=20261220c">
 <script>
   // Applied synchronously, before the stylesheet paints, so a saved theme
   // never flashes the default look first.
@@ -147,7 +147,17 @@
         <p class="brand-slogan" data-i18n="brand.slogan">Don't get cocky!</p>
       </div>
     </div>
-    <div class="header-nav-row">
+    <!-- 🔍 Show all, in three parts (2026-12-20, the owner: "clearly separate the main page as the top menu should be
+         also foldable. Then the game settings ... And then the post game" - then: "At the top would be that foldable
+         menu, swipeable. After that, the scorecard. Under the scorecard, a mega section called Play Settings ... And
+         under that, a mega section also called ... After the Game"): the menu, the score cards, 🎱 Play settings,
+         🏁 After the game. Each part's bar folds it - a tap, or a swipe across it (js/app.js wirePageZones); what
+         belongs to a part carries data-zone -->
+    <button type="button" class="zone-bar" id="btn-zone-menu" data-zone-bar="menu" aria-expanded="true">
+      <span class="zone-bar-text"><span class="zone-bar-title" data-i18n="zone.menu">☰ Menu</span><span class="zone-bar-summary" data-i18n="zone.menuSummary">New game, events, stats, people, theme and language</span></span>
+      <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
+    </button>
+    <div class="header-nav-row" data-zone="menu">
       <div class="header-nav-line">
         <div class="header-nav-group" id="header-group-start">
           <button type="button" id="btn-quick-game" class="btn btn-primary all-players-nav-btn quick-game-btn" data-i18n="header.quickGame">▶️ New game</button>
@@ -209,252 +219,6 @@
       </div>
     </div>
   </header>
-
-  <section class="panel collapsible-panel collapsed" id="players-panel" data-feature="fullPage">
-    <button type="button" class="panel-toggle" id="btn-toggle-players-panel" aria-expanded="false" aria-controls="players-panel-body">
-      <h2 data-i18n="players.heading">Players</h2>
-      <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
-    </button>
-    <p class="panel-summary" id="players-panel-summary"></p>
-    <div class="panel-body" id="players-panel-body">
-      <p id="new-player-name-requirement" class="new-player-name-requirement hidden"></p>
-      <!-- ✍️ the name box first, wide and accent-bordered (the owner, 2026-12-19: "the name input should be at the top very
-           visible ... it is hard to find") -->
-      <form id="add-player-form" class="row add-player-form-prominent cloud-change">
-        <input type="text" id="new-player-name" maxlength="40" data-i18n-placeholder="players.namePlaceholder" placeholder="Player name" autocomplete="off" required>
-        <input type="number" id="new-player-rating" data-feature="ratings" data-i18n-placeholder="players.ratingPlaceholder" placeholder="Starting rating (optional)" min="0" max="900" value="400">
-        <button type="submit" id="btn-add-player" class="btn btn-primary" disabled data-i18n="common.add">Add</button>
-      </form>
-      <!-- 🏛 Import Players from your Clubs (a manager's device in a Club: this Club's roster and the manager's other Clubs -
-           js/app.js openClubAddPlayers) with 📊 All Players Stats beside it -->
-      <div class="row players-panel-actions">
-        <button type="button" id="btn-club-add-players" class="btn btn-ghost hidden cloud-change" data-i18n="club.addFromClubs">🏛 Import Players from your Clubs</button>
-        <button type="button" id="btn-open-all-players" class="btn btn-ghost" data-feature="stats" data-i18n="header.allStats">📊 All Players Stats</button>
-      </div>
-      <div class="row cloud-change">
-        <select id="roster-load-select"></select>
-        <button type="button" id="btn-roster-load" class="btn btn-ghost" data-i18n="players.loadPlayerList">Load Player List</button>
-      </div>
-      <div class="row cloud-change">
-        <button type="button" id="btn-export-roster-lists" class="btn btn-ghost" data-i18n="players.exportLists">Export Player Lists</button>
-        <button type="button" id="btn-export-roster-lists-csv" class="btn btn-ghost" data-i18n="players.exportListsCsv">📊 Export as Excel (CSV)</button>
-        <button type="button" id="btn-import-roster-lists" class="btn btn-ghost" data-i18n="players.importLists">Import Player Lists</button>
-        <input type="file" id="import-roster-lists-file-input" accept="application/json" class="hidden">
-      </div>
-      <div class="row mode-row cloud-change" data-feature="teams">
-        <label><input type="radio" name="game-mode" value="individual" checked> <span data-i18n="gameSetup.individual">Individual</span></label>
-        <label><input type="radio" name="game-mode" value="teams"> <span data-i18n="gameSetup.teams">Teams</span></label>
-      </div>
-      <label class="checkbox-row checkbox-row-prominent queue-mode-prominent cloud-change" id="queue-mode-row" data-feature="winnerStays">
-        <input type="checkbox" id="queue-mode-checkbox">
-        <span data-i18n="players.queueModeEnable">🎱 Winner Stays (queue standby players)</span>
-      </label>
-      <label class="checkbox-row" id="queue-swap-sticky-row" data-feature="winnerStays">
-        <input type="checkbox" id="queue-swap-sticky-checkbox">
-        <span data-i18n="players.queueSwapStickyLabel">📌 Keep the new-player notice on screen until dismissed (for busy rooms)</span>
-      </label>
-      <label class="checkbox-row checkbox-row-prominent hidden cloud-change" id="rotating-teams-row" data-feature="teams">
-        <input type="checkbox" id="rotating-teams-checkbox">
-        <span data-i18n="gameSetup.rotatingTeamsEnable">🔁 Rotating Teams (each team rated by its average; each player's rating moves at their own speed)</span>
-      </label>
-      <ul id="roster-list" class="roster-list"></ul>
-      <div id="queue-section" data-feature="winnerStays" class="hidden">
-        <h3 data-i18n="players.queueHeading">Standby Queue</h3>
-        <ul id="queue-list" class="rotation-list"></ul>
-      </div>
-    </div>
-  </section>
-
-  <section class="panel collapsible-panel collapsed" id="rotation-panel" data-feature="rotation">
-    <button type="button" class="panel-toggle" id="btn-toggle-rotation-panel" aria-expanded="false" aria-controls="rotation-panel-body">
-      <h2 data-i18n="rotation.heading">Games Rotations</h2>
-      <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
-    </button>
-    <p class="panel-summary" id="rotation-panel-summary"></p>
-    <div class="panel-body" id="rotation-panel-body">
-      <!-- the same as Current Session › Tournament Type: the switch's number in the checkbox's own box -->
-      <div class="checkbox-row checkbox-row-prominent setting-with-number">
-        <label class="setting-with-number-label"><input type="checkbox" id="rotation-enabled"> <span data-i18n="rotation.autoRotate">Rotate game types automatically</span></label>
-        <span class="setting-number inline-number-template" data-template="rotation.changeEveryInline" data-input="rotation-every">— change every {{n}} games</span><input type="number" id="rotation-every" class="big-number-input" min="1" max="99" value="1" inputmode="numeric">
-      </div>
-      <div class="row">
-        <select id="rotation-load-select"></select>
-        <button type="button" id="btn-rotation-load" class="btn btn-ghost" data-i18n="rotation.loadRotation">Load Rotation</button>
-      </div>
-      <div class="row">
-        <select id="rotation-add-type"></select>
-        <input type="number" id="rotation-add-target" min="1" max="500" value="1">
-        <select id="rotation-add-unit">
-          <option value="rack" data-i18n="units.rack">rack</option>
-          <option value="balls" data-i18n="units.balls">balls</option>
-          <option value="points" data-i18n="units.points">points</option>
-        </select>
-        <button type="button" id="btn-rotation-add" class="btn btn-ghost" data-i18n="rotation.addToOrder">+ Add to Order</button>
-      </div>
-      <ul id="rotation-list" class="rotation-list"></ul>
-      <p id="rotation-status" class="rotation-status"></p>
-    </div>
-  </section>
-
-  <section class="panel collapsible-panel collapsed hidden" id="local-record-panel" data-feature="recording">
-    <button type="button" class="panel-toggle" id="btn-toggle-local-record-panel" aria-expanded="false" aria-controls="local-record-panel-body">
-      <h2 data-i18n="lrec.heading">🎬 Record this session</h2>
-      <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
-    </button>
-    <p class="panel-summary" id="local-record-panel-summary"></p>
-    <div class="panel-body" id="local-record-panel-body">
-      <p class="player-stats-note lrec-intro" data-i18n="lrec.intro">Records with this device's camera; the video stays on this device until you save it. Right after a good shot press ⭐ Cue (or the / key, or say "mark"): the clip starts 20 s before. The camera's tracking pauses while it records.</p>
-      <!-- what to record, chosen before it starts (hidden while it records: nothing here can change then) -->
-      <div class="lrec-settings" id="lrec-settings">
-        <div class="lrec-field">
-          <label for="lrec-camera" data-i18n="lrec.camera">Camera</label>
-          <select id="lrec-camera"></select>
-        </div>
-        <div class="lrec-field">
-          <label for="lrec-mode" data-i18n="lrec.mode">Keep</label>
-          <select id="lrec-mode">
-            <option value="highlights" data-i18n="lrec.modeHighlights">✨ Highlights - only the cued clips</option>
-            <option value="full" data-i18n="lrec.modeFull">🎞️ Everything</option>
-          </select>
-        </div>
-        <label class="checkbox-row lrec-check"><input type="checkbox" id="lrec-sound"> <span data-i18n="lrec.sound">🎙️ Record sound too (what's said at the table - ask first)</span></label>
-        <button type="button" id="btn-lrec-sign" class="btn btn-ghost lrec-sign" data-i18n="rec.printSign">🖨️ Print a "Camera in use" sign</button>
-      </div>
-      <div class="lrec-stage"><video id="lrec-preview" class="hidden" playsinline muted autoplay></video></div>
-      <div class="lrec-controls">
-        <button type="button" id="btn-lrec-start" class="btn btn-primary lrec-big">● Start recording</button>
-        <button type="button" id="btn-lrec-cue" class="btn recorder-cue-btn lrec-big" disabled>⭐ Cue</button>
-      </div>
-      <p class="lrec-status" id="lrec-status" aria-live="polite"></p>
-      <!-- ▶ what's being watched: right under the controls, above the lists (js/local-recorder.js playBlob) -->
-      <div class="lrec-watch hidden" id="lrec-watch">
-        <div class="lrec-watch-head">
-          <span class="lrec-watch-name" id="lrec-watch-name"></span>
-          <button type="button" class="btn btn-ghost lrec-watch-close" id="btn-lrec-watch-close" data-i18n-aria-label="common.close" aria-label="Close">×</button>
-        </div>
-        <video id="lrec-player" class="hidden" controls playsinline></video>
-        <!-- 🐢 slow motion, to look at a foul (js/local-recorder.js) -->
-        <div class="lrec-speed hidden" id="lrec-speed">
-          <span data-i18n="lrec.speed">🐢 Speed</span>
-          <button type="button" class="btn btn-ghost is-on" data-speed="1">1×</button>
-          <button type="button" class="btn btn-ghost" data-speed="0.5">½×</button>
-          <button type="button" class="btn btn-ghost" data-speed="0.25">¼×</button>
-          <button type="button" class="btn btn-ghost" data-speed="0.125">⅛×</button>
-          <button type="button" class="btn btn-ghost" data-step="-1" data-i18n="lrec.frameBack">◀ 1 frame</button>
-          <button type="button" class="btn btn-ghost" data-step="1" data-i18n="lrec.frameOn">1 frame ▶</button>
-        </div>
-      </div>
-      <h3 class="backup-subsection-title lrec-title" data-i18n="lrec.cuesTitle">⭐ Cues</h3>
-      <!-- ☑ the checked cues, together (js/local-recorder.js) - there once there's a cue -->
-      <div class="lrec-group hidden" id="lrec-group">
-        <label class="lrec-pick-all"><input type="checkbox" id="lrec-pick-all"> <span data-i18n="lrec.groupAll">All</span></label>
-        <span class="lrec-picked" id="lrec-picked"></span>
-        <span class="lrec-group-actions">
-          <button type="button" class="btn btn-ghost" data-g="share" disabled data-i18n="lrec.groupShare">📤 Share</button>
-          <button type="button" class="btn btn-ghost" data-g="export" disabled data-i18n="lrec.groupExport">⬇ Export</button>
-          <button type="button" class="btn btn-ghost" data-g="keep" disabled data-i18n="lrec.groupKeep">📌 Save (keep forever)</button>
-          <button type="button" class="btn btn-ghost" data-g="delete" disabled data-i18n="lrec.groupDelete">🗑 Delete</button>
-        </span>
-      </div>
-      <ul class="lrec-list" id="lrec-cues"></ul>
-      <h3 class="backup-subsection-title lrec-title" data-i18n="lrec.recordingsTitle">🎞️ Recordings on this device</h3>
-      <ul class="lrec-list" id="lrec-sessions"></ul>
-      <p class="player-stats-note lrec-storage" id="lrec-storage"></p>
-    </div>
-  </section>
-
-  <section class="panel collapsible-panel collapsed" id="game-setup-panel" data-feature="fullPage">
-    <button type="button" class="panel-toggle" id="btn-toggle-game-setup-panel" aria-expanded="false" aria-controls="game-setup-panel-body">
-      <h2 data-i18n="gameSetup.heading">Current Session</h2>
-      <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
-    </button>
-    <p class="panel-summary" id="game-setup-panel-summary"></p>
-    <div class="panel-body" id="game-setup-panel-body">
-      <!-- 🏛 in a Club: the Club session this session belongs to (its pool day) and its games on the server -->
-      <p class="player-stats-note club-session-line hidden" id="club-session-line" aria-live="polite"></p>
-
-      <div class="session-subsection">
-        <h3 class="session-subsection-heading" data-i18n="gameSetup.tournamentSetupHeading">Tournament Setup</h3>
-
-        <div class="row">
-          <select id="game-setup-load-select"></select>
-          <button type="button" id="btn-game-setup-load" class="btn btn-ghost" data-i18n="gameSetup.loadSetup">Load Setup</button>
-          <button type="button" id="btn-game-setup-preview" class="format-info-btn" data-i18n-aria-label="gameSetup.previewSetupAria" aria-label="What does this saved setup include?">❓</button>
-          <button type="button" id="btn-game-setup-manage" class="btn btn-ghost" data-i18n="gameSetup.manageSetups">🧹 Manage</button>
-        </div>
-
-        <h4 class="session-subsection-subheading" data-i18n="gameSetup.tournamentTypeHeading">Session format</h4>
-        <!-- Race to [n] wins / Single Game side by side - the number right in its option, big
-             (typing it picks Race to Wins); then rotation, the timed tournament and the rating
-             balance, each with its own number on the same line. -->
-        <div class="row mode-row race-mode-row">
-          <label class="race-mode-option" id="race-mode-raceto-option"><input type="radio" name="race-mode" id="race-mode-raceto" value="raceto" checked> <span class="inline-number-template" data-template="gameSetup.raceToWinsInline" data-input="race-to-wins">🏁 Race to {{n}} wins</span><input type="number" id="race-to-wins" class="big-number-input" min="1" max="99" value="5" inputmode="numeric"></label>
-          <label class="race-mode-option"><input type="radio" name="race-mode" id="race-mode-single" value="single"> <span data-i18n="gameSetup.raceModeSingle">🎯 No race</span></label>
-        </div>
-        <div class="checkbox-row checkbox-row-prominent setting-with-number" data-feature="rotation">
-          <label class="setting-with-number-label"><input type="checkbox" id="game-setup-rotation-enabled"> <span data-i18n="rotation.autoRotate">Rotate game types automatically</span></label>
-          <span class="setting-number inline-number-template" data-template="rotation.changeEveryInline" data-input="game-setup-rotation-every">— change every {{n}} games</span><input type="number" id="game-setup-rotation-every" class="big-number-input" min="1" max="99" value="1" inputmode="numeric">
-        </div>
-        <div class="checkbox-row checkbox-row-prominent setting-with-number" data-feature="timedSession">
-          <label class="setting-with-number-label"><input type="checkbox" id="timed-tournament-enabled-checkbox"> <span data-i18n="gameSetup.timedTournamentEnable">⏰ Timed Tournament</span></label>
-          <span class="setting-number hidden" id="timed-tournament-minutes-row"><span class="inline-number-template" data-template="gameSetup.timedEndsAfterInline" data-input="timed-tournament-minutes-input">— ends after {{n}} minutes</span><input type="number" id="timed-tournament-minutes-input" class="big-number-input" min="1" max="600" value="60" inputmode="numeric"></span>
-        </div>
-        <label class="checkbox-row timed-finish-rack-row hidden" id="timed-tournament-finish-row" data-feature="timedSession"><input type="checkbox" id="timed-tournament-finish-rack" checked> <span data-i18n="gameSetup.timedFinishRack">⏰ When time's up, finish the rack in play — the session ends at the next win</span></label>
-        <div class="checkbox-row checkbox-row-prominent setting-with-number fair-race-row" data-feature="ratings">
-          <label class="setting-with-number-label"><input type="checkbox" id="fair-race-enabled-checkbox"> <span data-i18n="gameSetup.fairRaceEnable">⚖️ Use ratings to balance the race</span></label>
-          <span class="fair-race-inline-explain" data-i18n="gameSetup.fairRaceShortExplain">Shortens the underdog's target based on the rating gap, so the match is closer to a coin flip.</span>
-          <span id="fair-race-fargo-hint" class="fair-race-inline-explain hidden" data-i18n="gameSetup.fairRaceFargoHint">🎱 Fargo Fair-Match: when every player is linked to FargoRate, the race comes from FargoRate's own fair-match chart. Otherwise this app's ratings are used.</span>
-          <button type="button" id="btn-fair-race-info-session" class="format-info-btn" data-i18n-aria-label="tournament.fairRaceInfoAria" aria-label="What does this mean?">❓</button>
-        </div>
-      </div>
-
-      <!-- Individual / Teams, 🎱 Winner Stays and 🔁 Rotating Teams here too - the same switches as the
-           Players section's and the 🎱 Game sheet's (js/app.js renderSessionPlayersControls) -->
-      <div class="session-subsection" id="session-players-subsection" data-feature-any="teams winnerStays">
-        <h3 class="session-subsection-heading" data-i18n="gameSetup.playersSubheading">Players</h3>
-        <div class="row mode-row session-mode-row" role="radiogroup" data-feature="teams">
-          <label><input type="radio" name="session-game-mode" value="individual"> <span data-i18n="gameSetup.individual">Individual</span></label>
-          <label><input type="radio" name="session-game-mode" value="teams"> <span data-i18n="gameSetup.teams">Teams</span></label>
-        </div>
-        <label class="checkbox-row checkbox-row-prominent" data-feature="winnerStays"><input type="checkbox" id="session-winner-stays-checkbox"> <span data-i18n="board.winnerStaysToggle">🎱 Winner Stays - the loser goes to the back of the line</span></label>
-        <label class="checkbox-row checkbox-row-prominent" id="session-rotating-teams-row" data-feature="teams"><input type="checkbox" id="session-rotating-teams-checkbox"> <span data-i18n="gameSetup.rotatingTeamsEnable">🔁 Rotating Teams (each team rated by its average; each player's rating moves at their own speed)</span></label>
-        <p class="gs-note hidden" id="session-rotating-teams-note" data-feature="teams" data-i18n="gameSetup.rotatingTeamsTeamsOnly">For Teams - pick Teams above to use it.</p>
-      </div>
-
-      <div class="session-subsection">
-        <h3 class="session-subsection-heading" data-i18n="gameSetup.currentGameSubheading">Current Game</h3>
-        <div class="row">
-          <label for="game-type" data-i18n="gameSetup.game">Game</label>
-          <select id="game-type"></select>
-          <button type="button" id="btn-game-rules-info" class="format-info-btn" data-i18n-aria-label="gameRules.buttonAria" aria-label="Special rules for Punishment, 15 Ball Rotation, and 8 Ball Rotation">❓</button>
-          <label for="game-target" data-i18n="gameSetup.target">Target</label>
-          <input type="number" id="game-target" min="1" max="500" value="1">
-          <select id="game-target-unit-select">
-            <option value="rack" data-i18n="units.rack">rack</option>
-            <option value="balls" data-i18n="units.balls">balls</option>
-            <option value="points" data-i18n="units.points">points</option>
-          </select>
-        </div>
-        <label class="checkbox-row checkbox-row-prominent" data-feature="shotClock">
-          <input type="checkbox" id="shot-counter-enabled-checkbox">
-          <span data-i18n="gameSetup.shotCounterEnable">⏱️ Shot counter</span>
-        </label>
-        <!-- Practice: nothing saved while it's on - asked first, and the board shows it (js/app.js setPracticeMode) -->
-        <label class="checkbox-row checkbox-row-prominent practice-row" data-feature="practice">
-          <input type="checkbox" id="no-stats-checkbox">
-          <span data-i18n="gameSheet.practice">Practice (not saved)</span>
-        </label>
-        <div class="row hidden" id="shot-counter-beep-row" data-feature="shotClock">
-          <label for="shot-counter-beep-input" data-i18n="gameSetup.shotCounterBeepEvery">Seconds a shot</label>
-          <input type="number" id="shot-counter-beep-input" min="30" max="35" step="5" value="30">
-          <span data-i18n="common.seconds">seconds</span>
-          <label class="checkbox-row"><input type="checkbox" id="shot-clock-from-camera"> <span data-i18n="shotClock.fromCamera">📷 Start it when the camera sees a shot end</span></label>
-          <button type="button" id="btn-shot-counter-toggle-visibility" class="btn btn-ghost" data-i18n="gameSetup.shotCounterToggleVisibility">👁️ Show/Hide Timer</button>
-        </div>
-      </div>
-
-    </div>
-  </section>
 
   <section id="scoreboard-panel">
     <!-- The board's top bar: ⚙️ Quick settings (every button, in one drop-down) and the line saying
@@ -658,7 +422,263 @@
     </nav>
   </section>
 
-  <section class="panel collapsible-panel collapsed hidden" id="visual-scoring-panel" data-feature="camera">
+  <button type="button" class="zone-bar" id="btn-zone-settings" data-zone-bar="settings" aria-expanded="true">
+    <span class="zone-bar-text"><span class="zone-bar-title" data-i18n="zone.settings">🎱 Play settings</span><span class="zone-bar-summary" data-i18n="zone.settingsSummary">Players, the rotation, recording and the game's setup</span></span>
+    <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
+  </button>
+
+  <section class="panel collapsible-panel collapsed" id="players-panel" data-zone="settings" data-feature="fullPage">
+    <button type="button" class="panel-toggle" id="btn-toggle-players-panel" aria-expanded="false" aria-controls="players-panel-body">
+      <h2 data-i18n="players.heading">Players</h2>
+      <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
+    </button>
+    <p class="panel-summary" id="players-panel-summary"></p>
+    <div class="panel-body" id="players-panel-body">
+      <p id="new-player-name-requirement" class="new-player-name-requirement hidden"></p>
+      <!-- ✍️ the name box first, wide and accent-bordered (the owner, 2026-12-19: "the name input should be at the top very
+           visible ... it is hard to find") -->
+      <form id="add-player-form" class="row add-player-form-prominent cloud-change">
+        <input type="text" id="new-player-name" maxlength="40" data-i18n-placeholder="players.namePlaceholder" placeholder="Player name" autocomplete="off" required>
+        <input type="number" id="new-player-rating" data-feature="ratings" data-i18n-placeholder="players.ratingPlaceholder" placeholder="Starting rating (optional)" min="0" max="900" value="400">
+        <button type="submit" id="btn-add-player" class="btn btn-primary" disabled data-i18n="common.add">Add</button>
+      </form>
+      <!-- 🏛 Import Players from your Clubs (a manager's device in a Club: this Club's roster and the manager's other Clubs -
+           js/app.js openClubAddPlayers) with 📊 All Players Stats beside it -->
+      <div class="row players-panel-actions">
+        <button type="button" id="btn-club-add-players" class="btn btn-ghost hidden cloud-change" data-i18n="club.addFromClubs">🏛 Import Players from your Clubs</button>
+        <button type="button" id="btn-open-all-players" class="btn btn-ghost" data-feature="stats" data-i18n="header.allStats">📊 All Players Stats</button>
+      </div>
+      <div class="row cloud-change">
+        <select id="roster-load-select"></select>
+        <button type="button" id="btn-roster-load" class="btn btn-ghost" data-i18n="players.loadPlayerList">Load Player List</button>
+      </div>
+      <div class="row cloud-change">
+        <button type="button" id="btn-export-roster-lists" class="btn btn-ghost" data-i18n="players.exportLists">Export Player Lists</button>
+        <button type="button" id="btn-export-roster-lists-csv" class="btn btn-ghost" data-i18n="players.exportListsCsv">📊 Export as Excel (CSV)</button>
+        <button type="button" id="btn-import-roster-lists" class="btn btn-ghost" data-i18n="players.importLists">Import Player Lists</button>
+        <input type="file" id="import-roster-lists-file-input" accept="application/json" class="hidden">
+      </div>
+      <div class="row mode-row cloud-change" data-feature="teams">
+        <label><input type="radio" name="game-mode" value="individual" checked> <span data-i18n="gameSetup.individual">Individual</span></label>
+        <label><input type="radio" name="game-mode" value="teams"> <span data-i18n="gameSetup.teams">Teams</span></label>
+      </div>
+      <label class="checkbox-row checkbox-row-prominent queue-mode-prominent cloud-change" id="queue-mode-row" data-feature="winnerStays">
+        <input type="checkbox" id="queue-mode-checkbox">
+        <span data-i18n="players.queueModeEnable">🎱 Winner Stays (queue standby players)</span>
+      </label>
+      <label class="checkbox-row" id="queue-swap-sticky-row" data-feature="winnerStays">
+        <input type="checkbox" id="queue-swap-sticky-checkbox">
+        <span data-i18n="players.queueSwapStickyLabel">📌 Keep the new-player notice on screen until dismissed (for busy rooms)</span>
+      </label>
+      <label class="checkbox-row checkbox-row-prominent hidden cloud-change" id="rotating-teams-row" data-feature="teams">
+        <input type="checkbox" id="rotating-teams-checkbox">
+        <span data-i18n="gameSetup.rotatingTeamsEnable">🔁 Rotating Teams (each team rated by its average; each player's rating moves at their own speed)</span>
+      </label>
+      <ul id="roster-list" class="roster-list"></ul>
+      <div id="queue-section" data-feature="winnerStays" class="hidden">
+        <h3 data-i18n="players.queueHeading">Standby Queue</h3>
+        <ul id="queue-list" class="rotation-list"></ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel collapsible-panel collapsed" id="rotation-panel" data-zone="settings" data-feature="rotation">
+    <button type="button" class="panel-toggle" id="btn-toggle-rotation-panel" aria-expanded="false" aria-controls="rotation-panel-body">
+      <h2 data-i18n="rotation.heading">Games Rotations</h2>
+      <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
+    </button>
+    <p class="panel-summary" id="rotation-panel-summary"></p>
+    <div class="panel-body" id="rotation-panel-body">
+      <!-- the same as Current Session › Tournament Type: the switch's number in the checkbox's own box -->
+      <div class="checkbox-row checkbox-row-prominent setting-with-number">
+        <label class="setting-with-number-label"><input type="checkbox" id="rotation-enabled"> <span data-i18n="rotation.autoRotate">Rotate game types automatically</span></label>
+        <span class="setting-number inline-number-template" data-template="rotation.changeEveryInline" data-input="rotation-every">— change every {{n}} games</span><input type="number" id="rotation-every" class="big-number-input" min="1" max="99" value="1" inputmode="numeric">
+      </div>
+      <div class="row">
+        <select id="rotation-load-select"></select>
+        <button type="button" id="btn-rotation-load" class="btn btn-ghost" data-i18n="rotation.loadRotation">Load Rotation</button>
+      </div>
+      <div class="row">
+        <select id="rotation-add-type"></select>
+        <input type="number" id="rotation-add-target" min="1" max="500" value="1">
+        <select id="rotation-add-unit">
+          <option value="rack" data-i18n="units.rack">rack</option>
+          <option value="balls" data-i18n="units.balls">balls</option>
+          <option value="points" data-i18n="units.points">points</option>
+        </select>
+        <button type="button" id="btn-rotation-add" class="btn btn-ghost" data-i18n="rotation.addToOrder">+ Add to Order</button>
+      </div>
+      <ul id="rotation-list" class="rotation-list"></ul>
+      <p id="rotation-status" class="rotation-status"></p>
+    </div>
+  </section>
+
+  <section class="panel collapsible-panel collapsed hidden" id="local-record-panel" data-zone="settings" data-feature="recording">
+    <button type="button" class="panel-toggle" id="btn-toggle-local-record-panel" aria-expanded="false" aria-controls="local-record-panel-body">
+      <h2 data-i18n="lrec.heading">🎬 Record this session</h2>
+      <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
+    </button>
+    <p class="panel-summary" id="local-record-panel-summary"></p>
+    <div class="panel-body" id="local-record-panel-body">
+      <p class="player-stats-note lrec-intro" data-i18n="lrec.intro">Records with this device's camera; the video stays on this device until you save it. Right after a good shot press ⭐ Cue (or the / key, or say "mark"): the clip starts 20 s before. The camera's tracking pauses while it records.</p>
+      <!-- what to record, chosen before it starts (hidden while it records: nothing here can change then) -->
+      <div class="lrec-settings" id="lrec-settings">
+        <div class="lrec-field">
+          <label for="lrec-camera" data-i18n="lrec.camera">Camera</label>
+          <select id="lrec-camera"></select>
+        </div>
+        <div class="lrec-field">
+          <label for="lrec-mode" data-i18n="lrec.mode">Keep</label>
+          <select id="lrec-mode">
+            <option value="highlights" data-i18n="lrec.modeHighlights">✨ Highlights - only the cued clips</option>
+            <option value="full" data-i18n="lrec.modeFull">🎞️ Everything</option>
+          </select>
+        </div>
+        <label class="checkbox-row lrec-check"><input type="checkbox" id="lrec-sound"> <span data-i18n="lrec.sound">🎙️ Record sound too (what's said at the table - ask first)</span></label>
+        <button type="button" id="btn-lrec-sign" class="btn btn-ghost lrec-sign" data-i18n="rec.printSign">🖨️ Print a "Camera in use" sign</button>
+      </div>
+      <div class="lrec-stage"><video id="lrec-preview" class="hidden" playsinline muted autoplay></video></div>
+      <div class="lrec-controls">
+        <button type="button" id="btn-lrec-start" class="btn btn-primary lrec-big">● Start recording</button>
+        <button type="button" id="btn-lrec-cue" class="btn recorder-cue-btn lrec-big" disabled>⭐ Cue</button>
+      </div>
+      <p class="lrec-status" id="lrec-status" aria-live="polite"></p>
+      <!-- ▶ what's being watched: right under the controls, above the lists (js/local-recorder.js playBlob) -->
+      <div class="lrec-watch hidden" id="lrec-watch">
+        <div class="lrec-watch-head">
+          <span class="lrec-watch-name" id="lrec-watch-name"></span>
+          <button type="button" class="btn btn-ghost lrec-watch-close" id="btn-lrec-watch-close" data-i18n-aria-label="common.close" aria-label="Close">×</button>
+        </div>
+        <video id="lrec-player" class="hidden" controls playsinline></video>
+        <!-- 🐢 slow motion, to look at a foul (js/local-recorder.js) -->
+        <div class="lrec-speed hidden" id="lrec-speed">
+          <span data-i18n="lrec.speed">🐢 Speed</span>
+          <button type="button" class="btn btn-ghost is-on" data-speed="1">1×</button>
+          <button type="button" class="btn btn-ghost" data-speed="0.5">½×</button>
+          <button type="button" class="btn btn-ghost" data-speed="0.25">¼×</button>
+          <button type="button" class="btn btn-ghost" data-speed="0.125">⅛×</button>
+          <button type="button" class="btn btn-ghost" data-step="-1" data-i18n="lrec.frameBack">◀ 1 frame</button>
+          <button type="button" class="btn btn-ghost" data-step="1" data-i18n="lrec.frameOn">1 frame ▶</button>
+        </div>
+      </div>
+      <h3 class="backup-subsection-title lrec-title" data-i18n="lrec.cuesTitle">⭐ Cues</h3>
+      <!-- ☑ the checked cues, together (js/local-recorder.js) - there once there's a cue -->
+      <div class="lrec-group hidden" id="lrec-group">
+        <label class="lrec-pick-all"><input type="checkbox" id="lrec-pick-all"> <span data-i18n="lrec.groupAll">All</span></label>
+        <span class="lrec-picked" id="lrec-picked"></span>
+        <span class="lrec-group-actions">
+          <button type="button" class="btn btn-ghost" data-g="share" disabled data-i18n="lrec.groupShare">📤 Share</button>
+          <button type="button" class="btn btn-ghost" data-g="export" disabled data-i18n="lrec.groupExport">⬇ Export</button>
+          <button type="button" class="btn btn-ghost" data-g="keep" disabled data-i18n="lrec.groupKeep">📌 Save (keep forever)</button>
+          <button type="button" class="btn btn-ghost" data-g="delete" disabled data-i18n="lrec.groupDelete">🗑 Delete</button>
+        </span>
+      </div>
+      <ul class="lrec-list" id="lrec-cues"></ul>
+      <h3 class="backup-subsection-title lrec-title" data-i18n="lrec.recordingsTitle">🎞️ Recordings on this device</h3>
+      <ul class="lrec-list" id="lrec-sessions"></ul>
+      <p class="player-stats-note lrec-storage" id="lrec-storage"></p>
+    </div>
+  </section>
+
+  <section class="panel collapsible-panel collapsed" id="game-setup-panel" data-zone="settings" data-feature="fullPage">
+    <button type="button" class="panel-toggle" id="btn-toggle-game-setup-panel" aria-expanded="false" aria-controls="game-setup-panel-body">
+      <h2 data-i18n="gameSetup.heading">Current Session</h2>
+      <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
+    </button>
+    <p class="panel-summary" id="game-setup-panel-summary"></p>
+    <div class="panel-body" id="game-setup-panel-body">
+      <!-- 🏛 in a Club: the Club session this session belongs to (its pool day) and its games on the server -->
+      <p class="player-stats-note club-session-line hidden" id="club-session-line" aria-live="polite"></p>
+
+      <div class="session-subsection">
+        <h3 class="session-subsection-heading" data-i18n="gameSetup.tournamentSetupHeading">Tournament Setup</h3>
+
+        <div class="row">
+          <select id="game-setup-load-select"></select>
+          <button type="button" id="btn-game-setup-load" class="btn btn-ghost" data-i18n="gameSetup.loadSetup">Load Setup</button>
+          <button type="button" id="btn-game-setup-preview" class="format-info-btn" data-i18n-aria-label="gameSetup.previewSetupAria" aria-label="What does this saved setup include?">❓</button>
+          <button type="button" id="btn-game-setup-manage" class="btn btn-ghost" data-i18n="gameSetup.manageSetups">🧹 Manage</button>
+        </div>
+
+        <h4 class="session-subsection-subheading" data-i18n="gameSetup.tournamentTypeHeading">Session format</h4>
+        <!-- Race to [n] wins / Single Game side by side - the number right in its option, big
+             (typing it picks Race to Wins); then rotation, the timed tournament and the rating
+             balance, each with its own number on the same line. -->
+        <div class="row mode-row race-mode-row">
+          <label class="race-mode-option" id="race-mode-raceto-option"><input type="radio" name="race-mode" id="race-mode-raceto" value="raceto" checked> <span class="inline-number-template" data-template="gameSetup.raceToWinsInline" data-input="race-to-wins">🏁 Race to {{n}} wins</span><input type="number" id="race-to-wins" class="big-number-input" min="1" max="99" value="5" inputmode="numeric"></label>
+          <label class="race-mode-option"><input type="radio" name="race-mode" id="race-mode-single" value="single"> <span data-i18n="gameSetup.raceModeSingle">🎯 No race</span></label>
+        </div>
+        <div class="checkbox-row checkbox-row-prominent setting-with-number" data-feature="rotation">
+          <label class="setting-with-number-label"><input type="checkbox" id="game-setup-rotation-enabled"> <span data-i18n="rotation.autoRotate">Rotate game types automatically</span></label>
+          <span class="setting-number inline-number-template" data-template="rotation.changeEveryInline" data-input="game-setup-rotation-every">— change every {{n}} games</span><input type="number" id="game-setup-rotation-every" class="big-number-input" min="1" max="99" value="1" inputmode="numeric">
+        </div>
+        <div class="checkbox-row checkbox-row-prominent setting-with-number" data-feature="timedSession">
+          <label class="setting-with-number-label"><input type="checkbox" id="timed-tournament-enabled-checkbox"> <span data-i18n="gameSetup.timedTournamentEnable">⏰ Timed Tournament</span></label>
+          <span class="setting-number hidden" id="timed-tournament-minutes-row"><span class="inline-number-template" data-template="gameSetup.timedEndsAfterInline" data-input="timed-tournament-minutes-input">— ends after {{n}} minutes</span><input type="number" id="timed-tournament-minutes-input" class="big-number-input" min="1" max="600" value="60" inputmode="numeric"></span>
+        </div>
+        <label class="checkbox-row timed-finish-rack-row hidden" id="timed-tournament-finish-row" data-feature="timedSession"><input type="checkbox" id="timed-tournament-finish-rack" checked> <span data-i18n="gameSetup.timedFinishRack">⏰ When time's up, finish the rack in play — the session ends at the next win</span></label>
+        <div class="checkbox-row checkbox-row-prominent setting-with-number fair-race-row" data-feature="ratings">
+          <label class="setting-with-number-label"><input type="checkbox" id="fair-race-enabled-checkbox"> <span data-i18n="gameSetup.fairRaceEnable">⚖️ Use ratings to balance the race</span></label>
+          <span class="fair-race-inline-explain" data-i18n="gameSetup.fairRaceShortExplain">Shortens the underdog's target based on the rating gap, so the match is closer to a coin flip.</span>
+          <span id="fair-race-fargo-hint" class="fair-race-inline-explain hidden" data-i18n="gameSetup.fairRaceFargoHint">🎱 Fargo Fair-Match: when every player is linked to FargoRate, the race comes from FargoRate's own fair-match chart. Otherwise this app's ratings are used.</span>
+          <button type="button" id="btn-fair-race-info-session" class="format-info-btn" data-i18n-aria-label="tournament.fairRaceInfoAria" aria-label="What does this mean?">❓</button>
+        </div>
+      </div>
+
+      <!-- Individual / Teams, 🎱 Winner Stays and 🔁 Rotating Teams here too - the same switches as the
+           Players section's and the 🎱 Game sheet's (js/app.js renderSessionPlayersControls) -->
+      <div class="session-subsection" id="session-players-subsection" data-feature-any="teams winnerStays">
+        <h3 class="session-subsection-heading" data-i18n="gameSetup.playersSubheading">Players</h3>
+        <div class="row mode-row session-mode-row" role="radiogroup" data-feature="teams">
+          <label><input type="radio" name="session-game-mode" value="individual"> <span data-i18n="gameSetup.individual">Individual</span></label>
+          <label><input type="radio" name="session-game-mode" value="teams"> <span data-i18n="gameSetup.teams">Teams</span></label>
+        </div>
+        <label class="checkbox-row checkbox-row-prominent" data-feature="winnerStays"><input type="checkbox" id="session-winner-stays-checkbox"> <span data-i18n="board.winnerStaysToggle">🎱 Winner Stays - the loser goes to the back of the line</span></label>
+        <label class="checkbox-row checkbox-row-prominent" id="session-rotating-teams-row" data-feature="teams"><input type="checkbox" id="session-rotating-teams-checkbox"> <span data-i18n="gameSetup.rotatingTeamsEnable">🔁 Rotating Teams (each team rated by its average; each player's rating moves at their own speed)</span></label>
+        <p class="gs-note hidden" id="session-rotating-teams-note" data-feature="teams" data-i18n="gameSetup.rotatingTeamsTeamsOnly">For Teams - pick Teams above to use it.</p>
+      </div>
+
+      <div class="session-subsection">
+        <h3 class="session-subsection-heading" data-i18n="gameSetup.currentGameSubheading">Current Game</h3>
+        <div class="row">
+          <label for="game-type" data-i18n="gameSetup.game">Game</label>
+          <select id="game-type"></select>
+          <button type="button" id="btn-game-rules-info" class="format-info-btn" data-i18n-aria-label="gameRules.buttonAria" aria-label="Special rules for Punishment, 15 Ball Rotation, and 8 Ball Rotation">❓</button>
+          <label for="game-target" data-i18n="gameSetup.target">Target</label>
+          <input type="number" id="game-target" min="1" max="500" value="1">
+          <select id="game-target-unit-select">
+            <option value="rack" data-i18n="units.rack">rack</option>
+            <option value="balls" data-i18n="units.balls">balls</option>
+            <option value="points" data-i18n="units.points">points</option>
+          </select>
+        </div>
+        <label class="checkbox-row checkbox-row-prominent" data-feature="shotClock">
+          <input type="checkbox" id="shot-counter-enabled-checkbox">
+          <span data-i18n="gameSetup.shotCounterEnable">⏱️ Shot counter</span>
+        </label>
+        <!-- Practice: nothing saved while it's on - asked first, and the board shows it (js/app.js setPracticeMode) -->
+        <label class="checkbox-row checkbox-row-prominent practice-row" data-feature="practice">
+          <input type="checkbox" id="no-stats-checkbox">
+          <span data-i18n="gameSheet.practice">Practice (not saved)</span>
+        </label>
+        <div class="row hidden" id="shot-counter-beep-row" data-feature="shotClock">
+          <label for="shot-counter-beep-input" data-i18n="gameSetup.shotCounterBeepEvery">Seconds a shot</label>
+          <input type="number" id="shot-counter-beep-input" min="30" max="35" step="5" value="30">
+          <span data-i18n="common.seconds">seconds</span>
+          <label class="checkbox-row"><input type="checkbox" id="shot-clock-from-camera"> <span data-i18n="shotClock.fromCamera">📷 Start it when the camera sees a shot end</span></label>
+          <button type="button" id="btn-shot-counter-toggle-visibility" class="btn btn-ghost" data-i18n="gameSetup.shotCounterToggleVisibility">👁️ Show/Hide Timer</button>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <button type="button" class="zone-bar" id="btn-zone-post" data-zone-bar="post" aria-expanded="true">
+    <span class="zone-bar-text"><span class="zone-bar-title" data-i18n="zone.post">🏁 After the game</span><span class="zone-bar-summary" data-i18n="zone.postSummary">Standings, the day's report, past games, features, backups and the rest</span></span>
+    <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
+  </button>
+
+  <section class="panel collapsible-panel collapsed hidden" id="visual-scoring-panel" data-zone="post" data-feature="camera">
     <button type="button" class="panel-toggle" id="btn-toggle-visual-scoring-panel" aria-expanded="false" aria-controls="visual-scoring-panel-body">
       <h2 data-i18n="visualScoring.heading">Visual Scoring</h2>
       <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
@@ -880,7 +900,7 @@
     </div>
   </section>
 
-  <section class="panel collapsible-panel collapsed" id="standings-panel" data-feature="standings">
+  <section class="panel collapsible-panel collapsed" id="standings-panel" data-zone="post" data-feature="standings">
     <button type="button" class="panel-toggle" id="btn-toggle-standings-panel" aria-expanded="false" aria-controls="standings-panel-body">
       <h2 data-i18n="standings.heading">Standings</h2>
       <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
@@ -894,7 +914,7 @@
     </div>
   </section>
 
-  <section class="panel collapsible-panel collapsed" id="day-notes-panel" data-feature="dayReport">
+  <section class="panel collapsible-panel collapsed" id="day-notes-panel" data-zone="post" data-feature="dayReport">
     <button type="button" class="panel-toggle" id="btn-toggle-day-notes-panel" aria-expanded="false" aria-controls="day-notes-panel-body">
       <h2 data-i18n="dayNotes.heading">Publish Daily Report</h2>
       <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
@@ -1013,7 +1033,7 @@
     </div>
   </section>
 
-  <section class="panel collapsible-panel collapsed" id="report-archive-panel" data-feature="dayReport">
+  <section class="panel collapsible-panel collapsed" id="report-archive-panel" data-zone="post" data-feature="dayReport">
     <button type="button" class="panel-toggle" id="btn-toggle-report-archive-panel" aria-expanded="false" aria-controls="report-archive-panel-body">
       <h2 data-i18n="reportArchive.heading">🗂️ Report Archive</h2>
       <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
@@ -1025,7 +1045,7 @@
   </section>
 
   <!-- 🧊 The night in 3D: a day's games as a diagram in space to turn and move (js/night-map.js) and as one flat picture (js/night-braid.js), either drawn match by match with ▶ Play (js/night-play.js), rebuilt from the saved games by js/lib/night-timeline.js -->
-  <section class="panel collapsible-panel collapsed" id="night-3d-panel" data-feature="night3d">
+  <section class="panel collapsible-panel collapsed" id="night-3d-panel" data-zone="post" data-feature="night3d">
     <button type="button" class="panel-toggle" id="btn-toggle-night-3d-panel" aria-expanded="false" aria-controls="night-3d-panel-body">
       <h2 data-i18n="night3d.heading">🧊 The night in 3D</h2>
       <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
@@ -1046,7 +1066,7 @@
     </div>
   </section>
 
-  <section class="panel collapsible-panel collapsed" id="history-panel" data-feature="recentGames">
+  <section class="panel collapsible-panel collapsed" id="history-panel" data-zone="post" data-feature="recentGames">
     <button type="button" class="panel-toggle" id="btn-toggle-history-panel" aria-expanded="false" aria-controls="history-panel-body">
       <h2 data-i18n="history.heading">Recent Games</h2>
       <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
@@ -1059,7 +1079,7 @@
 
   <!-- 🧩 Features: what the app shows - Basic / Full / Custom, a box per feature (js/app.js FEATURE_GROUPS,
        wireFeaturesPanel); ☰ Menu › 🧩 Features opens it. Never hidden itself: it's the way back. -->
-  <section class="panel collapsible-panel collapsed" id="features-panel">
+  <section class="panel collapsible-panel collapsed" id="features-panel" data-zone="post">
     <button type="button" class="panel-toggle" id="btn-toggle-features-panel" aria-expanded="false" aria-controls="features-panel-body">
       <h2 data-i18n="features.heading">🧩 Features</h2>
       <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
@@ -1082,7 +1102,7 @@
   <!-- ☁️ Where your data lives: 📱 On this device (the default) or ☁️ Online, in a named session of the accounts
        backend (js/app.js wireOnlinePanel, js/cloud-sync.js, docs/sessions-api.md) - #settings/online, ☰ Menu › Data.
        What's signed in, the sessions and the forms are drawn by js/app.js (drawCloudAccount), as text only. -->
-  <section class="panel collapsible-panel collapsed" id="online-panel" data-feature="onlineData">
+  <section class="panel collapsible-panel collapsed" id="online-panel" data-zone="post" data-feature="onlineData">
     <button type="button" class="panel-toggle" id="btn-toggle-online-panel" aria-expanded="false" aria-controls="online-panel-body">
       <h2 data-i18n="cloud.heading">☁️ Where your data lives</h2>
       <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
@@ -1126,7 +1146,7 @@
     </div>
   </section>
 
-  <section class="panel collapsible-panel collapsed" id="backup-panel" data-feature="backup">
+  <section class="panel collapsible-panel collapsed" id="backup-panel" data-zone="post" data-feature="backup">
     <button type="button" class="panel-toggle" id="btn-toggle-backup-panel" aria-expanded="false" aria-controls="backup-panel-body">
       <h2 data-i18n="backup.heading">💾 Backup &amp; Restore</h2>
       <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
@@ -1354,7 +1374,7 @@
   </section>
 
 
-  <section class="panel collapsible-panel collapsed" id="challonge-panel" data-feature="challonge">
+  <section class="panel collapsible-panel collapsed" id="challonge-panel" data-zone="post" data-feature="challonge">
     <button type="button" class="panel-toggle" id="btn-toggle-challonge-panel" aria-expanded="false" aria-controls="challonge-panel-body">
       <h2 data-i18n="challonge.heading">☁️ Challonge</h2>
       <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
@@ -1381,7 +1401,7 @@
   </section>
 
   <!-- this computer's server: the code other devices pair with (shown only here, on the computer - see js/pairing.js) -->
-  <section class="panel collapsible-panel collapsed hidden" id="pairing-panel">
+  <section class="panel collapsible-panel collapsed hidden" id="pairing-panel" data-zone="post">
     <button type="button" class="panel-toggle" id="btn-toggle-pairing-panel" aria-expanded="false" aria-controls="pairing-panel-body">
       <h2 data-i18n="pair.panelTitle">📱 Paired devices</h2>
       <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
@@ -3911,42 +3931,42 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
 
 <div id="day-report-print-view" class="hidden"></div>
 
-<script src="js/analytics.js?v=20261220b"></script>
-<script src="js/pairing.js?v=20261220b"></script>
-<script src="js/big-store.js?v=20261220b"></script>
-<script src="js/cloud-sync.js?v=20261220b"></script>
-<script src="js/mp4-clip.js?v=20261220b"></script>
-<script src="js/recording-consent.js?v=20261220b"></script>
-<script src="js/local-recorder.js?v=20261220b"></script>
-<script src="js/lib/pool-day.js?v=20261220b"></script>
-<script src="js/lib/race-math.js?v=20261220b"></script>
-<script src="js/lib/leaderboard-methods.js?v=20261220b"></script>
-<script src="js/lib/pdf-images.js?v=20261220b"></script>
-<script src="js/lib/history-charts.js?v=20261220b"></script>
-<script src="js/lib/handicaps.js?v=20261220b"></script>
-<script src="js/lib/brackets.js?v=20261220b"></script>
-<script src="js/lib/league.js?v=20261220b"></script>
-<script src="js/lib/events.js?v=20261220b"></script>
-<script src="js/lib/chips.js?v=20261220b"></script>
-<script src="js/lib/highlights.js?v=20261220b"></script>
-<script src="js/lib/score-bug.js?v=20261220b"></script>
-<script src="js/lib/payouts.js?v=20261220b"></script>
-<script src="js/lib/night-timeline.js?v=20261220b"></script>
-<script src="js/lib/day-races.js?v=20261220b"></script>
-<script src="js/night-map.js?v=20261220b"></script>
-<script src="js/night-braid.js?v=20261220b"></script>
-<script src="js/night-play.js?v=20261220b"></script>
+<script src="js/analytics.js?v=20261220c"></script>
+<script src="js/pairing.js?v=20261220c"></script>
+<script src="js/big-store.js?v=20261220c"></script>
+<script src="js/cloud-sync.js?v=20261220c"></script>
+<script src="js/mp4-clip.js?v=20261220c"></script>
+<script src="js/recording-consent.js?v=20261220c"></script>
+<script src="js/local-recorder.js?v=20261220c"></script>
+<script src="js/lib/pool-day.js?v=20261220c"></script>
+<script src="js/lib/race-math.js?v=20261220c"></script>
+<script src="js/lib/leaderboard-methods.js?v=20261220c"></script>
+<script src="js/lib/pdf-images.js?v=20261220c"></script>
+<script src="js/lib/history-charts.js?v=20261220c"></script>
+<script src="js/lib/handicaps.js?v=20261220c"></script>
+<script src="js/lib/brackets.js?v=20261220c"></script>
+<script src="js/lib/league.js?v=20261220c"></script>
+<script src="js/lib/events.js?v=20261220c"></script>
+<script src="js/lib/chips.js?v=20261220c"></script>
+<script src="js/lib/highlights.js?v=20261220c"></script>
+<script src="js/lib/score-bug.js?v=20261220c"></script>
+<script src="js/lib/payouts.js?v=20261220c"></script>
+<script src="js/lib/night-timeline.js?v=20261220c"></script>
+<script src="js/lib/day-races.js?v=20261220c"></script>
+<script src="js/night-map.js?v=20261220c"></script>
+<script src="js/night-braid.js?v=20261220c"></script>
+<script src="js/night-play.js?v=20261220c"></script>
 <script src="js/lib/name-lookalikes.js?v=20261209a8"></script>
-<script src="js/lib/address-book.js?v=20261220b"></script>
-<script src="js/lib/club-places.js?v=20261220b"></script>
+<script src="js/lib/address-book.js?v=20261220c"></script>
+<script src="js/lib/club-places.js?v=20261220c"></script>
 <script src="js/lib/rating.js?v=20261207rating1"></script>
-<script src="js/app.js?v=20261220b"></script>
-<script src="js/camera-client.js?v=20261220b"></script>
-<script src="js/voice.js?v=20261220b"></script>
+<script src="js/app.js?v=20261220c"></script>
+<script src="js/camera-client.js?v=20261220c"></script>
+<script src="js/voice.js?v=20261220c"></script>
 <script>
   // The app opens with no network (sw.js, P21) - on http(s) only, not in the iOS app
   if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol) && !(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) {
-    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261220b").catch(function () {}); });
+    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261220c").catch(function () {}); });
   }
 </script>
 </body>

@@ -1016,6 +1016,15 @@ Not part of the app - helpers for testing and for running this machine's own cop
   Nickname | Name" appears; Name picked → the name; kept after a reload; a rack is recorded under the name; the
   nickname emptied → the name; a team's card "Bobby & Ann Lee"; the 📇 Contact sheet's row has the same box and choice,
   still on one line at 1180 wide. Its own file server on 5245. `node tests/probe_nickname.js [screenshot dir]`.
+- **probe_page_zones.js** — 🔍 Show all in parts, a swipe that folds, and the 🦋 morph (2026-12-20, the owner: "swipe
+  to open and close the folded divs ... the top menu should be also foldable", then "At the top would be that foldable
+  menu, swipeable. After that, the scorecard. Under the scorecard, a mega section called Play Settings ... And under
+  that ... After the Game", then "a fade in, fade out in between the section, like it's a metamorphic"): the order
+  on an iPad (☰ Menu, the score cards, 🎱 Play settings, 🏁 After the game), every panel in a part; a tap and a swipe
+  (either way) fold and unfold a part, a panel's own bar and its folded line; down or short: nothing; kept over a
+  reload; a panel's address unfolds its part; the board has no bars; Back to the board / Show all are a view
+  transition that leaves nothing behind; an iPhone. Its own file server on 5247.
+  `node tests/probe_page_zones.js [screenshot dir]`.
 - **probe_night_idle.js** — 🌙 a night that closes itself (2026-12-09, the owner: "If I don't use the app for 8 hours, no
   event, consider the day done please"): the last rack 9 hours ago - the app opens at 0–0 with the same two players,
   "Last night is closed…", the racks filed in their stats; 2 hours ago - as it was; the 🍺 bar board's 🌙 → End night's

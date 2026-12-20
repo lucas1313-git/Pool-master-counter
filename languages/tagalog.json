@@ -5302,5 +5302,11 @@
   "nick.pickAria": "Ang ipinapakita ng scoreboard para kay {{name}}: palayaw o pangalan",
   "rec.followReadyAuto": "handa na - kusang naka-frame sa mesa (nasa 1× ang zoom mo), makikita rin ang susunod na tumitira",
   "rec.endsLead": "Nagtatapos",
-  "rec.endMoved": "✋ inilipat nang mano-mano ang dulo"
+  "rec.endMoved": "✋ inilipat nang mano-mano ang dulo",
+  "zone.menu": "☰ Menu",
+  "zone.menuSummary": "Bagong laro, mga event, stats, mga tao, tema at wika",
+  "zone.settings": "🎱 Mga setting ng laro",
+  "zone.settingsSummary": "Mga manlalaro, rotation, pag-record at pag-set up ng laro",
+  "zone.post": "🏁 Pagkatapos ng laro",
+  "zone.postSummary": "Standings, ulat ng araw, mga nakaraang laro, mga feature, backup at iba pa"
 }

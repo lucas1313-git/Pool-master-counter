@@ -103,7 +103,7 @@ const ONLY_ON = { tournament: ["tournaments", "fixScore", "backup"], league: ["l
   }));
   const saved = () => page.evaluate((k) => JSON.parse(localStorage.getItem(k) || "null"), KEY);
   const st = () => page.evaluate(() => JSON.parse(localStorage.getItem("poolMasterCounter.state.v2")));
-  const backToBoard = async () => { await page.evaluate(() => document.getElementById("btn-back-to-board").click()); await sleep(300); };
+  const backToBoard = async () => { await page.evaluate(() => document.getElementById("btn-back-to-board").click()); await sleep(1300); }; // (the one-second change to the board, over)
   const openFeatures = async () => {
     await page.evaluate(() => document.getElementById("btn-board-menu").click());
     await sleep(200);
@@ -141,7 +141,7 @@ const ONLY_ON = { tournament: ["tournaments", "fixScore", "backup"], league: ["l
   check("...nothing in the session changed by it", JSON.stringify(await st()) === stateBefore);
   if (OUT) await page.screenshot({ path: path.join(OUT, "features_basic_panel_1368.png") });
   const header = await page.evaluate(() => ({
-    buttons: [...document.querySelectorAll(".app-header button")].filter((b) => b.getClientRects().length).map((b) => b.id).filter((id) => id !== "btn-back-to-board"),
+    buttons: [...document.querySelectorAll(".app-header button")].filter((b) => b.getClientRects().length).map((b) => b.id).filter((id) => id !== "btn-back-to-board" && id !== "btn-zone-menu"), // (☰ Menu: the part's own bar)
     selects: [...document.querySelectorAll(".app-header select")].filter((b) => b.getClientRects().length).length,
     noEmptyBox: [...document.querySelectorAll(".header-nav-group")].every((g) => !g.getClientRects().length || [...g.children].some((c) => c.getClientRects().length))
   }));

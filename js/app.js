@@ -333,6 +333,16 @@
       var ids = el.getAttribute("data-feature-any").split(/\s+/).filter(Boolean);
       el.classList.toggle("feature-empty", ids.length > 0 && !ids.some(featureShown));
     });
+    // (🔍 a part of the full page with nothing in it to show - every panel of it a feature that's off: no bar)
+    ["settings", "post"].forEach(function (zone) {
+      var bar = document.getElementById("btn-zone-" + zone);
+      if (!bar) return;
+      var any = Array.prototype.some.call(document.querySelectorAll('#app > [data-zone="' + zone + '"]'), function (el) {
+        var f = el.getAttribute("data-feature");
+        return !el.classList.contains("hidden") && (!f || featureShown(f));
+      });
+      bar.classList.toggle("hidden", !any);
+    });
   }
 
   // yyyy-mm-dd-<unix seconds>-<short random> - readable creation date
@@ -447,6 +457,108 @@
     }
   }
 
+  // 🔍 Show all, in three parts (2026-12-20, the owner: "clearly separate the main page as the top menu should be
+  // also foldable. Then the game settings, which is everything in between the menu, that means the player,
+  // everything, that's the game setting. And then the post game, which is everything after the game"): ☰ Menu
+  // (the header's buttons, theme and language), the score cards, then two mega sections (the same day: "At the top
+  // would be that foldable menu, swipeable. After that, the scorecard. Under the scorecard, a mega section called
+  // Play Settings ... And under that, a mega section also called ... After the Game"): 🎱 Play settings (players,
+  // rotation, recording, the game's setup) and 🏁 After the game (standings, reports, history, features, backups).
+  // Each has a bar (index.html .zone-bar, data-zone-bar) that folds everything
+  // marked data-zone="<part>" - #app carries zone-<part>-folded. Kept on this device, like the theme.
+  var PAGE_ZONES = ["menu", "settings", "post"], PAGE_ZONES_KEY = "poolMasterCounter.pageZones.v1";
+  function pageZonesFolded() {
+    var kept = {};
+    try { kept = JSON.parse(localStorage.getItem(PAGE_ZONES_KEY) || "{}") || {}; } catch (e) {}
+    return kept && typeof kept === "object" ? kept : {};
+  }
+  function setPageZoneFolded(zone, folded, keep) {
+    if (PAGE_ZONES.indexOf(zone) === -1) return;
+    appRoot.classList.toggle("zone-" + zone + "-folded", !!folded);
+    var bar = document.getElementById("btn-zone-" + zone);
+    if (bar) bar.setAttribute("aria-expanded", folded ? "false" : "true");
+    if (!folded && typeof flushHiddenRenders === "function") flushHiddenRenders(); // (a list drawn when it shows)
+    if (keep === false) return;
+    var kept = pageZonesFolded();
+    kept[zone] = !!folded;
+    try { localStorage.setItem(PAGE_ZONES_KEY, JSON.stringify(kept)); } catch (e) {}
+  }
+  // (something on the page asked for by name - a panel's address, a button's jump: its part unfolded first)
+  function unfoldPageZoneOf(el) {
+    var part = el && el.closest ? el.closest("[data-zone]") : null;
+    var zone = part ? part.getAttribute("data-zone") : null;
+    if (zone && appRoot.classList.contains("zone-" + zone + "-folded")) setPageZoneFolded(zone, false);
+  }
+  function wirePageZones() {
+    var kept = pageZonesFolded();
+    PAGE_ZONES.forEach(function (zone) {
+      var bar = document.getElementById("btn-zone-" + zone);
+      if (!bar) return;
+      setPageZoneFolded(zone, kept[zone] === true, false);
+      bar.addEventListener("click", function () { setPageZoneFolded(zone, !appRoot.classList.contains("zone-" + zone + "-folded")); });
+    });
+    wireFoldSwipe();
+    // (a panel of a folded part unfolded all the same - a button elsewhere opening it, the camera's setup, an
+    // address: nobody could tap its own bar - its part unfolds with it)
+    if (typeof MutationObserver === "function") {
+      var seen = new MutationObserver(function (list) {
+        list.forEach(function (m) {
+          var was = String(m.oldValue || "").split(/\s+/).indexOf("collapsed") !== -1;
+          if (was && !m.target.classList.contains("collapsed")) unfoldPageZoneOf(m.target);
+        });
+      });
+      Array.prototype.forEach.call(appRoot.querySelectorAll(".collapsible-panel[data-zone]"), function (panel) {
+        seen.observe(panel, { attributes: true, attributeFilter: ["class"], attributeOldValue: true });
+      });
+    }
+  }
+  // 👆 A swipe folds and unfolds, as a tap does (the owner, the same day: "on iPad and iPhone to swipe to open
+  // and close the folded divs. So a click or a swipe will open the div and close the div as well"): a finger
+  // drawn sideways across a part's bar, a panel's own bar or its folded line (or a <summary>'s) - 40px or more,
+  // mostly sideways, within 0.7 s, not begun at the screen's edge (the browser's own back swipe) - is its tap.
+  // Up and down stays the page's scroll. The fold itself is the bar's own click handler: one way in.
+  var FOLD_SWIPE_PX = 40, FOLD_SWIPE_MS = 700, FOLD_SWIPE_EDGE_PX = 24;
+  function foldBarAt(target) {
+    if (!target || !target.closest) return null;
+    var bar = target.closest(".zone-bar, .panel-toggle, .panel-summary, summary");
+    if (!bar) return null;
+    if (bar.classList.contains("zone-bar") || bar.tagName === "SUMMARY") return bar;
+    // (a panel's bar, or the line under it while it's folded: the panel's own toggle button)
+    var panel = bar.parentElement && bar.parentElement.closest(".collapsible-panel");
+    if (!panel) return null;
+    if (bar.classList.contains("panel-toggle")) return bar;
+    for (var i = 0; i < panel.children.length; i++) if (panel.children[i].classList.contains("panel-toggle")) return panel.children[i];
+    return panel.querySelector(".panel-toggle");
+  }
+  function wireFoldSwipe() {
+    var from = null, swallow = null;
+    document.addEventListener("touchstart", function (e) {
+      from = null;
+      if (e.touches.length !== 1) return;
+      var t = e.touches[0], bar = foldBarAt(e.target);
+      if (!bar || t.clientX < FOLD_SWIPE_EDGE_PX || t.clientX > window.innerWidth - FOLD_SWIPE_EDGE_PX) return;
+      from = { bar: bar, x: t.clientX, y: t.clientY, at: Date.now() };
+    }, { passive: true });
+    document.addEventListener("touchcancel", function () { from = null; }, { passive: true });
+    document.addEventListener("touchend", function (e) {
+      var f = from, t = e.changedTouches && e.changedTouches[0];
+      from = null;
+      if (!f || !t || e.touches.length) return;
+      var dx = t.clientX - f.x, dy = t.clientY - f.y;
+      if (Math.abs(dx) < FOLD_SWIPE_PX || Math.abs(dx) < 2 * Math.abs(dy) || Date.now() - f.at > FOLD_SWIPE_MS) return;
+      if (!document.contains(f.bar)) return;
+      f.bar.click();
+      // (a browser that makes a click of the swipe all the same: not a second fold)
+      swallow = { bar: f.bar, until: Date.now() + 500 };
+    }, { passive: true });
+    document.addEventListener("click", function (e) {
+      if (!swallow || !e.isTrusted) return;
+      var s = swallow;
+      swallow = null;
+      if (Date.now() <= s.until && foldBarAt(e.target) === s.bar) { e.stopPropagation(); e.preventDefault(); }
+    }, true);
+  }
+
   // Jumps to another collapsible panel elsewhere on the page - expanding
   // it first (via its own toggle button, so aria-expanded/chevron state
   // stay correct) if it was left collapsed, then scrolling it into view.
@@ -457,6 +569,7 @@
     // Focus Mode (the home screen) hides every panel - show them first,
     // or this would scroll to nothing.
     if (appRoot.classList.contains("focus-mode") && appRoot.contains(panel)) setFocusMode(false);
+    unfoldPageZoneOf(panel); // (🔍 its part of the full page, if that was folded)
     if (panel.classList.contains("collapsed")) {
       document.getElementById(toggleBtnElId).click();
     }
@@ -5161,6 +5274,86 @@
     }
   }
 
+  // 🦋 The board turning into the full page, and back (2026-12-20, the owner: "when we transform from ... the focus
+  // view to the main view, to have a fade in, fade out in between the section, like it's a metamorphic instead of a
+  // shift of view. So the score view turn into the score view from the main section, and then the swipe down mega
+  // section appear" - then: "all the CSS changes from the focus mode into the main mode to be animated, like 1 second
+  // animation, just to see a form of metamorphose of the UI"): a hand's own switch (🔍 Show all, 🎱 Back to the
+  // board, Focus Mode, ☰ Menu › Everything) is a view transition a second long. Every piece of the board is a
+  // picture of its own for that second - the panel, its top bar, each card, and on each card its name, its score,
+  // its + and −, its number, ⇄ - so each one glides and grows (or shrinks) from the shape it had to the shape it
+  // takes, the rest of the page fading over; the full page arriving, its menu fades in and its two mega sections
+  // slide down into place one after the other (#app.page-arriving). The pieces' names (view-transition-name) are
+  // only on while it lasts: a named element holds the fixed things inside it. A browser without view transitions:
+  // the page's parts still fade and slide in. Less motion asked for, or the page not on screen: the switch as it
+  // was. A switch the app makes itself (setFocusMode) stays instant - and done by the time it returns, as its
+  // callers expect.
+  var MORPH_MS = 1700, morphTimer = null, morphNamed = [];
+  var MORPH_CARD_PARTS = [".player-name-text", ".card-swap-btn", ".stat-label", ".stat-value", ".btn-ball.minus", ".btn-ball.plus", ".keypad-number-badge"];
+  var MORPH_CARDS_WITH_PARTS = 6; // (more cards than this: each card one picture - a small card's pieces hardly move)
+  function morphNames(on) {
+    morphNamed.forEach(function (el) {
+      el.style.viewTransitionName = "";
+      if (el.getAttribute("data-morph-box")) { el.style.display = ""; el.removeAttribute("data-morph-box"); }
+    });
+    morphNamed = [];
+    if (!on) return;
+    var put = function (el, name) {
+      // (only what shows; a run of text - a player's name - is a box of its own for the second: a picture needs one)
+      if (!el || !el.getClientRects().length) return;
+      if (getComputedStyle(el).display === "inline") { el.style.display = "inline-block"; el.setAttribute("data-morph-box", "1"); }
+      el.style.viewTransitionName = name;
+      morphNamed.push(el);
+    };
+    var panel = document.getElementById("scoreboard-panel");
+    put(panel, "pmc-board");
+    put(document.getElementById("board-topbar"), "pmc-topbar");
+    put(document.getElementById("btn-quick-settings"), "pmc-quick");
+    put(document.getElementById("board-status"), "pmc-status");
+    var cards = Array.prototype.filter.call(scoreboard ? scoreboard.children : [], function (c) { return c.getClientRects().length > 0; });
+    cards.forEach(function (card, i) {
+      put(card, "pmc-card-" + i);
+      if (cards.length > MORPH_CARDS_WITH_PARTS) return;
+      MORPH_CARD_PARTS.forEach(function (sel, k) {
+        Array.prototype.forEach.call(card.querySelectorAll(sel), function (el, n) { put(el, "pmc-card-" + i + "-" + k + "-" + n); });
+      });
+    });
+  }
+  function morphFocusMode(on, after) {
+    var run = function () { setFocusMode(on); if (after) after(); };
+    var still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (still || document.hidden || appRoot.classList.contains("focus-mode") === !!on) return run();
+    var root = document.documentElement;
+    var done = function () { morphNames(false); appRoot.classList.remove("view-morphing"); root.classList.remove("pmc-morph"); };
+    var arrive = function () {
+      appRoot.classList.remove("page-arriving", "board-arriving");
+      void appRoot.offsetWidth; // (the slide-in starts over, a second switch in a row)
+      appRoot.classList.add(on ? "board-arriving" : "page-arriving");
+      clearTimeout(morphTimer);
+      morphTimer = setTimeout(function () { appRoot.classList.remove("page-arriving", "board-arriving"); }, MORPH_MS);
+    };
+    if (typeof document.startViewTransition !== "function") { run(); arrive(); return; }
+    appRoot.classList.add("view-morphing");
+    root.classList.add("pmc-morph");
+    morphNames(true); // (the pieces as they are now...)
+    try {
+      var vt = document.startViewTransition(function () {
+        run();
+        arrive();
+        morphNames(true); // (...and as they are after: the same names, on what shows then)
+      });
+      // (the browser takes no tap on the pieces while it draws the change: a finger down ends the change there and
+      // then - the page is the new one already - so the board is never a second away from a score)
+      var hurry = function () { try { if (vt && vt.skipTransition) vt.skipTransition(); } catch (e) {} };
+      var over = function () { document.removeEventListener("pointerdown", hurry, true); done(); };
+      document.addEventListener("pointerdown", hurry, true);
+      if (vt && vt.finished && vt.finished.then) vt.finished.then(over, over); else setTimeout(over, MORPH_MS);
+    } catch (e) {
+      done();
+      if (appRoot.classList.contains("focus-mode") !== !!on) { run(); arrive(); }
+    }
+  }
+
   // Same idea as the main scoreboard's Focus Mode, scoped to the League
   // page instead: hides the picker/setup/admin sections (new-league form,
   // Members, Standings, Teams roster editor, Tables config rows) but
@@ -9007,7 +9200,7 @@
         { icon: "📱", key: "menu.pairedDevices", feature: "multiTables", when: function () { return !document.getElementById("pairing-panel").classList.contains("hidden"); }, run: panel("pairing-panel") },
         { icon: "🧙", key: "menu.wizard", feature: "wizard", when: notGuest, run: click("btn-open-wizard") },
         { icon: "❓", key: "menu.help", run: click("btn-open-help") },
-        { icon: "🔍", key: "menu.allSettings", feature: "fullPage", run: function () { closeBoardMenu(); setFocusMode(false); window.scrollTo(0, 0); } }
+        { icon: "🔍", key: "menu.allSettings", feature: "fullPage", run: function () { closeBoardMenu(); morphFocusMode(false, function () { window.scrollTo(0, 0); }); } }
       ] }
     ];
   }
@@ -11694,8 +11887,7 @@
   function wireBarMode() {
     document.getElementById("btn-bar-undo").addEventListener("click", boardUndo);
     document.getElementById("btn-bar-show-all").addEventListener("click", function () {
-      setFocusMode(false);
-      window.scrollTo(0, 0);
+      morphFocusMode(false, function () { window.scrollTo(0, 0); });
     });
     document.getElementById("btn-bar-exit").addEventListener("click", function () { setBarMode(false); renderAll(); });
     // (🌙 End night from the bar board too - 2026-12-09, the owner couldn't find "close the night" there)
@@ -11789,8 +11981,7 @@
     wireBarMode();
     wireExplainOnTap();
     document.getElementById("btn-back-to-board").addEventListener("click", function () {
-      setFocusMode(true);
-      window.scrollTo(0, 0);
+      morphFocusMode(true, function () { window.scrollTo(0, 0); });
     });
     document.getElementById("btn-arrange-done").addEventListener("click", function () { setArrangeMode(false); });
 
@@ -27557,7 +27748,9 @@
       // (how the Leaderboard picks its leader; 📈 History's graphs, players and range)
       "poolMasterCounter.leaderboardMethod.v1", "poolMasterCounter.historyView.v1",
       // (🧩 which features show - Basic / Full / Custom, like the theme)
-      "poolMasterCounter.features.v1"];
+      "poolMasterCounter.features.v1",
+      // (🔍 which parts of the full page are folded - PAGE_ZONES_KEY)
+      "poolMasterCounter.pageZones.v1"];
   }
   function collectDeviceSettings() {
     var out = {};
@@ -37496,6 +37689,7 @@
   var navSheetList = null, navPageList = null;
   // how far down the page was at the last tap, and when (navWrite)
   var navTapY = null;
+  var navAnchorTimer = null;
 
   function navNotGuest() {
     return !document.body.classList.contains("network-guest-mode");
@@ -37861,7 +38055,16 @@
         window.scrollTo(0, 0);
       }
     }
-    if (moved && typeof y === "number") window.scrollTo(0, y);
+    if (moved && typeof y === "number") {
+      // (the score cards are fitted again a moment after the page is back - a few px taller till then - and they
+      // sit near the top of the full page now: a browser that holds the scroll to what's in view would leave the
+      // page those few px off where it was left. For that moment the scroll stays the number it was.)
+      var held = [document.documentElement, document.body];
+      held.forEach(function (el) { el.style.overflowAnchor = "none"; });
+      clearTimeout(navAnchorTimer);
+      navAnchorTimer = setTimeout(function () { held.forEach(function (el) { el.style.overflowAnchor = ""; }); }, 900);
+      window.scrollTo(0, y);
+    }
     var here = navHere();
     if (here !== navStack[navIdx]) navWrite(here, false);
     else navTell();
@@ -56684,6 +56887,7 @@
   wireCollapsiblePanel("game-setup-panel", "btn-toggle-game-setup-panel");
   wireCollapsiblePanel("players-panel", "btn-toggle-players-panel");
   wireCollapsiblePanel("visual-scoring-panel", "btn-toggle-visual-scoring-panel");
+  wirePageZones();
   renderVisualScoringVisibility();
   setInterval(renderTableWatch, 15000);
   wireCollapsiblePanel("camera-setup-panel", "btn-toggle-camera-setup-panel");
@@ -57446,8 +57650,7 @@
   loadDriveAccountsHere();
   // 🔍 Show all, on the board's top bar: the full page (🎱 Back to the board returns)
   document.getElementById("btn-board-show-all").addEventListener("click", function () {
-    setFocusMode(false);
-    window.scrollTo(0, 0);
+    morphFocusMode(false, function () { window.scrollTo(0, 0); });
   });
   watchForAppUpdate();
   document.getElementById("btn-update-ready").addEventListener("click", function () {
@@ -57683,7 +57886,7 @@
   wireBoardHome();
   wireFeaturesPanel();
   btnToggleFocus.addEventListener("click", function () {
-    setFocusMode(!appRoot.classList.contains("focus-mode"));
+    morphFocusMode(!appRoot.classList.contains("focus-mode"));
   });
 
   var storedLeagueFocusMode = "0";
