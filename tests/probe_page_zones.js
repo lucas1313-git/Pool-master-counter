@@ -57,7 +57,7 @@ const STATE = JSON.stringify({
       await page.evaluate(() => document.getElementById("btn-board-show-all").click());
       await sleep(1700); // (🦋 the switch and the sections' slide over)
     }
-    async function device(w, h) {
+    async function device(w, h, more) {
       const ctx = await browser.createBrowserContext();
       const page = await ctx.newPage();
       page.on("pageerror", (e) => errors.push(e.message));
@@ -70,7 +70,7 @@ const STATE = JSON.stringify({
         const items = { "poolMasterCounter.state.v2": state, "poolMasterCounter.onboardingSeen.v1": "1", "poolMasterCounter.boardTipsSeen.v1": "1", "poolMasterCounter.migratedFromRepo.v1": "1",
           "poolMasterCounter.features.v1": JSON.stringify({ preset: "full" }), "poolMasterCounter.leaderboardLastShown.v1": String(Date.now() + 86400000) };
         Object.keys(items).forEach((k) => localStorage.setItem(k, items[k]));
-      }, STATE);
+      }, more ? JSON.stringify(Object.assign(JSON.parse(STATE), more)) : STATE);
       await page.goto(BASE + "play");
       await showAll(page);
       return page;
@@ -196,10 +196,47 @@ const STATE = JSON.stringify({
     await pad.evaluate(() => document.getElementById("btn-zone-settings").scrollIntoView({ block: "center", behavior: "instant" }));
     await sleep(800); // (well after the swipe before it: the browser takes a tap right after another touch for a double tap)
     const tapAt = await pad.evaluate(() => { const r = document.getElementById("btn-zone-settings").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+    // a tap grows it open and shrinks it closed, where it stands (the owner, asked whether a tap should: "Grow open yes")
+    const SET = "#" + (await pad.evaluate(() => [...document.querySelectorAll('#app > .panel[data-zone="settings"]')].find((el) => el.getClientRects().length).id));
+    const setFull = (await sliding(pad, SET)).h;
+    const grow = (page, sel) => page.evaluate((q) => { const el = document.querySelector(q), a = el.getAnimations().filter((x) => x.effect && x.effect.getKeyframes().some((k) => k.height === "0px")); const k = a.length ? a[0].effect.getKeyframes() : [];
+      return { running: a.length, fromH: k[0] ? k[0].height : null, toH: k.length ? k[k.length - 1].height : null, x: k.map((f) => f.transform).join(" "), h: Math.round(el.getBoundingClientRect().height), shown: el.getClientRects().length > 0 }; }, sel);
     await pad.touchscreen.tap(tapAt.x, tapAt.y);
-    await sleep(250);
+    await sleep(120);
+    let gr = await grow(pad, SET);
     v = await look(pad);
-    check("a finger's tap on 🎱 Play settings folds it once", v.zones.settings.folded && v.zones.settings.showing === 0, v.zones.settings);
+    check("a finger's tap on 🎱 Play settings: its panels shrink where they stand - no slide to a side - still there for that moment", gr.running === 1 && gr.shown && gr.toH === "0px" && gr.h < setFull && /^translateX\(0px\) translateX\(0px\)$/.test(gr.x) && !v.zones.settings.folded, { gr, setFull });
+    await sleep(700);
+    v = await look(pad);
+    check("...then folded, once", v.zones.settings.folded && v.zones.settings.showing === 0, v.zones.settings);
+    await sleep(400);
+    await pad.touchscreen.tap(tapAt.x, tapAt.y);
+    await sleep(120);
+    gr = await grow(pad, SET);
+    v = await look(pad);
+    check("a tap again unfolds it at once, and its panels grow from nothing to their height", !v.zones.settings.folded && gr.running === 1 && gr.fromH === "0px" && parseFloat(gr.toH) === setFull && gr.h < setFull, { gr, setFull });
+    await sleep(700);
+    gr = await grow(pad, SET);
+    check("...and stand as before, nothing left of it", gr.running === 0 && gr.h === setFull, { gr, setFull });
+    // (a click from the code - a jump to a panel - folds and unfolds at once, as ever)
+    await pad.evaluate(() => document.getElementById("btn-zone-settings").click());
+    v = await look(pad);
+    check("a click from the code folds at once", v.zones.settings.folded && v.zones.settings.showing === 0, v.zones.settings);
+
+    // the Current Session panel: "Setup" over its first part, and its folded line (the owner, the same day: "there is
+    // a title called "tournament setup" Just Setup is better. Also no need to say 8 ball -> rack only "8 ball" is
+    // better so it should look like this: "Race-to 5 , Team, , Winner stay Rotate each 4 game, (8 balls, 9 balls,
+    // 8 ball Rotation, Straight pool to 25)". Should be bold letter what is not the games in the rotation")
+    const line = (page) => page.evaluate(() => { const el = document.getElementById("game-setup-panel-summary");
+      return { html: el.innerHTML, text: el.textContent, weight: el.querySelector("strong") ? getComputedStyle(el.querySelector("strong")).fontWeight : "", heading: document.querySelector("#game-setup-panel .session-subsection-heading").textContent }; });
+    let ln = await line(pad);
+    check('Current Session: "Setup" over its first part', ln.heading === "Setup", ln.heading);
+    check('...its folded line: "Race to 5, Individual" bold, then the game by its name alone - (8-Ball), no "1 rack"', ln.html === "<strong>Race to 5</strong>, <strong>Individual</strong> (8-Ball)" && Number(ln.weight) >= 700, ln);
+    const rot = await device(1024, 1366, { rotation: { enabled: true, every: 4, order: [{ gameType: "8ball", target: 1, unit: "rack" }, { gameType: "9ball", target: 1, unit: "rack" }, { gameType: "8ballrotation", target: 1, unit: "rack" }, { gameType: "straight", target: 25, unit: "points" }] },
+      currentGame: { gameType: "8ball", target: 1, unit: "rack", mode: "individual", queueEnabled: true } });
+    ln = await line(rot);
+    check("...Winner Stays and a rotation: all bold but the rotation's games, in brackets - Straight Pool with its points", ln.html === "<strong>Race to 5</strong>, <strong>Individual</strong>, <strong>Winner Stays</strong>, <strong>Rotate every 4 games</strong> (8-Ball, 9-Ball, 8 Ball Rotation, Straight Pool to 25)", ln);
+    await rot.close();
 
     // kept over a reload; a panel asked for by name unfolds its part
     await pad.evaluate(() => document.getElementById("btn-zone-post").click());

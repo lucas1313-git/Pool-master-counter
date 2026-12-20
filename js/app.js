@@ -568,9 +568,14 @@
     };
   }
   var foldSliding = typeof WeakMap === "function" ? new WeakMap() : null;
-  function foldWithSlide(bar, dir) {
+  function foldCanSlide(bar) {
     var still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (still || !foldSliding || typeof bar.animate !== "function") return bar.click();
+    return !still && !!foldSliding && typeof bar.animate === "function";
+  }
+  // (dir: +1 a swipe to the right, -1 to the left, 0 a tap - it grows and shrinks where it stands; opened: the
+  // bar's click is done already, a tap that unfolded - only the growing is left)
+  function foldWithSlide(bar, dir, opened) {
+    if (!foldCanSlide(bar)) { if (!opened) bar.click(); return; }
     if (foldSliding.get(bar)) return; // (its fold is on its way)
     // (nothing goes past the page's side for the time of the slide)
     var clip = function (on) { if (appRoot.contains(bar)) appRoot.style.overflowX = on ? "clip" : ""; };
@@ -590,7 +595,7 @@
       });
     };
     var clear = function (anims) { anims.forEach(function (a) { try { a.cancel(); } catch (e) {} }); };
-    if (foldIsOpen(bar)) {
+    if (foldIsOpen(bar) && !opened) {
       foldSliding.set(bar, true);
       run(foldParts(bar), true, function (anims) {
         foldSliding.delete(bar);
@@ -600,7 +605,7 @@
       });
       return;
     }
-    bar.click();
+    if (!opened) bar.click();
     if (!foldIsOpen(bar)) return;
     run(foldParts(bar), false, function (anims) { anims.forEach(function (a) { a.oncancel = null; }); clear(anims); });
   }
@@ -629,8 +634,42 @@
       if (!swallow || !e.isTrusted) return;
       var s = swallow;
       swallow = null;
-      if (Date.now() <= s.until && foldBarAt(e.target) === s.bar) { e.stopPropagation(); e.preventDefault(); }
+      if (Date.now() <= s.until && foldBarAt(e.target) === s.bar) { e.stopPropagation(); e.preventDefault(); e.foldSwallowed = true; }
     }, true);
+    // 👆 A tap grows it open and shrinks it closed too (the owner, the same day, asked whether a tap should:
+    // "Grow open yes") - where it stands, no slide to a side. A tap that folds waits for the shrinking, then is
+    // the bar's own click; a tap that unfolds is the click as ever, and what it showed grows from nothing.
+    var tapped = null;
+    var tapBar = function (e) {
+      if (!e.isTrusted || e.foldSwallowed) return null;
+      var bar = foldBarAt(e.target);
+      if (!bar || !foldCanSlide(bar)) return null;
+      // (a button or a link of its own inside a <summary>: its click, not the fold's)
+      var inner = e.target.closest ? e.target.closest("button, a, input, select, textarea, label") : null;
+      return inner && inner !== bar && bar.contains(inner) ? null : bar;
+    };
+    document.addEventListener("click", function (e) {
+      tapped = null;
+      var bar = tapBar(e);
+      if (!bar) return;
+      if (foldSliding.get(bar)) { e.stopPropagation(); e.preventDefault(); return; } // (shrinking already)
+      if (foldIsOpen(bar)) {
+        if (!foldParts(bar).length) return; // (nothing on the page to shrink: the plain click)
+        e.stopPropagation();
+        e.preventDefault();
+        foldWithSlide(bar, 0);
+        return;
+      }
+      tapped = bar;
+    }, true);
+    document.addEventListener("click", function () {
+      var bar = tapped;
+      tapped = null;
+      if (!bar) return;
+      if (foldIsOpen(bar)) return foldWithSlide(bar, 0, true);
+      // (a <summary> opens after its click)
+      setTimeout(function () { if (document.contains(bar) && foldIsOpen(bar)) foldWithSlide(bar, 0, true); }, 0);
+    });
   }
 
   // Jumps to another collapsible panel elsewhere on the page - expanding
@@ -5690,6 +5729,7 @@
   }
 
   function renderRotation() {
+    updateCurrentGameSummary(); // (the folded Current Session line names the rotation's games)
     rotationEnabledCheckbox.checked = state.rotation.enabled;
     gameSetupRotationEnabledCheckbox.checked = state.rotation.enabled;
     scoreboardModeRotationRadio.checked = state.rotation.enabled;
@@ -5854,19 +5894,45 @@
     tickShotCounter();
   }
 
+  // The Current Session panel's folded line (2026-12-20, the owner: "no need to say 8 ball -> rack only "8 ball"
+  // is better so it should look like this: "Race-to 5 , Team, , Winner stay Rotate each 4 game, (8 balls, 9 balls,
+  // 8 ball Rotation, Straight pool to 25)". Should be bold letter what is not the games in the rotation"): the
+  // race, the mode, Winner Stays, the rotation - bold - then the games in brackets, plain. A game by its name
+  // alone while its goal is its usual one; a points game with its points ("Straight Pool to 25").
+  function sessionGameLabel(gameType, target, unit) {
+    var type = GAME_TYPES[gameType], label = type ? type.label : gameType;
+    var u = unit || (type ? type.unit : "rack");
+    if (u === "points") return T("gameSetup.sumGameTo", { game: label, target: target });
+    if ((u === "rack" && target === 1) || (type && target === type.defaultTarget && u === type.unit)) return label;
+    return T("gameSetup.sumGameToUnit", { game: label, target: target, unit: u === "rack" ? T("units.racks") : unitLabel(u) });
+  }
+  var currentGameSummaryWas = null;
   function updateCurrentGameSummary() {
-    var type = GAME_TYPES[state.currentGame.gameType];
-    var modeLabel = state.currentGame.mode === "teams" ? T("gameSetup.teams") : T("gameSetup.individual");
-    setPanelSummary(
-      "game-setup-panel",
-      T("gameSetup.summaryLine", {
-        game: type ? type.label : state.currentGame.gameType,
-        target: state.currentGame.target,
-        unit: unitLabel(state.currentGame.unit),
-        mode: modeLabel,
-        raceTo: state.raceToWinsTarget
-      })
-    );
+    var g = state.currentGame, bold = [];
+    bold.push(isRacing() ? T("gameSetup.sumRace", { n: state.raceToWinsTarget }) : T("gameSheet.single"));
+    if (g.timedTournamentEnabled) bold.push(T("gameSheet.chTimedOn", { min: g.timedTournamentMinutes }));
+    bold.push(g.mode === "teams" ? T("gameSetup.teams") : T("gameSetup.individual"));
+    if (winnerStaysOn()) bold.push(T("features.winnerStays"));
+    var rotating = !!(state.rotation && state.rotation.enabled && (state.rotation.order || []).length >= 2);
+    var every = rotating ? Math.max(1, state.rotation.every || 1) : 0;
+    if (rotating) bold.push(TP("gameSetup.sumRotate", every, { n: every }));
+    var games = rotating
+      ? state.rotation.order.map(function (entry) { return sessionGameLabel(entry.gameType, entry.target, entry.unit); })
+      : [sessionGameLabel(g.gameType, g.target, g.unit)];
+    var el = document.getElementById("game-setup-panel-summary");
+    if (!el) return;
+    var sep = T("gameSetup.sumSep"), plain = T("gameSetup.sumGames", { games: games.join(sep) });
+    var sig = bold.join("\n") + "\n\n" + plain;
+    if (sig === currentGameSummaryWas && el.childNodes.length) return;
+    currentGameSummaryWas = sig;
+    el.textContent = "";
+    bold.forEach(function (text, i) {
+      if (i) el.appendChild(document.createTextNode(sep));
+      var b = document.createElement("strong");
+      b.textContent = text;
+      el.appendChild(b);
+    });
+    el.appendChild(document.createTextNode(" " + plain));
   }
 
   // The rotation's current step is purely a function of how many games
@@ -12193,6 +12259,7 @@
   }
 
   function renderScoreboard() {
+    updateCurrentGameSummary(); // (Winner Stays, the mode, the race: whatever changed them draws the board)
     // (✏️ a name being typed on the board: drawn once it's kept - see startBoardNameEdit)
     if (boardNameEditing && document.body.contains(boardNameEditing.input)) {
       boardRenderWanted = true;

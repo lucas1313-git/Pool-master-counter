@@ -2110,6 +2110,11 @@ button:disabled {
   display: block;
   cursor: pointer;
 }
+/* (Current Session's line: the race, the mode, the rotation in bold; the games, in brackets, plain) */
+.panel-summary strong {
+  color: var(--text);
+  font-weight: 700;
+}
 
 /* 🔍 Show all, in three parts (2026-12-20, the owner: "clearly separate the main page as the top menu should be
    also foldable. Then the game settings, which is everything in between the menu, that means the player,

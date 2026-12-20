@@ -6,7 +6,7 @@ Some are English on purpose - the app's Taglish keeps a few pool and app words a
 practice, Winner stays, bracket). Keep those where they read naturally; translate the rest.
 Written by `node tests/tagalog_review.js` - run it again after changes.
 
-## Identical to English (297)
+## Identical to English (299)
 
 | Key | English (= Tagalog now) |
 |---|---|
@@ -53,6 +53,7 @@ Written by `node tests/tagalog_review.js` - run it again after changes.
 | `gameSetup.teamC` | Team C |
 | `gameSetup.teamLetter` | Team |
 | `gameSetup.timedTournamentEnable` | ⏰ Timed Tournament |
+| `gameSetup.tournamentSetupHeading` | Setup |
 | `graveyard.heading` | Graveyard |
 | `groupSession.joinUrlLabel` | Join URL |
 | `header.leaderboard` | 🏆 Leaderboard |
@@ -307,6 +308,7 @@ Written by `node tests/tagalog_review.js` - run it again after changes.
 | `manage.rosterAccountEmail` | Account: |
 | `acct.lastNightRating` | Rating → |
 | `zone.menu` | ☰ Menu |
+| `gameSetup.sumRace` | Race to |
 
 ## Mostly English words (18)
 
