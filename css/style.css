@@ -1424,14 +1424,17 @@ body > [id^="view-"] > * {
    a lit top face, a rim in the theme's accent, a short extruded edge under it and a deep shadow. Only borders and
    shadows: a filter, transform or backdrop blur here would become the box every fixed overlay inside it (the shot
    clock, the sheets) is placed in. The board itself (Focus Mode) keeps its edge-to-edge look. */
+/* ("stand out a bit more", the same day: a 2px rim, a deeper edge, a brighter face, and a glow in the accent - a
+   black shadow hardly shows on the dark themes, the glow does) */
 #app:not(.focus-mode) > #scoreboard-panel {
-  margin: 28px 8px 32px;
+  margin: 36px 8px 44px;
   padding: 8px 8px 4px;
   border-radius: calc(var(--radius) + 6px);
-  border: 1px solid color-mix(in srgb, var(--accent) 50%, var(--border));
-  background: linear-gradient(rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.06)), var(--panel-surface);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 6px 0 color-mix(in srgb, var(--border) 80%, #000),
-    0 16px 28px rgba(0, 0, 0, 0.34), 0 34px 64px rgba(0, 0, 0, 0.28);
+  border: 2px solid color-mix(in srgb, var(--accent) 75%, var(--border));
+  background: linear-gradient(rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.09)), var(--panel-surface);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 9px 0 color-mix(in srgb, var(--border) 70%, #000),
+    0 0 36px color-mix(in srgb, var(--accent) 22%, transparent), 0 20px 34px rgba(0, 0, 0, 0.4),
+    0 42px 80px rgba(0, 0, 0, 0.32);
 }
 /* (the top bar's line runs rim to rim, the stage's header) */
 #app:not(.focus-mode) > #scoreboard-panel > .board-topbar {
@@ -1444,7 +1447,7 @@ body > [id^="view-"] > * {
 }
 @media (max-width: 600px) {
   #app:not(.focus-mode) > #scoreboard-panel {
-    margin: 24px 4px 28px;
+    margin: 30px 4px 38px;
     padding: 6px 0 2px;
   }
   #app:not(.focus-mode) > #scoreboard-panel > .board-topbar {
