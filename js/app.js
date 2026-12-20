@@ -511,6 +511,44 @@
         seen.observe(panel, { attributes: true, attributeFilter: ["class"], attributeOldValue: true });
       });
     }
+    // (🔍 a new session: everything folded - a hand on the page is activity, the screen back is a look)
+    ["pointerdown", "keydown", "wheel"].forEach(function (kind) {
+      document.addEventListener(kind, function () { pageTouchedAt = Date.now(); }, { capture: true, passive: true });
+    });
+    document.addEventListener("visibilitychange", function () {
+      if (!document.hidden) maybeFoldPageForSession();
+    });
+    maybeFoldPageForSession();
+  }
+  // 🔍 A new session starts with the full page folded (2026-12-20, the owner: "in the main page, the swipe sections
+  // should be closed by default at the beginning of a session. a session starts after a 2 hours no activity in the
+  // score board"): 2 hours with no rack, point or ↩ on the board (lastBoardEventAt - the 🌙 8-hour rule's clock, the
+  // games of the owner's other devices in it) and the three parts fold, every panel and <details> in them closed. Once
+  // a pause: what's opened after it stays open until the next one (PAGE_SESSION_FOLD_KEY: when it last folded).
+  // Looked at when the page opens (online: at the first sync, with the shared board's latest - like the 8-hour rule),
+  // as 🔍 Show all opens (setFocusMode), when the screen comes back and every 5 minutes. Never under a hand: with the
+  // full page on screen, a touch, a key or a scroll on it in those 2 hours is activity too.
+  var PAGE_SESSION_IDLE_MS = 2 * 60 * 60 * 1000, PAGE_SESSION_FOLD_KEY = "poolMasterCounter.pageSessionFold.v1";
+  var pageTouchedAt = 0;
+  function maybeFoldPageForSession() {
+    if (cloudIsOnline() && !idleSyncedOnce) return false;
+    var now = Date.now(), last = lastBoardEventAt();
+    if (last && now - last < PAGE_SESSION_IDLE_MS) return false; // (the session goes on)
+    if (!appRoot.classList.contains("focus-mode") && now - pageTouchedAt < PAGE_SESSION_IDLE_MS) return false;
+    var foldedAt = 0;
+    try { foldedAt = Number(localStorage.getItem(PAGE_SESSION_FOLD_KEY)) || 0; } catch (e) {}
+    if (foldedAt > last) return false; // (folded already, this pause)
+    PAGE_ZONES.forEach(function (zone) { setPageZoneFolded(zone, true); });
+    Array.prototype.forEach.call(appRoot.querySelectorAll("[data-zone].collapsible-panel, [data-zone] .collapsible-panel"), function (panel) {
+      if (panel.classList.contains("collapsed")) return;
+      panel.classList.add("collapsed");
+      Array.prototype.forEach.call(panel.querySelectorAll(".panel-toggle"), function (btn) {
+        if (btn.closest(".collapsible-panel") === panel) btn.setAttribute("aria-expanded", "false");
+      });
+    });
+    Array.prototype.forEach.call(appRoot.querySelectorAll("[data-zone] details[open]"), function (d) { d.open = false; });
+    try { localStorage.setItem(PAGE_SESSION_FOLD_KEY, String(now)); } catch (e) {}
+    return true;
   }
   // 👆 A swipe folds and unfolds, as a tap does (the owner, the same day: "on iPad and iPhone to swipe to open
   // and close the folded divs. So a click or a swipe will open the div and close the div as well"): a finger
@@ -5372,6 +5410,9 @@
 
   function setFocusMode(on) {
     if (on) navSettingsPanel = null; // (the board: no panel of the full page is where you are)
+    // (🔍 the full page opened after 2 hours with nothing scored: a new session, it comes folded - before a panel
+    // asked for by name is unfolded by the caller, expandAndScrollToPanel)
+    if (!on && appRoot.classList.contains("focus-mode")) maybeFoldPageForSession();
     appRoot.classList.toggle("focus-mode", on);
     if (!on) flushHiddenRenders(); // (the full page's lists, now they show)
     // (the banner sits under the board's top bar only on the board; the
@@ -34424,7 +34465,7 @@
     // (🌙 the 8-hour rule, online: checked with the shared board's latest, at the first sync after the page opened)
     if (on && s.phase === "synced" && !idleSyncedOnce) {
       idleSyncedOnce = true;
-      setTimeout(function () { maybeCloseIdleNight(true); }, 0);
+      setTimeout(function () { maybeCloseIdleNight(true); maybeFoldPageForSession(); }, 0);
     }
     // (🎱 a device watching a table another device scores is view only too - its banner says so, not this line)
     var viewOnly = on && (!!s.readOnly || clubTableWatching());
@@ -58133,6 +58174,7 @@
   // 12+ hours still gets the pop-up, not just a fresh app launch.
   setInterval(function () { maybeAutoShowLeaderboard(false); }, 5 * 60 * 1000);
   setInterval(function () { maybeCloseIdleNight(false); }, 5 * 60 * 1000); // (🌙 a board left open overnight)
+  setInterval(maybeFoldPageForSession, 5 * 60 * 1000); // (🔍 the full page folded for the next session, 2 hours on)
 
   checkPendingWizardReopen();
   checkLoadSettingUrlParam();

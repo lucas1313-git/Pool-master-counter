@@ -68,7 +68,9 @@ const STATE = JSON.stringify({
       await page.evaluate((state) => {
         localStorage.clear();
         const items = { "poolMasterCounter.state.v2": state, "poolMasterCounter.onboardingSeen.v1": "1", "poolMasterCounter.boardTipsSeen.v1": "1", "poolMasterCounter.migratedFromRepo.v1": "1",
-          "poolMasterCounter.features.v1": JSON.stringify({ preset: "full" }), "poolMasterCounter.leaderboardLastShown.v1": String(Date.now() + 86400000) };
+          "poolMasterCounter.features.v1": JSON.stringify({ preset: "full" }), "poolMasterCounter.leaderboardLastShown.v1": String(Date.now() + 86400000),
+          // (a session going on - a rack a moment ago: nothing folds by itself, probe_session_fold.js)
+          "poolMasterCounter.lastBoardEvent.v1": String(Date.now()) };
         Object.keys(items).forEach((k) => localStorage.setItem(k, items[k]));
       }, more ? JSON.stringify(Object.assign(JSON.parse(STATE), more)) : STATE);
       await page.goto(BASE + "play");

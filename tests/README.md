@@ -1017,7 +1017,6 @@ Not part of the app - helpers for testing and for running this machine's own cop
   nickname emptied → the name; a team's card "Bobby & Ann Lee"; the 📇 Contact sheet's row has the same box and choice,
   still on one line at 1180 wide. Its own file server on 5245. `node tests/probe_nickname.js [screenshot dir]`.
 - **probe_page_zones.js** — 🔍 Show all in parts, a swipe that folds, and the 🦋 morph (2026-12-20, the owner: "swipe
-- **probe_credit_row.js** — a team card's "Who potted the winning ball" and its names on one line, or not shown (2026-12-20, the owner: "try your best to put them in one line when the screen is wide, if there is no room, just don't show that section by example on a phone"): a wide screen, the owner's iPad (smaller, then the names alone), a phone (not shown) - on the board and on the full page.
   to open and close the folded divs ... the top menu should be also foldable", then "At the top would be that foldable
   menu, swipeable. After that, the scorecard. Under the scorecard, a mega section called Play Settings ... And under
   that ... After the Game", then "a fade in, fade out in between the section, like it's a metamorphic"): the order
@@ -1026,6 +1025,14 @@ Not part of the app - helpers for testing and for running this machine's own cop
   reload; a panel's address unfolds its part; the board has no bars; Back to the board / Show all are a view
   transition that leaves nothing behind; an iPhone. Its own file server on 5247.
   `node tests/probe_page_zones.js [screenshot dir]`.
+- **probe_credit_row.js** — a team card's "Who potted the winning ball" and its names on one line, or not shown (2026-12-20, the owner: "try your best to put them in one line when the screen is wide, if there is no room, just don't show that section by example on a phone"): a wide screen, the owner's iPad (smaller, then the names alone), a phone (not shown) - on the board and on the full page.
+- **probe_session_fold.js** — 🔍 a new session starts with the full page folded (2026-12-20, the owner: "the swipe
+  sections should be closed by default at the beginning of a session. a session starts after a 2 hours no activity in
+  the score board", js/app.js maybeFoldPageForSession): a device that never scored comes folded; a session going on
+  stays as left; 1 h 59 after a rack nothing folds, 2 h 01 the three parts, their panels and <details> do (the score
+  cards untouched); once a pause (unfolded after it stays, over a reload too); never under a hand (a touch on the full
+  page in those 2 hours); a panel asked for by name still opens. The page's clock is moved on (probe.shiftMs). Its
+  own file server on 5251.   `node tests/probe_session_fold.js [screenshot dir]`.
 - **probe_night_idle.js** — 🌙 a night that closes itself (2026-12-09, the owner: "If I don't use the app for 8 hours, no
   event, consider the day done please"): the last rack 9 hours ago - the app opens at 0–0 with the same two players,
   "Last night is closed…", the racks filed in their stats; 2 hours ago - as it was; the 🍺 bar board's 🌙 → End night's
