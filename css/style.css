@@ -1418,6 +1418,45 @@ body > [id^="view-"] > * {
   flex: 1 0 auto;
 }
 
+/* 🔍 Show all (the full page): the score cards stand on a raised stage, a plane above the settings around them
+   (2026-12-20, the owner: "ideally the score card would look like it lives in a higher plane than the rest of the
+   'show all' settings") - more room around it than between two panels, wider than they are (nearer looks bigger),
+   a lit top face, a rim in the theme's accent, a short extruded edge under it and a deep shadow. Only borders and
+   shadows: a filter, transform or backdrop blur here would become the box every fixed overlay inside it (the shot
+   clock, the sheets) is placed in. The board itself (Focus Mode) keeps its edge-to-edge look. */
+#app:not(.focus-mode) > #scoreboard-panel {
+  margin: 28px 8px 32px;
+  padding: 8px 8px 4px;
+  border-radius: calc(var(--radius) + 6px);
+  border: 1px solid color-mix(in srgb, var(--accent) 50%, var(--border));
+  background: linear-gradient(rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.06)), var(--panel-surface);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 6px 0 color-mix(in srgb, var(--border) 80%, #000),
+    0 16px 28px rgba(0, 0, 0, 0.34), 0 34px 64px rgba(0, 0, 0, 0.28);
+}
+/* (the top bar's line runs rim to rim, the stage's header) */
+#app:not(.focus-mode) > #scoreboard-panel > .board-topbar {
+  margin: -8px -8px 6px;
+  padding-top: 10px;
+}
+/* 💧 its panels are see-through glass: the stage takes the thicker glass of a sheet, to sit over them */
+:root[data-theme="water-glass"] #app:not(.focus-mode) > #scoreboard-panel {
+  background: var(--modal-surface);
+}
+@media (max-width: 600px) {
+  #app:not(.focus-mode) > #scoreboard-panel {
+    margin: 24px 4px 28px;
+    padding: 6px 0 2px;
+  }
+  #app:not(.focus-mode) > #scoreboard-panel > .board-topbar {
+    margin: -6px 0 6px;
+  }
+  /* (the cards keep a phone's width: the stage's rim takes the board's side room, not more) */
+  #app:not(.focus-mode) > #scoreboard-panel > .scoreboard {
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+}
+
 /* With only a couple of players on screen, .scoreboard's existing
    flex:1 (see the base rule above) already lets it claim the rest of
    #scoreboard-panel's height once the header/panels above are gone -
