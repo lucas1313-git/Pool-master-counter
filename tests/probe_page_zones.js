@@ -92,7 +92,7 @@ const STATE = JSON.stringify({
         loose: [...app.children].filter((el) => el.matches(".panel") && !el.hasAttribute("data-zone")).map((el) => el.id) };
     });
     // a finger drawn from (x, y) by (dx, dy) on el - real touch events, as a phone sends them
-    async function swipe(page, sel, dx, dy) {
+    async function swipe(page, sel, dx, dy, wait) {
       await page.evaluate((s) => document.querySelector(s).scrollIntoView({ block: "center", behavior: "instant" }), sel);
       await sleep(80);
       const box = await page.evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, sel);
@@ -100,8 +100,16 @@ const STATE = JSON.stringify({
       await page.touchscreen.touchStart(x0, y0);
       for (let k = 1; k <= 5; k++) await page.touchscreen.touchMove(x0 + (dx * k) / 5, y0 + (dy * k) / 5);
       await page.touchscreen.touchEnd();
-      await sleep(250);
+      await sleep(wait === undefined ? 700 : wait); // (the slide of the fold, over)
     }
+    // what a part is doing right now: its animations' first frame, and how tall it stands
+    const sliding = (page, sel) => page.evaluate((s) => {
+      const el = document.querySelector(s), a = el.getAnimations().filter((x) => x.effect && x.effect.getKeyframes().some((k) => k.transform && k.transform !== "none"));
+      const k = a.length ? a[0].effect.getKeyframes() : [];
+      const tx = (f) => (f ? parseFloat((String(f.transform).match(/translateX\((-?[\d.]+)px\)/) || [0, 0])[1]) : 0);
+      return { running: a.length, fromX: tx(k[0]), toX: tx(k[k.length - 1]), fromH: k[0] ? k[0].height : null, toH: k[k.length - 1] ? k[k.length - 1].height : null,
+        h: Math.round(el.getBoundingClientRect().height), shown: el.getClientRects().length > 0, clip: document.getElementById("app").style.overflowX };
+    }, sel);
 
     // ---- an iPad ----
     const pad = await device(1024, 1366);
@@ -120,6 +128,41 @@ const STATE = JSON.stringify({
     v = await look(pad);
     check("...a tap again unfolds it", !v.zones.settings.folded && v.zones.settings.open === "true" && v.zones.settings.showing === v.zones.settings.parts, v.zones.settings);
 
+    // ---- the swipe is seen: a slide from the finger's side while the part opens (the owner, the same day: "when I
+    // swipe I would like an animation for the section opening, that would be a slide from the direction where I
+    // swipe, together with the section opening") ----
+    const POST = "#" + (await pad.evaluate(() => [...document.querySelectorAll('#app > .panel[data-zone="post"]')].find((el) => el.getClientRects().length).id));
+    const full = (await sliding(pad, POST)).h;
+    await swipe(pad, "#btn-zone-post", -160, 6, 120);
+    let sl = await sliding(pad, POST);
+    v = await look(pad);
+    check("a swipe to the left across 🏁 After the game: its panels go off to the left as they shrink - still there for that moment", sl.running === 1 && sl.shown && sl.fromX === 0 && sl.toX < -50 && sl.toH === "0px" && sl.h < full && !v.zones.post.folded && sl.clip === "clip", { sl, full });
+    await sleep(700);
+    sl = await sliding(pad, POST);
+    v = await look(pad);
+    check("...then folded, nothing left of the slide", v.zones.post.folded && v.zones.post.showing === 0 && sl.running === 0 && !sl.shown && sl.clip === "", { sl, post: v.zones.post });
+    await swipe(pad, "#btn-zone-post", 160, -4, 120);
+    sl = await sliding(pad, POST);
+    v = await look(pad);
+    check("a swipe to the right unfolds it: the panels come in from the left - where the finger came from - growing to their height", sl.running === 1 && sl.shown && sl.fromX < -50 && sl.toX === 0 && sl.fromH === "0px" && parseFloat(sl.toH) === full && sl.h < full && !v.zones.post.folded, { sl, full });
+    await sleep(700);
+    sl = await sliding(pad, POST);
+    check("...and stand as before, nothing left of the slide", sl.running === 0 && sl.h === full && sl.clip === "", { sl, full });
+    await swipe(pad, "#btn-zone-post", 160, 0, 120);
+    sl = await sliding(pad, POST);
+    check("a swipe to the right folds it off to the right", sl.running === 1 && sl.fromX === 0 && sl.toX > 50 && sl.toH === "0px", sl);
+    await sleep(700);
+    await swipe(pad, "#btn-zone-post", -160, 0, 120);
+    sl = await sliding(pad, POST);
+    check("...and a swipe to the left brings it back in from the right", sl.running === 1 && sl.fromX > 50 && sl.toX === 0, sl);
+    await sleep(700);
+    // a panel's own bar: its body the same way
+    await swipe(pad, "#btn-toggle-players-panel", 150, 0, 120);
+    sl = await sliding(pad, "#players-panel .panel-body");
+    check("a swipe across the Players panel's bar: its body comes in from the finger's side, growing", sl.running === 1 && sl.shown && sl.fromX < -50 && sl.toX === 0 && sl.fromH === "0px", sl);
+    await sleep(700);
+    await swipe(pad, "#btn-toggle-players-panel", 150, 0);
+    check("...and folded again by the next swipe", await pad.evaluate(() => document.getElementById("players-panel").classList.contains("collapsed")));
     await swipe(pad, "#btn-zone-post", -160, 6);
     v = await look(pad);
     check("a swipe to the left across 🏁 After the game folds it", v.zones.post.folded && v.zones.post.showing === 0, v.zones.post);

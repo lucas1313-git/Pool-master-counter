@@ -530,6 +530,80 @@
     for (var i = 0; i < panel.children.length; i++) if (panel.children[i].classList.contains("panel-toggle")) return panel.children[i];
     return panel.querySelector(".panel-toggle");
   }
+  // 👆 ...and the swipe is seen (2026-12-20, the owner: "when I swipe I would like an animation for the section
+  // opening, that would be a slide from the direction where I swipe, together with the section opening"): what
+  // the bar unfolds comes in from the side the finger came from, following it, while it grows to its height; a
+  // swipe that folds sends it on the way of the finger while it shrinks, and the fold is the bar's own click at the
+  // end. A tap stays as it was - at once. Reduced motion, or a browser without element.animate: the plain click.
+  var FOLD_SLIDE_IN_MS = 380, FOLD_SLIDE_OUT_MS = 300, FOLD_SLIDE_EASE = "cubic-bezier(0.22, 0.8, 0.24, 1)";
+  function foldIsOpen(bar) {
+    if (bar.classList.contains("zone-bar")) return !appRoot.classList.contains("zone-" + bar.getAttribute("data-zone-bar") + "-folded");
+    if (bar.tagName === "SUMMARY") return !!(bar.parentElement && bar.parentElement.open);
+    var panel = bar.closest(".collapsible-panel");
+    return !!panel && !panel.classList.contains("collapsed");
+  }
+  // (what shows and hides with the bar - the ones on the page right now)
+  function foldParts(bar) {
+    var list = [];
+    if (bar.classList.contains("zone-bar")) {
+      list = appRoot.querySelectorAll('[data-zone="' + bar.getAttribute("data-zone-bar") + '"]');
+    } else if (bar.tagName === "SUMMARY") {
+      list = Array.prototype.filter.call(bar.parentElement ? bar.parentElement.children : [], function (el) { return el !== bar; });
+    } else {
+      var panel = bar.closest(".collapsible-panel");
+      list = panel ? Array.prototype.filter.call(panel.querySelectorAll(".panel-body"), function (el) { return el.closest(".collapsible-panel") === panel; }) : [];
+    }
+    return Array.prototype.filter.call(list, function (el) { return el.getClientRects().length > 0; });
+  }
+  // (one part between nothing - no height, off to the side, unseen - and itself)
+  function foldSlideFrames(el, side) {
+    var cs = getComputedStyle(el), box = el.getBoundingClientRect();
+    var gap = el.parentElement ? parseFloat(getComputedStyle(el.parentElement).rowGap) || 0 : 0;
+    var far = Math.round(Math.max(60, Math.min(260, box.width * 0.3))) * side;
+    return {
+      gone: { height: "0px", minHeight: "0px", marginTop: "0px", marginBottom: -gap + "px", paddingTop: "0px", paddingBottom: "0px",
+        borderTopWidth: "0px", borderBottomWidth: "0px", opacity: 0, transform: "translateX(" + far + "px)", overflow: "hidden" },
+      there: { height: cs.height, minHeight: "0px", marginTop: cs.marginTop, marginBottom: cs.marginBottom, paddingTop: cs.paddingTop, paddingBottom: cs.paddingBottom,
+        borderTopWidth: cs.borderTopWidth, borderBottomWidth: cs.borderBottomWidth, opacity: 1, transform: "translateX(0px)", overflow: "hidden" }
+    };
+  }
+  var foldSliding = typeof WeakMap === "function" ? new WeakMap() : null;
+  function foldWithSlide(bar, dir) {
+    var still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (still || !foldSliding || typeof bar.animate !== "function") return bar.click();
+    if (foldSliding.get(bar)) return; // (its fold is on its way)
+    // (nothing goes past the page's side for the time of the slide)
+    var clip = function (on) { if (appRoot.contains(bar)) appRoot.style.overflowX = on ? "clip" : ""; };
+    var run = function (parts, out, then) {
+      if (!parts.length) return then([]);
+      clip(true);
+      var left = parts.length, anims = [];
+      parts.forEach(function (el, i) {
+        // (in: from the side the finger came from; out: on with the finger)
+        var f = foldSlideFrames(el, out ? dir : -dir);
+        var a = el.animate(out ? [f.there, f.gone] : [f.gone, f.there],
+          { duration: out ? FOLD_SLIDE_OUT_MS : FOLD_SLIDE_IN_MS, delay: Math.min(i, 6) * 25, easing: FOLD_SLIDE_EASE, fill: "both" });
+        anims.push(a);
+        var over = function () { if (--left === 0) { clip(false); then(anims); } };
+        a.onfinish = over;
+        a.oncancel = over;
+      });
+    };
+    var clear = function (anims) { anims.forEach(function (a) { try { a.cancel(); } catch (e) {} }); };
+    if (foldIsOpen(bar)) {
+      foldSliding.set(bar, true);
+      run(foldParts(bar), true, function (anims) {
+        foldSliding.delete(bar);
+        if (document.contains(bar) && foldIsOpen(bar)) bar.click(); // (not folded by a tap meanwhile)
+        anims.forEach(function (a) { a.oncancel = null; });
+        clear(anims);
+      });
+      return;
+    }
+    bar.click();
+    if (!foldIsOpen(bar)) return;
+    run(foldParts(bar), false, function (anims) { anims.forEach(function (a) { a.oncancel = null; }); clear(anims); });
+  }
   function wireFoldSwipe() {
     var from = null, swallow = null;
     document.addEventListener("touchstart", function (e) {
@@ -547,7 +621,7 @@
       var dx = t.clientX - f.x, dy = t.clientY - f.y;
       if (Math.abs(dx) < FOLD_SWIPE_PX || Math.abs(dx) < 2 * Math.abs(dy) || Date.now() - f.at > FOLD_SWIPE_MS) return;
       if (!document.contains(f.bar)) return;
-      f.bar.click();
+      foldWithSlide(f.bar, dx > 0 ? 1 : -1);
       // (a browser that makes a click of the swipe all the same: not a second fold)
       swallow = { bar: f.bar, until: Date.now() + 500 };
     }, { passive: true });
