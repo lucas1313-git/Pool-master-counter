@@ -7657,6 +7657,8 @@
     creditLabel.className = "team-credit-label";
     // (what the chips are for, in words - 2026-12-09, the signed-in night test - C8: "Credit ①" needed words)
     creditLabel.textContent = T("teams.creditWho");
+    credit.setAttribute("role", "group");
+    credit.setAttribute("aria-label", T("teams.creditWho")); // (said whether or not the words have the room to show)
     credit.appendChild(creditLabel);
     members.forEach(function (p) {
       var chip = document.createElement("button");
@@ -10708,11 +10710,47 @@
   // on an 11-inch iPad with four players). Set as --score-size on each
   // card (the CSS falls back to a container-query size without it).
   var fitScoreDigitsPending = false;
+  // A team card's "Who potted the winning ball" and its names, on one line or not at all (2026-12-20, the owner, of
+  // three names broken over two lines under the words: "try your best to put them in one line when the screen is
+  // wide, if there is no room, just don't show that section by example on a phone"): as drawn when the words (two
+  // lines of their own at most) and every name fit the card side by side; else once smaller (.is-tight, the words on
+  // three lines at most); else the names alone, small (.is-bare - three names on the owner's iPad); else the row
+  // isn't shown (.is-crowded) - the number pad still credits a player.
+  var CREDIT_BARE_MIN_PX = 400;
+  function fitTeamCreditRows() {
+    var rows = scoreboard.querySelectorAll(".team-credit-row");
+    Array.prototype.forEach.call(rows, function (row) {
+      row.classList.remove("is-tight", "is-bare", "is-crowded");
+      if (!row.clientWidth) return; // (not on the page right now)
+      var label = row.querySelector(".team-credit-label");
+      var fits = function (maxLines) {
+        var cs = getComputedStyle(row), gap = parseFloat(cs.columnGap) || 0, wide = 0, n = 0;
+        Array.prototype.forEach.call(row.children, function (el) { var w = el.getBoundingClientRect().width; if (w) { wide += w; n++; } });
+        wide += gap * Math.max(0, n - 1);
+        if (wide > row.clientWidth + 0.5) return false;
+        if (!label || !label.getClientRects().length) return true;
+        var line = parseFloat(getComputedStyle(label).lineHeight) || 0;
+        return !line || label.getBoundingClientRect().height <= line * maxLines + 2;
+      };
+      if (fits(2)) return;
+      row.classList.add("is-tight");
+      if (fits(3)) return;
+      // (the names alone, small - the words are the row's spoken name still. A tablet's card or wider: on a phone
+      // the row goes, as asked)
+      if (row.clientWidth >= CREDIT_BARE_MIN_PX) {
+        row.classList.add("is-bare");
+        if (fits(3)) return;
+      }
+      row.classList.remove("is-tight", "is-bare");
+      row.classList.add("is-crowded");
+    });
+  }
   function scheduleFitScoreDigits() {
     if (fitScoreDigitsPending) return;
     fitScoreDigitsPending = true;
     requestAnimationFrame(function () {
       fitScoreDigitsPending = false;
+      fitTeamCreditRows(); // (first of all: shown or not, it is part of the room the name and the score get)
       fitCardNames(); // (first: the name's lines are part of the room the score gets)
       fitScoreDigits();
     });

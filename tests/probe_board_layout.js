@@ -194,7 +194,7 @@ function board(opts) {
   const bk = await page.evaluate(() => { const p = document.getElementById("backup-panel"), r = p.getBoundingClientRect(); return { focus: document.getElementById("app").classList.contains("focus-mode"), open: !p.classList.contains("collapsed"), top: Math.round(r.top), h: innerHeight, back: getComputedStyle(document.getElementById("btn-back-to-board")).display !== "none" }; });
   check("...Backup & Restore: the panel, open, where it can be seen - and 🎱 Back to the board", !bk.focus && bk.open && bk.top >= -5 && bk.top < bk.h && bk.back, bk);
   await page.click("#btn-back-to-board");
-  await sleep(300);
+  await sleep(1300); // (the one-second change to the board, over: it takes no tap till then)
   check("...🎱 Back to the board: the board again", await page.evaluate(() => document.getElementById("app").classList.contains("focus-mode")));
   await page.click("#btn-quick-settings"); await page.click("#btn-board-menu");
   await sleep(200);

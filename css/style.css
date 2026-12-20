@@ -13443,18 +13443,50 @@ body.bar-mode .player-panel.card-v2 .player-name-text::after {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Who potted it, on one line (2026-12-20, the owner, of names broken over two lines under the words: "try your best
+   to put them in one line when the screen is wide, if there is no room, just don't show that section by example on a
+   phone"): the words - on two lines of their own at most - then every name, side by side, never wrapped. Too wide
+   for the card: once more smaller (.is-tight); then the names alone (.is-bare); still too wide: not shown
+   (.is-crowded) - js/app.js
+   fitTeamCreditRows decides, after every draw and resize. */
 .team-credit-row {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: center;
   gap: 8px;
   width: 100%;
 }
 .team-credit-label {
+  flex: 0 1 auto;
   font-size: clamp(14px, 4cqw, 18px);
   font-weight: 700;
+  line-height: 1.2;
+  text-align: right;
+  text-wrap: balance;
   color: var(--card-label);
+}
+.team-credit-row .team-credit-chip {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+#app .team-card .team-credit-row.is-tight {
+  gap: 6px;
+}
+#app .team-card .team-credit-row.is-tight .team-credit-label {
+  font-size: 14px;
+  font-weight: 600;
+}
+#app .team-card .team-credit-row.is-tight .team-credit-chip {
+  min-height: 36px;
+  padding: 2px 10px;
+  font-size: 15px;
+}
+#app .team-card .team-credit-row.is-bare .team-credit-label {
+  display: none;
+}
+#app .team-card .team-credit-row.is-crowded {
+  display: none;
 }
 .team-credit-chip {
   position: relative;
@@ -13539,7 +13571,8 @@ body.bar-mode .player-panel.card-v2 .player-name-text::after {
   width: 24px;
   height: 24px;
   font-size: 14px;
-  margin-right: 6px;
+  /* (after the name: the room between them is on its left) */
+  margin: 0 0 0 6px;
   vertical-align: middle;
 }
 #app .player-panel .team-credit-chip .keypad-number-badge:empty {
@@ -16144,10 +16177,8 @@ body.bar-mode .bar-tools .bar-next:not(.hidden) {
 
 /* (Credit's words say what the chips are for - a caption, smaller than the chips themselves: C8) */
 #app.focus-mode .team-card .team-credit-label {
-  flex: 1 0 100%;
   font-size: clamp(14px, 3cqw, 20px);
   font-weight: 600;
-  text-align: center;
   line-height: 1.2;
 }
 

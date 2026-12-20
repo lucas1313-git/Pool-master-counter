@@ -156,7 +156,7 @@ function teamPoints() {
   });
   check("📋 Current Session: that panel, open, on screen", !sess.focus && sess.open && sess.top >= -5 && sess.top < sess.h / 2, sess);
   await page.click("#btn-back-to-board");
-  await sleep(400);
+  await sleep(1300); // (the one-second change to the board, over: it takes no tap till then)
 
   // ---- 👥 Players ----
   await page.click("#btn-quick-settings"); await page.click("#btn-board-players");

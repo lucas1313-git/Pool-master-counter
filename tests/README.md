@@ -1017,6 +1017,7 @@ Not part of the app - helpers for testing and for running this machine's own cop
   nickname emptied → the name; a team's card "Bobby & Ann Lee"; the 📇 Contact sheet's row has the same box and choice,
   still on one line at 1180 wide. Its own file server on 5245. `node tests/probe_nickname.js [screenshot dir]`.
 - **probe_page_zones.js** — 🔍 Show all in parts, a swipe that folds, and the 🦋 morph (2026-12-20, the owner: "swipe
+- **probe_credit_row.js** — a team card's "Who potted the winning ball" and its names on one line, or not shown (2026-12-20, the owner: "try your best to put them in one line when the screen is wide, if there is no room, just don't show that section by example on a phone"): a wide screen, the owner's iPad (smaller, then the names alone), a phone (not shown) - on the board and on the full page.
   to open and close the folded divs ... the top menu should be also foldable", then "At the top would be that foldable
   menu, swipeable. After that, the scorecard. Under the scorecard, a mega section called Play Settings ... And under
   that ... After the Game", then "a fade in, fade out in between the section, like it's a metamorphic"): the order
