@@ -80,7 +80,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
-<link rel="stylesheet" href="css/style.css?v=20261221e">
+<link rel="stylesheet" href="css/style.css?v=20261221f">
 <script>
   // Applied synchronously, before the stylesheet paints, so a saved theme
   // never flashes the default look first.
@@ -1041,9 +1041,17 @@
         <div class="ai-take-result hidden" id="ai-take-result">
           <p class="player-stats-note ai-take-status" id="ai-take-status" aria-live="polite"></p>
           <div class="ai-take-text" id="ai-take-text"></div>
+          <!-- ✏️ the take, to edit as you like - kept for its day; 📎 after the report in its email and texts (js/app.js
+               renderAiTake, withAiTake) -->
+          <textarea id="ai-take-edit" class="ai-take-edit hidden" rows="7" dir="auto" data-i18n-aria-label="aiTake.editAria" aria-label="The AI take - edit it as you like"></textarea>
+          <p class="player-stats-note hidden" id="ai-take-edit-note" data-i18n="aiTake.editNote">✏️ Edit it as you like - it's kept for this day.</p>
           <div class="row ai-take-actions" id="ai-take-actions">
             <button type="button" id="btn-ai-take-copy" class="btn btn-ghost" data-i18n="aiTake.copy">📋 Copy</button>
             <button type="button" id="btn-ai-take-share" class="btn btn-ghost" data-i18n="aiTake.share">📤 Share</button>
+          </div>
+          <div class="ai-take-in-report hidden" id="ai-take-in-report">
+            <label class="checkbox-row"><input type="checkbox" id="ai-take-in-report-checkbox"> <span data-i18n="aiTake.inReport">📎 Add it to the report's email and text</span></label>
+            <p class="player-stats-note" data-i18n="aiTake.inReportNote">After the report in 📧 Email Report, 📱 Text Report, 🏛 Text the Club and 📤 Share Report - not in 🏛 Email the Club: the Club's emails never carry written words.</p>
           </div>
         </div>
       </div>
@@ -3948,42 +3956,42 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
 
 <div id="day-report-print-view" class="hidden"></div>
 
-<script src="js/analytics.js?v=20261221e"></script>
-<script src="js/pairing.js?v=20261221e"></script>
-<script src="js/big-store.js?v=20261221e"></script>
-<script src="js/cloud-sync.js?v=20261221e"></script>
-<script src="js/mp4-clip.js?v=20261221e"></script>
-<script src="js/recording-consent.js?v=20261221e"></script>
-<script src="js/local-recorder.js?v=20261221e"></script>
-<script src="js/lib/pool-day.js?v=20261221e"></script>
-<script src="js/lib/race-math.js?v=20261221e"></script>
-<script src="js/lib/leaderboard-methods.js?v=20261221e"></script>
-<script src="js/lib/pdf-images.js?v=20261221e"></script>
-<script src="js/lib/history-charts.js?v=20261221e"></script>
-<script src="js/lib/handicaps.js?v=20261221e"></script>
-<script src="js/lib/brackets.js?v=20261221e"></script>
-<script src="js/lib/league.js?v=20261221e"></script>
-<script src="js/lib/events.js?v=20261221e"></script>
-<script src="js/lib/chips.js?v=20261221e"></script>
-<script src="js/lib/highlights.js?v=20261221e"></script>
-<script src="js/lib/score-bug.js?v=20261221e"></script>
-<script src="js/lib/payouts.js?v=20261221e"></script>
-<script src="js/lib/night-timeline.js?v=20261221e"></script>
-<script src="js/lib/day-races.js?v=20261221e"></script>
-<script src="js/night-map.js?v=20261221e"></script>
-<script src="js/night-braid.js?v=20261221e"></script>
-<script src="js/night-play.js?v=20261221e"></script>
+<script src="js/analytics.js?v=20261221f"></script>
+<script src="js/pairing.js?v=20261221f"></script>
+<script src="js/big-store.js?v=20261221f"></script>
+<script src="js/cloud-sync.js?v=20261221f"></script>
+<script src="js/mp4-clip.js?v=20261221f"></script>
+<script src="js/recording-consent.js?v=20261221f"></script>
+<script src="js/local-recorder.js?v=20261221f"></script>
+<script src="js/lib/pool-day.js?v=20261221f"></script>
+<script src="js/lib/race-math.js?v=20261221f"></script>
+<script src="js/lib/leaderboard-methods.js?v=20261221f"></script>
+<script src="js/lib/pdf-images.js?v=20261221f"></script>
+<script src="js/lib/history-charts.js?v=20261221f"></script>
+<script src="js/lib/handicaps.js?v=20261221f"></script>
+<script src="js/lib/brackets.js?v=20261221f"></script>
+<script src="js/lib/league.js?v=20261221f"></script>
+<script src="js/lib/events.js?v=20261221f"></script>
+<script src="js/lib/chips.js?v=20261221f"></script>
+<script src="js/lib/highlights.js?v=20261221f"></script>
+<script src="js/lib/score-bug.js?v=20261221f"></script>
+<script src="js/lib/payouts.js?v=20261221f"></script>
+<script src="js/lib/night-timeline.js?v=20261221f"></script>
+<script src="js/lib/day-races.js?v=20261221f"></script>
+<script src="js/night-map.js?v=20261221f"></script>
+<script src="js/night-braid.js?v=20261221f"></script>
+<script src="js/night-play.js?v=20261221f"></script>
 <script src="js/lib/name-lookalikes.js?v=20261209a8"></script>
-<script src="js/lib/address-book.js?v=20261221e"></script>
-<script src="js/lib/club-places.js?v=20261221e"></script>
+<script src="js/lib/address-book.js?v=20261221f"></script>
+<script src="js/lib/club-places.js?v=20261221f"></script>
 <script src="js/lib/rating.js?v=20261207rating1"></script>
-<script src="js/app.js?v=20261221e"></script>
-<script src="js/camera-client.js?v=20261221e"></script>
-<script src="js/voice.js?v=20261221e"></script>
+<script src="js/app.js?v=20261221f"></script>
+<script src="js/camera-client.js?v=20261221f"></script>
+<script src="js/voice.js?v=20261221f"></script>
 <script>
   // The app opens with no network (sw.js, P21) - on http(s) only, not in the iOS app
   if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol) && !(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) {
-    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261221e").catch(function () {}); });
+    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261221f").catch(function () {}); });
   }
 </script>
 </body>

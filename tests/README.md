@@ -975,7 +975,16 @@ Not part of the app - helpers for testing and for running this machine's own cop
   👤 dot and 🌙 Your last night, /account's last night, 🧾 Changes to my record with 🚩 This is wrong, the night email
   turned off; ☰ Menu › 📝 Today's report and #day-report bring the panel on the screen; no page errors. ~2 min.
   Then 🌙 Finish the night on the board (2026-12-17): the Club's night already closed and the score still there → the
-  board alone back to 0–0; the night open → the Club's night closed too. `node tests/probe_night.js`.
+  board alone back to 0–0; the night open → the Club's night closed too. The Day Report's sends (2026-12-21): 📇 ☐
+  "🔔 Gets the report" boxes; 🏛 Email the Club - its sheet of names first, Cancel, Send with a copy; 🏛 Text the Club -
+  Luc (no account, the roster's number) with Paul (his account's), 👥 a group text (one Messages, both numbers) or 👤
+  individual texts (a button each), the phones' reads in the Activity; 🔔 "Send the report to" - only this night's
+  players, only the Club's players (Kim left out each time), kept. `node tests/probe_night.js`.
+- **probe_ai_take.js** — 🤖 the AI take (Claude's API answered in the page, never called): the key box, a take written
+  and kept for its day, 📋 Copy / 📤 Share, the tone, the errors, the key never in a backup; ✏️ the take in a box to edit
+  - kept as typed, "✏️ edited"; 📎 Add it to the report's email and text - off, then on: the edited take after the
+  report in the 👁 preview's 📧 · 📱 · 📤 message, kept over a reload (2026-12-21). Needs a file server for the repo:
+  `node tests/probe_ai_take.js http://localhost:<port>/`.
 - **probe_merge_safety.js** — 🔀 safe player merges on 🛠 Manage Clubs (2026-12-09, the signed-in night test: a manager
   merged the owner's player into his own), against the real accounts backend on 5800 (MERGE_PORT, 5800-5819): the
   owner's Merge… starts with no player picked, shows both players' games, rating and Clubs, asks a second time naming

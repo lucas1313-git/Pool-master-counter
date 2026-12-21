@@ -4293,6 +4293,10 @@
   var aiTakeText = document.getElementById("ai-take-text");
   var aiTakeActions = document.getElementById("ai-take-actions");
   var btnAiTakeCopy = document.getElementById("btn-ai-take-copy");
+  var aiTakeEdit = document.getElementById("ai-take-edit");
+  var aiTakeEditNote = document.getElementById("ai-take-edit-note");
+  var aiTakeInReportRow = document.getElementById("ai-take-in-report");
+  var aiTakeInReportCheckbox = document.getElementById("ai-take-in-report-checkbox");
   var btnAiTakeShare = document.getElementById("btn-ai-take-share");
   var runRecordsSummary = document.getElementById("run-records-summary");
   var dayReportFormatSelect = document.getElementById("day-report-format-select");
@@ -18302,8 +18306,8 @@
   // one format that can actually change what gets shared; Table/
   // Compact still fall back to the alignment-free Plain layout.
   function buildDayReportTextForSharing(dateStr) {
-    if (dayReportFormat === "detailed") return withLeagueNights(dateStr, buildDayReportTextDetailed(dateStr));
-    return withLeagueNights(dateStr, buildDayReportTextPlain(dateStr));
+    if (dayReportFormat === "detailed") return withAiTake(dateStr, withLeagueNights(dateStr, buildDayReportTextDetailed(dateStr)));
+    return withAiTake(dateStr, withLeagueNights(dateStr, buildDayReportTextPlain(dateStr)));
   }
 
   // ---- 👁 Preview of the message (2026-12-09, the owner: "In the daily record section, I would like to be able to
@@ -19095,7 +19099,7 @@
 
   function aiTakeStatusLine(take) {
     var tone = take.tone === "banter" ? T("aiTake.toneBanter") : T("aiTake.toneSportswriter");
-    return T("aiTake.writtenAt", { when: formatTimestamp(take.at, true), tone: tone });
+    return T("aiTake.writtenAt", { when: formatTimestamp(take.at, true), tone: tone }) + (take.edited ? " · " + T("aiTake.edited") : "");
   }
 
   // What the take box shows: the take being written for the chosen day, or
@@ -19110,8 +19114,26 @@
     aiTakeResult.classList.toggle("hidden", !take);
     aiTakeStatus.classList.remove("is-error");
     aiTakeStatus.textContent = take ? aiTakeStatusLine(take) : "";
-    aiTakeText.textContent = take ? take.text : "";
+    // (✏️ a take written: in a box to edit - 2026-12-21, the owner: "i need to be able to edit the AI commentary and add
+    // it to the sms or email"; the words as they come in while it's written: the plain view)
+    aiTakeText.textContent = "";
+    aiTakeEdit.classList.toggle("hidden", !take);
+    aiTakeEditNote.classList.toggle("hidden", !take);
+    if (take && document.activeElement !== aiTakeEdit) aiTakeEdit.value = take.text;
     aiTakeActions.classList.toggle("hidden", !take);
+    aiTakeInReportRow.classList.toggle("hidden", !take);
+    aiTakeInReportCheckbox.checked = aiTakeInReport();
+  }
+  // 📎 the chosen day's take, as edited, after the report in its email, its texts and its share (withAiTake) - kept on
+  // this device; never in 🏛 Email the Club (the Club's server puts no written words in an email)
+  var AI_TAKE_IN_REPORT_KEY = "poolMasterCounter.aiTakeInReport.v1";
+  function aiTakeInReport() {
+    try { return localStorage.getItem(AI_TAKE_IN_REPORT_KEY) === "1"; } catch (e) { return false; }
+  }
+  function withAiTake(dateStr, text) {
+    if (!featureOn("aiTake") || !aiTakeInReport()) return text;
+    var take = loadAiTakes()[dateStr], words = take && typeof take.text === "string" ? take.text.trim() : "";
+    return words ? String(text).replace(/\s+$/, "") + "\n\n" + T("aiTake.shareHeading", { date: aiTakeLongDate(dateStr) }) + "\n" + words : text;
   }
 
   function showAiTakeProgress(text) {
@@ -19119,7 +19141,10 @@
     aiTakeStatus.classList.remove("is-error");
     aiTakeStatus.textContent = T(text ? "aiTake.writing" : "aiTake.thinking");
     aiTakeText.textContent = text;
+    aiTakeEdit.classList.add("hidden");
+    aiTakeEditNote.classList.add("hidden");
     aiTakeActions.classList.add("hidden");
+    aiTakeInReportRow.classList.add("hidden");
   }
 
   function showAiTakeError(message) {
@@ -19655,14 +19680,30 @@
     }
     if (noPhone.length) add("p", "player-stats-note club-text-no-phone", T("dayNotes.clubTextNoPhone", { names: noPhone.join(", ") }));
     add("p", "player-stats-note", T("dayNotes.clubTextWhat"));
-    var sepRow = document.createElement("label");
-    sepRow.className = "gs-toggle";
-    var sep = document.createElement("input");
-    sep.type = "checkbox";
-    sep.checked = true;
-    sepRow.appendChild(sep);
-    sepRow.appendChild(document.createTextNode(" " + T("dayNotes.clubTextSeparate")));
-    if (people.length > 1) card.appendChild(sepRow);
+    // (👥 one group text - nine people at most a text - or 👤 a text each: the 📇 sheet's choice, kept for both)
+    var how = document.createElement("fieldset");
+    how.className = "club-text-how";
+    var legend = document.createElement("legend");
+    legend.textContent = T("dayNotes.textHow");
+    how.appendChild(legend);
+    var radio = function (value, words) {
+      var row = document.createElement("label");
+      row.className = "gs-toggle";
+      var r = document.createElement("input");
+      r.type = "radio";
+      r.name = "club-text-how";
+      r.value = value;
+      row.appendChild(r);
+      row.appendChild(document.createTextNode(" " + words));
+      how.appendChild(row);
+      return r;
+    };
+    var group = radio("group", T("dayNotes.textGroup"));
+    var sep = radio("each", T("dayNotes.textEach"));
+    sep.checked = smsSeparateSaved();
+    group.checked = !sep.checked;
+    how.addEventListener("change", function () { saveSmsSeparate(sep.checked); });
+    if (people.length > 1) card.appendChild(how);
     var actions = document.createElement("div");
     actions.className = "confirm-modal-actions";
     var close = function () { if (overlay.parentNode) overlay.parentNode.removeChild(overlay); };
@@ -41177,6 +41218,8 @@
     // players that would receive reports")
     var wrap = document.createElement("div");
     wrap.className = "contact-sheet-report";
+    // (made like 💬 Gets texts beside it - a box, then its words - 2026-12-21, the owner: "the checkbox seem different
+    // than the others")
     var label = document.createElement("label");
     label.className = "contact-sheet-report-box";
     var btn = document.createElement("input");
@@ -41191,8 +41234,9 @@
     btn.setAttribute("aria-label", T(on ? "contactSheet.reportOnAria" : "contactSheet.reportOffAria", { name: name }));
     btn.disabled = !can;
     label.appendChild(btn);
-    label.appendChild(document.createTextNode(" 🔔 " + T("contactSheet.reportToggle")));
-    label.classList.toggle("is-off", !can);
+    var words = document.createElement("span");
+    words.textContent = T("contactSheet.reportBox");
+    label.appendChild(words);
     var hint = document.createElement("span");
     hint.className = "contact-sheet-report-hint";
     hint.textContent = linked ? T("contactSheet.reportByClub") : !can ? T("contactSheet.reportNeedsContact") : "";
@@ -47702,6 +47746,19 @@
   // (separate - 2026-12-16, the owner: "i also need the option to send the sms separately": a text of their own to
   // each person, not one to a group - the sheet then has a button per person, their name and the number it goes to)
   var SMS_SEPARATE_KEY = "poolMasterCounter.smsSeparate.v1";
+  // (the same choice for the day report's texts - 2026-12-21, the owner: "the text should be a group text or individual":
+  // 🏛 Text the Club asks it, 📱 Text Report goes by it, the 📇 sheet's box shows it)
+  function smsSeparateSaved() {
+    try { return localStorage.getItem(SMS_SEPARATE_KEY) === "1"; } catch (e) { return false; }
+  }
+  function saveSmsSeparate(on) {
+    try {
+      if (on) localStorage.setItem(SMS_SEPARATE_KEY, "1");
+      else localStorage.removeItem(SMS_SEPARATE_KEY);
+    } catch (e) {}
+    var box = document.getElementById("contact-sheet-sms-separate");
+    if (box) box.checked = !!on;
+  }
   // (numberOf: each name's number - 🏛 Text the Club's, from the Club's server; else this device's contacts')
   function sendTextTo(names, body, separate, numberOf) {
     var lib = addressBookLib(), num = numberOf || textNumberFor;
@@ -57485,6 +57542,22 @@
     showToast(T("aiTake.keyRemoved"));
   });
   btnAiTakeCopy.addEventListener("click", copyAiTake);
+  // ✏️ the take edited: kept for its day as it's typed (its 📋 Copy, 📤 Share and the report's 📎 go by it)
+  aiTakeEdit.addEventListener("input", function () {
+    var day = reportDayChosen(), take = loadAiTakes()[day];
+    if (!take || aiTakeBusyDay === day) return;
+    var edited = Object.assign({}, take, { text: aiTakeEdit.value, edited: true });
+    saveAiTake(day, edited);
+    aiTakeStatus.textContent = aiTakeStatusLine(edited);
+    renderDayReportPreview();
+  });
+  aiTakeInReportCheckbox.addEventListener("change", function () {
+    try {
+      if (aiTakeInReportCheckbox.checked) localStorage.setItem(AI_TAKE_IN_REPORT_KEY, "1");
+      else localStorage.removeItem(AI_TAKE_IN_REPORT_KEY);
+    } catch (e) {}
+    renderDayReportPreview();
+  });
   btnAiTakeShare.addEventListener("click", shareAiTake);
 
   dayReportFormatSelect.value = dayReportFormat;
@@ -57557,7 +57630,7 @@
       // (the sender's own number out of a text to several - contactIsMe)
       if (people.length > 1 && people.some(function (n) { return !contactIsMe(n); })) people = people.filter(function (n) { return !contactIsMe(n); });
       if (!people.length) { window.location.href = "sms:&body=" + encodeURIComponent(text); return; }
-      sendTextTo(people, text, false, function (n) { return numbers[n] || textNumberFor(n); });
+      sendTextTo(people, text, smsSeparateSaved(), function (n) { return numbers[n] || textNumberFor(n); });
     }
     if (dayReportAttachBackupCheckbox.checked || dayReportAttachColorfulCheckbox.checked) {
       shareReportWithAttachments(text, openSmsCompose);

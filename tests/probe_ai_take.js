@@ -2,6 +2,9 @@
 // refused; with a key, Claude's take on the night streams in and is kept for that day (reopening it is
 // free); Copy/Share hand it on with a heading; a bad key, an API error and a refusal each say so; the
 // key never goes in a backup (the takes do). api.anthropic.com is answered here, never really called.
+// ✏️ The take kept in a box to edit (2026-12-21, the owner: "i need to be able to edit the AI commentary and add it to
+// the sms or email"): an edit kept for the day, "✏️ edited", 📋 Copy going by it; 📎 Add it to the report's email and
+// text - off at first (the 👁 preview's 📧 · 📱 · 📤 message without it), on: the edited take after the report, kept.
 // usage: node tests/probe_ai_take.js http://localhost:4337/
 const puppeteer = require("puppeteer-core");
 const EXE = "/Users/lucmartin/.cache/puppeteer/chrome/mac_arm-154.0.8037.57/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
@@ -92,7 +95,8 @@ function sse(text, stopReason) {
     resultShown: !document.getElementById("ai-take-result").classList.contains("hidden"),
     status: document.getElementById("ai-take-status").textContent,
     statusError: document.getElementById("ai-take-status").classList.contains("is-error"),
-    text: document.getElementById("ai-take-text").textContent,
+    // (the take shown: in its ✏️ box once written, the plain view while it's written)
+    text: document.getElementById("ai-take-edit").classList.contains("hidden") ? document.getElementById("ai-take-text").textContent : document.getElementById("ai-take-edit").value,
     actionsShown: !document.getElementById("ai-take-actions").classList.contains("hidden")
   }));
   const waitFor = async (fn, ms = 8000) => { for (let t = 0; t < ms; t += 200) { const b = await box(); if (fn(b)) return b; await sleep(200); } return box(); };
@@ -150,6 +154,40 @@ function sse(text, stopReason) {
   await sleep(400);
   b = await box();
   check("after a reload the day's take is still there, for free", b.text === TAKE && b.actionsShown && calls.length === 1, { b, calls: calls.length });
+
+  // ✏️ edited: kept for the day, said so, 📋 Copy by it
+  const look = () => page.evaluate(() => ({ editShown: !document.getElementById("ai-take-edit").classList.contains("hidden"), note: document.getElementById("ai-take-edit-note").classList.contains("hidden") ? "" : document.getElementById("ai-take-edit-note").textContent,
+    inReportShown: !document.getElementById("ai-take-in-report").classList.contains("hidden"), inReport: document.getElementById("ai-take-in-report-checkbox").checked, inReportWords: document.getElementById("ai-take-in-report").textContent.replace(/\s+/g, " ").trim() }));
+  let l = await look();
+  check("✏️ the take in a box to edit: “" + l.note + "”; 📎 “Add it to the report's email and text” there, off", l.editShown && l.note === "✏️ Edit it as you like - it's kept for this day." && l.inReportShown && !l.inReport && /📎 Add it to the report's email and text/.test(l.inReportWords) && /not in 🏛 Email the Club/.test(l.inReportWords), l);
+  const EDITED = TAKE + "\n\nSee you all Thursday!";
+  await page.click("#ai-take-edit");
+  await page.keyboard.press("End");
+  await page.evaluate(() => { const t = document.getElementById("ai-take-edit"); t.setSelectionRange(t.value.length, t.value.length); });
+  await page.keyboard.type("\n\nSee you all Thursday!");
+  await sleep(300);
+  const keptEdit = await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem("poolMasterCounter.aiTakes.v1") || "{}"))[0]);
+  b = await box();
+  check("...an edit is kept for the day as it's typed, “✏️ edited” in its line", keptEdit && keptEdit.text === EDITED && keptEdit.edited === true && /✏️ edited/.test(b.status), { keptEdit, status: b.status });
+  await page.click("#btn-ai-take-copy");
+  await sleep(200);
+  check("...📋 Copy gives the take as edited", (await page.evaluate(() => window.__copied.slice(-1)[0] || "")).endsWith(EDITED));
+  // 📎 in the report's email and text: the 👁 preview's 📧 · 📱 · 📤 message
+  const sendText = async () => page.evaluate(() => { document.getElementById("btn-day-report-preview-send").click(); return document.getElementById("day-report-preview-text").textContent; });
+  let msg = await sendText();
+  check("...📎 off: the report's email and text without it", !msg.includes("See you all Thursday") && !/🤖 AI take/.test(msg), msg.slice(-200));
+  await page.click("#ai-take-in-report-checkbox");
+  await sleep(300);
+  msg = await sendText();
+  check("...📎 on: the edited take after the report, with its heading", /\n\n🤖 AI take, \w+day, [^\n]+\n/.test(msg) && msg.endsWith(EDITED) && msg.indexOf("🤖 AI take") > msg.indexOf("POOL MASTER COUNTER"), msg.slice(-260));
+  check("...kept on this device", (await page.evaluate(() => localStorage.getItem("poolMasterCounter.aiTakeInReport.v1"))) === "1");
+  await page.reload({ waitUntil: "networkidle2" });
+  await sleep(900);
+  await openPanel();
+  await sleep(400);
+  l = await look();
+  b = await box();
+  check("...after a reload: the edited take in its box, 📎 still ticked", b.text === EDITED && l.inReport, { text: b.text, l });
 
   // trash talk
   await page.select("#ai-take-tone-select", "banter");

@@ -285,7 +285,7 @@ function poolDayNow() {
       const box = bob && bob.querySelector("input.contact-sheet-report-check");
       return box && { text: bob.querySelector(".contact-sheet-report").textContent, disabled: box.disabled, checked: box.checked, button: !!bob.querySelector(".contact-sheet-report button") };
     }), 15000, 300);
-    check("📇 Contact sheet: a ☐ “🔔 report” box on each row (2026-12-21: “instead of a button I would like a checkbox”) - Bob's needs an email or a phone first", !!rows && /🔔 report/.test(rows.text) && /Needs an email or a phone/.test(rows.text) && rows.disabled && !rows.checked && !rows.button, rows);
+    check("📇 Contact sheet: a ☐ “🔔 Gets the report” box on each row (2026-12-21: “instead of a button I would like a checkbox”) - Bob's needs an email or a phone first", !!rows && /🔔 Gets the report/.test(rows.text) && /Needs an email or a phone/.test(rows.text) && rows.disabled && !rows.checked && !rows.button, rows);
     // (Kim: a contact of this device's only, with her email - not on the Club's roster: her 🔔 is this device's flag; a
     // roster player's email goes to the roster since B6 and, once they've played, waits for its confirmation)
     const boxOf = (name) => o1.evaluate((name) => { const li = [...document.querySelectorAll(".contact-sheet-row")].find((x) => x.dataset.name === name); const b = li && li.querySelector("input.contact-sheet-report-check"); return b && { disabled: b.disabled, checked: b.checked }; }, name);
@@ -357,13 +357,27 @@ function poolDayNow() {
     const ts = await until(() => o1.evaluate(() => {
       const o = document.querySelector(".club-text-overlay"), send = o && o.querySelector(".club-text-send");
       return send && { title: o.querySelector(".confirm-modal-title").textContent, who: o.querySelector(".club-email-who").textContent, names: [...o.querySelectorAll(".club-email-list li")].map((li) => li.textContent),
-        text: o.textContent, send: send.textContent, disabled: send.disabled, boxes: o.querySelectorAll("input[type=checkbox]").length };
+        text: o.textContent, send: send.textContent, disabled: send.disabled, boxes: o.querySelectorAll("input[type=checkbox]").length,
+        how: [...o.querySelectorAll("input[name=club-text-how]")].map((r) => r.value + (r.checked ? "*" : "")) };
     }), 10000, 200);
     check("...its sheet first: “" + (ts && ts.title) + "”, “" + (ts && ts.who) + "” " + JSON.stringify(ts && ts.names) + ", “" + (ts && ts.send) + "”",
       !!ts && ts.title === "📱 Text the night's report to Le Bar du Coin · " + serial && ts.who === "These 2 players get it (🔔 report on):" && ts.names.length === 2 &&
       /^Luc · /.test(ts.names[0]) && ts.names[0].replace(/\D/g, "").slice(-10) === "5550100042" && ts.names[1] === "Paul · +15550100000" &&
-      /sent from your phone, with your number/.test(ts.text) && !/No phone for/.test(ts.text) && ts.boxes === 1 && /A text each/.test(ts.text) && ts.send === "📱 Text 2 players" && !ts.disabled, ts);
-    const smsBefore = navs.length;
+      /sent from your phone, with your number/.test(ts.text) && !/No phone for/.test(ts.text) && ts.boxes === 0 && ts.send === "📱 Text 2 players" && !ts.disabled, ts);
+    // (2026-12-21, the owner: "the text should be a group text or individual") 👥 a group text - the 📇 sheet's choice
+    // at first (not "send separately") - one Messages with both numbers
+    check("...📱 Send it as: 👥 A group text (chosen) or 👤 Individual texts", /📱 Send it as/.test(ts.text) && /👥 A group text \(up to 9 people a text/.test(ts.text) && /👤 Individual texts \(one each - nobody sees the others' numbers\)/.test(ts.text) && ts.how.join() === "group*,each", ts.how);
+    let smsBefore = navs.length;
+    await o1.evaluate(() => document.querySelector(".club-text-overlay .club-text-send").click());
+    const groupSms = await until(() => navs.slice(smsBefore).filter((u) => u.startsWith("sms:")).pop(), 5000, 200);
+    check("...👥 a group text: one Messages with both numbers and the report - “" + (groupSms || "").slice(0, 80) + "…”", !!groupSms && /5550100042/.test(groupSms) && /5550100000/.test(groupSms) && /body=/.test(groupSms) && navs.slice(smsBefore).filter((u) => u.startsWith("sms:")).length === 1, groupSms);
+    // 👤 individual texts: chosen, kept (the 📇 sheet's "Send separately" with it)
+    await o1.evaluate(() => document.getElementById("btn-day-report-club-sms").click());
+    await until(() => o1.evaluate(() => !!document.querySelector(".club-text-overlay .club-text-send")), 10000, 200);
+    await o1.evaluate(() => document.querySelector(".club-text-overlay input[value=each]").click());
+    const keptEach = await o1.evaluate(() => localStorage.getItem("poolMasterCounter.smsSeparate.v1"));
+    check("...👤 Individual texts chosen: kept on this device (the 📇 sheet's “Send separately” too)", keptEach === "1", keptEach);
+    smsBefore = navs.length;
     await o1.evaluate(() => document.querySelector(".club-text-overlay .club-text-send").click());
     // (a text each: a button per person - Messages opened for each in turn)
     const parts = await until(() => o1.evaluate(() => { const b = [...document.querySelectorAll(".sms-parts-overlay .sms-part-btn")]; return b.length === 2 && b.map((x) => x.textContent); }), 5000, 200);
@@ -372,7 +386,7 @@ function poolDayNow() {
     await o1.evaluate(() => document.querySelectorAll(".sms-parts-overlay .sms-part-btn")[1].click());
     const smsAll = await until(() => { const l = navs.slice(smsBefore).filter((u) => u.startsWith("sms:")); return l.length >= 2 && l; }, 5000, 200);
     const sms = smsAll && smsAll[1];
-    check("...📱 Text 2 players, a text each: a button for Luc and for Paul - Messages to each number with the report - “" + (sms || "").slice(0, 70) + "…”", !!parts && /Luc/.test(parts[0]) && /Paul/.test(parts[1]) && !!smsAll &&
+    check("...👤 a text each: a button for Luc and for Paul - Messages to each number with the report - “" + (sms || "").slice(0, 70) + "…”", !!parts && /Luc/.test(parts[0]) && /Paul/.test(parts[1]) && !!smsAll &&
       /5550100042[&?]body=/.test(smsAll[0]) && /^sms:(\+?1?)?5550100000[&?]body=/.test(sms) && /Le%20Bar%20du%20Coin/.test(sms) && !(await o1.evaluate(() => !!document.querySelector(".club-text-overlay"))), { parts, smsAll });
     await o1.evaluate(() => { const o = document.querySelector(".sms-parts-overlay"); if (o) [...o.querySelectorAll("button")].pop().click(); });
     // 🔔 who gets it (2026-12-21: "only people that played that session" or all "opted in report" ... "only the people of the
@@ -399,7 +413,7 @@ function poolDayNow() {
     check("...back to everyone: 🏛 Email the Club says “From your own email app (📧 Email Report): Kim”", !!ce2 && /From your own email app \(📧 Email Report\): Kim/.test(ce2.text), ce2 && ce2.text);
     await o1.evaluate(() => [...document.querySelectorAll(".club-email-overlay button")].find((b) => b.textContent === "Cancel").click());
     const phoneReads = ((await O("GET", "/spaces/" + club + "/events?kind=contacts&limit=100")).body.events || []).filter((e) => e.type === "night_phones_read");
-    check("...the phones' read kept in the Club's Activity (contacts) - never the number", phoneReads.length === 1 && !JSON.stringify(phoneReads).includes("555"), phoneReads);
+    check("...the phones' reads kept in the Club's Activity (contacts) - one each time the sheet opened, never the number", phoneReads.length === 2 && !JSON.stringify(phoneReads).includes("555"), phoneReads);
     // (the server's once-in-10-minutes for the night: its row cleared here - 🌙 End night's 📧 below sends again at once)
     { const { DatabaseSync } = require("node:sqlite"); const db = new DatabaseSync(path.join(TMP, "accounts.sqlite")); db.exec("DELETE FROM night_mail"); db.close(); }
 

@@ -2531,6 +2531,29 @@ input.field-invalid {
 .ai-take-text:empty {
   display: none;
 }
+/* ✏️ the take as kept, to edit - like the take shown while it's written (js/app.js renderAiTake) */
+.ai-take-edit {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 9rem;
+  resize: vertical;
+  font: inherit;
+  font-size: 1.08rem;
+  line-height: 1.5;
+  color: var(--text);
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  border-radius: 8px;
+  padding: 12px 14px;
+}
+.ai-take-edit:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.ai-take-in-report {
+  margin-top: 6px;
+}
 
 select {
   flex: 1;
@@ -7592,7 +7615,7 @@ input[type="number"].title-number-input,
   }
   /* (a hint under the report or the tick - "by the Club", "add a phone number first" - wraps under it, not along the row) */
   .contact-sheet-fields > .contact-sheet-report {
-    max-width: 9.5rem;
+    max-width: 10.5rem;
   }
   .contact-sheet-fields > label.contact-sheet-texts {
     max-width: 10.5rem;
@@ -13967,24 +13990,48 @@ body.bar-mode .player-panel.card-v2 .player-name-text::after {
   align-items: center;
   gap: 4px 8px;
 }
-/* (☑ a box, not a button - 2026-12-21) */
-.contact-sheet-report-box {
+/* (☑ a box, not a button - 2026-12-21: made like 💬 Gets texts beside it - its size, its words' size and colour, on one
+   line - not the sheet's labels' caption-over-box) */
+.contact-sheet-fields .contact-sheet-report-box {
   display: inline-flex;
+  flex-direction: row;
+  flex-wrap: nowrap; /* (its words beside the box - wrapping there if they must, never under it) */
   align-items: center;
-  gap: 6px;
-  min-height: 40px;
+  gap: 4px 8px;
+  min-height: 44px;
+  font-size: 0.95rem;
+  color: inherit;
   cursor: pointer;
 }
-.contact-sheet-report-box input {
-  width: 22px;
-  height: 22px;
-  margin: 0;
-  accent-color: var(--accent);
-  cursor: pointer;
+.contact-sheet-report-box input[type="checkbox"] {
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+  margin-top: 0;
 }
-.contact-sheet-report-box.is-off {
-  opacity: 0.55;
+.contact-sheet-report-box > span {
+  min-width: 0;
+}
+/* (the row's height is its group's - .contact-sheet-report, 44px - so with a hint under it the box stays level with 💬's) */
+.contact-sheet-fields .contact-sheet-report > .contact-sheet-report-box {
+  min-height: 0;
+}
+.contact-sheet-report-box input[type="checkbox"]:disabled + span {
+  color: var(--text-dim);
+}
+.contact-sheet-report-box input[type="checkbox"]:disabled {
   cursor: default;
+}
+/* 👥 / 👤 how 🏛 Text the Club sends (js/app.js showClubTextSheet) */
+.club-text-how {
+  margin: 0;
+  padding: 6px 10px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.club-text-how legend {
+  padding: 0 4px;
+  font-weight: 700;
 }
 /* 🔔 who gets the report: the Club admins' two choices in the Day Report (js/app.js renderReportScope) */
 .report-scope {
