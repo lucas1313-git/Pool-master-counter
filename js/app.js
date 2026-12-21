@@ -16476,7 +16476,9 @@
         playerId: p.playerId, name: p.name.slice(0, 120),
         reportEmail: p.reportEmail === true || p.reportEmail === false ? p.reportEmail : null,
         reportEmailBy: p.reportEmailBy === "player" || p.reportEmailBy === "manager" ? p.reportEmailBy : null,
-        email: p.contact && typeof p.contact.email === "string" && isValidEmail(p.contact.email) ? p.contact.email.slice(0, 254) : ""
+        email: p.contact && typeof p.contact.email === "string" && isValidEmail(p.contact.email) ? p.contact.email.slice(0, 254) : "",
+        // (📱 its phone - a Club player's is the roster's, not this device's contact: B6)
+        phone: p.contact && typeof p.contact.phone === "string" && /\d{3}/.test(p.contact.phone) ? p.contact.phone.slice(0, 40) : ""
       };
     });
     clubNightRosters[spaceId] = { at: Date.now(), byKey: byKey };
@@ -19305,8 +19307,10 @@
       dayReportRecipientsLine.textContent = T("dayNotes.recipientsAttachOverride");
       return;
     }
-    var emailContacts = reportOptedInContacts("email");
-    var smsContacts = reportOptedInContacts("sms");
+    renderReportScope();
+    var day = reportDayChosen();
+    var emailContacts = reportOptedInContacts("email", day);
+    var smsContacts = reportOptedInContacts("sms", day);
     var parts = [];
     if (emailContacts.length) {
       parts.push(T("dayNotes.recipientsEmail", { names: emailContacts.map(function (c) { return c.name; }).join(", ") }));
@@ -19315,7 +19319,7 @@
       parts.push(T("dayNotes.recipientsSms", { names: smsContacts.map(function (c) { return c.name; }).join(", ") }));
     }
     // (🏛 the Club's players linked to an account with 🔔 on: the Club's server emails them - 🌙 End night's 📧)
-    var byClub = reportClubEmailed();
+    var byClub = reportScopedNames(reportClubEmailed(), day);
     if (byClub.length) parts.push(T("dayNotes.recipientsClub", { names: byClub.join(", ") }));
     dayReportRecipientsLine.textContent = parts.length ? parts.join(" · ") : T("dayNotes.recipientsNone");
     renderReportSelfOptIn();
@@ -19412,7 +19416,7 @@
   // 📧 Email Report: who it goes to, a box each (all ticked), "Email me a copy" - then the email app, the players in
   // bcc= (2026-12-09, D2.2: every address was in To, for everyone to see)
   function openReportRecipientsSheet(text, subject) {
-    var people = reportOptedInContacts("email");
+    var people = reportOptedInContacts("email", reportDayChosen());
     var me = myAccountEmail();
     var overlay = document.createElement("div");
     overlay.className = "confirm-modal-overlay report-recipients-overlay";
@@ -19445,7 +19449,7 @@
     }
     people.forEach(function (c) { addBox(c.name + " · " + c.contact.email, c.contact.email, true); });
     var copy = me ? addBox(T("dayNotes.recipientsCopy", { email: me }), null, false) : null;
-    var byClub = reportClubEmailed();
+    var byClub = reportScopedNames(reportClubEmailed(), reportDayChosen());
     if (byClub.length) {
       var note = document.createElement("p");
       note.className = "player-stats-note";
@@ -19494,7 +19498,7 @@
     clubNightLoad(day, true).then(function (data) {
       if (!data) { done(); showToast(T("dayNotes.clubEmailFailed"), "⚠️ "); return; }
       if (!data.session || !data.club) { done(); showToast(T("dayNotes.clubEmailNoNight", { date: reportCalendarLongDate(day) }), "🏛 "); return; }
-      return clubNightGet(tonightBase(data) + "/night").then(function (night) {
+      return clubNightGet(tonightBase(data) + "/night" + (reportScope().played ? "?scope=played" : "")).then(function (night) {
         done();
         if (!(Number(night.games) > 0)) { showToast(T("dayNotes.clubEmailNoNight", { date: reportCalendarLongDate(day) }), "🏛 "); return; }
         showClubEmailSheet(day, data, night);
@@ -19531,6 +19535,9 @@
       add("p", "club-email-who", T("dayNotes.clubEmailNobody"));
     }
     add("p", "player-stats-note", T("dayNotes.clubEmailWhat"));
+    // (🔔 on, on this device's Contact sheet: from my own email app - the server never emails an address someone typed)
+    var mineToo = reportOptedInContacts("email", day).map(function (c) { return c.name; });
+    if (mineToo.length) add("p", "player-stats-note club-email-local", T("dayNotes.clubEmailLocal", { names: mineToo.join(", ") }));
     if (night.emailed && typeof night.emailed.lastAt === "number") add("p", "player-stats-note", T("tonight.emailedBefore", { when: formatReportGameTime(new Date(night.emailed.lastAt).toISOString()) }));
     var copyRow = document.createElement("label");
     copyRow.className = "gs-toggle";
@@ -19552,7 +19559,9 @@
     ready();
     send.addEventListener("click", function () {
       send.disabled = true;
-      tonightPost(tonightBase(data) + "/email", copy.checked ? { copyToMe: true } : {}).then(function (r) {
+      var body = copy.checked ? { copyToMe: true } : {};
+      if (reportScope().played) body.scope = "played";
+      tonightPost(tonightBase(data) + "/email", body).then(function (r) {
         if (!r) { ready(); return; }
         close();
         var sent = Number(r.data.sent) || 0;
@@ -19588,7 +19597,8 @@
     clubNightLoad(day, true).then(function (data) {
       if (!data) { done(); showToast(T("dayNotes.clubEmailFailed"), "⚠️ "); return; }
       if (!data.session || !data.club) { done(); showToast(T("dayNotes.clubEmailNoNight", { date: reportCalendarLongDate(day) }), "🏛 "); return; }
-      return Promise.all([clubNightGet(tonightBase(data) + "/night"), clubNightGet(tonightBase(data) + "/night/texts")]).then(function (got) {
+      var q = reportScope().played ? "?scope=played" : "";
+      return Promise.all([clubNightGet(tonightBase(data) + "/night"), clubNightGet(tonightBase(data) + "/night/texts" + q)]).then(function (got) {
         done();
         if (!(Number(got[0].games) > 0)) { showToast(T("dayNotes.clubEmailNoNight", { date: reportCalendarLongDate(day) }), "🏛 "); return; }
         showClubTextSheet(day, got[0], got[1]);
@@ -19600,6 +19610,23 @@
     var people = (Array.isArray(texts.recipients) ? texts.recipients : []).filter(function (p) { return p && str(p.name, 120) && /^\+?[0-9]{7,15}$/.test(str(p.phone, 20)); })
       .map(function (p) { return { name: str(p.name, 120), phone: str(p.phone, 20) }; });
     var noPhone = (Array.isArray(texts.noPhone) ? texts.noPhone : []).map(function (n) { return str(n, 120); }).filter(Boolean);
+    // (a linked player with no phone on their account: the roster's, when it has one)
+    noPhone = noPhone.filter(function (n) {
+      var r = clubNightRosterEntry(n);
+      if (!r || !r.phone) return true;
+      people.push({ name: n, phone: r.phone, local: true });
+      return false;
+    });
+    // (🔔 on with a phone on this device's 📇 Contact sheet - a Club player's the roster's: 2026-12-21, the owner's texts
+    // found nobody - their players have no account; the report's 🔔 choices for who of them)
+    var have = Object.create(null);
+    people.forEach(function (p) { have[clubKey(p.name)] = true; });
+    reportOptedInContacts("phone", day).forEach(function (c) {
+      if (have[clubKey(c.name)]) return;
+      have[clubKey(c.name)] = true;
+      people.push({ name: c.name, phone: reportTextNumber(c), local: true });
+    });
+    people.sort(function (a, b) { return a.name.localeCompare(b.name); });
     var overlay = document.createElement("div");
     overlay.className = "confirm-modal-overlay report-recipients-overlay club-text-overlay";
     var card = document.createElement("div");
@@ -19646,13 +19673,13 @@
     send.disabled = !people.length;
     send.addEventListener("click", function () {
       close();
-      var text = buildDayReportTextForSharing(day), lib = addressBookLib(), byName = Object.create(null);
-      people.forEach(function (p) { byName[p.name] = p.phone; });
+      var text = buildDayReportTextForSharing(day), lib = addressBookLib(), byName = Object.create(null), localNames = Object.create(null);
+      people.forEach(function (p) { byName[p.name] = p.phone; if (p.local) localNames[p.name] = true; });
       commitLeaderboardSnapshot();
       trackAction("day_report_shared", function () { return { method: "club_sms", via: "day_report", kind: "text" }; });
       sendTextTo(people.map(function (p) { return p.name; }), text, sep.checked, function (name) {
         var ph = byName[name] || "";
-        return lib ? lib.forTexting(ph, homeCallingCode()) : ph;
+        return lib && !localNames[name] ? lib.forTexting(ph, homeCallingCode()) : ph;
       });
     });
     var cancel = document.createElement("button");
@@ -25573,20 +25600,81 @@
   // SMS compose recipient.
   // (2026-12-09, D2: a player of this device's Club linked to an account is the Club server's to email - their 🔔 is
   // kept there, never this device's flag - and a missing email comes from the Club's roster, when it has one)
-  function reportOptedInContacts(method) {
-    return Object.keys(PLAYER_CONTACTS)
+  // (method "phone": 🔔 on with a phone, either way they asked for it - 🏛 Text the Club; day: who of them the report's
+  // 🔔 choices keep for it - reportScoped)
+  function reportOptedInContacts(method, day) {
+    var list = Object.keys(PLAYER_CONTACTS)
       .map(function (name) {
         var contact = PLAYER_CONTACTS[name], club = clubNightRosterEntry(name);
         if (contact && !contact.email && club && club.email) contact = Object.assign({}, contact, { email: club.email });
+        // (📇 B6: a Club player's phone is the roster's - 2026-12-21, the owner's texts found nobody: their numbers are there)
+        if (contact && club && club.phone) contact = Object.assign({}, contact, { phone: club.phone });
         return { name: name, contact: contact, linked: !!(club && club.reportEmail !== null) };
       })
       .filter(function (entry) {
         if (!entry.contact || !entry.contact.reportOptIn || entry.linked) return false;
         if (isPlayerGraveyarded(entry.name)) return false;
         var entryMethod = entry.contact.notifyMethod || "email";
+        if (method === "phone") return !!entry.contact.phone && !entry.contact.textsOff;
         if (method === "sms") return entryMethod === "sms" && entry.contact.phone && !entry.contact.textsOff; // (💬 registered for texts)
         return entryMethod !== "sms" && entry.contact.email;
       });
+    return day ? reportScoped(list, day) : list;
+  }
+  // 🔔 Who gets the report (2026-12-21, the owner: "in the daily report i need to be able to select "only people that
+  // played that session" or all "opted in report" ... this is to be a club admin privilege and upper", and "only the
+  // people of the selected club or all"): two choices kept on this device - played: only the night's players; club:
+  // only the Club's players (its roster). The Club's owner, managers and super managers choose (this device's owner
+  // with No Club: the night's players or all); anyone else's reports go to everyone with 🔔 report on, as before.
+  var REPORT_SCOPE_KEY = "poolMasterCounter.reportScope.v1";
+  function reportScopeChooser() { return clubNightSpace() ? clubAdminHere() : !cloudViewOnly(); }
+  function reportScopeSaved() {
+    var o = null;
+    try { o = JSON.parse(localStorage.getItem(REPORT_SCOPE_KEY) || "null"); } catch (e) {}
+    return { played: !!(o && o.played === true), club: !!(o && o.club === true) };
+  }
+  function reportScope() {
+    if (!reportScopeChooser()) return { played: false, club: false };
+    var o = reportScopeSaved();
+    return { played: o.played, club: o.club && !!clubNightSpace() };
+  }
+  // (the names the report's choices keep: the day's players - its report's - and the Club's)
+  function reportScopedNames(names, day) {
+    var sc = reportScope();
+    if (sc.played) {
+      var played = Object.create(null);
+      (reportData(day).players || []).forEach(function (p) { played[clubKey(p.name)] = true; });
+      names = names.filter(function (n) { return played[clubKey(n)]; });
+    }
+    if (sc.club) names = names.filter(function (n) { return !!clubNightRosterEntry(n); });
+    return names;
+  }
+  function reportScoped(list, day) {
+    var keep = Object.create(null);
+    reportScopedNames(list.map(function (c) { return c.name; }), day).forEach(function (n) { keep[n] = true; });
+    return list.filter(function (c) { return keep[c.name]; });
+  }
+  function renderReportScope() {
+    var box = document.getElementById("report-scope");
+    if (!box) return;
+    var can = reportScopeChooser(), sp = clubNightSpace(), saved = reportScopeSaved();
+    box.classList.toggle("hidden", !can);
+    if (!can) return;
+    document.getElementById("report-scope-all").checked = !saved.played;
+    document.getElementById("report-scope-played").checked = saved.played;
+    document.getElementById("report-scope-club-row").classList.toggle("hidden", !sp);
+    if (sp) {
+      document.getElementById("report-scope-everyone").checked = !saved.club;
+      document.getElementById("report-scope-club").checked = saved.club;
+      document.getElementById("report-scope-club-words").textContent = T("dayNotes.scopeClub", { club: sp.name || clubNameWithSerial(sp) });
+    }
+  }
+  // (a text's number for one of them: as the address book has it, else theirs here - a Club player's, the roster's)
+  function reportTextNumber(entry) {
+    var n = textNumberFor(entry.name);
+    if (n && String(n).replace(/\D/g, "").length >= 3) return n;
+    var lib = addressBookLib();
+    return lib ? lib.forTexting(entry.contact.phone, homeCallingCode()) : entry.contact.phone;
   }
 
   // Local settings win on conflict (this device's own opt-in choice is
@@ -41085,35 +41173,42 @@
     return wrap;
   }
   function contactSheetReportToggle(name) {
+    // (☑ a box - 2026-12-21, the owner: "in the contact sheet, instead of a button I would like a checkbox to select the
+    // players that would receive reports")
     var wrap = document.createElement("div");
     wrap.className = "contact-sheet-report";
-    var btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "btn btn-ghost contact-sheet-report-btn";
+    var label = document.createElement("label");
+    label.className = "contact-sheet-report-box";
+    var btn = document.createElement("input");
+    btn.type = "checkbox";
+    btn.className = "contact-sheet-report-check";
     var club = clubNightRosterEntry(name), sp = clubNightSpace();
     var linked = !!(club && club.reportEmail !== null);
     var contact = contactWithClub(name), local = getPlayerContact(name);
     var on = linked ? club.reportEmail === true : !!local.reportOptIn;
     var can = linked ? clubAdminHere() : !!(contact.email || contact.phone);
-    btn.textContent = (on ? "🔔 " : "🔕 ") + T("contactSheet.reportToggle");
-    btn.setAttribute("aria-pressed", on ? "true" : "false");
+    btn.checked = on;
     btn.setAttribute("aria-label", T(on ? "contactSheet.reportOnAria" : "contactSheet.reportOffAria", { name: name }));
     btn.disabled = !can;
+    label.appendChild(btn);
+    label.appendChild(document.createTextNode(" 🔔 " + T("contactSheet.reportToggle")));
+    label.classList.toggle("is-off", !can);
     var hint = document.createElement("span");
     hint.className = "contact-sheet-report-hint";
     hint.textContent = linked ? T("contactSheet.reportByClub") : !can ? T("contactSheet.reportNeedsContact") : "";
-    btn.addEventListener("click", function () {
+    btn.addEventListener("change", function () {
       if (linked && sp) {
         btn.disabled = true;
         window.PMCCloud.api("POST", "spaces/" + encodeURIComponent(sp.id) + "/players/" + encodeURIComponent(club.playerId) + "/update", { reportEmail: !on }).then(function (r) {
           btn.disabled = false;
           if (!r.ok) {
+            btn.checked = on;
             var code = r.error && r.error.error;
             showToast(code === "player_choice" ? T("contactSheet.reportPlayerSaidNo", { name: name }) : cloudErrorText(r.error), "⚠️ ");
             return;
           }
           clubNightRosterLoad(true);
-        }, function (e) { btn.disabled = false; showToast(cloudErrorText(e), "⚠️ "); });
+        }, function (e) { btn.disabled = false; btn.checked = on; showToast(cloudErrorText(e), "⚠️ "); });
         return;
       }
       var patch = { reportOptIn: !on };
@@ -41124,7 +41219,7 @@
       updateDayReportRecipientsLine();
       renderContactSheetPage();
     });
-    wrap.appendChild(btn);
+    wrap.appendChild(label);
     if (hint.textContent) wrap.appendChild(hint);
     return wrap;
   }
@@ -57418,6 +57513,11 @@
 
   btnDayReportClubEmail.addEventListener("click", function () { openClubEmailSheet(reportDayChosen()); });
   btnDayReportClubSms.addEventListener("click", function () { openClubTextSheet(reportDayChosen()); });
+  document.getElementById("report-scope").addEventListener("change", function () {
+    var o = { played: document.getElementById("report-scope-played").checked, club: document.getElementById("report-scope-club").checked };
+    try { localStorage.setItem(REPORT_SCOPE_KEY, JSON.stringify(o)); } catch (e) {}
+    updateDayReportRecipientsLine();
+  });
   btnDayReportEmail.addEventListener("click", function () {
     var text = buildDayReportTextForSharing(reportDayChosen());
     commitLeaderboardSnapshot();
@@ -57425,7 +57525,7 @@
     var subject = reportSubject(reportDayChosen());
     // (the players in bcc= - never in To, each address seen by all: 2026-12-09, D2.2)
     function openEmailCompose() {
-      var bcc = reportOptedInContacts("email")
+      var bcc = reportOptedInContacts("email", reportDayChosen())
         .map(function (c) {
           return encodeURIComponent(c.contact.email);
         })
@@ -57451,11 +57551,13 @@
     function openSmsCompose() {
       // (📒 the numbers as the address book has them, or without this device's country code - textNumberFor; 💬 nine
       // people at most to a text, in parts beyond - sendTextTo)
-      var people = reportOptedInContacts("sms").map(function (c) { return c.name; });
+      var entries = reportOptedInContacts("sms", reportDayChosen()), numbers = Object.create(null);
+      entries.forEach(function (c) { numbers[c.name] = reportTextNumber(c); });
+      var people = entries.map(function (c) { return c.name; });
       // (the sender's own number out of a text to several - contactIsMe)
       if (people.length > 1 && people.some(function (n) { return !contactIsMe(n); })) people = people.filter(function (n) { return !contactIsMe(n); });
       if (!people.length) { window.location.href = "sms:&body=" + encodeURIComponent(text); return; }
-      sendTextTo(people, text);
+      sendTextTo(people, text, false, function (n) { return numbers[n] || textNumberFor(n); });
     }
     if (dayReportAttachBackupCheckbox.checked || dayReportAttachColorfulCheckbox.checked) {
       shareReportWithAttachments(text, openSmsCompose);

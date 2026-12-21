@@ -13967,9 +13967,45 @@ body.bar-mode .player-panel.card-v2 .player-name-text::after {
   align-items: center;
   gap: 4px 8px;
 }
-.contact-sheet-report-btn[aria-pressed="true"] {
-  border-color: var(--accent);
-  color: var(--accent);
+/* (☑ a box, not a button - 2026-12-21) */
+.contact-sheet-report-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  cursor: pointer;
+}
+.contact-sheet-report-box input {
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.contact-sheet-report-box.is-off {
+  opacity: 0.55;
+  cursor: default;
+}
+/* 🔔 who gets the report: the Club admins' two choices in the Day Report (js/app.js renderReportScope) */
+.report-scope {
+  margin: 10px 0;
+  padding: 8px 12px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.report-scope-title {
+  padding: 0 6px;
+  font-weight: 700;
+}
+.report-scope-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 18px;
+}
+.report-scope-group + .report-scope-group {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px dashed var(--border);
 }
 .contact-sheet-report-hint {
   font-size: 0.85rem;

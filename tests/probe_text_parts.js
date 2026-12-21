@@ -174,7 +174,7 @@ const MESSAGE = "Pool tonight at 8 - who's in? 🎱";
       const mid = (e) => { const r = e.getBoundingClientRect(); return Math.round(r.top + r.height / 2); };
       const tel = li.querySelector("input[type=tel]"), fargo = li.querySelector(".contact-sheet-fargo-controls");
       const kids = [...li.querySelector(".contact-sheet-fields").children].map((k) => Math.round(k.getBoundingClientRect().top));
-      return { tel: mid(tel), name: mid(li.querySelector(".contact-sheet-fields input[type=text]")), report: mid(li.querySelector(".contact-sheet-report-btn")), texts: mid(li.querySelector(".contact-sheet-texts input")),
+      return { tel: mid(tel), name: mid(li.querySelector(".contact-sheet-fields input[type=text]")), report: mid(li.querySelector(".contact-sheet-report-box")), texts: mid(li.querySelector(".contact-sheet-texts input")),
         fargo: mid(fargo), fargoWords: fargo.textContent.trim(), tick: mid(li.querySelector(":scope > input[type=checkbox]")), bin: mid(li.querySelector(".contact-sheet-remove-btn")),
         lines: Math.max(...kids) - Math.min(...kids) < 36 ? 1 : 2, height: Math.round(li.getBoundingClientRect().height), whole: tel.scrollWidth <= tel.clientWidth,
         sideways: document.documentElement.scrollWidth > innerWidth };

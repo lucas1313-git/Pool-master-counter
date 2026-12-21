@@ -244,6 +244,33 @@ describe('🌙 the 5 a.m. boundary (D3.2)', () => {
 });
 
 describe('📧 Email the night’s results (D1.2)', () => {
+  it('🔔 only the players of this night - the owner’s, managers’ and super managers’ choice (2026-12-21)', async () => {
+    const w = await nightWorld();
+    const g = await recordOk(w.manager.client, w.spaceId, { winners: [w.pat], losers: [w.ana] });
+    await recordOk(w.manager.client, w.spaceId, { winners: [w.noraP], losers: [w.bo] });
+    const sid = g.sessionId;
+    // Manny didn't play (🔔 on every night); Pat played but turned his own 🔔 off; Nora played
+    expectStatus(await w.owner.client.post(`/spaces/${w.spaceId}/players/${w.manny}/update`, { reportEmail: true }), 200);
+    expectStatus(await w.player.client.post(`/players/me/clubs/${w.spaceId}/report`, { on: false }), 200);
+    const roster = (await w.owner.client.get(`/spaces/${w.spaceId}/players`)).json.players;
+    const nameOf = (id: string) => roster.find((p: any) => p.playerId === id).name;
+    const night = (by: Client, q = '') => by.get(`/spaces/${w.spaceId}/sessions/${sid}/night${q}`);
+    assert.deepEqual((await night(w.owner.client)).json.recipientNames, [nameOf(w.noraP), nameOf(w.manny)].sort((x, y) => x.localeCompare(y)), 'everyone with 🔔 on');
+    assert.deepEqual((await night(w.owner.client, '?scope=played')).json.recipientNames, [nameOf(w.noraP)], 'only who played - not one who turned it off');
+    assert.deepEqual((await night(w.manager.client, '?scope=all')).json.recipientNames.length, 2);
+    assert.equal((await night(w.owner.client, '?scope=some')).status, 400);
+    assert.equal((await night(w.starter.client, '?scope=played')).status, 403, 'a game starter: everyone, not a choice');
+    assert.equal((await w.starter.client.post(`/spaces/${w.spaceId}/sessions/${sid}/email`, { scope: 'played' })).status, 403);
+    const texts = await w.manager.client.get(`/spaces/${w.spaceId}/sessions/${sid}/night/texts?scope=played`);
+    expectStatus(texts, 200);
+    assert.deepEqual(texts.json.recipients.map((r: any) => r.playerId), [w.noraP]);
+    const r = await w.owner.client.post(`/spaces/${w.spaceId}/sessions/${sid}/email`, { scope: 'played' });
+    expectStatus(r, 200, 'email');
+    assert.deepEqual(r.json, { sent: 1, copy: false });
+    await h.settle();
+    assert.deepEqual(mails('night-results').map((m) => m.to), [w.nora.user.email.toLowerCase()]);
+  });
+
   it("to the Club's players who get them - linked accounts that played, or turned 🔔 report on - with a copy to me; counts and the Club's number only", async () => {
     const w = await nightWorld();
     const g = await recordOk(w.manager.client, w.spaceId, { winners: [w.pat], losers: [w.ana] });

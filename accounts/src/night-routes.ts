@@ -47,6 +47,17 @@ export function registerNightRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): 
     if (!s) throw notFound('session');
     return s;
   }
+  /**
+   * 🔔 Who of them (2026-12-21, the owner: "only people that played that session" or all "opted in report" ... "a club
+   * admin privilege and upper"): "played" - the night's players alone, for the owner, managers and super managers (403
+   * otherwise); "all" or none - everyone with 🔔 report on, as before. Anything else: 400.
+   */
+  function playedOnly(a: Parameters<typeof t.can>[0], scope: unknown): boolean {
+    if (scope === undefined || scope === null || scope === '' || scope === 'all') return false;
+    if (scope !== 'played') throw new ApiError(400, 'invalid_input', 'scope: "played" or "all".', { field: 'scope' });
+    t.need(a, 'members');
+    return true;
+  }
 
   // GET /spaces/:spaceId/sessions/:sessionId/night - 🌙 the night as the server counted it (B3, D1): each player's
   // games, wins, losses, races won, rating before → after and best streak (names on the roster now); what changed after
@@ -76,7 +87,7 @@ export function registerNightRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): 
       emailed: await nightMailLog(db(c), s.id),
       ...(await (async () => {
         if (!t.can(a, 'games')) return { recipients: null, recipientNames: null };
-        const list = await nightRecipients(db(c), a.space.id, s.id);
+        const list = await nightRecipients(db(c), a.space.id, s.id, { playedOnly: playedOnly(a, c.req.query('scope')) });
         return { recipients: list.length, recipientNames: list.map((r) => r.name).sort((x, y) => x.localeCompare(y)) };
       })()),
     });
@@ -94,7 +105,7 @@ export function registerNightRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): 
     const a = await t.access(c, who);
     t.need(a, 'members');
     const s = await sessionOf(c, a.space.id);
-    const list = await nightRecipients(db(c), a.space.id, s.id);
+    const list = await nightRecipients(db(c), a.space.id, s.id, { playedOnly: playedOnly(a, c.req.query('scope')) });
     const phones = await recipientPhones(db(c), list.map((r) => r.userId));
     await t.audit(c, { type: 'night_phones_read', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: t.viaSiteManager(a, 'members'), detail: `session:${s.id}` });
     const byName = (x: string, y: string) => x.localeCompare(y);
@@ -104,7 +115,7 @@ export function registerNightRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): 
     });
   });
 
-  // POST /spaces/:spaceId/sessions/:sessionId/email { copyToMe? } - 📧 Email the night's results (D1.2): sent by this
+  // POST /spaces/:spaceId/sessions/:sessionId/email { copyToMe?, scope? } - 📧 Email the night's results (D1.2): sent by this
   // server to the Club's players who get them (src/nights.ts nightRecipients) - the night's counts, their own, the
   // Club's number and a link; nothing anyone typed. Once in 10 minutes a night (429 + retryAfter). The owner, managers
   // and game starters (the board's 🌙 End night). 200 { sent, copy }.
@@ -113,13 +124,14 @@ export function registerNightRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): 
     await t.manageLimits(c, who);
     const a = await t.access(c, who);
     t.need(a, 'games');
-    const body = await t.input(c, ['copyToMe']);
+    const body = await t.input(c, ['copyToMe', 'scope']);
     const copy = optionalBool(body, 'copyToMe') ?? false;
+    const only = playedOnly(a, body.scope);
     const s = await sessionOf(c, a.space.id);
     const d = h.deps(c);
     const counts = await nightCounts(d.db, s.id);
     if (counts.games === 0) throw new ApiError(409, 'conflict', 'This night has no game to send yet.');
-    const recipients = await nightRecipients(d.db, a.space.id, s.id);
+    const recipients = await nightRecipients(d.db, a.space.id, s.id, { playedOnly: only });
     const claimed = await claimNightMail(d.db, { sessionId: s.id, spaceId: a.space.id, actor: a.actor, now: d.now() });
     if (claimed === null) {
       t.need(await t.access(c, who), 'games');

@@ -319,9 +319,14 @@ export interface NightRecipient {
 /**
  * Who gets a night's results (D1.2): the accounts linked to the Club's players - active, a place they hold, not in the
  * 🪦 Graveyard - with a confirmed address, an enabled account, and 🔔 report on: turned on (every night), or left as
- * it is (the nights they played). Nobody else: an address a manager typed is never emailed.
+ * it is (the nights they played). Nobody else: an address a manager typed is never emailed. playedOnly (an admin's
+ * "only the players of this night" - 2026-12-21): those of them who played it, 🔔 not turned off.
  */
-export async function nightRecipients(db: SqlDatabase, spaceId: string, sessionId: string): Promise<NightRecipient[]> {
+export async function nightRecipients(db: SqlDatabase, spaceId: string, sessionId: string, opts: { playedOnly?: boolean } = {}): Promise<NightRecipient[]> {
+  const played = `EXISTS (
+           SELECT 1 FROM games g JOIN game_players gp ON gp.game_id = g.id
+           WHERE g.session_id = ?2 AND gp.player_id = cp.player_id AND ${gameShownSql('g')})`;
+  const report = opts.playedOnly ? `(cp.report_email IS NULL OR cp.report_email = 1) AND ${played}` : `(cp.report_email = 1 OR (cp.report_email IS NULL AND ${played}))`;
   const { results } = await db
     .prepare(
       `SELECT u.id AS user_id, u.email, cp.player_id, cp.name,
@@ -330,9 +335,7 @@ export async function nightRecipients(db: SqlDatabase, spaceId: string, sessionI
        WHERE cp.space_id = ?1 AND cp.active = 1 AND cp.declined_at IS NULL AND ${heldPlace('cp')}
          AND u.email_verified_at IS NOT NULL AND u.disabled_at IS NULL
          AND NOT EXISTS (SELECT 1 FROM player_graveyard pg WHERE pg.player_id = cp.player_id)
-         AND (cp.report_email = 1 OR (cp.report_email IS NULL AND EXISTS (
-           SELECT 1 FROM games g JOIN game_players gp ON gp.game_id = g.id
-           WHERE g.session_id = ?2 AND gp.player_id = cp.player_id AND ${gameShownSql('g')})))
+         AND ${report}
        ORDER BY u.id`,
     )
     .bind(spaceId, sessionId)
