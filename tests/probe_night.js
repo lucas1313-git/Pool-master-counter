@@ -21,6 +21,9 @@
 //   that have "report" enabled ... before sending I would like to see the list of recipients"): its sheet - the Club,
 //   the night, "This player gets it (🔔 report on):" Paul, what they get (no name in the email), "Email me a copy";
 //   ✕ Cancel sends nothing; 📧 Send to 1 player with a copy: Paul and the owner emailed by the server, no names;
+// - 🏛 Text the Club (2026-12-21, the owner: "I need to send text as well" - from their own phone): Paul with the phone
+//   on his account, shown first; 📱 Text 1 player: Messages opened to his number with the report; the phones' read in
+//   the Club's Activity (contacts), never the number;
 // - D3/D4: Paul's board - a dot on 👤 My account, 🌙 Your last night in its menu; his /account - 🌙 Your last night,
 //   🧾 Changes to my record (the take-back, the change of winner) with 🚩 This is wrong (the change disputed), 📧 the
 //   night email turned off; back on the board the dot is gone;
@@ -342,6 +345,24 @@ function poolDayNow() {
     const closedAfter = await o1.evaluate(() => !document.querySelector(".club-email-overlay"));
     check("...📧 Send to 1 player, with a copy: “" + (clubToast || "").trim() + "” - Paul and the owner emailed by the server, the sheet closed", !!clubMails && /went to 1 player/.test(clubToast || "") && /copy went to you/.test(clubToast || "") && closedAfter, { clubToast, clubMails: !!clubMails, closedAfter });
     check("...counts and the Club's number - no names in it", !!clubMails && clubMails.text.indexOf(serial) !== -1 && !/Luc|Bob|Paul|Le Bar|Olga/.test(clubMails.text + clubMails.subject + clubMails.html), clubMails && clubMails.text);
+    // 🏛 Text the Club: the same people with the phone on their account, shown first - then Messages, from this phone
+    const smsBtn = await o1.evaluate(() => { const b = document.getElementById("btn-day-report-club-sms"); return b && { hidden: b.classList.contains("hidden"), text: b.textContent }; });
+    check("🏛 “" + (smsBtn && smsBtn.text) + "” beside it (the owner's)", !!smsBtn && !smsBtn.hidden && smsBtn.text === "🏛 Text the Club", smsBtn);
+    await o1.evaluate(() => document.getElementById("btn-day-report-club-sms").click());
+    const ts = await until(() => o1.evaluate(() => {
+      const o = document.querySelector(".club-text-overlay"), send = o && o.querySelector(".club-text-send");
+      return send && { title: o.querySelector(".confirm-modal-title").textContent, who: o.querySelector(".club-email-who").textContent, names: [...o.querySelectorAll(".club-email-list li")].map((li) => li.textContent),
+        text: o.textContent, send: send.textContent, disabled: send.disabled, boxes: o.querySelectorAll("input[type=checkbox]").length };
+    }), 10000, 200);
+    check("...its sheet first: “" + (ts && ts.title) + "”, “" + (ts && ts.who) + "” " + JSON.stringify(ts && ts.names) + ", “" + (ts && ts.send) + "”",
+      !!ts && ts.title === "📱 Text the night's report to Le Bar du Coin · " + serial && ts.who === "This player gets it (🔔 report on), at the phone on their account:" && JSON.stringify(ts.names) === JSON.stringify(["Paul · +15550100000"]) &&
+      /sent from your phone, with your number/.test(ts.text) && !/No phone on their account/.test(ts.text) && ts.boxes === 0 && ts.send === "📱 Text 1 player" && !ts.disabled, ts);
+    const smsBefore = navs.length;
+    await o1.evaluate(() => document.querySelector(".club-text-overlay .club-text-send").click());
+    const sms = await until(() => navs.slice(smsBefore).filter((u) => u.startsWith("sms:")).pop(), 5000, 200);
+    check("...📱 Text 1 player: Messages to Paul's number with the report - “" + (sms || "").slice(0, 90) + "…”", !!sms && /^sms:(\+?1?)?5550100000[&?]body=/.test(sms) && /Le%20Bar%20du%20Coin/.test(sms) && !(await o1.evaluate(() => !!document.querySelector(".club-text-overlay"))), sms);
+    const phoneReads = ((await O("GET", "/spaces/" + club + "/events?kind=contacts&limit=100")).body.events || []).filter((e) => e.type === "night_phones_read");
+    check("...the phones' read kept in the Club's Activity (contacts) - never the number", phoneReads.length === 1 && !JSON.stringify(phoneReads).includes("555"), phoneReads);
     // (the server's once-in-10-minutes for the night: its row cleared here - 🌙 End night's 📧 below sends again at once)
     { const { DatabaseSync } = require("node:sqlite"); const db = new DatabaseSync(path.join(TMP, "accounts.sqlite")); db.exec("DELETE FROM night_mail"); db.close(); }
 

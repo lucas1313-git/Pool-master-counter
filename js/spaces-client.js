@@ -678,6 +678,7 @@
   EVENTS.session_closed = ["manage.evNightClosed", "{{actor}} closed the night"];
   EVENTS.session_reopened = ["manage.evNightReopened", "{{actor}} opened the night again"];
   EVENTS.night_emailed = ["manage.evNightEmailed", "{{actor}} emailed the night's results"];
+  EVENTS.night_phones_read = ["manage.evNightPhonesRead", "{{actor}} looked up the players' phones to text the night's report"];
   EVENTS.game_winner_changed = ["manage.evWinnerChanged", "{{actor}} changed a game's winner"];
   EVENTS.record_disputed = ["manage.evRecordDisputed", "A player said a change to their record is wrong"];
   EVENT_INFO.game_winner_changed = function (ev, someone) {

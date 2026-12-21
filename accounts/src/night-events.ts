@@ -9,7 +9,7 @@ import { gamesByIds, playersOfGames } from './club-store.ts';
 import { detailId } from './event-detail.ts';
 import type { EventOut } from './event-extras.ts';
 
-const SESSION_EVENTS = new Set(['session_closed', 'session_reopened', 'night_emailed']);
+const SESSION_EVENTS = new Set(['session_closed', 'session_reopened', 'night_emailed', 'night_phones_read']);
 
 export async function nightEvents(db: SqlDatabase, events: EventOut[]): Promise<void> {
   const sessionEvents = events.filter((e) => SESSION_EVENTS.has(e.type) && detailId(e.detail, 'session') !== null);

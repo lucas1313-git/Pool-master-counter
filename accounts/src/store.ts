@@ -32,8 +32,10 @@ export interface UserRow {
   password_reset_at: number | null;
   /**
    * The phone number given at sign-up or on the account page (migration 0005), normalised (validate.ts
-   * readPhone); null for accounts made before. Only for the person themselves (GET /me) and site managers
-   * (/admin's account lookup): never in publicUser(), a space's answers, an email, a log or the audit trail.
+   * readPhone); null for accounts made before. Only for the person themselves (GET /me), site managers (/admin's
+   * account lookup), and a Club's owner and managers for the players there who get its night's report (📱 Text the Club:
+   * GET .../night/texts - 2026-12-21; the sign-up's notice says they see it): never in publicUser(), any other space
+   * answer, an email, a log or the audit trail.
    */
   phone: string | null;
   /** When the account was made, or the phone last saved, with the "we'll use your email and phone" notice shown. */

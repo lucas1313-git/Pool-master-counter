@@ -3,6 +3,7 @@
 // paths before /players/:playerId):
 //   GET  /spaces/:spaceId/sessions/:sessionId/night     a night as the server counted it, its later changes, its emails
 //   POST /spaces/:spaceId/sessions/:sessionId/email     📧 the night's results to the Club's players (and a copy to me)
+//   GET  /spaces/:spaceId/sessions/:sessionId/night/texts   📱 who gets it, with their phone - to text it from mine
 //   GET  /players/me/nights, /players/me/notices        🌙 "Your last night"; the 👤 menu's dot and line
 //   GET|POST /players/me/emails                         my "Your night at" and digest emails, on or off
 //   POST /players/me/clubs/:spaceId/report              🔔 the Club's results by email, for my own place there
@@ -25,6 +26,7 @@ import {
   nightMailLog,
   nightPlayers,
   nightRecipients,
+  recipientPhones,
   sessionJson,
   setEmailPrefs,
   setReportEmailByPlayer,
@@ -77,6 +79,28 @@ export function registerNightRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): 
         const list = await nightRecipients(db(c), a.space.id, s.id);
         return { recipients: list.length, recipientNames: list.map((r) => r.name).sort((x, y) => x.localeCompare(y)) };
       })()),
+    });
+  });
+
+  // GET /spaces/:spaceId/sessions/:sessionId/night/texts - 📱 Text the Club (2026-12-21, the owner: "you made it for
+  // email but I need to send text as well" - texts from their own phone, not the server's): the night's recipients (the
+  // results email's - nightRecipients) with the phone on their account, for the owner and managers (the sign-up's
+  // notice: "Your Clubs' owners and managers see your email and phone to reach you") - those without one by name. Each
+  // read kept in the Club's Activity (night_phones_read - never the numbers). 200 { recipients [{ playerId, name,
+  // phone }], noPhone [names] }.
+  app.get('/spaces/:spaceId/sessions/:sessionId/night/texts', async (c) => {
+    const who = await t.signedIn(c);
+    await t.readLimits(c, who);
+    const a = await t.access(c, who);
+    t.need(a, 'members');
+    const s = await sessionOf(c, a.space.id);
+    const list = await nightRecipients(db(c), a.space.id, s.id);
+    const phones = await recipientPhones(db(c), list.map((r) => r.userId));
+    await t.audit(c, { type: 'night_phones_read', spaceId: a.space.id, actorUserId: who.user.id, viaSiteManager: t.viaSiteManager(a, 'members'), detail: `session:${s.id}` });
+    const byName = (x: string, y: string) => x.localeCompare(y);
+    return c.json({
+      recipients: list.filter((r) => phones.has(r.userId)).map((r) => ({ playerId: r.playerId, name: r.name, phone: phones.get(r.userId)! })).sort((x, y) => byName(x.name, y.name)),
+      noPhone: list.filter((r) => !phones.has(r.userId)).map((r) => r.name).sort(byName),
     });
   });
 

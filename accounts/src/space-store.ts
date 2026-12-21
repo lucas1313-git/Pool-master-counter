@@ -1903,6 +1903,9 @@ export type SpaceEventType =
   | 'session_closed'
   | 'session_reopened'
   | 'night_emailed'
+  /** 📱 the night's recipients' phones read by the owner or a manager, to text its report (detail "session:<id>" - never a
+   * number; 2026-12-21, GET .../night/texts) */
+  | 'night_phones_read'
   /** ✏️ a game's winner changed (detail "game:<the corrected copy's id>": the game it replaced, why - read from the games) */
   | 'game_winner_changed'
   /** 🚩 "This is wrong" on a line of a player's record (detail "change:<record_changes id>"; target_player_id: the player) */

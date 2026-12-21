@@ -341,6 +341,20 @@ export async function nightRecipients(db: SqlDatabase, spaceId: string, sessionI
 }
 
 /**
+ * 📱 The phones on the accounts of `userIds` (the night's recipients - nightRecipients), for the owner and managers to
+ * text the night's report from their own phone (GET .../night/texts): user id → its number as stored ("+15551234567");
+ * an account without one is left out.
+ */
+export async function recipientPhones(db: SqlDatabase, userIds: string[]): Promise<Map<string, string>> {
+  if (!userIds.length) return new Map();
+  const { results } = await db
+    .prepare('SELECT id, phone FROM users WHERE id IN (SELECT j.value FROM json_each(?1) AS j) AND phone IS NOT NULL')
+    .bind(JSON.stringify(userIds))
+    .all<{ id: string; phone: string }>();
+  return new Map(results.filter((r) => r.phone).map((r) => [r.id, r.phone]));
+}
+
+/**
  * The Club-wide email claimed for this night by someone who records its games (checked again here): ok, or how many
  * seconds until it may go again (once in 10 minutes), or not allowed (null).
  */

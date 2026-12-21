@@ -259,6 +259,25 @@ describe('📧 Email the night’s results (D1.2)', () => {
     assert.deepEqual(before.recipientNames, [nameOf(w.pat), nameOf(w.noraP), nameOf(w.manny)].sort((x, y) => x.localeCompare(y)));
     assert.ok(!JSON.stringify(before).includes('@'), 'no address in the answer');
     assert.equal((await w.starter.client.get(`/spaces/${w.spaceId}/sessions/${sid}/night`)).json.recipientNames.length, 3, 'a game starter (who may send it) sees them too');
+    // 📱 to text it from my own phone (2026-12-21): who, with the phone on their account (Nora has none now) - for the
+    // owner and managers only; each read in the Club's Activity, never the number
+    await h.db.prepare('UPDATE users SET phone = NULL WHERE id = ?1').bind(w.nora.user.id).run();
+    const texts = await w.owner.client.get(`/spaces/${w.spaceId}/sessions/${sid}/night/texts`);
+    expectStatus(texts, 200, 'texts');
+    assert.deepEqual(texts.json, {
+      recipients: [w.pat, w.manny].map((id) => ({ playerId: id, name: nameOf(id), phone: '+15550100000' })).sort((x, y) => x.name.localeCompare(y.name)),
+      noPhone: [nameOf(w.noraP)],
+    });
+    expectStatus(await w.manager.client.get(`/spaces/${w.spaceId}/sessions/${sid}/night/texts`), 200, 'a manager too');
+    assert.equal((await w.starter.client.get(`/spaces/${w.spaceId}/sessions/${sid}/night/texts`)).status, 403, 'a game starter may email it, not see phones');
+    assert.equal((await w.player.client.get(`/spaces/${w.spaceId}/sessions/${sid}/night/texts`)).status, 403);
+    assert.equal((await w.outsider.client.get(`/spaces/${w.spaceId}/sessions/${sid}/night/texts`)).status, 404);
+    const reads = await events(w.owner.client, w.spaceId, 'night_phones_read');
+    assert.equal(reads.length, 2, 'each read kept');
+    assert.ok(!JSON.stringify(reads).includes('555'), 'never the number');
+    const contactsKind = await w.owner.client.get(`/spaces/${w.spaceId}/events?kind=contacts&limit=100`);
+    assert.equal(contactsKind.json.events.filter((e: any) => e.type === 'night_phones_read').length, 2, 'under the contacts filter');
+    await h.db.prepare('UPDATE users SET phone = ?2 WHERE id = ?1').bind(w.nora.user.id, '+15550100000').run(); // (as stored: helpers.ts TEST_PHONE normalised)
     // a player may not send it; someone outside the Club doesn't see it
     assert.equal((await w.player.client.post(`/spaces/${w.spaceId}/sessions/${sid}/email`, {})).status, 403);
     assert.equal((await w.outsider.client.post(`/spaces/${w.spaceId}/sessions/${sid}/email`, {})).status, 404);

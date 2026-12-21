@@ -4299,6 +4299,7 @@
   var btnDayReportCopy = document.getElementById("btn-day-report-copy");
   var btnDayReportEmail = document.getElementById("btn-day-report-email");
   var btnDayReportClubEmail = document.getElementById("btn-day-report-club-email");
+  var btnDayReportClubSms = document.getElementById("btn-day-report-club-sms");
   var btnDayReportSms = document.getElementById("btn-day-report-sms");
   var btnDayReportShareBackup = document.getElementById("btn-day-report-share-backup");
   var btnDayReportCsv = document.getElementById("btn-day-report-csv");
@@ -19295,6 +19296,8 @@
     // composing a real, distinct email/text message.
     // (🏛 Email the Club: on a device that records the Club's games - its owner, a manager, a game starter)
     btnDayReportClubEmail.classList.toggle("hidden", !(clubNightSpace() && clubWrites()));
+    // (🏛 Text the Club: the owner's and managers' - the players' phones are theirs to see)
+    btnDayReportClubSms.classList.toggle("hidden", !(clubNightSpace() && clubAdminHere()));
     var hasAttachment = dayReportAttachBackupCheckbox.checked || dayReportAttachColorfulCheckbox.checked;
     btnDayReportEmail.classList.toggle("hidden", hasAttachment);
     btnDayReportSms.classList.toggle("hidden", hasAttachment);
@@ -19556,6 +19559,100 @@
         showToast((sent ? TP("tonight.emailed", sent, { n: sent }) : T("tonight.emailedNone")) + (r.data.copy ? " " + T("tonight.emailedCopy") : ""), "📧 ");
         delete tonightInfo[data.session.id];
         trackAction("day_report_shared", function () { return { method: "club_email", via: "day_report", kind: "text" }; });
+      });
+    });
+    var cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "btn btn-ghost";
+    cancel.textContent = T("common.cancel");
+    cancel.addEventListener("click", close);
+    actions.appendChild(send);
+    actions.appendChild(cancel);
+    card.appendChild(actions);
+    overlay.appendChild(card);
+    overlay.addEventListener("click", function (e) { if (e.target === overlay) close(); });
+    overlay.addEventListener("keydown", function (e) { if (e.key === "Escape") close(); });
+    document.body.appendChild(overlay);
+    (send.disabled ? cancel : send).focus();
+  }
+
+  // 🏛 Text the Club (2026-12-21, the owner: "you made it for email but I need to send text as well" - chose texts from
+  // their own phone): the same people as 🏛 Email the Club - the Club's players linked to an account with 🔔 report on -
+  // with the phone on their account (GET .../night/texts: the owner's and managers', each read in the Club's Activity),
+  // shown first with those who have none; then Messages opens with the report as the 👁 preview's 📱 tab has it, from
+  // this phone - a text each (nobody sees the others' numbers), or groups of up to 9 unticked (sendTextTo).
+  function openClubTextSheet(day) {
+    if (!clubNightSpace() || !clubAdminHere()) return;
+    btnDayReportClubSms.disabled = true;
+    var done = function () { btnDayReportClubSms.disabled = false; };
+    clubNightLoad(day, true).then(function (data) {
+      if (!data) { done(); showToast(T("dayNotes.clubEmailFailed"), "⚠️ "); return; }
+      if (!data.session || !data.club) { done(); showToast(T("dayNotes.clubEmailNoNight", { date: reportCalendarLongDate(day) }), "🏛 "); return; }
+      return Promise.all([clubNightGet(tonightBase(data) + "/night"), clubNightGet(tonightBase(data) + "/night/texts")]).then(function (got) {
+        done();
+        if (!(Number(got[0].games) > 0)) { showToast(T("dayNotes.clubEmailNoNight", { date: reportCalendarLongDate(day) }), "🏛 "); return; }
+        showClubTextSheet(day, got[0], got[1]);
+      });
+    }).then(null, function (e) { done(); showToast(cloudErrorText(e), "⚠️ "); });
+  }
+  function showClubTextSheet(day, night, texts) {
+    var str = function (v, max) { return typeof v === "string" ? v.slice(0, max) : ""; };
+    var people = (Array.isArray(texts.recipients) ? texts.recipients : []).filter(function (p) { return p && str(p.name, 120) && /^\+?[0-9]{7,15}$/.test(str(p.phone, 20)); })
+      .map(function (p) { return { name: str(p.name, 120), phone: str(p.phone, 20) }; });
+    var noPhone = (Array.isArray(texts.noPhone) ? texts.noPhone : []).map(function (n) { return str(n, 120); }).filter(Boolean);
+    var overlay = document.createElement("div");
+    overlay.className = "confirm-modal-overlay report-recipients-overlay club-text-overlay";
+    var card = document.createElement("div");
+    card.className = "confirm-modal-card";
+    card.setAttribute("role", "dialog");
+    card.setAttribute("aria-modal", "true");
+    var add = function (tag, cls, text) {
+      var el = document.createElement(tag);
+      el.className = cls;
+      el.textContent = text;
+      card.appendChild(el);
+      return el;
+    };
+    var title = add("h3", "confirm-modal-title", T("dayNotes.clubTextTitle", { club: clubNameWithSerial(clubNightSpace()) }));
+    title.id = "club-text-title";
+    card.setAttribute("aria-labelledby", title.id);
+    add("p", "player-stats-note club-email-day", T("dayNotes.reportFor", { date: reportCalendarLongDate(day) }) + " · " + countPhrase("games", Number(night.games) || 0));
+    if (people.length) {
+      add("p", "club-email-who", TP("dayNotes.clubTextWho", people.length, { n: people.length }));
+      var list = document.createElement("ul");
+      list.className = "club-email-list";
+      people.forEach(function (p) { var li = document.createElement("li"); li.textContent = p.name + " · " + p.phone; list.appendChild(li); });
+      card.appendChild(list);
+    } else {
+      add("p", "club-email-who", T("dayNotes.clubTextNobody"));
+    }
+    if (noPhone.length) add("p", "player-stats-note club-text-no-phone", T("dayNotes.clubTextNoPhone", { names: noPhone.join(", ") }));
+    add("p", "player-stats-note", T("dayNotes.clubTextWhat"));
+    var sepRow = document.createElement("label");
+    sepRow.className = "gs-toggle";
+    var sep = document.createElement("input");
+    sep.type = "checkbox";
+    sep.checked = true;
+    sepRow.appendChild(sep);
+    sepRow.appendChild(document.createTextNode(" " + T("dayNotes.clubTextSeparate")));
+    if (people.length > 1) card.appendChild(sepRow);
+    var actions = document.createElement("div");
+    actions.className = "confirm-modal-actions";
+    var close = function () { if (overlay.parentNode) overlay.parentNode.removeChild(overlay); };
+    var send = document.createElement("button");
+    send.type = "button";
+    send.className = "btn btn-primary club-text-send";
+    send.textContent = TP("dayNotes.clubTextSend", people.length, { n: people.length });
+    send.disabled = !people.length;
+    send.addEventListener("click", function () {
+      close();
+      var text = buildDayReportTextForSharing(day), lib = addressBookLib(), byName = Object.create(null);
+      people.forEach(function (p) { byName[p.name] = p.phone; });
+      commitLeaderboardSnapshot();
+      trackAction("day_report_shared", function () { return { method: "club_sms", via: "day_report", kind: "text" }; });
+      sendTextTo(people.map(function (p) { return p.name; }), text, sep.checked, function (name) {
+        var ph = byName[name] || "";
+        return lib ? lib.forTexting(ph, homeCallingCode()) : ph;
       });
     });
     var cancel = document.createElement("button");
@@ -47510,11 +47607,12 @@
   // (separate - 2026-12-16, the owner: "i also need the option to send the sms separately": a text of their own to
   // each person, not one to a group - the sheet then has a button per person, their name and the number it goes to)
   var SMS_SEPARATE_KEY = "poolMasterCounter.smsSeparate.v1";
-  function sendTextTo(names, body, separate) {
-    var lib = addressBookLib();
+  // (numberOf: each name's number - 🏛 Text the Club's, from the Club's server; else this device's contacts')
+  function sendTextTo(names, body, separate, numberOf) {
+    var lib = addressBookLib(), num = numberOf || textNumberFor;
     var parts = separate ? names.map(function (n) { return [n]; }) : lib ? lib.inParts(names, SMS_MAX_PEOPLE) : [names];
     if (parts.length <= 1) {
-      window.location.href = smsGroupHref(names.map(textNumberFor), body);
+      window.location.href = smsGroupHref(names.map(num), body);
       return;
     }
     var overlay = document.createElement("div");
@@ -47533,13 +47631,13 @@
       b.type = "button";
       var title = separate ? part[0] : T("contactSheet.smsPartButton", { i: i + 1, parts: parts.length, count: part.length });
       b.appendChild(el("span", "sms-part-title", title));
-      b.appendChild(el("span", "sms-part-names", separate ? textNumberFor(part[0]) : part.join(", ")));
+      b.appendChild(el("span", "sms-part-names", separate ? num(part[0]) : part.join(", ")));
       b.addEventListener("click", function () {
         b.classList.add("is-opened");
         b.classList.remove("btn-primary");
         b.classList.add("btn-ghost");
         b.querySelector(".sms-part-title").textContent = "✓ " + title;
-        window.location.href = smsGroupHref(part.map(textNumberFor), body);
+        window.location.href = smsGroupHref(part.map(num), body);
       });
       card.appendChild(b);
     });
@@ -57319,6 +57417,7 @@
   });
 
   btnDayReportClubEmail.addEventListener("click", function () { openClubEmailSheet(reportDayChosen()); });
+  btnDayReportClubSms.addEventListener("click", function () { openClubTextSheet(reportDayChosen()); });
   btnDayReportEmail.addEventListener("click", function () {
     var text = buildDayReportTextForSharing(reportDayChosen());
     commitLeaderboardSnapshot();

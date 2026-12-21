@@ -24,8 +24,9 @@ export const ACTIVITY_KINDS = {
      OR e.type LIKE 'held\\_games\\_%' ESCAPE '\\')`,
   merges: `e.type IN ('players_merged', 'players_unmerged')`,
   renames: `(e.type = 'club_player_updated' AND (e.detail = 'name' OR e.detail LIKE 'name;%'))`,
+  // (📱 night_phones_read: the night's recipients' phones read to text its report - 2026-12-21)
   contacts: `((e.type = 'club_player_updated' AND (e.detail = 'contact' OR e.detail LIKE 'contact;%' OR e.detail LIKE 'contact:%')) OR e.type LIKE 'player\\_contact%' ESCAPE '\\'
-     OR e.type LIKE 'player\\_account%' ESCAPE '\\' OR e.type LIKE 'player\\_link%' ESCAPE '\\')`,
+     OR e.type LIKE 'player\\_account%' ESCAPE '\\' OR e.type LIKE 'player\\_link%' ESCAPE '\\' OR e.type = 'night_phones_read')`,
   // (name_lookalike_refused: 🔤 a look-alike or mixed-alphabet name refused - src/name-lookalikes.ts)
   roster: `(e.type IN ('club_player_added', 'club_player_left', 'name_lookalike_refused') OR e.type LIKE 'club\\_player\\_pending%' ESCAPE '\\' OR e.type LIKE 'roster\\_%' ESCAPE '\\'
      OR (e.type = 'club_player_updated' AND (e.detail IN ('active', 'inactive') OR e.detail LIKE 'active;%' OR e.detail LIKE 'inactive;%'))
