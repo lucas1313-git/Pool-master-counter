@@ -19,7 +19,7 @@ const puppeteer = require("puppeteer-core");
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
-const { execFileSync } = require("child_process");
+const { spawnSync, execFileSync } = require("child_process");
 const EXE = "/Users/lucmartin/.cache/puppeteer/chrome/mac_arm-154.0.8037.57/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
 const REPO = path.join(__dirname, "..");
 // (PMC_BASE: the live site instead - PMC_RESOLVE "host ip" if this computer's DNS doesn't know it yet)
@@ -276,6 +276,39 @@ const piecesLeft = (pg) => pg.evaluate(() => new Promise((ok) => {
       const clipsLen = (JSON.parse(await readText(rec, ["cues.json"])).filter((c) => c.session === id && c.kind === "win").reduce((t, c) => t + (c.endedAt - c.startedAt) / 1000, 0));
       check("...an ordinary MP4: H.264 1920x1080" + (a ? " + AAC sound" : "") + ", " + dur.toFixed(1) + " s (the clip " + clipsLen.toFixed(1) + " s, a 3 s score card, the 3D scene), it decodes", !err && v && v.codec_name === "h264" && v.width === 1920 && v.height === 1080 && a && a.codec_name === "aac" && dur > clipsLen + 3 + 2, { err, info, clipsLen });
       if (OUT) for (const [n, at] of [["start", 1], ["mid", dur / 2], ["card", dur - 1.5]]) try { execFileSync(FF + "ffmpeg", ["-v", "error", "-y", "-ss", String(at), "-i", f, "-frames:v", "1", path.join(OUT, "rec_website_one_" + n + ".png")]); } catch (e) {}
+    }
+    // 🎵 the music, made on the website too (2026-12-21): two songs chosen (A 880 Hz, B 1760 Hz - 5 s
+    // each), the One video again without its 3D scene, Table sound off - the songs one after the other in
+    // its sound, decoded and mixed in the browser
+    if (FF && reelName) {
+      const SONGS = path.join(TMP, "songs"), songA = path.join(SONGS, "Song A.m4a"), songB = path.join(SONGS, "Song B.wav");
+      fs.mkdirSync(SONGS, { recursive: true });
+      execFileSync(FF + "ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=880:duration=5:sample_rate=44100", "-ac", "2", "-c:a", "aac", songA]);
+      execFileSync(FF + "ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=1760:duration=5:sample_rate=44100", "-ac", "2", songB]);
+      await (await rec.$(".cv-music-file")).uploadFile(songA, songB);
+      for (let i = 0; i < 40 && (await rec.evaluate(() => document.querySelectorAll(".cv-song").length)) < 2; i++) await sleep(250);
+      await rec.select(".cv-one-table", "off");
+      const withMusic = await rec.evaluate(async (ids) => {
+        document.querySelectorAll("input.cv-pick:checked").forEach((x) => x.click());
+        ids.forEach((cid) => { const x = document.querySelector('input.cv-pick[data-id="' + cid + '"]'); if (x && !x.checked) x.click(); });
+        const d3 = document.querySelector(".cv-one-3d");
+        if (d3 && d3.checked) d3.click();
+        document.querySelector(".cv-status").textContent = "";
+        document.querySelector('.cv-group [data-g="one"]').click();
+        let said = "";
+        for (let i = 0; i < 600; i++) { said = document.querySelector(".cv-status").textContent; if (/^🎞 (One video:|Couldn't)/.test(said)) break; await new Promise((r) => setTimeout(r, 250)); }
+        return { said, songs: [...document.querySelectorAll(".cv-song .nm")].map((x) => x.textContent) };
+      }, pickIds);
+      const mName = (/\(([^()]+\.mp4)\)\./.exec(withMusic.said) || [])[1], mf = path.join(TMP, "reel-music.mp4");
+      if (mName) fs.writeFileSync(mf, await readBytes(rec, ["Highlights", mName]));
+      const bandDb = (from, secs, hz) => {
+        const r = spawnSync(FF + "ffmpeg", ["-hide_banner", "-ss", String(from), "-t", String(secs), "-i", mf, "-af", "bandpass=f=" + hz + ":width_type=q:w=8,astats=measure_overall=RMS_level:measure_perchannel=none", "-f", "null", "-"]);
+        const m = String(r.stderr).match(/RMS level dB: (-?[0-9.]+|-inf)/g);
+        return m ? parseFloat(m[m.length - 1].split(": ")[1]) || -120 : null;
+      };
+      const lv = mName ? { a: bandDb(0.8, 3, 880), aB: bandDb(0.8, 3, 1760), b: bandDb(5.5, 3, 1760), bA: bandDb(5.5, 3, 880) } : null;
+      check("🎵 One video with music on the website: \"" + withMusic.said.slice(-60) + "\" - Song A (880 Hz) first " + (lv && lv.a) + " dB (1760: " + (lv && lv.aB) + "), Song B after 5 s " + (lv && lv.b) + " dB (880: " + (lv && lv.bA) + ")",
+        /🎵 With the music: Song A, Song B\.$/.test(withMusic.said) && lv && lv.a > -30 && lv.aB < lv.a - 15 && lv.b > -30 && lv.bA < lv.b - 15, { withMusic, lv });
     }
     if (OUT) await rec.screenshot({ path: path.join(OUT, "rec_website_2_recorded.png"), fullPage: true });
 

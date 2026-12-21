@@ -671,7 +671,7 @@
   }
 
   // ---- 🎞 One video: the clips with their captions, cards, rolls and 3D scenes, made in a worker ----
-  var reelJobs = {}, sceneFilms = {}, SCENE_KEEP_MS = 3 * 3600000;
+  var reelJobs = {}, sceneFilms = {}, songFiles = {}, SCENE_KEEP_MS = 3 * 3600000;
   function canReel() { return canScan() && typeof VideoEncoder === "function" && typeof VideoFrame === "function"; }
   function reelFileName(name) { return (String(name || "Highlights").replace(/[\/\\:*?"<>|]+/g, "-").replace(/\s+/g, " ").trim().slice(0, 120) || "Highlights") + ".mp4"; }
   function sizeFor(aspect, short) {
@@ -706,6 +706,32 @@
     sceneFilms[id] = { blob: blob, format: format === "mjpeg" ? "mjpeg" : "h264", at: now };
     return id;
   }
+  // (🎵 a song sent before its reel: the same - 2026-12-21)
+  function keepSong(blob) {
+    var now = Date.now();
+    Object.keys(songFiles).forEach(function (k) { if (now - songFiles[k].at > SCENE_KEEP_MS) delete songFiles[k]; });
+    var id = "m" + now.toString(36) + Math.random().toString(36).slice(2, 8);
+    songFiles[id] = { blob: blob, at: now };
+    return id;
+  }
+  // 🎵 the songs, decoded by the browser at 48 kHz (each one's channels as Float32Arrays - one channel: the
+  // same in both) - only as much as the video needs (secs, the last one cut there); one it can't read:
+  // left out -> Promise of { tracks [{ L, R }], bad (how many couldn't be read) }
+  function decodeSongs(blobs, secs) {
+    var tracks = [], got = 0, bad = 0, SR = 48000;
+    if (!blobs.length || typeof OfflineAudioContext !== "function") return Promise.resolve({ tracks: tracks, bad: blobs.length });
+    return blobs.reduce(function (chain, blob) {
+      return chain.then(function () {
+        if (got >= secs) return;
+        return blob.arrayBuffer().then(function (buf) { return new OfflineAudioContext(2, 1, SR).decodeAudioData(buf); }).then(function (ab) {
+          var n = Math.min(ab.length, Math.ceil((secs - got + 1) * SR)), L = ab.getChannelData(0), R = ab.numberOfChannels > 1 ? ab.getChannelData(1) : L;
+          if (n < SR / 2) { bad++; return; }
+          tracks.push({ L: L.slice(0, n), R: R.slice(0, n) });
+          got += n / SR;
+        }, function () { bad++; });
+      });
+    }, Promise.resolve()).then(function () { return { tracks: tracks, bad: bad }; });
+  }
   function makeReel(body) {
     var J = function (status, json) { return { status: status, json: json }; };
     if (!body || !Array.isArray(body.clips)) return Promise.resolve(J(400, { error: "no clips" }));
@@ -720,7 +746,10 @@
         film: film && Number(c.scene.secs) > 0 ? { blob: film.blob, format: film.format, secs: Math.max(0.5, Math.min(20, Number(c.scene.secs))) } : null };
     }).filter(function (c) { return c.from > 0 && c.to > c.from && c.to - c.from <= 120000; });
     if (!clips.length) return Promise.resolve(J(500, { error: "no clips" }));
-    var name = reelFileName(String(body.name || "Highlights").slice(0, 100)), skipped = [];
+    var name = reelFileName(String(body.name || "Highlights").slice(0, 100)), skipped = [], songs = null, musicError = null;
+    // (🎵 the songs sent before it, in their order)
+    var songIds = (Array.isArray(body.music) ? body.music : []).slice(0, 40).map(function (m) { return m && /^m[a-z0-9]{6,30}$/.test(String(m.id || "")) ? String(m.id) : null; }).filter(function (id) { return id && songFiles[id]; });
+    if (Array.isArray(body.music) && body.music.length && !songIds.length) musicError = "the music sent before it wasn't found";
     // (each clip's recording, with its card's seconds after it - none: left out, its scene with it)
     return Promise.all(clips.map(function (c) {
       return piecesFor(c.from, c.card ? c.to + c.cardSecs * 1000 : c.to).then(function (ps) {
@@ -735,7 +764,13 @@
       });
       if (!steps.length) throw fail(404, "no recording covers those moments");
       steps[steps.length - 1].last = true;
-      return root.getDirectoryHandle("Highlights", { create: true }).then(function (dir) { return dir.getFileHandle(name, { create: true }); }).then(function (out) {
+      // (🎵 as many seconds of the songs as the video will be - its clips, cards and scenes)
+      var secs = steps.reduce(function (t, st) { return t + (st.film ? st.film.secs : (st.to - st.from) / 1000 + (st.card ? st.cardSecs : 0)); }, 0) + 2;
+      return (songIds.length ? decodeSongs(songIds.map(function (id) { return songFiles[id].blob; }), secs) : Promise.resolve(null)).then(function (d) {
+        if (d && !d.tracks.length) musicError = "this browser couldn't read the music files";
+        songs = d && d.tracks.length ? { tracks: d.tracks, table: body.table === undefined ? 0.3 : Math.max(0, Math.min(1, Number(body.table) || 0)) } : null;
+        return root.getDirectoryHandle("Highlights", { create: true });
+      }).then(function (dir) { return dir.getFileHandle(name, { create: true }); }).then(function (out) {
         return new Promise(function (ok, no) {
           var w = new Worker("js/reel-worker.js" + (VER ? "?v=" + VER : ""));
           w.onmessage = function (e) {
@@ -745,14 +780,18 @@
             else if (m.type === "error") { w.terminate(); no(fail(500, m.message)); }
           };
           w.onerror = function (e) { w.terminate(); no(fail(500, e.message || "the video couldn't be made")); };
-          w.postMessage({ size: sizeFor(body.aspect === "9:16" ? "9:16" : "16:9", Number(body.size) || 1080), sound: body.sound === true, fade: body.fade === undefined ? undefined : Number(body.fade), clips: clips.length, out: out, steps: steps });
+          // (🎵 the songs' samples handed over, not copied)
+          var moved = songs ? songs.tracks.reduce(function (all, t) { return all.concat([t.L.buffer, t.R.buffer]); }, []) : [];
+          w.postMessage({ size: sizeFor(body.aspect === "9:16" ? "9:16" : "16:9", Number(body.size) || 1080), sound: body.sound === true, fade: body.fade === undefined ? undefined : Number(body.fade), clips: clips.length, out: out, steps: steps, music: songs }, moved);
         });
       });
     }).then(function (r) {
       used.forEach(function (id) { delete sceneFilms[id]; });
+      songIds.forEach(function (id) { delete songFiles[id]; });
       finish();
-      return J(200, { file: name, seconds: r.seconds, clips: r.clips, scenes: r.scenes, skipped: skipped, sound: r.sound, folder: rootName + " › Highlights" });
-    }, function (e) { used.forEach(function (id) { delete sceneFilms[id]; }); finish(); throw e; });
+      if (songs && !r.songs) musicError = "this browser can't put sound in a video";
+      return J(200, { file: name, seconds: r.seconds, clips: r.clips, scenes: r.scenes, skipped: skipped, sound: r.sound, folder: rootName + " › Highlights", songs: r.songs || 0, musicError: musicError });
+    }, function (e) { used.forEach(function (id) { delete sceneFilms[id]; }); songIds.forEach(function (id) { delete songFiles[id]; }); finish(); throw e; });
   }
 
   function pickCue(b, into) {
@@ -857,6 +896,11 @@
       if (method === "DELETE") return deleteCueFolder(m[1]).then(function (where) { return J(200, { trash: where, where: where, local: true }); });
     }
     if (p === "reel" && method === "POST") return makeReel(body);
+    if (p === "reel/music" && method === "POST") {
+      if (!(body instanceof Blob) || !body.size) return Promise.resolve(J(400, { error: "no music" }));
+      if (body.size > 500 * 1024 * 1024) return Promise.resolve(J(413, { error: "the song is too big" }));
+      return Promise.resolve(J(200, { id: keepSong(body), bytes: body.size }));
+    }
     if (p === "reel/scene" && method === "POST") {
       if (!(body instanceof Blob) || !body.size) return Promise.resolve(J(400, { error: "no video" }));
       if (body.size > 300 * 1024 * 1024) return Promise.resolve(J(413, { error: "the scene is too big" }));

@@ -14,9 +14,10 @@
 //     { from, to (wall-clock ms), cardSecs, last, pieces [{ blob, from, to (s), at (ms) }] - the
 //     recording from its start to its end (and its card's seconds), bug, card (Blobs - PNGs), roll
 //     { strip, flash (Blobs), x, y, w, h, fx, fy }, qroll [{ strip, x, y, w, h }], debug { panel,
-//     marks [{ at, png }] } }] })
+//     marks [{ at, png }] } }], music: { tracks [{ L, R }] (🎵 the songs, Float32Arrays at 48 kHz - js/rec-store.js
+//     decoded them), table (the table's own sound under them, 0-1) } or null })
 //   -> { type: "progress", clip, clips, done, total, joining, elapsed } ...
-//   -> { type: "done", seconds, clips, scenes, sound } | { type: "error", message }
+//   -> { type: "done", seconds, clips, scenes, sound, songs } | { type: "error", message }
 var V = (/[?&]v=([^&#]+)/.exec(self.location.search) || [])[1];
 importScripts("mp4-clip.js" + (V ? "?v=" + V : ""));
 
@@ -219,6 +220,34 @@ function build(job) {
   var venc = null, aenc = null, frameNo = 0, audioPos = 0, made = 0, scenes = 0, seconds = 0;
   var plan = steps.reduce(function (t, s) { return t + planned(s); }, 0), madeSecs = 0;
   function planned(s) { return s.film ? s.film.secs : (s.to - s.from) / 1000 + (s.card ? s.cardSecs || 3 : 0); }
+  // (a step's length as made: its recording from where it starts, its card's seconds after the clip's end)
+  function lengthOf(st) {
+    var film = st.film || null, card = !film && st.card ? st : null, cardSecs = card ? st.cardSecs || 3 : 0;
+    var srcAt = film ? 0 : st.pieces[0].at + st.pieces[0].from * 1000, srcDur = film ? film.secs : st.pieces.reduce(function (t, p) { return t + (p.to - p.from); }, 0);
+    var cardAt = card ? clamp((st.to - srcAt) / 1000, 0.5, srcDur) : 0, total = film ? film.secs : card ? cardAt + cardSecs : srcDur;
+    return { srcAt: srcAt, srcDur: srcDur, cardAt: cardAt, total: total, frames: Math.max(1, Math.round(total * FPS)) };
+  }
+  // 🎵 the music under it all (2026-12-21 - as server/reel.js addMusic): the songs one after the other,
+  // round again when they run out, in over 0.5 s, out over the last 3 s; the table's own sound under them
+  var music = job.music && Array.isArray(job.music.tracks) ? job.music : null, tracks = [], musicLen = 0, allSamples = 0;
+  if (music) tracks = music.tracks.filter(function (t) { return t && t.L && t.L.length > 0 && t.R && t.R.length === t.L.length; });
+  musicLen = tracks.reduce(function (t, k) { return t + k.L.length; }, 0);
+  if (!musicLen) music = null;
+  else allSamples = steps.reduce(function (t, st) { return t + lengthOf(st).frames * (SR / FPS); }, 0);
+  var tableGain = music ? clamp(Number(music.table) || 0, 0, 1) : 1, musicGain = tableGain >= 1 ? 0.7 : tableGain > 0 ? 0.9 : 1;
+  function mixMusic(L, R) {
+    var p = audioPos % musicLen, k = 0, IN = 0.5 * SR, OUT = 3 * SR;
+    while (p >= tracks[k].L.length) { p -= tracks[k].L.length; k++; }
+    var t = tracks[k];
+    for (var i = 0; i < L.length; i++) {
+      var at = audioPos + i, g = musicGain;
+      if (at < IN) g *= at / IN;
+      if (at > allSamples - OUT) g *= Math.max(0, (allSamples - at) / OUT);
+      L[i] = Math.max(-1, Math.min(1, L[i] * tableGain + t.L[p] * g));
+      R[i] = Math.max(-1, Math.min(1, R[i] * tableGain + t.R[p] * g));
+      if (++p >= t.L.length) { p = 0; k = (k + 1) % tracks.length; t = tracks[k]; }
+    }
+  }
   function told(whose, now, joining) {
     self.postMessage({ type: "progress", clip: whose + 1, clips: job.clips, done: Math.round((joining ? plan : Math.min(plan, madeSecs + now)) * 10) / 10, total: Math.round(plan * 10) / 10, joining: !!joining, elapsed: Date.now() - began });
   }
@@ -265,6 +294,7 @@ function build(job) {
     });
   }
   function emitSound(L, R) {
+    if (music) mixMusic(L, R);
     for (var o = 0; o < L.length; o += 1024) {
       var n = Math.min(1024, L.length - o), data = new Float32Array(n * 2);
       data.set(L.subarray(o, o + n), 0);
@@ -287,9 +317,8 @@ function build(job) {
   // one step: a clip (with its card), or a 🧊 scene -> what goes over the next one's start (carry)
   function makeStep(st, n, carry) {
     var film = st.film || null, card = !film && st.card ? st : null, cardSecs = card ? st.cardSecs || 3 : 0, f = card ? Math.min(fade, cardSecs / 2) : 0;
-    var srcAt = film ? 0 : st.pieces[0].at + st.pieces[0].from * 1000, srcDur = film ? film.secs : st.pieces.reduce(function (t, p) { return t + (p.to - p.from); }, 0);
-    var cardAt = card ? clamp((st.to - srcAt) / 1000, 0.5, srcDur) : 0, total = film ? film.secs : card ? cardAt + cardSecs : srcDur;
-    var frames = Math.max(1, Math.round(total * FPS)), mySecs = planned(st), src = null, look = {};
+    var m = lengthOf(st), srcAt = m.srcAt, cardAt = m.cardAt, total = m.total;
+    var frames = m.frames, mySecs = planned(st), src = null, look = {};
     var before = carry && !carry.still ? carry : null, tail = carry && carry.still ? { still: carry.still, fade: Math.min(carry.fade, total / 2) } : null;
     return Promise.all([
       bitmap(!film && st.bug), bitmap(card && st.card), bitmap(card && st.roll && st.roll.strip), bitmap(card && st.roll && st.roll.flash),
@@ -428,7 +457,7 @@ function build(job) {
     var end = writer.tail();
     return out.write(end.moov).then(function () { return out.write({ type: "write", position: end.sizeAt, data: end.size }); }).then(function () { return out.close(); });
   }).then(function () {
-    return { seconds: Math.round(seconds * 10) / 10, clips: made, scenes: scenes, sound: sound };
+    return { seconds: Math.round(seconds * 10) / 10, clips: made, scenes: scenes, sound: sound, songs: sound && music ? tracks.length : 0 };
   }, function (err) {
     try { if (venc) venc.close(); if (aenc) aenc.close(); } catch (e) {}
     return (out ? out.abort().catch(function () {}) : Promise.resolve()).then(function () { throw err; });

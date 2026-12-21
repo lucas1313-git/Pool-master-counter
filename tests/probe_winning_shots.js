@@ -376,7 +376,7 @@ const GREEN = "rgb(79, 209, 139)";
     let made2 = await oneAgain();
     o = await opts();
     const got2 = reelBody && { bugs: reelBody.clips.filter((c) => c.bug).length, q: reelBody.clips.filter((c) => c.qroll).length, cards: reelBody.clips.map((c) => (c.card ? c.cardSecs : 0)), fade: reelBody.fade };
-    check("captions off, Q-Scores off, fade 1, on screen 2: no caption pictures, no Q-Score, cards of 2, 2 and 4 s (the race won: 2 s more), fade 1 - " + JSON.stringify(got2) + "; kept " + o.kept + "; \"" + made2 + "\"", got2 && got2.bugs === 0 && got2.q === 0 && JSON.stringify(got2.cards) === JSON.stringify([2, 2, 4, 0]) && got2.fade === 1 && JSON.stringify(JSON.parse(o.kept || "{}")) === JSON.stringify({ cards: true, captions: false, qscores: false, fade: 1, cardSecs: 2, debug: false, scenes3d: false, scenesView: "map" }) && /^🎞 One video: 4 clips, 1:43 - /.test(made2), { got2, o, made2 });
+    check("captions off, Q-Scores off, fade 1, on screen 2: no caption pictures, no Q-Score, cards of 2, 2 and 4 s (the race won: 2 s more), fade 1 - " + JSON.stringify(got2) + "; kept " + o.kept + "; \"" + made2 + "\"", got2 && got2.bugs === 0 && got2.q === 0 && JSON.stringify(got2.cards) === JSON.stringify([2, 2, 4, 0]) && got2.fade === 1 && JSON.stringify(JSON.parse(o.kept || "{}")) === JSON.stringify({ cards: true, captions: false, qscores: false, fade: 1, cardSecs: 2, debug: false, scenes3d: false, scenesView: "map", table: "quiet" }) && /^🎞 One video: 4 clips, 1:43 - /.test(made2), { got2, o, made2 });
     await setOpts({ cards: false, captions: true });
     o = await opts();
     await page.evaluate(() => { window.__drawn = []; });

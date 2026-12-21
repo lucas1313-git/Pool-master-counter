@@ -43,6 +43,8 @@
 //                                            joined into one video (server/reel.js) -> { file, ... }
 //   POST   /api/rec/reel/scene               (its video bytes; X-Scene-Format) 🧊 a 3D scene, sent
 //                                            before the reel that names it -> { id }
+//   POST   /api/rec/reel/music               (a song's bytes; X-Music-Name) 🎵 music for the reel,
+//                                            sent before it -> { id }
 //   GET    /api/rec/info                     where it all goes, ffmpeg or not
 //   GET    /api/rec/settings                 { keepDays } (0: keep them all)
 //   POST   /api/rec/settings                 { keepDays: 0 | 7 | 14 | 30 | 90 }
@@ -63,6 +65,8 @@ var MAX_JSON = 256 * 1024;
 var MAX_REEL_JSON = 64 * 1024 * 1024;
 // (🧊 a 3D scene's film, sent before the reel - some 5 s of H.264, a few MB; as JPEG pictures, tens)
 var MAX_SCENE_BYTES = 300 * 1024 * 1024, SCENE_KEEP_MS = 3 * 3600000;
+// (🎵 a song for the reel - an MP3 of a few MB, a long WAV hundreds)
+var MAX_MUSIC_BYTES = 500 * 1024 * 1024;
 var reel = require("./reel");
 var shotScan = require("./shot-scan");
 
@@ -75,12 +79,15 @@ function clipsDir() { return path.join(root(), "Clips"); }
 // 🧊 One video's 3D scenes, between their upload and their reel (the computer's temporary folder)
 function scenesDir() { return path.join(os.tmpdir(), "pmc-reel-scenes"); }
 // (one whose reel never came: gone after 3 hours)
-function sweepScenes() {
-  fs.readdirSync(scenesDir()).forEach(function (n) {
-    var f = path.join(scenesDir(), n);
+function sweepScenes(dir) {
+  dir = dir || scenesDir();
+  fs.readdirSync(dir).forEach(function (n) {
+    var f = path.join(dir, n);
     try { if (Date.now() - fs.statSync(f).mtimeMs > SCENE_KEEP_MS) fs.rmSync(f, { force: true }); } catch (e) {}
   });
 }
+// 🎵 One video's music, the same way (gone after 3 hours, or once its reel is made)
+function musicDir() { return path.join(os.tmpdir(), "pmc-reel-music"); }
 
 var ffmpegPath;
 function ffmpeg() {
@@ -764,7 +771,7 @@ function attachRecorderRoutes(app) {
           setTimeout(function () { delete reelJobs[job]; }, 60000);
         }
         if (err) return sendJson(res, 500, { error: err.message });
-        sendJson(res, 200, { file: r.file, seconds: r.seconds, clips: r.clips, scenes: r.scenes || 0, skipped: r.skipped, folder: path.dirname(r.path) });
+        sendJson(res, 200, { file: r.file, seconds: r.seconds, clips: r.clips, scenes: r.scenes || 0, skipped: r.skipped, folder: path.dirname(r.path), songs: r.songs || 0, musicError: r.musicError || null });
       }, job ? function (p) { reelJobs[job] = p; } : null);
     }, MAX_REEL_JSON);
   });
@@ -774,27 +781,43 @@ function attachRecorderRoutes(app) {
   // (then deleted - see buildHighlightReel), or 3 hours -> { id, bytes }
   app.post("/api/rec/reel/scene", function (req, res) {
     var format = String(req.headers["x-scene-format"] || "") === "mjpeg" ? "mjpeg" : "h264";
-    var id = "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), file = path.join(scenesDir(), id + "." + format), bytes = 0, over = false;
+    var id = "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     try { fs.mkdirSync(scenesDir(), { recursive: true }); sweepScenes(); } catch (e) {}
+    receiveFile(req, res, path.join(scenesDir(), id + "." + format), MAX_SCENE_BYTES, "the scene is too big", "no video", id);
+  });
+  // 🎵 A song for 🎵 One video's music (2026-12-21 - js/cue-viewer.js sends each one chosen, then the
+  // reel naming them): its bytes as the file has them (X-Music-Name: its file name, for its kind - ffmpeg
+  // reads what it is), kept like a 3D scene till its reel is made, or 3 hours -> { id, bytes }
+  app.post("/api/rec/reel/music", function (req, res) {
+    var named = "";
+    try { named = decodeURIComponent(String(req.headers["x-music-name"] || "")); } catch (e) {}
+    var ext = (/\.(mp3|m4a|aac|wav|ogg|oga|opus|flac|aif|aiff|webm|mp4)$/i.exec(named) || [null, "audio"])[1].toLowerCase();
+    var id = "m" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    try { fs.mkdirSync(musicDir(), { recursive: true }); sweepScenes(musicDir()); } catch (e) {}
+    receiveFile(req, res, path.join(musicDir(), id + "." + ext), MAX_MUSIC_BYTES, "the song is too big", "no music", id);
+  });
+  // (a request's bytes into file - over max: refused, nothing kept -> { id, bytes })
+  function receiveFile(req, res, file, max, tooBig, none, id) {
+    var bytes = 0, over = false;
     var out = fs.createWriteStream(file);
     req.on("data", function (c) {
       bytes += c.length;
-      if (bytes <= MAX_SCENE_BYTES || over) return;
+      if (bytes <= max || over) return;
       over = true;
       req.unpipe(out);
       out.destroy();
       fs.rmSync(file, { force: true });
-      sendJson(res, 413, { error: "the scene is too big" });
+      sendJson(res, 413, { error: tooBig });
       req.destroy();
     });
     req.pipe(out);
     out.on("finish", function () {
       if (over) return;
-      if (!bytes) { fs.rmSync(file, { force: true }); return sendJson(res, 400, { error: "no video" }); }
+      if (!bytes) { fs.rmSync(file, { force: true }); return sendJson(res, 400, { error: none }); }
       sendJson(res, 200, { id: id, bytes: bytes });
     });
     out.on("error", function (e) { if (!over && !res.headersSent) sendJson(res, 500, { error: e.message }); });
-  });
+  }
   app.get("/api/rec/reel/progress/:job", function (req, res) {
     var p = reelJobs[req.params.job];
     if (!p) return sendJson(res, 404, { error: "no such job" });
@@ -816,7 +839,8 @@ function attachRecorderRoutes(app) {
 // after it), cardSecs, roll (its old score rolling into the new - server/reel.js), qroll (the
 // players' Q-Scores, the same way: [{ strip, x, y, w, h }]), debug (🐞: { panel, marks [{ at, png }] }),
 // scene (🧊 a 3D scene before it: { id (POST /api/rec/reel/scene's), secs }) }], aspect,
-// sound, name, fade (a card's, in and off - s) }
+// sound, name, fade (a card's, in and off - s), music (🎵 [{ id (POST /api/rec/reel/music's) }], in
+// their order), table (the table's own sound under the music, 0-1 - 0.3) }
 // (onProgress: how far it's got - see server/reel.js)
 // (the 3D scenes it names: deleted once it's made - or not)
 function buildHighlightReel(body, cb, onProgress) {
@@ -828,9 +852,20 @@ function buildHighlightReel(body, cb, onProgress) {
     scenes.push(file);
     return secs > 0 ? { file: file, format: path.extname(file).slice(1), secs: Math.max(0.5, Math.min(20, secs)) } : null;
   };
+  // (🎵 its songs, as sent - deleted with the scenes)
+  var named = [];
+  try { named = fs.readdirSync(musicDir()); } catch (e) {}
+  var songs = (Array.isArray(body.music) ? body.music : []).slice(0, 40).map(function (m) {
+    var id = m && /^m[a-z0-9]{6,30}$/.test(String(m.id || "")) ? String(m.id) : null;
+    var n = id ? named.filter(function (x) { return x.split(".")[0] === id; })[0] : null;
+    return n ? path.join(musicDir(), n) : null;
+  }).filter(Boolean);
+  scenes = scenes.concat(songs);
+  var lost = Array.isArray(body.music) && body.music.length > 0 && !songs.length;
   var made = cb;
   cb = function (err, r) {
     scenes.forEach(function (f) { fs.rmSync(f, { force: true }); });
+    if (r && lost) r.musicError = "the music sent before it wasn't found";
     made(err, r);
   };
   var pngOf = function (v) {
@@ -863,6 +898,7 @@ function buildHighlightReel(body, cb, onProgress) {
     size: Number(body.size) || 1080,
     fade: body.fade === undefined ? undefined : Number(body.fade),
     name: String(body.name || "Highlights").slice(0, 100),
+    music: songs.length ? { files: songs, table: body.table === undefined ? 0.3 : Number(body.table) } : null,
     onProgress: onProgress || null
   }, cb);
 }

@@ -114,8 +114,10 @@ function lastPicture(rec, seg, file, cb) {
 // w, h }] (the Q-Scores'), debug: { panel (PNG Buffer or null), marks [{ at (wall-clock ms), png }] }
 // or null, scene: { file, format, secs } (a 3D scene before it - see sceneSource) or null }],
 // aspect "16:9" | "9:16", sound (false), size (the short side, 1080),
-// name, outDir (default <recordings>/Highlights), fade (a score card's, s - 0.4) }
-// -> cb(err, { file, path, seconds, clips (made), scenes (3D scenes made), skipped (the clips left out) })
+// name, outDir (default <recordings>/Highlights), fade (a score card's, s - 0.4), music: { files (🎵 the
+// songs, in their order), table (the table's own sound under them, 0-1) } or null - see addMusic }
+// -> cb(err, { file, path, seconds, clips (made), scenes (3D scenes made), skipped (the clips left out),
+// songs (🎵 the songs under it) | musicError (why there's none - made without it) })
 function buildReel(rec, opts, cb) {
   if (!rec.ffmpeg()) return cb(new Error("ffmpeg isn't on this computer"));
   var clips = (opts.clips || []).filter(function (c) { return c && c.to > c.from; });
@@ -146,10 +148,11 @@ function buildReel(rec, opts, cb) {
   // a 3D scene: its clip's, its seconds counted)
   var plan = steps.reduce(function (t, c) { return t + planned(c); }, 0), madeSecs = 0, began = Date.now();
   function planned(c) { return c.film ? c.film.secs : (c.to - c.from) / 1000 + (c.card && c.card.length ? c.cardSecs || 3 : 0); }
-  function told(now, joining) {
+  // (music: 🎵 the songs being put under it, once joined)
+  function told(now, joining, music) {
     if (typeof opts.onProgress !== "function") return;
     var got = joining ? plan : Math.min(plan, madeSecs + (now || 0));
-    try { opts.onProgress({ clip: i ? whose[i - 1] + 1 : 0, clips: clips.length, done: Math.round(got * 10) / 10, total: Math.round(plan * 10) / 10, joining: !!joining, elapsed: Date.now() - began }); } catch (e) {}
+    try { opts.onProgress({ clip: i ? whose[i - 1] + 1 : 0, clips: clips.length, done: Math.round(got * 10) / 10, total: Math.round(plan * 10) / 10, joining: !!joining, music: !!music, elapsed: Date.now() - began }); } catch (e) {}
   }
   (function next() {
     told();
@@ -158,9 +161,19 @@ function buildReel(rec, opts, cb) {
       told(0, true);
       var name = reelFileName(opts.name), out = path.join(outDir, name);
       var listFile = path.join(tmpDir, "reel.txt");
+      // (🎵 with music: joined first, the songs put under it after)
+      var music = opts.music && opts.music.files && opts.music.files.length ? opts.music : null, joined = music ? path.join(tmpDir, "joined.mp4") : out;
       fs.writeFileSync(listFile, segs.map(function (f) { return "file '" + f.replace(/'/g, "'\\''") + "'"; }).join("\n"));
-      return rec.runFfmpeg(["-f", "concat", "-safe", "0", "-i", listFile, "-c", "copy", "-movflags", "+faststart", out], function (err) {
-        done(err, err ? null : { file: name, path: out, seconds: Math.round(seconds * 10) / 10, clips: segs.length - madeScenes, scenes: madeScenes, skipped: skipped });
+      return rec.runFfmpeg(["-f", "concat", "-safe", "0", "-i", listFile, "-c", "copy", "-movflags", "+faststart", joined], function (err) {
+        var made = function (more) { return Object.assign({ file: name, path: out, seconds: Math.round(seconds * 10) / 10, clips: segs.length - madeScenes, scenes: madeScenes, skipped: skipped }, more); };
+        if (err || !music) return done(err, err ? null : made({}));
+        told(0, true, true);
+        addMusic(rec, joined, out, seconds, music, function (merr, songs) {
+          if (!merr) return done(null, made({ songs: songs }));
+          // (the songs couldn't go under it: the video as it was, all the same)
+          try { fs.renameSync(joined, out); } catch (e) { try { fs.copyFileSync(joined, out); } catch (e2) { return done(e2); } }
+          done(null, made({ musicError: merr.message }));
+        });
       });
     }
     var clip = steps[i], n = i, card = clip.card && clip.card.length ? clip.card : null, cardSecs = card ? clip.cardSecs || 3 : 0, film = clip.film || null;
@@ -323,4 +336,41 @@ function buildReel(rec, opts, cb) {
   })();
 }
 
-module.exports = { buildReel: buildReel, reelFileName: reelFileName, sizeFor: sizeFor };
+// 🎵 The music under the whole video (2026-12-21, the user: "while making the final movie, I would like
+// to be able to add a sound track of my choice to the movie by uploading multiple files of music"): the
+// songs one after the other in the order chosen - from the first again when they run out - faded in at
+// the start, out over the last 3 s; the table's own sound under them (music.table: its loudness - 0.3
+// under the music, 1 as loud, 0 none; the music a little down when the table's as loud). A song that
+// can't be read: left out. -> cb(err, how many songs are in it)
+function addMusic(rec, video, out, secs, music, cb) {
+  var probe = path.join(path.dirname(rec.ffmpeg()), "ffprobe"), lengths = [];
+  var table = Math.max(0, Math.min(1, Number(music.table) || 0)), gain = table >= 1 ? 0.7 : table > 0 ? 0.9 : 1;
+  var num = function (v) { return v.toFixed(3); };
+  (function next(k) {
+    if (k < music.files.length) {
+      return childProcess.execFile(probe, ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", music.files[k]], { timeout: 30000 }, function (err, stdout) {
+        var d = parseFloat(String(stdout || "").trim());
+        lengths.push(!err && d > 0.5 ? d : 0);
+        next(k + 1);
+      });
+    }
+    var songs = music.files.filter(function (f, k) { return lengths[k] > 0; }), lens = lengths.filter(function (d) { return d > 0; });
+    if (!songs.length) return cb(new Error("none of the music files could be read"));
+    // (as many as the video needs - round again when they run out)
+    var list = [], got = 0;
+    for (var j = 0; got < secs && list.length < 60; j++) { list.push(songs[j % songs.length]); got += lens[j % songs.length]; }
+    hasAudio(rec, video, function (audio) {
+      var args = ["-i", video];
+      list.forEach(function (f) { args.push("-i", f); });
+      var graph = list.map(function (f, k) { return "[" + (k + 1) + ":a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[s" + k + "]"; }).join(";") +
+        ";" + list.map(function (f, k) { return "[s" + k + "]"; }).join("") + "concat=n=" + list.length + ":v=0:a=1,atrim=0:" + num(secs) + ",asetpts=PTS-STARTPTS,volume=" + gain +
+        ",afade=t=in:d=0.5,afade=t=out:st=" + num(Math.max(0, secs - 3)) + ":d=" + num(Math.min(3, secs)) + "[mus]";
+      if (audio && table > 0) graph += ";[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=" + table + "[tab];[tab][mus]amix=inputs=2:duration=longest:normalize=0,atrim=0:" + num(secs) + "[a]";
+      else graph += ";[mus]anull[a]";
+      args.push("-filter_complex", graph, "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-t", num(secs), "-movflags", "+faststart", out);
+      rec.runFfmpeg(args, function (err) { cb(err, err ? 0 : songs.length); });
+    });
+  })(0);
+}
+
+module.exports = { buildReel: buildReel, reelFileName: reelFileName, sizeFor: sizeFor, addMusic: addMusic };

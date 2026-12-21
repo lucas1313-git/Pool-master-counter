@@ -1105,6 +1105,16 @@ Not part of the app - helpers for testing and for running this machine's own cop
   order they were won across the recordings, all checked, 🎞 One video of the 5 in that order. No
   page errors. Needs ffmpeg.
   `node tests/probe_winning_shots.js [shots]`. Names and spans: tests/unit/winning-shots.test.js.
+- **probe_one_video_music.js** — 🎵 One video's music (2026-12-21, the owner: "I would like to be able to
+  add a sound track of my choice to the movie by uploading multiple files of music"), its own server on
+  5253 (a throwaway HOME and TMPDIR): a recording whose sound is a 220 Hz tone, two songs that are tones
+  (A 880 Hz, B 1760 Hz) and a file that isn't music. ＋ Add music with the three: B, A listed with their
+  lengths, "can't play notes.mp3 - not added"; ↑ reorders; kept over a reload (IndexedDB); 🎞 One video:
+  "🎵 With the music: Song A, Song B.", the songs sent first, the movie's sound measured by band (A
+  first, B after 5 s, the table's tone ~10 dB under them, the music fading at the end); the songs gone
+  from the server's temporary folder; Table sound off: no 220 Hz; ✕ both: the table's own sound. Needs
+  ffmpeg. `node tests/probe_one_video_music.js [shots]`. The website's own (decoded and mixed in the
+  browser, js/reel-worker.js): the last 🎞 step of tests/probe_rec_website.js.
 - **test_shot_scan.js** — 🔍 the winning shot found in the recording itself (server/shot-scan.js,
   2026-11-28), in `npm test` (needs ffmpeg): made-up recordings of a green table - the table found
   each frame (its corners where drawn), the ball in at 5 s and its shot (the cue seen from 2 s, the

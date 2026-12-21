@@ -183,6 +183,18 @@
     // (🧊 3D scenes: which view - greyed while they're off)
     ".cv .cv-one-opts select { font: inherit; min-height: 32px; background: #120606; color: inherit; border: 1px solid var(--border, #4a1e1e); border-radius: 8px; padding: 2px 6px; }",
     ".cv .cv-one-opts select:disabled { opacity: 0.45; }",
+    // (🎵 One video's music: the songs in their order, ＋ more, the table's sound under them)
+    ".cv .cv-one-music { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 6px; padding: 0 8px; }",
+    ".cv .cv-one-music label { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; }",
+    ".cv .cv-one-music select { font: inherit; min-height: 32px; background: #120606; color: inherit; border: 1px solid var(--border, #4a1e1e); border-radius: 8px; padding: 2px 6px; }",
+    ".cv .cv-one-music select:disabled, .cv .cv-one-music label.off { opacity: 0.45; }",
+    ".cv .cv-songs { display: inline-flex; flex-wrap: wrap; gap: 6px; }",
+    ".cv .cv-song { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 10px; border: 1px solid var(--border, #4a1e1e); border-radius: 999px; background: var(--panel, #241010); max-width: 100%; }",
+    ".cv .cv-song b { color: var(--accent, #e8b923); }",
+    ".cv .cv-song .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 22ch; }",
+    ".cv .cv-song button { min-height: 30px; padding: 2px 8px; border-radius: 999px; }",
+    ".cv label.cv-music-add { border-radius: 9px; border: 1px solid var(--border, #4a1e1e); background: var(--panel, #241010); padding: 6px 11px; cursor: pointer; min-height: 36px; }",
+    ".cv label.cv-music-add input { display: none; }",
     ".cv .cv-win-opts { margin: 4px 0 8px; padding: 0; }",
     ".cv .cv-win-opts > span:first-child { color: #4fd18b; }",
     ".cv .cv-win-opts input[type=radio] { width: 18px; height: 18px; margin: 0; }",
@@ -287,6 +299,12 @@
       '<label title="' + esc(tr("rec.one3dTitle", "Before every winning shot: The night in 3D showing who plays, the game number and the score so far - never who wins it")) + '"><input type="checkbox" class="cv-one-3d"> ' + esc(tr("rec.one3d", "🧊 3D scenes")) + '</label>' +
       '<select class="cv-one-3d-view" aria-label="' + esc(tr("rec.one3dView", "Which 3D view")) + '"><option value="map">' + esc(tr("night3d.viewMap", "🗺️ Map")) + '</option><option value="braid">' + esc(tr("night3d.viewBraid", "🧵 The whole night")) + '</option></select>' +
       '<label title="' + esc(tr("rec.oneDebugTitle", "Written on each clip as it happens, to check the shot found in the video: the shot (🎱 the cue ball hit), the ball that won the game going in (📷), the win entered on the scoreboard (🏆), and why the video goes on to the next clip there (⏭) - a video of its own (\"debug\" in its name)")) + '"><input type="checkbox" class="cv-one-debug"> ' + esc(tr("rec.oneDebug", "🐞 Debug")) + '</label></div>' +
+      // 🎵 its music (see songs)
+      '<div class="cv-one-music" title="' + esc(tr("rec.oneMusicTitle", "Music over the whole video: the songs one after the other in this order (from the first again if the video is longer), fading out at the end - kept on this device for the next video")) + '"><span class="dim">' + esc(tr("rec.oneMusic", "🎵 Music")) + ':</span>' +
+      '<span class="cv-songs"></span>' +
+      '<label class="cv-music-add"><input type="file" class="cv-music-file" accept="audio/*" multiple>' + esc(tr("rec.oneMusicAdd", "＋ Add music")) + '</label>' +
+      '<label class="cv-one-table-opt" title="' + esc(tr("rec.oneTableTitle", "The recording's own sound - the balls, the room - under the music")) + '">' + esc(tr("rec.oneTable", "Table sound")) + ' <select class="cv-one-table">' +
+      '<option value="quiet">' + esc(tr("rec.oneTableQuiet", "under the music")) + '</option><option value="full">' + esc(tr("rec.oneTableFull", "as loud")) + '</option><option value="off">' + esc(tr("rec.oneTableOff", "off")) + "</option></select></label></div>" +
       '<div class="cv-filter" hidden></div>' +
       '<table><tbody class="cv-rows"></tbody></table>' +
       (opts.sessions ? '<div class="cv-sessions"><b>Recordings</b>' +
@@ -327,7 +345,7 @@
     function showMaking(text, p) {
       var pct = p && p.total > 0 ? Math.max(0, Math.min(100, Math.round(p.done / p.total * 100))) : 0;
       if (p && p.joining) pct = 100;
-      var sub = !p ? tr("rec.oneStarting", "Getting the clips ready...") : p.joining ? tr("rec.oneJoining", "Joining them into one video...") : tr("rec.oneProgress", "Clip {{i}} of {{n}} · {{pct}}%", { i: p.clip, n: p.clips, pct: pct });
+      var sub = !p ? tr("rec.oneStarting", "Getting the clips ready...") : p.joining ? (p.music ? tr("rec.oneMusicMixing", "🎵 Putting the music under it...") : tr("rec.oneJoining", "Joining them into one video...")) : tr("rec.oneProgress", "Clip {{i}} of {{n}} · {{pct}}%", { i: p.clip, n: p.clips, pct: pct });
       var left = p && !p.joining && p.done > 0 && p.elapsed > 5000 && pct >= 3 ? p.elapsed * (p.total - p.done) / p.done : null;
       showProgress(text, pct, sub + (left !== null ? " · " + leftText(left) : ""));
     }
@@ -1302,6 +1320,8 @@
     // the q-score of the winners going up"); 🐞 debug words on it or not (see debugFor); 🧊 a 3D scene of its
     // match before every winning shot, or not - off at first - and which view (see scenesFor).
     var oneBusy = false, RACE_WON_MORE = 2, ONE_KEY = "pmc-one-video";
+    // (🎵 the table's own sound under the music: how loud - see server/reel.js addMusic)
+    var TABLE_SOUND = { quiet: 0.3, full: 1, off: 0 };
     var oneOpts = { cards: true, captions: true, qscores: true, fade: 0.4, cardSecs: 3, debug: false, scenes3d: false, scenesView: "map" };
     try { Object.assign(oneOpts, JSON.parse(localStorage.getItem(ONE_KEY) || "{}")); } catch (e) {}
     function clampNum(v, lo, hi, dflt) { v = Number(v); return isFinite(v) ? Math.max(lo, Math.min(hi, Math.round(v * 10) / 10)) : dflt; }
@@ -1314,6 +1334,7 @@
       oneOpts.debug = oneOpts.debug === true;
       oneOpts.scenes3d = oneOpts.scenes3d === true;
       oneOpts.scenesView = oneOpts.scenesView === "braid" ? "braid" : "map";
+      oneOpts.table = TABLE_SOUND[oneOpts.table] !== undefined ? oneOpts.table : "quiet";
     }
     function renderOneOpts() {
       tidyOneOpts();
@@ -1334,11 +1355,118 @@
     }
     q(".cv-one-opts").addEventListener("change", function () {
       oneOpts = { cards: q(".cv-one-cards").checked, captions: q(".cv-one-captions").checked, qscores: q(".cv-one-q").checked, fade: q(".cv-one-fade").value, cardSecs: q(".cv-one-secs").value, debug: q(".cv-one-debug").checked,
-        scenes3d: q(".cv-one-3d").checked, scenesView: q(".cv-one-3d-view").value };
+        scenes3d: q(".cv-one-3d").checked, scenesView: q(".cv-one-3d-view").value, table: oneOpts.table };
       renderOneOpts();
       try { localStorage.setItem(ONE_KEY, JSON.stringify(oneOpts)); } catch (e) {}
     });
     renderOneOpts();
+
+    // 🎵 One video's music (2026-12-21, the user: "also while making the final movie, I would like to be
+    // able to add a sound track of my choice to the movie by uploading multiple files of music"): ＋ Add
+    // music (several at once, or more later), the songs in the order they'll play - ↑ one earlier, ✕ one
+    // out; the files kept on this device (IndexedDB "pmc-one-music") for the next video; the table's own
+    // sound under them, quiet (or as loud, or off). Sent to the computer (or the website's folder page)
+    // as 🎞 One video starts - see sendSongs
+    var songs = []; // [{ id, name, type, blob, secs }]
+    function songDb() {
+      return new Promise(function (ok, no) {
+        if (!window.indexedDB) return no(new Error("no IndexedDB"));
+        var r = indexedDB.open("pmc-one-music", 1);
+        r.onupgradeneeded = function () { r.result.createObjectStore("songs", { keyPath: "id" }); };
+        r.onsuccess = function () { ok(r.result); };
+        r.onerror = function () { no(r.error); };
+      });
+    }
+    // (the list as it is now, in its order - kept or not, it's this page's)
+    function keepSongs() {
+      return songDb().then(function (db) {
+        return new Promise(function (ok) {
+          var t = db.transaction("songs", "readwrite"), st = t.objectStore("songs");
+          st.clear();
+          songs.forEach(function (x, k) { st.put({ id: x.id, name: x.name, type: x.type, blob: x.blob, secs: x.secs, order: k }); });
+          t.oncomplete = t.onerror = t.onabort = function () { db.close(); ok(); };
+        });
+      }).catch(function () {});
+    }
+    function loadSongs() {
+      return songDb().then(function (db) {
+        return new Promise(function (ok) {
+          var r = db.transaction("songs").objectStore("songs").getAll();
+          r.onsuccess = function () { db.close(); ok((r.result || []).sort(function (a, b) { return a.order - b.order; })); };
+          r.onerror = function () { db.close(); ok([]); };
+        });
+      }).catch(function () { return []; });
+    }
+    // (how long a song is - the browser reading it; 0: it can't play it)
+    function songSecs(blob) {
+      return new Promise(function (ok) {
+        var a = document.createElement("audio"), u = URL.createObjectURL(blob), t = null;
+        var end = function () { clearTimeout(t); a.removeAttribute("src"); URL.revokeObjectURL(u); ok(isFinite(a.duration) && a.duration > 0 ? a.duration : 0); };
+        t = setTimeout(end, 10000);
+        a.preload = "metadata";
+        a.onloadedmetadata = end;
+        a.onerror = end;
+        a.src = u;
+      });
+    }
+    function renderSongs() {
+      var box = q(".cv-songs");
+      box.innerHTML = songs.length ? songs.map(function (x, k) {
+        return '<span class="cv-song" data-song="' + esc(x.id) + '" title="' + esc(x.name) + '"><b>' + (k + 1) + '</b><span class="nm">' + esc(x.name.replace(/\.[a-z0-9]{2,4}$/i, "")) + '</span><span class="dim">' + esc(len(x.secs * 1000)) + "</span>" +
+          (k ? '<button data-song-up="' + esc(x.id) + '" title="' + esc(tr("rec.oneMusicUp", "Play it earlier")) + '" aria-label="' + esc(tr("rec.oneMusicUp", "Play it earlier")) + '">↑</button>' : "") +
+          '<button data-song-out="' + esc(x.id) + '" title="' + esc(tr("rec.oneMusicOut", "Take this song out")) + '" aria-label="' + esc(tr("rec.oneMusicOut", "Take this song out")) + '">✕</button></span>';
+      }).join("") : '<span class="dim">' + esc(tr("rec.oneMusicNone", "none - the table's own sound")) + "</span>";
+      q(".cv-one-table").value = oneOpts.table;
+      q(".cv-one-table").disabled = !songs.length;
+      q(".cv-one-table-opt").classList.toggle("off", !songs.length);
+    }
+    q(".cv-music-file").addEventListener("change", function (e) {
+      var files = Array.prototype.slice.call(e.target.files || []);
+      e.target.value = "";
+      if (!files.length) return;
+      var bad = [];
+      files.reduce(function (chain, f) {
+        return chain.then(function () {
+          return songSecs(f).then(function (secs) {
+            if (!secs) { bad.push(f.name); return; }
+            songs.push({ id: "t" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), name: f.name, type: f.type, blob: f, secs: secs });
+          });
+        });
+      }, Promise.resolve()).then(function () {
+        renderSongs();
+        if (bad.length) status(tr("rec.oneMusicBad", "🎵 This browser can't play {{names}} - not added.", { names: bad.join(", ") }));
+        return keepSongs();
+      });
+    });
+    q(".cv-one-music").addEventListener("click", function (e) {
+      var up = e.target.closest("button[data-song-up]"), out = e.target.closest("button[data-song-out]");
+      var at = function (id) { return songs.map(function (x) { return x.id; }).indexOf(id); };
+      if (up) { var k = at(up.getAttribute("data-song-up")); if (k > 0) songs.splice(k - 1, 0, songs.splice(k, 1)[0]); }
+      else if (out) { var j = at(out.getAttribute("data-song-out")); if (j !== -1) songs.splice(j, 1); }
+      else return;
+      renderSongs();
+      keepSongs();
+    });
+    q(".cv-one-table").addEventListener("change", function (e) {
+      oneOpts.table = e.target.value;
+      tidyOneOpts();
+      try { localStorage.setItem(ONE_KEY, JSON.stringify(oneOpts)); } catch (err) {}
+    });
+    renderSongs();
+    loadSongs().then(function (kept) {
+      if (!kept.length || songs.length) return;
+      songs = kept.map(function (x) { return { id: x.id, name: x.name, type: x.type, blob: x.blob, secs: x.secs }; });
+      renderSongs();
+    });
+    // (each song sent before the reel -> Promise of [{ id }], in their order)
+    function sendSongs() {
+      return songs.reduce(function (chain, x) {
+        return chain.then(function (ids) {
+          return recFetch("/api/rec/reel/music", { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Music-Name": encodeURIComponent(x.name) }, body: x.blob })
+            .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || r.status); return ids.concat([{ id: j.id }]); }); });
+        });
+      }, Promise.resolve([]));
+    }
     function sidesText(sides) {
       var who = function (sd) { return sd.names.join(" & "); };
       if (sides.length === 2) return who(sides[0]) + "  " + sides[0].value + " – " + sides[1].value + "  " + who(sides[1]);
@@ -1624,7 +1752,7 @@
       // (how far it's got: asked every second - job, its name for the server)
       var job = "r" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), poll = null, making = "";
       var stopPoll = function () { if (poll) clearInterval(poll); poll = null; };
-      var w = B.width("16:9", 1920), cw = B.cardWidth("16:9", 1920), src = null, seen = null, sceneErr = null;
+      var w = B.width("16:9", 1920), cw = B.cardWidth("16:9", 1920), src = null, seen = null, sceneErr = null, sentSongs = [];
       scoreboardGames().then(function (games) {
         src = games;
         return scanPicked(list, src);
@@ -1656,10 +1784,15 @@
           if (scenes[c.id]) clip.scene = scenes[c.id];
           return clip;
         }), aspect: "16:9", sound: true, name: name, fade: oneOpts.fade, job: job };
-        poll = setInterval(function () {
-          api("/api/rec/reel/progress/" + job).then(function (p) { if (poll && !p.finished) showMaking(making, p); }).catch(function () {});
-        }, 1000);
-        return api("/api/rec/reel", body);
+        // (🎵 its songs sent first - kept for it till it's made)
+        sentSongs = songs.map(function (x) { return x.name.replace(/\.[a-z0-9]{2,4}$/i, ""); });
+        return (songs.length ? sendSongs() : Promise.resolve([])).then(function (music) {
+          if (music.length) { body.music = music; body.table = TABLE_SOUND[oneOpts.table]; }
+          poll = setInterval(function () {
+            api("/api/rec/reel/progress/" + job).then(function (p) { if (poll && !p.finished) showMaking(making, p); }).catch(function () {});
+          }, 1000);
+          return api("/api/rec/reel", body);
+        });
       }).then(function (r) {
         stopPoll();
         oneBusy = false;
@@ -1669,7 +1802,9 @@
         status(tr("rec.oneDone", "🎞 One video: {{n}} clips, {{len}} - downloaded, and kept in {{folder}} ({{file}}).", { n: r.clips, len: len(r.seconds * 1000), folder: r.folder, file: r.file }) +
           (r.skipped && r.skipped.length ? " " + tr("rec.oneSkipped", "{{n}} left out - no recording covers them.", { n: r.skipped.length }) : "") +
           (r.scenes ? " " + tr("rec.oneScenesDone", "🧊 3D scenes: {{n}}.", { n: r.scenes }) : "") +
-          (sceneErr ? " " + tr("rec.oneScenesFailed", "🧊 The 3D scenes couldn't be drawn ({{error}}) - made without them.", { error: sceneErr.message }) : ""));
+          (sceneErr ? " " + tr("rec.oneScenesFailed", "🧊 The 3D scenes couldn't be drawn ({{error}}) - made without them.", { error: sceneErr.message }) : "") +
+          (r.songs ? " " + (r.songs >= sentSongs.length ? tr("rec.oneMusicDone", "🎵 With the music: {{names}}.", { names: sentSongs.join(", ") }) : tr("rec.oneMusicSome", "🎵 With the music: {{n}} of the {{m}} songs - the others couldn't be read.", { n: r.songs, m: sentSongs.length })) : "") +
+          (r.musicError ? " " + tr("rec.oneMusicFailed", "🎵 The music couldn't be put under it ({{error}}) - made without it.", { error: r.musicError }) : ""));
       }).catch(function (err) {
         stopPoll();
         oneBusy = false;
