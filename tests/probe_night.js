@@ -17,6 +17,10 @@
 //   device's, with her email); "The Club emails: Paul" (linked); 📧 Email Report: a box per person and "Email me a copy"
 //   - the email app opened with the owner in To and Kim in bcc=; the ✏️ rating popup saving an email writes no manual
 //   rating;
+// - 🏛 Email the Club, in the Day Report (2026-12-21, the owner: "send the daily report to all the people from a club
+//   that have "report" enabled ... before sending I would like to see the list of recipients"): its sheet - the Club,
+//   the night, "This player gets it (🔔 report on):" Paul, what they get (no name in the email), "Email me a copy";
+//   ✕ Cancel sends nothing; 📧 Send to 1 player with a copy: Paul and the owner emailed by the server, no names;
 // - D3/D4: Paul's board - a dot on 👤 My account, 🌙 Your last night in its menu; his /account - 🌙 Your last night,
 //   🧾 Changes to my record (the take-back, the change of winner) with 🚩 This is wrong (the change disputed), 📧 the
 //   night email turned off; back on the board the dot is gone;
@@ -308,6 +312,39 @@ function poolDayNow() {
     const mail = await until(() => navs.filter((u) => u.startsWith("mailto:")).pop(), 5000, 200);
     check("...the email app: the owner in To, Kim in bcc=, the Club's night in the subject - “" + (mail || "").slice(0, 120) + "…”", !!mail && mail.indexOf("mailto:olga.owner%40example.com?bcc=kim%40example.com&subject=") === 0 && /Le%20Bar%20du%20Coin/.test(mail), mail);
 
+    // ---- 🏛 Email the Club, from the Day Report: who gets it first, then the server's email ----
+    await openApp(o1, "#settings/day-report");
+    await until(() => o1.evaluate(() => /Le Bar du Coin/.test(document.getElementById("day-report-preview-text").textContent)), 15000, 300);
+    const clubBtn = await o1.evaluate(() => { const b = document.getElementById("btn-day-report-club-email"); return b && { hidden: b.classList.contains("hidden"), text: b.textContent }; });
+    check("🏛 “" + (clubBtn && clubBtn.text) + "” in the Day Report, beside 📧 Email Report", !!clubBtn && !clubBtn.hidden && clubBtn.text === "🏛 Email the Club", clubBtn);
+    const clubSheet = async () => {
+      await o1.evaluate(() => document.getElementById("btn-day-report-club-email").click());
+      return until(() => o1.evaluate(() => {
+        const o = document.querySelector(".club-email-overlay"), send = o && o.querySelector(".club-email-send");
+        return send && { title: o.querySelector(".confirm-modal-title").textContent, day: o.querySelector(".club-email-day").textContent, who: o.querySelector(".club-email-who").textContent,
+          names: [...o.querySelectorAll(".club-email-list li")].map((li) => li.textContent), text: o.textContent, send: send.textContent, disabled: send.disabled,
+          boxes: [...o.querySelectorAll("input[type=checkbox]")].map((b) => b.checked) };
+      }), 10000, 200);
+    };
+    const resultsTo = async (to) => (await outbox(to)).filter((m) => m.kind === "night-results").length;
+    const cs = await clubSheet();
+    check("...its sheet first: “" + (cs && cs.title) + "”, “" + (cs && cs.who) + "” " + JSON.stringify(cs && cs.names) + ", “" + (cs && cs.send) + "”",
+      !!cs && cs.title === "📧 The night's results to Le Bar du Coin · " + serial && /^📅 Report for .+ · 3 games$/.test(cs.day) && cs.who === "This player gets it (🔔 report on):" && JSON.stringify(cs.names) === JSON.stringify(["Paul"]) &&
+      /No name or note is ever in the email/.test(cs.text) && /Email me a copy \(olga.owner@example.com\)/.test(cs.text) && cs.boxes.join() === "false" && cs.send === "📧 Send to 1 player" && !cs.disabled && !/@example\.com(?! *\))/.test(cs.text.replace("olga.owner@example.com)", "")), cs);
+    await o1.evaluate(() => [...document.querySelectorAll(".club-email-overlay button")].find((b) => b.textContent === "Cancel").click());
+    await sleep(800);
+    const cancelled = { open: await o1.evaluate(() => !!document.querySelector(".club-email-overlay")), paul: await resultsTo("paul.player@example.com") };
+    check("...✕ Cancel: closed, nothing sent", !cancelled.open && cancelled.paul === 0, cancelled);
+    await clubSheet();
+    await o1.evaluate(() => { const o = document.querySelector(".club-email-overlay"); o.querySelector("input[type=checkbox]").click(); o.querySelector(".club-email-send").click(); });
+    const clubToast = await until(() => o1.evaluate(() => { const t = document.getElementById("page-toast"); return t && /results went to|No player gets/.test(t.textContent) && t.textContent; }), 10000, 200);
+    const clubMails = await until(async () => { const pa = (await outbox("paul.player@example.com")).filter((m) => m.kind === "night-results"), ol = await resultsTo("olga.owner@example.com"); return pa.length === 1 && ol === 1 && pa[0]; }, 8000, 300);
+    const closedAfter = await o1.evaluate(() => !document.querySelector(".club-email-overlay"));
+    check("...📧 Send to 1 player, with a copy: “" + (clubToast || "").trim() + "” - Paul and the owner emailed by the server, the sheet closed", !!clubMails && /went to 1 player/.test(clubToast || "") && /copy went to you/.test(clubToast || "") && closedAfter, { clubToast, clubMails: !!clubMails, closedAfter });
+    check("...counts and the Club's number - no names in it", !!clubMails && clubMails.text.indexOf(serial) !== -1 && !/Luc|Bob|Paul|Le Bar|Olga/.test(clubMails.text + clubMails.subject + clubMails.html), clubMails && clubMails.text);
+    // (the server's once-in-10-minutes for the night: its row cleared here - 🌙 End night's 📧 below sends again at once)
+    { const { DatabaseSync } = require("node:sqlite"); const db = new DatabaseSync(path.join(TMP, "accounts.sqlite")); db.exec("DELETE FROM night_mail"); db.close(); }
+
     // the ✏️ rating popup: an email saved, no manual rating
     await openApp(o1, "#settings/players");
     const ratedBefore = await o1.evaluate((k) => JSON.stringify((JSON.parse(localStorage.getItem(k) || "{}").Luc || {})), RATINGS);
@@ -340,8 +377,9 @@ function poolDayNow() {
     check("...🌙 End night says so: Paul 2–0, Luc 1–2, Bob 0–1", !!e5, e5);
     await o1.evaluate(() => { document.getElementById("end-night-email-copy").click(); [...document.querySelectorAll(".end-night-tonight-actions button")].find((b) => /Email the night's results/.test(b.textContent)).click(); });
     const toast = await until(() => o1.evaluate(() => { const t = document.getElementById("page-toast"); return t && /results went to|No player gets/.test(t.textContent) && t.textContent; }), 10000, 200);
-    const toPaul = await until(async () => (await outbox("paul.player@example.com")).find((m) => m.kind === "night-results"), 8000, 300);
-    const toOlga = await until(async () => (await outbox("olga.owner@example.com")).find((m) => m.kind === "night-results"), 8000, 300);
+    // (the second results email each - the first was 🏛 Email the Club's, above)
+    const toPaul = await until(async () => (await outbox("paul.player@example.com")).filter((m) => m.kind === "night-results")[1], 8000, 300);
+    const toOlga = await until(async () => (await outbox("olga.owner@example.com")).filter((m) => m.kind === "night-results")[1], 8000, 300);
     check("📧 Email the night's results (and a copy): “" + (toast || "").trim() + "” - Paul and the owner emailed", !!toPaul && !!toOlga && /went to 1 player/.test(toast || ""), { toast, toPaul: !!toPaul, toOlga: !!toOlga });
     check("...counts and the Club's number - no names in it", !!toPaul && toPaul.text.indexOf(serial) !== -1 && !/Luc|Bob|Paul|Le Bar|Olga/.test(toPaul.text + toPaul.subject + toPaul.html), toPaul && toPaul.text);
 

@@ -310,6 +310,8 @@ export interface NightRecipient {
   userId: string;
   email: string;
   playerId: string;
+  /** the player's name on the Club's roster - for the list shown before sending, never emailed */
+  name: string;
   /** a member of the Club: the link opens the night on /manage (else their own night on /account) */
   member: boolean;
 }
@@ -322,7 +324,7 @@ export interface NightRecipient {
 export async function nightRecipients(db: SqlDatabase, spaceId: string, sessionId: string): Promise<NightRecipient[]> {
   const { results } = await db
     .prepare(
-      `SELECT u.id AS user_id, u.email, cp.player_id,
+      `SELECT u.id AS user_id, u.email, cp.player_id, cp.name,
          EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = cp.space_id AND m.user_id = u.id) AS member
        FROM club_players cp JOIN players p ON p.id = cp.player_id AND p.merged_into IS NULL JOIN users u ON u.id = p.user_id
        WHERE cp.space_id = ?1 AND cp.active = 1 AND cp.declined_at IS NULL AND ${heldPlace('cp')}
@@ -334,8 +336,8 @@ export async function nightRecipients(db: SqlDatabase, spaceId: string, sessionI
        ORDER BY u.id`,
     )
     .bind(spaceId, sessionId)
-    .all<{ user_id: string; email: string; player_id: string; member: number }>();
-  return results.map((r) => ({ userId: r.user_id, email: r.email.toLowerCase(), playerId: r.player_id, member: r.member === 1 }));
+    .all<{ user_id: string; email: string; player_id: string; name: string | null; member: number }>();
+  return results.map((r) => ({ userId: r.user_id, email: r.email.toLowerCase(), playerId: r.player_id, name: r.name ?? '', member: r.member === 1 }));
 }
 
 /**

@@ -49,7 +49,9 @@ export function registerNightRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): 
   // GET /spaces/:spaceId/sessions/:sessionId/night - 🌙 the night as the server counted it (B3, D1): each player's
   // games, wins, losses, races won, rating before → after and best streak (names on the roster now); what changed after
   // it was closed, with why (who: for the owner, managers and super managers); the results emails sent; how many players
-  // would get one now (for those who may send it). Members.
+  // would get one now, and who - their roster names, never an address (for those who may send it: the Day Report's 🏛
+  // Email the Club shows them before sending - 2026-12-21, the owner: "before sending I would like to see the list of
+  // recipients"). Members.
   app.get('/spaces/:spaceId/sessions/:sessionId/night', async (c) => {
     const who = await t.signedIn(c);
     await t.readLimits(c, who);
@@ -70,7 +72,11 @@ export function registerNightRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): 
         gameId: x.game_id,
       })),
       emailed: await nightMailLog(db(c), s.id),
-      recipients: t.can(a, 'games') ? (await nightRecipients(db(c), a.space.id, s.id)).length : null,
+      ...(await (async () => {
+        if (!t.can(a, 'games')) return { recipients: null, recipientNames: null };
+        const list = await nightRecipients(db(c), a.space.id, s.id);
+        return { recipients: list.length, recipientNames: list.map((r) => r.name).sort((x, y) => x.localeCompare(y)) };
+      })()),
     });
   });
 

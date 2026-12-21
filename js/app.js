@@ -4298,6 +4298,7 @@
   var dayReportFormatSelect = document.getElementById("day-report-format-select");
   var btnDayReportCopy = document.getElementById("btn-day-report-copy");
   var btnDayReportEmail = document.getElementById("btn-day-report-email");
+  var btnDayReportClubEmail = document.getElementById("btn-day-report-club-email");
   var btnDayReportSms = document.getElementById("btn-day-report-sms");
   var btnDayReportShareBackup = document.getElementById("btn-day-report-share-backup");
   var btnDayReportCsv = document.getElementById("btn-day-report-csv");
@@ -19292,6 +19293,8 @@
     // label actually describes what's about to happen; both come back the
     // moment every attach checkbox is off again and Email/Text return to
     // composing a real, distinct email/text message.
+    // (🏛 Email the Club: on a device that records the Club's games - its owner, a manager, a game starter)
+    btnDayReportClubEmail.classList.toggle("hidden", !(clubNightSpace() && clubWrites()));
     var hasAttachment = dayReportAttachBackupCheckbox.checked || dayReportAttachColorfulCheckbox.checked;
     btnDayReportEmail.classList.toggle("hidden", hasAttachment);
     btnDayReportSms.classList.toggle("hidden", hasAttachment);
@@ -19472,6 +19475,102 @@
     overlay.addEventListener("keydown", function (e) { if (e.key === "Escape") close(); });
     document.body.appendChild(overlay);
     go.focus();
+  }
+
+  // 🏛 Email the Club (2026-12-21, the owner: "i need to be able to send the daily report to all the people from a club
+  // that have "report" enabled this from the daily report section. before sending I would like to see the list of
+  // recipients"): the chosen day's night as the Club's server counted it (clubNightLoad: its day session), then who
+  // gets it - their roster names, as the server will send (GET .../night recipientNames: the Club's players linked to
+  // an account with 🔔 report on, turned on or on for the nights they play) - what they get, when it last went, "Email
+  // me a copy", 📧 Send to N players: the server's results email (🌙 End night's 📧 - the night's numbers, each one's
+  // own and a link to the full report: never a name or a note, nothing anyone typed).
+  function openClubEmailSheet(day) {
+    if (!clubNightSpace() || !clubWrites()) return;
+    btnDayReportClubEmail.disabled = true;
+    var done = function () { btnDayReportClubEmail.disabled = false; };
+    clubNightLoad(day, true).then(function (data) {
+      if (!data) { done(); showToast(T("dayNotes.clubEmailFailed"), "⚠️ "); return; }
+      if (!data.session || !data.club) { done(); showToast(T("dayNotes.clubEmailNoNight", { date: reportCalendarLongDate(day) }), "🏛 "); return; }
+      return clubNightGet(tonightBase(data) + "/night").then(function (night) {
+        done();
+        if (!(Number(night.games) > 0)) { showToast(T("dayNotes.clubEmailNoNight", { date: reportCalendarLongDate(day) }), "🏛 "); return; }
+        showClubEmailSheet(day, data, night);
+      });
+    }).then(null, function (e) { done(); showToast(cloudErrorText(e), "⚠️ "); });
+  }
+  function showClubEmailSheet(day, data, night) {
+    var names = (Array.isArray(night.recipientNames) ? night.recipientNames : []).filter(function (n) { return typeof n === "string"; }).map(function (n) { return n.slice(0, 120); });
+    var me = myAccountEmail();
+    var overlay = document.createElement("div");
+    overlay.className = "confirm-modal-overlay report-recipients-overlay club-email-overlay";
+    var card = document.createElement("div");
+    card.className = "confirm-modal-card";
+    card.setAttribute("role", "dialog");
+    card.setAttribute("aria-modal", "true");
+    var add = function (tag, cls, text) {
+      var el = document.createElement(tag);
+      el.className = cls;
+      el.textContent = text;
+      card.appendChild(el);
+      return el;
+    };
+    var title = add("h3", "confirm-modal-title", T("dayNotes.clubEmailTitle", { club: clubNameWithSerial(clubNightSpace()) }));
+    title.id = "club-email-title";
+    card.setAttribute("aria-labelledby", title.id);
+    add("p", "player-stats-note club-email-day", T("dayNotes.reportFor", { date: reportCalendarLongDate(day) }) + " · " + countPhrase("games", Number(night.games) || 0));
+    if (names.length) {
+      add("p", "club-email-who", TP("dayNotes.clubEmailWho", names.length, { n: names.length }));
+      var list = document.createElement("ul");
+      list.className = "club-email-list";
+      names.forEach(function (n) { var li = document.createElement("li"); li.textContent = n; list.appendChild(li); });
+      card.appendChild(list);
+    } else {
+      add("p", "club-email-who", T("dayNotes.clubEmailNobody"));
+    }
+    add("p", "player-stats-note", T("dayNotes.clubEmailWhat"));
+    if (night.emailed && typeof night.emailed.lastAt === "number") add("p", "player-stats-note", T("tonight.emailedBefore", { when: formatReportGameTime(new Date(night.emailed.lastAt).toISOString()) }));
+    var copyRow = document.createElement("label");
+    copyRow.className = "gs-toggle";
+    var copy = document.createElement("input");
+    copy.type = "checkbox";
+    copyRow.appendChild(copy);
+    copyRow.appendChild(document.createTextNode(" " + (me ? T("dayNotes.recipientsCopy", { email: me }) : T("tonight.emailCopy"))));
+    card.appendChild(copyRow);
+    var actions = document.createElement("div");
+    actions.className = "confirm-modal-actions";
+    var close = function () { if (overlay.parentNode) overlay.parentNode.removeChild(overlay); };
+    var send = document.createElement("button");
+    send.type = "button";
+    send.className = "btn btn-primary club-email-send";
+    send.textContent = names.length ? TP("dayNotes.clubEmailSend", names.length, { n: names.length }) : T("dayNotes.clubEmailSendMe");
+    // (nobody: a copy to me alone, or nothing)
+    var ready = function () { send.disabled = !names.length && !copy.checked; };
+    copy.addEventListener("change", ready);
+    ready();
+    send.addEventListener("click", function () {
+      send.disabled = true;
+      tonightPost(tonightBase(data) + "/email", copy.checked ? { copyToMe: true } : {}).then(function (r) {
+        if (!r) { ready(); return; }
+        close();
+        var sent = Number(r.data.sent) || 0;
+        showToast((sent ? TP("tonight.emailed", sent, { n: sent }) : T("tonight.emailedNone")) + (r.data.copy ? " " + T("tonight.emailedCopy") : ""), "📧 ");
+        delete tonightInfo[data.session.id];
+        trackAction("day_report_shared", function () { return { method: "club_email", via: "day_report", kind: "text" }; });
+      });
+    });
+    var cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "btn btn-ghost";
+    cancel.textContent = T("common.cancel");
+    cancel.addEventListener("click", close);
+    actions.appendChild(send);
+    actions.appendChild(cancel);
+    card.appendChild(actions);
+    overlay.appendChild(card);
+    overlay.addEventListener("click", function (e) { if (e.target === overlay) close(); });
+    overlay.addEventListener("keydown", function (e) { if (e.key === "Escape") close(); });
+    document.body.appendChild(overlay);
+    (send.disabled ? cancel : send).focus();
   }
 
   // ---------------------------------------------------------------------
@@ -57219,6 +57318,7 @@
     trackDayReportShared("copy");
   });
 
+  btnDayReportClubEmail.addEventListener("click", function () { openClubEmailSheet(reportDayChosen()); });
   btnDayReportEmail.addEventListener("click", function () {
     var text = buildDayReportTextForSharing(reportDayChosen());
     commitLeaderboardSnapshot();

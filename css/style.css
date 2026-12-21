@@ -13944,6 +13944,22 @@ body.bar-mode .player-panel.card-v2 .player-name-text::after {
 .tonight-change-overlay .gs-toggle {
   overflow-wrap: anywhere;
 }
+/* 🏛 Email the Club: who gets it, a name each, in columns when there are many (js/app.js showClubEmailSheet) */
+.club-email-list {
+  margin: 0;
+  padding: 8px 12px 8px 28px;
+  columns: 2 12rem;
+  column-gap: 20px;
+  max-height: 40vh;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.club-email-list li {
+  break-inside: avoid;
+  padding: 2px 0;
+  overflow-wrap: anywhere;
+}
 /* 🔔 report on each 📇 Contact sheet row (js/app.js contactSheetReportToggle) */
 .contact-sheet-report {
   display: flex;

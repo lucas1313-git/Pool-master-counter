@@ -172,6 +172,7 @@ describe('🌙 Close the night (D1.1, D3.2)', () => {
     );
     assert.equal(night.players[0].ratingAfter, rating);
     assert.equal(night.recipients, null, 'a player sees no count of recipients');
+    assert.equal(night.recipientNames, null, '...nor their names');
     assert.equal(night.emailed, null);
     // 🌙 my nights and the 👤 menu's notices
     const mine = (await w.player.client.get('/players/me/nights')).json;
@@ -250,7 +251,14 @@ describe('📧 Email the night’s results (D1.2)', () => {
     const sid = g.sessionId;
     // Manny's player didn't play, but the owner turned his 🔔 report on: every night
     expectStatus(await w.owner.client.post(`/spaces/${w.spaceId}/players/${w.manny}/update`, { reportEmail: true }), 200);
-    assert.equal((await w.owner.client.get(`/spaces/${w.spaceId}/sessions/${sid}/night`)).json.recipients, 3);
+    const before = (await w.owner.client.get(`/spaces/${w.spaceId}/sessions/${sid}/night`)).json;
+    assert.equal(before.recipients, 3);
+    // (who, before sending: their roster names - never an address - 2026-12-21)
+    const roster = (await w.owner.client.get(`/spaces/${w.spaceId}/players`)).json.players;
+    const nameOf = (id: string) => roster.find((p: any) => p.playerId === id).name;
+    assert.deepEqual(before.recipientNames, [nameOf(w.pat), nameOf(w.noraP), nameOf(w.manny)].sort((x, y) => x.localeCompare(y)));
+    assert.ok(!JSON.stringify(before).includes('@'), 'no address in the answer');
+    assert.equal((await w.starter.client.get(`/spaces/${w.spaceId}/sessions/${sid}/night`)).json.recipientNames.length, 3, 'a game starter (who may send it) sees them too');
     // a player may not send it; someone outside the Club doesn't see it
     assert.equal((await w.player.client.post(`/spaces/${w.spaceId}/sessions/${sid}/email`, {})).status, 403);
     assert.equal((await w.outsider.client.post(`/spaces/${w.spaceId}/sessions/${sid}/email`, {})).status, 404);
