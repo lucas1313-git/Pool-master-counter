@@ -1097,8 +1097,12 @@ Not part of the app - helpers for testing and for running this machine's own cop
   cue of Luc's: one video in Highlights (95 s), in order, each with its caption ("Luc  3 – 2  Bob" /
   "8-Ball · Race to 4 · <time>" - the cue: the race as it stood then); the recording page's short
   list (its newest 12 of 17, "Show all 17") shows all the day's winning shots after 🏆 (2026-11-16:
-  only the last race's 5 of 31 were showing) and ☑ All checks them; a recording with no game; One
-  video's choices (🧊 3D scenes ☐ among them - tests/probe_one_video_3d.js), kept on this device; no
+  only the last race's 5 of 31 were showing), all of them checked; a recording with no game; One
+  video's choices (🧊 3D scenes ☐ among them - tests/probe_one_video_3d.js), kept on this device.
+  A ☐ on each recording, one 🏆 Winning shots above them (2026-12-21: "i need checkboxes instead of
+  buttons for winning shots"); three recordings at once (☑ All): "🏆 5 winning shots from 3
+  recordings ...", one bar for them all ("Win 4 of 5 · ... · recording 3 of 3"), one list in the
+  order they were won across the recordings, all checked, 🎞 One video of the 5 in that order. No
   page errors. Needs ffmpeg.
   `node tests/probe_winning_shots.js [shots]`. Names and spans: tests/unit/winning-shots.test.js.
 - **test_shot_scan.js** — 🔍 the winning shot found in the recording itself (server/shot-scan.js,

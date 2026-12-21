@@ -224,7 +224,8 @@ const piecesLeft = (pg) => pg.evaluate(() => new Promise((ok) => {
       check("the clip: an ordinary MP4 about as long as the cue (" + pr.dur.toFixed(1) + " s, the cue " + want.toFixed(1) + " s - from the key frame before), it decodes", !pr.err && pr.dur >= want - 0.5 && pr.dur < want + 6, { pr, want });
     }
     // 🏆 Winning shots: the game won while it recorded, its clip cut across part 1 and part 2
-    await rec.evaluate((id) => [...document.querySelectorAll(".cv-session")].find((x) => x.textContent.indexOf(id) !== -1).querySelector(".cv-wins").click(), id);
+    // (its ☐, then the one 🏆 above the recordings - 2026-12-21)
+    await rec.evaluate((id) => { const box = document.querySelector('.cv-sess-box[data-id="' + id + '"]'); if (!box.checked) box.click(); document.querySelector(".cv-sess-group .cv-wins").click(); }, id);
     let win = null;
     for (let i = 0; i < 60 && !(win && win.clip); i++) { await sleep(250); win = JSON.parse(await readText(rec, ["cues.json"])).filter((c) => c.kind === "win" && c.session === id)[0]; }
     const winSaid = await rec.evaluate(() => document.querySelector(".cv-status").textContent);

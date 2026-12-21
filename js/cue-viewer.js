@@ -149,8 +149,13 @@
     ".cv .cv-filter label { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; color: var(--text, #f6efe9); }",
     ".cv .cv-filter input[type=checkbox] { width: 18px; height: 18px; margin: 0; }",
     ".cv .cv-tl .c.w, .cv .cv-wline .c.w { background: #4fd18b; }",
-    ".cv .cv-session-head .cv-wins { margin-left: auto; min-height: 32px; padding: 4px 9px; color: #4fd18b; border-color: #4fd18b; }",
-    ".cv .cv-session-head .cv-wins + .cv-del { margin-left: 0; }",
+    // (🏆 a box on each recording, one 🏆 Winning shots above them for the checked ones - see winningShots)
+    ".cv .cv-sess-pick { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; min-height: 32px; cursor: pointer; }",
+    ".cv .cv-sess-pick input, .cv .cv-sess-group input[type=checkbox] { width: 20px; height: 20px; margin: 0; accent-color: #4fd18b; cursor: pointer; }",
+    ".cv .cv-session.picked { border-color: #4fd18b; }",
+    ".cv .cv-sess-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 4px 0 8px; padding: 6px 8px; border: 1px solid #4fd18b; border-radius: 10px; }",
+    ".cv .cv-sess-group label { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; }",
+    ".cv .cv-sess-group .cv-wins { min-height: 36px; color: #4fd18b; border-color: #4fd18b; font-weight: 700; }",
     ".cv .cv-legend { margin-left: 10px; }",
     ".cv .cv-legend .lg { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin: 0 4px 0 8px; vertical-align: -1px; }",
     ".cv .cv-tl .h { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; }",
@@ -294,6 +299,9 @@
         ' <input type="number" class="cv-win-tail" min="0" max="30" step="0.5"> ' + esc(tr("rec.winBallAfter", "s after the ball that won it went in (found in the video)")) + '</label>' +
         '<label><input type="radio" class="cv-win-hand" name="cv-win-end-' + mountN + '"> ' + esc(tr("rec.winByHand", "✋ by hand:")) + ' <input type="number" class="cv-win-to" min="0" max="120" step="1"> ' + esc(tr("rec.secondsUnit", "s")) +
         ' <select class="cv-win-when"><option value="before">' + esc(tr("rec.winBefore", "before")) + '</option><option value="after">' + esc(tr("rec.winAfter", "after")) + '</option></select> ' + esc(tr("rec.winEntered", "the win is entered")) + '</label></div>' +
+        // 🏆 the checked recordings' winning shots, all of them in one go (see winningShots)
+        '<div class="cv-sess-group"><label><input type="checkbox" class="cv-sess-all"> ' + esc(tr("rec.sessAll", "All")) + '</label><span class="dim cv-sess-picked"></span>' +
+        '<button class="cv-wins" disabled title="' + esc(tr("rec.winCheckedTitle", "A clip of the winning shot of every game won during the checked recordings, in one list in the order they were won (their start and stop: the 🏆 numbers above): winning shot [player] vs [player]-[game]-[score]")) + '">' + esc(tr("rec.winButton", "🏆 Winning shots")) + "</button></div>" +
         '<div class="cv-sess dim">Loading...</div></div>' +
         // 📁 each day's cues, as a folder of clips in the recordings folder
         '<div class="cv-sessions cv-folders-box"><b>📁 Daily cue folders</b> <span class="dim cv-folders-where"></span><div class="cv-folders dim">Loading...</div></div>' : "");
@@ -339,13 +347,14 @@
     // progress bar on the looking for the shot operation"): win k (from 0) of n, how far into its
     // video (the server's { done, total, back, first } - asked every second: the 45 s before it
     // most of its share of the bar, further back the rest), the time left from how long it's taken
-    // (began) -> Promise of what was found
-    function lookFor(sessionId, at, notBefore, k, n, began, gameType) {
+    // (began) -> Promise of what was found - several recordings: k and n count all their wins, rec says
+    // which recording it's in ("recording 2 of 3")
+    function lookFor(sessionId, at, notBefore, k, n, began, gameType, rec) {
       var job = "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), part = 0, poll = null;
       var draw = function () {
         var done = k + part, pct = Math.round(100 * done / n), took = Date.now() - began;
         var left = done >= 0.5 && took > 4000 ? took * (n - done) / done : null;
-        showProgress(tr("rec.scanTitle", "🔍 Looking at the video for the ball that won each game..."), pct, tr("rec.scanProgress", "Win {{i}} of {{n}} · {{pct}}%", { i: k + 1, n: n, pct: pct }) + (left !== null ? " · " + leftText(left) : ""));
+        showProgress(tr("rec.scanTitle", "🔍 Looking at the video for the ball that won each game..."), pct, tr("rec.scanProgress", "Win {{i}} of {{n}} · {{pct}}%", { i: k + 1, n: n, pct: pct }) + (rec ? " · " + rec : "") + (left !== null ? " · " + leftText(left) : ""));
       };
       var stop = function () { if (poll) clearInterval(poll); poll = null; };
       draw();
@@ -927,48 +936,92 @@
     // (what was found worth going by: the table seen in most of the frames - not a green patch now and
     // then, someone in front of the camera all along)
     function tableSeen(r) { return !!r && r.tableFrames > 0 && r.tableFrames >= 0.4 * r.frames; }
-    function scanWins(s, wins) {
+    // (run: several recordings in one go - the wins looked at in the ones before (done), all of theirs
+    // (n), when it began, which recording this is (rec): one bar for them all)
+    function scanWins(s, wins, run) {
       var out = {}, began = Date.now();
+      run = run || { done: 0, n: wins.length, began: began, rec: "" };
       if (!winRule().ballIn || !scanOk || !wins.length) return Promise.resolve(out);
       return wins.reduce(function (chain, w, k) {
         return chain.then(function () {
-          return lookFor(s.id, w.at, k ? wins[k - 1].at : 0, k, wins.length, began, w.gameType).then(function (r) { out[w.at] = r; }).catch(function () {});
+          return lookFor(s.id, w.at, k ? wins[k - 1].at : 0, run.done + k, run.n, run.began, w.gameType, run.rec).then(function (r) { out[w.at] = r; }).catch(function () {});
         });
       }, Promise.resolve()).then(function () {
         ga("shot_scan_run", { kind: "winning_shots", count: wins.length, duration_s: Math.round((Date.now() - began) / 1000) });
         return out;
       });
     }
-    // 🏆 every game won during recording `id`: a cue each (from the start to the stop chosen - see
-    // winOpts - or as long a clip ending the seconds chosen after the ball that won it went in, as
+    // 🏆 every game won during the checked recordings: a cue each (from the start to the stop chosen -
+    // see winOpts - or as long a clip ending the seconds chosen after the ball that won it went in, as
     // the recording shows it - see scanWins), cut into the Clips folder - the ones already made kept,
-    // not made twice; made with other numbers (and not moved by hand since): cut again with these
-    var winsBusy = false;
-    function winningShots(id) {
-      var s = sessions.filter(function (x) { return x.id === id; })[0], W = window.PMCLib && window.PMCLib.winningShots;
-      if (!s || !W || winsBusy) return;
-      var sp = sessionSpan(s);
+    // not made twice; made with other numbers (and not moved by hand since): cut again with these.
+    // Several recordings in one go, the oldest first (2026-12-21, the user: "i have 3 recordings of the
+    // same day and I need to get all the winning shots for the whole day, i need checkboxes instead of
+    // buttons for winning shots and the system should be able to get them all in one list in time/date
+    // order so I can export them as one movie"): a box on each recording, one 🏆 Winning shots above
+    // them; then the list is those days' winning shots in the order they were won, every one checked -
+    // 🎞 One video the next click
+    var winsBusy = false, sessPicked = {}; // (the recordings checked: id -> true)
+    function winningShots(ids) {
+      var W = window.PMCLib && window.PMCLib.winningShots;
+      var list = sessions.filter(function (x) { return ids.indexOf(x.id) !== -1; }).sort(function (a, b) { return sessionSpan(a).start - sessionSpan(b).start; });
+      if (!list.length || !W || winsBusy) return;
+      var many = list.length > 1;
       winsBusy = true;
-      renderSessions();
-      status(tr("rec.winLooking", "🏆 Looking for the games won during this recording..."));
-      // (then the list: that day's winning shots, all of them)
+      renderSessGroup();
+      status(many ? tr("rec.winLookingMany", "🏆 Looking for the games won during the {{n}} recordings...", { n: list.length }) : tr("rec.winLooking", "🏆 Looking for the games won during this recording..."));
+      // (then the list: those days' winning shots, all of them - checked, for 🎞 One video)
       var done = function (text, shown) {
         winsBusy = false;
-        if (shown) { winsDay = poolDayOf(sp.start); picked = {}; }
+        if (shown) { winsDays = list.map(function (s) { return poolDayOf(sessionSpan(s).start); }).filter(function (d, k, all) { return all.indexOf(d) === k; }); picked = {}; }
         status(text);
-        return refresh();
+        return refresh().then(function () {
+          if (!shown) return;
+          shownCues().forEach(function (c) { if (c.kind !== "game" && c.endedAt) picked[c.id] = true; });
+          var n = Object.keys(picked).length;
+          shareReady = null;
+          renderRows(); renderGroup();
+          if (n) status(text + " " + tr("rec.winChecked", "☑ All {{n}} checked, in the order they happened: 🎞 One video makes them one movie.", { n: n }));
+        });
       };
-      // (the camera's shots while it recorded: each clip ends 2 s after the ball that won it went in)
-      var shotsOf = api("/api/rec/" + encodeURIComponent(s.id) + "/shots").then(function (r) { return r.shots || []; }).catch(function () { return []; });
       // (the cues as saved - one moved by hand on the other page too)
       var cuesNow = api("/api/rec/cues").then(function (r) { cues = (r.cues || []).sort(function (a, b) { return (b.startedAt || 0) - (a.startedAt || 0); }); });
-      Promise.all([scoreboardGames(), shotsOf, cuesNow]).then(function (got) {
-        // (🔍 each one's ball, found in the recording)
-        return scanWins(s, sessionWins(s, got[0])).then(function (video) { return got.concat([video]); });
-      }).then(function (got) {
-        var src = got[0], shots = got[1], video = got[3];
-        var wins = sessionWins(s, src);
-        if (!wins.length) return done(tr("rec.winNone", "🏆 No game was won on this computer's scoreboard while this recording ran."));
+      Promise.all([scoreboardGames(), cuesNow]).then(function (got) {
+        var src = got[0], run = { done: 0, n: 0, began: Date.now(), rec: "" }, out = [];
+        list.forEach(function (s) { run.n += sessionWins(s, src).length; });
+        return list.reduce(function (chain, s, k) {
+          return chain.then(function () {
+            run.rec = many ? tr("rec.scanRecording", "recording {{i}} of {{n}}", { i: k + 1, n: list.length }) : "";
+            return winsOf(s, src, run).then(function (r) { out.push(r); run.done += r.wins; });
+          });
+        }, Promise.resolve()).then(function () {
+          if (!many) return done(out[0].text, out[0].shown);
+          // (several: what was done in them all, in one)
+          var total = 0, renamed = 0, respanned = 0, where = folder + "/Clips", none = [];
+          out.forEach(function (r, k) { total += r.total; renamed += r.renamed; respanned += r.respanned; if (r.where) where = r.where; if (!r.wins) none.push(list[k].id); });
+          if (!total) return done(tr("rec.winNoneMany", "🏆 No game was won on this computer's scoreboard while these {{n}} recordings ran.", { n: list.length }));
+          var text = cutOk ? tr("rec.winDoneMany", "🏆 {{n}} winning shots from {{r}} recordings - green in the list, and in {{folder}}.", { n: total, r: list.length, folder: where }) :
+            onWebsite() ? tr("rec.winNoCutWebsite", "🏆 {{n}} winning shots added to the list (in green) - cutting them out as clips isn't on the website yet.", { n: total }) :
+            tr("rec.winNoFfmpeg", "🏆 {{n}} winning shots added to the list (in green) - cutting the clips needs ffmpeg on the computer.", { n: total });
+          if (respanned) text = tr("rec.winRespanned", "🏆 {{n}} winning shots cut again, with the new start and stop.", { n: respanned }) + " " + text;
+          if (renamed) text = tr("rec.winRenamed", "🏆 {{n}} winning shots named again, with the race score and the time.", { n: renamed }) + " " + text;
+          if (none.length) text += " " + tr("rec.winNoneIn", "No game was won while {{list}} ran.", { list: none.join(", ") });
+          return done(text, true);
+        });
+      }).catch(function (err) { done(tr("rec.winFailed", "🏆 Couldn't make the winning shots: {{error}}", { error: err.message })); });
+    }
+    // (one recording's: its games' cues made, named again, cut again, cut out - said as for that one
+    // alone -> Promise of { text, shown, wins: its games, total: its winning shots, renamed, respanned,
+    // where: the clips' folder })
+    function winsOf(s, src, run) {
+      var W = window.PMCLib.winningShots, sp = sessionSpan(s), wins = sessionWins(s, src);
+      var result = function (text, shown, more) { return Object.assign({ text: text, shown: !!shown, wins: wins.length, total: 0, renamed: 0, respanned: 0, where: "" }, more || {}); };
+      if (!wins.length) return Promise.resolve(result(tr("rec.winNone", "🏆 No game was won on this computer's scoreboard while this recording ran.")));
+      // (the camera's shots while it recorded: each clip ends 2 s after the ball that won it went in)
+      var shotsOf = api("/api/rec/" + encodeURIComponent(s.id) + "/shots").then(function (r) { return r.shots || []; }).catch(function () { return []; });
+      // (🔍 each one's ball, found in the recording)
+      return Promise.all([shotsOf, scanWins(s, wins, run)]).then(function (got) {
+        var shots = got[0], video = got[1];
         var mine = function () { return cues.filter(function (c) { return c.kind === "win" && c.session === s.id; }); };
         var theCue = function (w) { return mine().filter(function (c) { return Math.abs((c.winAt || 0) - w.at) < 2000; })[0]; };
         var fresh = wins.filter(function (w) { return !theCue(w); });
@@ -1041,20 +1094,21 @@
             return api("/api/rec/cues", c).then(function (savedCue) { cues.unshift(savedCue); made.push(savedCue); });
           });
         }, Promise.resolve()); }).then(function () {
-          var todo = mine().filter(function (c) { return !c.clip; }), total = mine().length;
-          if (!todo.length) return done(said(made.length ? tr("rec.winDone", "🏆 {{n}} winning shots - green in the list, and in {{folder}}.", { n: total, folder: folder + "/Clips" }) : tr("rec.winAllWhere", "🏆 This recording's {{n}} winning shots are already in the list (in green), and in {{folder}}.", { n: total, folder: folder + "/Clips" })), true);
-          if (!cutOk) return done(said(onWebsite() ? tr("rec.winNoCutWebsite", "🏆 {{n}} winning shots added to the list (in green) - cutting them out as clips isn't on the website yet.", { n: total }) : tr("rec.winNoFfmpeg", "🏆 {{n}} winning shots added to the list (in green) - cutting the clips needs ffmpeg on the computer.", { n: total })), true);
-          var i = 0, where = folder + "/Clips";
+          var todo = mine().filter(function (c) { return !c.clip; }), total = mine().length, where = folder + "/Clips";
+          var end = function (text) { return result(said(text), true, { total: total, renamed: renamed, respanned: respanned, where: where }); };
+          if (!todo.length) return end(made.length ? tr("rec.winDone", "🏆 {{n}} winning shots - green in the list, and in {{folder}}.", { n: total, folder: where }) : tr("rec.winAllWhere", "🏆 This recording's {{n}} winning shots are already in the list (in green), and in {{folder}}.", { n: total, folder: where }));
+          if (!cutOk) return end(onWebsite() ? tr("rec.winNoCutWebsite", "🏆 {{n}} winning shots added to the list (in green) - cutting them out as clips isn't on the website yet.", { n: total }) : tr("rec.winNoFfmpeg", "🏆 {{n}} winning shots added to the list (in green) - cutting the clips needs ffmpeg on the computer.", { n: total }));
+          var i = 0;
           return todo.reduce(function (chain, c) {
             return chain.then(function () {
-              status(tr("rec.winCutting", "🏆 Cutting winning shot {{i}} of {{n}}...", { i: ++i, n: todo.length }));
+              status(tr("rec.winCutting", "🏆 Cutting winning shot {{i}} of {{n}}...", { i: ++i, n: todo.length }) + (run.rec ? " · " + run.rec : ""));
               return api("/api/rec/cues/" + encodeURIComponent(c.id) + "/clip", {}, "POST").then(function (r) { c.clip = r.file; if (r.folder) where = r.folder; renderRows(); });
             });
           }, Promise.resolve()).then(function () {
-            return done(said(tr("rec.winDone", "🏆 {{n}} winning shots - green in the list, and in {{folder}}.", { n: total, folder: where })), true);
+            return end(tr("rec.winDone", "🏆 {{n}} winning shots - green in the list, and in {{folder}}.", { n: total, folder: where }));
           });
         });
-      }).catch(function (err) { done(tr("rec.winFailed", "🏆 Couldn't make the winning shots: {{error}}", { error: err.message })); });
+      });
     }
     // ⏪ N: a cue here; ← → 10 s back / on (Shift: a minute) while a recording plays - unless typing
     document.addEventListener("keydown", function (e) {
@@ -1077,10 +1131,11 @@
     // they were won (2026-11-16, the user: "i see 🏆 This recording's 31 winning shots are
     // already in the list ... I only get 5 that belong to the last race to. I need to be able to
     // get all the winning shots for the day" - the recording page's list shows its newest 12
-    // cues only). winsDay: that pool day (5 a.m. to 5 a.m.); ✕ Show every cue clears it. The day's
+    // cues only). winsDays: those pool days (5 a.m. to 5 a.m.) - the checked recordings' (2026-12-21, see
+    // winningShots); ✕ Show every cue clears it. The day's
     // clicked cues with them, or on their own (2026-11-28, the user: "i also want to be able to select
     // both "winning shots" AND "clicked cues""): dayKinds - kept on this device.
-    var winsDay = null, showAll = false, DAY_KEY = "pmc-day-kinds", dayKinds = { wins: true, clicked: false };
+    var winsDays = null, showAll = false, DAY_KEY = "pmc-day-kinds", dayKinds = { wins: true, clicked: false };
     try { Object.assign(dayKinds, JSON.parse(localStorage.getItem(DAY_KEY) || "{}")); } catch (e) {}
     // (a clicked cue: one marked - not a winning shot, not a game's mark)
     function clickedCue(c) { return c.kind !== "win" && c.kind !== "game"; }
@@ -1092,16 +1147,15 @@
     function shownCues() {
       var text = (q(".cv-search").value || "").trim().toLowerCase();
       var list = cues.filter(function (c) { return !text || ((c.name || nameFor(c)) + " " + when(c.startedAt)).toLowerCase().indexOf(text) !== -1; });
-      if (!winsDay) return list;
-      return list.filter(function (c) { return ((dayKinds.wins && c.kind === "win") || (dayKinds.clicked && clickedCue(c))) && poolDayOf(c.winAt || c.startedAt) === winsDay; })
+      if (!winsDays) return list;
+      return list.filter(function (c) { return ((dayKinds.wins && c.kind === "win") || (dayKinds.clicked && clickedCue(c))) && winsDays.indexOf(poolDayOf(c.winAt || c.startedAt)) !== -1; })
         .sort(function (a, b) { return (a.winAt || a.startedAt) - (b.winAt || b.startedAt); });
     }
     function renderFilter(list) {
       var bar = q(".cv-filter");
-      bar.hidden = !winsDay;
-      if (!winsDay) { bar.innerHTML = ""; return; }
-      var day = new Date(winsDay + "T12:00:00");
-      var dayText = day.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+      bar.hidden = !winsDays;
+      if (!winsDays) { bar.innerHTML = ""; return; }
+      var dayText = winsDays.slice().sort().map(function (d) { return new Date(d + "T12:00:00").toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }); }).join(" + ");
       var wins = list.filter(function (c) { return c.kind === "win"; }).length, more = list.length - wins;
       var said = !dayKinds.clicked ? tr("rec.winDayShown", "🏆 {{day}}: the day's {{n}} winning shots, in the order they were won. ☑ All, then ⬇ Export, 📤 Share or 🎞 One video (all of them in one, with captions) takes them all.", { day: dayText, n: wins }) :
         !dayKinds.wins ? tr("rec.dayShownClicked", "⭐ {{day}}: the day's {{n}} clicked cues, in the order they happened. ☑ All, then ⬇ Export, 📤 Share or 🎞 One video (all of them in one, with captions) takes them all.", { day: dayText, n: more }) :
@@ -1134,7 +1188,7 @@
       renderFilter(list);
       if (!list.length) { rows.innerHTML = '<tr><td class="dim">' + (cues.length ? "No cue matches." : "No cues yet - ⭐ Mark during the recording (or say \"mark\").") + "</td></tr>"; return; }
       // (the recording page's short list: its newest 12 - and a way to all of them)
-      var cap = winsDay || showAll || !opts.compact ? 1000 : 12;
+      var cap = winsDays || showAll || !opts.compact ? 1000 : 12;
       rows.innerHTML = list.slice(0, cap).map(function (c) {
         var game = c.kind === "game", why = endWhy(c);
         return '<tr data-id="' + esc(c.id) + '" class="' + (sel && sel.id === c.id ? "sel " : "") + (game ? "game " : "") + (c.kind === "win" ? "win " : "") + (c.endedAt ? "" : "open") + '"><td class="pk"><input type="checkbox" class="cv-pick" data-id="' + esc(c.id) + '"' + (picked[c.id] ? " checked" : "") + ' aria-label="Check this cue"></td><td class="n' + (why && why.hand ? " hand" : "") + '"' + (why ? ' data-why="' + esc(why.text) + '"' : "") + '>' + esc(c.name || nameFor(c) + (c.endedAt ? "" : " (still marking)")) + (c.keep ? ' <span class="kept" title="Kept for good">📌</span>' : "") + '</td><td class="dim" style="white-space:nowrap">' + esc(when(c.startedAt)) + '</td><td class="dim">' + (game ? "▶" : c.endedAt ? esc(len(c.endedAt - c.startedAt)) : "...") + "</td><td>" +
@@ -1145,7 +1199,7 @@
     }
     q(".cv-filter").addEventListener("click", function (e) {
       if (!e.target.closest("button.cv-filter-off")) return;
-      winsDay = null;
+      winsDays = null;
       renderRows();
       renderGroup();
     });
@@ -1710,13 +1764,22 @@
           if (c.kind === "game") return '<div class="c g" title="' + esc(c.name || "Game") + '" style="left:' + p(c.startedAt) + '%"></div>';
           return '<div class="c' + (c.kind === "win" ? " w" : "") + '" title="' + esc(c.name || nameFor(c)) + '" style="left:' + p(c.startedAt) + "%;width:" + Math.max(0.3, p(c.endedAt || sp.end) - p(c.startedAt)) + '%"></div>';
         }).join("");
-        return '<div class="cv-session"><div class="cv-session-head"><b>' + esc(s.id) + "</b> " + (sp.live ? '<span style="color:#ff4d4d">● recording</span> ' : sp.paused ? '<span style="color:var(--accent, #e8b923)">' + esc(tr("rec.pauseGap", "⏸ paused")) + "</span> " : "") + '<span class="dim">' + esc(len(total)) + " · " + n + " file" + (n === 1 ? "" : "s") + "</span>" +
-          '<button class="cv-wins" data-id="' + esc(s.id) + '"' + (winsBusy ? " disabled" : "") + ' title="' + esc(tr("rec.winButtonTitle", "A clip of the winning shot of every game won during this recording (its start and stop: the 🏆 numbers above the recordings): winning shot [player] vs [player]-[game]-[score]")) + '">' + esc(tr("rec.winButton", "🏆 Winning shots")) + "</button>" +
+        return '<div class="cv-session' + (sessPicked[s.id] ? " picked" : "") + '"><div class="cv-session-head">' +
+          '<label class="cv-sess-pick" title="' + esc(tr("rec.sessPickTitle", "Checked: its winning shots taken with the other checked recordings' - 🏆 Winning shots above the recordings")) + '"><input type="checkbox" class="cv-sess-box" data-id="' + esc(s.id) + '"' + (sessPicked[s.id] ? " checked" : "") + ' aria-label="' + esc(tr("rec.sessPickLabel", "Check this recording")) + '"></label><b>' + esc(s.id) + "</b> " + (sp.live ? '<span style="color:#ff4d4d">● recording</span> ' : sp.paused ? '<span style="color:var(--accent, #e8b923)">' + esc(tr("rec.pauseGap", "⏸ paused")) + "</span> " : "") + '<span class="dim">' + esc(len(total)) + " · " + n + " file" + (n === 1 ? "" : "s") + "</span>" +
           '<button class="cv-del" data-del="session" data-id="' + esc(s.id) + '"' + (sp.live || sp.paused ? ' disabled title="Stop the recording first"' : ' title="' + (onWebsite() ? "Move this recording to “Deleted recordings” in its folder, with its cues" : "Move this recording to the Trash, with its cues (exported clips are kept)") + '"') + ">🗑 Delete</button></div>" +
           '<div class="cv-tl" data-s="' + sp.start + '" data-e="' + sp.end + '">' + marks + '<div class="h" hidden></div></div></div>';
       }).join("");
       renderSure();
       renderSessionHeads();
+      renderSessGroup();
+    }
+    // (🏆 above the recordings: how many are checked, All, the button - none checked, or busy: not yet)
+    function renderSessGroup() {
+      if (!opts.sessions) return;
+      var n = sessions.filter(function (s) { return sessPicked[s.id]; }).length;
+      q(".cv-sess-picked").textContent = n ? tr("rec.sessPicked", "Checked: {{n}} of {{all}}", { n: n, all: sessions.length }) : tr("rec.sessPickedNone", "Check the recordings to get their winning shots");
+      q(".cv-sess-all").checked = !!sessions.length && n === sessions.length;
+      q(".cv-sess-group .cv-wins").disabled = !n || winsBusy;
     }
     // ---- 📁 the daily cue folders: "Pool Master Cues 2026-10-29 Jo - Kim - Lee" ----
     var cueFolders = { days: [], folder: "", today: "" };
@@ -1768,12 +1831,22 @@
     root.addEventListener("click", function (e) {
       var del = e.target.closest('.cv-sess button.cv-del[data-del="session"]');
       if (del) { if (!del.disabled) deleteSession(del.getAttribute("data-id")); return; }
-      var winsBtn = e.target.closest(".cv-sess button.cv-wins");
-      if (winsBtn) { if (!winsBtn.disabled) winningShots(winsBtn.getAttribute("data-id")); return; }
+      var winsBtn = e.target.closest(".cv-sess-group button.cv-wins");
+      if (winsBtn) { if (!winsBtn.disabled) winningShots(Object.keys(sessPicked)); return; }
+      if (e.target.closest(".cv-sess-pick")) return; // (its box: its own - not a moment on its line)
       var tl = e.target.closest(".cv-tl");
       if (!tl) return;
       var r = tl.getBoundingClientRect(), s = +tl.getAttribute("data-s"), en = +tl.getAttribute("data-e");
       seekTo(s + (e.clientX - r.left) / r.width * (en - s), null, true);
+    });
+
+    // (☑ a recording, or All of them)
+    if (opts.sessions) root.addEventListener("change", function (e) {
+      var box = e.target.closest("input.cv-sess-box, input.cv-sess-all");
+      if (!box) return;
+      var ids = box.classList.contains("cv-sess-all") ? sessions.map(function (s) { return s.id; }) : [box.getAttribute("data-id")];
+      ids.forEach(function (id) { if (box.checked) sessPicked[id] = true; else delete sessPicked[id]; });
+      renderSessions();
     });
 
     function refresh() {
@@ -1793,8 +1866,9 @@
           var fresh = cues.filter(function (c) { return c.id === sel.id; })[0];
           if (fresh) { saved = fresh; if (!dirty) sel = JSON.parse(JSON.stringify(fresh)); }
         }
-        // (checked cues that are gone: unchecked)
+        // (checked cues that are gone: unchecked - and recordings)
         Object.keys(picked).forEach(function (id) { if (!cues.some(function (c) { return c.id === id; })) delete picked[id]; });
+        Object.keys(sessPicked).forEach(function (id) { if (!sessions.some(function (x) { return x.id === id; })) delete sessPicked[id]; });
         renderRows(); renderSessions(); renderLine(); renderButtons(); renderGroup(); renderWhole();
         refreshFolders();
       }).catch(function (e) { q(".cv-info").textContent = onWebsite() ? e.message : "The computer's server isn't answering (" + e.message + ")"; });

@@ -4,8 +4,11 @@
 // finished recording of 3 minutes in two files, the scoreboard's games in this browser's storage -
 // a race to 2, Luc v Bob: the first rack saved in the players' game logs (Luc, 40 s in), the other
 // two still in the open session (Bob 100 s in - across the two files - and Luc 170 s in), and a
-// game before the recording; a second recording with no game in it:
+// game before the recording; a second recording with no game in it; a third one, later, whose two
+// games (Kim v Jo) are scored at the end:
 // a race to 4 begun before the recording (Luc 2 - 2 Bob), each rack kept with the race score:
+// - a ☐ on each recording, not a button (2026-12-21: "i need checkboxes instead of buttons for winning
+//   shots"), one 🏆 Winning shots above them - not before one is checked ("Checked: 1 of 3");
 // - 🏆 Winning shots on the recording: the three games, named with the race score and the time
 //   (2026-11-16: "the winning shot names all say 1-0, use the race score ... I need to have the
 //   time in the clips") "winning shot Luc vs Bob-8-Ball-3-2-<date>-<time>", "...Bob vs
@@ -57,6 +60,13 @@
 //   table in the test picture: the camera page's shots go on counting (server/shot-scan.js is
 //   tested on a made-up table: tests/test_shot_scan.js);
 // - the recording with no game: "No game was won...";
+// - the three recordings at once (2026-12-21: "i have 3 recordings of the same day and I need to get all
+//   the winning shots for the whole day ... get them all in one list in time/date order so I can export
+//   them as one movie"): ☑ All, 🏆 once - "🏆 5 winning shots from 3 recordings ... No game was won while
+//   <the empty one> ran. ☑ All 5 checked, in the order they happened"; the bar one for them all ("Win 4 of
+//   5 · ... · recording 3 of 3"); the list: the 5, the order they were won, across the recordings, each
+//   cut (4 s before to 1 s after, as now set - the one moved by hand kept); 🎞 One video: the 5 in that
+//   order, one movie (45 s);
 // - record.html loads it too; no page errors.
 // usage: node tests/probe_winning_shots.js [screenshot dir]
 const puppeteer = require("puppeteer-core");
@@ -99,6 +109,11 @@ const GREEN = "rgb(79, 209, 139)";
   fs.mkdirSync(path.join(ROOT, emptyId));
   fs.copyFileSync(path.join(ROOT, id, "part-001.mp4"), path.join(ROOT, emptyId, "part-001.mp4"));
   fs.writeFileSync(path.join(ROOT, emptyId, "session.json"), JSON.stringify({ id: emptyId, startedAt: e0, endedAt: e0 + 90000, mime: "video/mp4", ext: "mp4", parts: [{ n: 1, file: "part-001.mp4", startedAt: e0, endedAt: e0 + 90000 }] }));
+  // ...and a third, 5 minutes after the first began (its games scored at the end - see the three at once)
+  const l0 = s0 + 300000, lateId = folderId(l0);
+  fs.mkdirSync(path.join(ROOT, lateId));
+  fs.copyFileSync(path.join(ROOT, id, "part-001.mp4"), path.join(ROOT, lateId, "part-001.mp4"));
+  fs.writeFileSync(path.join(ROOT, lateId, "session.json"), JSON.stringify({ id: lateId, startedAt: l0, endedAt: l0 + 90000, mime: "video/mp4", ext: "mp4", parts: [{ n: 1, file: "part-001.mp4", startedAt: l0, endedAt: l0 + 90000 }] }));
 
   // the scoreboard's games: a race to 2, Luc v Bob
   const game = (at, w, l, o) => Object.assign({ ts: new Date(at).toISOString(), gameType: "8ball", gameLabel: "8-Ball", target: 1, unit: "rack", winnerNames: [w], opponentNames: [l], isTeam: false, raceTarget: 4, wonRace: false, scores: null }, o || {});
@@ -146,22 +161,43 @@ const GREEN = "rgb(79, 209, 139)";
     await sleep(1200);
     // (🔍 the bar while each win's ball is looked for in the video - 2026-11-28)
     const scanBars = [];
+    // (☑ those recordings alone - each one's box - then the one 🏆 Winning shots above them)
+    const checkOnly = (sel, ids) => page.evaluate((sel, ids) => {
+      const box = document.querySelector(sel);
+      [...box.querySelectorAll(".cv-sess-box")].map((b) => b.getAttribute("data-id")).forEach((x) => {
+        const b = box.querySelector('.cv-sess-box[data-id="' + x + '"]');
+        if (b.checked !== ids.includes(x)) b.click();
+      });
+      box.querySelector(".cv-sess-group .cv-wins").click();
+    }, sel, ids);
+    // (sid null: the boxes as they are)
     const press = async (sid) => {
-      await page.evaluate((sid) => [...document.querySelectorAll(".cv-session")].find((x) => x.textContent.indexOf(sid) !== -1).querySelector(".cv-wins").click(), sid);
-      for (let i = 0; i < 240; i++) {
-        const st = await page.evaluate(() => { const el = document.querySelector(".cv-status"), bar = el.querySelector(".cv-prog-bar"), sub = el.querySelector(".cv-prog-sub");
-          return { text: el.textContent, busy: !!document.querySelector(".cv-wins:disabled"), bar: bar ? parseFloat(bar.style.width) : null, sub: sub && sub.textContent, words: el.querySelector(".cv-prog-text") && el.querySelector(".cv-prog-text").textContent }; });
+      if (sid) await checkOnly("#viewer", [].concat(sid));
+      else await page.evaluate(() => document.querySelector("#viewer .cv-sess-group .cv-wins").click());
+      for (let i = 0; i < 400; i++) {
+        const st = await page.evaluate(() => { const el = document.querySelector("#viewer .cv-status"), bar = el.querySelector(".cv-prog-bar"), sub = el.querySelector(".cv-prog-sub");
+          return { text: el.textContent, busy: document.querySelector("#viewer .cv-sess-group .cv-wins").disabled, bar: bar ? parseFloat(bar.style.width) : null, sub: sub && sub.textContent, words: el.querySelector(".cv-prog-text") && el.querySelector(".cv-prog-text").textContent }; });
         if (st.bar !== null && /Looking at the video/.test(st.text)) scanBars.push(st);
         if (!st.busy && !/Looking|Cutting/.test(st.text)) return st.text;
         await sleep(150);
       }
       return "(still busy)";
     };
-    const button = await page.evaluate((sid) => { const b = [...document.querySelectorAll(".cv-session")].find((x) => x.textContent.indexOf(sid) !== -1).querySelector(".cv-wins"); return b && { text: b.textContent, title: b.title, color: getComputedStyle(b).color }; }, id);
-    check("the recording has \"" + (button && button.text) + "\" (green)", button && button.text === "🏆 Winning shots" && /winning shot \[player\] vs \[player\]-\[game\]-\[score\]/.test(button.title) && button.color === GREEN, button);
+    // (2026-12-21, the user: "i need checkboxes instead of buttons for winning shots"): a ☐ on each
+    // recording, one 🏆 Winning shots above them - waiting for one checked
+    const ui = await page.evaluate(() => {
+      const g = document.querySelector("#viewer .cv-sess-group"), b = g.querySelector(".cv-wins");
+      return { boxes: [...document.querySelectorAll("#viewer .cv-session .cv-sess-box")].map((x) => ({ id: x.getAttribute("data-id"), checked: x.checked })), inRows: document.querySelectorAll("#viewer .cv-session .cv-wins").length,
+        text: b.textContent, title: b.title, color: getComputedStyle(b).color, disabled: b.disabled, said: g.querySelector(".cv-sess-picked").textContent };
+    });
+    check("each recording has a ☐ (no button), above them \"" + ui.text + "\" (green), \"" + ui.said + "\"", ui.boxes.length === 3 && ui.boxes.every((x) => !x.checked) && ui.inRows === 0 && ui.text === "🏆 Winning shots" &&
+      /winning shot \[player\] vs \[player\]-\[game\]-\[score\]/.test(ui.title) && ui.color === GREEN && ui.disabled && ui.said === "Check the recordings to get their winning shots", ui);
+    await page.evaluate((sid) => document.querySelector('#viewer .cv-sess-box[data-id="' + sid + '"]').click(), id);
+    const one = await page.evaluate((sid) => ({ said: document.querySelector("#viewer .cv-sess-picked").textContent, disabled: document.querySelector("#viewer .cv-sess-group .cv-wins").disabled, green: document.querySelector('#viewer .cv-sess-box[data-id="' + sid + '"]').closest(".cv-session").classList.contains("picked") }), id);
+    check("one checked: \"" + one.said + "\", 🏆 ready, the recording's edge green", one.said === "Checked: 1 of 3" && !one.disabled && one.green, one);
 
     const said = await press(id);
-    check("🏆 pressed: \"" + said + "\"", /^🏆 1 winning shots named again, with the race score and the time\. 🏆 3 winning shots - green in the list, and in .*Clips\.$/.test(said), said);
+    check("🏆 pressed: \"" + said + "\" - the 3 checked", /^🏆 1 winning shots named again, with the race score and the time\. 🏆 3 winning shots - green in the list, and in .*Clips\. ☑ All 3 checked, in the order they happened: 🎞 One video makes them one movie\.$/.test(said), said);
     const cues = (await (await fetch(BASE + "api/rec/cues")).json()).cues.filter((c) => c.kind === "win").sort((a, b) => a.winAt - b.winAt);
     const wins = [g1, g2, g3].map((g) => Date.parse(g.ts));
     const want = ["winning shot Luc vs Bob-8-Ball-3-2-", "winning shot Bob vs Luc-8-Ball-3-3-", "winning shot Luc vs Bob-8-Ball-4-3-"].map((n, i) => n + stamp(wins[i]));
@@ -209,7 +245,7 @@ const GREEN = "rgb(79, 209, 139)";
 
     const again = await press(id);
     const count = (await (await fetch(BASE + "api/rec/cues")).json()).cues.filter((c) => c.kind === "win").length;
-    check("pressed again: \"" + again + "\", still " + count, /^🏆 This recording's 3 winning shots are already in the list \(in green\), and in .+\/Clips\.$/.test(again) && count === 3, again);
+    check("pressed again: \"" + again + "\", still " + count, /^🏆 This recording's 3 winning shots are already in the list \(in green\), and in .+\/Clips\. ☑ All 3 checked, /.test(again) && count === 3, again);
 
     // one named with a score since put right ("...-1-0-<time>" - 2026-11-26, a team race now counted
     // per pair), one named by hand: the first named again, its clip with it; the other kept
@@ -414,7 +450,7 @@ const GREEN = "rgb(79, 209, 139)";
     let spanned = await winCues();
     const at = (c) => [c.startedAt - s0, c.endedAt - s0];
     check("start 30 s before, stop 5 s before (kept " + w.kept + "), 🏆 again: \"" + recut + "\" - " + JSON.stringify(spanned.map(at)) + ": the one moved by hand kept, Bob's 25 s ending 2 s after its ball (82 s in)",
-      JSON.stringify(JSON.parse(w.kept || "{}")) === JSON.stringify({ from: 30, to: 5, after: false, ball: true, tail: 2 }) && /^🏆 2 winning shots cut again, with the new start and stop\. 🏆 3 winning shots - green in the list, and in .+Clips\.$/.test(recut) &&
+      JSON.stringify(JSON.parse(w.kept || "{}")) === JSON.stringify({ from: 30, to: 5, after: false, ball: true, tail: 2 }) && /^🏆 2 winning shots cut again, with the new start and stop\. 🏆 3 winning shots - green in the list, and in .+Clips\. ☑ All 3 checked, /.test(recut) &&
       JSON.stringify(spanned.map(at)) === JSON.stringify([[wins[0] - 20000 - s0, wins[0] + 5000 - s0], [59000, 84000], [wins[2] - 30000 - s0, wins[2] - 5000 - s0]]) && spanned[2].autoStart === spanned[2].startedAt && spanned[2].autoEnd === spanned[2].endedAt, { recut, spanned });
     let lens = spanned.map(clipLen);
     check("...their clips cut again: " + lens.map((x) => x && x.toFixed(1)).join(", ") + " s", lens[1] !== null && Math.abs(lens[1] - 25) <= 1.5 && lens[2] !== null && Math.abs(lens[2] - 25) <= 1.5 && spanned.every((c) => c.clip === c.name + ".mp4"), { lens, spanned });
@@ -455,13 +491,53 @@ const GREEN = "rgb(79, 209, 139)";
     });
     let small = await compactLook();
     check("the recording page's short list: the newest 12 of 17, \"" + small.more + "\" - no winning shot among them", small.rows.length === 12 && small.rows.every((r) => !/^🏆/.test(r)) && small.more === "The newest 12 of 17 cues. Show all 17", small);
-    await page.evaluate((sid) => [...document.querySelectorAll("#compact-box .cv-session")].find((x) => x.textContent.indexOf(sid) !== -1).querySelector(".cv-wins").click(), id);
-    for (let i = 0; i < 40; i++) { small = await compactLook(); if (/already/.test(small.status)) break; await sleep(250); }
+    await checkOnly("#compact-box", [id]);
+    for (let i = 0; i < 40; i++) { small = await compactLook(); if (/checked, in the order/.test(small.status)) break; await sleep(250); }
     check("🏆 there: the day's 3 winning shots, all of them, the oldest first", /already in the list/.test(small.status) && JSON.stringify(small.rows) === JSON.stringify(want.map((n) => "🏆 " + n)) && !small.more && /the day's 3 winning shots/.test(small.filter || ""), small);
-    await page.evaluate(() => document.querySelector("#compact-box .cv-pick-all").click());
-    await sleep(200);
-    small = await compactLook();
-    check("☑ All checks those 3: \"" + small.picked + "\"", small.picked === "3 checked", small);
+    const allBox = await page.evaluate(() => document.querySelector("#compact-box .cv-pick-all").checked);
+    check("...those 3 checked already, ☑ All with them: \"" + small.picked + "\"", small.picked === "3 checked" && allBox, small);
+
+    // 🏆 the three recordings at once: the late one's two games (Kim v Jo, 9-Ball) scored now; short
+    // clips (4 s before each win to 1 s after) and a plain One video (no score cards), to be quick
+    const g4 = game(l0 + 30000, "Kim", "Jo", { gameLabel: "9-Ball", gameType: "9ball", raceTarget: 3, raceTally: { Kim: 1, Jo: 0 } });
+    const g5 = game(l0 + 70000, "Jo", "Kim", { gameLabel: "9-Ball", gameType: "9ball", raceTarget: 3, raceTally: { Jo: 1, Kim: 1 } });
+    await page.evaluate((st) => {
+      localStorage.setItem("poolMasterCounter.state.v2", JSON.stringify({ players: [], gameHistory: st }));
+      localStorage.setItem("pmc-win-clip", JSON.stringify({ from: 4, to: 1, after: true, ball: true, tail: 2 }));
+      localStorage.setItem("pmc-one-video", JSON.stringify({ cards: false, captions: true, qscores: false, fade: 0, cardSecs: 3, debug: false, scenes3d: false }));
+      localStorage.setItem("pmc-day-kinds", JSON.stringify({ wins: true, clicked: false }));
+    }, [g5, g4, g3, g2]);
+    await page.reload({ waitUntil: "networkidle2" });
+    await sleep(1200);
+    await page.evaluate(() => document.querySelector("#viewer .cv-sess-all").click());
+    await sleep(150);
+    const allOn = await page.evaluate(() => ({ said: document.querySelector("#viewer .cv-sess-picked").textContent, boxes: [...document.querySelectorAll("#viewer .cv-sess-box")].map((b) => b.checked) }));
+    scanBars.length = 0;
+    const many = await press(null);
+    const manyWant = "🏆 5 winning shots from 3 recordings - green in the list, and in ";
+    check("☑ All (\"" + allOn.said + "\"), 🏆 once: \"" + many + "\"", allOn.said === "Checked: 3 of 3" && allOn.boxes.length === 3 && allOn.boxes.every(Boolean) &&
+      many.indexOf("🏆 2 winning shots cut again, with the new start and stop. " + manyWant) === 0 && /Clips\. No game was won while /.test(many) &&
+      many.slice(-(" ran. ☑ All 5 checked, in the order they happened: 🎞 One video makes them one movie.".length + emptyId.length)) === emptyId + " ran. ☑ All 5 checked, in the order they happened: 🎞 One video makes them one movie.", { allOn, many });
+    const mb = scanBars.map((x) => x.bar), mSubs = [...new Set(scanBars.map((x) => x.sub))];
+    check("🔍 one bar for the three: " + JSON.stringify(mSubs.slice(0, 8)), mb.every((b, k) => k === 0 || b >= mb[k - 1]) && mSubs.some((t) => /^Win [45] of 5 · \d+% · recording 3 of 3/.test(t)) && mSubs.every((t) => /^Win [1-5] of 5 · \d+% · recording [23] of 3/.test(t)), scanBars.slice(-6));
+    const all5 = (await (await fetch(BASE + "api/rec/cues")).json()).cues.filter((c) => c.kind === "win").sort((a, b) => a.winAt - b.winAt);
+    const rows5 = await listed(), picked5 = await page.evaluate(() => document.querySelector("#viewer .cv-picked").textContent);
+    const lens5 = all5.map((c) => { const f = c.clip && path.join(ROOT, "Clips", c.clip); return f && fs.existsSync(f) ? +execFileSync(FFPROBE, ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", f]).toString().trim() : null; });
+    check("one list, the order they were won across the recordings: " + rows5.rows.join(" | ") + " - \"" + picked5 + "\"", rows5.rows.length === 5 && JSON.stringify(rows5.rows.slice(0, 3)) === JSON.stringify(want.map((n) => "🏆 " + n)) &&
+      rows5.rows[3].indexOf("🏆 winning shot Kim vs Jo-9-Ball-1-0-") === 0 && rows5.rows[4].indexOf("🏆 winning shot Jo vs Kim-9-Ball-1-1-") === 0 && JSON.stringify(rows5.rows) === JSON.stringify(all5.map((c) => "🏆 " + c.name)) &&
+      JSON.stringify(all5.map((c) => c.session)) === JSON.stringify([id, id, id, lateId, lateId]) && /the day's 5 winning shots/.test(rows5.filter || "") && picked5 === "5 checked", { rows5, picked5, all5 });
+    // (the first: moved by hand before - kept so, 25 s, its clip as it was cut; Bob's: 5 s ending 2 s after
+    // its ball, 82 s in)
+    check("...each cut, 4 s before its win to 1 s after - the one moved by hand kept, Bob's ending 2 s after its ball (" + lens5.map((x) => x && x.toFixed(1)).join(", ") + " s)",
+      all5[0].endedAt - all5[0].startedAt === 25000 && all5[1].endedAt === s0 + 84000 && all5.slice(1).every((c) => c.endedAt - c.startedAt === 5000) && lens5[0] !== null && lens5.slice(1).every((x) => x !== null && x >= 4.5 && x <= 6.6), { lens5, spans: all5.map((c) => [c.startedAt - c.winAt, c.endedAt - c.winAt]) });
+    reelBody = null;
+    await page.evaluate(() => document.querySelector('#viewer .cv-group [data-g="one"]').click());
+    let movie = "";
+    for (let i = 0; i < 720; i++) { movie = await page.evaluate(() => document.querySelector("#viewer .cv-status").textContent); if (/^🎞 (One video:|Couldn't)/.test(movie)) break; await sleep(250); }
+    const movieFile = (/\(([^()]+\.mp4)\)\.$/.exec(movie) || [])[1], moviePath = movieFile && path.join(ROOT, "Highlights", movieFile);
+    const movieLen = moviePath && fs.existsSync(moviePath) ? +execFileSync(FFPROBE, ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", moviePath]).toString().trim() : null;
+    check("🎞 One video of the 5: one movie, in that order - \"" + movie + "\", " + (movieLen && movieLen.toFixed(1)) + " s", reelBody && reelBody.clips.length === 5 && JSON.stringify(reelBody.clips.map((c) => c.from)) === JSON.stringify(all5.map((c) => c.startedAt)) &&
+      /^🎞 One video: 5 clips, 0:45 - downloaded, and kept in .+Highlights \(Winning shots .+\.mp4\)\.$/.test(movie) && movieLen !== null && Math.abs(movieLen - 45) <= 2, { movie, movieLen, clips: reelBody && reelBody.clips.map((c) => [c.from, c.to]) });
 
     const rec = await (await fetch(BASE + "record.html")).text();
     check("record.html loads it too", /js\/lib\/night-timeline\.js/.test(rec) && /js\/lib\/winning-shots\.js/.test(rec) && /js\/big-store\.js/.test(rec) && rec.indexOf("winning-shots.js") < rec.indexOf("cue-viewer.js"));
