@@ -5,6 +5,9 @@
 // ✏️ The take kept in a box to edit (2026-12-21, the owner: "i need to be able to edit the AI commentary and add it to
 // the sms or email"): an edit kept for the day, "✏️ edited", 📋 Copy going by it; 📎 Add it to the report's email and
 // text - off at first (the 👁 preview's 📧 · 📱 · 📤 message without it), on: the edited take after the report, kept.
+// 🌱 Coach (2026-12-28, the owner: "celebrate the winners but also look back in history and cheer the improvements made
+// by the losers"): the players' own past nights go along with it (two earlier nights, Sam 0-9 against Alex), the other
+// tones without them.
 // usage: node tests/probe_ai_take.js http://localhost:4337/
 const puppeteer = require("puppeteer-core");
 const EXE = "/Users/lucmartin/.cache/puppeteer/chrome/mac_arm-154.0.8037.57/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
@@ -58,6 +61,28 @@ function sse(text, stopReason) {
 
   await page.goto(BASE + "manifest.json");
   await page.evaluate(() => { localStorage.clear(); localStorage.setItem("poolMasterCounter.onboardingSeen.v1", "1"); localStorage.setItem("poolMasterCounter.migratedFromRepo.v1", "1"); });
+  // (🌱 two earlier nights, 20 and 10 days back: Alex beat Sam 5-0, then 4-0)
+  const PAST = await page.evaluate(() => {
+    const out = {}, now = new Date();
+    const dayOf = (ago) => { const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ago); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+    const add = (name, ts, won, opp) => {
+      const log = (out[name] = out[name] || { name, sessions: [] });
+      const day = dayOf(Math.round((now - ts) / 86400000));
+      let s = log.sessions.find((x) => x.date === day);
+      if (!s) log.sessions.push((s = { date: day, wins: 0, gamesWon: [], opponents: [], games: [] }));
+      s.games.push({ ts: new Date(ts).toISOString(), gameType: "8ball", gameLabel: "8-Ball", target: 1, unit: "rack", result: won ? "won" : "lost", winnerNames: [won ? name : opp], opponentNames: [opp], teammateNames: [], isTeam: false });
+      if (won) s.wins += 1;
+    };
+    [[20, 5], [10, 4]].forEach(([ago, racks]) => {
+      for (let i = 0; i < racks; i++) {
+        const t = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ago, 20, 0).getTime() + i * 600000;
+        add("Alex", t, true, "Sam");
+        add("Sam", t, false, "Alex");
+      }
+    });
+    localStorage.setItem("poolMasterCounter.playerStats.v1", JSON.stringify(out));
+    return { first: dayOf(20) };
+  });
   await page.goto(BASE, { waitUntil: "networkidle2" });
   await sleep(800);
   // a short night: Alex 2, Sam 1
@@ -196,6 +221,30 @@ function sse(text, stopReason) {
   const user2 = ((calls[1] || { body: {} }).body.messages || [{}])[0].content || "";
   check("😏 Trash talk asks for a roast (about the pool only), and the tone is remembered", /roasts everyone/.test(user2) && /pool only/.test(user2) && /Trash talk/.test(b.status) && (await page.evaluate(() => localStorage.getItem("poolMasterCounter.aiTakeTone.v1"))) === "banter", { status: b.status });
 
+  check("...📰 and 😏 go without the players' past", !/history before this night/.test(user) && !/history before this night/.test(user2));
+
+  // 🌱 Coach: the winner celebrated, the others' progress cheered - with each player's past nights to find it in
+  const toneNames = await page.evaluate(() => [...document.querySelectorAll("#ai-take-tone-select option")].map((o) => o.textContent));
+  check("the tones: " + toneNames.join(" · "), toneNames.join("|") === "📰 Sportswriter|🌱 Coach|😏 Trash talk", toneNames);
+  await page.select("#ai-take-tone-select", "coach");
+  await page.click("#btn-ai-take");
+  b = await waitFor((x) => x.actionsShown && calls.length === 3);
+  const user3 = ((calls[2] || { body: {} }).body.messages || [{}])[0].content || "";
+  const past = user3.split("Each player's history before this night")[1] || "";
+  const samLine = (past.match(/\n- Sam: [^\n]*/) || [""])[0];
+  const alexLine = (past.match(/\n- Alex: [^\n]*/) || [""])[0];
+  check("🌱 Coach asks to celebrate the winners and cheer the others' progress, from their history", /encouraging coach/.test(user3) && /Celebrate the night's winners first/.test(user3) && /look back through their history below and cheer the real progress/.test(user3) && /no pity and no empty praise/.test(user3), user3.slice(-900));
+  check("...each player's past goes with it - Sam: " + samLine.trim(), samLine.includes("Sam: 2 nights before this one, the first on " + PAST.first) && samLine.includes("on all of them 0-9 (0%)") && samLine.includes("this night 1-2 (33%)") && samLine.includes("most games won in a night before: 0 (this night: 1)") && samLine.includes("against Alex: this night 1-2, before 0-9 (a first win over Alex)"), past);
+  check("...and Alex: " + alexLine.trim(), alexLine.includes("on all of them 9-0 (100%)") && alexLine.includes("this night 2-1 (67%)") && alexLine.includes("against Sam: this night 2-1, before 9-0") && !alexLine.includes("first win"), alexLine);
+  check("...the history before the tone and the language, at the end", user3.indexOf("Each player's history") < user3.indexOf("encouraging coach") && /Write the take in English\.$/.test(user3));
+  const kept3 = await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem("poolMasterCounter.aiTakes.v1") || "{}"))[0]);
+  check("...“🌱 Coach” in its line, kept with the take, the tone remembered", /🌱 Coach/.test(b.status) && kept3 && kept3.tone === "coach" && (await page.evaluate(() => localStorage.getItem("poolMasterCounter.aiTakeTone.v1"))) === "coach", { status: b.status, tone: kept3 && kept3.tone });
+  await page.reload({ waitUntil: "networkidle2" });
+  await sleep(900);
+  await openPanel();
+  await sleep(400);
+  check("...still 🌱 Coach after a reload", (await page.evaluate(() => document.getElementById("ai-take-tone-select").value)) === "coach" && /🌱 Coach/.test((await box()).status));
+
   // errors
   mode = "noCredit";
   await page.click("#btn-ai-take");
@@ -223,7 +272,7 @@ function sse(text, stopReason) {
   let raw = null;
   for (let i = 0; i < 30 && !raw; i++) { await sleep(200); raw = await page.evaluate(() => window.__lastExport); }
   const settings = raw ? (JSON.parse(raw).settings || {}) : {};
-  check("a backup has the takes and the tone, never the key", !!raw && !raw.includes(KEY) && !raw.includes("anthropicApiKey") && !!settings["poolMasterCounter.aiTakes.v1"] && settings["poolMasterCounter.aiTakeTone.v1"] === "banter", { got: !!raw, keys: Object.keys(settings).filter((k) => /ai|nthropic/i.test(k)) });
+  check("a backup has the takes and the tone, never the key", !!raw && !raw.includes(KEY) && !raw.includes("anthropicApiKey") && !!settings["poolMasterCounter.aiTakes.v1"] && settings["poolMasterCounter.aiTakeTone.v1"] === "coach", { got: !!raw, keys: Object.keys(settings).filter((k) => /ai|nthropic/i.test(k)) });
 
   // remove the key
   await page.evaluate(() => { const k = document.getElementById("ai-take-key"); if (k.classList.contains("hidden")) document.getElementById("btn-ai-take-key").click(); });

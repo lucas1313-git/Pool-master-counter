@@ -983,7 +983,9 @@ Not part of the app - helpers for testing and for running this machine's own cop
 - **probe_ai_take.js** — 🤖 the AI take (Claude's API answered in the page, never called): the key box, a take written
   and kept for its day, 📋 Copy / 📤 Share, the tone, the errors, the key never in a backup; ✏️ the take in a box to edit
   - kept as typed, "✏️ edited"; 📎 Add it to the report's email and text - off, then on: the edited take after the
-  report in the 👁 preview's 📧 · 📱 · 📤 message, kept over a reload (2026-12-21). Needs a file server for the repo:
+  report in the 👁 preview's 📧 · 📱 · 📤 message, kept over a reload (2026-12-21); 🌱 Coach - the winners celebrated,
+  the others' progress cheered: each player's past nights go with it (two earlier nights seeded, Sam 0-9 against Alex,
+  then a first win), 📰 and 😏 without them, the tone kept (2026-12-28). Needs a file server for the repo:
   `node tests/probe_ai_take.js http://localhost:<port>/`.
 - **probe_merge_safety.js** — 🔀 safe player merges on 🛠 Manage Clubs (2026-12-09, the signed-in night test: a manager
   merged the owner's player into his own), against the real accounts backend on 5800 (MERGE_PORT, 5800-5819): the

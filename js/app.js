@@ -18960,8 +18960,12 @@
   var AI_TAKE_LANGUAGES = { english: "English", french: "French", spanish: "Spanish", cantonese: "Cantonese, in Traditional Chinese characters", tagalog: "Tagalog" };
   var AI_TAKE_TONES = {
     sportswriter: "Write it like a local sports columnist: lively, warm, a bit dramatic, never mean.",
-    banter: "Write it like the friend at the bar who roasts everyone: cheeky trash talk and playful jabs about the pool only (never looks, bodies, jobs or anything personal), affectionate underneath."
+    banter: "Write it like the friend at the bar who roasts everyone: cheeky trash talk and playful jabs about the pool only (never looks, bodies, jobs or anything personal), affectionate underneath.",
+    // (🌱 2026-12-28, the owner: "celebrate the winners but also look back in history and cheer the improvements made
+    // by the losers" - with each player's own past (aiTakeHistoryLines) to find them in)
+    coach: "Write it like an encouraging coach who loves this crowd. Celebrate the night's winners first, and properly. Then go through everyone else, above all those who lost more than they won: look back through their history below and cheer the real progress it shows - a better win rate than their usual or than lately, a rating climbing over the last month or three, a personal best matched or beaten, a first win (or a better record) against someone who used to beat them, a first race won. Say the numbers that prove it (\"up 35 points in a month\", \"a first win over Bob in 10 tries\"). Where someone's history shows no progress yet, cheer something true from this night instead - a win, a run, a close race, showing up night after night - with no pity and no empty praise. Upbeat and warm, never sugary, never a dig at anyone. This tone can run to 280 words, so that everyone gets their moment."
   };
+  var AI_TAKE_TONE_WORDS = { sportswriter: "aiTake.toneSportswriter", coach: "aiTake.toneCoach", banter: "aiTake.toneBanter" };
   var AI_TAKE_SYSTEM = [
     "You write a short take on one night of pool at a bar, for the regulars who played. You get the night's results from the scorekeeping app Pool Master Counter.",
     "",
@@ -18997,7 +19001,8 @@
   }
   function loadAiTakeTone() {
     try {
-      return localStorage.getItem(AI_TAKE_TONE_KEY) === "banter" ? "banter" : "sportswriter";
+      var tone = localStorage.getItem(AI_TAKE_TONE_KEY);
+      return Object.prototype.hasOwnProperty.call(AI_TAKE_TONES, tone) ? tone : "sportswriter";
     } catch (e) {
       return "sportswriter";
     }
@@ -19093,12 +19098,97 @@
         lines.push("- " + entry.dateStr + ": " + entry.players.map(function (p) { return p.name + " " + p.wins + "-" + p.losses; }).join(", "));
       });
     }
+    if (tone === "coach") {
+      var past = [];
+      try { past = aiTakeHistoryLines(dateStr, data); } catch (e) { console.warn("[AI take] history", e); }
+      if (past.length) lines.push("", "Each player's history before this night, from this device's records (won-lost; ratings Elo style):");
+      past.forEach(function (line) { lines.push(line); });
+    }
     lines.push("", AI_TAKE_TONES[tone] || AI_TAKE_TONES.sportswriter, "Write the take in " + (AI_TAKE_LANGUAGES[activeLanguageCode] || "English") + ".");
     return lines.join("\n");
   }
 
+  // 🌱 Coach: each player's own past before the night, from this device's records (historyData - the 📈 History
+  // page's): their nights, their win rate then and lately, their rating over the last month and three, the bests the
+  // night matched or beat, the players they had seldom or never beaten, a first race. One line each.
+  function aiTakeHistoryLines(dateStr, data) {
+    var h = historyData();
+    var end = historyNightEnd(dateStr);
+    var start = end - 86400000;
+    var DAY_MS = 86400000;
+    var byLower = {};
+    h.names.forEach(function (n) { byLower[n.toLowerCase()] = n; });
+    var wl = function (w, l) { return w + "-" + l + (w + l ? " (" + Math.round((100 * w) / (w + l)) + "%)" : ""); };
+    var signed = function (n) { return n > 0 ? "+" + n : String(n); };
+    var lines = [];
+    data.players.forEach(function (p) {
+      var name = byLower[String(p.name).toLowerCase()];
+      var per = (name && h.nightly[name]) || {};
+      var before = Object.keys(per).filter(function (d) { return d < dateStr; }).sort();
+      if (!before.length) {
+        lines.push("- " + p.name + ": no earlier nights in this device's records (new, or played elsewhere)");
+        return;
+      }
+      var night = per[dateStr] || { vs: {}, run: 0, races: 0, upset: null };
+      var sum = function (days, key) { return days.reduce(function (n, d) { return n + (per[d][key] || 0); }, 0); };
+      var best = function (key) { return Math.max.apply(null, before.map(function (d) { return per[d][key] || 0; })); };
+      var facts = [before.length + (before.length === 1 ? " night" : " nights") + " before this one, the first on " + before[0]];
+      facts.push("on all of them " + wl(sum(before, "won"), sum(before, "lost")));
+      if (before.length > 5) facts.push("on their last 5 " + wl(sum(before.slice(-5), "won"), sum(before.slice(-5), "lost")));
+      facts.push("this night " + wl(p.wins, p.losses));
+      // (the rating as it stood just before a moment: null before their first rated game kept)
+      var tl = leaderboardRatingTimeline(h.ctx, name);
+      var ratingBefore = function (t) {
+        var r = null;
+        for (var i = 0; i < tl.points.length && tl.points[i].t < t; i++) r = tl.points[i].rating;
+        return r;
+      };
+      var after = ratingBefore(end);
+      if (after != null) {
+        var moves = [];
+        [[30, "over the last 30 days"], [90, "over the last 90 days"]].forEach(function (m) {
+          var was = ratingBefore(start - m[0] * DAY_MS);
+          if (was != null) moves.push(signed(Math.round(after - was)) + " " + m[1]);
+        });
+        if (!moves.length && !tl.before) moves.push(signed(Math.round(after - DEFAULT_RATING)) + " since they started at " + DEFAULT_RATING);
+        if (moves.length) facts.push("rating " + moves.join(", "));
+        var high = null;
+        var low = null;
+        tl.points.forEach(function (pt) {
+          if (pt.t >= start) return;
+          if (high == null || pt.rating > high) high = pt.rating;
+          if (!low || pt.rating < low.rating) low = pt;
+        });
+        if (high != null && after > high) facts.push("their highest rating yet, after this night");
+        // (climbing back: how far above their lowest they are now - not their very first rated game, where everyone starts)
+        if (low && low !== tl.points[0] && after - low.rating >= 10) facts.push(Math.round(after - low.rating) + " points above their lowest rating, on " + localDateStrFromTs(low.t));
+      }
+      facts.push("most games won in a night before: " + best("won") + " (this night: " + p.wins + ")");
+      if (night.run > 1) facts.push("most wins in a row in a night before: " + best("run") + " (this night: " + night.run + ")");
+      // (one on one, against the players they met that night and had met before)
+      Object.keys(night.vs || {}).forEach(function (opp) {
+        var was = { won: 0, lost: 0 };
+        before.forEach(function (d) {
+          var v = per[d].vs && per[d].vs[opp];
+          if (v) {
+            was.won += v.won;
+            was.lost += v.lost;
+          }
+        });
+        if (!was.won && !was.lost) return;
+        var now = night.vs[opp];
+        facts.push("against " + opp + ": this night " + now.won + "-" + now.lost + ", before " + was.won + "-" + was.lost + (now.won && !was.won ? " (a first win over " + opp + ")" : ""));
+      });
+      var racesBefore = sum(before, "races");
+      if (night.races) facts.push(night.races + (night.races === 1 ? " race" : " races") + " won this night" + (racesBefore ? ", " + racesBefore + " before" : ", their first on record"));
+      if (night.upset) facts.push("beat " + night.upset.other + ", rated higher as the night began (" + night.upset.mine + " against " + night.upset.theirs + ")");
+      lines.push("- " + p.name + ": " + facts.join("; "));
+    });
+    return lines;
+  }
+
   function aiTakeStatusLine(take) {
-    var tone = take.tone === "banter" ? T("aiTake.toneBanter") : T("aiTake.toneSportswriter");
+    var tone = T(AI_TAKE_TONE_WORDS[take.tone] || AI_TAKE_TONE_WORDS.sportswriter);
     return T("aiTake.writtenAt", { when: formatTimestamp(take.at, true), tone: tone }) + (take.edited ? " · " + T("aiTake.edited") : "");
   }
 
