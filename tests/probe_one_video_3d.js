@@ -167,7 +167,7 @@ const frame = (f, t, name) => { if (OUT) execFileSync(FF, ["-v", "error", "-y", 
       let said = "";
       const began = Date.now();
       for (let i = 0; i < 1200; i++) {
-        const st = await page.evaluate(() => { const el = document.querySelector(".cv-status"), bar = el.querySelector(".cv-prog-bar"), sub = el.querySelector(".cv-prog-sub"), txt = el.querySelector(".cv-prog-text");
+        const st = await page.evaluate(() => { const el = document.querySelector('.cv-status[data-sec="after"]'), bar = el.querySelector(".cv-prog-bar"), sub = el.querySelector(".cv-prog-sub"), txt = el.querySelector(".cv-prog-text");
           return { text: el.textContent, bar: bar ? parseFloat(bar.style.width) : null, sub: sub && sub.textContent, words: txt && txt.textContent, hidden: document.visibilityState }; });
         said = st.text;
         if (st.words) seen.push(st);

@@ -301,7 +301,7 @@ function makeY4m(file) {
   const sessAfter = (await (await fetch(BASE + "api/rec/sessions")).json()).sessions.map((x) => x.id);
   check("🗑 Delete on a recording: asks first, then it goes to the Trash (with its parts)", sAsk === "Delete this recording?" && sStill && !fs.existsSync(path.join(ROOT, s.id)) && trashed.includes("Pool Master Counter " + s.id) && fs.existsSync(path.join(TRASH, "Pool Master Counter " + s.id, parts[0].file)) && !sessAfter.includes(s.id), { sAsk, sStill, trashed, sessAfter });
   check("...its cues with it, the exported clip kept", leftCues.length === 0 && fs.existsSync(path.join(ROOT, "Clips", stored.clip)), { left: leftCues.length });
-  const shown = await cp.evaluate(() => ({ rows: document.querySelectorAll(".cv-rows tr[data-id]").length, sess: document.querySelectorAll(".cv-session").length, status: document.querySelector(".cv-status").textContent }));
+  const shown = await cp.evaluate(() => ({ rows: document.querySelectorAll(".cv-rows tr[data-id]").length, sess: document.querySelectorAll(".cv-session").length, status: document.querySelector('.cv-status[data-sec="after"]').textContent }));
   check("...and the page shows it gone", shown.rows === 0 && shown.sess === 0 && /in the Trash/.test(shown.status), shown);
 
   check("no page errors", errors.length === 0, errors);

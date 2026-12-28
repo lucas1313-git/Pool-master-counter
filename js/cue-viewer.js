@@ -24,6 +24,11 @@
 // so far - never its winner) - drawn frame by frame here, joined in on the
 // computer (see scenesFor).
 //
+// 🎯 Review shots and 🏁 After the game (2026-12-28): the viewer in two sections that fold (js/fold-sections.js) -
+// the player, ⏮ 5 s before the camera's last shot, ⏪ back X s, its speed, the whole recording and the cue being set
+// right; then 🏆 the recordings' winning shots, the checked cues exported or made 🎞 one video with its 🎵 music, the
+// list and the daily folders. Each says what came of what was done in it on its own line.
+//
 // PMCCueViewer.mount(container, { compact, sessions, onDelete(cueId) }) ->
 // { refresh, select(id), state() }. A cue (🗑 on its row) and a whole
 // recording (🗑 on its timeline - to the Trash, with its cues) can be
@@ -206,6 +211,18 @@
     ".cv .cv-speed button { min-height: 36px; min-width: 48px; }",
     ".cv .cv-speed button.on { background: var(--accent, #e8b923); border-color: var(--accent, #e8b923); color: #1a0d0d; font-weight: 800; }",
     ".cv .cv-speed .cv-rate { font-weight: 800; margin-left: 6px; }",
+    // ⏮ the last shot and ⏪ back X s, at the top of 🎯 Review shots
+    ".cv .cv-jump { margin: 0 0 10px; gap: 8px 10px; }",
+    ".cv .cv-jump button { min-height: 48px; font-size: 1.05rem; }",
+    ".cv .cv-back { display: inline-flex; align-items: center; gap: 6px; }",
+    ".cv .cv-back input { font: inherit; width: 4.5em; min-height: 44px; background: #120606; color: inherit; border: 1px solid var(--border, #4a1e1e); border-radius: 8px; padding: 4px 8px; }",
+    ".cv .cv-review-empty { margin: 4px 2px; }",
+    // (the recording page's selects fill their row: here, as wide as what they say)
+    ".cv select { width: auto; max-width: 100%; }",
+    // (a folder's path, one long word: wrapped on a phone)
+    ".cv .cv-folders-box, .cv .cv-sessions { overflow-wrap: anywhere; }",
+    ".cv .cv-review-empty[hidden] { display: none; }",
+    ".cv .cv-sec:first-child { margin-top: 14px; }",
     // ⏪ the whole recording, start to now
     ".cv .cv-whole { margin: 10px 0 4px; padding: 8px 10px; border: 1px solid var(--border, #4a1e1e); border-radius: 12px; }",
     ".cv .cv-whole-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }",
@@ -241,6 +258,9 @@
     "}"
   ].join("\n");
 
+  // (the sections' bars: js/fold-sections.js folds them - its chevron)
+  var CHEVRON = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>';
+
   // (each viewer's own radio buttons - two on one page don't share them)
   var mounts = 0;
   function mount(root, opts) {
@@ -253,7 +273,24 @@
     }
     root.classList.add("cv");
     root.innerHTML =
+      // 🎯 Review shots (2026-12-28, the owner: "a section called review shots so it is clear that we keep recording while
+      // we review shots"): the player, ⏮ the last shot and ⏪ back X s, its speed, the whole recording, the cue being set right
+      '<section class="fold-sec cv-sec" data-sec="review" data-fold="cv-review">' +
+      '<button type="button" class="fold-bar"><span class="fold-text"><span class="fold-title"><span data-i18n="rec.reviewTitle">' + esc(tr("rec.reviewTitle", "🎯 Review shots")) + '</span> <small class="fold-note cv-keeps" hidden data-i18n="rec.reviewNote">' + esc(tr("rec.reviewNote", "(will keep recording)")) + '</small></span>' +
+      '<span class="fold-sum" data-i18n="rec.reviewSummary">' + esc(tr("rec.reviewSummary", "⏮ The last shot · ⏪ Back in time · 🐢 Slow motion · ⭐ Cues set right")) + '</span></span><span class="fold-chev" aria-hidden="true">' + CHEVRON + '</span></button>' +
+      '<div class="fold-body">' +
+      // ⏮ 5 s before the camera's last shot, ⏪ back as many seconds as asked (see lastShot, backBy)
+      '<div class="cv-row cv-jump" hidden>' +
+      '<button data-j="last-shot" class="primary cv-lastshot" data-i18n="rec.lastShot" data-i18n-title="rec.lastShotTitle" title="' + esc(tr("rec.lastShotTitle", "The camera's shots (📷 the camera page watching the table): from 5 s before the player got down on the last one - again for the one before")) + '">' + esc(tr("rec.lastShot", "⏮ 5 s before the last shot")) + '</button>' +
+      '<span class="cv-back"><button data-j="back" data-i18n="rec.backBy" data-i18n-title="rec.backTitle" title="' + esc(tr("rec.backTitle", "Back this many seconds from where it plays (from now when nothing plays) - for a doubtful shot")) + '">' + esc(tr("rec.backBy", "⏪ Back")) + '</button>' +
+      '<input type="number" class="cv-back-secs" min="1" max="3600" step="1" inputmode="numeric" data-i18n-aria-label="rec.backSecsAria" aria-label="' + esc(tr("rec.backSecsAria", "Seconds to go back")) + '"> ' + esc(tr("rec.secondsUnit", "s")) + '</span></div>' +
+      '<p class="dim cv-review-empty" data-i18n="rec.reviewEmpty">' + esc(tr("rec.reviewEmpty", "Nothing recorded yet: start recording, and the shots are here to go back to while it goes on.")) + '</p>' +
       '<video class="cv-video" controls playsinline></video>' +
+      // 🐢 slow motion, to look at a foul: the speed, and a frame at a time (keys , and .)
+      '<div class="cv-speed"><span class="dim">🐢 Speed</span>' +
+      '<button data-speed="1" class="on">1×</button><button data-speed="0.5">½×</button><button data-speed="0.25">¼×</button><button data-speed="0.125">⅛×</button>' +
+      '<button data-a="frame-back" title="One frame back (,)">◀ 1 frame</button><button data-a="pp" title="Play / pause (space)">⏯</button><button data-a="frame-fwd" title="One frame on (.)">1 frame ▶</button>' +
+      '<span class="cv-rate dim"></span></div>' +
       // ⏪ the whole recording - the one being recorded too: back to any moment, a cue added there
       '<div class="cv-whole" hidden>' +
       '<div class="cv-whole-head"><b data-i18n="rec.wholeTitle">⏪ The whole recording</b><span class="cv-whole-what dim"></span>' +
@@ -265,11 +302,6 @@
       '<button data-w="live" class="cv-golive" data-i18n="rec.goLive">🔴 Live</button><span class="cv-wat"></span>' +
       '<button data-a="new" class="primary cv-addcue" data-i18n="rec.addCueHere">＋ Add a cue here (N)</button></div>' +
       '</div>' +
-      // 🐢 slow motion, to look at a foul: the speed, and a frame at a time (keys , and .)
-      '<div class="cv-speed"><span class="dim">🐢 Speed</span>' +
-      '<button data-speed="1" class="on">1×</button><button data-speed="0.5">½×</button><button data-speed="0.25">¼×</button><button data-speed="0.125">⅛×</button>' +
-      '<button data-a="frame-back" title="One frame back (,)">◀ 1 frame</button><button data-a="pp" title="Play / pause (space)">⏯</button><button data-a="frame-fwd" title="One frame on (.)">1 frame ▶</button>' +
-      '<span class="cv-rate dim"></span></div>' +
       '<div class="cv-name"></div>' +
       '<div class="cv-edit" hidden>' +
       '  <div class="cv-line" title="Drag the yellow handles to set the start and the end; click to go there"><div class="cv-live" hidden></div><div class="cv-span"></div><div class="cv-handle" data-h="start"></div><div class="cv-handle" data-h="end"></div><div class="cv-head"></div></div>' +
@@ -283,9 +315,29 @@
       '    <button data-a="export" class="primary">⬇ Export</button><button data-a="rename">✎ Name</button><button data-a="delete">🗑</button>' +
       '  </div>' +
       '</div>' +
-      '<div class="cv-status"></div>' +
-      '<div class="cv-row" style="margin-top:8px"><span class="dim cv-info"></span></div>' +
-      '<input type="search" class="cv-search" placeholder="Find a cue - player, game, date...">' +
+      '<div class="cv-status" data-sec="review"></div>' +
+      '</div></section>' +
+      // 🏁 After the game (the owner: "the export functions should be in a section called 'After the game'"): 🏆 the
+      // recordings' winning shots, then the checked cues - ⬇ exported, 🎞 one video with its choices and 🎵 its music - and the list
+      '<section class="fold-sec cv-sec" data-sec="after" data-fold="cv-after">' +
+      '<button type="button" class="fold-bar"><span class="fold-text"><span class="fold-title" data-i18n="rec.afterTitle">' + esc(tr("rec.afterTitle", "🏁 After the game")) + '</span>' +
+      '<span class="fold-sum" data-i18n="rec.afterSummary">' + esc(tr("rec.afterSummary", "🏆 Winning shots · 🎞 One video · 🎵 Music · ⬇ Export")) + '</span></span><span class="fold-chev" aria-hidden="true">' + CHEVRON + '</span></button>' +
+      '<div class="fold-body">' +
+      (opts.sessions ? '<div class="cv-sessions"><b>Recordings</b>' +
+        // 🏆 the winning shots' start and stop (see winOpts)
+        '<div class="cv-win-opts" title="' + esc(tr("rec.winOptsTitle", "From the moment the win is entered on the scoreboard - entered at 4:05:00, start 25 s before, stop 5 s before: the clip is 4:04:35 to 4:04:55. 🏆 Winning shots again: the clips made with other numbers are cut again (not one you moved by hand).")) + '">' +
+        '<span>' + esc(tr("rec.winButton", "🏆 Winning shots")) + ':</span>' +
+        '<label>' + esc(tr("rec.winStart", "Start")) + ' <input type="number" class="cv-win-from" min="2" max="600" step="1"> ' + esc(tr("rec.winSecsBefore", "s before")) + '</label>' +
+        '<span>' + esc(tr("rec.winStop", "Stop")) + ':</span>' +
+        '<label title="' + esc(tr("rec.winBallTitle", "The recording looked at again, frame by frame: the last ball into a pocket before the win was entered, with a cue on the table before it - each clip ends this many seconds after it, as long a clip as the numbers make. Not found: after the balls last stopped rolling. Nothing seen rolling: by hand.")) + '"><input type="radio" class="cv-win-shot" name="cv-win-end-' + mountN + '"> ' + esc(tr("rec.winBallLead", "🔍")) +
+        ' <input type="number" class="cv-win-tail" min="0" max="30" step="0.5"> ' + esc(tr("rec.winBallAfter", "s after the ball that won it went in (found in the video)")) + '</label>' +
+        '<label><input type="radio" class="cv-win-hand" name="cv-win-end-' + mountN + '"> ' + esc(tr("rec.winByHand", "✋ by hand:")) + ' <input type="number" class="cv-win-to" min="0" max="120" step="1"> ' + esc(tr("rec.secondsUnit", "s")) +
+        ' <select class="cv-win-when"><option value="before">' + esc(tr("rec.winBefore", "before")) + '</option><option value="after">' + esc(tr("rec.winAfter", "after")) + '</option></select> ' + esc(tr("rec.winEntered", "the win is entered")) + '</label></div>' +
+        // 🏆 the checked recordings' winning shots, all of them in one go (see winningShots)
+        '<div class="cv-sess-group"><label><input type="checkbox" class="cv-sess-all"> ' + esc(tr("rec.sessAll", "All")) + '</label><span class="dim cv-sess-picked"></span>' +
+        '<button class="cv-wins" disabled title="' + esc(tr("rec.winCheckedTitle", "A clip of the winning shot of every game won during the checked recordings, in one list in the order they were won (their start and stop: the 🏆 numbers above): winning shot [player] vs [player]-[game]-[score]")) + '">' + esc(tr("rec.winButton", "🏆 Winning shots")) + "</button></div>" +
+        '<div class="cv-sess dim">Loading...</div></div>' : "") +
+      '<div class="cv-status" data-sec="after"></div>' +
       '<div class="cv-group"><label><input type="checkbox" class="cv-pick-all"> All</label><span class="dim cv-picked">none checked</span>' +
       '<button class="cv-group-del" data-g="delete" disabled>🗑 Delete</button><button data-g="export" disabled title="Cut each one out and download it">⬇ Export</button>' +
       '<button data-g="keep" disabled title="Cut out and kept for good - not cleaned up, not deleted with its recording">📌 Save (keep forever)</button><button data-g="share" disabled title="This computer\'s share menu">📤 Share</button>' +
@@ -305,25 +357,16 @@
       '<label class="cv-music-add"><input type="file" class="cv-music-file" accept="audio/*" multiple>' + esc(tr("rec.oneMusicAdd", "＋ Add music")) + '</label>' +
       '<label class="cv-one-table-opt" title="' + esc(tr("rec.oneTableTitle", "The recording's own sound - the balls, the room - under the music")) + '">' + esc(tr("rec.oneTable", "Table sound")) + ' <select class="cv-one-table">' +
       '<option value="quiet">' + esc(tr("rec.oneTableQuiet", "under the music")) + '</option><option value="full">' + esc(tr("rec.oneTableFull", "as loud")) + '</option><option value="off">' + esc(tr("rec.oneTableOff", "off")) + "</option></select></label></div>" +
+      '<div class="cv-row" style="margin-top:8px"><span class="dim cv-info"></span></div>' +
+      '<input type="search" class="cv-search" placeholder="Find a cue - player, game, date...">' +
       '<div class="cv-filter" hidden></div>' +
       '<table><tbody class="cv-rows"></tbody></table>' +
-      (opts.sessions ? '<div class="cv-sessions"><b>Recordings</b>' +
-        // 🏆 the winning shots' start and stop (see winOpts)
-        '<div class="cv-win-opts" title="' + esc(tr("rec.winOptsTitle", "From the moment the win is entered on the scoreboard - entered at 4:05:00, start 25 s before, stop 5 s before: the clip is 4:04:35 to 4:04:55. 🏆 Winning shots again: the clips made with other numbers are cut again (not one you moved by hand).")) + '">' +
-        '<span>' + esc(tr("rec.winButton", "🏆 Winning shots")) + ':</span>' +
-        '<label>' + esc(tr("rec.winStart", "Start")) + ' <input type="number" class="cv-win-from" min="2" max="600" step="1"> ' + esc(tr("rec.winSecsBefore", "s before")) + '</label>' +
-        '<span>' + esc(tr("rec.winStop", "Stop")) + ':</span>' +
-        '<label title="' + esc(tr("rec.winBallTitle", "The recording looked at again, frame by frame: the last ball into a pocket before the win was entered, with a cue on the table before it - each clip ends this many seconds after it, as long a clip as the numbers make. Not found: after the balls last stopped rolling. Nothing seen rolling: by hand.")) + '"><input type="radio" class="cv-win-shot" name="cv-win-end-' + mountN + '"> ' + esc(tr("rec.winBallLead", "🔍")) +
-        ' <input type="number" class="cv-win-tail" min="0" max="30" step="0.5"> ' + esc(tr("rec.winBallAfter", "s after the ball that won it went in (found in the video)")) + '</label>' +
-        '<label><input type="radio" class="cv-win-hand" name="cv-win-end-' + mountN + '"> ' + esc(tr("rec.winByHand", "✋ by hand:")) + ' <input type="number" class="cv-win-to" min="0" max="120" step="1"> ' + esc(tr("rec.secondsUnit", "s")) +
-        ' <select class="cv-win-when"><option value="before">' + esc(tr("rec.winBefore", "before")) + '</option><option value="after">' + esc(tr("rec.winAfter", "after")) + '</option></select> ' + esc(tr("rec.winEntered", "the win is entered")) + '</label></div>' +
-        // 🏆 the checked recordings' winning shots, all of them in one go (see winningShots)
-        '<div class="cv-sess-group"><label><input type="checkbox" class="cv-sess-all"> ' + esc(tr("rec.sessAll", "All")) + '</label><span class="dim cv-sess-picked"></span>' +
-        '<button class="cv-wins" disabled title="' + esc(tr("rec.winCheckedTitle", "A clip of the winning shot of every game won during the checked recordings, in one list in the order they were won (their start and stop: the 🏆 numbers above): winning shot [player] vs [player]-[game]-[score]")) + '">' + esc(tr("rec.winButton", "🏆 Winning shots")) + "</button></div>" +
-        '<div class="cv-sess dim">Loading...</div></div>' +
-        // 📁 each day's cues, as a folder of clips in the recordings folder
-        '<div class="cv-sessions cv-folders-box"><b>📁 Daily cue folders</b> <span class="dim cv-folders-where"></span><div class="cv-folders dim">Loading...</div></div>' : "");
+      // 📁 each day's cues, as a folder of clips in the recordings folder
+      (opts.sessions ? '<div class="cv-sessions cv-folders-box"><b>📁 Daily cue folders</b> <span class="dim cv-folders-where"></span><div class="cv-folders dim">Loading...</div></div>' : "") +
+      '</div></section>';
 
+    // (the two sections open or folded as they were left - js/fold-sections.js, on the pages that have it)
+    if (window.PMCFold) window.PMCFold.apply(root);
     var q = function (sel) { return root.querySelector(sel); };
     var video = q(".cv-video");
     // (ffmpeg: the Mac's - 🔍, 🎞 One video; cutOk: clips can be cut - the Mac with ffmpeg, or the website)
@@ -337,7 +380,13 @@
     var refreshTimer = null;
     var sure = null; // { what: "cue" | "session", id, until } - the 🗑 asking "Delete?"; a second click deletes
 
-    function status(text) { var el = q(".cv-status"); el.classList.remove("making"); el.textContent = text || ""; }
+    // Each section says what came of what was done in it, on its own line (2026-12-28): "review" or "after" - not
+    // given, the section last clicked in. The long jobs (🎞 One video, 🔍 the shots looked for, 🏆) say it in 🏁 After
+    // the game, where they're asked for.
+    var lastSec = "review";
+    root.addEventListener("click", function (e) { var sec = e.target.closest && e.target.closest(".cv-sec"); if (sec) lastSec = sec.getAttribute("data-sec"); }, true);
+    function statusLine(where) { return q('.cv-status[data-sec="' + (where || lastSec) + '"]') || q(".cv-status"); }
+    function status(text, where) { var el = statusLine(where); el.classList.remove("making"); el.textContent = text || ""; }
     // 🎞 how far One video has got (2026-11-28, the user: "the text "Making one video of 22 clips
     // (7:23) - a few minutes" should be bigger and is it possible to have also a progress bar for
     // the job?"): the words bigger, a bar under them, the clip it's on and the time left - p: the
@@ -353,7 +402,7 @@
     // the words, a bar (pct %) under them, a line under that - another job's words: a bar of its own
     // (not this one's going back to the start)
     function showProgress(text, pct, sub) {
-      var el = q(".cv-status");
+      var el = statusLine("after");
       el.classList.add("making");
       if (!el.querySelector(".cv-prog") || el.querySelector(".cv-prog-text").textContent !== text) el.innerHTML = '<div class="cv-prog-text"></div><div class="cv-prog" role="progressbar" aria-valuemin="0" aria-valuemax="100"><div class="cv-prog-bar"></div></div><div class="cv-prog-sub"></div>';
       el.querySelector(".cv-prog-text").textContent = text;
@@ -549,6 +598,10 @@
     function renderWhole() {
       var box = q(".cv-whole"), s = wholeSession();
       box.hidden = !s;
+      // (🎯 Review shots: ⏮ / ⏪ once there's a recording to go back in, "(will keep recording)" while one records)
+      q(".cv-jump").hidden = !s;
+      q(".cv-review-empty").hidden = !!s;
+      q(".cv-keeps").hidden = !sessions.some(function (x) { return sessionSpan(x).live; });
       if (!s) return;
       var sp = sessionSpan(s), w = wholeWindow(s), line = q(".cv-wline");
       var p = function (t) { return Math.max(0, Math.min(100, (t - w.s) / (w.e - w.s) * 100)); };
@@ -601,6 +654,58 @@
       if (b.hasAttribute("data-z")) { zoomMs = +b.getAttribute("data-z"); renderWhole(); return; }
       if (b.hasAttribute("data-w")) { var w = b.getAttribute("data-w"); wholeStep(w === "live" ? "live" : +w); }
     });
+    // ⏮ 5 s before the last shot (2026-12-28, the owner: "a button that goes directly 5 seconds before the last shot,
+    // use shot detection for this"): the camera's shots kept with the recording (shots.json - record.html sends each
+    // one as its balls stop), from 5 s before the player got down on it - where 🎯 Auto cue's clips start. Pressed
+    // again while that shot's still on screen: the one before it.
+    var SHOT_LEAD_MS = 5000;
+    var shotJump = null; // { session, at: the shot's start, end } - the shot it went to
+    function shotStartOf(x) { return x.aimAt || x.beganAt || 0; }
+    // (to the second - two shots can be a few seconds apart)
+    function shotClock(t) { return new Date(t).toLocaleTimeString(pageLang(), { hour: "numeric", minute: "2-digit", second: "2-digit" }); }
+    function lastShot() {
+      var s = wholeSession();
+      if (!s) return;
+      api("/api/rec/" + encodeURIComponent(s.id) + "/shots").then(function (r) {
+        var sp = sessionSpan(s);
+        var shots = (r.shots || []).filter(function (x) { return x && x.shot && shotStartOf(x) >= sp.start - 1000; }).sort(function (a, b) { return shotStartOf(a) - shotStartOf(b); });
+        var t = playingIn(s);
+        var again = shotJump && shotJump.session === s.id && t !== null && t >= shotJump.at - SHOT_LEAD_MS - 1500 && t <= shotJump.end + 15000;
+        var pick = null;
+        shots.forEach(function (x) { if (!again || shotStartOf(x) < shotJump.at) pick = x; });
+        if (!pick) {
+          status(again ? tr("rec.lastShotNoMore", "⏮ No shot before that one in this recording.") : tr("rec.lastShotNone", "⏮ No shot seen in this recording yet - the camera page finds them (📷 Set Up Camera on the scoreboard, the table calibrated)."), "review");
+          return;
+        }
+        var at = shotStartOf(pick), back = shots.length - shots.indexOf(pick);
+        shotJump = { session: s.id, at: at, end: pick.endedAt || at };
+        if (!seekTo(Math.max(sp.start, at - SHOT_LEAD_MS), null, true)) return;
+        status(back === 1 ? tr("rec.lastShotAt", "⏮ The last shot ({{time}}), from 5 s before it - again for the one before.", { time: shotClock(at) })
+          : tr("rec.shotBackAt", "⏮ {{n}} shots back ({{time}}), from 5 s before it - again for the one before.", { n: back, time: shotClock(at) }), "review");
+        renderWhole();
+      }).catch(function (e) { status(tr("rec.lastShotFailed", "⏮ Couldn't read the camera's shots: {{error}}", { error: e.message }), "review"); });
+    }
+    // ⏪ back as many seconds as asked (the owner: "an imput to go back X seconds so we can review doubtful shots"):
+    // from where it plays, or from now when nothing plays - the number kept on this device
+    var BACK_KEY = "pmc-cv-back-secs";
+    var backInput = q(".cv-back-secs");
+    var backKept = 0;
+    try { backKept = Math.round(+localStorage.getItem(BACK_KEY)); } catch (e) {}
+    backInput.value = backKept >= 1 ? Math.min(3600, backKept) : 10;
+    function backBy() {
+      var secs = Math.max(1, Math.min(3600, Math.round(+backInput.value))) || 10;
+      backInput.value = secs;
+      try { localStorage.setItem(BACK_KEY, String(secs)); } catch (e) {}
+      wholeStep(-secs * 1000);
+    }
+    q(".cv-jump").addEventListener("click", function (e) {
+      var b = e.target.closest("button[data-j]");
+      if (!b) return;
+      if (b.getAttribute("data-j") === "last-shot") lastShot();
+      else backBy();
+    });
+    backInput.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); backBy(); } });
+    backInput.addEventListener("change", function () { var v = Math.round(+backInput.value); if (v >= 1) try { localStorage.setItem(BACK_KEY, String(Math.min(3600, v))); } catch (e) {} });
     // drag along it: the picture follows; let go - it plays from there (if it was playing)
     (function () {
       var line = q(".cv-wline"), bubble = q(".cv-wbubble"), lastSeek = 0;
@@ -720,11 +825,13 @@
       sel = JSON.parse(JSON.stringify(c));
       dirty = false;
       q(".cv-edit").hidden = false;
+      // (picked in 🏁 After the game's list: 🎯 Review shots, where it plays, opened)
+      if (window.PMCFold) window.PMCFold.open(q('.cv-sec[data-sec="review"]'), true);
       seekTo(sel.startedAt, sel.endedAt || null, autoplay !== false);
       renderLine();
       renderButtons();
       renderRows();
-      status(sel.endedAt ? "" : "Still being marked - say \"finish\" or press F on the recording page.");
+      status(sel.endedAt ? "" : "Still being marked - say \"finish\" or press F on the recording page.", "review");
     }
     function save() {
       if (!sel || !dirty) return Promise.resolve(sel);
@@ -851,15 +958,15 @@
     }
     function deleteSession(id) {
       if (!askSure("session", id)) return;
-      status(onWebsite() ? "Moving the recording to “Deleted recordings”..." : "Moving the recording to the Trash...");
+      status(onWebsite() ? "Moving the recording to “Deleted recordings”..." : "Moving the recording to the Trash...", "after");
       api("/api/rec/sessions/" + encodeURIComponent(id), undefined, "DELETE").then(function (r) {
         if (play && play.session.id === id) { video.pause(); video.removeAttribute("src"); video.load(); play = null; }
         if (sel && sel.session === id) { sel = saved = null; dirty = false; q(".cv-edit").hidden = true; renderName(); }
         var withCues = r.cues ? " (with its " + r.cues + " cue" + (r.cues === 1 ? "" : "s") + ")" : "";
         status(r.local ? tr("rec.deletedWebsite", "Recording {{id}} is in “{{where}}”{{cues}} - in {{folder}}, to put back or empty there.", { id: id, where: "Deleted recordings", cues: withCues, folder: folder })
-          : "Recording " + id + " is in the Trash" + withCues + " - the exported clips are kept.");
+          : "Recording " + id + " is in the Trash" + withCues + " - the exported clips are kept.", "after");
         return refresh();
-      }).catch(function (e) { status("Couldn't delete it: " + e.message); });
+      }).catch(function (e) { status("Couldn't delete it: " + e.message, "after"); });
     }
     // a cue of your own: 20 s from the playhead (or the last 20 s recorded), then set it right
     function newCueHere() {
@@ -987,19 +1094,19 @@
       var many = list.length > 1;
       winsBusy = true;
       renderSessGroup();
-      status(many ? tr("rec.winLookingMany", "🏆 Looking for the games won during the {{n}} recordings...", { n: list.length }) : tr("rec.winLooking", "🏆 Looking for the games won during this recording..."));
+      status(many ? tr("rec.winLookingMany", "🏆 Looking for the games won during the {{n}} recordings...", { n: list.length }) : tr("rec.winLooking", "🏆 Looking for the games won during this recording..."), "after");
       // (then the list: those days' winning shots, all of them - checked, for 🎞 One video)
       var done = function (text, shown) {
         winsBusy = false;
         if (shown) { winsDays = list.map(function (s) { return poolDayOf(sessionSpan(s).start); }).filter(function (d, k, all) { return all.indexOf(d) === k; }); picked = {}; }
-        status(text);
+        status(text, "after");
         return refresh().then(function () {
           if (!shown) return;
           shownCues().forEach(function (c) { if (c.kind !== "game" && c.endedAt) picked[c.id] = true; });
           var n = Object.keys(picked).length;
           shareReady = null;
           renderRows(); renderGroup();
-          if (n) status(text + " " + tr("rec.winChecked", "☑ All {{n}} checked, in the order they happened: 🎞 One video makes them one movie.", { n: n }));
+          if (n) status(text + " " + tr("rec.winChecked", "☑ All {{n}} checked, in the order they happened: 🎞 One video makes them one movie.", { n: n }), "after");
         });
       };
       // (the cues as saved - one moved by hand on the other page too)
@@ -1119,7 +1226,7 @@
           var i = 0;
           return todo.reduce(function (chain, c) {
             return chain.then(function () {
-              status(tr("rec.winCutting", "🏆 Cutting winning shot {{i}} of {{n}}...", { i: ++i, n: todo.length }) + (run.rec ? " · " + run.rec : ""));
+              status(tr("rec.winCutting", "🏆 Cutting winning shot {{i}} of {{n}}...", { i: ++i, n: todo.length }) + (run.rec ? " · " + run.rec : ""), "after");
               return api("/api/rec/cues/" + encodeURIComponent(c.id) + "/clip", {}, "POST").then(function (r) { c.clip = r.file; if (r.folder) where = r.folder; renderRows(); });
             });
           }, Promise.resolve()).then(function () {
@@ -1285,7 +1392,7 @@
         (function next() {
           if (i >= list.length) return resolve(out);
           var c = list[i++];
-          status("Cutting " + i + " of " + list.length + "...");
+          status("Cutting " + i + " of " + list.length + "...", "after");
           (c.clip ? Promise.resolve({ file: c.clip }) : api("/api/rec/cues/" + encodeURIComponent(c.id) + "/clip", {}, "POST")).then(function (r) {
             c.clip = r.file;
             out.push({ cue: c, file: r.file });
@@ -1434,7 +1541,7 @@
         });
       }, Promise.resolve()).then(function () {
         renderSongs();
-        if (bad.length) status(tr("rec.oneMusicBad", "🎵 This browser can't play {{names}} - not added.", { names: bad.join(", ") }));
+        if (bad.length) status(tr("rec.oneMusicBad", "🎵 This browser can't play {{names}} - not added.", { names: bad.join(", ") }), "after");
         return keepSongs();
       });
     });
@@ -1804,12 +1911,12 @@
           (r.scenes ? " " + tr("rec.oneScenesDone", "🧊 3D scenes: {{n}}.", { n: r.scenes }) : "") +
           (sceneErr ? " " + tr("rec.oneScenesFailed", "🧊 The 3D scenes couldn't be drawn ({{error}}) - made without them.", { error: sceneErr.message }) : "") +
           (r.songs ? " " + (r.songs >= sentSongs.length ? tr("rec.oneMusicDone", "🎵 With the music: {{names}}.", { names: sentSongs.join(", ") }) : tr("rec.oneMusicSome", "🎵 With the music: {{n}} of the {{m}} songs - the others couldn't be read.", { n: r.songs, m: sentSongs.length })) : "") +
-          (r.musicError ? " " + tr("rec.oneMusicFailed", "🎵 The music couldn't be put under it ({{error}}) - made without it.", { error: r.musicError }) : ""));
+          (r.musicError ? " " + tr("rec.oneMusicFailed", "🎵 The music couldn't be put under it ({{error}}) - made without it.", { error: r.musicError }) : ""), "after");
       }).catch(function (err) {
         stopPoll();
         oneBusy = false;
         renderGroup();
-        status(tr("rec.oneFailed", "🎞 Couldn't make the video: {{error}}", { error: err.message }));
+        status(tr("rec.oneFailed", "🎞 Couldn't make the video: {{error}}", { error: err.message }), "after");
       });
     }
     function downloadFrom(href, file) {
@@ -1819,7 +1926,7 @@
         a.href = u;
         a.download = file;
         document.body.appendChild(a); a.click(); a.remove();
-      }).catch(function (e) { status("Couldn't download it: " + e.message); });
+      }).catch(function (e) { status("Couldn't download it: " + e.message, "after"); });
     }
     // (a clip's ⬇ in the list, on the website: the same, the link itself leads nowhere there)
     root.addEventListener("click", function (e) {
@@ -1839,7 +1946,7 @@
         Promise.all(ids.map(function (id) { return api("/api/rec/cues/" + encodeURIComponent(id), undefined, "DELETE").catch(function () {}); })).then(function () {
           if (sel && picked[sel.id]) { sel = saved = null; dirty = false; q(".cv-edit").hidden = true; renderName(); }
           picked = {};
-          status("Deleted " + ids.length + " cue" + (ids.length === 1 ? "" : "s") + ".");
+          status("Deleted " + ids.length + " cue" + (ids.length === 1 ? "" : "s") + ".", "after");
           return refresh();
         });
         return;
@@ -1848,18 +1955,18 @@
         cutPicked().then(function (made) {
           // (one after the other - the browser may ask once to allow several downloads)
           made.forEach(function (m, k) { setTimeout(function () { downloadClip(m.file); }, k * 400); });
-          status("Exported " + made.length + " clip" + (made.length === 1 ? "" : "s") + " - downloaded, and kept in Clips on the computer.");
+          status("Exported " + made.length + " clip" + (made.length === 1 ? "" : "s") + " - downloaded, and kept in Clips on the computer.", "after");
           renderRows();
-        }).catch(function (err) { status("Couldn't export: " + err.message); });
+        }).catch(function (err) { status("Couldn't export: " + err.message, "after"); });
         return;
       }
       if (g === "keep") {
         cutPicked().then(function (made) {
           return Promise.all(made.map(function (m) { return api("/api/rec/cues/" + encodeURIComponent(m.cue.id), { keep: true }, "PATCH"); })).then(function () {
-            status("📌 Kept for good: " + made.length + " clip" + (made.length === 1 ? "" : "s") + " (in Clips) - not cleaned up, not deleted with their recording.");
+            status("📌 Kept for good: " + made.length + " clip" + (made.length === 1 ? "" : "s") + " (in Clips) - not cleaned up, not deleted with their recording.", "after");
             return refresh();
           });
-        }).catch(function (err) { status("Couldn't keep them: " + err.message); });
+        }).catch(function (err) { status("Couldn't keep them: " + err.message, "after"); });
         return;
       }
       if (g === "share") {
@@ -1869,7 +1976,7 @@
           shareReady = null;
           renderGroup();
           if (navigator.canShare && navigator.share && navigator.canShare({ files: files })) navigator.share({ files: files }).catch(function () {});
-          else { files.forEach(function (f, k) { setTimeout(function () { downloadClip(f.name); }, k * 400); }); status("This browser can't share files - downloaded instead."); }
+          else { files.forEach(function (f, k) { setTimeout(function () { downloadClip(f.name); }, k * 400); }); status("This browser can't share files - downloaded instead.", "after"); }
           return;
         }
         b.disabled = true;
@@ -1882,8 +1989,8 @@
           b.disabled = false;
           b.textContent = "📤 Share now (" + files.length + ")";
           b.classList.add("ready");
-          status("Ready - 📤 Share now opens the share menu.");
-        }).catch(function (err) { b.disabled = false; status("Couldn't get them ready: " + err.message); });
+          status("Ready - 📤 Share now opens the share menu.", "after");
+        }).catch(function (err) { b.disabled = false; status("Couldn't get them ready: " + err.message, "after"); });
       }
     });
 
@@ -1940,18 +2047,18 @@
       var make = e.target.closest("button.cv-folder-make");
       if (make) {
         make.disabled = true;
-        status("Making the folder (cutting its clips)...");
+        status("Making the folder (cutting its clips)...", "after");
         api("/api/rec/cue-folders/" + make.getAttribute("data-date"), {}).then(function (r) {
-          status("📁 " + r.name + " - " + r.files + " clip" + (r.files === 1 ? "" : "s") + " (" + r.folder + ")");
+          status("📁 " + r.name + " - " + r.files + " clip" + (r.files === 1 ? "" : "s") + " (" + r.folder + ")", "after");
           return refreshFolders();
-        }).catch(function (err) { make.disabled = false; status("Couldn't make the folder: " + err.message); });
+        }).catch(function (err) { make.disabled = false; status("Couldn't make the folder: " + err.message, "after"); });
         return;
       }
       var del = e.target.closest('button.cv-del[data-del="folder"]');
       if (del) {
         var date = del.getAttribute("data-id");
         if (!askSure("folder", date)) return;
-        api("/api/rec/cue-folders/" + date, undefined, "DELETE").then(function () { status(onWebsite() ? "The folder is in “Deleted recordings” - it won't be made again on its own." : "The folder is in the Trash - it won't be made again on its own."); return refreshFolders(); }).catch(function (err) { status("Couldn't delete it: " + err.message); });
+        api("/api/rec/cue-folders/" + date, undefined, "DELETE").then(function () { status(onWebsite() ? "The folder is in “Deleted recordings” - it won't be made again on its own." : "The folder is in the Trash - it won't be made again on its own.", "after"); return refreshFolders(); }).catch(function (err) { status("Couldn't delete it: " + err.message, "after"); });
       }
     });
     function renderSessionHeads() {

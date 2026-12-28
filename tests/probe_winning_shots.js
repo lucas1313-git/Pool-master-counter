@@ -175,7 +175,7 @@ const GREEN = "rgb(79, 209, 139)";
       if (sid) await checkOnly("#viewer", [].concat(sid));
       else await page.evaluate(() => document.querySelector("#viewer .cv-sess-group .cv-wins").click());
       for (let i = 0; i < 400; i++) {
-        const st = await page.evaluate(() => { const el = document.querySelector("#viewer .cv-status"), bar = el.querySelector(".cv-prog-bar"), sub = el.querySelector(".cv-prog-sub");
+        const st = await page.evaluate(() => { const el = document.querySelector('#viewer .cv-status[data-sec="after"]'), bar = el.querySelector(".cv-prog-bar"), sub = el.querySelector(".cv-prog-sub");
           return { text: el.textContent, busy: document.querySelector("#viewer .cv-sess-group .cv-wins").disabled, bar: bar ? parseFloat(bar.style.width) : null, sub: sub && sub.textContent, words: el.querySelector(".cv-prog-text") && el.querySelector(".cv-prog-text").textContent }; });
         if (st.bar !== null && /Looking at the video/.test(st.text)) scanBars.push(st);
         if (!st.busy && !/Looking|Cutting/.test(st.text)) return st.text;
@@ -296,7 +296,7 @@ const GREEN = "rgb(79, 209, 139)";
     // (while it's made: the words bigger, a bar going across, the clip it's on - 2026-11-28)
     const seen = [];
     for (let i = 0; i < 480; i++) {
-      const st = await page.evaluate(() => { const el = document.querySelector(".cv-status"), bar = el.querySelector(".cv-prog-bar"), sub = el.querySelector(".cv-prog-sub"), txt = el.querySelector(".cv-prog-text");
+      const st = await page.evaluate(() => { const el = document.querySelector('.cv-status[data-sec="after"]'), bar = el.querySelector(".cv-prog-bar"), sub = el.querySelector(".cv-prog-sub"), txt = el.querySelector(".cv-prog-text");
         return { text: el.textContent, making: el.classList.contains("making"), size: parseFloat(getComputedStyle(el).fontSize), bar: bar ? parseFloat(bar.style.width) : null, sub: sub && sub.textContent, words: txt && txt.textContent }; });
       made = st.text;
       // (first each win looked for in the video - 🔍 - then made)
@@ -312,7 +312,7 @@ const GREEN = "rgb(79, 209, 139)";
     const reelName = "Winning and best shots " + stamp(wins[0] - 25000).slice(0, 10) + " " + stamp(wins[0] - 25000).slice(11, 16) + "-" + stamp(s0 + 150000).slice(11, 16) + ".mp4";
     const reelFile = path.join(ROOT, "Highlights", reelName);
     const reelLen = fs.existsSync(reelFile) ? +execFileSync(FFPROBE, ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", reelFile]).toString().trim() : null;
-    const doneLook = await page.evaluate(() => ({ making: document.querySelector(".cv-status").classList.contains("making"), bar: !!document.querySelector(".cv-status .cv-prog") }));
+    const doneLook = await page.evaluate(() => ({ making: document.querySelector('.cv-status[data-sec="after"]').classList.contains("making"), bar: !!document.querySelector('.cv-status[data-sec="after"] .cv-prog') }));
     check("...done: the bar gone, the words as before", !doneLook.making && !doneLook.bar, doneLook);
     check("🎞 \"" + made + "\" - " + reelName + ", " + (reelLen && reelLen.toFixed(1)) + " s (95 s of clips, 3 + 3 + 5 s of score cards)", /^🎞 One video: 4 clips, 1:46 - downloaded, and kept in .+Highlights \(.+\.mp4\)\.$/.test(made) && reelLen !== null && Math.abs(reelLen - 106) <= 3, { made, reelName, reelLen });
     const spans = reelBody ? reelBody.clips.map((c) => [c.from - s0, c.to - s0]) : null;
@@ -367,7 +367,7 @@ const GREEN = "rgb(79, 209, 139)";
     const oneAgain = async () => {
       reelBody = null;
       await page.evaluate(() => document.querySelector('.cv-group [data-g="one"]').click());
-      for (let i = 0; i < 480; i++) { const t = await page.evaluate(() => document.querySelector(".cv-status").textContent); if (!/Making|Looking at the video/.test(t) && reelBody) return t; await sleep(250); }
+      for (let i = 0; i < 480; i++) { const t = await page.evaluate(() => document.querySelector('.cv-status[data-sec="after"]').textContent); if (!/Making|Looking at the video/.test(t) && reelBody) return t; await sleep(250); }
       return "";
     };
     let o = await opts();
@@ -486,7 +486,7 @@ const GREEN = "rgb(79, 209, 139)";
         rows: [...box.querySelectorAll(".cv-rows tr[data-id]")].map((r) => (r.classList.contains("win") ? "🏆 " : "") + r.querySelector("td.n").textContent),
         more: box.querySelector(".cv-rows tr.more") && box.querySelector(".cv-rows tr.more").textContent,
         filter: box.querySelector(".cv-filter").hidden ? null : box.querySelector(".cv-filter span").textContent,
-        status: box.querySelector(".cv-status").textContent, picked: box.querySelector(".cv-picked").textContent
+        status: box.querySelector('.cv-status[data-sec="after"]').textContent, picked: box.querySelector(".cv-picked").textContent
       };
     });
     let small = await compactLook();
@@ -533,7 +533,7 @@ const GREEN = "rgb(79, 209, 139)";
     reelBody = null;
     await page.evaluate(() => document.querySelector('#viewer .cv-group [data-g="one"]').click());
     let movie = "";
-    for (let i = 0; i < 720; i++) { movie = await page.evaluate(() => document.querySelector("#viewer .cv-status").textContent); if (/^🎞 (One video:|Couldn't)/.test(movie)) break; await sleep(250); }
+    for (let i = 0; i < 720; i++) { movie = await page.evaluate(() => document.querySelector('#viewer .cv-status[data-sec="after"]').textContent); if (/^🎞 (One video:|Couldn't)/.test(movie)) break; await sleep(250); }
     const movieFile = (/\(([^()]+\.mp4)\)\.$/.exec(movie) || [])[1], moviePath = movieFile && path.join(ROOT, "Highlights", movieFile);
     const movieLen = moviePath && fs.existsSync(moviePath) ? +execFileSync(FFPROBE, ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", moviePath]).toString().trim() : null;
     check("🎞 One video of the 5: one movie, in that order - \"" + movie + "\", " + (movieLen && movieLen.toFixed(1)) + " s", reelBody && reelBody.clips.length === 5 && JSON.stringify(reelBody.clips.map((c) => c.from)) === JSON.stringify(all5.map((c) => c.startedAt)) &&

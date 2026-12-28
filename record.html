@@ -183,53 +183,58 @@
     </div>
   </div>
 
-  <details class="panel quiet help">
-    <summary>❓ How Mark, Finish and Auto cue work</summary>
-    <p>⭐ <b>Mark</b> (M, or say "mark" on the scoreboard) right after a good shot: the cue starts <b id="preRollText">20</b> s before the mark - the shot's beginning - and is named as things stood then. ✔ <b>Finish</b> (F, or "finish") ends it - or / (here, or on the scoreboard, or its ⭐ Cue button) for both. Each one is kept as a cue - see 🎞️ Cues.</p>
-    <p>🎯 <b>Auto cue</b> (A here, * or 🎯 on the scoreboard, or say "auto cue"): the camera finds the shot - the one going on, or the last one up to <b id="autoBackText">15</b> s before the press, or else the next one within <b id="autoWaitText">25</b> s - and keeps it from <b id="autoLeadText">5</b> s before the player gets down on it to <b id="autoTailText">5</b> s after the balls stop. No shot in that time: no clip. Needs the camera page watching the table (📷 Set Up Camera, table calibrated). Press again to cancel.</p>
-    <p>🔍 The zoom and its position are this recording's own (drag the small picture, or the big one, to move it) - the player detection camera isn't touched.</p>
-    <p data-i18n="rec.followHelp">🎥 Follow the shooter: zoom in on the table as you like it. While a player is down on a shot, the recording widens and moves a little to take them in too - the whole table always stays in - then glides back to your zoom a few seconds after. Only the recording moves: the camera page's own picture (what finds the players and the balls) stays put. It needs the camera page watching the table (📷 Set Up Camera, table calibrated) with this same camera. In the small picture: dashed, what's recorded right now; dotted, the table.</p>
-  </details>
 
-  <div class="panel">
-    <h2>🎞️ Cues - watch, set right, export (while it records)</h2>
-    <div id="cueViewer"></div>
-  </div>
+  <!-- 🎯 Review shots, 🏁 After the game: the cue viewer's own sections; these below fold the same way (the
+       scoreboard's: a big bar, a tap grows or shrinks it, a swipe slides it - see the fold script below) -->
+  <div id="cueViewer"></div>
 
-  <details class="panel">
-    <summary>⚙️ More settings</summary>
-    <div class="settings-grid">
-      <div class="field"><label for="preRoll">⭐ A marked clip starts</label><div class="unit"><input type="number" id="preRoll" min="0" max="120" step="1" value="20"><span>seconds before the mark</span></div></div>
-      <div class="field"><label for="partMin">A new file every</label><div class="unit"><input type="number" id="partMin" min="2" max="60" step="1" value="10"><span>minutes (quick to open and jump around in)</span></div></div>
-      <div class="field"><label for="autoBack">🎯 Auto cue looks back</label><div class="unit"><input type="number" id="autoBack" min="0" max="60" step="1" value="15"><span>seconds for a shot already played</span></div></div>
-      <div class="field"><label for="autoWait">🎯 Auto cue waits</label><div class="unit"><input type="number" id="autoWait" min="5" max="120" step="1" value="25"><span>seconds for the next shot</span></div></div>
-      <div class="field"><label for="autoLead">🎯 Auto cue keeps</label><div class="unit"><input type="number" id="autoLead" min="0" max="30" step="1" value="5"><span>seconds before the shot</span></div></div>
-      <div class="field"><label for="autoTail">🎯 ...and</label><div class="unit"><input type="number" id="autoTail" min="0" max="30" step="1" value="5"><span>seconds after the balls stop</span></div></div>
-      <div class="field"><label for="keepSelect" data-i18n="rec.keepFor">Keep recordings</label><select id="keepSelect"></select></div>
-      <div class="field"><span class="label">When this page opens</span><label class="check"><input type="checkbox" id="autoStart"> <span>Start recording as soon as this page opens</span></label></div>
-      <div class="wide"><button type="button" id="printSignBtn">🖨️ Print a "Camera in use" sign</button></div>
+  <section class="fold-sec" data-fold="rec-settings" data-fold-shut>
+    <button type="button" class="fold-bar"><span class="fold-text"><span class="fold-title" data-i18n="rec.settingsTitle">⚙️ More settings</span><span class="fold-sum" data-i18n="rec.settingsSummary">⭐ A marked clip · new files · 🎯 Auto cue · keeping recordings</span></span><span class="fold-chev" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span></button>
+    <div class="fold-body">
+      <div class="settings-grid">
+        <div class="field"><label for="preRoll">⭐ A marked clip starts</label><div class="unit"><input type="number" id="preRoll" min="0" max="120" step="1" value="20"><span>seconds before the mark</span></div></div>
+        <div class="field"><label for="partMin">A new file every</label><div class="unit"><input type="number" id="partMin" min="2" max="60" step="1" value="10"><span>minutes (quick to open and jump around in)</span></div></div>
+        <div class="field"><label for="autoBack">🎯 Auto cue looks back</label><div class="unit"><input type="number" id="autoBack" min="0" max="60" step="1" value="15"><span>seconds for a shot already played</span></div></div>
+        <div class="field"><label for="autoWait">🎯 Auto cue waits</label><div class="unit"><input type="number" id="autoWait" min="5" max="120" step="1" value="25"><span>seconds for the next shot</span></div></div>
+        <div class="field"><label for="autoLead">🎯 Auto cue keeps</label><div class="unit"><input type="number" id="autoLead" min="0" max="30" step="1" value="5"><span>seconds before the shot</span></div></div>
+        <div class="field"><label for="autoTail">🎯 ...and</label><div class="unit"><input type="number" id="autoTail" min="0" max="30" step="1" value="5"><span>seconds after the balls stop</span></div></div>
+        <div class="field"><label for="keepSelect" data-i18n="rec.keepFor">Keep recordings</label><select id="keepSelect"></select></div>
+        <div class="field"><span class="label">When this page opens</span><label class="check"><input type="checkbox" id="autoStart"> <span>Start recording as soon as this page opens</span></label></div>
+        <div class="wide"><button type="button" id="printSignBtn">🖨️ Print a "Camera in use" sign</button></div>
+      </div>
     </div>
-  </details>
+  </section>
 
-  <details class="panel quiet">
-    <summary>📋 What happened (the log)</summary>
-    <div class="log" id="log"></div>
-  </details>
+  <section class="fold-sec" data-fold="rec-help" data-fold-shut>
+    <button type="button" class="fold-bar"><span class="fold-text"><span class="fold-title" data-i18n="rec.helpTitle">❓ How Mark, Finish and Auto cue work</span><span class="fold-sum" data-i18n="rec.helpSummary">⭐ Mark · ✔ Finish · 🎯 Auto cue · 🔍 Zoom · 🎥 Follow the shooter</span></span><span class="fold-chev" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span></button>
+    <div class="fold-body help">
+      <p>⭐ <b>Mark</b> (M, or say "mark" on the scoreboard) right after a good shot: the cue starts <b id="preRollText">20</b> s before the mark - the shot's beginning - and is named as things stood then. ✔ <b>Finish</b> (F, or "finish") ends it - or / (here, or on the scoreboard, or its ⭐ Cue button) for both. Each one is kept as a cue - see 🎞️ Cues.</p>
+      <p>🎯 <b>Auto cue</b> (A here, * or 🎯 on the scoreboard, or say "auto cue"): the camera finds the shot - the one going on, or the last one up to <b id="autoBackText">15</b> s before the press, or else the next one within <b id="autoWaitText">25</b> s - and keeps it from <b id="autoLeadText">5</b> s before the player gets down on it to <b id="autoTailText">5</b> s after the balls stop. No shot in that time: no clip. Needs the camera page watching the table (📷 Set Up Camera, table calibrated). Press again to cancel.</p>
+      <p>🔍 The zoom and its position are this recording's own (drag the small picture, or the big one, to move it) - the player detection camera isn't touched.</p>
+      <p data-i18n="rec.followHelp">🎥 Follow the shooter: zoom in on the table as you like it. While a player is down on a shot, the recording widens and moves a little to take them in too - the whole table always stays in - then glides back to your zoom a few seconds after. Only the recording moves: the camera page's own picture (what finds the players and the balls) stays put. It needs the camera page watching the table (📷 Set Up Camera, table calibrated) with this same camera. In the small picture: dashed, what's recorded right now; dotted, the table.</p>
+    </div>
+  </section>
+
+  <section class="fold-sec" data-fold="rec-log" data-fold-shut>
+    <button type="button" class="fold-bar"><span class="fold-text"><span class="fold-title" data-i18n="rec.logTitle">📋 What happened (the log)</span><span class="fold-sum" data-i18n="rec.logSummary">What this page did, newest last</span></span><span class="fold-chev" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span></button>
+    <div class="fold-body"><div class="log" id="log"></div></div>
+  </section>
 </main>
 <div class="toast" id="toast" hidden></div>
 
-<script src="js/analytics.js?v=20261228b"></script>
-<script src="js/camera-i18n.js?v=20261228b"></script>
-<script src="js/pairing.js?v=20261228b"></script>
-<script src="js/recording-consent.js?v=20261228b"></script>
-<script src="js/big-store.js?v=20261228b"></script>
-<script src="js/lib/night-timeline.js?v=20261228b"></script>
-<script src="js/lib/winning-shots.js?v=20261228b"></script>
-<script src="js/lib/score-bug.js?v=20261228b"></script>
-<script src="js/lib/pool-day.js?v=20261228b"></script>
-<script src="js/mp4-clip.js?v=20261228b"></script>
-<script src="js/rec-store.js?v=20261228b"></script>
-<script src="js/cue-viewer.js?v=20261228b"></script>
+<script src="js/analytics.js?v=20261228c"></script>
+<script src="js/camera-i18n.js?v=20261228c"></script>
+<script src="js/pairing.js?v=20261228c"></script>
+<script src="js/recording-consent.js?v=20261228c"></script>
+<script src="js/big-store.js?v=20261228c"></script>
+<script src="js/lib/night-timeline.js?v=20261228c"></script>
+<script src="js/lib/winning-shots.js?v=20261228c"></script>
+<script src="js/lib/score-bug.js?v=20261228c"></script>
+<script src="js/lib/pool-day.js?v=20261228c"></script>
+<script src="js/mp4-clip.js?v=20261228c"></script>
+<script src="js/rec-store.js?v=20261228c"></script>
+<script src="js/fold-sections.js?v=20261228c"></script>
+<script src="js/cue-viewer.js?v=20261228c"></script>
 <script>
 (function () {
   "use strict";

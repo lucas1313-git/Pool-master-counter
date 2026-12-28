@@ -793,6 +793,13 @@ Not part of the app - helpers for testing and for running this machine's own cop
   4303 serving the app as version A, B, C: B taken at once (just opened, nothing touched); C, with a
   key pressed: "🆕 A new version ... 🔄 Update now" instead, and Update now takes it.
   `node tests/probe_app_update.js [shots]`.
+- **probe_review_shots.js** — 🎯 Review shots and 🏁 After the game on the recording page (2026-12-28), its own
+  server on 4319 (a throwaway HOME), a fake camera: the two sections (the player, 🐢 its speed, ⏪ the whole
+  recording, ⏮ and ⏪ back X s in 🎯 - "(will keep recording)" smaller in its title while it records; 🏆, 🎞, 🎵, ⬇
+  and the list in 🏁), ⚙️ / ❓ / 📋 folded at first, the titles big; a tap shrinks a section (an animation) and it's
+  kept (the 🎞️ Cues page beside it folded too), again it grows; ⏮ with no shot, then two camera shots kept - from 5 s
+  before the last, again the one before, again "No shot before that one", in 🎯's own line; ⏪ Back 7 s from 🔴 Live,
+  the 7 kept, Enter too; stopped - no "(will keep recording)"; a phone's width. `node tests/probe_review_shots.js [shots]`.
 - **probe_live_timeline.js** — ⏪ the whole recording while it records (2026-10-30), its own server on
   4304: dragged back (time under the finger, plays from there), ±10 s / ← →, ＋ Add a cue here (N,
   named after the game then), into the file still being recorded (a copy to jump in), 🔴 Live, a

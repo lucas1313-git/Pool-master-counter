@@ -3,7 +3,7 @@
 // recording page with a fake camera, a new file every 8 s, a 🎱 game mark (Kim v Jo, 8-Ball) 3 s in:
 // - "⏪ The whole recording" under the cue player: "● recording · 0:2x so far", the blue game line,
 //   the red live end, 🔴 Live; nothing played yet - "Click or drag the line...";
-// - dragged back along it: the time under the finger ("hh:mm:ss · 0:1x ago"), and let go: plays
+// - dragged back along it: the time under the finger (as the page shows a time - "1:42 PM · 0:1x ago"), and let go: plays
 //   from there - the first file (finished), the moment dragged to;
 // - ◀ 10 s / 10 s ▶ and ← →: 10 s back / on, across files;
 // - ＋ Add a cue here (the N key): a cue at the playhead, named after the game then
@@ -113,7 +113,7 @@ const folderId = (t) => { const d = new Date(t); return d.getFullYear() + "-" + 
     await rec.mouse.up();
     await sleep(2500);
     let b = await state();
-    check("dragged back: \"" + mid + "\" under the finger; let go - plays from there (" + ((b.wall - target) / 1000).toFixed(1) + " s off, file " + (b.index + 1) + ", the first - finished)", /^\d\d:\d\d:\d\d · 0:\d\d ago$/.test(mid) && b.session === live.id && b.index === 0 && Math.abs(b.wall - target) < 3500 && !b.paused && !/\?t=/.test(b.src), { mid, b, target });
+    check("dragged back: \"" + mid + "\" under the finger; let go - plays from there (" + ((b.wall - target) / 1000).toFixed(1) + " s off, file " + (b.index + 1) + ", the first - finished)", /^\d{1,2}:\d\d(?::\d\d)?(?:\s?[AP]M)? · 0:\d\d ago$/.test(mid) && b.session === live.id && b.index === 0 && Math.abs(b.wall - target) < 3500 && !b.paused && !/\?t=/.test(b.src), { mid, b, target });
 
     // 10 s on (into the next file), 10 s back; → ←
     let w0 = b.wall;
@@ -143,7 +143,7 @@ const folderId = (t) => { const d = new Date(t); return d.getFullYear() + "-" + 
     const added = all.find((c) => c.source === "by hand");
     const after = await state();
     const editing = await rec.evaluate(() => { const st = window.PMCRecorder.viewer.state(); return { sel: st.sel && st.sel.id, edit: !document.querySelector(".cv-edit").hidden, status: document.querySelector(".cv-status").textContent }; });
-    check("＋ Add a cue here (N): a cue at the playhead (" + (added ? ((added.startedAt - here) / 1000).toFixed(1) : "-") + " s off), \"" + (added && added.name) + "\", this recording, open to set (\"" + editing.status + "\"), gold on the line", added && Math.abs(added.startedAt - here) < 1000 && /^Kim v Jo-8-Ball-/.test(added.name) && added.session === live.id && editing.sel === added.id && editing.edit && /A cue at \d\d:\d\d:\d\d/.test(editing.status) && after.gold === 1, { added, editing, after });
+    check("＋ Add a cue here (N): a cue at the playhead (" + (added ? ((added.startedAt - here) / 1000).toFixed(1) : "-") + " s off), \"" + (added && added.name) + "\", this recording, open to set (\"" + editing.status + "\"), gold on the line", added && Math.abs(added.startedAt - here) < 1000 && /^Kim v Jo-8-Ball-/.test(added.name) && added.session === live.id && editing.sel === added.id && editing.edit && /A cue at \d{1,2}:\d\d(?::\d\d)?(?:\s?[AP]M)?/.test(editing.status) && after.gold === 1, { added, editing, after });
 
     // into the file still being recorded (from here a file a minute long, 7 s into it): clicked 3 s
     // into it (paused - as the player was) - there, the picture ready (a copy of it as it is now)

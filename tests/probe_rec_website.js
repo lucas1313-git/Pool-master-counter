@@ -228,7 +228,7 @@ const piecesLeft = (pg) => pg.evaluate(() => new Promise((ok) => {
     await rec.evaluate((id) => { const box = document.querySelector('.cv-sess-box[data-id="' + id + '"]'); if (!box.checked) box.click(); document.querySelector(".cv-sess-group .cv-wins").click(); }, id);
     let win = null;
     for (let i = 0; i < 60 && !(win && win.clip); i++) { await sleep(250); win = JSON.parse(await readText(rec, ["cues.json"])).filter((c) => c.kind === "win" && c.session === id)[0]; }
-    const winSaid = await rec.evaluate(() => document.querySelector(".cv-status").textContent);
+    const winSaid = await rec.evaluate(() => document.querySelector('.cv-status[data-sec="after"]').textContent);
     check("🏆 Winning shots on the website: \"" + winSaid + "\" - a win cue with its clip (" + (win && win.clip) + ")", win && win.clip && /^winning shot Luc vs Luigi/.test(win.clip) && (await listing(rec)).Clips.files[win.clip], { win, winSaid });
     if (FF && win && win.clip) {
       const p1 = sess.parts[0], pr = await probe(["Clips", win.clip]), into2 = (Math.min(win.endedAt, sess.parts[1].endedAt) - p1.endedAt) / 1000;
@@ -239,8 +239,8 @@ const piecesLeft = (pg) => pg.evaluate(() => new Promise((ok) => {
       const b = [...document.querySelectorAll(".cv-folder-make")][0];
       if (!b) return { none: document.querySelector(".cv-folders").textContent };
       b.click();
-      for (let i = 0; i < 60 && !/📁 Pool Master Cues/.test(document.querySelector(".cv-status").textContent); i++) await new Promise((r) => setTimeout(r, 250));
-      return { said: document.querySelector(".cv-status").textContent };
+      for (let i = 0; i < 60 && !/📁 Pool Master Cues/.test(document.querySelector('.cv-status[data-sec="after"]').textContent); i++) await new Promise((r) => setTimeout(r, 250));
+      return { said: document.querySelector('.cv-status[data-sec="after"]').textContent };
     });
     const dayDir = Object.keys(await listing(rec)).filter((n) => n.indexOf("Pool Master Cues ") === 0)[0], dayFiles = dayDir ? Object.keys((await listing(rec))[dayDir].files) : [];
     check("📁 the day's cue folder on the website: \"" + dayDir + "\" with both cues cut (" + dayFiles.length + ")", /^Pool Master Cues \d{4}-\d{2}-\d{2} .*Luc.*Luigi/.test(dayDir || "") && dayFiles.length === 2 && /📁 Pool Master Cues/.test(madeFolder.said || ""), { madeFolder, dayDir, dayFiles });
@@ -259,7 +259,7 @@ const piecesLeft = (pg) => pg.evaluate(() => new Promise((ok) => {
       btn.click();
       const t = Date.now();
       let said = "";
-      for (let i = 0; i < 600; i++) { said = document.querySelector(".cv-status").textContent; if (/^🎞 (One video:|Couldn't)/.test(said)) break; await new Promise((r) => setTimeout(r, 250)); }
+      for (let i = 0; i < 600; i++) { said = document.querySelector('.cv-status[data-sec="after"]').textContent; if (/^🎞 (One video:|Couldn't)/.test(said)) break; await new Promise((r) => setTimeout(r, 250)); }
       return { was, said, ms: Date.now() - t, downloads: window.__downloads };
     }, pickIds);
     const hl = (await listing(rec)).Highlights, reelName = hl && Object.keys(hl.files).filter((n) => /\.mp4$/.test(n))[0];
@@ -293,10 +293,10 @@ const piecesLeft = (pg) => pg.evaluate(() => new Promise((ok) => {
         ids.forEach((cid) => { const x = document.querySelector('input.cv-pick[data-id="' + cid + '"]'); if (x && !x.checked) x.click(); });
         const d3 = document.querySelector(".cv-one-3d");
         if (d3 && d3.checked) d3.click();
-        document.querySelector(".cv-status").textContent = "";
+        document.querySelector('.cv-status[data-sec="after"]').textContent = "";
         document.querySelector('.cv-group [data-g="one"]').click();
         let said = "";
-        for (let i = 0; i < 600; i++) { said = document.querySelector(".cv-status").textContent; if (/^🎞 (One video:|Couldn't)/.test(said)) break; await new Promise((r) => setTimeout(r, 250)); }
+        for (let i = 0; i < 600; i++) { said = document.querySelector('.cv-status[data-sec="after"]').textContent; if (/^🎞 (One video:|Couldn't)/.test(said)) break; await new Promise((r) => setTimeout(r, 250)); }
         return { said, songs: [...document.querySelectorAll(".cv-song .nm")].map((x) => x.textContent) };
       }, pickIds);
       const mName = (/\(([^()]+\.mp4)\)\./.exec(withMusic.said) || [])[1], mf = path.join(TMP, "reel-music.mp4");
@@ -334,7 +334,7 @@ const piecesLeft = (pg) => pg.evaluate(() => new Promise((ok) => {
     await rec.evaluate((id) => { window.PMCRecorder.viewer.deleteSession(id); window.PMCRecorder.viewer.deleteSession(id); }, id);
     await sleep(1500);
     const after = await listing(rec), cuesAfter = JSON.parse(await readText(rec, ["cues.json"]));
-    const status = await rec.evaluate(() => document.querySelector(".cv-status").textContent);
+    const status = await rec.evaluate(() => document.querySelector('.cv-status[data-sec="after"]').textContent);
     check("🗑 Delete: the recording moved to “Deleted recordings” (put back or emptied by hand), its cues gone", !after[id] && after["Deleted recordings"] && after["Deleted recordings"].files[id] && !cuesAfter.some((c) => c.session === id) && /Deleted recordings/.test(status), { after: Object.keys(after), status });
 
     // ---- the cues page: the same folder, the same list ----

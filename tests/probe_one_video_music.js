@@ -77,7 +77,7 @@ const band = (file, from, secs, hz) => {
     const row = () => page.evaluate(() => {
       const r = document.querySelector(".cv-one-music");
       return { text: r.textContent, songs: [...r.querySelectorAll(".cv-song")].map((x) => x.querySelector("b").textContent + " " + x.querySelector(".nm").textContent + " " + x.querySelector(".dim").textContent),
-        table: r.querySelector(".cv-one-table").value, tableOff: r.querySelector(".cv-one-table").disabled, status: document.querySelector(".cv-status").textContent };
+        table: r.querySelector(".cv-one-table").value, tableOff: r.querySelector(".cv-one-table").disabled, status: document.querySelector('.cv-status[data-sec="after"]').textContent };
     });
     let r = await row();
     check("the 🎵 Music row: \"" + r.text + "\", Table sound greyed", /^🎵 Music:none - the table's own sound＋ Add musicTable sound /.test(r.text) && !r.songs.length && r.tableOff, r);
@@ -102,14 +102,14 @@ const band = (file, from, secs, hz) => {
     page.on("request", (q) => { if (/\/api\/rec\/reel$/.test(q.url())) reelBody = JSON.parse(q.postData()); if (/\/api\/rec\/reel\/music$/.test(q.url())) sent++; });
     const make = async () => {
       await page.evaluate(() => {
-        document.querySelector(".cv-status").textContent = ""; // (the last one's words: not this one's)
+        document.querySelector('.cv-status[data-sec="after"]').textContent = ""; // (the last one's words: not this one's)
         document.querySelectorAll("input.cv-pick:checked").forEach((x) => x.click());
         [...document.querySelectorAll(".cv-rows tr[data-id]")].forEach((tr) => { const x = tr.querySelector("input.cv-pick"); if (/^(first|second)$/.test(tr.querySelector("td.n").textContent)) x.click(); });
         document.querySelector('.cv-group [data-g="one"]').click();
       });
       let said = "", mixing = false;
       for (let i = 0; i < 480; i++) {
-        const st = await page.evaluate(() => ({ text: document.querySelector(".cv-status").textContent }));
+        const st = await page.evaluate(() => ({ text: document.querySelector('.cv-status[data-sec="after"]').textContent }));
         said = st.text;
         if (/Putting the music under it/.test(said)) mixing = true;
         if (/^🎞 (One video:|Couldn't)/.test(said)) break;
