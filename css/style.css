@@ -2508,6 +2508,35 @@ input.field-invalid {
   flex: 1;
   min-width: 0;
 }
+/* 📜 the prompt for the chosen tone, to tune (js/app.js renderAiTakePrompt) */
+.ai-take-prompt {
+  margin-top: 10px;
+  padding: 12px;
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+}
+.ai-take-prompt-input {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 14rem;
+  resize: vertical;
+  font: inherit;
+  font-size: 0.95rem;
+  line-height: 1.45;
+  color: var(--text);
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.ai-take-prompt-input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.ai-take-prompt-state.is-unsaved {
+  color: var(--accent);
+  font-weight: 700;
+}
 .ai-take-error {
   color: var(--danger);
   font-weight: 700;

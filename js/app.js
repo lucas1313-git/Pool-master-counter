@@ -4282,6 +4282,13 @@
   var btnAiTake = document.getElementById("btn-ai-take");
   var aiTakeToneSelect = document.getElementById("ai-take-tone-select");
   var btnAiTakeKey = document.getElementById("btn-ai-take-key");
+  var btnAiTakePrompt = document.getElementById("btn-ai-take-prompt");
+  var aiTakePromptBox = document.getElementById("ai-take-prompt");
+  var aiTakePromptIntro = document.getElementById("ai-take-prompt-intro");
+  var aiTakePromptInput = document.getElementById("ai-take-prompt-input");
+  var aiTakePromptState = document.getElementById("ai-take-prompt-state");
+  var btnAiTakePromptSave = document.getElementById("btn-ai-take-prompt-save");
+  var btnAiTakePromptReset = document.getElementById("btn-ai-take-prompt-reset");
   var aiTakeKeyBox = document.getElementById("ai-take-key");
   var aiTakeKeySaved = document.getElementById("ai-take-key-saved");
   var aiTakeKeyInput = document.getElementById("ai-take-key-input");
@@ -18963,7 +18970,7 @@
     banter: "Write it like the friend at the bar who roasts everyone: cheeky trash talk and playful jabs about the pool only (never looks, bodies, jobs or anything personal), affectionate underneath.",
     // (🌱 2026-12-28, the owner: "celebrate the winners but also look back in history and cheer the improvements made
     // by the losers" - with each player's own past (aiTakeHistoryLines) to find them in)
-    coach: "Write it like an encouraging coach who loves this crowd. Celebrate the night's winners first, and properly. Then go through everyone else, above all those who lost more than they won: look back through their history below and cheer the real progress it shows - a better win rate than their usual or than lately, a rating climbing over the last month or three, a personal best matched or beaten, a first win (or a better record) against someone who used to beat them, a first race won. Say the numbers that prove it (\"up 35 points in a month\", \"a first win over Bob in 10 tries\"). Where someone's history shows no progress yet, cheer something true from this night instead - a win, a run, a close race, showing up night after night - with no pity and no empty praise. Upbeat and warm, never sugary, never a dig at anyone. This tone can run to 280 words, so that everyone gets their moment."
+    coach: "Write it like an encouraging coach who loves this crowd. Celebrate the night's winners first, and properly. Then go through everyone else, above all those who lost more than they won: look back through their history, given with the night's results, and cheer the real progress it shows - a better win rate than their usual or than lately, a rating climbing over the last month or three, a personal best matched or beaten, a first win (or a better record) against someone who used to beat them, a first race won. Say the numbers that prove it (\"up 35 points in a month\", \"a first win over Bob in 10 tries\"). Where someone's history shows no progress yet, cheer something true from this night instead - a win, a run, a close race, showing up night after night - with no pity and no empty praise. Upbeat and warm, never sugary, never a dig at anyone. This tone can run to 280 words, so that everyone gets their moment."
   };
   var AI_TAKE_TONE_WORDS = { sportswriter: "aiTake.toneSportswriter", coach: "aiTake.toneCoach", banter: "aiTake.toneBanter" };
   var AI_TAKE_SYSTEM = [
@@ -19104,7 +19111,8 @@
       if (past.length) lines.push("", "Each player's history before this night, from this device's records (won-lost; ratings Elo style):");
       past.forEach(function (line) { lines.push(line); });
     }
-    lines.push("", AI_TAKE_TONES[tone] || AI_TAKE_TONES.sportswriter, "Write the take in " + (AI_TAKE_LANGUAGES[activeLanguageCode] || "English") + ".");
+    // (the tone's words are in the prompt - aiTakePromptInUse; the language follows the app's)
+    lines.push("", "Write the take in " + (AI_TAKE_LANGUAGES[activeLanguageCode] || "English") + ".");
     return lines.join("\n");
   }
 
@@ -19187,9 +19195,92 @@
     return lines;
   }
 
+  // 📜 The prompt: what Claude is told for each tone, to tune and keep (2026-12-28, the owner: "add a input field with
+  // the already filled prompt for AI, so I can tune it up and save it for future use"). The app's own - AI_TAKE_SYSTEM
+  // and the tone's words - until one is saved; kept per tone on this device and in its backups. The night's results
+  // (and 🌱 Coach's history) and the language to write in always go with it on their own. The box's words, saved or
+  // not, are what 🤖 Write sends, so a change can be tried before it's kept.
+  var AI_TAKE_PROMPTS_KEY = "poolMasterCounter.aiTakePrompts.v1";
+  var aiTakePromptDrafts = {}; // (a tone's words changed in the box and not saved yet, while the page is open)
+  function aiTakeAppPrompt(tone) {
+    return AI_TAKE_SYSTEM + "\n\nThe tone:\n" + (AI_TAKE_TONES[tone] || AI_TAKE_TONES.sportswriter);
+  }
+  function loadAiTakePrompts() {
+    try {
+      var parsed = JSON.parse(localStorage.getItem(AI_TAKE_PROMPTS_KEY) || "{}");
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    } catch (e) {
+      return {};
+    }
+  }
+  function savedAiTakePrompt(tone) {
+    var words = loadAiTakePrompts()[tone];
+    return typeof words === "string" && words.trim() ? words : null;
+  }
+  function aiTakePromptInUse(tone) {
+    var draft = aiTakePromptDrafts[tone];
+    return typeof draft === "string" && draft.trim() ? draft : savedAiTakePrompt(tone) || aiTakeAppPrompt(tone);
+  }
+  function aiTakeToneName(tone) {
+    return T(AI_TAKE_TONE_WORDS[tone] || AI_TAKE_TONE_WORDS.sportswriter);
+  }
+  // (a draft that's back to what's kept is no draft)
+  function settleAiTakePromptDraft(tone) {
+    var draft = aiTakePromptDrafts[tone];
+    if (typeof draft === "string" && draft.trim() === (savedAiTakePrompt(tone) || aiTakeAppPrompt(tone)).trim()) delete aiTakePromptDrafts[tone];
+  }
+  function renderAiTakePrompt() {
+    var tone = aiTakeToneSelect.value;
+    var name = aiTakeToneName(tone);
+    aiTakePromptIntro.textContent = T("aiTake.promptIntro", { tone: name });
+    if (aiTakePromptInput.dataset.tone !== tone || document.activeElement !== aiTakePromptInput) {
+      aiTakePromptInput.value = aiTakePromptInUse(tone);
+      aiTakePromptInput.dataset.tone = tone;
+    }
+    var unsaved = typeof aiTakePromptDrafts[tone] === "string";
+    var own = !!savedAiTakePrompt(tone);
+    aiTakePromptState.textContent = unsaved ? T("aiTake.promptUnsaved") : own ? T("aiTake.promptIsOwn", { tone: name }) : T("aiTake.promptIsApp", { tone: name });
+    aiTakePromptState.classList.toggle("is-unsaved", unsaved);
+    btnAiTakePromptSave.disabled = !unsaved;
+    btnAiTakePromptReset.disabled = !unsaved && !own;
+  }
+  function showAiTakePromptBox(show) {
+    aiTakePromptBox.classList.toggle("hidden", !show);
+    btnAiTakePrompt.setAttribute("aria-expanded", show ? "true" : "false");
+    if (show) renderAiTakePrompt();
+  }
+  function saveAiTakePromptFromInput() {
+    var tone = aiTakeToneSelect.value;
+    var words = aiTakePromptInput.value;
+    var prompts = loadAiTakePrompts();
+    // (saved empty, or as the app has it: back to the app's own - so the app's own, when it changes, comes through)
+    var appsOwn = !words.trim() || words.trim() === aiTakeAppPrompt(tone).trim();
+    if (appsOwn) delete prompts[tone];
+    else prompts[tone] = words;
+    try {
+      if (Object.keys(prompts).length) localStorage.setItem(AI_TAKE_PROMPTS_KEY, JSON.stringify(prompts));
+      else localStorage.removeItem(AI_TAKE_PROMPTS_KEY);
+    } catch (e) {
+      noteSaveFailure("AI prompt", e);
+      return;
+    }
+    delete aiTakePromptDrafts[tone];
+    aiTakePromptInput.dataset.tone = "";
+    renderAiTakePrompt();
+    showToast(T(appsOwn ? "aiTake.promptBackToApp" : "aiTake.promptSaved", { tone: aiTakeToneName(tone) }));
+  }
+  // ↺ the app's own words back in the box - not kept until 💾 Save, so a tuned prompt isn't lost to one tap
+  function resetAiTakePromptBox() {
+    var tone = aiTakeToneSelect.value;
+    aiTakePromptDrafts[tone] = aiTakeAppPrompt(tone);
+    settleAiTakePromptDraft(tone);
+    aiTakePromptInput.dataset.tone = "";
+    renderAiTakePrompt();
+  }
+
   function aiTakeStatusLine(take) {
     var tone = T(AI_TAKE_TONE_WORDS[take.tone] || AI_TAKE_TONE_WORDS.sportswriter);
-    return T("aiTake.writtenAt", { when: formatTimestamp(take.at, true), tone: tone }) + (take.edited ? " · " + T("aiTake.edited") : "");
+    return T("aiTake.writtenAt", { when: formatTimestamp(take.at, true), tone: tone }) + (take.ownPrompt ? " · " + T("aiTake.ownPrompt") : "") + (take.edited ? " · " + T("aiTake.edited") : "");
   }
 
   // What the take box shows: the take being written for the chosen day, or
@@ -19213,6 +19304,7 @@
     aiTakeActions.classList.toggle("hidden", !take);
     aiTakeInReportRow.classList.toggle("hidden", !take);
     aiTakeInReportCheckbox.checked = aiTakeInReport();
+    renderAiTakePrompt();
   }
   // 📎 the chosen day's take, as edited, after the report in its email, its texts and its share (withAiTake) - kept on
   // this device; never in 🏛 Email the Club (the Club's server puts no written words in an email)
@@ -19306,6 +19398,8 @@
     }
     var tone = aiTakeToneSelect.value;
     var request = buildAiTakeRequestText(day, tone, data);
+    var prompt = aiTakePromptInUse(tone);
+    var ownPrompt = prompt.trim() !== aiTakeAppPrompt(tone).trim();
     var text = "";
     aiTakeBusyDay = day;
     btnAiTake.disabled = true;
@@ -19320,7 +19414,7 @@
           // (a declined request is run again on the model Anthropic picks for it)
           betas: ["server-side-fallback-2026-07-01"],
           fallbacks: "default",
-          system: AI_TAKE_SYSTEM,
+          system: prompt,
           messages: [{ role: "user", content: request }]
         });
         stream.on("text", function (delta) {
@@ -19341,7 +19435,9 @@
           .map(function (block) { return block.text; })
           .join("")
           .trim();
-        saveAiTake(day, { text: written, tone: tone, at: new Date().toISOString(), model: message.model });
+        var take = { text: written, tone: tone, at: new Date().toISOString(), model: message.model };
+        if (ownPrompt) take.ownPrompt = true;
+        saveAiTake(day, take);
         renderAiTake();
       }, function (err) {
         aiTakeBusyDay = null;
@@ -28375,8 +28471,8 @@
       "poolMasterCounter.keypadSpeechEnabled.v1", "poolMasterCounter.keypadSpeechVoicePreset.v1", "poolMasterCounter.keypadSpeechDelay.v1",
       // (🔊 the voice picked for each other language - speechVoiceKey)
       "poolMasterCounter.speechVoice.french.v1", "poolMasterCounter.speechVoice.spanish.v1", "poolMasterCounter.speechVoice.tagalog.v1", "poolMasterCounter.speechVoice.cantonese.v1",
-      // (the 🤖 AI takes and their tone - never the Anthropic key, AI_TAKE_KEY_KEY)
-      "poolMasterCounter.aiTakeTone.v1", "poolMasterCounter.aiTakes.v1",
+      // (the 🤖 AI takes, their tone, 📜 the prompts tuned and 📎 in the report - never the Anthropic key, AI_TAKE_KEY_KEY)
+      "poolMasterCounter.aiTakeTone.v1", "poolMasterCounter.aiTakes.v1", "poolMasterCounter.aiTakePrompts.v1", "poolMasterCounter.aiTakeInReport.v1",
       "pmc-camera-settings", "pmc-camera-calibration", "pmc-camera-background-ref", "pmc-camera-empty-room",
       "pmc-camera-selected-device", "pmc-camera-wizard-done",
       "pmc-room-plan", "pmc-camera-room-tags", "pmc-room-map-options", "pmc-camera-view", "poolMasterCounter.quickGameRace.v1",
@@ -57614,7 +57710,17 @@
     } catch (e) {
       noteSaveFailure("AI take tone", e);
     }
+    renderAiTakePrompt();
   });
+  btnAiTakePrompt.addEventListener("click", function () { showAiTakePromptBox(aiTakePromptBox.classList.contains("hidden")); });
+  aiTakePromptInput.addEventListener("input", function () {
+    var tone = aiTakeToneSelect.value;
+    aiTakePromptDrafts[tone] = aiTakePromptInput.value;
+    settleAiTakePromptDraft(tone);
+    renderAiTakePrompt();
+  });
+  btnAiTakePromptSave.addEventListener("click", saveAiTakePromptFromInput);
+  btnAiTakePromptReset.addEventListener("click", resetAiTakePromptBox);
   btnAiTake.addEventListener("click", writeAiTake);
   btnAiTakeKey.addEventListener("click", function () { showAiTakeKeyBox(aiTakeKeyBox.classList.contains("hidden")); });
   btnAiTakeKeySave.addEventListener("click", saveAiTakeKeyFromInput);

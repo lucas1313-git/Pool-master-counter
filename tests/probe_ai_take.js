@@ -8,6 +8,9 @@
 // 🌱 Coach (2026-12-28, the owner: "celebrate the winners but also look back in history and cheer the improvements made
 // by the losers"): the players' own past nights go along with it (two earlier nights, Sam 0-9 against Alex), the other
 // tones without them.
+// 📜 The prompt (2026-12-28, the owner: "add a input field with the already filled prompt for AI, so I can tune it up and
+// save it for future use"): the tone's prompt filled in, a change tried before it's kept (what 🤖 Write sends,
+// "📜 your prompt"), 💾 kept per tone over a reload, ↺ the app's back only once saved, in a backup.
 // usage: node tests/probe_ai_take.js http://localhost:4337/
 const puppeteer = require("puppeteer-core");
 const EXE = "/Users/lucmartin/.cache/puppeteer/chrome/mac_arm-154.0.8037.57/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
@@ -158,7 +161,7 @@ function sse(text, stopReason) {
   const sentKey = call.headers["x-api-key"] || (call.headers.authorization || "").replace(/^Bearer /, "");
   check("one request, to Claude Opus 5.5 with the saved key, straight from the browser", calls.length === 1 && call.body.model === "claude-opus-5-5" && sentKey === KEY && call.headers["anthropic-dangerous-direct-browser-access"] === "true" && call.body.stream === true, { n: calls.length, model: call.body.model, stream: call.body.stream, sentKey });
   check("...a declined request falls back on its own (fallbacks: default), medium effort", call.body.fallbacks === "default" && /server-side-fallback-2026-07-01/.test(call.headers["anthropic-beta"] || "") && call.body.output_config && call.body.output_config.effort === "medium", { fallbacks: call.body.fallbacks, beta: call.headers["anthropic-beta"], oc: call.body.output_config });
-  check("...the night as Claude reads it: both players, every game, the tone, the language", /Alex: 2 won, 1 lost, rating/.test(user) && /Sam: 1 won, 2 lost, rating/.test(user) && (user.match(/ beat /g) || []).length === 3 && /local sports columnist/.test(user) && /Write the take in English\./.test(user), user);
+  check("...the night as Claude reads it: both players, every game, the tone, the language", /Alex: 2 won, 1 lost, rating/.test(user) && /Sam: 1 won, 2 lost, rating/.test(user) && (user.match(/ beat /g) || []).length === 3 && /local sports columnist/.test(call.body.system || "") && /Write the take in English\.$/.test(user), user);
   check("...and the scoring rules: team games are the team's, Rotating Teams the exception", /whole team wins or loses together/.test(call.body.system || "") && /Rotating Teams/.test(call.body.system || ""), (call.body.system || "").slice(0, 80));
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("poolMasterCounter.aiTakes.v1") || "{}"));
   const savedDays = Object.keys(saved);
@@ -219,7 +222,8 @@ function sse(text, stopReason) {
   await page.click("#btn-ai-take");
   b = await waitFor((x) => x.actionsShown && calls.length === 2);
   const user2 = ((calls[1] || { body: {} }).body.messages || [{}])[0].content || "";
-  check("😏 Trash talk asks for a roast (about the pool only), and the tone is remembered", /roasts everyone/.test(user2) && /pool only/.test(user2) && /Trash talk/.test(b.status) && (await page.evaluate(() => localStorage.getItem("poolMasterCounter.aiTakeTone.v1"))) === "banter", { status: b.status });
+  const system2 = (calls[1] || { body: {} }).body.system || "";
+  check("😏 Trash talk asks for a roast (about the pool only), and the tone is remembered", /roasts everyone/.test(system2) && /pool only/.test(system2) && !/local sports columnist/.test(system2) && /Trash talk/.test(b.status) && (await page.evaluate(() => localStorage.getItem("poolMasterCounter.aiTakeTone.v1"))) === "banter", { status: b.status });
 
   check("...📰 and 😏 go without the players' past", !/history before this night/.test(user) && !/history before this night/.test(user2));
 
@@ -230,13 +234,14 @@ function sse(text, stopReason) {
   await page.click("#btn-ai-take");
   b = await waitFor((x) => x.actionsShown && calls.length === 3);
   const user3 = ((calls[2] || { body: {} }).body.messages || [{}])[0].content || "";
+  const system3 = (calls[2] || { body: {} }).body.system || "";
   const past = user3.split("Each player's history before this night")[1] || "";
   const samLine = (past.match(/\n- Sam: [^\n]*/) || [""])[0];
   const alexLine = (past.match(/\n- Alex: [^\n]*/) || [""])[0];
-  check("🌱 Coach asks to celebrate the winners and cheer the others' progress, from their history", /encouraging coach/.test(user3) && /Celebrate the night's winners first/.test(user3) && /look back through their history below and cheer the real progress/.test(user3) && /no pity and no empty praise/.test(user3), user3.slice(-900));
+  check("🌱 Coach asks to celebrate the winners and cheer the others' progress, from their history", /encouraging coach/.test(system3) && /Celebrate the night's winners first/.test(system3) && /look back through their history, given with the night's results, and cheer the real progress/.test(system3) && /no pity and no empty praise/.test(system3), system3.slice(-900));
   check("...each player's past goes with it - Sam: " + samLine.trim(), samLine.includes("Sam: 2 nights before this one, the first on " + PAST.first) && samLine.includes("on all of them 0-9 (0%)") && samLine.includes("this night 1-2 (33%)") && samLine.includes("most games won in a night before: 0 (this night: 1)") && samLine.includes("against Alex: this night 1-2, before 0-9 (a first win over Alex)"), past);
   check("...and Alex: " + alexLine.trim(), alexLine.includes("on all of them 9-0 (100%)") && alexLine.includes("this night 2-1 (67%)") && alexLine.includes("against Sam: this night 2-1, before 9-0") && !alexLine.includes("first win"), alexLine);
-  check("...the history before the tone and the language, at the end", user3.indexOf("Each player's history") < user3.indexOf("encouraging coach") && /Write the take in English\.$/.test(user3));
+  check("...the tone in the prompt, the history with the night, the language at its end", !/Each player's history/.test(system3) && !/encouraging coach/.test(user3) && /Write the take in English\.$/.test(user3));
   const kept3 = await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem("poolMasterCounter.aiTakes.v1") || "{}"))[0]);
   check("...“🌱 Coach” in its line, kept with the take, the tone remembered", /🌱 Coach/.test(b.status) && kept3 && kept3.tone === "coach" && (await page.evaluate(() => localStorage.getItem("poolMasterCounter.aiTakeTone.v1"))) === "coach", { status: b.status, tone: kept3 && kept3.tone });
   await page.reload({ waitUntil: "networkidle2" });
@@ -244,6 +249,64 @@ function sse(text, stopReason) {
   await openPanel();
   await sleep(400);
   check("...still 🌱 Coach after a reload", (await page.evaluate(() => document.getElementById("ai-take-tone-select").value)) === "coach" && /🌱 Coach/.test((await box()).status));
+
+  // 📜 the prompt: filled in for the chosen tone, tried before it's kept, 💾 kept per tone, ↺ the app's back
+  const pr = () => page.evaluate(() => ({ shown: !document.getElementById("ai-take-prompt").classList.contains("hidden"), expanded: document.getElementById("btn-ai-take-prompt").getAttribute("aria-expanded"),
+    intro: document.getElementById("ai-take-prompt-intro").textContent, value: document.getElementById("ai-take-prompt-input").value, state: document.getElementById("ai-take-prompt-state").textContent,
+    saveOff: document.getElementById("btn-ai-take-prompt-save").disabled, resetOff: document.getElementById("btn-ai-take-prompt-reset").disabled, kept: localStorage.getItem("poolMasterCounter.aiTakePrompts.v1") }));
+  check("📜 Prompt is shut at first", !(await pr()).shown);
+  await page.click("#btn-ai-take-prompt");
+  await sleep(200);
+  let q = await pr();
+  check("...open: 🌱 Coach's prompt filled in, as Claude got it - “" + q.state + "”", q.shown && q.expanded === "true" && q.value === system3 && /🌱 Coach/.test(q.intro) && q.state === "The app's own prompt for 🌱 Coach." && q.saveOff && q.resetOff && q.kept === null, q);
+  const TUNE = "\nKeep it under 100 words, and end with a toast to everyone.";
+  await page.evaluate(() => { const t = document.getElementById("ai-take-prompt-input"); t.focus(); t.setSelectionRange(t.value.length, t.value.length); });
+  await page.keyboard.type(TUNE);
+  await sleep(200);
+  q = await pr();
+  check("...tuned: “" + q.state + "”, nothing kept yet", q.value === system3 + TUNE && /^Not saved yet/.test(q.state) && !q.saveOff && !q.resetOff && q.kept === null, q);
+  await page.click("#btn-ai-take");
+  b = await waitFor((x) => x.actionsShown && calls.length === 4);
+  check("...🤖 Write sends the box's words as they are, the night's results the same; its line says “📜 your prompt”", (calls[3] || { body: {} }).body.system === system3 + TUNE && calls[3].body.messages[0].content === user3 && /🌱 Coach · 📜 your prompt/.test(b.status), { status: b.status, system: ((calls[3] || { body: {} }).body.system || "").slice(-120) });
+  // (another tone: its own prompt; back: the change still there)
+  await page.select("#ai-take-tone-select", "sportswriter");
+  await sleep(200);
+  q = await pr();
+  check("...📰 Sportswriter's own prompt in the box", /local sports columnist/.test(q.value) && !q.value.includes(TUNE) && q.state === "The app's own prompt for 📰 Sportswriter.", q.state);
+  await page.select("#ai-take-tone-select", "coach");
+  await sleep(200);
+  q = await pr();
+  check("...back to 🌱 Coach: the change still in the box, still not saved", q.value === system3 + TUNE && /^Not saved yet/.test(q.state), q.state);
+  await page.click("#btn-ai-take-prompt-save");
+  await sleep(300);
+  q = await pr();
+  const toast = await page.evaluate(() => (document.querySelector(".toast, #toast") || {}).textContent || "");
+  check("...💾 Save keeps it for 🌱 Coach: “" + q.state + "”", JSON.parse(q.kept || "{}").coach === system3 + TUNE && Object.keys(JSON.parse(q.kept || "{}")).length === 1 && q.state === "📜 Your own prompt for 🌱 Coach, saved on this device (and in its backups)." && q.saveOff && !q.resetOff, { q, toast });
+  await page.reload({ waitUntil: "networkidle2" });
+  await sleep(900);
+  await openPanel();
+  await sleep(400);
+  await page.click("#btn-ai-take-prompt");
+  await sleep(200);
+  q = await pr();
+  check("...after a reload: the kept prompt in the box", q.value === system3 + TUNE && /^📜 Your own prompt/.test(q.state), q.state);
+  await page.click("#btn-ai-take");
+  b = await waitFor((x) => x.actionsShown && calls.length === 5);
+  check("...and 🤖 Write sends it", (calls[4] || { body: {} }).body.system === system3 + TUNE);
+  // ↺ the app's back in the box - kept only once saved
+  await page.click("#btn-ai-take-prompt-reset");
+  await sleep(200);
+  q = await pr();
+  check("...↺ the app's prompt back in the box, the kept one not lost yet", q.value === system3 && /^Not saved yet/.test(q.state) && JSON.parse(q.kept || "{}").coach === system3 + TUNE, q.state);
+  await page.click("#btn-ai-take-prompt-save");
+  await sleep(300);
+  q = await pr();
+  check("...saved: back to the app's own (nothing kept)", q.kept === null && q.state === "The app's own prompt for 🌱 Coach." && q.resetOff, q);
+  // (tuned and kept again, for the backup below)
+  await page.evaluate(() => { const t = document.getElementById("ai-take-prompt-input"); t.focus(); t.setSelectionRange(t.value.length, t.value.length); });
+  await page.keyboard.type(TUNE);
+  await page.click("#btn-ai-take-prompt-save");
+  await sleep(200);
 
   // errors
   mode = "noCredit";
@@ -272,7 +335,7 @@ function sse(text, stopReason) {
   let raw = null;
   for (let i = 0; i < 30 && !raw; i++) { await sleep(200); raw = await page.evaluate(() => window.__lastExport); }
   const settings = raw ? (JSON.parse(raw).settings || {}) : {};
-  check("a backup has the takes and the tone, never the key", !!raw && !raw.includes(KEY) && !raw.includes("anthropicApiKey") && !!settings["poolMasterCounter.aiTakes.v1"] && settings["poolMasterCounter.aiTakeTone.v1"] === "coach", { got: !!raw, keys: Object.keys(settings).filter((k) => /ai|nthropic/i.test(k)) });
+  check("a backup has the takes, the tone and 📜 the prompt kept, never the key", !!raw && !raw.includes(KEY) && !raw.includes("anthropicApiKey") && !!settings["poolMasterCounter.aiTakes.v1"] && settings["poolMasterCounter.aiTakeTone.v1"] === "coach" && JSON.parse(settings["poolMasterCounter.aiTakePrompts.v1"] || "{}").coach === system3 + TUNE, { got: !!raw, keys: Object.keys(settings).filter((k) => /ai|nthropic/i.test(k)) });
 
   // remove the key
   await page.evaluate(() => { const k = document.getElementById("ai-take-key"); if (k.classList.contains("hidden")) document.getElementById("btn-ai-take-key").click(); });

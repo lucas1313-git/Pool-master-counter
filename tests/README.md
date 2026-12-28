@@ -985,7 +985,9 @@ Not part of the app - helpers for testing and for running this machine's own cop
   - kept as typed, "✏️ edited"; 📎 Add it to the report's email and text - off, then on: the edited take after the
   report in the 👁 preview's 📧 · 📱 · 📤 message, kept over a reload (2026-12-21); 🌱 Coach - the winners celebrated,
   the others' progress cheered: each player's past nights go with it (two earlier nights seeded, Sam 0-9 against Alex,
-  then a first win), 📰 and 😏 without them, the tone kept (2026-12-28). Needs a file server for the repo:
+  then a first win), 📰 and 😏 without them, the tone kept (2026-12-28); 📜 Prompt - the tone's prompt filled in (what
+  Claude got), a change tried before it's kept ("📜 your prompt"), 💾 kept per tone over a reload, ↺ the app's back only
+  once saved, the prompt in a backup (2026-12-28). Needs a file server for the repo:
   `node tests/probe_ai_take.js http://localhost:<port>/`.
 - **probe_merge_safety.js** — 🔀 safe player merges on 🛠 Manage Clubs (2026-12-09, the signed-in night test: a manager
   merged the owner's player into his own), against the real accounts backend on 5800 (MERGE_PORT, 5800-5819): the
