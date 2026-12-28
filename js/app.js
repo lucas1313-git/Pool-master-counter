@@ -21154,6 +21154,7 @@
       teamMatchId: teamMatchId || undefined
     }, true);
     // (📊 who beat whom, by their codes, and the score - the winner's first)
+    analyticsUsed("league", { via: "live" });
     trackAction("league_match_recorded", function () {
       return { kind: analyticsWord(league.handicapSystem), via: "live", winner_ref: analyticsPlayerRef(aWon ? nameA : nameB), loser_ref: analyticsPlayerRef(aWon ? nameB : nameA),
         race_score: aWon ? analyticsScorePair(scoreA, scoreB) : analyticsScorePair(scoreB, scoreA) };
@@ -21219,6 +21220,7 @@
       saveLeaguesToStorage(LEAGUES);
       announceTeamMatchEnd(league, tm);
     }
+    analyticsUsed("league", { via: m.kind ? analyticsWord(m.kind) : "typed" });
     trackAction("league_match_recorded", function () {
       return { kind: analyticsWord(league.handicapSystem), via: m.kind ? analyticsWord(m.kind) : "typed", winner_ref: analyticsPlayerRef(m.winner), loser_ref: analyticsPlayerRef(aWon ? r.b : r.a),
         race_score: aWon ? analyticsScorePair(m.scoreA, m.scoreB) : analyticsScorePair(m.scoreB, m.scoreA) };
@@ -34429,6 +34431,9 @@
         team: g.isTeam ? "yes" : "no", rotating_teams: g.rotatingTeams ? "yes" : "no", via: via, mode: analyticsWord(state.currentGame && state.currentGame.mode) };
       window.PMCAnalytics.track("game_recorded", about);
       if (!window.PMCAnalytics.id()) return;
+      // (🙋 what it was really used for: each kind once a pool day)
+      var race = typeof g.raceTarget === "number" && g.raceTarget > 1 ? g.raceTarget : undefined;
+      analyticsUses(g, via).forEach(function (kind) { analyticsUsed(kind, { game_type: about.game_type, race_target: kind === "race" ? race : undefined, via: via }); });
       var won = g.wonRace ? "yes" : "no";
       var winners = (Array.isArray(g.winnerNames) ? g.winnerNames : []).map(analyticsPlayerRef);
       var losers = (Array.isArray(g.opponentNames) ? g.opponentNames : []).map(analyticsPlayerRef);
@@ -34448,6 +34453,26 @@
           race_score: analyticsRaceScore(g), game_type: about.game_type, team: about.team, via: via });
       }
     } catch (e) {}
+  }
+  // 🙋 What the app was really used for (2026-12-28, the owner: "i need to be able in Google analytics to see if
+  // someone has actuallly used the app and what was the use of it. (tourney, race to, simgle game, bar mode ect)"):
+  // js/analytics.js used - app_used, the first time each kind happens on a pool day, new or returning
+  function analyticsUsed(kind, params) {
+    try { if (window.PMCAnalytics && window.PMCAnalytics.used) window.PMCAnalytics.used(kind, params || {}); } catch (e) {}
+  }
+  // (a game saved: what it was - a tournament's match, a points game, a race to N or a single game (a race to 1) -
+  // and what the board was set to as it was played)
+  function analyticsUses(g, via) {
+    var kinds = [];
+    if (via === "tournament") kinds.push("tournament");
+    else if (g.unit && g.unit !== "rack") kinds.push("points");
+    else kinds.push(typeof g.raceTarget === "number" && g.raceTarget > 1 ? "race" : "single_game");
+    if (barMode) kinds.push("bar");
+    if (state.currentGame && state.currentGame.queueEnabled) kinds.push("winner_stays");
+    if (g.isTeam) kinds.push(g.rotatingTeams ? "rotating_teams" : "teams");
+    if (clubSpaceNow()) kinds.push("club");
+    if (state.cameraInputEnabled) kinds.push("camera");
+    return kinds;
   }
   // (several codes as one word - "pab12cd34,pzz98yx76" - whole codes only, 100 characters at most: what
   // GA4 keeps of a word)

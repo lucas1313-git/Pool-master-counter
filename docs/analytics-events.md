@@ -59,7 +59,11 @@ Sent by `js/analytics.js` with every event (built-in GA4 parameters except `page
 | `page_referrer` | text | always empty |
 
 User properties on every hit: `app_version` (the build, e.g. `20261207f`), `ui_language` (`english`,
-`french`, `spanish`, `tagalog`, `cantonese`, or empty).
+`french`, `spanish`, `tagalog`, `cantonese`, or empty) - and, once this browser has really used the app (🙋
+`app_used`, below), `user_ref` (this browser's own code: `u` and 8 letters or digits, random, kept in this
+browser only - the same person on the same browser; never the app's ids), `user_type` (`new` - its first day
+of real use is today - or `returning`), `use_days` (how many pool days it has been really used on) and
+`first_use_month` (`2026-12`).
 
 ### Values used by several events
 
@@ -106,6 +110,19 @@ User properties on every hit: `app_version` (the build, e.g. `20261207f`), `ui_l
 | `practice_started` | Practice (not saved) is switched on | `game_type`, `unit`, `target`, `mode` |
 | `winner_stays_on` | Winner Stays is switched on (any way: the checkbox, ⚙️ Game settings, voice, a quick game keeping it) | `players_count` (seated), `game_type`, `unit`, `target`, `mode` |
 | `winner_stays_off` | Winner Stays is switched off | `players_count` (seated), `game_type`, `unit`, `target`, `mode` |
+
+### Real use
+
+The owner, 2026-12-28: *"i need to be able in Google analytics to see if someone has actuallly used the app and
+what was the use of it. (tourney, race to, simgle game, bar mode ect) i need to be able to know if these are from
+the same user or a new user but also add tags for the actual use of the app, not just page visit"*. A page visit
+isn't use; this is: sent by `js/analytics.js` (`used`) the first time each kind of use happens on a pool day (5
+a.m. to 5 a.m.) in this browser - so its count is "days each kind was used", and its users are the people who
+really used the app. Who: GA4's own user (this browser), and the user properties above.
+
+| Event | When it fires | Parameters |
+|---|---|---|
+| `app_used` | the first time today each kind of real use happens: a game saved (each kind it is), a league match put in, a recording started | `use_kind` (a game saved - what it was: `single_game` (a race to 1), `race` (a race to N), `points` (a points or balls game), `tournament` (a tournament's match); and what the board was set to: `winner_stays`, `bar` (🍺 the bar board), `teams`, `rotating_teams`, `club` (a Club's night), `camera` (📷 camera tracking on); `league` - a league match put in; `recording` - 🎬 a recording started), `new_user` (`yes` - this browser's first day of real use - or `no`), `use_day` (which day of real use this is: `1` the first, `2`, `3`…), `game_type`, `race_target` (`race` only), `via` (a game: as `game_recorded`; a league match: as `league_match_recorded`; a recording: `computer`, `website`) |
 
 ### Players and rosters
 
@@ -305,6 +322,14 @@ and a Google tag on Initialization. To take the new events:
 `js/analytics.js` clears every event's own parameters between pushes (its `OWN` list - the 27 names in
 "Every parameter" below, all but the common ones), so one event never carries another's values.
 
+**2026-12-28 - 🙋 `app_used` (version 4):** 7 more Data Layer Variables (version 2, no default) - `use_kind`,
+`new_user`, `use_day` in the GA4 event tag's **Event Parameters** (35 now), and `user_ref`, `user_type`,
+`use_days`, `first_use_month` in its **User Properties** (6 now: `js/analytics.js` pushes them to the dataLayer -
+with Tag Manager's start, and again as they change - so every hit after carries them). The trigger already takes
+`app_used`. `docs/gtm/pool-master-counter-gtm-import.json` has all of it: Admin › Import Container, Merge, Rename
+conflicting tags, triggers and variables; Preview (play a rack: `app_used` with `use_kind` `single_game`, the
+user properties on it); then Submit.
+
 ## GA4 (G-NJD8BS0WKW): what to set up
 
 ### Data stream settings
@@ -322,7 +347,7 @@ and a Google tag on Initialization. To take the new events:
 
 ### Every parameter: custom dimensions and metrics
 
-29 event-scoped custom definitions (24 dimensions, 5 metrics) and 2 user-scoped dimensions - within GA4's
+32 event-scoped custom definitions (27 dimensions, 5 metrics) and 6 user-scoped dimensions - within GA4's
 50 event-scoped dimensions, 25 user-scoped dimensions and 50 metrics. Names are reused across events
 (`kind`, `via`, `choice`, `method`, `count`) instead of one per event. The common parameters `page_location`,
 `page_title` and `page_referrer` are GA4's own (no custom definition).
@@ -353,6 +378,9 @@ and a Google tag on Initialization. To take the new events:
 | `race_score` | dimension (event) | Race score | "5-3" |
 | `method` | dimension (event) | Method | how: email, file, drive, merge, a ranking method… |
 | `kind` | dimension (event) | Kind | what kind: a format, a reset, a voice command… |
+| `use_kind` | dimension (event) | Use | 🙋 what the app was really used for: single_game, race, tournament, bar… |
+| `new_user` | dimension (event) | New user | 🙋 yes: the browser's first day of real use |
+| `use_day` | dimension (event) | Day of use | 🙋 which day of real use: 1, 2, 3… (a number, as a dimension) |
 | `players_count` | metric (standard) | Players | players in the game, list, field or night |
 | `players_now` | metric (standard) | Players on roster | the roster's size after a change |
 | `opponents_count` | metric (standard) | Opponents beaten | players a winner beat in one game |
@@ -360,6 +388,10 @@ and a Google tag on Initialization. To take the new events:
 | `count` | metric (standard) | Count | the event's own number: balls left, teams, places paid, clips, games tonight, scores pushed… |
 | `app_version` | dimension (user) | App version | the build |
 | `ui_language` | dimension (user) | Language | the app's language |
+| `user_ref` | dimension (user) | User | 🙋 the browser's own random code - the same person on the same browser |
+| `user_type` | dimension (user) | User type | 🙋 new (first day of real use) / returning |
+| `use_days` | dimension (user) | Days of use | 🙋 days of real use so far |
+| `first_use_month` | dimension (user) | First use | 🙋 the month of the first real use |
 
 `player_ref`, `winner_ref` and `loser_ref` have many values. Standard reports group the rare ones as
 "(other)", so read them in **Explore**.
@@ -368,6 +400,7 @@ and a Google tag on Initialization. To take the new events:
 
 | Key event | Why |
 |---|---|
+| `app_used` | 🙋 someone really used the app (not just a visit) - by `use_kind`, new or returning |
 | `sign_up` | an account made - a registration |
 | `email_confirmed` | the account confirmed - the sign-up finished |
 | `game_started` | someone started playing (the main activation) |
@@ -392,6 +425,10 @@ goals. GA4 allows 30.
   `login` → `game_started` → `match_result`.
 - **What the lighter version needs**: Event name by Event count over 28 days (and `click_*` /
   `setting_change` by `control`). What's rarely used is what a lighter version can leave out.
+- **🙋 Real use** (Explore › Free form): rows `use_kind`, columns `new_user`, values Total users and Event
+  count, filter Event name = `app_used` - what the app is used for, by new and returning people. Rows
+  `user_ref` instead: each person (browser) and what they used it for, `use_days` beside; `first_use_month`
+  as rows for each month's newcomers.
 - **Errors**: `app_error` by `kind`.
 - **Library › Reports**: a "Pool games" detail report with dimension Event name, filtered to
   `match_result`, `race_won`, `game_started`, `session_started`, plus `game_type` and `mode` as
@@ -421,7 +458,7 @@ own parameters (`commonParams` go with every event); `click_<id>` is a family of
   "container": "GTM-TCHN9LWS",
   "measurementId": "G-NJD8BS0WKW",
   "commonParams": ["page", "screen", "page_location", "page_title", "page_referrer"],
-  "userProperties": ["app_version", "ui_language"],
+  "userProperties": ["app_version", "ui_language", "user_ref", "user_type", "use_days", "first_use_month"],
   "events": [
     { "event": "game_recorded", "params": ["game_type", "unit", "target", "mode", "team", "rotating_teams", "via"] },
     { "event": "match_result", "params": ["winner_ref", "loser_ref", "players_count", "duration_s", "skunk", "won_race", "game_type", "unit", "target", "mode", "team", "rotating_teams", "via"] },
@@ -511,7 +548,8 @@ own parameters (`commonParams` go with every event); `click_<id>` is a family of
     { "event": "page_view", "params": [] },
     { "event": "click_<id>", "pattern": "^click_[a-z0-9_]{1,34}$", "params": ["control", "area", "opening"] },
     { "event": "ui_click", "params": ["control", "area", "opening"] },
-    { "event": "setting_change", "params": ["control", "area", "choice"] }
+    { "event": "setting_change", "params": ["control", "area", "choice"] },
+    { "event": "app_used", "params": ["use_kind", "new_user", "use_day", "game_type", "race_target", "via"] }
   ],
   "dimensions": [
     { "parameterName": "page", "displayName": "Page", "scope": "EVENT" },
@@ -538,8 +576,15 @@ own parameters (`commonParams` go with every event); `click_<id>` is a family of
     { "parameterName": "race_score", "displayName": "Race score", "scope": "EVENT" },
     { "parameterName": "method", "displayName": "Method", "scope": "EVENT" },
     { "parameterName": "kind", "displayName": "Kind", "scope": "EVENT" },
+    { "parameterName": "use_kind", "displayName": "Use", "scope": "EVENT" },
+    { "parameterName": "new_user", "displayName": "New user", "scope": "EVENT" },
+    { "parameterName": "use_day", "displayName": "Day of use", "scope": "EVENT" },
     { "parameterName": "app_version", "displayName": "App version", "scope": "USER" },
-    { "parameterName": "ui_language", "displayName": "Language", "scope": "USER" }
+    { "parameterName": "ui_language", "displayName": "Language", "scope": "USER" },
+    { "parameterName": "user_ref", "displayName": "User", "scope": "USER" },
+    { "parameterName": "user_type", "displayName": "User type", "scope": "USER" },
+    { "parameterName": "use_days", "displayName": "Days of use", "scope": "USER" },
+    { "parameterName": "first_use_month", "displayName": "First use", "scope": "USER" }
   ],
   "metrics": [
     { "parameterName": "players_count", "displayName": "Players", "measurementUnit": "STANDARD", "scope": "EVENT" },
@@ -548,6 +593,6 @@ own parameters (`commonParams` go with every event); `click_<id>` is a family of
     { "parameterName": "duration_s", "displayName": "Duration", "measurementUnit": "SECONDS", "scope": "EVENT" },
     { "parameterName": "count", "displayName": "Count", "measurementUnit": "STANDARD", "scope": "EVENT" }
   ],
-  "keyEvents": ["sign_up", "email_confirmed", "game_started", "match_result", "race_won", "tournament_finished", "club_created", "club_joined"]
+  "keyEvents": ["app_used", "sign_up", "email_confirmed", "game_started", "match_result", "race_won", "tournament_finished", "club_created", "club_joined"]
 }
 ```

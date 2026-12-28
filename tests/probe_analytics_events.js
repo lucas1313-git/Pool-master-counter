@@ -18,6 +18,11 @@
 //   quick, 2 players), winner_stays_on, voice_command (its kind only - never what was said);
 // - 📊 Usage tracking › Show player codes: each player and their code - the same as in the events - shown
 //   here only;
+// - 🙋 app_used (2026-12-28, "see if someone has actuallly used the app and what was the use of it ... if these
+//   are from the same user or a new user"): the first rack - use_kind single_game, new_user yes, use_day 1, and the
+//   user properties pushed (user_ref u + 8, user_type new, use_days 1, this month); a second rack that day: none
+//   again; a returning browser (first used 3 pool days ago, 4 days of use): Tag Manager's start says so, and the
+//   race won - use_kind race (race_target 2), new_user no, use_day 5;
 // - every event's name in GA4's form, every word in it a number or a code;
 // - nowhere in what went: a player's name, an email, anything typed;
 // - no page errors.
@@ -136,20 +141,41 @@ const REF = /^p[a-z0-9]{8}$/;
     check("...player_win " + JSON.stringify(pw && { player_ref: pw.params.player_ref, opponent_refs: pw.params.opponent_refs, opponents_count: pw.params.opponents_count }) + ", player_loss " + JSON.stringify(pl && { player_ref: pl.params.player_ref, winner_refs: pl.params.winner_refs }) + " - the same codes",
       pw && pl && pw.params.player_ref === mr.params.winner_ref && pw.params.opponent_refs === mr.params.loser_ref && pw.params.opponents_count === 1 && pl.params.player_ref === mr.params.loser_ref && pl.params.winner_refs === mr.params.winner_ref, { pw, pl });
     const winnerRef = mr && mr.params.winner_ref, loserRef = mr && mr.params.loser_ref;
+    // 🙋 the first real use: app_used, and who it is
+    const USE = /^u[a-z0-9]{8}$/;
+    const poolMonth = await page.evaluate(() => { const d = new Date(Date.now() - 5 * 3600000); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); });
+    const used1 = events(S, "app_used");
+    const props1 = JSON.parse(await layer()).filter((x) => x && x.user_ref && !x.event).pop();
+    check("🙋 the first rack: app_used " + JSON.stringify(used1.map((x) => x.params.use_kind)) + " " + JSON.stringify(used1[0] && { new_user: used1[0].params.new_user, use_day: used1[0].params.use_day, game_type: used1[0].params.game_type, via: used1[0].params.via }),
+      used1.length === 1 && used1[0].params.use_kind === "single_game" && used1[0].params.new_user === "yes" && used1[0].params.use_day === 1 && used1[0].params.game_type === "8ball" && used1[0].params.via === "board" && used1[0].params.race_target === undefined, used1);
+    check("...the user properties pushed: " + JSON.stringify(props1), props1 && USE.test(props1.user_ref) && props1.user_type === "new" && props1.use_days === 1 && props1.first_use_month === poolMonth, props1);
     await click("#btn-board-undo");
     S = await sent();
     const undone = events(S, "game_undone").pop();
     check("↩ Undo on the board: game_undone " + JSON.stringify(undone && { kind: undone.params.kind, via: undone.params.via }), undone && undone.params.kind === "game" && undone.params.via === "board", S.slice(-4));
+    await page.keyboard.press("1"); await sleep(250);
+    await page.keyboard.press("NumpadAdd"); await sleep(700);
+    S = await sent();
+    check("...another rack the same day: no app_used again (" + events(S, "match_result").length + " match_result, " + events(S, "app_used").length + " app_used)", events(S, "match_result").length === 2 && events(S, "app_used").length === 1);
     await keep();
 
     // ---- a race won ----
     await page.goto(BASE + "manifest.json");
     await seed({ raceToWinsTarget: 2, playerWins: { "2026-12-07-170000000-ab10": 1 } });
+    // (🙋 a returning browser: first used 3 pool days ago, 4 days of use, the last yesterday)
+    await page.evaluate(() => {
+      const day = (ago) => { const d = new Date(Date.now() - 5 * 3600000 - ago * 86400000); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+      localStorage.setItem("poolMasterCounter.analyticsUse.v1", JSON.stringify({ ref: "ureturn42", first: day(3), days: 4, last: day(1), kinds: ["single_game"] }));
+    });
     await open();
     await page.keyboard.press("1"); await sleep(250);
     await page.keyboard.press("NumpadAdd"); await sleep(900);
     S = await sent();
     const rw = events(S, "race_won").pop(), ss = events(S, "session_started").pop(), rs = events(S, "race_started").pop();
+    const startPush = JSON.parse(await layer()).filter((x) => x && x.event === "gtm.js")[0] || {};
+    const used2 = events(S, "app_used");
+    check("🙋 a returning browser: Tag Manager's start says so " + JSON.stringify({ user_ref: startPush.user_ref, user_type: startPush.user_type, use_days: startPush.use_days }) + "; the race won: app_used " + JSON.stringify(used2.map((x) => x.params)),
+      startPush.user_ref === "ureturn42" && startPush.user_type === "returning" && startPush.use_days === 4 && used2.length === 1 && used2[0].params.use_kind === "race" && used2[0].params.race_target === 2 && used2[0].params.new_user === "no" && used2[0].params.use_day === 5, { startPush, used2 });
     check("a race to 2 won: race_won " + JSON.stringify(rw && rw.params && { winner_ref: rw.params.winner_ref, loser_ref: rw.params.loser_ref, race_target: rw.params.race_target, race_score: rw.params.race_score, game_type: rw.params.game_type }),
       rw && REF.test(rw.params.winner_ref) && REF.test(rw.params.loser_ref) && rw.params.race_target === 2 && rw.params.race_score === "2-0" && rw.params.game_type === "8ball" && events(S, "match_result").pop().params.won_race === "yes", S.map((x) => x.event));
     check("...then a fresh one: session_started " + JSON.stringify(ss && ss.params.via) + ", race_started " + JSON.stringify(rs && { via: rs.params.via, race_target: rs.params.race_target }),

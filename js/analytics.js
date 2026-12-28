@@ -33,7 +33,17 @@
 // - sign_up, login and email_confirmed: the account pages load none of this (passwords are typed there) -
 //   js/account-client.js leaves a note in this browser instead, and the next page with this sends it
 //   once (takePending);
-// - app_error: an error of this site's own code, once a page - its kind only, never its words.
+// - app_error: an error of this site's own code, once a page - its kind only, never its words;
+// - 🙋 app_used (2026-12-28, the owner: "i need to be able in Google analytics to see if someone has actuallly used
+//   the app and what was the use of it. (tourney, race to, simgle game, bar mode ect) i need to be able to know if
+//   these are from the same user or a new user but also add tags for the actual use of the app, not just page
+//   visit"): the first time each kind of real use happens on a pool day (5 a.m. to 5 a.m.) - use_kind (a game
+//   saved: single_game, race, points; tournament, league, winner_stays, bar, teams, rotating_teams, club, camera;
+//   recording - record.html), new_user (yes: this device's first day of real use), use_day (which day of use it
+//   is: 1, 2, 3...) - and from then on the user properties every hit carries: user_ref (this browser's own random
+//   code, u + 8 letters or digits - the same person on the same browser, never the app's ids), user_type (new /
+//   returning), use_days (days of real use so far), first_use_month (2026-12). Kept in this browser only - never
+//   in a backup - and only while tracking is on (used).
 // Every hit's address is the page's own and its screen's name - never the part after # as it stands (a
 // player's page has their name there) - with no referrer, no Google signals, no ad personalisation.
 // One page opened, one page_view (2026-12-07, the owner: two went for each page): Google's own tag sent
@@ -45,7 +55,8 @@
 //
 // window.PMCAnalytics: { id() (the ID on now, or ""), set(id) (true - "" turns it off - or false: not an
 //   ID), builtIn, track(name, params), screen(name), holdLoadView() (-> release(): the page's own page
-//   view waits for it - 5 s at most), sent (tests: what went, newest last) }
+//   view waits for it - 5 s at most), used(kind, { game_type, race_target, via }) (🙋 app_used, once a kind a
+//   pool day), sent (tests: what went, newest last) }
 (function () {
   "use strict";
   // The built-in: the site's own Tag Manager container since 2026-12-07 (the owner: "i need you to access my
@@ -59,7 +70,7 @@
   // what each means and which events carry it)
   var OWN = ["control", "area", "opening", "choice", "game_type", "unit", "target", "team", "rotating_teams", "via", "mode", "player_ref", "won_race", "players_now",
     "opponent_refs", "opponents_count", "winner_refs", "winner_ref", "loser_ref", "players_count", "duration_s", "skunk", "race_target", "race_score",
-    "method", "kind", "count"];
+    "method", "kind", "count", "use_kind", "new_user", "use_day"];
 
   // (this device's: an ID, "off" - or nothing chosen: the built-in one, but not for a test's browser)
   function read() {
@@ -90,12 +101,12 @@
     // this. Seen with the real tags, 2026-12-07: without it, two page views for each page.)
     if (first) gtag("set", { send_page_view: false, allow_google_signals: false, allow_ad_personalization_signals: false });
     if (gtm()) {
-      window.dataLayer.push({ app_version: ver, ui_language: lang(), "gtm.start": Date.now(), event: "gtm.js" });
+      window.dataLayer.push(Object.assign({ app_version: ver, ui_language: lang() }, useProps(useRecord()), { "gtm.start": Date.now(), event: "gtm.js" }));
       s = "https://www.googletagmanager.com/gtm.js?id=" + encodeURIComponent(id);
     } else {
       if (first) gtag("js", new Date());
       gtag("config", id, { send_page_view: false, page_location: here(), page_referrer: "", page_title: page(), allow_google_signals: false, allow_ad_personalization_signals: false });
-      gtag("set", "user_properties", { app_version: ver, ui_language: lang() });
+      gtag("set", "user_properties", Object.assign({ app_version: ver, ui_language: lang() }, useProps(useRecord())));
       s = "https://www.googletagmanager.com/gtag/js?id=" + encodeURIComponent(id);
     }
     var el = document.createElement("script");
@@ -307,5 +318,49 @@
   var domReady = function () { setTimeout(function () { domIn = true; loadViewWhenReady(); }, 0); };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", domReady);
   else domReady();
-  window.PMCAnalytics = { id: function () { return id; }, set: set, builtIn: BUILT_IN, track: track, screen: screen, holdLoadView: holdLoadView, sent: sent };
+  // ---- 🙋 real use: app_used, and who it is (see the top) ----
+  // { ref: "u…", first: the first pool day of real use, days: how many, last: the latest, kinds: today's sent }
+  var USE_KEY = "poolMasterCounter.analyticsUse.v1", POOL_DAY_HOUR = 5;
+  var USE_KINDS = ["single_game", "race", "points", "tournament", "league", "winner_stays", "bar", "teams", "rotating_teams", "club", "camera", "recording"];
+  var USE_PARAMS = ["game_type", "race_target", "via"];
+  function pad2(n) { return (n < 10 ? "0" : "") + n; }
+  // (the pool day a moment is in - "2026-12-28" from 5 a.m. that day to 5 a.m. the next, as the scoreboard's)
+  function poolDay(t) { var d = new Date(t - POOL_DAY_HOUR * 3600000); return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()); }
+  function useRecord() {
+    var r = null;
+    try { r = JSON.parse(localStorage.getItem(USE_KEY) || "null"); } catch (e) {}
+    return r && typeof r === "object" && /^u[a-z0-9]{8}$/.test(r.ref) && /^\d{4}-\d\d-\d\d$/.test(r.first) && r.days >= 1 && Array.isArray(r.kinds) ? r : null;
+  }
+  function newRef() {
+    var abc = "abcdefghijklmnopqrstuvwxyz0123456789", bytes = new Uint8Array(8), ref = "u", i;
+    if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(bytes);
+    else for (i = 0; i < 8; i++) bytes[i] = Math.floor(Math.random() * 256);
+    for (i = 0; i < 8; i++) ref += abc.charAt(bytes[i] % 36);
+    return ref;
+  }
+  function useProps(r) {
+    if (!r) return {};
+    return { user_ref: r.ref, user_type: r.first === poolDay(Date.now()) ? "new" : "returning", use_days: r.days, first_use_month: r.first.slice(0, 7) };
+  }
+  function used(kind, params) {
+    try {
+      if (!id || USE_KINDS.indexOf(kind) === -1) return;
+      var today = poolDay(Date.now()), r = useRecord();
+      if (!r) r = { ref: newRef(), first: today, days: 0, last: "", kinds: [] };
+      if (r.last !== today) { r.days += 1; r.last = today; r.kinds = []; }
+      if (r.kinds.indexOf(kind) !== -1) return; // (sent already today)
+      r.kinds.push(kind);
+      // (kept first: a browser that can't keep it would send the same use again and again)
+      try { localStorage.setItem(USE_KEY, JSON.stringify(r)); } catch (e) { return; }
+      start();
+      var props = useProps(r);
+      if (gtm()) window.dataLayer.push(props);
+      else gtag("set", "user_properties", props);
+      var p = { use_kind: kind, new_user: r.first === today ? "yes" : "no", use_day: r.days };
+      USE_PARAMS.forEach(function (k) { if (params && params[k] !== undefined) p[k] = params[k]; });
+      track("app_used", p);
+    } catch (e) {}
+  }
+
+  window.PMCAnalytics = { id: function () { return id; }, set: set, builtIn: BUILT_IN, track: track, screen: screen, holdLoadView: holdLoadView, used: used, sent: sent };
 })();

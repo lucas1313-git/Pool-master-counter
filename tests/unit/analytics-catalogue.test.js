@@ -86,7 +86,9 @@ const OWN_EVENTS = [
   ["sign_up", ["method"], /\["sign_up", \{ method: "email" \}\]/],
   ["email_confirmed", [], /\["email_confirmed", \{\}\]/],
   ["login", ["method"], /\["login", \{ method: "email" \}\]/],
-  ["app_error", ["kind"], /track\("app_error", \{ kind: "script_error" \}\)/]
+  ["app_error", ["kind"], /track\("app_error", \{ kind: "script_error" \}\)/],
+  // (🙋 its own words, and those a page passes - USE_PARAMS)
+  ["app_used", ["use_kind", "new_user", "use_day", "game_type", "race_target", "via"], /track\("app_used", p\)/]
 ];
 OWN_EVENTS.forEach((e) => add(e[0], e[1]));
 

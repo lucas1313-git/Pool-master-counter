@@ -222,19 +222,19 @@
 </main>
 <div class="toast" id="toast" hidden></div>
 
-<script src="js/analytics.js?v=20261228d"></script>
-<script src="js/camera-i18n.js?v=20261228d"></script>
-<script src="js/pairing.js?v=20261228d"></script>
-<script src="js/recording-consent.js?v=20261228d"></script>
-<script src="js/big-store.js?v=20261228d"></script>
-<script src="js/lib/night-timeline.js?v=20261228d"></script>
-<script src="js/lib/winning-shots.js?v=20261228d"></script>
-<script src="js/lib/score-bug.js?v=20261228d"></script>
-<script src="js/lib/pool-day.js?v=20261228d"></script>
-<script src="js/mp4-clip.js?v=20261228d"></script>
-<script src="js/rec-store.js?v=20261228d"></script>
-<script src="js/fold-sections.js?v=20261228d"></script>
-<script src="js/cue-viewer.js?v=20261228d"></script>
+<script src="js/analytics.js?v=20261228e"></script>
+<script src="js/camera-i18n.js?v=20261228e"></script>
+<script src="js/pairing.js?v=20261228e"></script>
+<script src="js/recording-consent.js?v=20261228e"></script>
+<script src="js/big-store.js?v=20261228e"></script>
+<script src="js/lib/night-timeline.js?v=20261228e"></script>
+<script src="js/lib/winning-shots.js?v=20261228e"></script>
+<script src="js/lib/score-bug.js?v=20261228e"></script>
+<script src="js/lib/pool-day.js?v=20261228e"></script>
+<script src="js/mp4-clip.js?v=20261228e"></script>
+<script src="js/rec-store.js?v=20261228e"></script>
+<script src="js/fold-sections.js?v=20261228e"></script>
+<script src="js/cue-viewer.js?v=20261228e"></script>
 <script>
 (function () {
   "use strict";
@@ -636,6 +636,8 @@
           renderRec();
           tick(1500);
           ga("recording_started", function () { return { via: onWebsite() ? "website" : "computer", kind: /webm/.test(mime) ? "webm" : "mp4" }; });
+          // (🙋 a real use of the app: js/analytics.js used - once a pool day)
+          try { if (window.PMCAnalytics && window.PMCAnalytics.used) window.PMCAnalytics.used("recording", { via: onWebsite() ? "website" : "computer" }); } catch (e) {}
         });
     }).catch(function (e) {
       var why = e && e.name === "AbortError" ? CT("rec.folderNeeded", "Choose a folder for the recordings first")
