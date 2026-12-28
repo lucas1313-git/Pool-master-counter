@@ -4289,6 +4289,12 @@
   var aiTakePromptState = document.getElementById("ai-take-prompt-state");
   var btnAiTakePromptSave = document.getElementById("btn-ai-take-prompt-save");
   var btnAiTakePromptReset = document.getElementById("btn-ai-take-prompt-reset");
+  var aiTakeNewToneTitle = document.getElementById("ai-take-new-tone-title");
+  var aiTakeNewToneAuthor = document.getElementById("ai-take-new-tone-author");
+  var aiTakeNewTonePreview = document.getElementById("ai-take-new-tone-preview");
+  var aiTakeToneHistory = document.getElementById("ai-take-tone-history");
+  var btnAiTakeNewTone = document.getElementById("btn-ai-take-new-tone");
+  var btnAiTakeToneRemove = document.getElementById("btn-ai-take-tone-remove");
   var aiTakeKeyBox = document.getElementById("ai-take-key");
   var aiTakeKeySaved = document.getElementById("ai-take-key-saved");
   var aiTakeKeyInput = document.getElementById("ai-take-key-input");
@@ -19009,7 +19015,7 @@
   function loadAiTakeTone() {
     try {
       var tone = localStorage.getItem(AI_TAKE_TONE_KEY);
-      return Object.prototype.hasOwnProperty.call(AI_TAKE_TONES, tone) ? tone : "sportswriter";
+      return isAiTakeTone(tone) ? tone : "sportswriter";
     } catch (e) {
       return "sportswriter";
     }
@@ -19105,7 +19111,7 @@
         lines.push("- " + entry.dateStr + ": " + entry.players.map(function (p) { return p.name + " " + p.wins + "-" + p.losses; }).join(", "));
       });
     }
-    if (tone === "coach") {
+    if (aiTakeSendsHistory(tone)) {
       var past = [];
       try { past = aiTakeHistoryLines(dateStr, data); } catch (e) { console.warn("[AI take] history", e); }
       if (past.length) lines.push("", "Each player's history before this night, from this device's records (won-lost; ratings Elo style):");
@@ -19203,7 +19209,141 @@
   var AI_TAKE_PROMPTS_KEY = "poolMasterCounter.aiTakePrompts.v1";
   var aiTakePromptDrafts = {}; // (a tone's words changed in the box and not saved yet, while the page is open)
   function aiTakeAppPrompt(tone) {
+    var own = aiTakeOwnTone(tone);
+    if (own) return own.prompt;
     return AI_TAKE_SYSTEM + "\n\nThe tone:\n" + (AI_TAKE_TONES[tone] || AI_TAKE_TONES.sportswriter);
+  }
+
+  // 📜 Your own tones (2026-12-28, the owner: "when I write a new prompt, I would like to add it to the list of prompts
+  // with a custom title the title should add to itself [title] by Luc Martin"): a prompt kept under a title of its own,
+  // in the Tone list after the app's three as "[title] by [name]" - the name the signed-in account's (nightMe), else
+  // the one typed here once. Each: { id: "own-…", title, by, prompt, history (🌱 Coach's players' history sent with
+  // it), from (the tone it was made from), at }. On this device and in its backups.
+  var AI_TAKE_OWN_TONES_KEY = "poolMasterCounter.aiTakeOwnTones.v1";
+  var AI_TAKE_AUTHOR_KEY = "poolMasterCounter.aiTakeAuthor.v1";
+  var AI_TAKE_OWN_TITLE_MAX = 40;
+  function loadAiTakeOwnTones() {
+    try {
+      var list = JSON.parse(localStorage.getItem(AI_TAKE_OWN_TONES_KEY) || "[]");
+      return Array.isArray(list) ? list.filter(function (t) { return t && /^own-[a-z0-9]+$/.test(t.id) && typeof t.title === "string" && t.title.trim() && typeof t.prompt === "string"; }) : [];
+    } catch (e) {
+      return [];
+    }
+  }
+  function saveAiTakeOwnTones(list) {
+    try {
+      if (list.length) localStorage.setItem(AI_TAKE_OWN_TONES_KEY, JSON.stringify(list));
+      else localStorage.removeItem(AI_TAKE_OWN_TONES_KEY);
+      return true;
+    } catch (e) {
+      noteSaveFailure("AI tones", e);
+      return false;
+    }
+  }
+  function aiTakeOwnTone(id) {
+    if (typeof id !== "string" || !/^own-/.test(id)) return null;
+    return loadAiTakeOwnTones().filter(function (t) { return t.id === id; })[0] || null;
+  }
+  function isAiTakeTone(tone) {
+    return Object.prototype.hasOwnProperty.call(AI_TAKE_TONES, tone) || !!aiTakeOwnTone(tone);
+  }
+  function aiTakeSendsHistory(tone) {
+    var own = aiTakeOwnTone(tone);
+    return own ? !!own.history : tone === "coach";
+  }
+  function aiTakeOwnToneName(t) {
+    var title = t.title.trim();
+    return t.by ? T("aiTake.ownToneName", { title: title, name: t.by }) : title;
+  }
+  // (who's writing it: the signed-in account's name, else the one typed here before)
+  function aiTakeAuthorName() {
+    var me = nightMe();
+    if (me.name && me.name.trim()) return { name: me.name.trim().slice(0, 60), fromAccount: true };
+    var typed = "";
+    try { typed = localStorage.getItem(AI_TAKE_AUTHOR_KEY) || ""; } catch (e) {}
+    return { name: typed.trim().slice(0, 60), fromAccount: false };
+  }
+  // the Tone list: the app's three (index.html), then your own under "📜 Your tones" - rebuilt only when they changed
+  var aiTakeOwnTonesShown = null;
+  function renderAiTakeTones() {
+    var own = loadAiTakeOwnTones();
+    var sig = activeLanguageCode + "|" + JSON.stringify(own.map(function (t) { return [t.id, t.title, t.by]; }));
+    if (sig === aiTakeOwnTonesShown) return;
+    aiTakeOwnTonesShown = sig;
+    var chosen = aiTakeToneSelect.value;
+    var group = aiTakeToneSelect.querySelector("optgroup.ai-take-own-tones");
+    if (group) group.remove();
+    if (own.length) {
+      group = document.createElement("optgroup");
+      group.className = "ai-take-own-tones";
+      group.label = T("aiTake.ownTones");
+      own.forEach(function (t) {
+        var o = document.createElement("option");
+        o.value = t.id;
+        o.textContent = aiTakeOwnToneName(t);
+        group.appendChild(o);
+      });
+      aiTakeToneSelect.appendChild(group);
+    }
+    aiTakeToneSelect.value = isAiTakeTone(chosen) ? chosen : "sportswriter";
+  }
+  function pickAiTakeTone(tone) {
+    renderAiTakeTones();
+    aiTakeToneSelect.value = isAiTakeTone(tone) ? tone : "sportswriter";
+    try { localStorage.setItem(AI_TAKE_TONE_KEY, aiTakeToneSelect.value); } catch (e) { noteSaveFailure("AI take tone", e); }
+    aiTakePromptInput.dataset.tone = "";
+    renderAiTakePrompt();
+  }
+  // ＋ the box's words, as they are now, kept as a new tone under the title typed
+  function addAiTakeOwnTone() {
+    var from = aiTakeToneSelect.value;
+    var title = aiTakeNewToneTitle.value.replace(/\s+/g, " ").trim().slice(0, AI_TAKE_OWN_TITLE_MAX);
+    var words = aiTakePromptInput.value;
+    if (!title) {
+      showToast(T("aiTake.newToneNoTitle"));
+      aiTakeNewToneTitle.focus();
+      return;
+    }
+    if (!words.trim()) {
+      showToast(T("aiTake.promptEmpty"));
+      return;
+    }
+    var author = aiTakeAuthorName();
+    if (!author.fromAccount) {
+      var typed = aiTakeNewToneAuthor.value.replace(/\s+/g, " ").trim().slice(0, 60);
+      try {
+        if (typed) localStorage.setItem(AI_TAKE_AUTHOR_KEY, typed);
+      } catch (e) {}
+      author = { name: typed, fromAccount: false };
+    }
+    var list = loadAiTakeOwnTones();
+    var tone = { id: "own-" + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36), title: title, by: author.name, prompt: words,
+      history: !!aiTakeToneHistory.checked, from: aiTakeOwnTone(from) ? aiTakeOwnTone(from).from || "sportswriter" : from, at: new Date().toISOString() };
+    list.push(tone);
+    if (!saveAiTakeOwnTones(list)) return;
+    // (the words went to the new tone: the one they were written in back to what it keeps)
+    delete aiTakePromptDrafts[from];
+    aiTakeNewToneTitle.value = "";
+    pickAiTakeTone(tone.id);
+    showToast(T("aiTake.newToneAdded", { tone: aiTakeOwnToneName(tone) }));
+  }
+  // 🗑 one of your own tones, a second tap within 4 s removing it - back to the tone it was made from
+  var aiTakeRemoveArmed = null;
+  function removeAiTakeOwnTone() {
+    var own = aiTakeOwnTone(aiTakeToneSelect.value);
+    if (!own) return;
+    if (!aiTakeRemoveArmed || aiTakeRemoveArmed.id !== own.id || Date.now() > aiTakeRemoveArmed.until) {
+      aiTakeRemoveArmed = { id: own.id, until: Date.now() + 4000 };
+      btnAiTakeToneRemove.textContent = T("aiTake.toneRemoveSure");
+      setTimeout(function () { if (aiTakeRemoveArmed && aiTakeRemoveArmed.id === own.id) { aiTakeRemoveArmed = null; btnAiTakeToneRemove.textContent = T("aiTake.toneRemove"); } }, 4000);
+      return;
+    }
+    aiTakeRemoveArmed = null;
+    btnAiTakeToneRemove.textContent = T("aiTake.toneRemove");
+    if (!saveAiTakeOwnTones(loadAiTakeOwnTones().filter(function (t) { return t.id !== own.id; }))) return;
+    delete aiTakePromptDrafts[own.id];
+    pickAiTakeTone(own.from && Object.prototype.hasOwnProperty.call(AI_TAKE_TONES, own.from) ? own.from : "sportswriter");
+    showToast(T("aiTake.toneRemoved", { tone: aiTakeOwnToneName(own) }));
   }
   function loadAiTakePrompts() {
     try {
@@ -19222,6 +19362,8 @@
     return typeof draft === "string" && draft.trim() ? draft : savedAiTakePrompt(tone) || aiTakeAppPrompt(tone);
   }
   function aiTakeToneName(tone) {
+    var own = aiTakeOwnTone(tone);
+    if (own) return aiTakeOwnToneName(own);
     return T(AI_TAKE_TONE_WORDS[tone] || AI_TAKE_TONE_WORDS.sportswriter);
   }
   // (a draft that's back to what's kept is no draft)
@@ -19238,11 +19380,33 @@
       aiTakePromptInput.dataset.tone = tone;
     }
     var unsaved = typeof aiTakePromptDrafts[tone] === "string";
+    var ownTone = aiTakeOwnTone(tone);
     var own = !!savedAiTakePrompt(tone);
-    aiTakePromptState.textContent = unsaved ? T("aiTake.promptUnsaved") : own ? T("aiTake.promptIsOwn", { tone: name }) : T("aiTake.promptIsApp", { tone: name });
+    aiTakePromptState.textContent = unsaved ? T("aiTake.promptUnsaved") : ownTone ? T("aiTake.promptIsOwnTone", { tone: name }) : own ? T("aiTake.promptIsOwn", { tone: name }) : T("aiTake.promptIsApp", { tone: name });
     aiTakePromptState.classList.toggle("is-unsaved", unsaved);
     btnAiTakePromptSave.disabled = !unsaved;
+    // (an own tone: its words are its own - nothing of the app's to go back to; 🗑 instead)
+    btnAiTakePromptReset.classList.toggle("hidden", !!ownTone);
     btnAiTakePromptReset.disabled = !unsaved && !own;
+    btnAiTakeToneRemove.classList.toggle("hidden", !ownTone);
+    if (!aiTakeRemoveArmed || !ownTone || aiTakeRemoveArmed.id !== ownTone.id) btnAiTakeToneRemove.textContent = T("aiTake.toneRemove");
+    // 📈 the players' history: an own tone's own (changed here, kept at once); else what a new one made now would send
+    // (set as the tone changes, not as its words are typed - a box ticked for a new tone stays ticked)
+    if (aiTakeToneHistory.dataset.tone !== tone) {
+      aiTakeToneHistory.checked = aiTakeSendsHistory(tone);
+      aiTakeToneHistory.dataset.tone = tone;
+    }
+    renderAiTakeNewTone();
+  }
+  // "In the Tone list: [title] by [name]", as it'll be - the name box only when no account gives one
+  function renderAiTakeNewTone() {
+    var author = aiTakeAuthorName();
+    aiTakeNewToneAuthor.classList.toggle("hidden", author.fromAccount);
+    if (!author.fromAccount && !aiTakeNewToneAuthor.value && document.activeElement !== aiTakeNewToneAuthor) aiTakeNewToneAuthor.value = author.name;
+    var title = aiTakeNewToneTitle.value.replace(/\s+/g, " ").trim().slice(0, AI_TAKE_OWN_TITLE_MAX);
+    var by = author.fromAccount ? author.name : aiTakeNewToneAuthor.value.replace(/\s+/g, " ").trim();
+    aiTakeNewTonePreview.textContent = title ? T("aiTake.newTonePreview", { tone: aiTakeOwnToneName({ title: title, by: by }) }) : "";
+    btnAiTakeNewTone.disabled = !title;
   }
   function showAiTakePromptBox(show) {
     aiTakePromptBox.classList.toggle("hidden", !show);
@@ -19252,6 +19416,20 @@
   function saveAiTakePromptFromInput() {
     var tone = aiTakeToneSelect.value;
     var words = aiTakePromptInput.value;
+    var ownTone = aiTakeOwnTone(tone);
+    if (ownTone) {
+      if (!words.trim()) {
+        showToast(T("aiTake.promptEmpty"));
+        return;
+      }
+      var list = loadAiTakeOwnTones().map(function (t) { return t.id === tone ? Object.assign({}, t, { prompt: words }) : t; });
+      if (!saveAiTakeOwnTones(list)) return;
+      delete aiTakePromptDrafts[tone];
+      aiTakePromptInput.dataset.tone = "";
+      renderAiTakePrompt();
+      showToast(T("aiTake.promptSaved", { tone: aiTakeToneName(tone) }));
+      return;
+    }
     var prompts = loadAiTakePrompts();
     // (saved empty, or as the app has it: back to the app's own - so the app's own, when it changes, comes through)
     var appsOwn = !words.trim() || words.trim() === aiTakeAppPrompt(tone).trim();
@@ -19279,7 +19457,8 @@
   }
 
   function aiTakeStatusLine(take) {
-    var tone = T(AI_TAKE_TONE_WORDS[take.tone] || AI_TAKE_TONE_WORDS.sportswriter);
+    var own = aiTakeOwnTone(take.tone);
+    var tone = own ? aiTakeOwnToneName(own) : /^own-/.test(take.tone || "") && take.toneName ? take.toneName : T(AI_TAKE_TONE_WORDS[take.tone] || AI_TAKE_TONE_WORDS.sportswriter);
     return T("aiTake.writtenAt", { when: formatTimestamp(take.at, true), tone: tone }) + (take.ownPrompt ? " · " + T("aiTake.ownPrompt") : "") + (take.edited ? " · " + T("aiTake.edited") : "");
   }
 
@@ -19304,6 +19483,7 @@
     aiTakeActions.classList.toggle("hidden", !take);
     aiTakeInReportRow.classList.toggle("hidden", !take);
     aiTakeInReportCheckbox.checked = aiTakeInReport();
+    renderAiTakeTones();
     renderAiTakePrompt();
   }
   // 📎 the chosen day's take, as edited, after the report in its email, its texts and its share (withAiTake) - kept on
@@ -19436,7 +19616,8 @@
           .join("")
           .trim();
         var take = { text: written, tone: tone, at: new Date().toISOString(), model: message.model };
-        if (ownPrompt) take.ownPrompt = true;
+        if (aiTakeOwnTone(tone)) take.toneName = aiTakeToneName(tone);
+        else if (ownPrompt) take.ownPrompt = true;
         saveAiTake(day, take);
         renderAiTake();
       }, function (err) {
@@ -28471,8 +28652,10 @@
       "poolMasterCounter.keypadSpeechEnabled.v1", "poolMasterCounter.keypadSpeechVoicePreset.v1", "poolMasterCounter.keypadSpeechDelay.v1",
       // (🔊 the voice picked for each other language - speechVoiceKey)
       "poolMasterCounter.speechVoice.french.v1", "poolMasterCounter.speechVoice.spanish.v1", "poolMasterCounter.speechVoice.tagalog.v1", "poolMasterCounter.speechVoice.cantonese.v1",
-      // (the 🤖 AI takes, their tone, 📜 the prompts tuned and 📎 in the report - never the Anthropic key, AI_TAKE_KEY_KEY)
+      // (the 🤖 AI takes, their tone, 📜 the prompts tuned and your own tones, 📎 in the report - never the Anthropic key,
+      // AI_TAKE_KEY_KEY)
       "poolMasterCounter.aiTakeTone.v1", "poolMasterCounter.aiTakes.v1", "poolMasterCounter.aiTakePrompts.v1", "poolMasterCounter.aiTakeInReport.v1",
+      "poolMasterCounter.aiTakeOwnTones.v1", "poolMasterCounter.aiTakeAuthor.v1",
       "pmc-camera-settings", "pmc-camera-calibration", "pmc-camera-background-ref", "pmc-camera-empty-room",
       "pmc-camera-selected-device", "pmc-camera-wizard-done",
       "pmc-room-plan", "pmc-camera-room-tags", "pmc-room-map-options", "pmc-camera-view", "poolMasterCounter.quickGameRace.v1",
@@ -57703,6 +57886,7 @@
   document.getElementById("btn-report-calendar-next").addEventListener("click", function () { moveReportCalendar(1); });
   document.getElementById("btn-report-calendar-latest").addEventListener("click", function () { pickReportDay(reportDayStr()); });
 
+  renderAiTakeTones();
   aiTakeToneSelect.value = loadAiTakeTone();
   aiTakeToneSelect.addEventListener("change", function () {
     try {
@@ -57721,6 +57905,16 @@
   });
   btnAiTakePromptSave.addEventListener("click", saveAiTakePromptFromInput);
   btnAiTakePromptReset.addEventListener("click", resetAiTakePromptBox);
+  aiTakeNewToneTitle.addEventListener("input", renderAiTakeNewTone);
+  aiTakeNewToneAuthor.addEventListener("input", renderAiTakeNewTone);
+  aiTakeNewToneTitle.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); addAiTakeOwnTone(); } });
+  btnAiTakeNewTone.addEventListener("click", addAiTakeOwnTone);
+  btnAiTakeToneRemove.addEventListener("click", removeAiTakeOwnTone);
+  aiTakeToneHistory.addEventListener("change", function () {
+    var tone = aiTakeToneSelect.value;
+    if (!aiTakeOwnTone(tone)) return; // (the app's tones: what a new one gets)
+    saveAiTakeOwnTones(loadAiTakeOwnTones().map(function (t) { return t.id === tone ? Object.assign({}, t, { history: aiTakeToneHistory.checked }) : t; }));
+  });
   btnAiTake.addEventListener("click", writeAiTake);
   btnAiTakeKey.addEventListener("click", function () { showAiTakeKeyBox(aiTakeKeyBox.classList.contains("hidden")); });
   btnAiTakeKeySave.addEventListener("click", saveAiTakeKeyFromInput);

@@ -2537,6 +2537,39 @@ input.field-invalid {
   color: var(--accent);
   font-weight: 700;
 }
+/* 📜 the box's words kept as a new tone (js/app.js renderAiTakeNewTone) */
+.ai-take-new-tone {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
+}
+.ai-take-new-tone-label {
+  display: block;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+.ai-take-new-tone input[type="text"] {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+.ai-take-new-tone-preview {
+  color: var(--accent);
+  font-weight: 700;
+}
+/* (📈: the box and its words on one line, the words wrapping beside it on a phone) */
+.ai-take-new-tone .checkbox-row {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  margin-top: 8px;
+}
+#btn-ai-take-new-tone:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 700;
+}
+.ai-take-new-tone-preview:empty {
+  display: none;
+}
 .ai-take-error {
   color: var(--danger);
   font-weight: 700;

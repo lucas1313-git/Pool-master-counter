@@ -11,6 +11,10 @@
 // 📜 The prompt (2026-12-28, the owner: "add a input field with the already filled prompt for AI, so I can tune it up and
 // save it for future use"): the tone's prompt filled in, a change tried before it's kept (what 🤖 Write sends,
 // "📜 your prompt"), 💾 kept per tone over a reload, ↺ the app's back only once saved, in a backup.
+// 📜 Your own tones (the owner, the same day: "when I write a new prompt, I would like to add it to the list of prompts
+// with a custom title the title should add to itself [title] by Luc Martin"): the box's words, changed, kept under
+// a title - "Friendly coach by Luc Martin" in the Tone list (no account here: the name typed once), picked; Claude
+// gets its words (and the players' history, as 🌱 Coach - ticked off, not); kept over a reload; 🗑, a second tap.
 // usage: node tests/probe_ai_take.js http://localhost:4337/
 const puppeteer = require("puppeteer-core");
 const EXE = "/Users/lucmartin/.cache/puppeteer/chrome/mac_arm-154.0.8037.57/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
@@ -308,6 +312,60 @@ function sse(text, stopReason) {
   await page.click("#btn-ai-take-prompt-save");
   await sleep(200);
 
+  // 📜 the box's words kept as a tone of their own, "[title] by [name]"
+  const nt = () => page.evaluate(() => ({ preview: document.getElementById("ai-take-new-tone-preview").textContent, addOff: document.getElementById("btn-ai-take-new-tone").disabled,
+    authorShown: !document.getElementById("ai-take-new-tone-author").classList.contains("hidden"), history: document.getElementById("ai-take-tone-history").checked,
+    tone: document.getElementById("ai-take-tone-select").value, options: [...document.querySelectorAll("#ai-take-tone-select option")].map((o) => (o.parentElement.tagName === "OPTGROUP" ? o.parentElement.label + " › " : "") + o.textContent),
+    removeShown: !document.getElementById("btn-ai-take-tone-remove").classList.contains("hidden"), removeText: document.getElementById("btn-ai-take-tone-remove").textContent,
+    resetShown: !document.getElementById("btn-ai-take-prompt-reset").classList.contains("hidden"), state: document.getElementById("ai-take-prompt-state").textContent,
+    value: document.getElementById("ai-take-prompt-input").value, kept: JSON.parse(localStorage.getItem("poolMasterCounter.aiTakeOwnTones.v1") || "[]"), author: localStorage.getItem("poolMasterCounter.aiTakeAuthor.v1") }));
+  let t = await nt();
+  check("＋ a new tone: no title yet - nothing to add; no account here - a box for the name; 📈 ticked (🌱 Coach's)", t.addOff && t.authorShown && t.history && !t.preview && t.tone === "coach", t);
+  const CHAMP = "\nCall everyone champ.";
+  await page.evaluate(() => { const x = document.getElementById("ai-take-prompt-input"); x.focus(); x.setSelectionRange(x.value.length, x.value.length); });
+  await page.keyboard.type(CHAMP);
+  await page.type("#ai-take-new-tone-title", "Friendly coach");
+  await page.type("#ai-take-new-tone-author", "Luc Martin");
+  await sleep(200);
+  t = await nt();
+  check("...titled: “" + t.preview + "”, 📈 still ticked", t.preview === "In the Tone list: Friendly coach by Luc Martin" && !t.addOff && t.history, t);
+  await page.click("#btn-ai-take-new-tone");
+  await sleep(300);
+  t = await nt();
+  const own = t.kept[0] || {};
+  check("...＋ Add: in the Tone list - " + t.options.slice(-1)[0] + " - and picked", t.options.join("|") === "📰 Sportswriter|🌱 Coach|😏 Trash talk|📜 Your tones › Friendly coach by Luc Martin" && /^own-/.test(t.tone) && t.tone === own.id, t.options);
+  check("...kept: its words (the box's, changed), by Luc Martin, with the history, made from 🌱 Coach; the name kept for next time", t.kept.length === 1 && own.title === "Friendly coach" && own.by === "Luc Martin" && own.prompt === system3 + TUNE + CHAMP && own.history === true && own.from === "coach" && t.author === "Luc Martin", own);
+  check("...its box: its words - “" + t.state + "”; no ↺, a 🗑", t.value === system3 + TUNE + CHAMP && t.state === "📜 Your own tone, Friendly coach by Luc Martin - saved on this device (and in its backups)." && !t.resetShown && t.removeShown, t);
+  const coachBox = await page.evaluate(() => { const sel = document.getElementById("ai-take-tone-select"); sel.value = "coach"; sel.dispatchEvent(new Event("change")); const v = document.getElementById("ai-take-prompt-input").value; sel.value = document.querySelector("#ai-take-tone-select optgroup option").value; sel.dispatchEvent(new Event("change")); return v; });
+  check("...🌱 Coach keeps what it had (the change went to the new tone)", coachBox === system3 + TUNE);
+  await page.click("#btn-ai-take");
+  b = await waitFor((x) => x.actionsShown && calls.length === 6);
+  const call6 = calls[5] || { body: {} }, user6 = ((call6.body.messages || [])[0] || {}).content || "";
+  check("🤖 Write with it: Claude gets its words and the players' history; its line says “Friendly coach by Luc Martin”", call6.body.system === system3 + TUNE + CHAMP && /Each player's history before this night/.test(user6) && /· Friendly coach by Luc Martin/.test(b.status), { status: b.status });
+  const kept6 = await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem("poolMasterCounter.aiTakes.v1") || "{}"))[0]);
+  check("...the take kept with its tone and its name", kept6 && /^own-/.test(kept6.tone) && kept6.toneName === "Friendly coach by Luc Martin", kept6);
+  await page.click("#ai-take-tone-history");
+  await sleep(200);
+  await page.click("#btn-ai-take");
+  b = await waitFor((x) => x.actionsShown && calls.length === 7);
+  check("...📈 unticked: kept with the tone, the history not sent", (await nt()).kept[0].history === false && !/Each player's history/.test((((calls[6] || { body: {} }).body.messages || [])[0] || {}).content || ""));
+  await page.reload({ waitUntil: "networkidle2" });
+  await sleep(900);
+  await openPanel();
+  await sleep(400);
+  await page.evaluate(() => { const k = document.getElementById("ai-take-prompt"); if (k.classList.contains("hidden")) document.getElementById("btn-ai-take-prompt").click(); });
+  await sleep(200);
+  t = await nt();
+  check("...after a reload: still in the list, still picked", t.tone === own.id && t.options.includes("📜 Your tones › Friendly coach by Luc Martin") && t.value === system3 + TUNE + CHAMP, t);
+  await page.click("#btn-ai-take-tone-remove");
+  await sleep(200);
+  t = await nt();
+  check("🗑 Remove this tone: “" + t.removeText + "” first, nothing gone yet", /Sure\?/.test(t.removeText) && t.kept.length === 1, t);
+  await page.click("#btn-ai-take-tone-remove");
+  await sleep(300);
+  t = await nt();
+  check("...again: gone from the list and the device - back to 🌱 Coach, the tone it was made from", t.kept.length === 0 && t.tone === "coach" && !t.options.some((o) => /Friendly/.test(o)) && t.value === system3 + TUNE, t);
+
   // errors
   mode = "noCredit";
   await page.click("#btn-ai-take");
@@ -335,7 +393,7 @@ function sse(text, stopReason) {
   let raw = null;
   for (let i = 0; i < 30 && !raw; i++) { await sleep(200); raw = await page.evaluate(() => window.__lastExport); }
   const settings = raw ? (JSON.parse(raw).settings || {}) : {};
-  check("a backup has the takes, the tone and 📜 the prompt kept, never the key", !!raw && !raw.includes(KEY) && !raw.includes("anthropicApiKey") && !!settings["poolMasterCounter.aiTakes.v1"] && settings["poolMasterCounter.aiTakeTone.v1"] === "coach" && JSON.parse(settings["poolMasterCounter.aiTakePrompts.v1"] || "{}").coach === system3 + TUNE, { got: !!raw, keys: Object.keys(settings).filter((k) => /ai|nthropic/i.test(k)) });
+  check("a backup has the takes, the tone and 📜 the prompt kept, never the key", !!raw && !raw.includes(KEY) && !raw.includes("anthropicApiKey") && !!settings["poolMasterCounter.aiTakes.v1"] && settings["poolMasterCounter.aiTakeTone.v1"] === "coach" && settings["poolMasterCounter.aiTakeAuthor.v1"] === "Luc Martin" && JSON.parse(settings["poolMasterCounter.aiTakePrompts.v1"] || "{}").coach === system3 + TUNE, { got: !!raw, keys: Object.keys(settings).filter((k) => /ai|nthropic/i.test(k)) });
 
   // remove the key
   await page.evaluate(() => { const k = document.getElementById("ai-take-key"); if (k.classList.contains("hidden")) document.getElementById("btn-ai-take-key").click(); });

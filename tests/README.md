@@ -994,7 +994,9 @@ Not part of the app - helpers for testing and for running this machine's own cop
   the others' progress cheered: each player's past nights go with it (two earlier nights seeded, Sam 0-9 against Alex,
   then a first win), 📰 and 😏 without them, the tone kept (2026-12-28); 📜 Prompt - the tone's prompt filled in (what
   Claude got), a change tried before it's kept ("📜 your prompt"), 💾 kept per tone over a reload, ↺ the app's back only
-  once saved, the prompt in a backup (2026-12-28). Needs a file server for the repo:
+  once saved, the prompt in a backup (2026-12-28); 📜 your own tones - the box's words kept under a title, "Friendly
+  coach by Luc Martin" in the Tone list (no account: the name typed once), Claude gets its words and the history
+  (📈 unticked: not), kept over a reload, 🗑 with a second tap (2026-12-28). Needs a file server for the repo:
   `node tests/probe_ai_take.js http://localhost:<port>/`.
 - **probe_merge_safety.js** — 🔀 safe player merges on 🛠 Manage Clubs (2026-12-09, the signed-in night test: a manager
   merged the owner's player into his own), against the real accounts backend on 5800 (MERGE_PORT, 5800-5819): the
