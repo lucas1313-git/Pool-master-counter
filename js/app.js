@@ -21153,10 +21153,11 @@
       leaguePointsB: aWon ? pts.loserPoints : pts.winnerPoints,
       teamMatchId: teamMatchId || undefined
     }, true);
-    // (📊 who beat whom, by their codes, and the score - the winner's first)
+    // (📊 who beat whom, by their codes, and the score - the winner's first; a game played here, live: games_played 1,
+    // as match_result's - a result typed in afterwards isn't one)
     analyticsUsed("league", { via: "live" });
     trackAction("league_match_recorded", function () {
-      return { kind: analyticsWord(league.handicapSystem), via: "live", winner_ref: analyticsPlayerRef(aWon ? nameA : nameB), loser_ref: analyticsPlayerRef(aWon ? nameB : nameA),
+      return { kind: analyticsWord(league.handicapSystem), via: "live", games_played: 1, winner_ref: analyticsPlayerRef(aWon ? nameA : nameB), loser_ref: analyticsPlayerRef(aWon ? nameB : nameA),
         race_score: aWon ? analyticsScorePair(scoreA, scoreB) : analyticsScorePair(scoreB, scoreA) };
     });
   }
@@ -34444,8 +34445,9 @@
       losers.forEach(function (ref) {
         window.PMCAnalytics.track("player_loss", Object.assign({ player_ref: ref, won_race: won, winner_refs: winnerRefs }, about));
       });
-      // (how long and a skunk only when the game knows: undefined isn't sent - js/analytics.js)
-      window.PMCAnalytics.track("match_result", Object.assign({ winner_ref: winnerRefs, loser_ref: loserRefs, won_race: won, players_count: winners.length + losers.length,
+      // (how long and a skunk only when the game knows: undefined isn't sent - js/analytics.js; games_played 1: GA4's
+      // "Games played" adds them up - the owner's Home page, 2026-12-28: "the stats if anyone had used the app for a game")
+      window.PMCAnalytics.track("match_result", Object.assign({ games_played: 1, winner_ref: winnerRefs, loser_ref: loserRefs, won_race: won, players_count: winners.length + losers.length,
         duration_s: typeof g.durationMs === "number" && g.durationMs > 0 ? Math.round(g.durationMs / 1000) : undefined,
         skunk: typeof g.skunk === "boolean" ? (g.skunk ? "yes" : "no") : undefined }, about));
       if (g.wonRace) {

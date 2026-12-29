@@ -9,8 +9,9 @@
 // - the scoreboard then sends sign_up (method email), email_confirmed and login (method email) once each,
 //   after its one page_view, and takes the note away: a reload sends none of them again; a note older
 //   than a week is dropped;
-// - a 1-on-1 rack: match_result with winner_ref and loser_ref (the two players' codes), player_win with
-//   the loser's code in opponent_refs, player_loss with the winner's in winner_refs;
+// - a 1-on-1 rack: match_result with winner_ref and loser_ref (the two players' codes) and 🎱 games_played 1 (GA4's
+//   Games played, 2026-12-28), player_win with the loser's code in opponent_refs, player_loss with the winner's in
+//   winner_refs;
 // - ↩ Undo on the board: game_undone (game, board);
 // - a race won: race_won (race_target 2, race_score "2-0"), then session_started and race_started (race_won);
 // - a sample of the rest: player_added / player_removed (the same code), night_ended, backup_made and
@@ -147,6 +148,8 @@ const ALIAS = /^[A-Za-z\u00C0-\u024F\u1E00-\u1EFF' \-]+(, [A-Za-z\u00C0-\u024F\u
     check("a 1-on-1 rack: match_result " + JSON.stringify(mr && { winner_ref: mr.params.winner_ref, loser_ref: mr.params.loser_ref, players_count: mr.params.players_count, skunk: mr.params.skunk, game_type: mr.params.game_type, via: mr.params.via }),
       mr && REF.test(mr.params.winner_ref) && REF.test(mr.params.loser_ref) && mr.params.winner_ref !== mr.params.loser_ref && mr.params.players_count === 2 && /^(yes|no)$/.test(mr.params.skunk) &&
       mr.params.game_type === "8ball" && mr.params.unit === "rack" && mr.params.via === "board" && mr.params.won_race === "no", mr);
+    check("🎱 ...games_played 1 on it (GA4's Games played, on the Home page): " + JSON.stringify(mr && mr.params.games_played) + "; none on player_win / player_loss",
+      mr && mr.params.games_played === 1 && pw && pl && pw.params.games_played === undefined && pl.params.games_played === undefined, { mr, pw, pl });
     check("...player_win " + JSON.stringify(pw && { player_ref: pw.params.player_ref, opponent_refs: pw.params.opponent_refs, opponents_count: pw.params.opponents_count }) + ", player_loss " + JSON.stringify(pl && { player_ref: pl.params.player_ref, winner_refs: pl.params.winner_refs }) + " - the same codes",
       pw && pl && pw.params.player_ref === mr.params.winner_ref && pw.params.opponent_refs === mr.params.loser_ref && pw.params.opponents_count === 1 && pl.params.player_ref === mr.params.loser_ref && pl.params.winner_refs === mr.params.winner_ref, { pw, pl });
     const winnerRef = mr && mr.params.winner_ref, loserRef = mr && mr.params.loser_ref;

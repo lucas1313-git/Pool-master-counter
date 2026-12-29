@@ -907,7 +907,8 @@ Not part of the app - helpers for testing and for running this machine's own cop
   player_loss with the players' codes; ↩ Undo's game_undone; a race won (race_won "2-0", then
   session_started / race_started); a player added and removed, Winner Stays on, a voice command (its
   kind only), 🌙 End night, Reset All Player Stats (backup_made, reset_done), 🧩 Features presets, ▶ New
-  game; Show player codes (the same codes and 🎭 made-up names as the events, shown only); 🎭 made-up
+  game; 🎱 games_played 1 on match_result (GA4's Games played, the Home page); Show player codes (the same
+  codes and 🎭 made-up names as the events, shown only); 🎭 made-up
   names (2026-12-28, "use fake names for the players ... representing the country where they are from"):
   the browser in Rome, each code's name beside it - Italy's, two players two names, the same next rack,
   on player_added / player_removed too, letters only and no word of a real name; every event name in

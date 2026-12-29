@@ -72,7 +72,8 @@
   // what each means and which events carry it)
   var OWN = ["control", "area", "opening", "choice", "game_type", "unit", "target", "team", "rotating_teams", "via", "mode", "player_ref", "won_race", "players_now",
     "opponent_refs", "opponents_count", "winner_refs", "winner_ref", "loser_ref", "players_count", "duration_s", "skunk", "race_target", "race_score",
-    "method", "kind", "count", "use_kind", "new_user", "use_day", "player_alias", "winner_alias", "loser_alias", "opponent_aliases", "winner_aliases"];
+    "method", "kind", "count", "use_kind", "new_user", "use_day", "player_alias", "winner_alias", "loser_alias", "opponent_aliases", "winner_aliases",
+    "games_played"];
   // 🎭 Each code's made-up name beside it (2026-12-28, the owner: "could you please use fake names for the players, the
   // fake names should be representing the country where they are from"): js/app.js analyticsPlayerAlias keeps them,
   // by the code, on this device only (js/lib/fake-names.js picks them - this device's country's)

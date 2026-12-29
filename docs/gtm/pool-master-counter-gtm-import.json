@@ -709,6 +709,21 @@
                     "value": "{{DLV - winner_aliases}}"
                   }
                 ]
+              },
+              {
+                "type": "MAP",
+                "map": [
+                  {
+                    "type": "TEMPLATE",
+                    "key": "parameter",
+                    "value": "games_played"
+                  },
+                  {
+                    "type": "TEMPLATE",
+                    "key": "parameterValue",
+                    "value": "{{DLV - games_played}}"
+                  }
+                ]
               }
             ]
           },
@@ -1943,6 +1958,30 @@
             "type": "TEMPLATE",
             "key": "name",
             "value": "winner_aliases"
+          }
+        ]
+      },
+      {
+        "accountId": "6435789433",
+        "containerId": "326492803",
+        "variableId": "47",
+        "name": "DLV - games_played",
+        "type": "v",
+        "parameter": [
+          {
+            "type": "INTEGER",
+            "key": "dataLayerVersion",
+            "value": "2"
+          },
+          {
+            "type": "BOOLEAN",
+            "key": "setDefaultValue",
+            "value": "false"
+          },
+          {
+            "type": "TEMPLATE",
+            "key": "name",
+            "value": "games_played"
           }
         ]
       }

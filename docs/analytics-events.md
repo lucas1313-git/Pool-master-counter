@@ -85,6 +85,7 @@ of real use is today - or `returning`), `use_days` (how many pool days it has be
 | `players_count` | number | players in the game, list, field or night |
 | `duration_s` | number | seconds |
 | `count` | number | the event's own number (said in each row) |
+| `games_played` | number | `1` on each game played on the device - a game saved (`match_result`), a league match played live (`league_match_recorded`, via `live`): GA4's **Games played** adds them up (on the Home page) |
 
 ## The events
 
@@ -93,7 +94,7 @@ of real use is today - or `returning`), `use_days` (how many pool days it has be
 | Event | When it fires | Parameters |
 |---|---|---|
 | `game_recorded` | a game is saved | `game_type`, `unit`, `target`, `mode`, `team`, `rotating_teams`, `via` (`board` - scored at the table, `fix` - put in afterwards with ✏️ Fix a score, `tournament` - a tournament match's rack) |
-| `match_result` | a game is saved: **who beat whom** (one per game) | `winner_ref` (the winner's code, or the winners' - a team), `loser_ref` (the beaten players' codes), `winner_alias`, `loser_alias` (🎭 their made-up names), `players_count` (winners and losers), `duration_s` (the game's length, when known), `skunk` (when the game knows), `won_race`, `game_type`, `unit`, `target`, `mode`, `team`, `rotating_teams`, `via` (as `game_recorded`) |
+| `match_result` | a game is saved: **who beat whom** (one per game) | `games_played` (`1`), `winner_ref` (the winner's code, or the winners' - a team), `loser_ref` (the beaten players' codes), `winner_alias`, `loser_alias` (🎭 their made-up names), `players_count` (winners and losers), `duration_s` (the game's length, when known), `skunk` (when the game knows), `won_race`, `game_type`, `unit`, `target`, `mode`, `team`, `rotating_teams`, `via` (as `game_recorded`) |
 | `player_win` | a game is saved: one per winner | `player_ref` (the winner's code), `opponent_refs` (the codes of the players they beat), `player_alias`, `opponent_aliases` (🎭 their made-up names), `opponents_count` (how many they beat), `won_race`, `game_type`, `unit`, `target`, `mode`, `team`, `rotating_teams`, `via` |
 | `player_loss` | a game is saved: one per player beaten | `player_ref` (the loser's code), `winner_refs` (the codes of the players who beat them), `player_alias`, `winner_aliases` (🎭 their made-up names), `won_race`, `game_type`, `unit`, `target`, `mode`, `team`, `rotating_teams`, `via` |
 | `race_won` | a saved game wins a race (race to N) | `winner_ref`, `loser_ref`, `winner_alias`, `loser_alias`, `race_target`, `race_score` (the race's final score), `game_type`, `team`, `via` |
@@ -158,7 +159,7 @@ really used the app. Who: GA4's own user (this browser), and the user properties
 | `tournament_finished` | the tournament has its champion | `kind`, `players_count`, `game_type`, `winner_ref` (the champion's code(s) - a Round Robin tie: every champion's), `winner_alias` |
 | `payouts_calculated` | 💰 Payouts: the money changed, once per visit to the sheet, with a prize pool | `players_count` (the field), `count` (places paid), `kind` (`before` - before the end, `final`) |
 | `league_created` | a league is created | `kind` (the handicap system: `apa`, `bca`, `vnba`, `tap`), `choice` (the format: `apa8ball`, `apa9ball`) |
-| `league_match_recorded` | a league match is recorded on this device | `kind` (the handicap system), `via` (`live`, `typed`, `forfeit`, `noshow`), `winner_ref`, `loser_ref`, `winner_alias`, `loser_alias`, `race_score` |
+| `league_match_recorded` | a league match is recorded on this device | `kind` (the handicap system), `via` (`live`, `typed`, `forfeit`, `noshow`), `games_played` (`1`, `live` only - played here), `winner_ref`, `loser_ref`, `winner_alias`, `loser_alias`, `race_score` |
 | `challonge_pushed` | results pushed to Challonge | `kind` (`day`, `tournament`, `race`), `count` (scores pushed) |
 
 ### Stats and screens
@@ -341,6 +342,11 @@ Added, 1 Modified. **Published 2026-12-28 6:34 PM** (version 5), and the 5 event
 in GA4 the same day - named without brackets or dashes (GA4 takes letters, digits, spaces and _ only): Player fake
 name, Winner fake name, Loser fake name, Opponents fake names, Winners fake names.
 
+**2026-12-28 - 🎱 Games played (version 6):** 1 more Data Layer Variable, `games_played`, in the GA4 event tag's
+Event Parameters (41 now), and the custom metric **Games played** (standard) in GA4 - on the Home page's card, so
+it says whether anyone has used the app for a game (the owner: "I need to have in the home page the stats if
+anyone had used the app for a game").
+
 ## GA4 (G-NJD8BS0WKW): what to set up
 
 ### Data stream settings
@@ -358,7 +364,7 @@ name, Winner fake name, Loser fake name, Opponents fake names, Winners fake name
 
 ### Every parameter: custom dimensions and metrics
 
-37 event-scoped custom definitions (32 dimensions, 5 metrics) and 6 user-scoped dimensions - within GA4's
+38 event-scoped custom definitions (32 dimensions, 6 metrics) and 6 user-scoped dimensions - within GA4's
 50 event-scoped dimensions, 25 user-scoped dimensions and 50 metrics. Names are reused across events
 (`kind`, `via`, `choice`, `method`, `count`) instead of one per event. The common parameters `page_location`,
 `page_title` and `page_referrer` are GA4's own (no custom definition).
@@ -401,6 +407,7 @@ name, Winner fake name, Loser fake name, Opponents fake names, Winners fake name
 | `players_now` | metric (standard) | Players on roster | the roster's size after a change |
 | `opponents_count` | metric (standard) | Opponents beaten | players a winner beat in one game |
 | `duration_s` | metric (seconds) | Duration | a game's, recording's, video's or timed session's length |
+| `games_played` | metric (standard) | Games played | 🎱 games played: 1 for each game saved and each league match played live - the Home page's count |
 | `count` | metric (standard) | Count | the event's own number: balls left, teams, places paid, clips, games tonight, scores pushed… |
 | `app_version` | dimension (user) | App version | the build |
 | `ui_language` | dimension (user) | Language | the app's language |
@@ -478,7 +485,7 @@ own parameters (`commonParams` go with every event); `click_<id>` is a family of
   "userProperties": ["app_version", "ui_language", "user_ref", "user_type", "use_days", "first_use_month"],
   "events": [
     { "event": "game_recorded", "params": ["game_type", "unit", "target", "mode", "team", "rotating_teams", "via"] },
-    { "event": "match_result", "params": ["winner_ref", "winner_alias", "loser_ref", "loser_alias", "players_count", "duration_s", "skunk", "won_race", "game_type", "unit", "target", "mode", "team", "rotating_teams", "via"] },
+    { "event": "match_result", "params": ["games_played", "winner_ref", "winner_alias", "loser_ref", "loser_alias", "players_count", "duration_s", "skunk", "won_race", "game_type", "unit", "target", "mode", "team", "rotating_teams", "via"] },
     { "event": "player_win", "params": ["player_ref", "player_alias", "opponent_refs", "opponent_aliases", "opponents_count", "won_race", "game_type", "unit", "target", "mode", "team", "rotating_teams", "via"] },
     { "event": "player_loss", "params": ["player_ref", "player_alias", "winner_refs", "winner_aliases", "won_race", "game_type", "unit", "target", "mode", "team", "rotating_teams", "via"] },
     { "event": "race_won", "params": ["winner_ref", "winner_alias", "loser_ref", "loser_alias", "race_target", "race_score", "game_type", "team", "via"] },
@@ -515,7 +522,7 @@ own parameters (`commonParams` go with every event); `click_<id>` is a family of
     { "event": "tournament_finished", "params": ["kind", "players_count", "game_type", "winner_ref", "winner_alias"] },
     { "event": "payouts_calculated", "params": ["players_count", "count", "kind"] },
     { "event": "league_created", "params": ["kind", "choice"] },
-    { "event": "league_match_recorded", "params": ["kind", "via", "winner_ref", "winner_alias", "loser_ref", "loser_alias", "race_score"] },
+    { "event": "league_match_recorded", "params": ["kind", "via", "games_played", "winner_ref", "winner_alias", "loser_ref", "loser_alias", "race_score"] },
     { "event": "challonge_pushed", "params": ["kind", "count"] },
     { "event": "leaderboard_opened", "params": ["method"] },
     { "event": "leaderboard_method_set", "params": ["method"] },
@@ -609,6 +616,7 @@ own parameters (`commonParams` go with every event); `click_<id>` is a family of
     { "parameterName": "first_use_month", "displayName": "First use", "scope": "USER" }
   ],
   "metrics": [
+    { "parameterName": "games_played", "displayName": "Games played", "measurementUnit": "STANDARD", "scope": "EVENT" },
     { "parameterName": "players_count", "displayName": "Players", "measurementUnit": "STANDARD", "scope": "EVENT" },
     { "parameterName": "players_now", "displayName": "Players on roster", "measurementUnit": "STANDARD", "scope": "EVENT" },
     { "parameterName": "opponents_count", "displayName": "Opponents beaten", "measurementUnit": "STANDARD", "scope": "EVENT" },
