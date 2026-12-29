@@ -22,7 +22,7 @@ A touch-friendly pool scoring app for phone, tablet, or desktop. It runs entirel
 - [Today's Notes & Day Report](#todays-notes--day-report)
 - [Help & Guide](#help--guide)
 - [Focus Mode](#focus-mode)
-- [🧩 Features: Basic or Full](#-features-basic-or-full)
+- [🧩 Select App Features: Basic or Full](#-select-app-features-basic-or-full)
 - [Backup, import/export & data safety](#backup-importexport--data-safety)
 - [Names are case-insensitive](#names-are-case-insensitive)
 - [Data & privacy](#data--privacy)
@@ -275,9 +275,9 @@ The scoreboard is the home screen: the app always opens on the board (Focus Mode
 - With nobody playing yet, the board offers **▶️ New game**. Players added in the Setup Wizard are Playing straight away.
 - **First launch** is one screen: two names (or Player 1 / Player 2), the game (8, 9, 10, Straight Pool, One Pocket), the race (5) and **▶️ Start** - straight to the board, with three tips the first time (+, ↩ Undo, 🎱 Game). Under it: more setups (the wizard: tournament, league, 3+ players, teams) and **Restore a backup**. No email, phone or rating is asked - a player's page has **📇 Email & phone** for later.
 
-## 🧩 Features: Basic or Full
+## 🧩 Select App Features: Basic or Full
 
-**☰ Menu › 🧩 Features** (a panel on the full page) shows only what you use - for someone who just wants to keep score without learning anything.
+**⚙️ Quick settings › 🧩 Select App Features** (or ☰ Menu - a panel on the full page; called 🧩 Features until 2026-12-29) shows only what you use - for someone who just wants to keep score without learning anything. **⚙️ Quick settings › 🧰 Full features** (there whenever something is hidden) brings everything back in one tap.
 
 - **🌱 Basic** (chosen with a usability test - a 62-year-old who hates computers, on a phone and a tablet): the board (names, the score, +), ↩ Undo, 👥 Players with 🎱 Winner Stays, ✏️ Fix a score, ▶️ New game, 🌙 End night (who won tonight) and 💾 Backup & Restore. No full page: ⚙️ Quick settings holds ☰ Menu, ↩ Undo, ✏️ Fix a score, ▶️ New game, 🌙 End night and 👥 Players; ☰ Menu has New game, End night, 🧩 Features, Backup and Help. No balls-left question after a win, no tips, the race in the title not typed, a tap on the big number wins nothing.
 - **🧰 Full**: everything, as the app has always been - the default, for a device already in use and (for now) for a new one too.

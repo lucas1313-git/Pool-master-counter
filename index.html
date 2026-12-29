@@ -80,7 +80,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
-<link rel="stylesheet" href="css/style.css?v=20261229d">
+<link rel="stylesheet" href="css/style.css?v=20261229e">
 <script>
   // Applied synchronously, before the stylesheet paints, so a saved theme
   // never flashes the default look first.
@@ -253,6 +253,12 @@
           <button type="button" id="btn-board-players" data-kb="players" class="board-topbar-btn" data-i18n-aria-label="board.playersAria" aria-label="Players - who plays, who's on standby, the teams"><span aria-hidden="true">👥</span><span class="board-topbar-label" data-i18n="board.players">Players</span></button>
           <!-- 🍺 the bar board again (2026-12-09, the review: its ✕ led back here and nothing led back there - js/app.js wireBarMode) -->
           <button type="button" id="btn-board-bar-mode" class="board-topbar-btn"><span aria-hidden="true">🍺</span><span class="board-topbar-label" data-i18n="board.barMode">Bar mode</span></button>
+          <!-- 🧰 Full features (while something is hidden: Basic, Custom, Only tournament / league) and 🧩 Select App
+               Features: the way back from 🌱 Basic, one tap from the board (2026-12-29, the owner: "when I choose basic, it
+               is difficult to return to feature menu I need this full features should be a button of the basic features or
+               custom features menu") - js/app.js wireQuickSettings, applyFeatureClasses -->
+          <button type="button" id="btn-board-full-features" class="board-topbar-btn hidden"><span aria-hidden="true">🧰</span><span class="board-topbar-label" data-i18n="menu.showEverything">Full features</span></button>
+          <button type="button" id="btn-board-app-features" data-kb="features" class="board-topbar-btn"><span aria-hidden="true">🧩</span><span class="board-topbar-label" data-i18n="menu.features">Select App Features</span></button>
           <!-- 📋 Current Session: the panel itself, on the full page -->
           <button type="button" id="btn-board-session" data-kb="session" data-feature="fullPage" class="board-topbar-btn" data-i18n-aria-label="board.sessionAria" aria-label="Current Session - every setting of the session"><span aria-hidden="true">📋</span><span class="board-topbar-label" data-i18n="board.session">Current Session</span></button>
           <button type="button" id="btn-board-game" data-kb="game" data-feature="gameSettings" class="board-topbar-btn board-game-btn" data-i18n-aria-label="board.gameAria" aria-label="Current game settings"><span aria-hidden="true">🎱</span><span class="board-topbar-label" data-i18n="board.game">Current game settings</span></button>
@@ -1130,11 +1136,12 @@
     </div>
   </section>
 
-  <!-- 🧩 Features: what the app shows - Basic / Full / Custom, a box per feature (js/app.js FEATURE_GROUPS,
-       wireFeaturesPanel); ☰ Menu › 🧩 Features opens it. Never hidden itself: it's the way back. -->
+  <!-- 🧩 Select App Features: what the app shows - Basic / Full / Custom, a box per feature (js/app.js FEATURE_GROUPS,
+       wireFeaturesPanel); ⚙️ Quick settings › 🧩 Select App Features and ☰ Menu open it (⚙️ › 🧰 Full features: everything
+       back in one tap). Never hidden itself: it's the way back. -->
   <section class="panel collapsible-panel collapsed" id="features-panel" data-zone="post">
     <button type="button" class="panel-toggle" id="btn-toggle-features-panel" data-kb="features" aria-expanded="false" aria-controls="features-panel-body">
-      <h2 data-i18n="features.heading">🧩 Features</h2>
+      <h2 data-i18n="features.heading">🧩 Select App Features</h2>
       <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
     </button>
     <p class="panel-summary" id="features-panel-summary"></p>
@@ -1147,7 +1154,7 @@
         <label class="features-preset" for="features-preset-league"><input type="radio" name="features-preset" id="features-preset-league" value="league"> <span class="features-preset-text"><b data-i18n="features.league">🏅 Only league</b><small data-i18n="features.leagueNote">The score cards, 🏅 League and Fix a score - just what a league needs.</small></span></label>
         <label class="features-preset hidden" for="features-preset-custom" id="features-preset-custom-option"><input type="radio" name="features-preset" id="features-preset-custom" value="custom" disabled> <span class="features-preset-text"><b data-i18n="features.custom">✏️ Custom</b><small data-i18n="features.customNote">Your own choice of the boxes below.</small></span></label>
       </div>
-      <p class="player-stats-note" data-i18n="features.always">Always there: the score cards, ↩ Undo, 👥 Players, ▶️ New game, ☰ Menu, Help and 🧩 Features.</p>
+      <p class="player-stats-note" data-i18n="features.always">Always there: the score cards, ↩ Undo, 👥 Players, ▶️ New game, ☰ Menu, Help and 🧩 Select App Features.</p>
       <div class="features-groups" id="features-groups"></div>
     </div>
   </section>
@@ -2623,7 +2630,7 @@
       <h3 data-i18n="help.nav.main">Main Page</h3>
       <p data-i18n="help.main.intro">The main page is where every game gets played. Every panel here is collapsed by default with a one-line summary of what's inside — tap the chevron to expand it. The "🎨 Theme" dropdown at the very top switches the whole app's colors and font in one tap and remembers your choice — six dark palettes, two bright/light ones, and two high-contrast pairs (one dark, one light) for maximum legibility.</p>
       <ul>
-        <li data-i18n-html="help.main.features"><strong>🧩 Features</strong> — ☰ Menu › 🧩 Features. Basic shows players, the score and who won tonight. Full shows everything. A box shows or hides one feature; nothing is deleted.</li>
+        <li data-i18n-html="help.main.features"><strong>🧩 Select App Features</strong> — ⚙️ Quick settings › 🧩 Select App Features (or ☰ Menu). Basic shows players, the score and who won tonight. Full shows everything: ⚙️ Quick settings › 🧰 Full features brings it all back in one tap. A box shows or hides one feature; nothing is deleted.</li>
         <li data-feature="backup" data-i18n-html="help.main.backup"><strong>Backup &amp; Restore</strong> — <strong>💾 Back up now</strong> asks for the file's name (today's is filled in; you can also leave out everyone's contact details), then saves one file with everything: players, games, stats, ratings, saved lists and settings. On a phone or tablet you choose where it goes (Save to Files: iCloud Drive, Google Drive…); on a computer it goes to Downloads. <strong>⬇️ Restore a backup</strong> takes a backup file, or a link (to a backup file, or to a Google Drive folder of backups), then asks how: <em>Add to what's here</em> (nothing here is lost) or <em>Replace what's here</em> (what's here is backed up first). Recover Data undoes a reset; Share the last session sends that session to another device. A backup for a shared folder is under ⚙️ More options. (Share Standings is in Publish Daily Report.)</li>
         <li data-feature="rotation" data-i18n-html="help.main.gameOrder"><strong>Games Rotations</strong> — Turn on "Rotate game types automatically" to cycle through a sequence of game rules on their own. Each step in the order is its own rule — game type, target number, and unit (rack/balls/points) — so the same game type can appear twice with different rules (e.g. "8-Ball — 1 rack" then "8-Ball — 3 racks"). The target number and unit are editable right in the list — change either any time without removing and re-adding the step. "Switch every" controls how many games play before advancing. Load Rotation swaps in a saved sequence outright; any new sequence you build is auto-saved as a loadable entry the moment it's set up or played.</li>
         <li data-i18n-html="help.main.currentGame"><strong>Current Session</strong> — Tournament Setup: Load Setup applies a saved configuration in one tap; Tournament Type is either Race to Wins (set how many wins ends it) or Timed Tournament (set a duration instead); Games Rotation is either Rotate game types automatically or Single Game; Use Fargo rating to balance the race shortens the underdog's target based on the rating gap (❓ for the exact math). Current Game: the game type, the target number, and the unit (rack/balls/points — adjustable independently of the game type's usual default, e.g. One Pocket to "1 rack" instead of "8 balls"), plus the Shot Counter. Reset Current Game (clearing the live score without crediting a win) lives in the All Resets section below; Undo Last Win is the − button on a player's card once their game reaches its target.</li>
@@ -3998,46 +4005,46 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
 
 <div id="day-report-print-view" class="hidden"></div>
 
-<script src="js/analytics.js?v=20261229d"></script>
-<script src="js/pairing.js?v=20261229d"></script>
-<script src="js/big-store.js?v=20261229d"></script>
-<script src="js/cloud-sync.js?v=20261229d"></script>
-<script src="js/mp4-clip.js?v=20261229d"></script>
-<script src="js/recording-consent.js?v=20261229d"></script>
-<script src="js/local-recorder.js?v=20261229d"></script>
-<script src="js/lib/pool-day.js?v=20261229d"></script>
-<script src="js/lib/race-math.js?v=20261229d"></script>
-<script src="js/lib/leaderboard-methods.js?v=20261229d"></script>
-<script src="js/lib/pdf-images.js?v=20261229d"></script>
-<script src="js/lib/history-charts.js?v=20261229d"></script>
-<script src="js/lib/handicaps.js?v=20261229d"></script>
-<script src="js/lib/brackets.js?v=20261229d"></script>
-<script src="js/lib/league.js?v=20261229d"></script>
-<script src="js/lib/events.js?v=20261229d"></script>
-<script src="js/lib/chips.js?v=20261229d"></script>
-<script src="js/lib/highlights.js?v=20261229d"></script>
-<script src="js/lib/score-bug.js?v=20261229d"></script>
-<script src="js/lib/payouts.js?v=20261229d"></script>
-<script src="js/lib/night-timeline.js?v=20261229d"></script>
-<script src="js/lib/day-races.js?v=20261229d"></script>
-<script src="js/night-map.js?v=20261229d"></script>
-<script src="js/night-braid.js?v=20261229d"></script>
-<script src="js/night-play.js?v=20261229d"></script>
+<script src="js/analytics.js?v=20261229e"></script>
+<script src="js/pairing.js?v=20261229e"></script>
+<script src="js/big-store.js?v=20261229e"></script>
+<script src="js/cloud-sync.js?v=20261229e"></script>
+<script src="js/mp4-clip.js?v=20261229e"></script>
+<script src="js/recording-consent.js?v=20261229e"></script>
+<script src="js/local-recorder.js?v=20261229e"></script>
+<script src="js/lib/pool-day.js?v=20261229e"></script>
+<script src="js/lib/race-math.js?v=20261229e"></script>
+<script src="js/lib/leaderboard-methods.js?v=20261229e"></script>
+<script src="js/lib/pdf-images.js?v=20261229e"></script>
+<script src="js/lib/history-charts.js?v=20261229e"></script>
+<script src="js/lib/handicaps.js?v=20261229e"></script>
+<script src="js/lib/brackets.js?v=20261229e"></script>
+<script src="js/lib/league.js?v=20261229e"></script>
+<script src="js/lib/events.js?v=20261229e"></script>
+<script src="js/lib/chips.js?v=20261229e"></script>
+<script src="js/lib/highlights.js?v=20261229e"></script>
+<script src="js/lib/score-bug.js?v=20261229e"></script>
+<script src="js/lib/payouts.js?v=20261229e"></script>
+<script src="js/lib/night-timeline.js?v=20261229e"></script>
+<script src="js/lib/day-races.js?v=20261229e"></script>
+<script src="js/night-map.js?v=20261229e"></script>
+<script src="js/night-braid.js?v=20261229e"></script>
+<script src="js/night-play.js?v=20261229e"></script>
 <script src="js/lib/name-lookalikes.js?v=20261209a8"></script>
-<script src="js/lib/address-book.js?v=20261229d"></script>
-<script src="js/lib/club-places.js?v=20261229d"></script>
-<script src="js/lib/fake-names.js?v=20261229d"></script>
+<script src="js/lib/address-book.js?v=20261229e"></script>
+<script src="js/lib/club-places.js?v=20261229e"></script>
+<script src="js/lib/fake-names.js?v=20261229e"></script>
 <script src="js/lib/rating.js?v=20261207rating1"></script>
-<script src="js/keys.js?v=20261229d"></script>
+<script src="js/keys.js?v=20261229e"></script>
 <!-- 🖱️ the right-click / two-finger-tap menu (js/app.js registers its menus - wireContextMenus) -->
-<script src="js/context-menu.js?v=20261229d"></script>
-<script src="js/app.js?v=20261229d"></script>
-<script src="js/camera-client.js?v=20261229d"></script>
-<script src="js/voice.js?v=20261229d"></script>
+<script src="js/context-menu.js?v=20261229e"></script>
+<script src="js/app.js?v=20261229e"></script>
+<script src="js/camera-client.js?v=20261229e"></script>
+<script src="js/voice.js?v=20261229e"></script>
 <script>
   // The app opens with no network (sw.js, P21) - on http(s) only, not in the iOS app
   if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol) && !(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) {
-    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261229d").catch(function () {}); });
+    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261229e").catch(function () {}); });
   }
 </script>
 </body>

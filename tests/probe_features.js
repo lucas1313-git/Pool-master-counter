@@ -16,6 +16,8 @@
 //   on (breaks & fouls, from the game sheet) shows - with "On in this session" in the panel - until it's off;
 // - the choice survives a reload; one box (Tournaments) brings back only that feature - Custom - and
 //   unticking it again is Basic; 🧰 Full brings everything back, the session untouched;
+// - 🧩 Select App Features (2026-12-29: the panel's new name) from ⚙️ Quick settings in Basic; ⚙️ Quick settings › 🧰 Full
+//   features in Basic: one tap back to Full, and the button gone;
 // - no sideways scroll at 1368x738 and 390x844 (screenshots); no page errors.
 // Its own file server on 4735.
 // usage: node tests/probe_features.js [screenshot dir]
@@ -117,7 +119,7 @@ const ONLY_ON = { tournament: ["tournaments", "fixScore", "backup"], league: ["l
   check("☰ Menu has everything, and 🧩 Features in Settings - 🎤 Voice Control no longer (2026-12-07; 🛠 Manage sessions, where there are accounts)", ["menu.newGame", "menu.players", "menu.tournament", "menu.league", "menu.challonge", "menu.standings", "menu.stats", "menu.dayReport", "menu.endNight", "menu.camera", "menu.recording", "menu.highlights", "menu.features", "menu.audioScore", "menu.sounds", "menu-theme-select", "menu-language-select", "menu.backup", "menu.multiTables", "menu.wizard", "menu.help", "menu.allSettings"].every((k) => fullMenu.indexOf(k) !== -1) && fullMenu.indexOf("menu.voiceControl") === -1, fullMenu);
   const fullQuick = await quickItems();
   // (🍺 Bar mode since 2026-12-09; ⏹ Stop the race only while a race has games in it)
-  check("⚙️ Quick settings as before (☰ Menu, ↩ Undo, 👥 Players, 🍺 Bar mode, 📋 Current Session, 🎱 Current game settings) - not Basic's own buttons", JSON.stringify(fullQuick.filter((id) => id !== "btn-voice-hold" && id !== "btn-board-stop-race" && id !== "kb-badges-row")) === '["btn-board-menu","btn-board-undo","btn-board-players","btn-board-bar-mode","btn-board-session","btn-board-game"]', fullQuick);
+  check("⚙️ Quick settings as before (☰ Menu, ↩ Undo, 👥 Players, 🍺 Bar mode, 🧩 Select App Features, 📋 Current Session, 🎱 Current game settings) - not Basic's own buttons, no 🧰 Full features (nothing hidden)", JSON.stringify(fullQuick.filter((id) => id !== "btn-voice-hold" && id !== "btn-board-stop-race" && id !== "kb-badges-row")) === '["btn-board-menu","btn-board-undo","btn-board-players","btn-board-bar-mode","btn-board-app-features","btn-board-session","btn-board-game"]', fullQuick);
 
   // ---- ☰ Menu › 🧩 Features: the panel ----
   await openFeatures();
@@ -159,7 +161,14 @@ const ONLY_ON = { tournament: ["tournaments", "fixScore", "backup"], league: ["l
   // (since 2026-12-09 ✨ Show everything while something's hidden, and 🌐 Language and 🔠 Text size always)
   check("Basic, ☰ Menu: New game, End night, ✨ Show everything, Features, 🌐 Language, 🔠 Text size, Backup, Help", JSON.stringify(basicMenu) === JSON.stringify(["menu.newGame", "menu.endNight", "menu.showEverything", "menu.features", "menu-language-select", "menu.textSize", "menu.backup", "menu.help"]), basicMenu);
   const basicQuick = await quickItems();
-  check("Basic, ⚙️ Quick settings: ☰ Menu, ↩ Undo, ✏️ Fix a score, ▶️ New game, 🌙 Tonight, 👥 Players, 🍺 Bar mode - no 📋 / 🎱 / 🎤", JSON.stringify(basicQuick.filter((id) => id !== "btn-board-stop-race" && id !== "kb-badges-row")) === '["btn-board-menu","btn-board-undo","btn-board-fix-score","btn-board-new-game","btn-board-end-night","btn-board-players","btn-board-bar-mode"]', basicQuick);
+  check("Basic, ⚙️ Quick settings: ☰ Menu, ↩ Undo, ✏️ Fix a score, ▶️ New game, 🌙 Tonight, 👥 Players, 🍺 Bar mode, 🧰 Full features, 🧩 Select App Features - no 📋 / 🎱 / 🎤", JSON.stringify(basicQuick.filter((id) => id !== "btn-board-stop-race" && id !== "kb-badges-row")) === '["btn-board-menu","btn-board-undo","btn-board-fix-score","btn-board-new-game","btn-board-end-night","btn-board-players","btn-board-bar-mode","btn-board-full-features","btn-board-app-features"]', basicQuick);
+  // 🧩 Select App Features from ⚙️ Quick settings, in Basic: the panel, named so (2026-12-29, the owner: "the section
+  // called "features" should be called "Select App Features"")
+  await page.click("#btn-quick-settings"); await sleep(150);
+  await page.click("#btn-board-app-features"); await sleep(900);
+  const fromQuick = await page.evaluate(() => { const p = document.getElementById("features-panel"); const r = p.getBoundingClientRect(); return { open: !p.classList.contains("collapsed"), onScreen: r.top < innerHeight && r.bottom > 0, heading: p.querySelector("h2").textContent.trim(), preset: JSON.parse(localStorage.getItem("poolMasterCounter.features.v1")).preset }; });
+  check("Basic, ⚙️ Quick settings › 🧩 Select App Features: the panel, open and on screen, titled “🧩 Select App Features”; still Basic", fromQuick.open && fromQuick.onScreen && fromQuick.heading === "🧩 Select App Features" && fromQuick.preset === "basic", fromQuick);
+  await backToBoard();
   // (the game sheet has no button in Basic - opened from code, its extras are gone)
   await page.evaluate(() => document.getElementById("btn-board-game").click()); await sleep(300);
   const sheet = await page.evaluate(() => {
@@ -335,6 +344,25 @@ const ONLY_ON = { tournament: ["tournaments", "fixScore", "backup"], league: ["l
       await page.keyboard.press("Escape");
     }
   }
+
+  // 🧰 Full features from ⚙️ Quick settings (2026-12-29, the owner: "when I choose basic, it is difficult to return to
+  // feature menu I need this full features should be a button of the basic features or custom features menu"): Basic,
+  // one tap - everything back, and the button gone (nothing hidden)
+  await page.setViewport({ width: 1368, height: 738 });
+  await page.evaluate(() => { localStorage.setItem("poolMasterCounter.features.v1", JSON.stringify({ preset: "basic", off: [] })); });
+  await page.reload({ waitUntil: "networkidle2" }); await sleep(1200);
+  await page.evaluate(() => { const a = document.getElementById("app"); if (!a.classList.contains("focus-mode")) document.getElementById("btn-back-to-board").click(); });
+  await sleep(600);
+  await page.click("#btn-quick-settings"); await sleep(150);
+  const fullBtn = await page.evaluate(() => { const b = document.getElementById("btn-board-full-features"); return b && b.getClientRects().length ? b.textContent.trim() : null; });
+  check("Basic, ⚙️ Quick settings: “🧰 Full features” is there", fullBtn === "🧰Full features", fullBtn);
+  if (fullBtn) await page.click("#btn-board-full-features");
+  await sleep(500);
+  const afterFull = await page.evaluate(() => ({ preset: JSON.parse(localStorage.getItem("poolMasterCounter.features.v1")).preset, quickOpen: !document.getElementById("quick-settings-panel").classList.contains("hidden") }));
+  const afterQuick = await quickItems();
+  check("...one tap: 🧰 Full saved, ⚙️ closed; opened again: no 🧰 (nothing hidden), 🧩 Select App Features still there", afterFull.preset === "full" && !afterFull.quickOpen && afterQuick.indexOf("btn-board-full-features") === -1 && afterQuick.indexOf("btn-board-app-features") !== -1, { afterFull, afterQuick });
+  const menuNow = await menuKeys();
+  check("...☰ Menu: no 🧰 Full features either (it's there only while something is hidden)", menuNow.indexOf("menu.showEverything") === -1, menuNow);
 
   check("no page errors", errors.length === 0, errors);
   console.log(fails ? "FEATURES_FAIL (" + fails + ")" : "FEATURES_OK");

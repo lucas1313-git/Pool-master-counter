@@ -1278,14 +1278,15 @@ Not part of the app - helpers for testing and for running this machine's own cop
   detail levels (📰 headlines, 🔎 everything - everyone's night, the skunk), 🎙️ Earlier scrolling,
   😏 trash talk (lots / none); ✕ a graph; a reload; French. `node tests/probe_history.js [shots]` (PMC_SITE=<dir> to test another build). The
   influencers and ticks: tests/unit/history-charts.test.js, in `npm test`.
-- **probe_features.js** — 🧩 Features (2026-12-06, "a setting page that would remove features and keep
+- **probe_features.js** — 🧩 Select App Features (called 🧩 Features until 2026-12-29; 2026-12-06, "a setting page that would remove features and keep
   only the bare minimum ... a default basic and the actual setup"; Basic from a usability test), its own
   file server on 4735, at 1368x738: nothing chosen is Full (no feature hidden, all 37 boxes ticked - ids
   `feature-<id>` - ☰ Menu with 🧩 Features in Settings, ⚙️ Quick settings as before); ☰ Menu › 🧩 Features
   opens the panel on the full page; 🌱 Basic saved and hiding all but Winner Stays, Fix a score, End night
   and Backup - the header down to ▶️ New game and ❓ Help (no empty box, no theme / language), every
   panel but 🧩 Features and Backup, 🔍 Show all, ☰ Menu (New game, End night, Features, Backup, Help),
-  ⚙️ Quick settings (☰, ↩, ✏️ Fix a score, ▶️ New game, 🌙 Tonight, 👥), the game sheet's extras, 👥
+  ⚙️ Quick settings (☰, ↩, ✏️ Fix a score, ▶️ New game, 🌙 Tonight, 👥, 🍺, 🧰 Full features, 🧩 Select App
+  Features - the panel's name since 2026-12-29, opening it there and still Basic), the game sheet's extras, 👥
   Players' Individual / Teams and More… (Winner Stays kept), the help sections - nothing in the session
   changed; then two players added from 👥 Players: the race in the title a plain number, no number-pad
   badges or ⇄, a tap on the big number wins nothing, a + wins the rack (no balls-left question, no popup),
@@ -1293,8 +1294,9 @@ Not part of the app - helpers for testing and for running this machine's own cop
   a third player at 8-Ball turns Winner Stays on; breaks & fouls switched on from the game sheet shows
   ("On in this session") until switched off; a reload keeps Basic; the 🏆 Tournaments box alone brings
   back only it (Custom, saved), unticked again Basic; 🧰 Full brings everything back with the session
-  untouched; no sideways scroll at 1368x738 and 390x844; no page errors.
-  `node tests/probe_features.js [screenshot dir]`.
+  untouched; no sideways scroll at 1368x738 and 390x844; last, ⚙️ Quick settings › 🧰 Full features in Basic: one
+  tap back to Full, ⚙️ closed, and no 🧰 left in ⚙️ or the ☰ Menu (2026-12-29, "when I choose basic, it is difficult
+  to return to feature menu"); no page errors. `node tests/probe_features.js [screenshot dir]`.
 - **probe_online_data.js** — ☁️ the online database, app side (2026-12-06, "in the full version, I would
   like the option to be using the DB or the local (default) ... all local data should be in the db,
   including imported data"), against the REAL accounts backend: it starts `node accounts/src/node/cli.ts

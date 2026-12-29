@@ -329,6 +329,9 @@
   function applyFeatureClasses() {
     var root = document.documentElement;
     allFeatureIds().forEach(function (id) { root.classList.toggle("feature-off-" + id, !featureShown(id)); });
+    // (⚙️ Quick settings › 🧰 Full features: there while something is hidden - wireQuickSettings)
+    var fullBtn = document.getElementById("btn-board-full-features");
+    if (fullBtn) fullBtn.classList.toggle("hidden", featureSetup.preset === "full");
     Array.prototype.forEach.call(document.querySelectorAll("[data-feature-any]"), function (el) {
       var ids = el.getAttribute("data-feature-any").split(/\s+/).filter(Boolean);
       el.classList.toggle("feature-empty", ids.length > 0 && !ids.some(featureShown));
@@ -9383,7 +9386,8 @@
       ] },
       { key: "menu.secSettings", items: [
         // ✨ everything in one tap, while some of it is hidden (a new device starts on 🌱 Basic - BASIC_FOR_NEW_VISITORS)
-        { icon: "✨", key: "menu.showEverything", when: function () { return featureSetup.preset !== "full"; }, run: function () { closeBoardMenu(); pickFeaturePreset("full"); } },
+        // (🧰 "Full features" - the same words as ⚙️ Quick settings' button, 2026-12-29)
+        { icon: "🧰", key: "menu.showEverything", when: function () { return featureSetup.preset !== "full"; }, run: function () { closeBoardMenu(); pickFeaturePreset("full"); } },
         // 🧩 what the app shows: Basic / Full / Custom - always here, the way back
         { icon: "🧩", key: "menu.features", run: function () { closeBoardMenu(); openFeaturesPanel(); } },
         // (2026-12-04, the user: "the term "voice" should be "Audio Score" and the button that get
@@ -11065,6 +11069,12 @@
       setOpen(false);
       btn.focus();
     });
+    // 🧰 Full features / 🧩 Select App Features: the way back from 🌱 Basic, one tap from the board (2026-12-29, the
+    // owner: "when I choose basic, it is difficult to return to feature menu I need this full features should be a
+    // button of the basic features or custom features menu") - 🧰 while something is hidden (applyFeatureClasses), 🧩
+    // always
+    document.getElementById("btn-board-full-features").addEventListener("click", function () { pickFeaturePreset("full"); });
+    document.getElementById("btn-board-app-features").addEventListener("click", openFeaturesPanel);
   }
   // 👤 My account (2026-12-07, the owner: "i need a my account button with a menu to 1- see account 2- manage Clubs
   // 3- invite player 4- password and security 5- switch storage (actually database/actually local storage)", "the menu
