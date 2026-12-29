@@ -138,6 +138,8 @@ test("every parameter registered once - a dimension or a metric - and within GA4
   assert.ok(eventDims.length <= 50 && userDims.length <= 25 && metrics.length <= 50, eventDims.length + " / " + userDims.length + " / " + metrics.length);
   CAT.metrics.forEach((m) => assert.ok(["STANDARD", "SECONDS"].indexOf(m.measurementUnit) !== -1 && m.scope === "EVENT", m.parameterName));
   CAT.dimensions.concat(CAT.metrics).forEach((d) => assert.ok(d.displayName && d.displayName.length <= 82, d.parameterName));
+  // (GA4 takes letters, digits, spaces and _ in a display name, a letter first - "Player (made-up name)" was refused)
+  CAT.dimensions.concat(CAT.metrics).forEach((d) => assert.match(d.displayName, /^[A-Za-z][A-Za-z0-9_ ]*$/, d.parameterName));
 });
 
 test("names in GA4's form; an event carries 25 parameters at most; key events are events, 30 at most", () => {

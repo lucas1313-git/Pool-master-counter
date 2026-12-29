@@ -337,7 +337,9 @@ are made in GA4 the same day. `app_used` can only be starred as a key event once
 **2026-12-28 - 🎭 made-up names (version 5):** 5 more Data Layer Variables (version 2, no default) - `player_alias`,
 `winner_alias`, `loser_alias`, `opponent_aliases`, `winner_aliases` - in the GA4 event tag's **Event Parameters**
 (40 now; the most one event carries is 20, `match_result`, with the common ones - GA4 takes 25). Imported as version 4 was (Merge, Overwrite): 5
-Added, 1 Modified. The 5 event-scoped custom dimensions below go with it.
+Added, 1 Modified. **Published 2026-12-28 6:34 PM** (version 5), and the 5 event-scoped custom dimensions below made
+in GA4 the same day - named without brackets or dashes (GA4 takes letters, digits, spaces and _ only): Player fake
+name, Winner fake name, Loser fake name, Opponents fake names, Winners fake names.
 
 ## GA4 (G-NJD8BS0WKW): what to set up
 
@@ -382,11 +384,11 @@ Added, 1 Modified. The 5 event-scoped custom dimensions below go with it.
 | `winner_refs` | dimension (event) | Winners | the codes a loser lost to |
 | `winner_ref` | dimension (event) | Winner | the winner's code(s) |
 | `loser_ref` | dimension (event) | Loser | the loser's code(s) |
-| `player_alias` | dimension (event) | Player (made-up name) | 🎭 the player's made-up name, from the device's country |
-| `winner_alias` | dimension (event) | Winner (made-up name) | 🎭 the winner's made-up name(s) |
-| `loser_alias` | dimension (event) | Loser (made-up name) | 🎭 the loser's made-up name(s) |
-| `opponent_aliases` | dimension (event) | Opponents (made-up names) | 🎭 the made-up names of the players a winner beat |
-| `winner_aliases` | dimension (event) | Winners (made-up names) | 🎭 the made-up names of the players a loser lost to |
+| `player_alias` | dimension (event) | Player fake name | 🎭 the player's made-up name, from the device's country |
+| `winner_alias` | dimension (event) | Winner fake name | 🎭 the winner's made-up name(s) |
+| `loser_alias` | dimension (event) | Loser fake name | 🎭 the loser's made-up name(s) |
+| `opponent_aliases` | dimension (event) | Opponents fake names | 🎭 the made-up names of the players a winner beat |
+| `winner_aliases` | dimension (event) | Winners fake names | 🎭 the made-up names of the players a loser lost to |
 | `skunk` | dimension (event) | Skunk | yes / no |
 | `race_target` | dimension (event) | Race to | a race's N (a number, as a dimension) |
 | `race_score` | dimension (event) | Race score | "5-3" |
@@ -586,11 +588,11 @@ own parameters (`commonParams` go with every event); `click_<id>` is a family of
     { "parameterName": "winner_refs", "displayName": "Winners", "scope": "EVENT" },
     { "parameterName": "winner_ref", "displayName": "Winner", "scope": "EVENT" },
     { "parameterName": "loser_ref", "displayName": "Loser", "scope": "EVENT" },
-    { "parameterName": "player_alias", "displayName": "Player (made-up name)", "scope": "EVENT" },
-    { "parameterName": "winner_alias", "displayName": "Winner (made-up name)", "scope": "EVENT" },
-    { "parameterName": "loser_alias", "displayName": "Loser (made-up name)", "scope": "EVENT" },
-    { "parameterName": "opponent_aliases", "displayName": "Opponents (made-up names)", "scope": "EVENT" },
-    { "parameterName": "winner_aliases", "displayName": "Winners (made-up names)", "scope": "EVENT" },
+    { "parameterName": "player_alias", "displayName": "Player fake name", "scope": "EVENT" },
+    { "parameterName": "winner_alias", "displayName": "Winner fake name", "scope": "EVENT" },
+    { "parameterName": "loser_alias", "displayName": "Loser fake name", "scope": "EVENT" },
+    { "parameterName": "opponent_aliases", "displayName": "Opponents fake names", "scope": "EVENT" },
+    { "parameterName": "winner_aliases", "displayName": "Winners fake names", "scope": "EVENT" },
     { "parameterName": "skunk", "displayName": "Skunk", "scope": "EVENT" },
     { "parameterName": "race_target", "displayName": "Race to", "scope": "EVENT" },
     { "parameterName": "race_score", "displayName": "Race score", "scope": "EVENT" },
