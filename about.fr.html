@@ -211,6 +211,13 @@
   }
   .langswitch a:hover { color: var(--ink); }
   .langswitch a.is-active { background: var(--felt); color: var(--felt-ink); }
+  /* (a phone: the top bar wraps onto two lines - the page's own links give way, the languages and Open the App stay;
+     it was wider than the screen, 2026-12-28) */
+  @media (max-width: 760px) {
+    nav.top .wrap { flex-wrap: wrap; gap: 8px 12px; padding-block: 10px; }
+    .navlinks { flex-wrap: wrap; gap: 8px 12px; }
+    .navlinks a.textlink { display: none; }
+  }
 
   .btn {
     display: inline-flex;
@@ -1157,9 +1164,34 @@
           <p>« Just give me a counter » saute complètement l'assistant &mdash; un simple compteur modifiable sans type de partie, sans objectif, et rien d'écrit en mémoire. Rechargez la page et il disparaît, volontairement.</p>
         </div>
         <div class="ball">
+          <div class="num">&#127866;</div>
+          <h4>Jouer au bar</h4>
+          <p>Un iPhone tenu debout devient deux grandes cartes, un nom et un score chacune. Gardez le doigt sur + pour gagner une manche&nbsp;: un frôlement de la queue ne compte pas.</p>
+        </div>
+        <div class="ball">
+          <div class="num">&#127991;&#65039;</div>
+          <h4>Surnoms</h4>
+          <p>Donnez un surnom à n'importe qui et choisissez lequel le tableau affiche. Les résultats, rapports et statistiques gardent le vrai nom.</p>
+        </div>
+        <div class="ball">
+          <div class="num">&#129302;</div>
+          <h4>L'avis de l'IA sur la soirée</h4>
+          <p>Claude écrit le résumé en chroniqueur sportif, en chambreur, ou en coach qui salue les progrès de chaque joueur d'après ses soirées passées. Modifiez&#8209;le, gardez vos propres tons et ajoutez&#8209;le au rapport. Avec votre propre clé Anthropic.</p>
+        </div>
+        <div class="ball">
+          <div class="num">&#127919;</div>
+          <h4>Revoir les coups sans arrêter l'enregistrement</h4>
+          <p>Sur la page d'enregistrement&nbsp;: 5 secondes avant le dernier coup, ou autant de secondes en arrière qu'il le faut, pendant que ça tourne. Après la partie&nbsp;: les coups gagnants de plusieurs enregistrements dans une seule liste, et un film avec votre propre musique.</p>
+        </div>
+        <div class="ball">
+          <div class="num">&#128227;</div>
+          <h4>Le rapport, à tout le Club</h4>
+          <p>Envoyez le rapport de la soirée par courriel ou par SMS aux joueurs du Club qui l'ont demandé. Vous voyez la liste d'abord&nbsp;; les SMS partent de votre propre téléphone, en groupe ou un par personne.</p>
+        </div>
+        <div class="ball">
           <div class="num">&#128274;</div>
-          <h4>Rien ne quitte l'appareil</h4>
-          <p>Pas de compte, pas de serveur, pas d'analytique. Chaque joueur, statistique, classement, et tableau vit dans le stockage local de l'appareil que vous utilisez, jusqu'à ce que vous choisissiez de l'exporter.</p>
+          <h4>Vos scores restent chez vous</h4>
+          <p>Aucun compte pour jouer. Chaque joueur, statistique, classement et tableau vit sur l'appareil que vous utilisez, sauf si vous choisissez un Club en ligne. L'app compte quelles fonctions servent, avec les joueurs en codes aléatoires et en noms inventés, jamais les leurs&nbsp;; désactivez&#8209;le dans &#128202; Suivi d'utilisation.</p>
         </div>
       </div>
     </div>
@@ -1170,7 +1202,7 @@
       <div class="cta-bet">
         <div class="eyebrow">En avant, on rack</div>
         <h2>Gratuit, pour toujours, pour une table.</h2>
-        <p>Aucun compte à créer, rien à installer, rien envoyé nulle part. Ouvrez&#8209;le sur ce que vous avez déjà en poche et démarrez la prochaine partie.</p>
+        <p>Aucun compte à créer, rien à installer, et vos scores restent sur votre appareil. Ouvrez&#8209;le sur ce que vous avez déjà en poche et démarrez la prochaine partie.</p>
         <div class="cta-row">
           <a class="btn btn-brass btn-lg" href="index.html">Ouvrir l'application &rarr;</a>
           <a class="btn btn-ghost btn-lg" href="https://github.com/lucas1313-git/Pool-master-counter" target="_blank" rel="noopener">Voir le code source</a>

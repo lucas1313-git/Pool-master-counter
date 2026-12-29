@@ -211,6 +211,13 @@
   }
   .langswitch a:hover { color: var(--ink); }
   .langswitch a.is-active { background: var(--felt); color: var(--felt-ink); }
+  /* (a phone: the top bar wraps onto two lines - the page's own links give way, the languages and Open the App stay;
+     it was wider than the screen, 2026-12-28) */
+  @media (max-width: 760px) {
+    nav.top .wrap { flex-wrap: wrap; gap: 8px 12px; padding-block: 10px; }
+    .navlinks { flex-wrap: wrap; gap: 8px 12px; }
+    .navlinks a.textlink { display: none; }
+  }
 
   .btn {
     display: inline-flex;
@@ -1157,9 +1164,34 @@
           <p>«Just give me a counter» se salta el asistente por completo &mdash; un contador básico y editable sin tipo de partida, sin meta, y sin nada escrito en el almacenamiento. Recarga la página y desaparece, a propósito.</p>
         </div>
         <div class="ball">
+          <div class="num">&#127866;</div>
+          <h4>Jugar en un bar</h4>
+          <p>Un iPhone en vertical se convierte en dos tarjetas grandes, un nombre y un marcador cada una. Mantén pulsado + para ganar un rack: un roce con el taco no cuenta.</p>
+        </div>
+        <div class="ball">
+          <div class="num">&#127991;&#65039;</div>
+          <h4>Apodos</h4>
+          <p>Ponle un apodo a quien quieras y elige cuál muestra el marcador. Los resultados, informes y estadísticas conservan el nombre real.</p>
+        </div>
+        <div class="ball">
+          <div class="num">&#129302;</div>
+          <h4>La opinión de la IA sobre la noche</h4>
+          <p>Claude escribe el resumen como cronista deportivo, con pique, o como un coach que celebra el progreso de cada jugador según sus noches anteriores. Edítalo, guarda tus propios tonos y añádelo al informe. Con tu propia clave de Anthropic.</p>
+        </div>
+        <div class="ball">
+          <div class="num">&#127919;</div>
+          <h4>Revisar tiros sin dejar de grabar</h4>
+          <p>En la página de grabación: 5 segundos antes del último tiro, o los segundos que necesites hacia atrás, mientras sigue grabando. Después del juego: los tiros ganadores de varias grabaciones en una sola lista, y una película con tu propia música.</p>
+        </div>
+        <div class="ball">
+          <div class="num">&#128227;</div>
+          <h4>El informe, para todo el Club</h4>
+          <p>Envía el informe de la noche por correo o SMS a los jugadores del Club que lo pidieron. Ves la lista antes; los SMS salen de tu propio teléfono, en grupo o uno a cada uno.</p>
+        </div>
+        <div class="ball">
           <div class="num">&#128274;</div>
-          <h4>Nada sale del dispositivo</h4>
-          <p>Sin cuenta, sin servidor, sin analítica. Cada jugador, estadística, clasificación, y cuadro vive en el almacenamiento local del dispositivo que estás usyo, hasta que decidas exportarlo.</p>
+          <h4>Tus marcadores se quedan contigo</h4>
+          <p>No hace falta cuenta para jugar. Cada jugador, estadística, clasificación y cuadro vive en el dispositivo que usas, salvo que elijas un Club en línea. La app cuenta qué funciones se usan, con los jugadores como códigos aleatorios y nombres inventados, nunca los suyos; desactívalo en &#128202; Seguimiento de uso.</p>
         </div>
       </div>
     </div>
@@ -1170,7 +1202,7 @@
       <div class="cta-by">
         <div class="eyebrow">A montar el rack</div>
         <h2>Gratis, para siempre, para una mesa.</h2>
-        <p>Ninguna cuenta que crear, nada que instalar, nada enviado a ningún sitio. Ábrelo en lo que ya llevas en el bolsillo y empieza la siguiente partida.</p>
+        <p>Ninguna cuenta que crear, nada que instalar, y tus marcadores se quedan en tu dispositivo. Ábrelo en lo que ya llevas en el bolsillo y empieza la siguiente partida.</p>
         <div class="cta-row">
           <a class="btn btn-brass btn-lg" href="index.html">Abrir la app &rarr;</a>
           <a class="btn btn-ghost btn-lg" href="https://github.com/lucas1313-git/Pool-master-counter" target="_blank" rel="noopener">Ver el código fuente</a>

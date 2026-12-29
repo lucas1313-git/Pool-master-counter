@@ -211,6 +211,13 @@
   }
   .langswitch a:hover { color: var(--ink); }
   .langswitch a.is-active { background: var(--felt); color: var(--felt-ink); }
+  /* (a phone: the top bar wraps onto two lines - the page's own links give way, the languages and Open the App stay;
+     it was wider than the screen, 2026-12-28) */
+  @media (max-width: 760px) {
+    nav.top .wrap { flex-wrap: wrap; gap: 8px 12px; padding-block: 10px; }
+    .navlinks { flex-wrap: wrap; gap: 8px 12px; }
+    .navlinks a.textlink { display: none; }
+  }
 
   .btn {
     display: inline-flex;
@@ -1157,9 +1164,34 @@
           <p>"Just give me a counter" skips the wizard entirely &mdash; a bare, editable tally with no game type, no target, and nothing written to storage. Reload the page and it's gone, on purpose.</p>
         </div>
         <div class="ball">
+          <div class="num">&#127866;</div>
+          <h4>Play in a bar</h4>
+          <p>An iPhone held upright becomes two big cards, a name and a score each. Hold + to win a rack, so a brush with the cue counts for nothing.</p>
+        </div>
+        <div class="ball">
+          <div class="num">&#127991;&#65039;</div>
+          <h4>Nicknames</h4>
+          <p>Give anyone a nickname and pick which one the board shows. Records, reports and stats keep the real name.</p>
+        </div>
+        <div class="ball">
+          <div class="num">&#129302;</div>
+          <h4>An AI take on the night</h4>
+          <p>Claude writes the recap as a sportswriter, a trash talker, or a coach who cheers each player's progress from their past nights. Edit it, keep tones of your own, and add it to the report. Uses your own Anthropic key.</p>
+        </div>
+        <div class="ball">
+          <div class="num">&#127919;</div>
+          <h4>Review shots, still recording</h4>
+          <p>On the recording page: 5 seconds before the last shot, or back as many seconds as you need, while it keeps rolling. After the game: the winning shots of several recordings in one list, and one movie with your own music.</p>
+        </div>
+        <div class="ball">
+          <div class="num">&#128227;</div>
+          <h4>The report, to the whole Club</h4>
+          <p>Email or text the night's report to the Club's players who asked for it. You see the list first; texts leave from your own phone, as a group or one each.</p>
+        </div>
+        <div class="ball">
           <div class="num">&#128274;</div>
-          <h4>Nothing leaves the device</h4>
-          <p>No account, no server, no analytics. Every player, stat, rating, and bracket lives in local storage on the device you're using, until you choose to export it.</p>
+          <h4>Your scores stay with you</h4>
+          <p>No account needed to play. Every player, stat, rating and bracket lives on the device you're using unless you choose an online Club. The app counts which features get used, with players as random codes and made-up names, never their own; turn that off in &#128202; Usage tracking.</p>
         </div>
       </div>
     </div>
@@ -1170,7 +1202,7 @@
       <div class="cta-band">
         <div class="eyebrow">Rack 'em up</div>
         <h2>Free, forever, for one table.</h2>
-        <p>No account to create, nothing to install, nothing sent anywhere. Open it on whatever's already in your pocket and start the next game.</p>
+        <p>No account to create, nothing to install, and your scores stay on your device. Open it on whatever's already in your pocket and start the next game.</p>
         <div class="cta-row">
           <a class="btn btn-brass btn-lg" href="index.html">Open the App &rarr;</a>
           <a class="btn btn-ghost btn-lg" href="https://github.com/lucas1313-git/Pool-master-counter" target="_blank" rel="noopener">View the Source</a>

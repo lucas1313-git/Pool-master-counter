@@ -211,6 +211,13 @@
   }
   .langswitch a:hover { color: var(--ink); }
   .langswitch a.is-active { background: var(--felt); color: var(--felt-ink); }
+  /* (a phone: the top bar wraps onto two lines - the page's own links give way, the languages and Open the App stay;
+     it was wider than the screen, 2026-12-28) */
+  @media (max-width: 760px) {
+    nav.top .wrap { flex-wrap: wrap; gap: 8px 12px; padding-block: 10px; }
+    .navlinks { flex-wrap: wrap; gap: 8px 12px; }
+    .navlinks a.textlink { display: none; }
+  }
 
   .btn {
     display: inline-flex;
@@ -1157,9 +1164,34 @@
           <p>撳「Just give me a counter」就會完全跳過個精靈&mdash;一個淨係可以編輯嘅簡單計數,冇對局類型、冇目標,亦都唔會寫入儲存空間。重新載入個頁面佢就會冇咗,呢個係特登嘅。</p>
         </div>
         <div class="ball">
+          <div class="num">&#127866;</div>
+          <h4>喺酒吧打</h4>
+          <p>一部企身嘅 iPhone 變成兩張大卡,每張得一個名同一個分數。要撳住 + 先算贏一局,球棍掃到都唔會亂加分。</p>
+        </div>
+        <div class="ball">
+          <div class="num">&#127991;&#65039;</div>
+          <h4>花名</h4>
+          <p>幫任何人改個花名,再揀記分板顯示花名定真名。記錄、報告同統計照用真名。</p>
+        </div>
+        <div class="ball">
+          <div class="num">&#129302;</div>
+          <h4>AI 點評今晚</h4>
+          <p>Claude 會用你揀嘅語氣寫總結:體育專欄、抽水,或者一個教練,睇返每位球員之前嘅晚上,讚佢哋進步咗幾多。可以自己改、可以存自己嘅語氣,仲可以加入報告。用你自己嘅 Anthropic key。</p>
+        </div>
+        <div class="ball">
+          <div class="num">&#127919;</div>
+          <h4>一路錄影一路重睇擊球</h4>
+          <p>喺錄影頁:跳去上一棍前 5 秒,或者退後你要嘅秒數,錄影照繼續。比賽之後:幾段錄影嘅致勝一棍排成一張表,再整成一套配上你自己音樂嘅影片。</p>
+        </div>
+        <div class="ball">
+          <div class="num">&#128227;</div>
+          <h4>報告,發畀成個 Club</h4>
+          <p>將今晚嘅報告用電郵或者短訊發畀 Club 入面要收嘅球員。發之前會先俾你睇名單;短訊由你自己部電話發出,可以一個群組,或者逐個發。</p>
+        </div>
+        <div class="ball">
           <div class="num">&#128274;</div>
-          <h4>乜嘢都唔會離開部裝置</h4>
-          <p>冇戶口、冇伺服器、冇分析追蹤。每一位球員、統計、評分同賽程表,都住喺你而家用緊嗰部裝置嘅本機儲存入面,直到你揀咗匯出為止。</p>
+          <h4>分數留喺你身邊</h4>
+          <p>打波唔使開戶口。每位球員、統計、評分同賽程表都留喺你用緊嗰部裝置,除非你揀咗網上 Club。個 app 會統計邊啲功能有人用,球員只係隨機代碼同虛構名,永遠唔係佢哋真名;可以喺 &#128202; 使用追蹤度熄咗佢。</p>
         </div>
       </div>
     </div>
@@ -1170,7 +1202,7 @@
       <div class="cta-b同">
         <div class="eyebrow">擺陣開波</div>
         <h2>免費、永遠、只為一張枱。</h2>
-        <p>唔使開戶口、唔使裝嘢、乜資料都唔會send去邊度。用你袋入面本身有嗰部機打開佢,就可以開始下一局。</p>
+        <p>唔使開戶口、唔使裝嘢,分數留喺你部機。用你袋入面本身有嗰部機打開佢,就可以開始下一局。</p>
         <div class="cta-row">
           <a class="btn btn-brass btn-lg" href="index.html">打開個應用程式 &rarr;</a>
           <a class="btn btn-ghost btn-lg" href="https://github.com/lucas1313-git/Pool-master-counter" target="_blank" rel="noopener">睇原始碼</a>

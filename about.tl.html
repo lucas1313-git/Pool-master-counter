@@ -211,6 +211,13 @@
   }
   .langswitch a:hover { color: var(--ink); }
   .langswitch a.is-active { background: var(--felt); color: var(--felt-ink); }
+  /* (a phone: the top bar wraps onto two lines - the page's own links give way, the languages and Open the App stay;
+     it was wider than the screen, 2026-12-28) */
+  @media (max-width: 760px) {
+    nav.top .wrap { flex-wrap: wrap; gap: 8px 12px; padding-block: 10px; }
+    .navlinks { flex-wrap: wrap; gap: 8px 12px; }
+    .navlinks a.textlink { display: none; }
+  }
 
   .btn {
     display: inline-flex;
@@ -1157,9 +1164,34 @@
           <p>Ang "Bigyan lang ako ng counter" ay lalaktaw sa buong wizard &mdash; isang hubad, ma-edit na tally na walang uri ng laro, walang target, at walang isinusulat sa storage. I-reload ang page at mawawala ito, sinasadya.</p>
         </div>
         <div class="ball">
+          <div class="num">&#127866;</div>
+          <h4>Maglaro sa bar</h4>
+          <p>Ang iPhone na nakatayo ay nagiging dalawang malaking card, may pangalan at score bawat isa. Diinan ang + para manalo ng rack, kaya walang bilang ang daplis ng tako.</p>
+        </div>
+        <div class="ball">
+          <div class="num">&#127991;&#65039;</div>
+          <h4>Mga palayaw</h4>
+          <p>Bigyan ng palayaw ang kahit sino at piliin kung alin ang ipapakita ng board. Tunay na pangalan pa rin ang nasa mga record, report at stats.</p>
+        </div>
+        <div class="ball">
+          <div class="num">&#129302;</div>
+          <h4>Opinyon ng AI sa gabi</h4>
+          <p>Isinusulat ni Claude ang buod bilang sportswriter, pang-asar, o coach na pumupuri sa pag-unlad ng bawat manlalaro mula sa mga nakaraang gabi nila. I-edit ito, gumawa ng sarili mong tono, at idagdag ito sa report. Gamit ang sarili mong Anthropic key.</p>
+        </div>
+        <div class="ball">
+          <div class="num">&#127919;</div>
+          <h4>Balikan ang mga tira habang nagre-record</h4>
+          <p>Sa page ng pag-record: 5 segundo bago ang huling tira, o ilang segundo man pabalik, habang tuloy ang pag-record. Pagkatapos ng laro: ang mga panalong tira ng ilang recording sa iisang listahan, at isang video na may sarili mong musika.</p>
+        </div>
+        <div class="ball">
+          <div class="num">&#128227;</div>
+          <h4>Ang report, para sa buong Club</h4>
+          <p>I-email o i-text ang report ng gabi sa mga manlalaro ng Club na humiling nito. Makikita mo muna ang listahan; galing sa sarili mong phone ang mga text, bilang group text o isa-isa.</p>
+        </div>
+        <div class="ball">
           <div class="num">&#128274;</div>
-          <h4>Walang lalabas sa device</h4>
-          <p>Walang account, walang server, walang analytics. Ang bawat manlalaro, stat, rating, at bracket ay nasa local storage ng device na ginagamit mo, hanggang piliin mong i-export ito.</p>
+          <h4>Nasa iyo ang mga score mo</h4>
+          <p>Walang account na kailangan para maglaro. Ang bawat manlalaro, stat, rating at bracket ay nasa device na ginagamit mo, maliban kung pumili ka ng online na Club. Binibilang ng app kung aling mga feature ang ginagamit, at code at gawa-gawang pangalan lang ang mga manlalaro, hindi kailanman ang tunay; i-off ito sa &#128202; Pagsubaybay sa paggamit.</p>
         </div>
       </div>
     </div>
@@ -1170,7 +1202,7 @@
       <div class="cta-band">
         <div class="eyebrow">Ihanda na</div>
         <h2>Libre, walang hanggan, para sa isang mesa.</h2>
-        <p>Walang account na gagawin, walang kailangang i-install, walang ipinapadala kahit saan. Buksan ito sa anumang nasa bulsa mo na at simulan ang susunod na laro.</p>
+        <p>Walang account na gagawin, walang kailangang i-install, at nasa device mo ang mga score mo. Buksan ito sa anumang nasa bulsa mo na at simulan ang susunod na laro.</p>
         <div class="cta-row">
           <a class="btn btn-brass btn-lg" href="index.html">Buksan ang App &rarr;</a>
           <a class="btn btn-ghost btn-lg" href="https://github.com/lucas1313-git/Pool-master-counter" target="_blank" rel="noopener">Tingnan ang Source</a>
