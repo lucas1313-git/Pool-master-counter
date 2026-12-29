@@ -16,8 +16,12 @@
 // - a sample of the rest: player_added / player_removed (the same code), night_ended, backup_made and
 //   reset_done (Reset All Player Stats), features_preset (basic, then full), game_started (a quick game:
 //   quick, 2 players), winner_stays_on, voice_command (its kind only - never what was said);
-// - 📊 Usage tracking › Show player codes: each player and their code - the same as in the events - shown
-//   here only;
+// - 📊 Usage tracking › Show player codes: each player, their code and 🎭 made-up name - the same as in the
+//   events - shown here only;
+// - 🎭 made-up names (2026-12-28, "use fake names for the players, the fake names should be representing the country
+//   where they are from"): the browser in Rome - each code's name beside it (winner_alias, loser_alias, player_alias,
+//   opponent_aliases, winner_aliases), from Italy's lists (js/lib/fake-names.js), two players two names, the same
+//   player the same name the next rack, and on player_added / player_removed;
 // - 🙋 app_used (2026-12-28, "see if someone has actuallly used the app and what was the use of it ... if these
 //   are from the same user or a new user"): the first rack - use_kind single_game, new_user yes, use_day 1, and the
 //   user properties pushed (user_ref u + 8, user_type new, use_days 1, this month); a second rack that day: none
@@ -43,6 +47,9 @@ const NAME = "Zanzibar Quill", OTHER = "Jocasta Brightwater", NEWP = "Orla Night
 const EMAIL = "zq.secret@example.com";
 const PENDING_KEY = "poolMasterCounter.analyticsPending.v1";
 const REF = /^p[a-z0-9]{8}$/;
+const ALIAS_KEYS = ["player_alias", "winner_alias", "loser_alias", "opponent_aliases", "winner_aliases"];
+// (a made-up name, or several: letters - accents too - spaces, ' and -, ", " between)
+const ALIAS = /^[A-Za-z\u00C0-\u024F\u1E00-\u1EFF' \-]+(, [A-Za-z\u00C0-\u024F\u1E00-\u1EFF' \-]+)*$/;
 
 (async () => {
   const site = http.createServer((req, res) => {
@@ -64,6 +71,8 @@ const REF = /^p[a-z0-9]{8}$/;
   const errors = [];
   try {
     const page = await browser.newPage();
+    // (🎭 a table in Rome: Italy's made-up names)
+    await page.emulateTimezone("Europe/Rome");
     page.on("pageerror", (e) => errors.push(e.message));
     page.on("dialog", (d) => d.dismiss().catch(() => {}));
     await page.setRequestInterception(true);
@@ -141,6 +150,13 @@ const REF = /^p[a-z0-9]{8}$/;
     check("...player_win " + JSON.stringify(pw && { player_ref: pw.params.player_ref, opponent_refs: pw.params.opponent_refs, opponents_count: pw.params.opponents_count }) + ", player_loss " + JSON.stringify(pl && { player_ref: pl.params.player_ref, winner_refs: pl.params.winner_refs }) + " - the same codes",
       pw && pl && pw.params.player_ref === mr.params.winner_ref && pw.params.opponent_refs === mr.params.loser_ref && pw.params.opponents_count === 1 && pl.params.player_ref === mr.params.loser_ref && pl.params.winner_refs === mr.params.winner_ref, { pw, pl });
     const winnerRef = mr && mr.params.winner_ref, loserRef = mr && mr.params.loser_ref;
+    // 🎭 the made-up names beside the codes, Italy's
+    const italy = await page.evaluate(() => { const P = window.PMCFakeNames.POOLS.it; return { first: P.m.split("|").concat(P.f.split("|")), last: P.last.split("|") }; });
+    const italian = (n) => typeof n === "string" && italy.first.indexOf(n.split(" ")[0]) !== -1 && italy.last.indexOf(n.split(" ").slice(1).join(" ")) !== -1;
+    check("🎭 made-up names beside the codes, from Italy's lists (the browser in Rome): winner " + JSON.stringify(mr && mr.params.winner_alias) + ", loser " + JSON.stringify(mr && mr.params.loser_alias),
+      mr && italian(mr.params.winner_alias) && italian(mr.params.loser_alias) && mr.params.winner_alias !== mr.params.loser_alias, mr);
+    check("...the same names on player_win (" + JSON.stringify(pw && [pw.params.player_alias, pw.params.opponent_aliases]) + ") and player_loss (" + JSON.stringify(pl && [pl.params.player_alias, pl.params.winner_aliases]) + ")",
+      pw && pl && pw.params.player_alias === mr.params.winner_alias && pw.params.opponent_aliases === mr.params.loser_alias && pl.params.player_alias === mr.params.loser_alias && pl.params.winner_aliases === mr.params.winner_alias, { pw, pl });
     // 🙋 the first real use: app_used, and who it is
     const USE = /^u[a-z0-9]{8}$/;
     const poolMonth = await page.evaluate(() => { const d = new Date(Date.now() - 5 * 3600000); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); });
@@ -157,6 +173,9 @@ const REF = /^p[a-z0-9]{8}$/;
     await page.keyboard.press("NumpadAdd"); await sleep(700);
     S = await sent();
     check("...another rack the same day: no app_used again (" + events(S, "match_result").length + " match_result, " + events(S, "app_used").length + " app_used)", events(S, "match_result").length === 2 && events(S, "app_used").length === 1);
+    const mrAgain = events(S, "match_result").pop();
+    check("🎭 ...the same players, the same made-up names (" + JSON.stringify(mrAgain && [mrAgain.params.winner_alias, mrAgain.params.loser_alias]) + ")",
+      mrAgain && mr && mrAgain.params.winner_alias === mr.params.winner_alias && mrAgain.params.loser_alias === mr.params.loser_alias, mrAgain);
     await keep();
 
     // ---- a race won ----
@@ -196,6 +215,8 @@ const REF = /^p[a-z0-9]{8}$/;
     const added = events(S, "player_added").pop(), removed = events(S, "player_removed").pop();
     check("a player added, then removed: player_added " + (added && added.params.player_ref) + ", player_removed " + JSON.stringify(removed && removed.params),
       added && removed && REF.test(removed.params.player_ref) && removed.params.player_ref === added.params.player_ref && removed.params.players_now === 2, { added, removed });
+    check("🎭 ...with their made-up name, the same both times: " + JSON.stringify(added && added.params.player_alias),
+      added && removed && ALIAS.test(added.params.player_alias || "") && removed.params.player_alias === added.params.player_alias, { added, removed });
     // (Winner Stays switched on)
     await page.evaluate(() => { const c = document.getElementById("queue-mode-checkbox"); c.checked = !c.checked; c.dispatchEvent(new Event("change", { bubbles: true })); });
     await sleep(400);
@@ -262,13 +283,15 @@ const REF = /^p[a-z0-9]{8}$/;
       shown: !document.getElementById("usage-codes").classList.contains("hidden"),
       expanded: document.getElementById("btn-usage-codes").getAttribute("aria-expanded"),
       label: document.getElementById("btn-usage-codes").textContent,
-      rows: [...document.querySelectorAll("#usage-codes-list li")].map((li) => [li.querySelector(".usage-codes-name").textContent, li.querySelector(".usage-codes-code").textContent])
+      rows: [...document.querySelectorAll("#usage-codes-list li")].map((li) => [li.querySelector(".usage-codes-name").textContent, li.querySelector(".usage-codes-code").textContent, li.querySelector(".usage-codes-alias").textContent])
     }));
-    const byName = {};
-    codes.rows.forEach((r) => { byName[r[0]] = r[1]; });
+    const byName = {}, aliasOf = {};
+    codes.rows.forEach((r) => { byName[r[0]] = r[1]; aliasOf[r[0]] = r[2]; });
     const afterClick = (await sent()).slice(before);
     check("Show player codes: " + JSON.stringify(codes.rows) + " - the winner's and the loser's as in the events (" + (mr2 && mr2.params.winner_ref) + ", " + (mr2 && mr2.params.loser_ref) + ")",
       codes.shown && codes.expanded === "true" && codes.label === "Hide player codes" && codes.rows.length === 2 && byName[NAME] === mr2.params.winner_ref && byName[OTHER] === mr2.params.loser_ref && codes.rows.every((r) => REF.test(r[1])), { codes, mr2 });
+    check("🎭 ...and each one's made-up name, as in the events (" + JSON.stringify(aliasOf) + ")",
+      mr2 && aliasOf[NAME] === mr2.params.winner_alias && aliasOf[OTHER] === mr2.params.loser_alias, { aliasOf, mr2 });
     check("...shown here only: what went with the tap (" + afterClick.map((x) => x.event).join(", ") + ") carries no code or name", afterClick.every((x) => !/p[a-z0-9]{8}/.test(JSON.stringify(x.params)) && JSON.stringify(x).indexOf("Zanzibar") === -1), afterClick);
     await click("#btn-usage-codes");
     const hidden = await page.evaluate(() => document.getElementById("usage-codes").classList.contains("hidden") && document.getElementById("btn-usage-codes").textContent === "Show player codes");
@@ -284,13 +307,22 @@ const REF = /^p[a-z0-9]{8}$/;
     const badNames = sentAll.filter((x) => !/^[a-z][a-z0-9_]{0,39}$/.test(x.event)).map((x) => x.event);
     const FREE = { control: 1, area: 1, page_location: 1, page_title: 1, page_referrer: 1, page: 1, screen: 1 };
     const badValues = [];
+    const badAliases = [];
     sentAll.forEach((x) => Object.keys(x.params).forEach((k) => {
       if (FREE[k]) return;
       const v = x.params[k];
+      // (🎭 a made-up name: letters and spaces, never a word of a player's own name)
+      if (ALIAS_KEYS.indexOf(k) !== -1) {
+        const real = (NAME + " " + OTHER + " " + NEWP + " " + QG1 + " " + QG2).toLowerCase().split(" ");
+        if (typeof v !== "string" || !ALIAS.test(v) || v.length > 100 || v.toLowerCase().split(/[ ,]+/).some((w) => real.indexOf(w) !== -1)) badAliases.push(x.event + "." + k + "=" + JSON.stringify(v));
+        return;
+      }
       if (!(typeof v === "number" && isFinite(v)) && !(typeof v === "string" && /^[a-z0-9_.,\-]{0,100}$/.test(v))) badValues.push(x.event + "." + k + "=" + JSON.stringify(v));
     }));
     const names = Array.from(new Set(sentAll.map((x) => x.event))).sort();
     check("every event's name in GA4's form, every word a number or a code (" + names.length + " names: " + names.join(", ") + ")", !badNames.length && !badValues.length, { badNames, badValues });
+    const aliasesSent = sentAll.filter((x) => ALIAS_KEYS.some((k) => x.params[k] !== undefined)).length;
+    check("🎭 every made-up name sent (" + aliasesSent + " events) letters only, no word of a player's real name", aliasesSent > 0 && !badAliases.length, badAliases);
     // (docs/analytics-events.md's JSON: what Tag Manager and GA4 are set up from - each event sent is there,
     // with no parameter it doesn't list)
     const doc = fs.readFileSync(path.join(REPO, "docs", "analytics-events.md"), "utf8");

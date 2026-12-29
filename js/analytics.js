@@ -25,7 +25,9 @@
 // - who beat whom (2026-12-07, the owner: "custom events for wins, registrations, losses, the events need
 //   to have a parameter that would le Analytic to know who win against who"): match_result for each game
 //   (winner_ref, loser_ref - the codes), race_won for a game that wins a race (its score "5-3"), and on
-//   player_win the beaten players' codes, on player_loss the winners';
+//   player_win the beaten players' codes, on player_loss the winners'; with each code its made-up name (🎭
+//   2026-12-28: player_alias, winner_alias, loser_alias, opponent_aliases, winner_aliases - a name from this
+//   device's country, never the player's own: js/lib/fake-names.js, js/app.js analyticsPlayerAlias);
 // - an event for each thing the app does (a game started, a player removed, a backup made, a club
 //   joined...: js/app.js - trackAction, and record.html, js/voice.js, js/local-recorder.js,
 //   js/cue-viewer.js) - every word in them a code, a number or a fixed word. docs/analytics-events.md
@@ -70,7 +72,12 @@
   // what each means and which events carry it)
   var OWN = ["control", "area", "opening", "choice", "game_type", "unit", "target", "team", "rotating_teams", "via", "mode", "player_ref", "won_race", "players_now",
     "opponent_refs", "opponents_count", "winner_refs", "winner_ref", "loser_ref", "players_count", "duration_s", "skunk", "race_target", "race_score",
-    "method", "kind", "count", "use_kind", "new_user", "use_day"];
+    "method", "kind", "count", "use_kind", "new_user", "use_day", "player_alias", "winner_alias", "loser_alias", "opponent_aliases", "winner_aliases"];
+  // 🎭 Each code's made-up name beside it (2026-12-28, the owner: "could you please use fake names for the players, the
+  // fake names should be representing the country where they are from"): js/app.js analyticsPlayerAlias keeps them,
+  // by the code, on this device only (js/lib/fake-names.js picks them - this device's country's)
+  var ALIASES_KEY = "poolMasterCounter.analyticsPlayerAliases.v1";
+  var ALIASES = [["player_ref", "player_alias"], ["winner_ref", "winner_alias"], ["loser_ref", "loser_alias"], ["opponent_refs", "opponent_aliases"], ["winner_refs", "winner_aliases"]];
 
   // (this device's: an ID, "off" - or nothing chosen: the built-in one, but not for a test's browser)
   function read() {
@@ -130,6 +137,7 @@
         if (v === undefined || v === null || v === "") continue;
         p[k] = v;
       }
+      addAliases(p);
       sent.push({ event: name, params: p });
       if (sent.length > 300) sent.shift();
       // (Tag Manager keeps what each push says until a later one changes it: every event's own words cleared
@@ -141,6 +149,29 @@
     } catch (e) {
       if (done) setTimeout(done, 0);
     }
+  }
+  // (🎭 the made-up names for the codes an event carries: one code - its name; several - their names, ", " between,
+  // whole names, 100 characters at most (what GA4 keeps of a word); a code with no name here - none for that word:
+  // fewer names than codes would say the wrong ones)
+  function addAliases(p) {
+    var all = null;
+    ALIASES.forEach(function (pair) {
+      var refs = p[pair[0]];
+      if (typeof refs !== "string" || !refs) return;
+      if (all === null) {
+        try { all = JSON.parse(localStorage.getItem(ALIASES_KEY) || "{}") || {}; } catch (e) { all = {}; }
+        if (typeof all !== "object" || Array.isArray(all)) all = {};
+      }
+      var codes = refs.split(","), out = "";
+      for (var i = 0; i < codes.length; i++) {
+        var n = Object.prototype.hasOwnProperty.call(all, codes[i]) && typeof all[codes[i]] === "string" ? all[codes[i]] : "";
+        if (!n) return;
+        var next = out ? out + ", " + n : n;
+        if (next.length > 100) break;
+        out = next;
+      }
+      if (out) p[pair[1]] = out;
+    });
   }
   // (an event as Tag Manager takes it: its name as `event`, its words beside)
   function layerPush(name, p, done) {

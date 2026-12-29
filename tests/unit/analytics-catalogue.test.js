@@ -5,7 +5,7 @@
 // voice.js's A.track, trackGame's window.PMCAnalytics.track) and js/analytics.js's own:
 // - every event the code sends is in the catalogue's JSON, and every event there is sent;
 // - each event's parameters exactly as the code gives them (its object's keys, analyticsGameParams' and
-//   trackGame's `about` words added);
+//   trackGame's `about` words added, and 🎭 each code's made-up name beside it - js/analytics.js ALIASES);
 // - js/analytics.js's OWN list (what Tag Manager clears between pushes) is every event's own parameter;
 // - every parameter registered once - a dimension or a metric - within GA4's limits; names in GA4's form;
 // - the tables say the same as the JSON: each event in one row, with the same parameters; the voice
@@ -91,6 +91,9 @@ const OWN_EVENTS = [
   ["app_used", ["use_kind", "new_user", "use_day", "game_type", "race_target", "via"], /track\("app_used", p\)/]
 ];
 OWN_EVENTS.forEach((e) => add(e[0], e[1]));
+// (🎭 js/analytics.js's addAliases: each code an event carries, its made-up name beside it - player_ref, player_alias)
+const ALIASES = JSON.parse(/var ALIASES = (\[\[[\s\S]*?\]\]);/.exec(AN)[1]);
+Object.keys(sent).forEach((n) => ALIASES.forEach(([ref, alias]) => { if (sent[n].has(ref)) sent[n].add(alias); }));
 
 const catEvents = {};
 (CAT.events || []).forEach((e) => { catEvents[e.event] = e.params; });

@@ -907,12 +907,18 @@ Not part of the app - helpers for testing and for running this machine's own cop
   player_loss with the players' codes; ↩ Undo's game_undone; a race won (race_won "2-0", then
   session_started / race_started); a player added and removed, Winner Stays on, a voice command (its
   kind only), 🌙 End night, Reset All Player Stats (backup_made, reset_done), 🧩 Features presets, ▶ New
-  game; Show player codes (the same codes as the events, shown only); every event name in GA4's form and
-  every value a number or a code; every event sent in the catalogue's JSON with only the parameters it
-  lists; no name, email or typed text in anything sent.
+  game; Show player codes (the same codes and 🎭 made-up names as the events, shown only); 🎭 made-up
+  names (2026-12-28, "use fake names for the players ... representing the country where they are from"):
+  the browser in Rome, each code's name beside it - Italy's, two players two names, the same next rack,
+  on player_added / player_removed too, letters only and no word of a real name; every event name in
+  GA4's form and every other value a number or a code; every event sent in the catalogue's JSON with only
+  the parameters it lists; no name, email or typed text in anything sent.
   `node tests/probe_analytics_events.js` (its own server on 5160). The catalogue against the code,
-  without a browser (every event and parameter the code sends, the OWN list, the tables, GA4's
-  limits): tests/unit/analytics-catalogue.test.js, in `npm test`.
+  without a browser (every event and parameter the code sends, the made-up names beside the codes, the
+  OWN list, the tables, GA4's limits): tests/unit/analytics-catalogue.test.js, in `npm test`. The
+  made-up names themselves (every country's lists whole, the country from the time zone and the
+  languages, a woman's family name feminine, never a word of a known name, never one given twice):
+  tests/unit/fake-names.test.js, in `npm test`.
   id anywhere in what went; never in a backup; Turn off stops it; 🎞️ Cues loads it too. Google's
   scripts are answered with an empty one. `node tests/probe_analytics.js` (its own server on 4296).
 - **probe_front_page.js** — 🏠 the website's front page (welcome.html, 2026-12-07: "very simple "Play"

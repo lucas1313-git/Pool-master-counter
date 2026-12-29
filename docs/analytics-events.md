@@ -79,6 +79,7 @@ of real use is today - or `returning`), `use_days` (how many pool days it has be
 | `skunk` | text | `yes`, `no` |
 | `player_ref` | text | one player's code |
 | `winner_ref`, `loser_ref`, `opponent_refs`, `winner_refs` | text | one code, or several comma-joined (a team, or several players beaten) |
+| `player_alias`, `winner_alias`, `loser_alias`, `opponent_aliases`, `winner_aliases` | text | 🎭 the made-up name for each code beside it (`player_ref`'s, `winner_ref`'s...), from this device's country - `Giulia Romano`; several: `Giulia Romano, Marco Bianchi`, whole names, 100 characters at most. Never the player's own name, nor a word of a name the device knows; no two players the same on one device. Sent with every event that carries a code (when each of its codes has one) |
 | `race_target` | number | a race's N (race to N) |
 | `race_score` | text | numbers only, the winner's first: `5-3`; `5-3-2` with a third player or team |
 | `players_count` | number | players in the game, list, field or night |
@@ -92,10 +93,10 @@ of real use is today - or `returning`), `use_days` (how many pool days it has be
 | Event | When it fires | Parameters |
 |---|---|---|
 | `game_recorded` | a game is saved | `game_type`, `unit`, `target`, `mode`, `team`, `rotating_teams`, `via` (`board` - scored at the table, `fix` - put in afterwards with ✏️ Fix a score, `tournament` - a tournament match's rack) |
-| `match_result` | a game is saved: **who beat whom** (one per game) | `winner_ref` (the winner's code, or the winners' - a team), `loser_ref` (the beaten players' codes), `players_count` (winners and losers), `duration_s` (the game's length, when known), `skunk` (when the game knows), `won_race`, `game_type`, `unit`, `target`, `mode`, `team`, `rotating_teams`, `via` (as `game_recorded`) |
-| `player_win` | a game is saved: one per winner | `player_ref` (the winner's code), `opponent_refs` (the codes of the players they beat), `opponents_count` (how many they beat), `won_race`, `game_type`, `unit`, `target`, `mode`, `team`, `rotating_teams`, `via` |
-| `player_loss` | a game is saved: one per player beaten | `player_ref` (the loser's code), `winner_refs` (the codes of the players who beat them), `won_race`, `game_type`, `unit`, `target`, `mode`, `team`, `rotating_teams`, `via` |
-| `race_won` | a saved game wins a race (race to N) | `winner_ref`, `loser_ref`, `race_target`, `race_score` (the race's final score), `game_type`, `team`, `via` |
+| `match_result` | a game is saved: **who beat whom** (one per game) | `winner_ref` (the winner's code, or the winners' - a team), `loser_ref` (the beaten players' codes), `winner_alias`, `loser_alias` (🎭 their made-up names), `players_count` (winners and losers), `duration_s` (the game's length, when known), `skunk` (when the game knows), `won_race`, `game_type`, `unit`, `target`, `mode`, `team`, `rotating_teams`, `via` (as `game_recorded`) |
+| `player_win` | a game is saved: one per winner | `player_ref` (the winner's code), `opponent_refs` (the codes of the players they beat), `player_alias`, `opponent_aliases` (🎭 their made-up names), `opponents_count` (how many they beat), `won_race`, `game_type`, `unit`, `target`, `mode`, `team`, `rotating_teams`, `via` |
+| `player_loss` | a game is saved: one per player beaten | `player_ref` (the loser's code), `winner_refs` (the codes of the players who beat them), `player_alias`, `winner_aliases` (🎭 their made-up names), `won_race`, `game_type`, `unit`, `target`, `mode`, `team`, `rotating_teams`, `via` |
+| `race_won` | a saved game wins a race (race to N) | `winner_ref`, `loser_ref`, `winner_alias`, `loser_alias`, `race_target`, `race_score` (the race's final score), `game_type`, `team`, `via` |
 | `game_started` | a new game is set going: ▶ New game, the setup wizard, Just a counter | `kind` (`quick`, `quick_no_names` - no names typed, `wizard`, `counter`), `players_count` (seated), `race_target` (`wizard` only), `game_type`, `unit`, `target`, `mode` (all but `counter`) |
 | `session_started` | the scores start afresh - a new session of play | `via` (`new_game`, `race_won` - the next race after one was won, `race_stopped` - 🏁 a race ended early, `timed_end` - a timed session's time was up, `saved` / `skipped` - after the save-the-session question, `reset` - New session, `wizard` - 🧙 the Setup Wizard's Start, `game_changed` - another game or Teams asked to start a new race), `players_count`, `game_type`, `unit`, `target`, `mode` |
 | `race_started` | a fresh race begins: a session starts with a race on, or 🏁 a second race for a newcomer | `via` (as `session_started`, or `second_race`), `choice` (`second_race` only: `now` - under way at once, `waiting` - once the newcomer sits down), `race_target`, `game_type`, `players_count` |
@@ -128,9 +129,9 @@ really used the app. Who: GA4's own user (this browser), and the user properties
 
 | Event | When it fires | Parameters |
 |---|---|---|
-| `player_added` | a player joins the roster | `player_ref`, `players_now` (how many on the roster now) |
-| `player_removed` | a player is taken off the roster | `player_ref`, `players_now` |
-| `player_renamed` | a player's name is changed (their code stays theirs) | `player_ref` |
+| `player_added` | a player joins the roster | `player_ref`, `player_alias`, `players_now` (how many on the roster now) |
+| `player_removed` | a player is taken off the roster | `player_ref`, `player_alias`, `players_now` |
+| `player_renamed` | a player's name is changed (their code stays theirs) | `player_ref`, `player_alias` (🎭 a new one when the new name clashes with it) |
 | `roster_loaded` | a saved player list is loaded | `kind` (`list`, `quick_counter`), `players_count` (on the list), `count` (players added; `list` only) |
 | `teams_set` | teams are made, or their number changes (Teams on) | `count` (teams), `rotating_teams` |
 | `rotation_set` | the game rotation is switched on or off | `choice` (`on`, `off`), `count` (games in the lineup) |
@@ -153,11 +154,11 @@ really used the app. Who: GA4's own user (this browser), and the user properties
 |---|---|---|
 | `tournament_created` | a tournament is set up (its bracket made) | `kind` (the format: `single`, `double`, `roundrobin`, `swiss`, `chips`), `players_count` (entrants), `game_type`, `race_target`, `count` (tables) |
 | `tournament_started` | its first match begins | `kind`, `players_count` |
-| `tournament_match_recorded` | a tournament match's result goes in | `kind`, `winner_ref`, `loser_ref` (a team entrant: its players, each), `via` (`played`, `walkover`), `race_score` (`played` only), `game_type` |
-| `tournament_finished` | the tournament has its champion | `kind`, `players_count`, `game_type`, `winner_ref` (the champion's code(s) - a Round Robin tie: every champion's) |
+| `tournament_match_recorded` | a tournament match's result goes in | `kind`, `winner_ref`, `loser_ref` (a team entrant: its players, each), `winner_alias`, `loser_alias`, `via` (`played`, `walkover`), `race_score` (`played` only), `game_type` |
+| `tournament_finished` | the tournament has its champion | `kind`, `players_count`, `game_type`, `winner_ref` (the champion's code(s) - a Round Robin tie: every champion's), `winner_alias` |
 | `payouts_calculated` | 💰 Payouts: the money changed, once per visit to the sheet, with a prize pool | `players_count` (the field), `count` (places paid), `kind` (`before` - before the end, `final`) |
 | `league_created` | a league is created | `kind` (the handicap system: `apa`, `bca`, `vnba`, `tap`), `choice` (the format: `apa8ball`, `apa9ball`) |
-| `league_match_recorded` | a league match is recorded on this device | `kind` (the handicap system), `via` (`live`, `typed`, `forfeit`, `noshow`), `winner_ref`, `loser_ref`, `race_score` |
+| `league_match_recorded` | a league match is recorded on this device | `kind` (the handicap system), `via` (`live`, `typed`, `forfeit`, `noshow`), `winner_ref`, `loser_ref`, `winner_alias`, `loser_alias`, `race_score` |
 | `challonge_pushed` | results pushed to Challonge | `kind` (`day`, `tournament`, `race`), `count` (scores pushed) |
 
 ### Stats and screens
@@ -168,7 +169,7 @@ Screens are `page_view`s by name (`screen`). These add what a page view can't sa
 |---|---|---|
 | `leaderboard_opened` | the Leaderboard opens | `method` (how it ranks: `mvp`, `performance`, `last10`, `best_nights`) |
 | `leaderboard_method_set` | the Leaderboard's ranking method is changed | `method` |
-| `player_page_opened` | a player's 📊 page opens (`page_view` says only `player`) | `player_ref` |
+| `player_page_opened` | a player's 📊 page opens (`page_view` says only `player`) | `player_ref`, `player_alias` |
 | `history_replayed` | 📈 History's ▶ replay starts | - |
 
 The 3D night view is a panel: its opening is the `page_view` with `screen` `settings-night-3d` (no
@@ -333,6 +334,11 @@ and send every event twice) - the preview reads 7 Added, 1 Modified (the GA4 eve
 are made in GA4 the same day. `app_used` can only be starred as a key event once GA4 lists it under Admin › Events
 › Recent events.
 
+**2026-12-28 - 🎭 made-up names (version 5):** 5 more Data Layer Variables (version 2, no default) - `player_alias`,
+`winner_alias`, `loser_alias`, `opponent_aliases`, `winner_aliases` - in the GA4 event tag's **Event Parameters**
+(40 now; the most one event carries is 20, `match_result`, with the common ones - GA4 takes 25). Imported as version 4 was (Merge, Overwrite): 5
+Added, 1 Modified. The 5 event-scoped custom dimensions below go with it.
+
 ## GA4 (G-NJD8BS0WKW): what to set up
 
 ### Data stream settings
@@ -350,7 +356,7 @@ are made in GA4 the same day. `app_used` can only be starred as a key event once
 
 ### Every parameter: custom dimensions and metrics
 
-32 event-scoped custom definitions (27 dimensions, 5 metrics) and 6 user-scoped dimensions - within GA4's
+37 event-scoped custom definitions (32 dimensions, 5 metrics) and 6 user-scoped dimensions - within GA4's
 50 event-scoped dimensions, 25 user-scoped dimensions and 50 metrics. Names are reused across events
 (`kind`, `via`, `choice`, `method`, `count`) instead of one per event. The common parameters `page_location`,
 `page_title` and `page_referrer` are GA4's own (no custom definition).
@@ -376,6 +382,11 @@ are made in GA4 the same day. `app_used` can only be starred as a key event once
 | `winner_refs` | dimension (event) | Winners | the codes a loser lost to |
 | `winner_ref` | dimension (event) | Winner | the winner's code(s) |
 | `loser_ref` | dimension (event) | Loser | the loser's code(s) |
+| `player_alias` | dimension (event) | Player (made-up name) | 🎭 the player's made-up name, from the device's country |
+| `winner_alias` | dimension (event) | Winner (made-up name) | 🎭 the winner's made-up name(s) |
+| `loser_alias` | dimension (event) | Loser (made-up name) | 🎭 the loser's made-up name(s) |
+| `opponent_aliases` | dimension (event) | Opponents (made-up names) | 🎭 the made-up names of the players a winner beat |
+| `winner_aliases` | dimension (event) | Winners (made-up names) | 🎭 the made-up names of the players a loser lost to |
 | `skunk` | dimension (event) | Skunk | yes / no |
 | `race_target` | dimension (event) | Race to | a race's N (a number, as a dimension) |
 | `race_score` | dimension (event) | Race score | "5-3" |
@@ -396,8 +407,9 @@ are made in GA4 the same day. `app_used` can only be starred as a key event once
 | `use_days` | dimension (user) | Days of use | 🙋 days of real use so far |
 | `first_use_month` | dimension (user) | First use | 🙋 the month of the first real use |
 
-`player_ref`, `winner_ref` and `loser_ref` have many values. Standard reports group the rare ones as
-"(other)", so read them in **Explore**.
+`player_ref`, `winner_ref` and `loser_ref` - and their 🎭 made-up names - have many values. Standard reports group
+the rare ones as "(other)", so read them in **Explore**. Two devices may give two players the same made-up name
+(one device never does): the code beside it tells them apart.
 
 ### Key events (goals) - recommended
 
@@ -418,10 +430,10 @@ goals. GA4 allows 30.
 
 ### Reports and explorations
 
-- **Who beat whom** (Explore › Free form): rows `winner_ref`, columns `loser_ref`, values Event count,
-  filter Event name = `match_result` (add `game_type` as a filter or row). Read the codes with **Show
-  player codes** on the owner's device.
-- **Players' wins and losses**: rows `player_ref`, values Event count, two tabs filtered on `player_win`
+- **Who beat whom** (Explore › Free form): rows `winner_alias`, columns `loser_alias` (🎭 the made-up names -
+  `winner_ref` / `loser_ref` for the codes), values Event count, filter Event name = `match_result` (add
+  `game_type` as a filter or row). **Show player codes** on the owner's device says who each one really is.
+- **Players' wins and losses**: rows `player_alias` (or `player_ref`), values Event count, two tabs filtered on `player_win`
   and `player_loss` - or one table with Event name as the columns.
 - **Races**: `race_won` by `race_score` and `race_target`; `race_started` by `via`.
 - **Sign-up funnel** (Explore › Funnel): `page_view` (page = home) → `sign_up` → `email_confirmed` →
@@ -464,10 +476,10 @@ own parameters (`commonParams` go with every event); `click_<id>` is a family of
   "userProperties": ["app_version", "ui_language", "user_ref", "user_type", "use_days", "first_use_month"],
   "events": [
     { "event": "game_recorded", "params": ["game_type", "unit", "target", "mode", "team", "rotating_teams", "via"] },
-    { "event": "match_result", "params": ["winner_ref", "loser_ref", "players_count", "duration_s", "skunk", "won_race", "game_type", "unit", "target", "mode", "team", "rotating_teams", "via"] },
-    { "event": "player_win", "params": ["player_ref", "opponent_refs", "opponents_count", "won_race", "game_type", "unit", "target", "mode", "team", "rotating_teams", "via"] },
-    { "event": "player_loss", "params": ["player_ref", "winner_refs", "won_race", "game_type", "unit", "target", "mode", "team", "rotating_teams", "via"] },
-    { "event": "race_won", "params": ["winner_ref", "loser_ref", "race_target", "race_score", "game_type", "team", "via"] },
+    { "event": "match_result", "params": ["winner_ref", "winner_alias", "loser_ref", "loser_alias", "players_count", "duration_s", "skunk", "won_race", "game_type", "unit", "target", "mode", "team", "rotating_teams", "via"] },
+    { "event": "player_win", "params": ["player_ref", "player_alias", "opponent_refs", "opponent_aliases", "opponents_count", "won_race", "game_type", "unit", "target", "mode", "team", "rotating_teams", "via"] },
+    { "event": "player_loss", "params": ["player_ref", "player_alias", "winner_refs", "winner_aliases", "won_race", "game_type", "unit", "target", "mode", "team", "rotating_teams", "via"] },
+    { "event": "race_won", "params": ["winner_ref", "winner_alias", "loser_ref", "loser_alias", "race_target", "race_score", "game_type", "team", "via"] },
     { "event": "game_started", "params": ["kind", "players_count", "race_target", "game_type", "unit", "target", "mode"] },
     { "event": "session_started", "params": ["via", "players_count", "game_type", "unit", "target", "mode"] },
     { "event": "race_started", "params": ["via", "choice", "race_target", "game_type", "players_count"] },
@@ -482,9 +494,9 @@ own parameters (`commonParams` go with every event); `click_<id>` is a family of
     { "event": "practice_started", "params": ["game_type", "unit", "target", "mode"] },
     { "event": "winner_stays_on", "params": ["players_count", "game_type", "unit", "target", "mode"] },
     { "event": "winner_stays_off", "params": ["players_count", "game_type", "unit", "target", "mode"] },
-    { "event": "player_added", "params": ["player_ref", "players_now"] },
-    { "event": "player_removed", "params": ["player_ref", "players_now"] },
-    { "event": "player_renamed", "params": ["player_ref"] },
+    { "event": "player_added", "params": ["player_ref", "player_alias", "players_now"] },
+    { "event": "player_removed", "params": ["player_ref", "player_alias", "players_now"] },
+    { "event": "player_renamed", "params": ["player_ref", "player_alias"] },
     { "event": "roster_loaded", "params": ["kind", "players_count", "count"] },
     { "event": "teams_set", "params": ["count", "rotating_teams"] },
     { "event": "rotation_set", "params": ["choice", "count"] },
@@ -497,15 +509,15 @@ own parameters (`commonParams` go with every event); `click_<id>` is a family of
     { "event": "night_3d_shared", "params": ["kind", "choice"] },
     { "event": "tournament_created", "params": ["kind", "players_count", "game_type", "race_target", "count"] },
     { "event": "tournament_started", "params": ["kind", "players_count"] },
-    { "event": "tournament_match_recorded", "params": ["kind", "winner_ref", "loser_ref", "via", "race_score", "game_type"] },
-    { "event": "tournament_finished", "params": ["kind", "players_count", "game_type", "winner_ref"] },
+    { "event": "tournament_match_recorded", "params": ["kind", "winner_ref", "winner_alias", "loser_ref", "loser_alias", "via", "race_score", "game_type"] },
+    { "event": "tournament_finished", "params": ["kind", "players_count", "game_type", "winner_ref", "winner_alias"] },
     { "event": "payouts_calculated", "params": ["players_count", "count", "kind"] },
     { "event": "league_created", "params": ["kind", "choice"] },
-    { "event": "league_match_recorded", "params": ["kind", "via", "winner_ref", "loser_ref", "race_score"] },
+    { "event": "league_match_recorded", "params": ["kind", "via", "winner_ref", "winner_alias", "loser_ref", "loser_alias", "race_score"] },
     { "event": "challonge_pushed", "params": ["kind", "count"] },
     { "event": "leaderboard_opened", "params": ["method"] },
     { "event": "leaderboard_method_set", "params": ["method"] },
-    { "event": "player_page_opened", "params": ["player_ref"] },
+    { "event": "player_page_opened", "params": ["player_ref", "player_alias"] },
     { "event": "history_replayed", "params": [] },
     { "event": "camera_connected", "params": ["kind", "count"] },
     { "event": "camera_disconnected", "params": ["kind"] },
@@ -574,6 +586,11 @@ own parameters (`commonParams` go with every event); `click_<id>` is a family of
     { "parameterName": "winner_refs", "displayName": "Winners", "scope": "EVENT" },
     { "parameterName": "winner_ref", "displayName": "Winner", "scope": "EVENT" },
     { "parameterName": "loser_ref", "displayName": "Loser", "scope": "EVENT" },
+    { "parameterName": "player_alias", "displayName": "Player (made-up name)", "scope": "EVENT" },
+    { "parameterName": "winner_alias", "displayName": "Winner (made-up name)", "scope": "EVENT" },
+    { "parameterName": "loser_alias", "displayName": "Loser (made-up name)", "scope": "EVENT" },
+    { "parameterName": "opponent_aliases", "displayName": "Opponents (made-up names)", "scope": "EVENT" },
+    { "parameterName": "winner_aliases", "displayName": "Winners (made-up names)", "scope": "EVENT" },
     { "parameterName": "skunk", "displayName": "Skunk", "scope": "EVENT" },
     { "parameterName": "race_target", "displayName": "Race to", "scope": "EVENT" },
     { "parameterName": "race_score", "displayName": "Race score", "scope": "EVENT" },

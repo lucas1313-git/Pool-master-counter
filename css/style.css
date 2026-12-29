@@ -6981,6 +6981,22 @@ input[type="number"].title-number-input,
   font-family: ui-monospace, Menlo, Consolas, monospace;
   user-select: all;
 }
+/* 🎭 the made-up name Google Analytics shows, over the code */
+.usage-codes-seen {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  text-align: right;
+  min-width: 0;
+}
+.usage-codes-alias {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.usage-codes-alias:empty {
+  display: none;
+}
 
 .player-stats-row-wrap {
   flex-direction: column;

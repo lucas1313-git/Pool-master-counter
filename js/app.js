@@ -34597,7 +34597,38 @@
       }
       try { localStorage.setItem(ANALYTICS_PLAYER_REFS_KEY, JSON.stringify(refs)); } catch (e) {}
     }
+    analyticsPlayerAlias(refs[key], name);
     return refs[key];
+  }
+  // 🎭 ...and a made-up name for each code, from this device's country (2026-12-28, the owner: "could you please use
+  // fake names for the players, the fake names should be representing the country where they are from"):
+  // js/lib/fake-names.js picks it - no word of a name this device knows, no two players the same here - and it's
+  // kept by the code, on this device only, as the codes are (in no backup, never synced). js/analytics.js sends it
+  // beside the code (player_alias, winner_alias...). A name it can't keep: a new one - the player renamed to a word
+  // of theirs, or someone joined with the very name.
+  var ANALYTICS_PLAYER_ALIASES_KEY = "poolMasterCounter.analyticsPlayerAliases.v1";
+  var analyticsKnownNames = { at: 0, names: [] };
+  function analyticsPlayerAlias(ref, name) {
+    try {
+      if (!window.PMCFakeNames || !ref) return "";
+      var all = {};
+      try { all = JSON.parse(localStorage.getItem(ANALYTICS_PLAYER_ALIASES_KEY) || "{}") || {}; } catch (e) { all = {}; }
+      if (typeof all !== "object" || Array.isArray(all)) all = {};
+      // (every name this device knows - read again after a few seconds, not for each player of a game)
+      if (Date.now() - analyticsKnownNames.at > 3000) analyticsKnownNames = { at: Date.now(), names: getAllKnownPlayerNames() };
+      var known = analyticsKnownNames.names.concat([name]);
+      var had = typeof all[ref] === "string" ? all[ref] : "";
+      var sameAsOne = had && known.some(function (n) { return normalizeNameKey(n) === normalizeNameKey(had); });
+      if (had && !sameAsOne && !window.PMCFakeNames.clashes(had, [name])) return had;
+      var taken = Object.keys(all).filter(function (k) { return k !== ref; }).map(function (k) { return all[k]; });
+      var alias = window.PMCFakeNames.pick({ taken: taken, avoid: known, appLanguage: loadLanguageCodeFromStorage() });
+      if (!alias) return "";
+      all[ref] = alias;
+      try { localStorage.setItem(ANALYTICS_PLAYER_ALIASES_KEY, JSON.stringify(all)); } catch (e) {}
+      return alias;
+    } catch (e) {
+      return "";
+    }
   }
   // (one joins the roster: player_added - their code, and how many are on it now)
   function trackPlayerAdded(name) {
@@ -34634,13 +34665,20 @@
         return;
       }
       names.forEach(function (name) {
-        var li = document.createElement("li"), who = document.createElement("span"), code = document.createElement("code");
+        var li = document.createElement("li"), who = document.createElement("span"), seen = document.createElement("span"), alias = document.createElement("span"), code = document.createElement("code");
+        var ref = analyticsPlayerRef(name);
         who.className = "usage-codes-name";
         who.textContent = name;
+        // (🎭 and the made-up name Google Analytics has for them, over the code)
+        seen.className = "usage-codes-seen";
+        alias.className = "usage-codes-alias";
+        alias.textContent = analyticsPlayerAlias(ref, name);
         code.className = "usage-codes-code";
-        code.textContent = analyticsPlayerRef(name);
+        code.textContent = ref;
         li.appendChild(who);
-        li.appendChild(code);
+        seen.appendChild(alias);
+        seen.appendChild(code);
+        li.appendChild(seen);
         codesList.appendChild(li);
       });
     }
