@@ -5493,5 +5493,6 @@
   "ctx.contact": "Email at telepono",
   "ctx.openPlayerPage": "Buksan ang pahina ni {{name}}",
   "ctx.compareInHistory": "Ikumpara kay {{other}} sa History",
-  "ctx.copyLine": "Kopyahin ang linyang ito"
+  "ctx.copyLine": "Kopyahin ang linyang ito",
+  "ctx.showInHistory": "Ipakita sa History"
 }

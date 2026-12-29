@@ -12503,6 +12503,9 @@
     });
     window.PMCContextMenu.register({ selector: "#scoreboard .player-panel.card-v2", kind: "card", build: cardContextMenu });
     window.PMCContextMenu.register({ selector: "#leaderboard-list li.leaderboard-row", kind: "leaderboard_row", build: leaderboardRowContextMenu });
+    window.PMCContextMenu.register({ selector: "#leaderboard-not-ranked-list li.leaderboard-not-ranked-item", kind: "not_ranked", build: leaderboardNamesContextMenu });
+    window.PMCContextMenu.register({ selector: "#leaderboard-team-runs-list li.leaderboard-team-run", kind: "team_run", build: leaderboardNamesContextMenu });
+    window.PMCContextMenu.register({ selector: "#player-page-name", kind: "player_page", build: playerPageContextMenu });
   }
   // a menu's items in the ☰ Menu's own shape (boardMenuSections): { id, icon, key + vars (or label), feature, change,
   // when, run } - the ones 🧩 Features hides, their when() says no to, or that change the game on a guest's device
@@ -12520,7 +12523,7 @@
       if (it.separator) return { separator: true };
       var label = it.label || T(it.key, it.vars);
       if (it.icon && label.indexOf(it.icon) === 0) label = label.slice(it.icon.length).trim();
-      return { id: it.id, icon: it.icon, label: label, run: it.run };
+      return { id: it.id, icon: it.icon, label: label, disabled: !!it.disabled, danger: !!it.danger, run: it.run };
     });
   }
   // 🖱️ A score card's menu (2026-12-29, from the right-click study the owner asked for - "if we use right click and 2
@@ -12601,12 +12604,64 @@
       { id: "ctx-lb-contact", icon: "📇", key: "playerPage.contact", feature: "contacts", when: function () { return !team && contactSheetAllowed(); }, run: function () { openContactRowFor(entry.name); } }
     ])) };
   }
-  // 📈 two players side by side on History (a Leaderboard row's menu: this one and the one just above)
-  function compareInHistory(name, otherName) {
+  // 🖱️ The Leaderboard's lines under the ranking (2026-12-29): a "Not ranked yet" line - 📊 their page, how many games
+  // to go (a line to read, nothing to pick), 📇 email & phone; a team's best run - 📊 each of its players' pages.
+  // (Their names ride on the li: data-name, data-names.)
+  function leaderboardNamesContextMenu(li) {
+    var waiting = li.classList.contains("leaderboard-not-ranked-item");
+    var names = [];
+    if (waiting) names = [li.dataset.name];
+    else try { names = JSON.parse(li.dataset.names || "[]"); } catch (e) { names = []; }
+    names = names.filter(function (n) { return typeof n === "string" && n; });
+    if (!names.length) return null;
+    var toGo = parseInt(li.dataset.toGo, 10) || 0;
+    var items = names.map(function (n) {
+      return { id: "ctx-lb-player-page", icon: "📊", key: "ctx.openPlayerPage", vars: { name: n }, feature: "stats", run: function () { openPlayerStatsPage(n); } };
+    });
+    if (waiting) items.push(
+      { id: "ctx-lb-to-go", icon: "⏳", key: "leaderboard.notRankedToGo", vars: { n: toGo }, disabled: true, when: function () { return toGo > 0; } },
+      { id: "ctx-lb-contact", icon: "📇", key: "playerPage.contact", feature: "contacts", when: contactSheetAllowed, run: function () { openContactRowFor(names[0]); } }
+    );
+    return { title: names.join(" & "), items: ctxMenuItems(items) };
+  }
+  // 🖱️ A player's page, on their name (2026-12-29): what the page's buttons further down do, from the top - 📇 email &
+  // phone, 🔢 rating (not a Club's - the server's), 🌐 the name in this language, 🏅 achievements, 📈 on History, 📤
+  // their Leaderboard report (ranked only), 📊 CSV, 💾 save to history, and 🗑️ Reset Stats last. (The ▾ switcher
+  // beside it is a select: the browser's own menu.)
+  function playerPageContextMenu() {
+    var name = currentStatsPlayerName;
+    if (!name) return null;
+    var ranked = function () {
+      var entries = leaderboardEntriesShown("players", leaderboardPeriod);
+      for (var i = 0; i < entries.length; i++) if (entries[i].name === name) return { entry: entries[i], rank: i + 1, entries: entries };
+      return null;
+    };
+    return { title: boardNameFor(name), items: ctxMenuItems([
+      { id: "ctx-pp-contact", icon: "📇", key: "playerPage.contact", feature: "contacts", when: contactSheetAllowed, run: function () { openContactRowFor(name); } },
+      { id: "ctx-pp-rating", icon: "🔢", key: "common.editRatingFor", vars: { name: name }, feature: "ratings", change: true,
+        when: function () { return clubRatingShown(name) === undefined; }, run: function () { openRatingEditPopup(name); } },
+      { id: "ctx-pp-translated-name", icon: "🌐", key: "playerPage.editTranslatedName", change: true,
+        when: function () { return activeLanguageCode !== DEFAULT_LANGUAGE_CODE; }, run: function () { editTranslatedName(name); } },
+      { id: "ctx-pp-achievements", icon: "🏅", key: "playerPage.achievementsHeading", run: function () { openAchievementsModal(name); } },
+      { id: "ctx-pp-history", icon: "📈", key: "ctx.showInHistory", feature: "historyGraphs", run: function () { showInHistory([name]); } },
+      { id: "ctx-pp-share", icon: "📤", key: "report.shareButton", feature: "leaderboard", when: function () { return !!ranked(); },
+        run: function () { var r = ranked(); if (r) shareLeaderboardRow(r.entry, r.rank, r.entries); } },
+      { id: "ctx-pp-csv", icon: "📊", key: "playerPage.exportCsv", run: downloadPlayerStatsCsv },
+      { id: "ctx-pp-save", icon: "💾", key: "playerPage.exportStats", change: true, run: exportCurrentPlayerStats },
+      { separator: true },
+      { id: "ctx-pp-reset", icon: "🗑️", key: "playerPage.resetStats", danger: true, change: true, run: resetPlayerHistoricalStats }
+    ]) };
+  }
+  // 📈 these players picked on History, and History open (a player's page: them alone)
+  function showInHistory(names) {
     historyView = historyView || loadHistoryView() || historyDefaultView();
-    historyView.picked = [{ name: name, slot: 0 }, { name: otherName, slot: 1 }];
+    historyView.picked = names.map(function (n, i) { return { name: n, slot: i }; });
     saveHistoryView();
     openHistoryPage();
+  }
+  // 📈 two players side by side on History (a Leaderboard row's menu: this one and the one just above)
+  function compareInHistory(name, otherName) {
+    showInHistory([name, otherName]);
   }
   // 🏷️ a nickname typed in a box of its own (the card's menu) - what the roster row's box does (buildNicknameBox)
   function openNicknamePrompt(name) {
@@ -27072,6 +27127,16 @@
     return box;
   }
 
+  // 🌐 a name as it's written in this language (the ✏️ beside it on a player's page, and the page's menu)
+  function editTranslatedName(name) {
+    promptModal(T("playerPage.editTranslatedNamePrompt", { name: name }), getPlayerNameTranslation(name, activeLanguageCode) || "", function (entered) {
+      setPlayerNameTranslation(name, activeLanguageCode, entered.trim());
+      renderAll();
+      if (typeof renderPlayerSynopsis === "function" && currentStatsPlayerName === name) {
+        openPlayerStatsPage(name, true);
+      }
+    });
+  }
   // show: undefined - "Bobby (Robert Smith)", the nickname with the name after it (lists, stats); "board" - what the
   // board shows, alone (a card); "name" - the name alone (a row with the nickname box beside it)
   function buildPlayerNameLabel(container, name, editable, show) {
@@ -27109,13 +27174,7 @@
       editBtn.title = T("playerPage.editTranslatedName");
       editBtn.addEventListener("click", function (e) {
         e.stopPropagation();
-        promptModal(T("playerPage.editTranslatedNamePrompt", { name: name }), translated || "", function (entered) {
-          setPlayerNameTranslation(name, activeLanguageCode, entered.trim());
-          renderAll();
-          if (typeof renderPlayerSynopsis === "function" && currentStatsPlayerName === name) {
-            openPlayerStatsPage(name, true);
-          }
-        });
+        editTranslatedName(name);
       });
       container.appendChild(editBtn);
     }
@@ -45981,7 +46040,13 @@
     rest.forEach(function (e) {
       var parts = [e.name, TP("leaderboard.statGames", e.games, { games: e.games }), TP("leaderboard.statWins", e.wins, { wins: e.wins })];
       if (e.toGo > 0) parts.push(T("leaderboard.notRankedToGo", { n: e.toGo }));
-      list.appendChild(clubText("li", "leaderboard-not-ranked-item", parts.join(" · ")));
+      var li = clubText("li", "leaderboard-not-ranked-item", parts.join(" · "));
+      // (🖱️ its menu - leaderboardNamesContextMenu: who, how many to go; the focus for Shift+F10 / the menu key)
+      li.dataset.name = e.name;
+      li.dataset.toGo = String(e.toGo || 0);
+      li.tabIndex = 0;
+      li.setAttribute("aria-haspopup", "menu");
+      list.appendChild(li);
     });
   }
 
@@ -45997,6 +46062,10 @@
     runs.forEach(function (r) {
       var li = document.createElement("li");
       li.className = "leaderboard-team-run";
+      // (🖱️ its menu: each of the pair's pages - leaderboardNamesContextMenu)
+      li.dataset.names = JSON.stringify(r.names);
+      li.tabIndex = 0;
+      li.setAttribute("aria-haspopup", "menu");
       var game = GAME_TYPES[r.gameType] ? GAME_TYPES[r.gameType].label : "";
       li.textContent = TP("leaderboard.teamRunLine", r.value, {
         names: r.names.join(" & ") + (r.clubTeam ? " (🏷️ " + r.clubTeam + ")" : ""),
@@ -54876,6 +54945,13 @@
     state.gameHistory.length = GAME_HISTORY_MAX;
   }
 
+  // 📊 this player's games as a spreadsheet (the page's button and its menu)
+  function downloadPlayerStatsCsv() {
+    if (!currentStatsPlayerName) return;
+    var filename = "pool-master-counter-player-stats-" + currentStatsPlayerName.toLowerCase().replace(/[^a-z0-9]+/g, "-") + "-" + todayDateStr() + ".csv";
+    downloadTextFile(filename, buildPlayerStatsCsv(), "text/csv;charset=utf-8");
+  }
+
   function exportCurrentPlayerStats() {
     var name = currentStatsPlayerName;
     if (!name) return;
@@ -58675,11 +58751,7 @@
   });
 
   btnPlayerPageExport.addEventListener("click", exportCurrentPlayerStats);
-  btnPlayerPageCsv.addEventListener("click", function () {
-    if (!currentStatsPlayerName) return;
-    var filename = "pool-master-counter-player-stats-" + currentStatsPlayerName.toLowerCase().replace(/[^a-z0-9]+/g, "-") + "-" + todayDateStr() + ".csv";
-    downloadTextFile(filename, buildPlayerStatsCsv(), "text/csv;charset=utf-8");
-  });
+  btnPlayerPageCsv.addEventListener("click", downloadPlayerStatsCsv);
   btnPlayerPageReset.addEventListener("click", resetPlayerHistoricalStats);
   btnPlayerStatDetailClose.addEventListener("click", closePlayerStatDetail);
   playerStatDetailOverlay.addEventListener("click", function (e) {

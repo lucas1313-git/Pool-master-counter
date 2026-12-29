@@ -5493,5 +5493,6 @@
   "ctx.contact": "Correo y teléfono",
   "ctx.openPlayerPage": "Abrir la página de {{name}}",
   "ctx.compareInHistory": "Comparar con {{other}} en el historial",
-  "ctx.copyLine": "Copiar esta línea"
+  "ctx.copyLine": "Copiar esta línea",
+  "ctx.showInHistory": "Ver en el historial"
 }

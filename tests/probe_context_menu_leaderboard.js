@@ -6,6 +6,8 @@
 // - 📊 picked: that player's page; 📈 picked: History with those two players picked (two chips pressed);
 // - 📋: the line on the clipboard ("#2 Bob — …"); ❓: the row's own explanation;
 // - a phone: a two-finger tap on the #1 row opens its menu; two fingers moved 60 px (a scroll): no menu;
+// - "Not ranked yet" (Dee, 6 games): 📊 her page, ⏳ 4 to go (a line, not to pick), 📇; a best team run (Ann & Bob):
+//   📊 each one's page;
 // - 🧩 Custom with 📈 History graphs off: no 📈 item; a team row (Teams view, the Sharks): 📊 for each of its players, no
 //   📈 / rating / contact, and it takes the focus for the menu key;
 // - no page errors.
@@ -73,7 +75,15 @@ const ORDER8 = ["ctx-lb-player-page", "ctx-lb-explain", "ctx-lb-climb", "ctx-lb-
             }
           });
         });
+        // (Dee: 6 games against Cid one night - under "Not ranked yet", 4 to go)
+        for (let g = 0; g < 6; g++) {
+          const t = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 3, 21, 0).getTime() + g * 600000;
+          add("Dee", t, g < 2, "Cid");
+          add("Cid", t, g >= 2, "Dee");
+        }
         localStorage.setItem("poolMasterCounter.playerStats.v1", JSON.stringify(out));
+        // (a team run: Ann & Bob, 3 in a row)
+        localStorage.setItem("poolMasterCounter.runRecords.v1", JSON.stringify({ teamBest: { "ann|bob": { names: ["Ann", "Bob"], value: 3, ts: new Date(now.getTime() - 2 * 86400000).toISOString(), clubTeam: "Sharks", gameType: "8ball" } } }));
         // (two Club teams, for the Teams view: Ann & Bob the Sharks, Cid the Jets)
         localStorage.setItem("poolMasterCounter.contacts.v1", JSON.stringify({ Ann: { clubTeam: "Sharks" }, Bob: { clubTeam: "Sharks" }, Cid: { clubTeam: "Jets" } }));
         localStorage.setItem("poolMasterCounter.onboardingSeen.v1", "1");
@@ -154,6 +164,25 @@ const ORDER8 = ["ctx-lb-player-page", "ctx-lb-explain", "ctx-lb-climb", "ctx-lb-
     m = await menu(lap);
     check("Shift+F10 on the #2 name: the same menu, focus on its first item", !!m && m.title === second.name && m.ids.length === 8 && (await lap.evaluate(() => document.activeElement && document.activeElement.id)) === "ctx-lb-player-page", m);
     await lap.keyboard.press("Escape");
+    // "Not ranked yet": Dee's line
+    await sleep(500);
+    const dee = await lap.evaluate(() => { const li = [...document.querySelectorAll("#leaderboard-not-ranked-list li.leaderboard-not-ranked-item")].find((x) => x.dataset.name === "Dee"); if (!li) return null; li.scrollIntoView({ block: "center" }); const r = li.getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2, tab: li.tabIndex }; });
+    check("“Not ranked yet” lists Dee (6 games), her line taking the focus (tabindex 0)", !!dee && dee.tab === 0, dee);
+    if (dee) {
+      await rightClick(lap, dee);
+      m = await menu(lap);
+      const toGo = await lap.evaluate(() => { const b = document.getElementById("ctx-lb-to-go"); return b ? b.getAttribute("aria-disabled") : null; });
+      check("...a right click on it: 📊 Open Dee's page, ⏳ 4 to go (a line, not to pick), 📇 email & phone", !!m && m.title === "Dee" && m.ids.join() === "ctx-lb-player-page,ctx-lb-to-go,ctx-lb-contact" && m.words[1] === "⏳4 to go" && toGo === "true", { m, toGo });
+      await lap.click("#ctx-lb-to-go");
+      await sleep(300);
+      check("...⏳ picked: nothing happens, the menu stays", !!(await menu(lap)) && !(await visible(lap, "view-player-page")));
+      await pick(lap, "ctx-lb-player-page");
+      const deePage = await lap.evaluate(() => document.getElementById("player-page-name").textContent);
+      check("...📊 picked: Dee's page", (await visible(lap, "view-player-page")) && deePage.indexOf("Dee") !== -1, deePage);
+      await lap.evaluate(() => document.getElementById("btn-player-page-back").click());
+      await sleep(500);
+      if (!(await visible(lap, "view-leaderboard-page"))) await openLeaderboard(lap);
+    }
 
     // ---- a phone: the two-finger tap ----
     const ph = await device(PHONE);
@@ -208,6 +237,17 @@ const ORDER8 = ["ctx-lb-player-page", "ctx-lb-explain", "ctx-lb-climb", "ctx-lb-
       m = await menu(lap);
       check("...the menu key on the focused team row: the same menu", !!m && m.title === "Sharks", m);
       await lap.keyboard.press("Escape");
+    }
+    // the Teams view's best team runs: Ann & Bob's line
+    await sleep(500);
+    const run = await lap.evaluate(() => { const li = document.querySelector("#leaderboard-team-runs-list li.leaderboard-team-run"); if (!li) return null; li.scrollIntoView({ block: "center" }); const r = li.getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2, names: li.dataset.names }; });
+    check("the best team runs list Ann & Bob's run (data-names)", !!run && run.names === JSON.stringify(["Ann", "Bob"]), run);
+    if (run) {
+      await rightClick(lap, run);
+      m = await menu(lap);
+      check("...a right click on it: 📊 Open Ann's page, 📊 Open Bob's page", !!m && m.title === "Ann & Bob" && m.ids.join() === "ctx-lb-player-page,ctx-lb-player-page" && m.words[1] === "📊Open Bob's page", m);
+      await pick(lap, "ctx-lb-player-page");
+      check("...the first picked: Ann's page", (await visible(lap, "view-player-page")) && (await lap.evaluate(() => document.getElementById("player-page-name").textContent)).indexOf("Ann") !== -1);
     }
 
     check("no page errors", errors.length === 0, errors);

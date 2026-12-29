@@ -905,8 +905,16 @@ Not part of the app - helpers for testing and for running this machine's own cop
   icon once, nothing changed by opening; 📊 opens that player's page; 📈 opens History with the two players picked; 📋
   puts "#2 Bob — …" on the clipboard; ❓ the row's own explanation; Shift+F10 on the name; a phone's two-finger tap on
   #1 opens it, two fingers moved 60 px don't; 🧩 Custom without 📈 History graphs: no 📈; the Teams view's Sharks row:
-  📊 for Ann and for Bob, no 📈 / rating / contact, and the menu key on the focused row. Its own file server on 4363:
-  `node tests/probe_context_menu_leaderboard.js [shots]`.
+  📊 for Ann and for Bob, no 📈 / rating / contact, and the menu key on the focused row; "Not ranked yet" (Dee, 6 games):
+  📊 her page, ⏳ 4 to go (a line, not to pick), 📇; a best team run (Ann & Bob): 📊 each one's page. Its own file
+  server on 4363: `node tests/probe_context_menu_leaderboard.js [shots]`.
+- **probe_context_menu_player_page.js** — 🖱️ a player's page, on their name (2026-12-29, js/app.js playerPageContextMenu):
+  Bob's h1 (tabindex 0, aria-haspopup) opens 📇 email & phone, 🔢 rating, 🏅 achievements, 📈 Show in History, 📤 Share
+  as PDF, 📊 CSV, 💾 save to history, 🗑️ Reset Stats (red, last), each icon once, nothing changed by opening; the ▾
+  switcher keeps the browser's menu; 🏅 opens his achievements; 🗑️ asks first and Cancel changes nothing; 📊 downloads
+  his CSV (the page's own button too); Shift+F10; 📈 opens History with Bob alone picked; French adds 🌐 the name in this
+  language third and opens its box; 🧩 Custom without contacts: no 📇; a phone's two-finger tap. Its own file server on
+  4364: `node tests/probe_context_menu_player_page.js [shots]`.
 - **probe_night_3d.js** — 🧊 The night in 3D (☰ Menu › Day Report): no games - the panel says so;
   then a night played here (three players at 8-Ball, Winner Stays bringing the next one in): the
   day it picks, the night rebuilt from the saved games (the tally, who came in and who sat down
