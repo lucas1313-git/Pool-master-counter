@@ -358,6 +358,10 @@
     <!-- 🎱 another device scores this table (the signed-in night test's C1.1): "🎱 Gus is scoring this table" - 👀 Watch,
          🎱 Start another table, Take over from Gus? - then "👀 Watching Table 1" (js/app.js clubTableRender) -->
     <div class="table-banner hidden" id="table-banner" role="status" aria-live="polite"></div>
+    <!-- 📲 Host a game (2026-12-29): on the host's board, who asks to run a table - ✅ Let in · ✖ Not now (js/app.js
+         hostGameBanner); on the device that opened the host's link, where its flow stands (hostJoinBanner) -->
+    <div class="table-banner host-banner hidden" id="host-banner" role="status" aria-live="polite"></div>
+    <div class="table-banner hidden" id="host-join-banner" role="status" aria-live="polite"></div>
     <div class="practice-badge hidden" id="practice-badge" data-feature="practice" role="status" data-i18n="practice.badge">PRACTICE · NOT SAVED</div>
     <!-- Winner Stays: the winner's streak and who's next (js/app.js renderWinnerStaysLine) -->
     <div class="winner-stays-line hidden" id="winner-stays-line" data-feature="winnerStays" role="status"></div>
@@ -3290,6 +3294,29 @@
   <!-- 🎱 In a Club, its tables (2026-12-09, the owner: "clubs could have multiple tables but not share active players"):
        each live one - who scores it, who's Playing - with 👀 Watch and Take over, and 🎱 Start another table on this
        device (js/app.js clubTableRenderList) -->
+  <!-- 📲 Host a game (2026-12-29, the owner: "when i clik host a game in the website, it should give me a scannable
+       starting point for anyone wanting to join the game in the website"): the Club's owner or a manager, online in it
+       on the website - a QR code and a link (js/lib/qr.js) whoever wants to run a table of their own opens; who asks,
+       ✅ Let in · ✖ Not now (js/app.js hostGameRender) -->
+  <section id="host-game-section" class="host-game-section hidden" aria-labelledby="host-game-heading">
+    <h2 id="host-game-heading" data-i18n="hostGame.heading">📲 Host a game</h2>
+    <p class="player-stats-note" id="host-game-intro"></p>
+    <button type="button" id="btn-host-game-start" class="btn btn-primary" data-i18n="hostGame.start">📲 Host a game</button>
+    <div id="host-game-panel" class="hidden">
+      <canvas id="host-game-qr" class="host-game-qr" width="600" height="600" role="img" data-i18n-aria-label="hostGame.qrHint" aria-label="Scan with a phone camera, or share the link"></canvas>
+      <p class="group-session-qr-hint" data-i18n="hostGame.qrHint">Scan with a phone camera, or share the link</p>
+      <p id="host-game-link" class="group-session-join-url host-game-link"></p>
+      <div class="host-game-actions">
+        <button type="button" id="btn-host-game-copy" class="btn" data-i18n="hostGame.copy">📋 Copy the link</button>
+        <button type="button" id="btn-host-game-share" class="btn hidden" data-i18n="hostGame.share">📤 Share…</button>
+        <button type="button" id="btn-host-game-stop" class="btn btn-ghost" data-i18n="hostGame.stop">Stop hosting</button>
+      </div>
+      <p class="player-stats-note" data-i18n="hostGame.next">What happens next: whoever opens it signs in and asks to run a table. You'll see them here and on the board: ✅ Let in or ✖ Not now. Let in, they start a table of their own in this Club - its games count here - and stay a 🎱 game starter until a manager changes that on Manage Clubs.</p>
+      <h3 class="club-table-title" data-i18n="hostGame.requestsHeading">Asking to run a table</h3>
+      <div id="host-game-requests"></div>
+    </div>
+  </section>
+
   <section id="club-tables-section" class="club-tables-section hidden" aria-labelledby="club-tables-heading">
     <h2 id="club-tables-heading" data-i18n="table.listHeading">🎱 This Club's tables</h2>
     <p class="player-stats-note" data-i18n="table.listIntro">Each board playing for the Club is a table. A player Playing at one table can't play at another.</p>
@@ -3297,8 +3324,8 @@
     <button type="button" id="btn-club-table-another" class="btn btn-primary" data-i18n="table.another">🎱 Start another table</button>
   </section>
 
-  <p class="player-stats-note" data-i18n="groupSession.intro">Let another phone on this WiFi join and control this live scoreboard.</p>
-  <p class="player-stats-note" data-i18n="groupSession.wifiOnlyNote">Works only on this local WiFi — no internet required, nothing leaves this network.</p>
+  <p class="player-stats-note" id="group-session-lan-intro" data-i18n="groupSession.intro">Let another phone on this WiFi join and control this live scoreboard.</p>
+  <p class="player-stats-note" id="group-session-lan-note" data-i18n="groupSession.wifiOnlyNote">Works only on this local WiFi — no internet required, nothing leaves this network.</p>
 
   <p id="group-session-origin-error" class="group-session-error hidden" data-i18n="groupSession.originError">Couldn't reach the local server. Open this app at your computer's local address (shown when you run the server) — hosting doesn't work from a GitHub-hosted copy of the app.</p>
 
@@ -4033,6 +4060,7 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
 <script src="js/lib/name-lookalikes.js?v=20261209a8"></script>
 <script src="js/lib/address-book.js?v=20261229e"></script>
 <script src="js/lib/club-places.js?v=20261229e"></script>
+<script src="js/lib/qr.js?v=20261229e"></script>
 <script src="js/lib/fake-names.js?v=20261229e"></script>
 <script src="js/lib/rating.js?v=20261207rating1"></script>
 <script src="js/keys.js?v=20261229e"></script>

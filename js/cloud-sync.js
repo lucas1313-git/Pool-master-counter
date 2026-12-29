@@ -60,6 +60,7 @@
 //   status(), record(), isOnline(), isReadOnly(), available(), me(), api(method, path, body),
 //   spaces(), requests(), join(code) (in at once), requestInvite(managerEmail, playerName), inviteRequests(),
 //   cancelInviteRequest(id), askManager(spaceId, kind) (kind "starter": 🎱 ask to be a game starter), cancelRequest(id), leave(spaceId), forget(),
+//   spaceView(spaceId), decideRequest(spaceId, requestId, approve, role), checkRole() (📲 Host a game, 2026-12-29),
 //   create(name, email, onProgress), use(space, email, onProgress), goLocal(), syncNow(),
 //   freshClub(name, email, carry) (🏛 a new, empty Club from a device in another - Clubs part 2),
 //   club.{roster, rosterFull, merge, ratings, members, gamesSince, candidates, addPlayer, updatePlayer, sessions, startSession, postGame, gameIdByClientId, voidGame, leaderboardEvery,
@@ -423,8 +424,9 @@
   // (one answer for 30 s: the board's corner, its notices, its tables and its Club pickers each ask as a page opens -
   // 2026-12-10, every device of an account polling together stays far under the server's read limit; an error isn't kept)
   var meKept = null;
-  function me() {
-    if (meKept && Date.now() - meKept.at < 30000) return meKept.answer;
+  // (fresh: asked again whatever was kept - 📲 a host's link opened right after signing in, 2026-12-29)
+  function me(fresh) {
+    if (!fresh && meKept && Date.now() - meKept.at < 30000) return meKept.answer;
     var answer = api("GET", "me").then(function (r) {
       if (r.ok && isPlain(r.data.user) && typeof r.data.user.email === "string") return r.data.user;
       if (r.status === 401 || (!r.ok && r.error.error === "email_not_verified")) return null;
@@ -1952,7 +1954,8 @@
     return call("POST", "spaces/join", { inviteCode: String(code || "").slice(0, 64) }).then(function (d) {
       if (d && d.waiting === true && !isPlain(d.space)) {
         var q = isPlain(d.request) ? d.request : {};
-        return { waiting: true, spaceName: typeof q.spaceName === "string" ? q.spaceName.slice(0, 120) : "" };
+        // (requestId: 📲 a host's link takes the request back, or watches it answered - 2026-12-29)
+        return { waiting: true, spaceName: typeof q.spaceName === "string" ? q.spaceName.slice(0, 120) : "", requestId: idOf(q.id) };
       }
       var s = isPlain(d.space) ? d.space : null;
       if (!s || typeof s.id !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(s.id) || typeof s.name !== "string") throw apiError(-1, { error: "unavailable" });
@@ -1978,7 +1981,53 @@
     return call("POST", "spaces/invite-requests/" + encodeURIComponent(id) + "/cancel", {});
   }
   function askManager(spaceId, kind) {
-    return call("POST", "spaces/" + encodeURIComponent(spaceId) + "/request-manager", kind === "starter" ? { kind: "starter" } : {});
+    return call("POST", "spaces/" + encodeURIComponent(spaceId) + "/request-manager", kind === "starter" ? { kind: "starter" } : {}).then(function (d) {
+      var q = isPlain(d) && isPlain(d.request) ? d.request : {};
+      return { requestId: idOf(q.id), status: typeof q.status === "string" ? q.status : "pending" };
+    });
+  }
+  // 📲 Host a game (2026-12-29, the owner: "people could ask permission to join my session from their own computer in
+  // the website"): the Club as this account sees it - its invite code and who waits for an answer, for its owner and
+  // managers (a player gets neither) - names only: an email is never the board's to show. The requests pending, kinds
+  // "join" (the code needs approval), "starter" (🎱 ask to be a game starter) and "manager".
+  function spaceView(spaceId) {
+    return call("GET", "spaces/" + encodeURIComponent(spaceId)).then(function (d) {
+      var s = isPlain(d.space) ? d.space : null;
+      if (!s || !idOf(s.id)) throw apiError(-1, { error: "unavailable" });
+      var requests = (Array.isArray(s.requests) ? s.requests : []).filter(function (r) {
+        return isPlain(r) && idOf(r.id) && r.status === "pending";
+      }).map(function (r) {
+        var u = isPlain(r.user) ? r.user : {};
+        return {
+          id: r.id,
+          kind: r.kind === "manager" || r.kind === "starter" ? r.kind : "join",
+          createdAt: typeof r.createdAt === "number" ? r.createdAt : 0,
+          userId: idOf(u.id),
+          name: typeof u.name === "string" && u.name.trim() ? u.name.trim().slice(0, 120) : null,
+          canDecide: r.canDecide === true
+        };
+      });
+      return {
+        id: s.id,
+        name: typeof s.name === "string" ? s.name.slice(0, 120) : "",
+        role: ["owner", "manager", "starter", "player"].indexOf(s.role) !== -1 ? s.role : null,
+        siteManager: s.siteManager === true,
+        inviteCode: typeof s.inviteCode === "string" ? s.inviteCode.replace(/[^A-Za-z0-9]/g, "").slice(0, 40) : null,
+        joinApproval: s.joinApproval === true,
+        requests: requests
+      };
+    });
+  }
+  // ✅ Let in / ✖ Not now: a request approved (a "let me in" as a 🎱 game starter when `role` says so) or denied
+  function decideRequest(spaceId, requestId, approve, role) {
+    return call("POST", "spaces/" + encodeURIComponent(spaceId) + "/requests/" + encodeURIComponent(requestId) + "/" + (approve ? "approve" : "deny"), approve && role === "starter" ? { role: "starter" } : {});
+  }
+  // the role this account has in its Club right now, asked at once (a 🎱 game starter just let in scores without
+  // waiting for the 5-minute check) - null off line
+  function checkRole() {
+    if (!online()) return Promise.resolve(null);
+    lastRoleCheck = 0;
+    return refreshRole().then(function () { return rec.space ? rec.space.role : null; });
   }
   function cancelRequest(id) {
     return call("POST", "spaces/requests/" + encodeURIComponent(id) + "/cancel", {});
@@ -2686,6 +2735,10 @@
     cancelInviteRequest: cancelInviteRequest,
     askManager: askManager,
     cancelRequest: cancelRequest,
+    // 📲 Host a game (2026-12-29): the Club's code and pending requests for its admins, ✅ / ✖, the role now
+    spaceView: spaceView,
+    decideRequest: decideRequest,
+    checkRole: checkRole,
     leave: leave,
     create: create,
     freshClub: freshClub,

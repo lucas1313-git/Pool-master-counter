@@ -235,6 +235,12 @@ Never a Club's name or code, a manager's address or a typed name.
 | `club_table_watch` | 👀 this device watches a table another device scores | `choice` (`other` - another table, picked in 🎯 Multi Tables) |
 | `club_table_taken_over` | 🎱 "Take over from Gus?" answered yes: this device scores that table now | - |
 | `club_table_refused` | 🎱 a player seated here is Playing at another table: put back on Standby | - |
+| `host_game_started` | 📲 Host a game turned on: the Club's QR code and link shown (2026-12-29) | - |
+| `host_game_stopped` | 📲 Stop hosting | - |
+| `host_game_shared` | 📲 the host's link copied or shared | `choice` (`copy`, `share`) |
+| `host_request_answered` | 📲 the host answered someone asking to run a table | `choice` (`let_in`, `not_now`), `kind` (`join` - let into the Club as a 🎱 game starter, `starter` - made a game starter) |
+| `host_link_opened` | 📲 a host's link opened on this device (the address's #host part - never its contents) | - |
+| `host_link_result` | 📲 where the link's flow got to | `choice` (`signin` - sent to sign in first, `joined` - in the Club with the code, `asked` - the request filed, `let_in`, `already` - could start a table before, `denied`, `bad_code`, `full`, `rate_limited`, `error`) |
 | `club_player_added` | 🏛 a player went onto the Club's roster | `choice` (`new`, `existing` - picked among the server's candidates or from another Club, `auto` - the same email and phone), `via` (`added` - typed in, `picked` - a candidate picked, `list` - come onto the board another way, `other_club` - 🏛 Add from your Clubs, `game` - with their first game, `shared` - 📇 Contact sheet › 🏛 Share with a Club, onto another of my Clubs) |
 | `club_import_uploaded` | 🏛 a backup brought into the online database (an import, merged on /manage) | `count` (the games staged) |
 
@@ -572,6 +578,12 @@ own parameters (`commonParams` go with every event); `click_<id>` is a family of
     { "event": "club_table_watch", "params": ["choice"] },
     { "event": "club_table_taken_over", "params": [] },
     { "event": "club_table_refused", "params": [] },
+    { "event": "host_game_started", "params": [] },
+    { "event": "host_game_stopped", "params": [] },
+    { "event": "host_game_shared", "params": ["choice"] },
+    { "event": "host_request_answered", "params": ["choice", "kind"] },
+    { "event": "host_link_opened", "params": [] },
+    { "event": "host_link_result", "params": ["choice"] },
     { "event": "club_player_added", "params": ["choice", "via"] },
     { "event": "club_import_uploaded", "params": ["count"] },
     { "event": "sign_up", "params": ["method"] },

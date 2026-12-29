@@ -9409,6 +9409,8 @@
         // ☁️ on this device or online, in a named session (wireOnlinePanel)
         { icon: "☁️", key: "cloud.menu", feature: "onlineData", run: function () { closeBoardMenu(); openOnlinePanel(); } },
         { icon: "🎯", key: "menu.multiTables", feature: "multiTables", run: click("btn-open-group-session") },
+        // (📲 the Club's owner or a manager, online in it, on the website - 2026-12-29: "when i clik host a game in the website")
+        { icon: "📲", key: "hostGame.menu", when: hostGameCan, run: function () { closeBoardMenu(); hostGameOpen(); } },
         { icon: "📱", key: "menu.pairedDevices", feature: "multiTables", when: function () { return !document.getElementById("pairing-panel").classList.contains("hidden"); }, run: panel("pairing-panel") },
         { icon: "🧙", key: "menu.wizard", feature: "wizard", when: notGuest, run: click("btn-open-wizard") },
         { icon: "❓", key: "menu.help", run: click("btn-open-help") },
@@ -38693,6 +38695,486 @@
     if (done) done.addEventListener("click", clubTableEndNight);
   }
 
+  // ---- 📲 Host a game (2026-12-29) ----
+  // (the owner: "I want to be able to let other logged in people from my club to be hosted by my main app in the
+  // website, so people could ask permission to join my session from their own computer in the website ... when i clik
+  // host a game in the website, it should give me a scannable starting point for anyone wanting to join the game in the
+  // website, it should link to a url that setup a hosted game request to the host"; asked what someone let in gets:
+  // "another table".) On the website, online in a Club, its owner or a manager opens 📲 Host a game: a QR code and a
+  // link, drawn here (js/lib/qr.js - the link carries the Club's invite code, so no QR service sees it), of the form
+  //   <this page>#host=<club id>.<invite code>
+  // in the address's #fragment: never sent to the server, never in analytics (js/analytics.js here() has no hash).
+  // Whoever opens it (hostLinkTake / hostJoinResume): signs in first if need be (back here after), joins the Club with
+  // the code if they're not in it (at once as a player; a Club whose code needs 🚪 approval files a "let me in"
+  // request), picks the Club on this device (the usual switch, a backup offered when there's something to lose), and
+  // asks to be a 🎱 game starter - the request that exists (request-manager { kind: "starter" }); someone who can start
+  // a table already is told so. The host's board shows "🙋 Kim asks to run a table — ✅ Let in · ✖ Not now" (the Club's
+  // pending requests, read every HOST_POLL_MS while hosting and on screen; a "let me in" is approved as a game
+  // starter). Let in, their device learns it within seconds (the role asked every HOST_POLL_MS while waiting) and
+  // offers 🎱 Start your table - clubTableStartAnother: their own board, their games in the Club, on 🎯 Multi Tables
+  // beside the host's. A game starter stays one until a manager changes it (Manage Clubs). Nothing new on the server.
+  var HOST_GAME_KEY = "poolMasterCounter.hostGame.v1"; // (this device's own: hosting on, for which Club - never synced)
+  var HOST_JOIN_KEY = "pmcHost.join"; // (sessionStorage: the link opened in this tab and where its flow stands)
+  var HOST_POLL_MS = 15 * 1000; // (20 reads in 5 minutes against the server's 900)
+  var HOST_LINK_RE = /^#host=([A-Za-z0-9_-]{8,64})\.([A-Za-z0-9]{10,40})$/;
+  var hostGame = { on: false, spaceId: null, code: null, requests: [], timer: null, busy: false, wired: false };
+  var hostJoin = { timer: null, state: null };
+
+  // the Club's owner or a manager, online in it, where the accounts backend is (the website)
+  function hostGameCan() {
+    return cloudIsOnline() && clubAdminHere() && !noStatsMode;
+  }
+  function hostGameLink() {
+    return location.origin + location.pathname + "#host=" + hostGame.spaceId + "." + hostGame.code;
+  }
+  function hostGameSave() {
+    try {
+      if (hostGame.on) localStorage.setItem(HOST_GAME_KEY, JSON.stringify({ spaceId: hostGame.spaceId, code: hostGame.code }));
+      else localStorage.removeItem(HOST_GAME_KEY);
+    } catch (e) {}
+  }
+  // ☰ Menu › 📲 Host a game: the Multi Tables page, hosting started if it isn't
+  function hostGameOpen() {
+    openGroupSessionPage();
+    if (!hostGame.on) hostGameStart();
+    var section = document.getElementById("host-game-section");
+    if (section) setTimeout(function () { section.scrollIntoView({ block: "start", behavior: "smooth" }); }, 50);
+  }
+  function hostGameStart() {
+    var sp = clubSpaceNow();
+    if (!hostGameCan() || !sp || hostGame.busy) return;
+    hostGame.busy = true;
+    hostGameRender();
+    window.PMCCloud.spaceView(sp.id).then(function (v) {
+      hostGame.busy = false;
+      if (!v.inviteCode) { showToast(T("hostGame.codeMissing"), "⚠️ "); hostGameRender(); return; }
+      hostGame.on = true;
+      hostGame.spaceId = sp.id;
+      hostGame.code = v.inviteCode;
+      hostGame.requests = hostGameFilter(v.requests);
+      hostGameSave();
+      hostGameRender();
+      hostGameBanner();
+      hostGamePoll(HOST_POLL_MS);
+      showToast(T("hostGame.hostingToast", { name: sp.name }), "📲 ");
+      trackAction("host_game_started", {});
+    }, function (e) {
+      hostGame.busy = false;
+      showToast(cloudErrorText(e), "⚠️ ");
+      hostGameRender();
+    });
+  }
+  function hostGameStop(quiet) {
+    var was = hostGame.on;
+    clearTimeout(hostGame.timer);
+    hostGame.timer = null;
+    hostGame.on = false;
+    hostGame.requests = [];
+    hostGameSave();
+    hostGameRender();
+    hostGameBanner();
+    if (was && quiet !== true) {
+      showToast(T("hostGame.stoppedToast"), "📲 ");
+      trackAction("host_game_stopped", {});
+    }
+  }
+  // the requests the host answers here: to join, or to be a 🎱 game starter (a manager request is /manage's, the owner's)
+  function hostGameFilter(list) {
+    return (list || []).filter(function (r) { return r.kind !== "manager" && r.canDecide; });
+  }
+  // every HOST_POLL_MS while hosting and on screen (at once when back on screen - the Club's requests)
+  function hostGamePoll(ms) {
+    clearTimeout(hostGame.timer);
+    if (!hostGame.on) return;
+    hostGame.timer = setTimeout(function () {
+      hostGame.timer = null;
+      if (!hostGame.on) return;
+      if (document.visibilityState === "hidden") return; // (picked up again by visibilitychange)
+      var sp = clubSpaceNow();
+      if (!sp || sp.id !== hostGame.spaceId || !hostGameCan()) { hostGameStop(true); return; }
+      window.PMCCloud.spaceView(sp.id).then(function (v) {
+        hostGame.requests = hostGameFilter(v.requests);
+        hostGameRenderRequests();
+        hostGameBanner();
+      }, function () {}).then(function () { hostGamePoll(HOST_POLL_MS); });
+    }, ms);
+  }
+  function hostGameName(rq) {
+    return rq.name || T("hostGame.someone");
+  }
+  // ✅ Let in (a "let me in" as a 🎱 game starter) · ✖ Not now
+  function hostGameDecide(rq, approve) {
+    if (!hostGame.on || hostGame.busy) return;
+    var sp = clubSpaceNow();
+    if (!sp) return;
+    hostGame.busy = true;
+    var name = hostGameName(rq);
+    window.PMCCloud.decideRequest(sp.id, rq.id, approve, rq.kind === "join" ? "starter" : undefined).then(function () {
+      hostGame.busy = false;
+      hostGame.requests = hostGame.requests.filter(function (x) { return x.id !== rq.id; });
+      hostGameRenderRequests();
+      hostGameBanner();
+      showToast(T(approve ? "hostGame.letInToast" : "hostGame.notNowToast", { name: name }), approve ? "✅ " : "✖ ");
+      trackAction("host_request_answered", { choice: approve ? "let_in" : "not_now", kind: rq.kind });
+      if (approve) setTimeout(function () { clubTableRefresh().then(null, function () {}); }, 1500);
+    }, function (e) {
+      hostGame.busy = false;
+      // (answered already - on /manage, or by another manager: gone from the list at the next read)
+      if (e && e.code === "not_pending") hostGame.requests = hostGame.requests.filter(function (x) { return x.id !== rq.id; });
+      hostGameRenderRequests();
+      hostGameBanner();
+      showToast(e && e.code === "not_pending" ? T("hostGame.answeredAlready") : cloudErrorText(e), "⚠️ ");
+    });
+  }
+  function hostGameRequestRow(rq, cls) {
+    var row = clubText("div", cls), sp = clubSpaceNow();
+    var words = rq.kind === "join" ? T("hostGame.asksJoin", { name: hostGameName(rq), club: sp ? sp.name : "" }) : T("hostGame.asks", { name: hostGameName(rq) });
+    row.appendChild(clubText("span", "host-request-words", words));
+    var actions = clubText("span", "host-request-actions");
+    var yes = clubText("button", "btn btn-primary host-request-btn", T("hostGame.letIn"));
+    yes.type = "button";
+    yes.setAttribute("data-host-let-in", rq.id);
+    yes.addEventListener("click", function () { hostGameDecide(rq, true); });
+    var no = clubText("button", "btn btn-ghost host-request-btn", T("hostGame.notNow"));
+    no.type = "button";
+    no.setAttribute("data-host-not-now", rq.id);
+    no.addEventListener("click", function () { hostGameDecide(rq, false); });
+    actions.appendChild(yes);
+    actions.appendChild(no);
+    row.appendChild(actions);
+    return row;
+  }
+  // the board's banner: who asks, while hosting (the first three)
+  function hostGameBanner() {
+    var banner = document.getElementById("host-banner");
+    if (!banner) return;
+    banner.textContent = "";
+    var list = hostGame.on ? hostGame.requests.slice(0, 3) : [];
+    banner.classList.toggle("hidden", !list.length);
+    list.forEach(function (rq) { banner.appendChild(hostGameRequestRow(rq, "host-request-line")); });
+  }
+  function hostGameRenderRequests() {
+    var box = document.getElementById("host-game-requests");
+    if (!box) return;
+    box.textContent = "";
+    if (!hostGame.requests.length) { box.appendChild(clubText("p", "player-stats-note", T("hostGame.noRequests"))); return; }
+    hostGame.requests.forEach(function (rq) { box.appendChild(hostGameRequestRow(rq, "host-request-row")); });
+  }
+  // the Multi Tables page's section: the QR and the link while hosting, else the button; the LAN parts of the page
+  // step aside where the website's hosting is (a Wi-Fi relay isn't there)
+  function hostGameRender() {
+    var section = document.getElementById("host-game-section");
+    if (!section) return;
+    var can = hostGameCan(), sp = clubSpaceNow();
+    if (!can && hostGame.on) { hostGameStop(true); return; }
+    section.classList.toggle("hidden", !can);
+    ["group-session-lan-intro", "group-session-lan-note", "btn-group-session-host", "group-session-origin-error", "group-session-install-prompt"].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.classList.toggle("host-game-aside", can);
+    });
+    if (!can) return;
+    var intro = document.getElementById("host-game-intro");
+    if (intro) intro.textContent = T("hostGame.intro", { name: sp ? sp.name : "" });
+    var start = document.getElementById("btn-host-game-start"), panel = document.getElementById("host-game-panel");
+    if (start) { start.classList.toggle("hidden", hostGame.on); start.disabled = hostGame.busy; }
+    if (panel) panel.classList.toggle("hidden", !hostGame.on);
+    if (!hostGame.on) return;
+    var link = hostGameLink(), p = document.getElementById("host-game-link"), canvas = document.getElementById("host-game-qr");
+    if (p) p.textContent = link;
+    if (canvas && window.PMCQr) {
+      try { window.PMCQr.draw(canvas, link, 600, "M"); } catch (e) { canvas.classList.add("hidden"); }
+    }
+    var share = document.getElementById("btn-host-game-share");
+    if (share) share.classList.toggle("hidden", typeof navigator.share !== "function");
+    hostGameRenderRequests();
+  }
+  function hostGameCopy() {
+    var link = hostGameLink();
+    var said = function () { showToast(T("hostGame.copied"), "📋 "); trackAction("host_game_shared", { choice: "copy" }); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(link).then(said, function () { hostGameSelectLink(); });
+    else hostGameSelectLink();
+  }
+  function hostGameSelectLink() {
+    var p = document.getElementById("host-game-link");
+    if (!p) return;
+    try {
+      var range = document.createRange();
+      range.selectNodeContents(p);
+      var sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+    } catch (e) {}
+  }
+  function hostGameShare() {
+    if (typeof navigator.share !== "function") { hostGameCopy(); return; }
+    var sp = clubSpaceNow();
+    navigator.share({ title: T("hostGame.shareTitle", { name: sp ? sp.name : "" }), text: T("hostGame.shareText", { name: sp ? sp.name : "" }), url: hostGameLink() }).then(function () {
+      trackAction("host_game_shared", { choice: "share" });
+    }, function () {});
+  }
+  function hostGameWire() {
+    if (hostGame.wired) return;
+    hostGame.wired = true;
+    var on = function (id, fn) { var el = document.getElementById(id); if (el) el.addEventListener("click", fn); };
+    on("btn-host-game-start", hostGameStart);
+    on("btn-host-game-stop", function () { hostGameStop(); });
+    on("btn-host-game-copy", hostGameCopy);
+    on("btn-host-game-share", hostGameShare);
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState !== "visible") return;
+      if (hostGame.on) hostGamePoll(0);
+      if (hostJoin.state) hostJoinPoll(0);
+    });
+    // (the link tapped while this page is open - a message, the same tab: the address changes without a load)
+    window.addEventListener("hashchange", function (e) {
+      var hash = "";
+      try { hash = new URL(e.newURL).hash; } catch (err) { hash = location.hash; }
+      if (hostLinkTake(hash)) hostJoinResume();
+    });
+    // (hosting from before - the page reloaded, the tab closed and opened: on again for the same Club)
+    var kept = null;
+    try { kept = JSON.parse(localStorage.getItem(HOST_GAME_KEY) || "null"); } catch (e) { kept = null; }
+    var sp = clubSpaceNow();
+    if (kept && sp && kept.spaceId === sp.id && typeof kept.code === "string" && hostGameCan()) {
+      hostGame.on = true;
+      hostGame.spaceId = sp.id;
+      hostGame.code = kept.code;
+      hostGamePoll(0);
+    } else if (kept) {
+      try { localStorage.removeItem(HOST_GAME_KEY); } catch (e) {}
+    }
+  }
+
+  // ---- the link opened: join, ask, wait, let in ----
+  function hostJoinRead() {
+    var s = null;
+    try { s = JSON.parse(sessionStorage.getItem(HOST_JOIN_KEY) || "null"); } catch (e) { s = null; }
+    return s && typeof s === "object" && typeof s.id === "string" && typeof s.code === "string" ? s : null;
+  }
+  function hostJoinWrite(s) {
+    hostJoin.state = s;
+    try {
+      if (s) sessionStorage.setItem(HOST_JOIN_KEY, JSON.stringify(s));
+      else sessionStorage.removeItem(HOST_JOIN_KEY);
+    } catch (e) {}
+  }
+  function hostJoinPending() {
+    return !!hostJoinRead();
+  }
+  // #host=<club>.<code> out of the address (nothing of it stays in the bar, the history or a bookmark), kept for this tab
+  // (hash: the address's, as given - a hashchange's newURL: the page already open when the link is tapped in it)
+  function hostLinkTake(hash) {
+    var m = HOST_LINK_RE.exec(typeof hash === "string" ? hash : location.hash || "");
+    if (!m) return false;
+    try { history.replaceState(history.state, "", location.pathname + location.search); } catch (e) {}
+    hostJoinWrite({ id: m[1], code: m[2], stage: "start", at: Date.now() });
+    trackAction("host_link_opened", {});
+    return true;
+  }
+  function hostJoinEnd(choice) {
+    clearTimeout(hostJoin.timer);
+    hostJoin.timer = null;
+    hostJoinWrite(null);
+    hostJoinBanner(null);
+    if (choice) trackAction("host_link_result", { choice: choice });
+  }
+  // what the board says while the link's flow goes: words, and a button or two
+  function hostJoinBanner(words, buttons) {
+    var banner = document.getElementById("host-join-banner");
+    if (!banner) return;
+    banner.textContent = "";
+    banner.classList.toggle("hidden", !words);
+    if (!words) return;
+    banner.appendChild(clubText("span", "table-banner-line", words));
+    if (buttons && buttons.length) {
+      var row = clubText("div", "table-banner-actions");
+      buttons.forEach(function (b) {
+        var el = clubText("button", "btn table-banner-btn" + (b.primary ? " btn-primary" : ""), b.label);
+        el.type = "button";
+        el.id = b.id;
+        el.addEventListener("click", b.run);
+        row.appendChild(el);
+      });
+      banner.appendChild(row);
+    }
+  }
+  function hostJoinErrorChoice(e) {
+    var code = e && e.code;
+    if (code === "not_found") return "bad_code";
+    if (code === "limit_reached") return "full";
+    if (code === "rate_limited") return "rate_limited";
+    return "error";
+  }
+  function hostJoinFailed(e) {
+    var choice = hostJoinErrorChoice(e), key = { bad_code: "hostJoin.errBadCode", full: "hostJoin.errFull", rate_limited: "hostJoin.errRate" }[choice] || "hostJoin.errOther";
+    var s = hostJoin.state;
+    hostJoinEnd(choice);
+    var buttons = [{ id: "btn-host-join-ok", label: T("hostJoin.dismiss"), run: function () { hostJoinBanner(null); } }];
+    if (choice !== "bad_code" && s) buttons.unshift({ id: "btn-host-join-retry", label: T("hostJoin.retry"), primary: true, run: function () { hostJoinWrite({ id: s.id, code: s.code, stage: "start", at: Date.now() }); hostJoinResume(); } });
+    hostJoinBanner(T(key), buttons);
+  }
+  // the flow, from where this tab's state says it stands (at boot, after a sign-in, after the Club switch's reload)
+  function hostJoinResume() {
+    var s = hostJoinRead();
+    hostJoin.state = s;
+    if (!s || !cloudReady()) return;
+    window.PMCCloud.available().then(function (yes) {
+      if (!yes) { hostJoinEnd("error"); hostJoinBanner(T("hostJoin.notHere"), [{ id: "btn-host-join-ok", label: T("hostJoin.dismiss"), run: function () { hostJoinBanner(null); } }]); return; }
+      return window.PMCCloud.me(true).then(function (user) {
+        if (!user || user.error) {
+          // (not signed in: /signin, then back here - the link's state waits in this tab; back and still signed out:
+          // asked here, not sent round again)
+          if (s.stage !== "signin") {
+            hostJoinWrite(Object.assign({}, s, { stage: "signin" }));
+            trackAction("host_link_result", { choice: "signin" });
+            location.replace("/signin?next=" + encodeURIComponent(location.pathname));
+            return;
+          }
+          hostJoinBanner(T("hostJoin.signInFirst"), [
+            { id: "btn-host-join-signin", label: T("hostJoin.signIn"), primary: true, run: function () { location.href = "/signin?next=" + encodeURIComponent(location.pathname); } },
+            { id: "btn-host-join-ok", label: T("hostJoin.dismiss"), run: function () { hostJoinEnd(null); } }
+          ]);
+          return;
+        }
+        hostJoinSignedIn(s, user);
+      });
+    }, function () {});
+  }
+  function hostJoinSignedIn(s, user) {
+    var here = cloudIsOnline() ? clubSpaceNow() : null;
+    // (back from the switch's reload: in the Club now)
+    if (here && here.id === s.id) {
+      if (s.stage === "already") { hostJoinLetIn(here.name, true); return; }
+      if (s.stage === "letin") { hostJoinLetIn(here.name, false); return; }
+      if (s.stage === "pending" && s.requestId) { hostJoinWaiting(here.name); return; }
+      if (s.stage === "joinWaiting") { hostJoinWrite(Object.assign({}, s, { stage: "start" })); }
+      if (!window.PMCCloud.isReadOnly()) { hostJoinLetIn(here.name, true); return; }
+      hostJoinAsk(here.name);
+      return;
+    }
+    hostJoinBanner(T("hostJoin.joining"));
+    // (in with the code: at once as a player - or as the member I am; a Club whose code needs approval: a request)
+    window.PMCCloud.join(s.code).then(function (d) {
+      if (d.waiting) {
+        hostJoinWrite(Object.assign({}, s, { stage: "joinWaiting", requestId: d.requestId || null, name: d.spaceName || "" }));
+        trackAction("host_link_result", { choice: "asked" });
+        hostJoinWaitingClub(d.spaceName || "");
+        return;
+      }
+      var sp = d.space;
+      if (sp.id !== s.id) { hostJoinFailed({ code: "not_found" }); return; }
+      if (!here || here.id !== sp.id) {
+        // (this device plays for that Club now - the usual switch; its reload comes back to this flow: to ask, or to
+        // say so - "let in" when the host's ✅ let me into the Club as a game starter, "already" otherwise)
+        hostJoinWrite(Object.assign({}, s, { stage: d.role === "player" ? "switch" : s.wasWaiting ? "letin" : "already", name: sp.name }));
+        trackAction("host_link_result", { choice: "joined" });
+        hostJoinSwitch(sp, user);
+        return;
+      }
+      if (d.role !== "player") { hostJoinLetIn(sp.name, !s.wasWaiting); return; }
+      hostJoinAsk(sp.name);
+    }, hostJoinFailed);
+  }
+  // the Club onto this device (cloudUseSpace: a backup first when there's something to lose), then the page reloads
+  function hostJoinSwitch(sp, user) {
+    window.PMCCloud.spaces().then(function (acc) {
+      cloudAccount = { user: user, spaces: acc.spaces, siteManager: acc.siteManager || user.siteManager === true, canCreateClub: acc.canCreateClub !== false, requests: [], inviteRequests: [] };
+      var mine = (acc.spaces || []).filter(function (x) { return x.id === sp.id; })[0] || sp;
+      hostJoinBanner(T("hostJoin.switching", { name: mine.name }));
+      cloudUseSpace(mine);
+    }, hostJoinFailed);
+  }
+  // 🎱 Ask to be a game starter, then wait
+  function hostJoinAsk(name) {
+    var s = hostJoin.state;
+    if (!s) return;
+    hostJoinBanner(T("hostJoin.asking", { name: name }));
+    window.PMCCloud.askManager(s.id, "starter").then(function (r) {
+      hostJoinWrite(Object.assign({}, s, { stage: "pending", requestId: r.requestId || null, name: name }));
+      trackAction("host_link_result", { choice: "asked" });
+      hostJoinWaiting(name);
+    }, function (e) {
+      // (a game starter, a manager, the owner already: nothing to ask)
+      if (e && e.code === "already_member") { hostJoinLetIn(name, true); return; }
+      hostJoinFailed(e);
+    });
+  }
+  function hostJoinTakeBack() {
+    var s = hostJoin.state;
+    if (!s || !s.requestId) { hostJoinEnd(null); return; }
+    window.PMCCloud.cancelRequest(s.requestId).then(function () {
+      hostJoinEnd(null);
+      showToast(T("hostJoin.takenBack"), "↩ ");
+    }, function () { hostJoinEnd(null); });
+  }
+  // ⏳ waiting to be let into the Club (its code needs approval) - a member once the host lets me in, as a game starter
+  function hostJoinWaitingClub(name) {
+    hostJoinBanner(T("hostJoin.waitingClub", { name: name }), [{ id: "btn-host-join-take-back", label: T("hostJoin.takeBack"), run: hostJoinTakeBack }]);
+    hostJoinPoll(HOST_POLL_MS);
+  }
+  // ⏳ waiting for the host's ✅
+  function hostJoinWaiting(name) {
+    hostJoinBanner(T("hostJoin.waiting", { name: name }), [{ id: "btn-host-join-take-back", label: T("hostJoin.takeBack"), run: hostJoinTakeBack }]);
+    hostJoinPoll(HOST_POLL_MS);
+  }
+  // every HOST_POLL_MS while waiting and on screen: let in (the role now), or turned down
+  function hostJoinPoll(ms) {
+    clearTimeout(hostJoin.timer);
+    var s = hostJoin.state;
+    if (!s || (s.stage !== "pending" && s.stage !== "joinWaiting")) return;
+    hostJoin.timer = setTimeout(function () {
+      hostJoin.timer = null;
+      if (document.visibilityState === "hidden") return;
+      var again = function () { hostJoinPoll(HOST_POLL_MS); };
+      if (s.stage === "joinWaiting") {
+        // (in the Club now? then on to the switch; turned down? said)
+        window.PMCCloud.spaces().then(function (acc) {
+          var mine = (acc.spaces || []).filter(function (x) { return x.id === s.id; })[0];
+          if (mine) { hostJoinWrite(Object.assign({}, s, { stage: "start", wasWaiting: true })); hostJoinResume(); return; }
+          return window.PMCCloud.requests().then(function (list) {
+            var q = list.filter(function (r) { return r.id === s.requestId; })[0];
+            if (q && q.status !== "pending") { hostJoinDenied(s.name || ""); return; }
+            again();
+          });
+        }, again);
+        return;
+      }
+      window.PMCCloud.spaceView(s.id).then(function (v) {
+        if (v.role && v.role !== "player") {
+          return window.PMCCloud.checkRole().then(function () { hostJoinLetIn(v.name || s.name || "", false); });
+        }
+        return window.PMCCloud.requests().then(function (list) {
+          var q = list.filter(function (r) { return r.id === s.requestId; })[0];
+          if (q && q.status !== "pending") { hostJoinDenied(v.name || s.name || ""); return; }
+          again();
+        });
+      }, again);
+    }, ms);
+  }
+  // ✅ let in (or able already): 🎱 Start your table
+  function hostJoinLetIn(name, already) {
+    var start = function () {
+      hostJoinBanner(null);
+      if (clubTablesNow.mine) { showToast(T("table.youScore", { n: clubTablesNow.mine.number }), "🎱 "); return; }
+      clubTableStartAnother();
+    };
+    hostJoinEnd(already ? "already" : "let_in");
+    hostJoinBanner(T(already ? "hostJoin.already" : "hostJoin.letIn", { name: name }), [
+      { id: "btn-host-join-start", label: T("hostJoin.startTable"), primary: true, run: start },
+      { id: "btn-host-join-ok", label: T("hostJoin.dismiss"), run: function () { hostJoinBanner(null); } }
+    ]);
+    if (!already) showToast(T("hostJoin.letInToast", { name: name }), "✅ ");
+  }
+  // ✖ not now
+  function hostJoinDenied(name) {
+    var s = hostJoin.state;
+    hostJoinEnd("denied");
+    hostJoinBanner(T("hostJoin.denied", { name: name }), [
+      { id: "btn-host-join-again", label: T("hostJoin.askAgain"), run: function () { if (s) { hostJoinWrite({ id: s.id, code: s.code, stage: "start", at: Date.now() }); hostJoinResume(); } } },
+      { id: "btn-host-join-ok", label: T("hostJoin.dismiss"), run: function () { hostJoinBanner(null); } }
+    ]);
+  }
+
   function clubFullText(spaceId) {
     return T("club.gamesFull", { name: clubNameFor(spaceId) });
   }
@@ -39184,6 +39666,8 @@
     renderClubBits();
     if (clubOutbox().games.length) clubOutboxSchedule(1500);
     clubTableWire();
+    hostGameWire(); // (📲 Host a game: its buttons, the board's banners, hosting going on from before - 2026-12-29)
+    hostJoinResume(); // (📲 a host's link opened on this device: joining, asking, waiting, let in)
     var sp = clubSpaceNow();
     if (!sp) return;
     renderClubSessionLine(true);
@@ -48335,6 +48819,7 @@
 
   function openGroupSessionPage(skipHistory) {
     renderGroupSessionPage();
+    hostGameRender(); // (📲 Host a game, on the website in a Club - 2026-12-29)
     clubTableShowList(); // (🎱 in a Club: its tables, first - 2026-12-09)
     appRoot.classList.add("hidden");
     allPlayersPageView.classList.add("hidden");
@@ -59534,8 +60019,11 @@
   // (nor over a page the address opens - a reloaded League or Tournament
   // page stays that page - nor once a league is running on this device:
   // its players and matches live in the league, not the board's history)
+  // (📲 a host's link opened - #host=<club>.<code>: taken out of the address first, its flow runs once the Club code
+  // below is wired - hostJoinResume; and no first-run screen over it - 2026-12-29)
+  hostLinkTake();
   var startsOnAPage = !!navParse(location.hash);
-  if (!startIntent && !startsOnAPage && !LEAGUES.length && !hasSeenOnboarding() && isFirstTimeUser() && !state.gameHistory.length && location.search.indexOf("join=1") === -1) {
+  if (!startIntent && !startsOnAPage && !LEAGUES.length && !hasSeenOnboarding() && isFirstTimeUser() && !state.gameHistory.length && location.search.indexOf("join=1") === -1 && !hostJoinPending()) {
     openFirstRun();
   }
 

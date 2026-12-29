@@ -16829,3 +16829,67 @@ body.bar-mode .player-panel.card-v2 .bar-guest-tag {
   width: 22px;
   height: 22px;
 }
+
+/* 📲 Host a game (2026-12-29): the QR code and link on the Multi Tables page, who asks on the board (js/app.js hostGame*) */
+.host-game-section {
+  margin: 0 0 22px;
+  padding: 14px 16px 10px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+}
+.host-game-qr {
+  display: block;
+  width: min(360px, 90vw);
+  height: auto;
+  margin: 12px auto 4px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: #fff;
+  padding: 8px;
+  box-sizing: border-box;
+  image-rendering: pixelated;
+}
+.host-game-link {
+  margin: 8px auto;
+  max-width: 100%;
+}
+.host-game-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin: 10px 0 14px;
+}
+.host-game-aside {
+  display: none !important;
+}
+.host-request-row,
+.host-request-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 14px;
+}
+.host-request-row {
+  justify-content: space-between;
+  margin: 0 0 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+.host-request-line {
+  flex: 1 1 100%;
+}
+.host-request-words {
+  font-weight: 700;
+}
+.host-request-actions {
+  display: inline-flex;
+  gap: 8px;
+}
+.host-request-btn {
+  min-height: 44px;
+}

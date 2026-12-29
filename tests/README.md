@@ -513,6 +513,11 @@ Not part of the app - helpers for testing and for running this machine's own cop
   are the leaderboard; Cantonese 搶 N, 評分); every key the code, index.html and camera.html name
   exists; every
   count sentence TP picks has its singular in every language. `node tests/test_strings.js`.
+- **test_qr.js** — 📲 the QR code drawn in the browser (js/lib/qr.js, 2026-12-29), no browser: against the `qrcode`
+  package the Mac server's /api/qr.png uses (server/node_modules), for 8 texts (a host link among them, 1 to 200
+  characters) at every level - the same version picked, all 8 masks give the same modules, the penalty rules pick the
+  same mask (232 matrices, versions 1 to 10); too long says so; the SVG and the canvas drawing hold the modules.
+  `node tests/test_qr.js`.
 - **probe_translations.js** — the translation pass (2026-12-09, the review's Gérard and Sofía) on a phone
   (390x844), its own server on 4850: in French and Spanish, the first window, the board, ⚙️ Quick settings and
   the Leaderboard show no raw key, no {{placeholder}}, none of the English the review saw (Standby, Mode Focus,
@@ -1414,6 +1419,18 @@ Not part of the app - helpers for testing and for running this machine's own cop
   carries Table 2; a rack waiting out a failure goes when the page is hidden, with fetch keepalive; /manage's "🎱 Tables
   now" with Free this player and Close this table, the Activity's 🎱 Tables; 🌙 End night's Done ends the table; no page
   errors. ~1 min. `node tests/probe_tables.js` (once: `cd accounts && npm ci`).
+- **probe_host_game.js** — 📲 Host a game (2026-12-29, the owner: "let other logged in people from my club to be hosted by
+  my main app in the website ... a scannable starting point for anyone wanting to join the game"; someone let in gets
+  "another table"), against the real accounts backend (port 5960 or HOST_GAME_PORT; ports 5960-5979): Olga's ☰ Menu has
+  📲 Host a game; on 🎯 Multi Tables it draws the QR code in the page (dark pixels on the canvas, no QR service) and the
+  link <page>#host=<club>.<invite code> - the code, no dashes, in the #fragment; Kim (an account, not a member) opens it
+  signed out: /signin?next=/index.html with nothing of the link in the address, back after signing in she joins with the
+  code, her device switches to the Club, her 🎱 game-starter request is filed and her board says ⏳; Olga's board says
+  "🙋 Kim Joiner asks to run a table — ✅ Let in · ✖ Not now" within the 15 s beat, ✅ makes Kim a game starter; Kim's board
+  says ✅ within the beat, 🎱 Start your table opens Table 2, Cy and Di sit, her rack is in the Club on Table 2, Olga's
+  🎯 Multi Tables lists it; Pat taps the link in an open page (a hash change, no load): asked, ✖ Not now reaches her board;
+  Gus, a game starter already: "You can already start a table"; Zed, not in the Club, a wrong code: "This link isn't
+  valid any more"; Stop hosting; no page errors. ~3 min. `node tests/probe_host_game.js` (once: `cd accounts && npm ci`).
 - **probe_players_joining.js** — 🎱 players and joining (2026-12-09, the signed-in night test, E1-E8), against the real
   accounts backend on 6010 (PJ_PORT, 6000-6019; CLUB_CREATION anyone, NEW_CLUB_RATINGS counted, EMAIL_PROVIDER log): the
   invitation emails say the Club's №, the role in our words, "The owner of Club № …", what to do (a player: in at sign-in;
