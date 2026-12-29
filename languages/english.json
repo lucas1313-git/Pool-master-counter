@@ -5486,10 +5486,12 @@
   "ctx.sitOut": "{{name}} sits out",
   "ctx.takeBackWin": "Take back {{name}}'s last win",
   "ctx.addWin": "Add a win for {{name}}",
-  "ctx.undo": "Undo",
   "ctx.rename": "Rename…",
   "ctx.nickname": "Nickname…",
   "ctx.nicknamePrompt": "{{name}}'s nickname - the board shows it instead of the name (empty: the name again)",
   "ctx.playerPage": "{{name}}'s page",
-  "ctx.contact": "Email & phone"
+  "ctx.contact": "Email & phone",
+  "ctx.openPlayerPage": "Open {{name}}'s page",
+  "ctx.compareInHistory": "Compare with {{other}} in History",
+  "ctx.copyLine": "Copy this line"
 }

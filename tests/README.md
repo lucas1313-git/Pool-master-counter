@@ -899,6 +899,14 @@ Not part of the app - helpers for testing and for running this machine's own cop
   Bob's + opens his menu at the midpoint with no rack and no hold toast (one finger still gets the toast), a finger on
   each card opens the board's menu (a stand-in) instead; 🍺 the bar board the same; 🌱 Basic: ⇄ − ＋ ✏️ 👥 only; a team
   card: ⇄ and 📊 for each of its players. Its own file server on 4361: `node tests/probe_context_card.js [shots]`.
+- **probe_context_menu_leaderboard.js** — 🖱️ a Leaderboard row's menu (2026-12-29, js/app.js leaderboardRowContextMenu):
+  Ann, Bob and Cid with 12 games each - a right click on the #2 row opens its 8 items in order (📊 Open the page, ❓ why
+  here, 🧗 how to climb, 📈 compare in History, 📤 Share as PDF, 📋 copy the line, 🔢 rating, 📇 email & phone), each
+  icon once, nothing changed by opening; 📊 opens that player's page; 📈 opens History with the two players picked; 📋
+  puts "#2 Bob — …" on the clipboard; ❓ the row's own explanation; Shift+F10 on the name; a phone's two-finger tap on
+  #1 opens it, two fingers moved 60 px don't; 🧩 Custom without 📈 History graphs: no 📈; the Teams view's Sharks row:
+  📊 for Ann and for Bob, no 📈 / rating / contact, and the menu key on the focused row. Its own file server on 4363:
+  `node tests/probe_context_menu_leaderboard.js [shots]`.
 - **probe_night_3d.js** — 🧊 The night in 3D (☰ Menu › Day Report): no games - the panel says so;
   then a night played here (three players at 8-Ball, Winner Stays bringing the next one in): the
   day it picks, the night rebuilt from the saved games (the tally, who came in and who sat down

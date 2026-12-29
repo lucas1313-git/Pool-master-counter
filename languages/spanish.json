@@ -5486,10 +5486,12 @@
   "ctx.sitOut": "{{name}} sale",
   "ctx.takeBackWin": "Quitar la última victoria de {{name}}",
   "ctx.addWin": "Añadir una victoria a {{name}}",
-  "ctx.undo": "Deshacer",
   "ctx.rename": "Cambiar el nombre…",
   "ctx.nickname": "Apodo…",
   "ctx.nicknamePrompt": "Apodo de {{name}} - el marcador lo muestra en lugar del nombre (vacío: vuelve el nombre)",
   "ctx.playerPage": "La página de {{name}}",
-  "ctx.contact": "Correo y teléfono"
+  "ctx.contact": "Correo y teléfono",
+  "ctx.openPlayerPage": "Abrir la página de {{name}}",
+  "ctx.compareInHistory": "Comparar con {{other}} en el historial",
+  "ctx.copyLine": "Copiar esta línea"
 }

@@ -12502,11 +12502,13 @@
       isHiddenFeature: function (id) { return !featureShown(id); }
     });
     window.PMCContextMenu.register({ selector: "#scoreboard .player-panel.card-v2", kind: "card", build: cardContextMenu });
+    window.PMCContextMenu.register({ selector: "#leaderboard-list li.leaderboard-row", kind: "leaderboard_row", build: leaderboardRowContextMenu });
   }
   // a menu's items in the ☰ Menu's own shape (boardMenuSections): { id, icon, key + vars (or label), feature, change,
   // when, run } - the ones 🧩 Features hides, their when() says no to, or that change the game on a guest's device
   // (☁️ a player of an online session, a 📱 paired device - the ☰ Menu's notGuest) left out; separators as they are
-  // (the component drops the doubled and the trailing ones)
+  // (the component drops the doubled and the trailing ones); a label that starts with the item's own icon - a button's
+  // words reused, "📤 Share as PDF" - shows it once, as the menu's icon
   function ctxMenuItems(list) {
     var guest = document.body.classList.contains("network-guest-mode") || cloudViewOnly();
     return list.filter(function (it) {
@@ -12515,7 +12517,10 @@
       if (it.change && guest) return false;
       return !it.when || !!it.when();
     }).map(function (it) {
-      return it.separator ? { separator: true } : { id: it.id, icon: it.icon, label: it.label || T(it.key, it.vars), run: it.run };
+      if (it.separator) return { separator: true };
+      var label = it.label || T(it.key, it.vars);
+      if (it.icon && label.indexOf(it.icon) === 0) label = label.slice(it.icon.length).trim();
+      return { id: it.id, icon: it.icon, label: label, run: it.run };
     });
   }
   // 🖱️ A score card's menu (2026-12-29, from the right-click study the owner asked for - "if we use right click and 2
@@ -12551,7 +12556,7 @@
         when: function () { return racks && canFixScores() && !(teamId ? teamCardOnHill(teamId) : cardOnHill(player)); },
         run: function () { if (teamId) fixTeamAdd(teamId); else fixScoreAdd(player); } },
       { id: "ctx-card-fix-score", icon: "✏️", key: "menu.fixScore", feature: "fixScore", change: true, when: canFixScores, run: openFixScoreSheet },
-      { id: "ctx-card-undo", icon: "↩", key: "ctx.undo", change: true, when: function () { return !!(undoStack.length || lastTournamentWinSnapshot); }, run: boardUndo },
+      { id: "ctx-card-undo", icon: "↩", key: "undo.button", change: true, when: function () { return !!(undoStack.length || lastTournamentWinSnapshot); }, run: boardUndo },
       { separator: true },
       // (✏️ the name's own box on the card - a tap on the name does the same; not in 🌱 Basic, with the board's extras)
       { id: "ctx-card-rename", icon: "✏️", key: "ctx.rename", feature: "boardExtras", change: true,
@@ -12571,6 +12576,37 @@
       { id: "ctx-card-players", icon: "👥", key: "board.players", run: openPlayersSheet }
     );
     return { title: player ? name : members.map(function (p) { return boardNameFor(p.name); }).join(" & ") || teamSlotLabel(teamId), items: ctxMenuItems(items) };
+  }
+  // 🖱️ A Leaderboard row's menu (2026-12-29, the right-click study): what the row's ❓ and 📤 do, and what is a page
+  // away - 📊 their page (a team: each of its players'), ❓ why here, 🧗 how to climb, 📈 against the one just above
+  // on History, 📤 the PDF, 📋 the line copied, 🔢 the rating (not a Club's - that one is the server's), 📇 email &
+  // phone. The row is leaderboardRow's: its entry, rank and list ride on the li (_pmcLb).
+  function leaderboardRowContextMenu(li) {
+    var row = li._pmcLb;
+    if (!row) return null;
+    var entry = row.entry, rank = row.rank, entries = row.entries, team = !!entry.members;
+    var other = rank === 1 ? entries[1] : entries[rank - 2];
+    var pages = (team ? entry.members : [entry.name]).map(function (n) {
+      return { id: "ctx-lb-player-page", icon: "📊", key: "ctx.openPlayerPage", vars: { name: n }, feature: "stats", run: function () { openPlayerStatsPage(n); } };
+    });
+    return { title: entry.name, items: ctxMenuItems(pages.concat([
+      { id: "ctx-lb-explain", icon: "❓", key: "leaderboard.explainAria", vars: { name: entry.name }, run: function () { explainLeaderboardRow(entry, rank, entries); } },
+      { id: "ctx-lb-climb", icon: "🧗", key: "leaderboard.climbButton", run: function () { alertModal(explainLeaderboardClimb(entry, rank, entries)); } },
+      { id: "ctx-lb-compare", icon: "📈", key: "ctx.compareInHistory", vars: { other: other ? other.name : "" }, feature: "historyGraphs",
+        when: function () { return !team && !!other; }, run: function () { compareInHistory(entry.name, other.name); } },
+      { id: "ctx-lb-share", icon: "📤", key: "report.shareButton", run: function () { shareLeaderboardRow(entry, rank, entries); } },
+      { id: "ctx-lb-copy", icon: "📋", key: "ctx.copyLine", run: function () { copyReportToClipboard("#" + rank + " " + entry.name + " — " + leaderboardStatParts(entry, team).join(" • ")); } },
+      { id: "ctx-lb-rating", icon: "🔢", key: "common.editRatingFor", vars: { name: entry.name }, feature: "ratings", change: true,
+        when: function () { return !team && !entries.fromClub; }, run: function () { openRatingEditPopup(entry.name); } },
+      { id: "ctx-lb-contact", icon: "📇", key: "playerPage.contact", feature: "contacts", when: function () { return !team && contactSheetAllowed(); }, run: function () { openContactRowFor(entry.name); } }
+    ])) };
+  }
+  // 📈 two players side by side on History (a Leaderboard row's menu: this one and the one just above)
+  function compareInHistory(name, otherName) {
+    historyView = historyView || loadHistoryView() || historyDefaultView();
+    historyView.picked = [{ name: name, slot: 0 }, { name: otherName, slot: 1 }];
+    saveHistoryView();
+    openHistoryPage();
   }
   // 🏷️ a nickname typed in a box of its own (the card's menu) - what the roster row's box does (buildNicknameBox)
   function openNicknamePrompt(name) {
@@ -45726,11 +45762,33 @@
     return statParts;
   }
 
+  // ❓ why this one is here: #1 against #2, anyone else against the one just above - then 🧗 how they climb (alone on
+  // the board: straight to it). The row's ❓ and its menu.
+  function explainLeaderboardRow(entry, rank, entries) {
+    var other = rank === 1 ? entries[1] : entries[rank - 2];
+    if (!other) return alertModal(explainLeaderboardClimb(entry, rank, entries));
+    var higher = rank === 1 ? entry : other;
+    var lower = rank === 1 ? other : entry;
+    alertModalWithAction(explainLeaderboardRanking(higher, lower, entries.method), T("leaderboard.climbButton"), function () {
+      alertModalWithAction(explainLeaderboardClimb(entry, rank, entries), T("leaderboard.climbBack"), function () { explainLeaderboardRow(entry, rank, entries); });
+    });
+  }
+  // 📤 this one's report: read it, then share it as a PDF (the row's 📤 and its menu)
+  function shareLeaderboardRow(entry, rank, entries) {
+    var report = buildLeaderboardReport(entry, rank, entries);
+    alertModalWithAction(leaderboardReportPreview(report), T("report.shareButton"), function () {
+      shareLeaderboardReport(report);
+    });
+  }
   function leaderboardRow(entry, rank, entries) {
     var isTeamEntry = !!entry.members;
     var li = document.createElement("li");
     li.className = "leaderboard-row leaderboard-rank-" + rank;
     if (rank <= 2) li.classList.add("leaderboard-row-top");
+    // (🖱️ its menu - leaderboardRowContextMenu - reads these; a team's row takes the focus itself for Shift+F10 / the
+    // menu key, its name being words, not a button)
+    li._pmcLb = { entry: entry, rank: rank, entries: entries };
+    if (isTeamEntry) { li.tabIndex = 0; li.setAttribute("aria-haspopup", "menu"); }
 
     var rankEl = document.createElement("div");
     rankEl.className = "leaderboard-rank";
@@ -45746,7 +45804,7 @@
     // A team name has no stats page of its own to jump to, so it's
     // plain text there; a player name stays the existing clickable link.
     var nameEl = document.createElement(isTeamEntry ? "span" : "button");
-    if (!isTeamEntry) nameEl.type = "button";
+    if (!isTeamEntry) { nameEl.type = "button"; nameEl.setAttribute("aria-haspopup", "menu"); }
     nameEl.className = "leaderboard-name-btn";
     nameEl.textContent = entry.name;
     if (rank === 1) {
@@ -45774,20 +45832,12 @@
     // is directly above them in the list.
     // From there, 🧗: how this one climbs, and what put them here (alone on the board, straight
     // to it).
-    var comparisonOther = rank === 1 ? entries[1] : entries[rank - 2];
     var explainBtn = document.createElement("button");
     explainBtn.type = "button";
     explainBtn.className = "leaderboard-explain-btn";
     explainBtn.textContent = "❓";
     explainBtn.setAttribute("aria-label", T("leaderboard.explainAria", { name: entry.name }));
-    explainBtn.addEventListener("click", function openExplain() {
-      if (!comparisonOther) return alertModal(explainLeaderboardClimb(entry, rank, entries));
-      var higher = rank === 1 ? entry : comparisonOther;
-      var lower = rank === 1 ? comparisonOther : entry;
-      alertModalWithAction(explainLeaderboardRanking(higher, lower, entries.method), T("leaderboard.climbButton"), function () {
-        alertModalWithAction(explainLeaderboardClimb(entry, rank, entries), T("leaderboard.climbBack"), openExplain);
-      });
-    });
+    explainBtn.addEventListener("click", function () { explainLeaderboardRow(entry, rank, entries); });
     nameRow.appendChild(explainBtn);
     // 📤 this one's report: read it, then share it as a PDF
     var reportBtn = document.createElement("button");
@@ -45795,12 +45845,7 @@
     reportBtn.className = "leaderboard-explain-btn leaderboard-report-btn";
     reportBtn.textContent = "📤";
     reportBtn.setAttribute("aria-label", T("report.shareAria", { name: entry.name }));
-    reportBtn.addEventListener("click", function () {
-      var report = buildLeaderboardReport(entry, rank, entries);
-      alertModalWithAction(leaderboardReportPreview(report), T("report.shareButton"), function () {
-        shareLeaderboardReport(report);
-      });
-    });
+    reportBtn.addEventListener("click", function () { shareLeaderboardRow(entry, rank, entries); });
     nameRow.appendChild(reportBtn);
     body.appendChild(nameRow);
 
@@ -45866,6 +45911,7 @@
   function leaderboardEntriesShown(mode, period) {
     clubLbRobustness = null;
     var fromClub = mode === "players" && !LEADERBOARD_AS_OF ? clubLeaderboardEntries(period) : null;
+    if (fromClub) fromClub.fromClub = true; // (🖱️ a row's menu: no ✏️ rating - a Club's is the server's)
     return fromClub || leaderboardEntriesForView(mode, period);
   }
 

@@ -5486,10 +5486,12 @@
   "ctx.sitOut": "Uupo muna si {{name}}",
   "ctx.takeBackWin": "Bawiin ang huling panalo ni {{name}}",
   "ctx.addWin": "Dagdagan ng isang panalo si {{name}}",
-  "ctx.undo": "I-undo",
   "ctx.rename": "Palitan ang pangalan…",
   "ctx.nickname": "Palayaw…",
   "ctx.nicknamePrompt": "Palayaw ni {{name}} - ito ang ipapakita ng board sa halip na pangalan (walang laman: babalik ang pangalan)",
   "ctx.playerPage": "Pahina ni {{name}}",
-  "ctx.contact": "Email at telepono"
+  "ctx.contact": "Email at telepono",
+  "ctx.openPlayerPage": "Buksan ang pahina ni {{name}}",
+  "ctx.compareInHistory": "Ikumpara kay {{other}} sa History",
+  "ctx.copyLine": "Kopyahin ang linyang ito"
 }
