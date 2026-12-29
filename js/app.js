@@ -12483,7 +12483,25 @@
     });
   }
 
+  // 🖱️ The right-click / two-finger-tap menu (2026-12-28, the owner: "if we use right click and 2 finger, it should
+  // open a menu like all the apps do never do an action directly"): js/context-menu.js (window.PMCContextMenu) does
+  // the menu - the DOM, the gestures, the keyboard, the theme; what each menu holds is registered here, since every
+  // action it needs (openBenchSheet, fixScoreTakeBack, togglePlaying...) and T() live in this file. Labels go through
+  // T() as the menu opens (it's built afresh each time: a language change needs no refresh); items carrying a
+  // feature id are dropped when the feature is hidden (featureShown). Each open is counted once:
+  // context_menu_opened { kind, via } (docs/analytics-events.md). The menus themselves (the score card, the board,
+  // a player's row...) are registered below as they come.
+  function wireContextMenus() {
+    if (!window.PMCContextMenu) return;
+    window.PMCContextMenu.setOptions({
+      ariaMenuLabel: function () { return T("ctx.menuAria"); },
+      trackOpen: function (kind, via) { trackAction("context_menu_opened", { kind: kind, via: via }); },
+      isHiddenFeature: function (id) { return !featureShown(id); }
+    });
+  }
+
   function wireBoardHome() {
+    wireContextMenus();
     document.getElementById("btn-first-run-start").addEventListener("click", startFirstRun);
     // ✕: no game now - the page under it, as it was (and Escape, and a tap beside it - 2026-12-09, the review: Gérard
     // couldn't get out of it)
@@ -14664,6 +14682,11 @@
   document.addEventListener("contextmenu", function (e) {
     if (holdToScoreOn() && scoreHoldTarget(e.target)) e.preventDefault();
   });
+  // 🖱️ A second finger is never a hold (2026-12-28, the owner: "if we use right click and 2 finger, it should open a
+  // menu ... never do an action directly"): the hold is let go as the second finger lands, and again when
+  // js/context-menu.js says a two-finger tap happened (pmc:twofingertap - its menu opens, no click gets through)
+  document.addEventListener("touchstart", function (e) { if (e.touches.length >= 2) cancelScoreHold(); }, { capture: true, passive: true });
+  document.addEventListener("pmc:twofingertap", cancelScoreHold, true);
   var CELEBRATIONS_KEY = "poolMasterCounter.celebrations.v1";
   var lastTap = { at: 0, x: -1, y: -1 };
   document.addEventListener("pointerdown", function (e) {

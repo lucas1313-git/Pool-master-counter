@@ -12540,6 +12540,153 @@ a.board-topbar-btn {
   opacity: 0.8;
   white-space: normal;
 }
+/* ---- 🖱️ Context menu (2026-12-28, the owner: "if we use right click and 2 finger, it should open a menu like all
+   the apps do never do an action directly") - js/context-menu.js: one panel at the pointer (or under the focused
+   element), its fly-outs beside it. The theme's variables only, so every data-theme fits; rem sizes, so 🔠 A+ / A++
+   grow it; 44 px rows (the review's tap size). z-index 3000: over the sheets (.board-sheet-overlay) and the ⚙️
+   drop-down (1170). ---- */
+.pmc-ctx-panel {
+  position: fixed;
+  z-index: 3000;
+  box-sizing: border-box;
+  min-width: 220px;
+  max-width: min(360px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  color: var(--text);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  font-size: 1rem;
+  line-height: 1.25;
+  outline: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.pmc-ctx-panel.pmc-ctx-sub {
+  z-index: 3001;
+}
+.pmc-ctx-title {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.5rem 0.875rem 0.375rem;
+  color: var(--text-dim);
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+/* (a narrow screen's level in: the parent item as the way back) */
+button.pmc-ctx-back {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+button.pmc-ctx-back:hover,
+button.pmc-ctx-back:focus-visible {
+  background: var(--felt-light);
+  color: var(--plus-fg, var(--on-felt-light));
+  outline: none;
+}
+.pmc-ctx-panel hr[role="separator"] {
+  margin: 4px 8px;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+.pmc-ctx-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 2.75rem; /* (44 px; grows with 🔠 A+ / A++) */
+  padding: 0.625rem 0.875rem;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 1rem;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.pmc-ctx-item:hover,
+.pmc-ctx-item:focus-visible,
+.pmc-ctx-item:focus {
+  background: var(--felt-light);
+  color: var(--plus-fg, var(--on-felt-light));
+  outline: none;
+}
+.pmc-ctx-item.is-danger {
+  color: var(--danger);
+}
+.pmc-ctx-item.is-disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.pmc-ctx-item.is-disabled:hover,
+.pmc-ctx-item.is-disabled:focus {
+  background: transparent;
+  color: var(--text);
+}
+.pmc-ctx-check {
+  flex: 0 0 1.1em;
+  width: 1.1em;
+  color: var(--accent);
+  font-weight: 700;
+  text-align: center;
+}
+.pmc-ctx-item:focus .pmc-ctx-check,
+.pmc-ctx-item:hover .pmc-ctx-check {
+  color: inherit;
+}
+.pmc-ctx-icon {
+  flex: 0 0 1.4em;
+  width: 1.4em;
+  text-align: center;
+}
+.pmc-ctx-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+.pmc-ctx-label {
+  overflow-wrap: anywhere;
+}
+.pmc-ctx-hint {
+  color: var(--text-dim);
+  font-size: 0.82rem;
+}
+.pmc-ctx-item:hover .pmc-ctx-hint,
+.pmc-ctx-item:focus .pmc-ctx-hint {
+  color: inherit;
+  opacity: 0.85;
+}
+.pmc-ctx-arrow {
+  flex: 0 0 auto;
+  margin-left: auto;
+  color: var(--text-dim);
+}
+.pmc-ctx-item:hover .pmc-ctx-arrow,
+.pmc-ctx-item:focus .pmc-ctx-arrow {
+  color: inherit;
+}
+/* ---- end of the context menu ---- */
 .quick-settings-panel {
   position: absolute;
   top: calc(100% + 6px);

@@ -80,7 +80,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
-<link rel="stylesheet" href="css/style.css?v=20261228g">
+<link rel="stylesheet" href="css/style.css?v=20261229a">
 <script>
   // Applied synchronously, before the stylesheet paints, so a saved theme
   // never flashes the default look first.
@@ -541,7 +541,7 @@
         <label class="checkbox-row lrec-check"><input type="checkbox" id="lrec-sound"> <span data-i18n="lrec.sound">🎙️ Record sound too (what's said at the table - ask first)</span></label>
         <button type="button" id="btn-lrec-sign" class="btn btn-ghost lrec-sign" data-i18n="rec.printSign">🖨️ Print a "Camera in use" sign</button>
       </div>
-      <div class="lrec-stage"><video id="lrec-preview" class="hidden" playsinline muted autoplay></video></div>
+      <div class="lrec-stage" data-no-context-menu><video id="lrec-preview" class="hidden" playsinline muted autoplay></video></div>
       <div class="lrec-controls">
         <button type="button" id="btn-lrec-start" class="btn btn-primary lrec-big">● Start recording</button>
         <button type="button" id="btn-lrec-cue" class="btn recorder-cue-btn lrec-big" disabled>⭐ Cue</button>
@@ -553,7 +553,7 @@
           <span class="lrec-watch-name" id="lrec-watch-name"></span>
           <button type="button" class="btn btn-ghost lrec-watch-close" id="btn-lrec-watch-close" data-i18n-aria-label="common.close" aria-label="Close">×</button>
         </div>
-        <video id="lrec-player" class="hidden" controls playsinline></video>
+        <video id="lrec-player" class="hidden" controls playsinline data-no-context-menu></video>
         <!-- 🐢 slow motion, to look at a foul (js/local-recorder.js) -->
         <div class="lrec-speed hidden" id="lrec-speed">
           <span data-i18n="lrec.speed">🐢 Speed</span>
@@ -1114,7 +1114,7 @@
       </div>
       <p class="player-stats-note night3d-facts" id="night3d-facts"></p>
       <p class="player-stats-note hidden" id="night3d-empty" data-i18n="night3d.empty">No games on record yet - play a night and it shows here.</p>
-      <div id="night3d-map"></div>
+      <div id="night3d-map" data-no-context-menu></div>
       <div id="night3d-braid" class="hidden"></div>
     </div>
   </section>
@@ -3998,44 +3998,46 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
 
 <div id="day-report-print-view" class="hidden"></div>
 
-<script src="js/analytics.js?v=20261228g"></script>
-<script src="js/pairing.js?v=20261228g"></script>
-<script src="js/big-store.js?v=20261228g"></script>
-<script src="js/cloud-sync.js?v=20261228g"></script>
-<script src="js/mp4-clip.js?v=20261228g"></script>
-<script src="js/recording-consent.js?v=20261228g"></script>
-<script src="js/local-recorder.js?v=20261228g"></script>
-<script src="js/lib/pool-day.js?v=20261228g"></script>
-<script src="js/lib/race-math.js?v=20261228g"></script>
-<script src="js/lib/leaderboard-methods.js?v=20261228g"></script>
-<script src="js/lib/pdf-images.js?v=20261228g"></script>
-<script src="js/lib/history-charts.js?v=20261228g"></script>
-<script src="js/lib/handicaps.js?v=20261228g"></script>
-<script src="js/lib/brackets.js?v=20261228g"></script>
-<script src="js/lib/league.js?v=20261228g"></script>
-<script src="js/lib/events.js?v=20261228g"></script>
-<script src="js/lib/chips.js?v=20261228g"></script>
-<script src="js/lib/highlights.js?v=20261228g"></script>
-<script src="js/lib/score-bug.js?v=20261228g"></script>
-<script src="js/lib/payouts.js?v=20261228g"></script>
-<script src="js/lib/night-timeline.js?v=20261228g"></script>
-<script src="js/lib/day-races.js?v=20261228g"></script>
-<script src="js/night-map.js?v=20261228g"></script>
-<script src="js/night-braid.js?v=20261228g"></script>
-<script src="js/night-play.js?v=20261228g"></script>
+<script src="js/analytics.js?v=20261229a"></script>
+<script src="js/pairing.js?v=20261229a"></script>
+<script src="js/big-store.js?v=20261229a"></script>
+<script src="js/cloud-sync.js?v=20261229a"></script>
+<script src="js/mp4-clip.js?v=20261229a"></script>
+<script src="js/recording-consent.js?v=20261229a"></script>
+<script src="js/local-recorder.js?v=20261229a"></script>
+<script src="js/lib/pool-day.js?v=20261229a"></script>
+<script src="js/lib/race-math.js?v=20261229a"></script>
+<script src="js/lib/leaderboard-methods.js?v=20261229a"></script>
+<script src="js/lib/pdf-images.js?v=20261229a"></script>
+<script src="js/lib/history-charts.js?v=20261229a"></script>
+<script src="js/lib/handicaps.js?v=20261229a"></script>
+<script src="js/lib/brackets.js?v=20261229a"></script>
+<script src="js/lib/league.js?v=20261229a"></script>
+<script src="js/lib/events.js?v=20261229a"></script>
+<script src="js/lib/chips.js?v=20261229a"></script>
+<script src="js/lib/highlights.js?v=20261229a"></script>
+<script src="js/lib/score-bug.js?v=20261229a"></script>
+<script src="js/lib/payouts.js?v=20261229a"></script>
+<script src="js/lib/night-timeline.js?v=20261229a"></script>
+<script src="js/lib/day-races.js?v=20261229a"></script>
+<script src="js/night-map.js?v=20261229a"></script>
+<script src="js/night-braid.js?v=20261229a"></script>
+<script src="js/night-play.js?v=20261229a"></script>
 <script src="js/lib/name-lookalikes.js?v=20261209a8"></script>
-<script src="js/lib/address-book.js?v=20261228g"></script>
-<script src="js/lib/club-places.js?v=20261228g"></script>
-<script src="js/lib/fake-names.js?v=20261228g"></script>
+<script src="js/lib/address-book.js?v=20261229a"></script>
+<script src="js/lib/club-places.js?v=20261229a"></script>
+<script src="js/lib/fake-names.js?v=20261229a"></script>
 <script src="js/lib/rating.js?v=20261207rating1"></script>
-<script src="js/keys.js?v=20261228g"></script>
-<script src="js/app.js?v=20261228g"></script>
-<script src="js/camera-client.js?v=20261228g"></script>
-<script src="js/voice.js?v=20261228g"></script>
+<script src="js/keys.js?v=20261229a"></script>
+<!-- 🖱️ the right-click / two-finger-tap menu (js/app.js registers its menus - wireContextMenus) -->
+<script src="js/context-menu.js?v=20261229a"></script>
+<script src="js/app.js?v=20261229a"></script>
+<script src="js/camera-client.js?v=20261229a"></script>
+<script src="js/voice.js?v=20261229a"></script>
 <script>
   // The app opens with no network (sw.js, P21) - on http(s) only, not in the iOS app
   if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol) && !(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) {
-    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261228g").catch(function () {}); });
+    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261229a").catch(function () {}); });
   }
 </script>
 </body>
