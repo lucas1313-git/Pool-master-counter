@@ -5482,5 +5482,14 @@
   "gameSetup.sumSep": ", ",
   "gameSetup.sumGames": "({{games}})",
   "bk.keptOnline": "☁️ Nasa online database - {{club}}. Dagdag na kopya ang backup file.",
-  "ctx.menuAria": "Mga aksyon"
+  "ctx.menuAria": "Mga aksyon",
+  "ctx.sitOut": "Uupo muna si {{name}}",
+  "ctx.takeBackWin": "Bawiin ang huling panalo ni {{name}}",
+  "ctx.addWin": "Dagdagan ng isang panalo si {{name}}",
+  "ctx.undo": "I-undo",
+  "ctx.rename": "Palitan ang pangalan…",
+  "ctx.nickname": "Palayaw…",
+  "ctx.nicknamePrompt": "Palayaw ni {{name}} - ito ang ipapakita ng board sa halip na pangalan (walang laman: babalik ang pangalan)",
+  "ctx.playerPage": "Pahina ni {{name}}",
+  "ctx.contact": "Email at telepono"
 }

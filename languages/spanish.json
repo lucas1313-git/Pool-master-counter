@@ -5482,5 +5482,14 @@
   "gameSetup.sumSep": ", ",
   "gameSetup.sumGames": "({{games}})",
   "bk.keptOnline": "☁️ Guardado en la base de datos en línea - {{club}}. Un archivo de copia es una copia más.",
-  "ctx.menuAria": "Acciones"
+  "ctx.menuAria": "Acciones",
+  "ctx.sitOut": "{{name}} sale",
+  "ctx.takeBackWin": "Quitar la última victoria de {{name}}",
+  "ctx.addWin": "Añadir una victoria a {{name}}",
+  "ctx.undo": "Deshacer",
+  "ctx.rename": "Cambiar el nombre…",
+  "ctx.nickname": "Apodo…",
+  "ctx.nicknamePrompt": "Apodo de {{name}} - el marcador lo muestra en lugar del nombre (vacío: vuelve el nombre)",
+  "ctx.playerPage": "La página de {{name}}",
+  "ctx.contact": "Correo y teléfono"
 }

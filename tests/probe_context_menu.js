@@ -77,8 +77,10 @@ function board(game) {
       await page.evaluate(() => {
         window.__ran = ""; window.__hit = null; window.__cm = null;
         window.addEventListener("contextmenu", (e) => { window.__cm = e.defaultPrevented; });
+        // (priority 10: over the app's own card menu - cardContextMenu, tests/probe_context_card.js - this file tests
+        // the component, with a menu of its own)
         PMCContextMenu.register({
-          selector: "#scoreboard .player-panel", kind: "card",
+          selector: "#scoreboard .player-panel", kind: "card", priority: 10,
           build: (target, hit) => {
             window.__hit = { x: hit.x, y: hit.y, via: hit.via, touches: (hit.touches || []).length, el: hit.element && hit.element.className };
             return { title: "Test card", items: [

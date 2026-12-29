@@ -5482,5 +5482,14 @@
   "gameSetup.sumSep": "，",
   "gameSetup.sumGames": "（{{games}}）",
   "bk.keptOnline": "☁️ 已經存喺網上資料庫 - {{club}}。備份檔案係多一份副本。",
-  "ctx.menuAria": "操作"
+  "ctx.menuAria": "操作",
+  "ctx.sitOut": "{{name}} 落場",
+  "ctx.takeBackWin": "收返 {{name}} 上一局贏",
+  "ctx.addWin": "幫 {{name}} 加一局贏",
+  "ctx.undo": "撤銷",
+  "ctx.rename": "改名…",
+  "ctx.nickname": "花名…",
+  "ctx.nicknamePrompt": "{{name}} 嘅花名 - 分數板會顯示佢代替個名（留空：顯示返個名）",
+  "ctx.playerPage": "{{name}} 嘅頁面",
+  "ctx.contact": "電郵同電話"
 }

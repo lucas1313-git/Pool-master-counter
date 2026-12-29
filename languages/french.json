@@ -5482,5 +5482,14 @@
   "gameSetup.sumSep": ", ",
   "gameSetup.sumGames": "({{games}})",
   "bk.keptOnline": "☁️ Gardé dans la base de données en ligne - {{club}}. Un fichier de sauvegarde est une copie de plus.",
-  "ctx.menuAria": "Actions"
+  "ctx.menuAria": "Actions",
+  "ctx.sitOut": "{{name}} sort",
+  "ctx.takeBackWin": "Retirer la dernière victoire de {{name}}",
+  "ctx.addWin": "Ajouter une victoire à {{name}}",
+  "ctx.undo": "Annuler",
+  "ctx.rename": "Renommer…",
+  "ctx.nickname": "Surnom…",
+  "ctx.nicknamePrompt": "Surnom de {{name}} - le tableau l'affiche à la place du nom (vide : le nom revient)",
+  "ctx.playerPage": "La page de {{name}}",
+  "ctx.contact": "Courriel et téléphone"
 }

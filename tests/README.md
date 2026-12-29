@@ -890,6 +890,15 @@ Not part of the app - helpers for testing and for running this machine's own cop
   contextmenu right after the tap adds no second menu; two contextmenu events: one menu; every theme's --bg-panel;
   🔠 A++ taller items; 📊 context_menu_opened { kind, via } and click_ctx_test_one. Its own file server on 4360:
   `node tests/probe_context_menu.js [shots]`.
+- **probe_context_card.js** — 🖱️ a score card's menu (2026-12-29, js/app.js cardContextMenu): Ann and Bob in 8-Ball,
+  Cid waiting, Ann one win up - a laptop's right click on Ann's card opens her menu (⇄ Switch Player, − take back, ＋
+  add a win, ✏️ Fix a score, ✏️ Rename, 🏷️ Nickname, 📊 her page, 🔢 her rating, 📇 email & phone, ↕️ Arrange, 👥
+  Players, in that order) and changes nothing; ⇄ opens "who plays instead"; Bob's has no −; Escape gives the focus back
+  to the number; Shift+F10 on the number and the ContextMenu key on ⇄ (aria-haspopup="menu") open it there; 🏷️ sets a
+  nickname the card shows; ↩ Undo after a rack; a guest's device: 📊, 📇 and 👥 only; a phone's two-finger tap on
+  Bob's + opens his menu at the midpoint with no rack and no hold toast (one finger still gets the toast), a finger on
+  each card opens the board's menu (a stand-in) instead; 🍺 the bar board the same; 🌱 Basic: ⇄ − ＋ ✏️ 👥 only; a team
+  card: ⇄ and 📊 for each of its players. Its own file server on 4361: `node tests/probe_context_card.js [shots]`.
 - **probe_night_3d.js** — 🧊 The night in 3D (☰ Menu › Day Report): no games - the panel says so;
   then a night played here (three players at 8-Ball, Winner Stays bringing the next one in): the
   day it picks, the night rebuilt from the saved games (the tally, who came in and who sat down

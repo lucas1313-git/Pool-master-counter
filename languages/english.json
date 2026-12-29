@@ -5482,5 +5482,14 @@
   "gameSetup.sumSep": ", ",
   "gameSetup.sumGames": "({{games}})",
   "bk.keptOnline": "☁️ Kept in the online database - {{club}}. A backup file is one more copy.",
-  "ctx.menuAria": "Actions"
+  "ctx.menuAria": "Actions",
+  "ctx.sitOut": "{{name}} sits out",
+  "ctx.takeBackWin": "Take back {{name}}'s last win",
+  "ctx.addWin": "Add a win for {{name}}",
+  "ctx.undo": "Undo",
+  "ctx.rename": "Rename…",
+  "ctx.nickname": "Nickname…",
+  "ctx.nicknamePrompt": "{{name}}'s nickname - the board shows it instead of the name (empty: the name again)",
+  "ctx.playerPage": "{{name}}'s page",
+  "ctx.contact": "Email & phone"
 }

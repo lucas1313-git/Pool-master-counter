@@ -7415,6 +7415,7 @@
     swapWords.textContent = T("bench.switchPlayer");
     swap.appendChild(swapWords);
     swap.setAttribute("aria-label", T("bench.swapAria", { name: player.name }));
+    swap.setAttribute("aria-haspopup", "menu"); // (🖱️ the card's menu: Shift+F10 or the menu key - cardContextMenu)
     swap.title = T("bench.swapAria", { name: player.name });
     swap.addEventListener("click", function (e) {
       e.stopPropagation();
@@ -7452,6 +7453,7 @@
     value.type = "button";
     value.className = "stat-value keypad-select-trigger";
     value.setAttribute("aria-pressed", keypadSelectedPlayerId === player.id ? "true" : "false");
+    value.setAttribute("aria-haspopup", "menu"); // (🖱️ the card's menu from the keyboard, as on ⇄)
     value.addEventListener("click", function (e) {
       // (🍺 the bar board: the number scores nothing - its + does)
       if (barMode && state.currentGame.unit === "rack") return;
@@ -7634,6 +7636,7 @@
         var swapBtn = document.createElement("button");
         swapBtn.type = "button";
         swapBtn.className = "team-swap-btn";
+        swapBtn.setAttribute("aria-haspopup", "menu"); // (🖱️ the team card's menu from the keyboard)
         swapBtn.dataset.playerId = p.id;
         swapBtn.textContent = "⇄ " + p.name; // (whole - "⇄ Big Ed", not "⇄ Big": C5)
         swapBtn.setAttribute("aria-label", T("teams.swapAria", { name: p.name }));
@@ -12498,6 +12501,101 @@
       trackOpen: function (kind, via) { trackAction("context_menu_opened", { kind: kind, via: via }); },
       isHiddenFeature: function (id) { return !featureShown(id); }
     });
+    window.PMCContextMenu.register({ selector: "#scoreboard .player-panel.card-v2", kind: "card", build: cardContextMenu });
+  }
+  // a menu's items in the ☰ Menu's own shape (boardMenuSections): { id, icon, key + vars (or label), feature, change,
+  // when, run } - the ones 🧩 Features hides, their when() says no to, or that change the game on a guest's device
+  // (☁️ a player of an online session, a 📱 paired device - the ☰ Menu's notGuest) left out; separators as they are
+  // (the component drops the doubled and the trailing ones)
+  function ctxMenuItems(list) {
+    var guest = document.body.classList.contains("network-guest-mode") || cloudViewOnly();
+    return list.filter(function (it) {
+      if (it.separator) return true;
+      if (it.feature && !featureShown(it.feature)) return false;
+      if (it.change && guest) return false;
+      return !it.when || !!it.when();
+    }).map(function (it) {
+      return it.separator ? { separator: true } : { id: it.id, icon: it.icon, label: it.label || T(it.key, it.vars), run: it.run };
+    });
+  }
+  // 🖱️ A score card's menu (2026-12-29, from the right-click study the owner asked for - "if we use right click and 2
+  // finger, it should open a menu like all the apps do never do an action directly"): what the card's own buttons do,
+  // and what is otherwise a sheet or a page away - ⇄ who plays instead, sits out, − / ＋ a win (✏️ Fix a score's rows),
+  // ↩, then the player: their name, nickname, page, rating, email and phone, then the board's ↕️ and 👥. A team card:
+  // ⇄ and 📊 once for each of its players. A two-finger tap with a finger on each of two cards isn't this card's: the
+  // board's menu (null - the next registration is tried).
+  function cardContextMenu(panel, hit) {
+    var onCard = function (t) { return t.element && t.element.closest && t.element.closest("#scoreboard .player-panel.card-v2"); };
+    if (hit.touches && (onCard(hit.touches[0]) !== panel || onCard(hit.touches[1]) !== panel)) return null;
+    var teamId = panel.dataset.teamId || "";
+    var player = teamId ? null : getPlayer(panel.dataset.playerId);
+    if (!teamId && !player) return null;
+    var members = teamId ? teamMembersLive(teamId) : [player];
+    var racks = !quickCounterMode && state.currentGame.unit === "rack";
+    var name = player ? boardNameFor(player.name) : "";
+    var each = function (make) { return members.map(make); };
+    var items = [];
+    // ⇄ who plays instead (a team: one row for each of its players)
+    if (player) items.push({ id: "ctx-card-switch", icon: "⇄", key: "bench.switchPlayer", change: true, run: function () { openBenchSheet(player.id); } });
+    else items = items.concat(each(function (p) { return { id: "ctx-card-switch", icon: "⇄", label: boardNameFor(p.name), change: true, run: function () { openBenchSheet(p.id); } }; }));
+    items.push(
+      // (the bench sheet's own rule: never below two at the table, and with Winner Stays the line decides)
+      { id: "ctx-card-sit-out", icon: "🪑", key: "ctx.sitOut", vars: { name: name }, change: true,
+        when: function () { return !!player && activePlayers().length > 2 && !state.currentGame.queueEnabled; }, run: function () { togglePlaying(player.id); } },
+      // (✏️ Fix a score's − and ＋, for this card - its confirm, its "who lost?"; a rack that would win the race is
+      // given on the board instead, so ＋ isn't offered on the hill)
+      { id: "ctx-card-take-back", icon: "−", key: "ctx.takeBackWin", vars: { name: teamId ? fixTeamName(teamId) : name }, feature: "fixScore", change: true,
+        when: function () { return racks && canFixScores() && (teamId ? fixTeamWins(teamId) : state.playerWins[player.id] || 0) > 0; },
+        run: function () { if (teamId) fixTeamTakeBack(teamId); else fixScoreTakeBack(player); } },
+      { id: "ctx-card-add-win", icon: "＋", key: "ctx.addWin", vars: { name: teamId ? fixTeamName(teamId) : name }, feature: "fixScore", change: true,
+        when: function () { return racks && canFixScores() && !(teamId ? teamCardOnHill(teamId) : cardOnHill(player)); },
+        run: function () { if (teamId) fixTeamAdd(teamId); else fixScoreAdd(player); } },
+      { id: "ctx-card-fix-score", icon: "✏️", key: "menu.fixScore", feature: "fixScore", change: true, when: canFixScores, run: openFixScoreSheet },
+      { id: "ctx-card-undo", icon: "↩", key: "ctx.undo", change: true, when: function () { return !!(undoStack.length || lastTournamentWinSnapshot); }, run: boardUndo },
+      { separator: true },
+      // (✏️ the name's own box on the card - a tap on the name does the same; not in 🌱 Basic, with the board's extras)
+      { id: "ctx-card-rename", icon: "✏️", key: "ctx.rename", feature: "boardExtras", change: true,
+        when: function () { return !!player && boardNameEditable(); }, run: function () { var el = panel.isConnected ? panel : document.querySelector('#scoreboard .player-panel.card-v2[data-player-id="' + player.id + '"]'); if (el) startBoardNameEdit(el.querySelector(".player-name"), player); } },
+      { id: "ctx-card-nickname", icon: "🏷️", key: "ctx.nickname", feature: "contacts", change: true, when: function () { return !!player; }, run: function () { openNicknamePrompt(player.name); } }
+    );
+    // 📊 their page (a team: each player's)
+    items = items.concat(each(function (p) {
+      return { id: "ctx-card-player-page", icon: "📊", key: "ctx.playerPage", vars: { name: boardNameFor(p.name) },
+        when: function () { return featureShown("stats") || featureShown("leaderboard"); }, run: function () { openPlayerStatsPage(p.name); } };
+    }));
+    items.push(
+      { id: "ctx-card-rating", icon: "🔢", key: "common.editRatingFor", vars: { name: name }, feature: "ratings", change: true, when: function () { return !!player; }, run: function () { openRatingEditPopup(player.name); } },
+      { id: "ctx-card-contact", icon: "📇", key: "ctx.contact", feature: "contacts", when: function () { return !!player && contactSheetAllowed(); }, run: function () { openContactRowFor(player.name); } },
+      { separator: true },
+      { id: "ctx-card-arrange", icon: "↕️", key: "menu.arrange", feature: "boardExtras", change: true, when: function () { return !boardArrangeMode && activePlayers().length > 1; }, run: function () { setArrangeMode(true); } },
+      { id: "ctx-card-players", icon: "👥", key: "board.players", run: openPlayersSheet }
+    );
+    return { title: player ? name : members.map(function (p) { return boardNameFor(p.name); }).join(" & ") || teamSlotLabel(teamId), items: ctxMenuItems(items) };
+  }
+  // 🏷️ a nickname typed in a box of its own (the card's menu) - what the roster row's box does (buildNicknameBox)
+  function openNicknamePrompt(name) {
+    var before = getPlayerContact(name).nickname || "";
+    promptModal(T("ctx.nicknamePrompt", { name: name }), before, function (value) {
+      setNicknameTyped(name, value);
+      renderAll();
+    });
+  }
+  // (a new nickname is what the board shows: the default; emptied, the name is back)
+  function setNicknameTyped(name, value) {
+    var typed = String(value || "").trim().replace(/\s+/g, " ");
+    var had = getPlayerContact(name).nickname || "";
+    setPlayerContact(name, typed && typed !== had ? { nickname: typed, showName: false } : { nickname: typed });
+  }
+  // 📇 a player's email and phone: their row on the Contact Sheet, its first box ready (a player's page, a card's menu)
+  function openContactRowFor(name) {
+    openContactSheetPage();
+    var row = [].filter.call(document.querySelectorAll("#view-contact-sheet .contact-sheet-row, .contact-sheet-row"), function (li) { return li.dataset.name === name; })[0];
+    if (row) {
+      row.scrollIntoView({ block: "center" });
+      flashDataChanged(row);
+      var field = row.querySelector('input[type="email"], input[type="tel"], input:not([type="checkbox"])');
+      if (field) try { field.focus({ preventScroll: true }); } catch (e) {}
+    }
   }
 
   function wireBoardHome() {
@@ -12535,15 +12633,7 @@
     document.getElementById("board-tips").addEventListener("click", function (e) { if (e.target.id === "board-tips") closeBoardTips(); });
     // 📇 on a player's page: their email and phone, on the Contact Sheet
     document.getElementById("btn-player-page-contact").addEventListener("click", function () {
-      var name = currentStatsPlayerName;
-      openContactSheetPage();
-      var row = [].filter.call(document.querySelectorAll("#view-contact-sheet .contact-sheet-row, .contact-sheet-row"), function (li) { return li.dataset.name === name; })[0];
-      if (row) {
-        row.scrollIntoView({ block: "center" });
-        flashDataChanged(row);
-        var field = row.querySelector('input[type="email"], input[type="tel"], input:not([type="checkbox"])');
-        if (field) try { field.focus({ preventScroll: true }); } catch (e) {}
-      }
+      openContactRowFor(currentStatsPlayerName);
     });
     Array.prototype.forEach.call(document.querySelectorAll('input[name="sound-level"]'), function (r) {
       r.addEventListener("change", function () {
@@ -26913,9 +27003,7 @@
     input.setAttribute("autocapitalize", "words");
     input.autocomplete = "off";
     input.addEventListener("change", function () {
-      var typed = input.value.trim().replace(/\s+/g, " ");
-      // (a new nickname is what the board shows: the default)
-      setPlayerContact(name, typed && typed !== contact.nickname ? { nickname: typed, showName: false } : { nickname: typed });
+      setNicknameTyped(name, input.value);
       onChange();
     });
     box.appendChild(input);
