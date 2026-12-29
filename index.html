@@ -537,7 +537,7 @@
         <label class="checkbox-row lrec-check"><input type="checkbox" id="lrec-sound"> <span data-i18n="lrec.sound">🎙️ Record sound too (what's said at the table - ask first)</span></label>
         <button type="button" id="btn-lrec-sign" class="btn btn-ghost lrec-sign" data-i18n="rec.printSign">🖨️ Print a "Camera in use" sign</button>
       </div>
-      <div class="lrec-stage"><video id="lrec-preview" class="hidden" playsinline muted autoplay></video></div>
+      <div class="lrec-stage" data-no-context-menu><video id="lrec-preview" class="hidden" playsinline muted autoplay></video></div>
       <div class="lrec-controls">
         <button type="button" id="btn-lrec-start" class="btn btn-primary lrec-big">● Start recording</button>
         <button type="button" id="btn-lrec-cue" class="btn recorder-cue-btn lrec-big" disabled>⭐ Cue</button>
@@ -549,7 +549,7 @@
           <span class="lrec-watch-name" id="lrec-watch-name"></span>
           <button type="button" class="btn btn-ghost lrec-watch-close" id="btn-lrec-watch-close" data-i18n-aria-label="common.close" aria-label="Close">×</button>
         </div>
-        <video id="lrec-player" class="hidden" controls playsinline></video>
+        <video id="lrec-player" class="hidden" controls playsinline data-no-context-menu></video>
         <!-- 🐢 slow motion, to look at a foul (js/local-recorder.js) -->
         <div class="lrec-speed hidden" id="lrec-speed">
           <span data-i18n="lrec.speed">🐢 Speed</span>
@@ -1110,7 +1110,7 @@
       </div>
       <p class="player-stats-note night3d-facts" id="night3d-facts"></p>
       <p class="player-stats-note hidden" id="night3d-empty" data-i18n="night3d.empty">No games on record yet - play a night and it shows here.</p>
-      <div id="night3d-map"></div>
+      <div id="night3d-map" data-no-context-menu></div>
       <div id="night3d-braid" class="hidden"></div>
     </div>
   </section>
@@ -4010,6 +4010,8 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
 <script src="js/lib/club-places.js?v=20261228g"></script>
 <script src="js/lib/fake-names.js?v=20261228g"></script>
 <script src="js/lib/rating.js?v=20261207rating1"></script>
+<!-- 🖱️ the right-click / two-finger-tap menu (js/app.js registers its menus - wireContextMenus) -->
+<script src="js/context-menu.js?v=20261228g"></script>
 <script src="js/app.js?v=20261228g"></script>
 <script src="js/camera-client.js?v=20261228g"></script>
 <script src="js/voice.js?v=20261228g"></script>

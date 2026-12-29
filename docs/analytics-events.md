@@ -271,6 +271,7 @@ No email, user id or account id in any of them.
 | `click_<id>` | a button, link, tab or menu item with an id or menu key is used: `click_` and its id without `btn-` (e.g. `click_board_menu`, `click_usage_codes`), or `click_menu_` and its menu key (`click_menu_new_game`) | `control` (its id, or `menu:` and its key), `area` (the panel, page or sheet round it), `opening` (a toggle: `yes` - opening, `no` - closing) |
 | `ui_click` | the same for controls the code makes without an id (chips, rows - numbered ids too) | `control` (`<class>@<area>`, `words:<key>` or `radio:<name>`), `area`, `opening` |
 | `setting_change` | a checkbox, a choice or a slider changes | `control`, `area`, `choice` (only a code: `on`/`off`, a theme, a language, a game, a number) |
+| `context_menu_opened` | 🖱️ the right-click / two-finger-tap menu opens (js/context-menu.js; an item picked is a `click_<id>` of its own - `click_ctx_card_switch`) | `kind` (what it opened on: `card`, `board`, `player_row`, `recent_game`, `next_up`, `win_banner`, `undo`, `rotation`, `game`, `end_night`, `clock`), `via` (`mouse` - a right click or a trackpad's two-finger click, `touch` - a two-finger tap, `keyboard` - Shift+F10 or the menu key) |
 
 ## Why there were two page views, and what fixed it
 
@@ -580,6 +581,7 @@ own parameters (`commonParams` go with every event); `click_<id>` is a family of
     { "event": "click_<id>", "pattern": "^click_[a-z0-9_]{1,34}$", "params": ["control", "area", "opening"] },
     { "event": "ui_click", "params": ["control", "area", "opening"] },
     { "event": "setting_change", "params": ["control", "area", "choice"] },
+    { "event": "context_menu_opened", "params": ["kind", "via"] },
     { "event": "app_used", "params": ["use_kind", "new_user", "use_day", "game_type", "race_target", "via"] }
   ],
   "dimensions": [

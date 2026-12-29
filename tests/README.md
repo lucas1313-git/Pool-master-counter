@@ -879,6 +879,17 @@ Not part of the app - helpers for testing and for running this machine's own cop
   or slid away: nothing, Enter on the + still scores; a points game keeps its quick taps; the 🍺 bar board the
   same on the card and on the number; a bigger screen with a mouse: clicks as before on the usual board, a
   half-second press on the bar board. Its own file server on 5233: `node tests/probe_hold_to_score.js [shots]`.
+- **probe_context_menu.js** — 🖱️ the right-click / two-finger-tap menu (2026-12-28, "if we use right click and 2 finger,
+  it should open a menu like all the apps do never do an action directly"), js/context-menu.js with a test menu the
+  probe registers on the score cards: a laptop's right click opens #pmc-context-menu (role=menu, three items, the
+  browser's menu prevented) at the pointer and inside the viewport, flipped at a card's bottom-right corner; focus on
+  the first item, ArrowDown, Enter runs and closes with focus back where it was, Escape and a click outside close with
+  nothing run; the players sheet's box and selected text keep the browser's menu; Shift+F10 and the ContextMenu key
+  open it under the focused number; a phone's two-finger tap opens it at the midpoint with no hold-to-score, no win
+  and no click on the +, while a late second finger, two fingers moved 30 px or one finger open nothing and a
+  contextmenu right after the tap adds no second menu; two contextmenu events: one menu; every theme's --bg-panel;
+  🔠 A++ taller items; 📊 context_menu_opened { kind, via } and click_ctx_test_one. Its own file server on 4360:
+  `node tests/probe_context_menu.js [shots]`.
 - **probe_night_3d.js** — 🧊 The night in 3D (☰ Menu › Day Report): no games - the panel says so;
   then a night played here (three players at 8-Ball, Winner Stays bringing the next one in): the
   day it picks, the night rebuilt from the saved games (the tally, who came in and who sat down

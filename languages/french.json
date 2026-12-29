@@ -5426,5 +5426,6 @@
   "gameSetup.sumGameToUnit": "{{game}} à {{target}} {{unit}}",
   "gameSetup.sumSep": ", ",
   "gameSetup.sumGames": "({{games}})",
-  "bk.keptOnline": "☁️ Gardé dans la base de données en ligne - {{club}}. Un fichier de sauvegarde est une copie de plus."
+  "bk.keptOnline": "☁️ Gardé dans la base de données en ligne - {{club}}. Un fichier de sauvegarde est une copie de plus.",
+  "ctx.menuAria": "Actions"
 }

@@ -5426,5 +5426,6 @@
   "gameSetup.sumGameToUnit": "{{game}} 打到 {{target}} {{unit}}",
   "gameSetup.sumSep": "，",
   "gameSetup.sumGames": "（{{games}}）",
-  "bk.keptOnline": "☁️ 已經存喺網上資料庫 - {{club}}。備份檔案係多一份副本。"
+  "bk.keptOnline": "☁️ 已經存喺網上資料庫 - {{club}}。備份檔案係多一份副本。",
+  "ctx.menuAria": "操作"
 }
