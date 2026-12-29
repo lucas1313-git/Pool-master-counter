@@ -326,9 +326,12 @@ and a Google tag on Initialization. To take the new events:
 `new_user`, `use_day` in the GA4 event tag's **Event Parameters** (35 now), and `user_ref`, `user_type`,
 `use_days`, `first_use_month` in its **User Properties** (6 now: `js/analytics.js` pushes them to the dataLayer -
 with Tag Manager's start, and again as they change - so every hit after carries them). The trigger already takes
-`app_used`. `docs/gtm/pool-master-counter-gtm-import.json` has all of it: Admin › Import Container, Merge, Rename
-conflicting tags, triggers and variables; Preview (play a rack: `app_used` with `use_kind` `single_game`, the
-user properties on it); then Submit.
+`app_used`. `docs/gtm/pool-master-counter-gtm-import.json` has all of it: Admin › Import Container, Merge,
+**Overwrite** conflicting tags, triggers and variables (Rename would keep the old GA4 event tag beside the new one
+and send every event twice) - the preview reads 7 Added, 1 Modified (the GA4 event tag), 0 Deleted; then Submit.
+**Published 2026-12-28 4:28 PM** (version 4); the served gtm.js carries all 7 names. The 7 custom dimensions below
+are made in GA4 the same day. `app_used` can only be starred as a key event once GA4 lists it under Admin › Events
+› Recent events.
 
 ## GA4 (G-NJD8BS0WKW): what to set up
 
