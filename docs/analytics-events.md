@@ -345,7 +345,14 @@ name, Winner fake name, Loser fake name, Opponents fake names, Winners fake name
 **2026-12-28 - 🎱 Games played (version 6):** 1 more Data Layer Variable, `games_played`, in the GA4 event tag's
 Event Parameters (41 now), and the custom metric **Games played** (standard) in GA4 - on the Home page's card, so
 it says whether anyone has used the app for a game (the owner: "I need to have in the home page the stats if
-anyone had used the app for a game").
+anyone had used the app for a game"). **Published 2026-12-28 7:11 PM**; the metric made the same day, and the Home
+page's card set to Active users · Games played · New users · Key events (each figure's ▾ picks it; GA4 keeps it).
+
+**Saved exploration (2026-12-28): "Who beat whom, wins and real use"** (Explore), Last 28 days, three tabs - *Who
+beat whom* (rows Winner fake name, columns Loser fake name, Event count, Event name = `match_result`), *Wins and
+losses* (rows Player fake name, columns Event name, Event name matches `player_win|player_loss`), *What it's used
+for* (rows Use, columns New user, Event count and Total users, Event name matches `app_used`). Games sent before
+the fake names show as "(not set)".
 
 ## GA4 (G-NJD8BS0WKW): what to set up
 
