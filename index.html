@@ -119,7 +119,7 @@
 
 <div id="app">
   <!-- on the full page (🔍 Show All / a menu item): straight back to the board -->
-  <button type="button" id="btn-back-to-board" class="back-to-board-btn" data-i18n="board.backToBoard">🎱 Back to the board</button>
+  <button type="button" id="btn-back-to-board" data-kb="board" class="back-to-board-btn" data-i18n="board.backToBoard">🎱 Back to the board</button>
 
   <header class="app-header">
     <div class="brand">
@@ -153,24 +153,24 @@
          under that, a mega section also called ... After the Game"): the menu, the score cards, 🎱 Play settings,
          🏁 After the game. Each part's bar folds it - a tap, or a swipe across it (js/app.js wirePageZones); what
          belongs to a part carries data-zone -->
-    <button type="button" class="zone-bar" id="btn-zone-menu" data-zone-bar="menu" aria-expanded="true">
+    <button type="button" class="zone-bar" id="btn-zone-menu" data-kb="zoneMenu" data-zone-bar="menu" aria-expanded="true">
       <span class="zone-bar-text"><span class="zone-bar-title" data-i18n="zone.menu">☰ Menu</span><span class="zone-bar-summary" data-i18n="zone.menuSummary">New game, events, stats, people, theme and language</span></span>
       <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
     </button>
     <div class="header-nav-row" data-zone="menu">
       <div class="header-nav-line">
         <div class="header-nav-group" id="header-group-start">
-          <button type="button" id="btn-quick-game" class="btn btn-primary all-players-nav-btn quick-game-btn" data-i18n="header.quickGame">▶️ New game</button>
+          <button type="button" id="btn-quick-game" data-kb="newGame" class="btn btn-primary all-players-nav-btn quick-game-btn" data-i18n="header.quickGame">▶️ New game</button>
           <button type="button" id="btn-test-onboarding" data-feature="contacts" class="btn btn-ghost all-players-nav-btn" data-i18n="header.welcomeNewPlayer">👋 Welcome New Player</button>
           <button type="button" id="btn-open-wizard" data-feature="wizard" class="btn btn-ghost all-players-nav-btn" data-i18n="header.startWizard">🧙 Game Setup Wizard</button>
         </div>
         <div class="header-nav-group" id="header-group-events" data-feature-any="tournaments leagues multiTables">
-          <button type="button" id="btn-open-tournament" data-feature="tournaments" class="btn btn-ghost all-players-nav-btn" data-i18n="header.tournament">🏆 Tournament</button>
-          <button type="button" id="btn-open-league" data-feature="leagues" class="btn btn-ghost all-players-nav-btn" data-i18n="header.league">🏆 League</button>
+          <button type="button" id="btn-open-tournament" data-kb="tournament" data-feature="tournaments" class="btn btn-ghost all-players-nav-btn" data-i18n="header.tournament">🏆 Tournament</button>
+          <button type="button" id="btn-open-league" data-kb="league" data-feature="leagues" class="btn btn-ghost all-players-nav-btn" data-i18n="header.league">🏆 League</button>
           <button type="button" id="btn-open-group-session" data-feature="multiTables" class="btn btn-ghost all-players-nav-btn" data-i18n="header.groupSession">🎯 Multi Tables</button>
         </div>
         <div class="header-nav-group" id="header-group-stats" data-feature-any="leaderboard stats">
-          <button type="button" id="btn-open-leaderboard" data-feature="leaderboard" class="btn btn-ghost all-players-nav-btn" data-i18n="header.leaderboard">🏆 Leaderboard</button>
+          <button type="button" id="btn-open-leaderboard" data-kb="leaderboard" data-feature="leaderboard" class="btn btn-ghost all-players-nav-btn" data-i18n="header.leaderboard">🏆 Leaderboard</button>
           <button type="button" id="btn-open-global-stats" data-feature="stats" class="btn btn-ghost all-players-nav-btn" data-i18n="header.globalStats">📊 All Players Stats</button>
         </div>
       </div>
@@ -179,7 +179,7 @@
           <button type="button" id="btn-open-contact-sheet" data-feature="contacts" class="btn btn-ghost all-players-nav-btn" data-i18n="header.contactSheet">📇 Contact Sheet</button>
           <button type="button" id="btn-open-camera-wizard-header" data-feature="camera" class="btn btn-ghost all-players-nav-btn" data-i18n="cameraWizard.openButton">📷 Set Up Camera</button>
           <button type="button" id="btn-open-recorder" data-feature="recording" class="btn btn-ghost all-players-nav-btn" data-i18n="header.record">🎬 Record</button>
-          <button type="button" id="btn-open-help" class="btn btn-ghost all-players-nav-btn" data-i18n="header.help">❓ Help</button>
+          <button type="button" id="btn-open-help" data-kb="help" class="btn btn-ghost all-players-nav-btn" data-i18n="header.help">❓ Help</button>
         </div>
       <div class="theme-select-row" data-feature="looks">
         <label for="theme-select" data-i18n="header.theme">🎨 Theme</label>
@@ -234,30 +234,34 @@
       <!-- ⚙️ Quick settings: every button of the top bar in one drop-down, closed again after a tap
            (2026-12-04, the user: "all the buttons at the top should be under one drop down menu") -->
       <div class="quick-settings" id="quick-settings">
-        <button type="button" id="btn-quick-settings" class="board-topbar-btn quick-settings-btn" aria-expanded="false" aria-controls="quick-settings-panel"><span aria-hidden="true">⚙️</span><span class="board-topbar-label" data-i18n="board.quickSettings">Quick settings</span><span class="quick-settings-caret" aria-hidden="true">▾</span></button>
+        <button type="button" id="btn-quick-settings" data-kb="quick" class="board-topbar-btn quick-settings-btn" aria-expanded="false" aria-controls="quick-settings-panel"><span aria-hidden="true">⚙️</span><span class="board-topbar-label" data-i18n="board.quickSettings">Quick settings</span><span class="quick-settings-caret" aria-hidden="true">▾</span></button>
         <div class="quick-settings-panel hidden" id="quick-settings-panel">
           <!-- ☁️ an online session's status (synced / syncing / offline or conflict): opens ☁️ Where your data lives -->
           <button type="button" id="btn-cloud-status" class="board-topbar-btn cloud-status-btn hidden" data-feature="onlineData"><span aria-hidden="true">☁️</span><span class="board-topbar-label" id="cloud-status-label" aria-live="polite"></span></button>
           <!-- 🎤 Voice Control first, a plain item like the others (2026-12-05, the user: "put the voice control at the top of the drop down menu and it should not be a primary button") -->
           <span class="voice-control-group voice-command-group hidden" id="voice-command-group" data-feature="voiceControl">
-            <button type="button" id="btn-voice-hold" class="btn voice-hold-btn" data-i18n="voice.sheetTitle" data-i18n-aria-label="voice.holdHint" aria-label="Hold to talk - tap for the sentences">🎤 Voice Control</button>
+            <button type="button" id="btn-voice-hold" data-kb="voice" class="btn voice-hold-btn" data-i18n="voice.sheetTitle" data-i18n-aria-label="voice.holdHint" aria-label="Hold to talk - tap for the sentences">🎤 Voice Control</button>
           </span>
-          <button type="button" id="btn-board-menu" class="board-topbar-btn" data-i18n-aria-label="board.menuAria" aria-label="Menu"><span aria-hidden="true">☰</span><span class="board-topbar-label" data-i18n="board.menu">Menu</span></button>
+          <button type="button" id="btn-board-menu" data-kb="menu" class="board-topbar-btn" data-i18n-aria-label="board.menuAria" aria-label="Menu"><span aria-hidden="true">☰</span><span class="board-topbar-label" data-i18n="board.menu">Menu</span></button>
           <!-- ↩ Undo the last scoring action (js/app.js boardUndo) -->
-          <button type="button" id="btn-board-undo" class="board-undo-btn" disabled data-i18n="undo.button" data-i18n-aria-label="undo.aria" aria-label="Undo the last score">↩ Undo</button>
+          <button type="button" id="btn-board-undo" data-kb="undo" class="board-undo-btn" disabled data-i18n="undo.button" data-i18n-aria-label="undo.aria" aria-label="Undo the last score">↩ Undo</button>
           <!-- 🧩 without the full page (Basic): the essentials straight from here - js/app.js wireBoardHome -->
-          <button type="button" id="btn-board-fix-score" class="board-topbar-btn" data-feature="fixScore" data-feature-when-off="fullPage"><span aria-hidden="true">✏️</span><span class="board-topbar-label" data-i18n="menu.fixScore">Fix a score</span></button>
-          <button type="button" id="btn-board-new-game" class="board-topbar-btn" data-feature-when-off="fullPage"><span aria-hidden="true">▶️</span><span class="board-topbar-label" data-i18n="menu.newGame">New game</span></button>
-          <button type="button" id="btn-board-end-night" class="board-topbar-btn cloud-change" data-feature="endNight" data-feature-when-off="fullPage"><span aria-hidden="true">🌙</span><span class="board-topbar-label" data-i18n="menu.endNight">End night</span></button>
+          <button type="button" id="btn-board-fix-score" data-kb="fixScore" class="board-topbar-btn" data-feature="fixScore" data-feature-when-off="fullPage"><span aria-hidden="true">✏️</span><span class="board-topbar-label" data-i18n="menu.fixScore">Fix a score</span></button>
+          <button type="button" id="btn-board-new-game" data-kb="newGame" class="board-topbar-btn" data-feature-when-off="fullPage"><span aria-hidden="true">▶️</span><span class="board-topbar-label" data-i18n="menu.newGame">New game</span></button>
+          <button type="button" id="btn-board-end-night" data-kb="endNight" class="board-topbar-btn cloud-change" data-feature="endNight" data-feature-when-off="fullPage"><span aria-hidden="true">🌙</span><span class="board-topbar-label" data-i18n="menu.endNight">End night</span></button>
           <!-- 👥 Players: who sits, who's on standby, who plays with whom - a sheet over the board (js/app.js openPlayersSheet) -->
-          <button type="button" id="btn-board-players" class="board-topbar-btn" data-i18n-aria-label="board.playersAria" aria-label="Players - who plays, who's on standby, the teams"><span aria-hidden="true">👥</span><span class="board-topbar-label" data-i18n="board.players">Players</span></button>
+          <button type="button" id="btn-board-players" data-kb="players" class="board-topbar-btn" data-i18n-aria-label="board.playersAria" aria-label="Players - who plays, who's on standby, the teams"><span aria-hidden="true">👥</span><span class="board-topbar-label" data-i18n="board.players">Players</span></button>
           <!-- 🍺 the bar board again (2026-12-09, the review: its ✕ led back here and nothing led back there - js/app.js wireBarMode) -->
           <button type="button" id="btn-board-bar-mode" class="board-topbar-btn"><span aria-hidden="true">🍺</span><span class="board-topbar-label" data-i18n="board.barMode">Bar mode</span></button>
           <!-- 📋 Current Session: the panel itself, on the full page -->
-          <button type="button" id="btn-board-session" data-feature="fullPage" class="board-topbar-btn" data-i18n-aria-label="board.sessionAria" aria-label="Current Session - every setting of the session"><span aria-hidden="true">📋</span><span class="board-topbar-label" data-i18n="board.session">Current Session</span></button>
-          <button type="button" id="btn-board-game" data-feature="gameSettings" class="board-topbar-btn board-game-btn" data-i18n-aria-label="board.gameAria" aria-label="Current game settings"><span aria-hidden="true">🎱</span><span class="board-topbar-label" data-i18n="board.game">Current game settings</span></button>
+          <button type="button" id="btn-board-session" data-kb="session" data-feature="fullPage" class="board-topbar-btn" data-i18n-aria-label="board.sessionAria" aria-label="Current Session - every setting of the session"><span aria-hidden="true">📋</span><span class="board-topbar-label" data-i18n="board.session">Current Session</span></button>
+          <button type="button" id="btn-board-game" data-kb="game" data-feature="gameSettings" class="board-topbar-btn board-game-btn" data-i18n-aria-label="board.gameAria" aria-label="Current game settings"><span aria-hidden="true">🎱</span><span class="board-topbar-label" data-i18n="board.game">Current game settings</span></button>
           <!-- 🎱 Winner Stays on the board (js/app.js renderBoardWinnerStays) - the same switch as the Players section's -->
-          <label class="board-winner-stays hidden" id="board-winner-stays" data-feature="winnerStays"><input type="checkbox" id="board-winner-stays-checkbox"> <span data-i18n="board.winnerStaysToggle">🎱 Winner Stays - the loser goes to the back of the line</span></label>
+          <label class="board-winner-stays hidden" id="board-winner-stays" data-kb="winnerStays" data-feature="winnerStays"><input type="checkbox" id="board-winner-stays-checkbox"> <span data-i18n="board.winnerStaysToggle">🎱 Winner Stays - the loser goes to the back of the line</span></label>
+          <!-- ⌨️ the shortcut beside every title (js/app.js wireKeyboardShortcuts, js/keys.js) - kept on this device, off on
+               phones (no keyboard there - css) (2026-12-28, the owner: "a checkbox at the top menu to 'Show keyboard
+               shorcuts' when this is on, beside all titles you show the shorcut in smaller letters") -->
+          <label class="board-winner-stays kb-badges-row" id="kb-badges-row"><input type="checkbox" id="kb-badges-checkbox"> <span data-i18n="kb.showBadges">⌨️ Show keyboard shortcuts</span></label>
           <!-- actions that belong at the table, only while they can be used: stop the race, the recording's cues -->
           <div class="board-actions" id="board-actions">
             <!-- ⏹ Stop the race: while a race has games in it - the same sheet as ☰ Menu › Stop the race… (js/app.js renderStopRaceButtons) -->
@@ -270,7 +274,7 @@
         </div>
       </div>
       <!-- 🔍 Show all: the full page (🎱 Back to the board returns) - beside ⚙️ Quick settings, one tap (2026-12-05, the user: "beside the menu in the scoreboard I want a show all button") -->
-      <button type="button" id="btn-board-show-all" data-feature="fullPage" class="board-topbar-btn board-show-all-btn" data-i18n-aria-label="board.showAllAria" aria-label="Show all - the full page"><span aria-hidden="true">🔍</span><span class="board-topbar-label" data-i18n="board.showAll">Show all</span></button>
+      <button type="button" id="btn-board-show-all" data-kb="board" data-feature="fullPage" class="board-topbar-btn board-show-all-btn" data-i18n-aria-label="board.showAllAria" aria-label="Show all - the full page"><span aria-hidden="true">🔍</span><span class="board-topbar-label" data-i18n="board.showAll">Show all</span></button>
       <!-- 👤 My account, where this site has accounts (poolmastercounter.com - accountsHere in app.js)
            (2026-12-07, the owner: "👤 Your account should be at the top of the main window and also in the menu"; then
            "i need a my account button with a menu to 1- see account 2- manage Clubs 3- invite player 4- password and
@@ -353,7 +357,7 @@
     <div class="winner-stays-line hidden" id="winner-stays-line" data-feature="winnerStays" role="status"></div>
     <div class="row voice-toggle-row">
       <span class="focus-mode-group">
-        <button type="button" id="btn-toggle-focus" class="btn btn-primary focus-toggle-btn" data-i18n="scoreboard.focusMode">Focus Mode</button>
+        <button type="button" id="btn-toggle-focus" data-kb="board" class="btn btn-primary focus-toggle-btn" data-i18n="scoreboard.focusMode">Focus Mode</button>
         <span class="game-mode-toggle" data-feature="rotation" role="radiogroup" data-i18n-aria-label="scoreboard.gameModeAria" aria-label="Rotation or single game">
           <label class="game-mode-option"><input type="radio" name="scoreboard-game-mode" id="scoreboard-mode-rotation" value="rotation"> <span data-i18n="scoreboard.modeRotation">🔄 Rotation</span></label>
           <label class="game-mode-option"><input type="radio" name="scoreboard-game-mode" id="scoreboard-mode-single" value="single" checked> <span data-i18n="scoreboard.modeSingleGame">🎱 Single game</span></label>
@@ -417,18 +421,18 @@
          wireBoardHome); the rack's toast lies over it (revealWinBanner). Not on the 🍺 bar board. -->
     <nav class="board-bottom-bar" id="board-bottom-bar" data-i18n-aria-label="board.bottomBarAria" aria-label="The board's buttons">
       <button type="button" id="btn-bottom-undo" class="board-bottom-btn" disabled data-i18n-aria-label="undo.aria" aria-label="Undo the last score"><span aria-hidden="true">↩</span><span class="board-bottom-label" data-i18n="board.bottomUndo">Undo</span></button>
-      <button type="button" id="btn-bottom-players" class="board-bottom-btn" data-i18n-aria-label="board.playersAria" aria-label="Players - who plays, who's on standby, the teams"><span aria-hidden="true">👥</span><span class="board-bottom-label" data-i18n="board.players">Players</span></button>
-      <button type="button" id="btn-bottom-menu" class="board-bottom-btn" data-i18n-aria-label="board.menuAria" aria-label="Menu"><span aria-hidden="true">☰</span><span class="board-bottom-label" data-i18n="board.menu">Menu</span></button>
+      <button type="button" id="btn-bottom-players" data-kb="players" class="board-bottom-btn" data-i18n-aria-label="board.playersAria" aria-label="Players - who plays, who's on standby, the teams"><span aria-hidden="true">👥</span><span class="board-bottom-label" data-i18n="board.players">Players</span></button>
+      <button type="button" id="btn-bottom-menu" data-kb="menu" class="board-bottom-btn" data-i18n-aria-label="board.menuAria" aria-label="Menu"><span aria-hidden="true">☰</span><span class="board-bottom-label" data-i18n="board.menu">Menu</span></button>
     </nav>
   </section>
 
-  <button type="button" class="zone-bar" id="btn-zone-settings" data-zone-bar="settings" aria-expanded="true">
+  <button type="button" class="zone-bar" id="btn-zone-settings" data-kb="zoneSettings" data-zone-bar="settings" aria-expanded="true">
     <span class="zone-bar-text"><span class="zone-bar-title" data-i18n="zone.settings">🎱 Play settings</span><span class="zone-bar-summary" data-i18n="zone.settingsSummary">Players, the rotation, recording and the game's setup</span></span>
     <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
   </button>
 
   <section class="panel collapsible-panel collapsed" id="players-panel" data-zone="settings" data-feature="fullPage">
-    <button type="button" class="panel-toggle" id="btn-toggle-players-panel" aria-expanded="false" aria-controls="players-panel-body">
+    <button type="button" class="panel-toggle" id="btn-toggle-players-panel" data-kb="players" aria-expanded="false" aria-controls="players-panel-body">
       <h2 data-i18n="players.heading">Players</h2>
       <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
     </button>
@@ -462,7 +466,7 @@
         <label><input type="radio" name="game-mode" value="individual" checked> <span data-i18n="gameSetup.individual">Individual</span></label>
         <label><input type="radio" name="game-mode" value="teams"> <span data-i18n="gameSetup.teams">Teams</span></label>
       </div>
-      <label class="checkbox-row checkbox-row-prominent queue-mode-prominent cloud-change" id="queue-mode-row" data-feature="winnerStays">
+      <label class="checkbox-row checkbox-row-prominent queue-mode-prominent cloud-change" id="queue-mode-row" data-kb="winnerStays" data-feature="winnerStays">
         <input type="checkbox" id="queue-mode-checkbox">
         <span data-i18n="players.queueModeEnable">🎱 Winner Stays (queue standby players)</span>
       </label>
@@ -483,7 +487,7 @@
   </section>
 
   <section class="panel collapsible-panel collapsed" id="rotation-panel" data-zone="settings" data-feature="rotation">
-    <button type="button" class="panel-toggle" id="btn-toggle-rotation-panel" aria-expanded="false" aria-controls="rotation-panel-body">
+    <button type="button" class="panel-toggle" id="btn-toggle-rotation-panel" data-kb="rotation" aria-expanded="false" aria-controls="rotation-panel-body">
       <h2 data-i18n="rotation.heading">Games Rotations</h2>
       <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
     </button>
@@ -581,7 +585,7 @@
   </section>
 
   <section class="panel collapsible-panel collapsed" id="game-setup-panel" data-zone="settings" data-feature="fullPage">
-    <button type="button" class="panel-toggle" id="btn-toggle-game-setup-panel" aria-expanded="false" aria-controls="game-setup-panel-body">
+    <button type="button" class="panel-toggle" id="btn-toggle-game-setup-panel" data-kb="session" aria-expanded="false" aria-controls="game-setup-panel-body">
       <h2 data-i18n="gameSetup.heading">Current Session</h2>
       <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
     </button>
@@ -673,7 +677,7 @@
     </div>
   </section>
 
-  <button type="button" class="zone-bar" id="btn-zone-post" data-zone-bar="post" aria-expanded="true">
+  <button type="button" class="zone-bar" id="btn-zone-post" data-kb="zonePost" data-zone-bar="post" aria-expanded="true">
     <span class="zone-bar-text"><span class="zone-bar-title" data-i18n="zone.post">🏁 After the game</span><span class="zone-bar-summary" data-i18n="zone.postSummary">Standings, the day's report, past games, features, backups and the rest</span></span>
     <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
   </button>
@@ -915,7 +919,7 @@
   </section>
 
   <section class="panel collapsible-panel collapsed" id="day-notes-panel" data-zone="post" data-feature="dayReport">
-    <button type="button" class="panel-toggle" id="btn-toggle-day-notes-panel" aria-expanded="false" aria-controls="day-notes-panel-body">
+    <button type="button" class="panel-toggle" id="btn-toggle-day-notes-panel" data-kb="dayReport" aria-expanded="false" aria-controls="day-notes-panel-body">
       <h2 data-i18n="dayNotes.heading">Publish Daily Report</h2>
       <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
     </button>
@@ -1116,7 +1120,7 @@
   </section>
 
   <section class="panel collapsible-panel collapsed" id="history-panel" data-zone="post" data-feature="recentGames">
-    <button type="button" class="panel-toggle" id="btn-toggle-history-panel" aria-expanded="false" aria-controls="history-panel-body">
+    <button type="button" class="panel-toggle" id="btn-toggle-history-panel" data-kb="history" aria-expanded="false" aria-controls="history-panel-body">
       <h2 data-i18n="history.heading">Recent Games</h2>
       <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
     </button>
@@ -1129,7 +1133,7 @@
   <!-- 🧩 Features: what the app shows - Basic / Full / Custom, a box per feature (js/app.js FEATURE_GROUPS,
        wireFeaturesPanel); ☰ Menu › 🧩 Features opens it. Never hidden itself: it's the way back. -->
   <section class="panel collapsible-panel collapsed" id="features-panel" data-zone="post">
-    <button type="button" class="panel-toggle" id="btn-toggle-features-panel" aria-expanded="false" aria-controls="features-panel-body">
+    <button type="button" class="panel-toggle" id="btn-toggle-features-panel" data-kb="features" aria-expanded="false" aria-controls="features-panel-body">
       <h2 data-i18n="features.heading">🧩 Features</h2>
       <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
     </button>
@@ -2035,9 +2039,9 @@
       <div class="players-sheet-modes cloud-change">
         <span class="gs-chips" data-feature="teams" role="radiogroup" data-i18n-aria-label="playersSheet.modeAria" aria-label="Individual or teams">
           <label class="gs-chip"><input type="radio" name="players-sheet-mode" value="individual"> <span data-i18n="gameSetup.individual">Individual</span></label>
-          <label class="gs-chip"><input type="radio" name="players-sheet-mode" value="teams"> <span data-i18n="gameSetup.teams">Teams</span></label>
+          <label class="gs-chip" data-kb="teams"><input type="radio" name="players-sheet-mode" value="teams"> <span data-i18n="gameSetup.teams">Teams</span></label>
         </span>
-        <label class="gs-toggle" data-feature="winnerStays"><input type="checkbox" id="players-sheet-winner-stays"> <span data-i18n="board.winnerStaysToggle">🎱 Winner Stays - the loser goes to the back of the line</span></label>
+        <label class="gs-toggle" data-kb="winnerStays" data-feature="winnerStays"><input type="checkbox" id="players-sheet-winner-stays"> <span data-i18n="board.winnerStaysToggle">🎱 Winner Stays - the loser goes to the back of the line</span></label>
       </div>
       <p class="gs-note cloud-change" id="players-sheet-note"></p>
       <ul class="players-sheet-list" id="players-sheet-list"></ul>
@@ -2610,6 +2614,7 @@
         <a href="#help-section-league" data-feature="leagues" class="help-nav-link" data-i18n="help.nav.league">League</a>
         <a href="#help-section-player-page" data-feature="stats" class="help-nav-link" data-i18n="help.nav.playerPage">Player Stats</a>
         <a href="#help-section-camera" data-feature="camera" class="help-nav-link" data-i18n="help.nav.camera">📷 Camera Recognition</a>
+        <a href="#help-section-keys" class="help-nav-link" data-i18n="kb.navTitle">⌨️ Keyboard</a>
       </nav>
     </div>
 
@@ -2633,6 +2638,19 @@
         <li data-feature="multiTables" data-i18n-html="help.main.streamOverlay"><strong>📺 Stream overlay (OBS, YouTube, Facebook)</strong> — A see-through scoreboard over a live stream: names, ratings, score, Race to N, the game, the rack and who breaks. 1) On the scoring device (the scoreboard opened from the computer's server): ☰ Menu › More › Multi Tables › 🎯 Host This Session. 2) In OBS, add a <em>Browser Source</em>: URL <code>http://localhost:4173/overlay.html?layout=lower</code>, 1920 × 1080. For upright 9:16 video, use <code>?layout=vertical</code> at 1080 × 1920. OBS on another computer: use the server computer's address instead of localhost (e.g. <code>http://192.168.1.20:4173/overlay.html?layout=lower</code>). Then add <code>&amp;device=</code> and the app key from ☰ Menu › More › 📱 Paired devices › Show the address. 3) Go live from OBS as usual. There's nothing to tap on the overlay; options go in the address: <code>&amp;theme=emerald-rail</code> (default: the scoring device's theme), <code>&amp;lang=french</code>, <code>&amp;break=alternate</code> (default: the last rack's winner breaks), <code>&amp;ratings=off</code>, <code>&amp;pos=top</code>. Full guide: docs/stream-overlay.md.</li>
       </ul>
       <p data-feature="ratings" data-i18n="help.main.ratingsNote">Ratings show as a small badge next to every player's name throughout the app — an Elo-style number (see the Player Stats section below for details). Every player's name is also a shortcut: tap it (the 📊 icon on the roster row) to open their individual stats page.</p>
+    </section>
+
+    <!-- ⌨️ Keyboard shortcuts (js/keys.js the list, js/app.js kbFillHelpList fills it for this device): the intro says
+         this keyboard's modifier, the list leaves hidden features out, 🖨️ opens the printable page (shortcuts.html) -->
+    <section class="help-section" id="help-section-keys">
+      <h3 data-i18n="kb.title">⌨️ Keyboard shortcuts</h3>
+      <p id="help-keys-intro"></p>
+      <p class="help-keys-actions">
+        <a class="btn btn-primary" id="btn-help-keys-print" href="shortcuts.html" target="_blank" rel="noopener" data-i18n="kb.printPage">🖨️ Printable page</a>
+        <label class="help-keys-badges"><input type="checkbox" id="kb-badges-checkbox-help"> <span data-i18n="kb.showBadges">⌨️ Show keyboard shortcuts</span></label>
+      </p>
+      <ul id="help-keys-list" class="help-keys-list"></ul>
+      <p data-i18n="kb.typingNote">Shortcuts rest while you type in a box.</p>
     </section>
 
     <section class="help-section" id="help-section-wizard" data-feature="wizard">
@@ -2788,7 +2806,7 @@
 <div id="view-player-page" class="hidden">
 
   <header class="app-header player-page-header">
-    <button type="button" id="btn-player-page-back" class="btn btn-ghost screen-back-btn" aria-label="Back" data-i18n-aria-label="common.back"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+    <button type="button" id="btn-player-page-back" data-kb="board" class="btn btn-ghost screen-back-btn" aria-label="Back" data-i18n-aria-label="common.back"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
     <h1 id="player-page-name"></h1>
     <select id="player-page-switcher" class="player-page-switcher" aria-label="Switch to another player" data-i18n-aria-label="playerPage.switcherAriaLabel"></select>
     <button type="button" id="btn-return-to-global-stats" class="btn btn-ghost" data-i18n="playerPage.globalStats">📊 All Players Stats</button>
@@ -2899,7 +2917,7 @@
 <div id="view-all-players-page" class="hidden">
 
   <header class="app-header player-page-header">
-    <button type="button" id="btn-all-players-back" class="btn btn-ghost screen-back-btn" aria-label="Back" data-i18n-aria-label="common.back"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+    <button type="button" id="btn-all-players-back" data-kb="board" class="btn btn-ghost screen-back-btn" aria-label="Back" data-i18n-aria-label="common.back"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
     <h1 data-i18n="help.nav.allPlayers">All Players</h1>
     <button type="button" id="btn-open-help-all-players" class="btn btn-ghost" data-i18n="header.help">❓ Help</button>
   </header>
@@ -2943,7 +2961,7 @@
 <div id="view-contact-sheet-page" class="hidden">
 
   <header class="app-header player-page-header">
-    <button type="button" id="btn-contact-sheet-back" class="btn btn-ghost screen-back-btn" aria-label="Back" data-i18n-aria-label="common.back"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+    <button type="button" id="btn-contact-sheet-back" data-kb="board" class="btn btn-ghost screen-back-btn" aria-label="Back" data-i18n-aria-label="common.back"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
     <h1 data-i18n="contactSheet.heading">Contact Sheet</h1>
   </header>
 
@@ -3077,7 +3095,7 @@
 <div id="view-graveyard-page" class="hidden">
 
   <header class="app-header player-page-header">
-    <button type="button" id="btn-graveyard-back" class="btn btn-ghost screen-back-btn" aria-label="Back" data-i18n-aria-label="common.back"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+    <button type="button" id="btn-graveyard-back" data-kb="board" class="btn btn-ghost screen-back-btn" aria-label="Back" data-i18n-aria-label="common.back"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
     <h1 data-i18n="graveyard.heading">Graveyard</h1>
   </header>
 
@@ -3090,7 +3108,7 @@
 <div id="view-leaderboard-page" class="hidden">
 
   <header class="app-header player-page-header">
-    <button type="button" id="btn-leaderboard-back" class="btn btn-ghost screen-back-btn" aria-label="Back" data-i18n-aria-label="common.back"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+    <button type="button" id="btn-leaderboard-back" data-kb="board" class="btn btn-ghost screen-back-btn" aria-label="Back" data-i18n-aria-label="common.back"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
     <h1 data-i18n="leaderboard.heading">Leaderboard</h1>
   </header>
 
@@ -3192,7 +3210,7 @@
 <div id="view-history-page" class="hidden">
 
   <header class="app-header player-page-header">
-    <button type="button" id="btn-history-back" class="btn btn-ghost screen-back-btn" aria-label="Back" data-i18n-aria-label="common.back"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+    <button type="button" id="btn-history-back" data-kb="board" class="btn btn-ghost screen-back-btn" aria-label="Back" data-i18n-aria-label="common.back"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
     <h1 data-i18n="history.heading">📈 History</h1>
   </header>
 
@@ -3258,7 +3276,7 @@
 <div id="view-group-session-page" class="hidden">
 
   <header class="app-header player-page-header">
-    <button type="button" id="btn-group-session-back" class="btn btn-ghost screen-back-btn" aria-label="Back" data-i18n-aria-label="common.back"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+    <button type="button" id="btn-group-session-back" data-kb="board" class="btn btn-ghost screen-back-btn" aria-label="Back" data-i18n-aria-label="common.back"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
     <h1 data-i18n="groupSession.heading">Multi Tables</h1>
   </header>
 
@@ -3303,9 +3321,9 @@
 <div id="view-tournament-page" class="hidden">
 
   <header class="app-header player-page-header">
-    <button type="button" id="btn-tournament-back" class="btn btn-ghost screen-back-btn" aria-label="Back" data-i18n-aria-label="common.back"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+    <button type="button" id="btn-tournament-back" data-kb="board" class="btn btn-ghost screen-back-btn" aria-label="Back" data-i18n-aria-label="common.back"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
     <h1 data-i18n="header.tournament">Tournament</h1>
-    <button type="button" id="btn-open-help-tournament" class="btn btn-ghost" data-i18n="header.help">❓ Help</button>
+    <button type="button" id="btn-open-help-tournament" data-kb="help" class="btn btn-ghost" data-i18n="header.help">❓ Help</button>
   </header>
 
   <p class="player-stats-note tournament-challonge-status-line" id="tournament-challonge-status-line"></p>
@@ -3438,7 +3456,7 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
           <div class="row tournament-picker-tools">
             <input type="search" id="tournament-player-search" autocomplete="off" placeholder="🔎 Find a player" data-i18n-placeholder="tournament.searchPlaceholder" aria-label="Find a player" data-i18n-aria-label="tournament.searchPlaceholder">
             <input type="text" id="tournament-walkin-name" autocomplete="off" maxlength="40" placeholder="Walk-in's name" data-i18n-placeholder="tournament.walkInPlaceholder" aria-label="Walk-in's name" data-i18n-aria-label="tournament.walkInPlaceholder">
-            <button type="button" id="btn-tournament-walkin" class="btn btn-ghost" data-i18n="tournament.walkInButton">➕ Add walk-in</button>
+            <button type="button" id="btn-tournament-walkin" data-kb="tWalkIn" class="btn btn-ghost" data-i18n="tournament.walkInButton">➕ Add walk-in</button>
           </div>
           <ul id="tournament-player-checklist" class="tournament-player-checklist"></ul>
           <p class="player-stats-note hidden" id="tournament-team-preview"></p>
@@ -3465,8 +3483,8 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
 
     <div class="wizard-footer">
       <button type="button" id="btn-tournament-setup-back" class="btn btn-ghost hidden" data-i18n="wizard.back">← Back</button>
-      <button type="button" id="btn-tournament-setup-next" class="btn btn-primary" data-i18n="wizard.next">Next →</button>
-      <button type="button" id="btn-tournament-start" class="btn btn-primary hidden" data-i18n="tournament.start">Start Tournament</button>
+      <button type="button" id="btn-tournament-setup-next" data-kb="tNext" class="btn btn-primary" data-i18n="wizard.next">Next →</button>
+      <button type="button" id="btn-tournament-start" data-kb="tNext" class="btn btn-primary hidden" data-i18n="tournament.start">Start Tournament</button>
     </div>
   </section>
 
@@ -3484,18 +3502,18 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
   <section class="panel hidden" id="tournament-active-panel">
     <div class="row">
       <button type="button" id="btn-tournament-abandon" class="btn btn-primary hidden" data-i18n="tournament.startNew">🏆 New Tournament</button>
-      <button type="button" id="btn-tournament-bracket-tv" class="btn btn-ghost" data-i18n="tournament.bracketTvButton">📺 Full-screen bracket</button>
-      <button type="button" id="btn-tournament-next-up" class="btn btn-ghost" data-i18n="tournament.nextUpButton">📺 Next up</button>
-      <button type="button" id="btn-tournament-payouts" class="btn btn-ghost" data-i18n="payouts.button">💰 Payouts</button>
+      <button type="button" id="btn-tournament-bracket-tv" data-kb="tBracket" class="btn btn-ghost" data-i18n="tournament.bracketTvButton">📺 Full-screen bracket</button>
+      <button type="button" id="btn-tournament-next-up" data-kb="tNextUp" class="btn btn-ghost" data-i18n="tournament.nextUpButton">📺 Next up</button>
+      <button type="button" id="btn-tournament-payouts" data-kb="tPayouts" class="btn btn-ghost" data-i18n="payouts.button">💰 Payouts</button>
       <button type="button" id="btn-tournament-print" class="btn btn-ghost" data-i18n="tournament.printBracket">🖨️ Print Bracket</button>
       <button type="button" id="btn-tournament-push-challonge" class="btn btn-ghost" data-i18n="challonge.pushButton">☁️ Push to Challonge</button>
       <button type="button" id="btn-tournament-close-challonge" class="btn btn-ghost" data-i18n="challonge.closeTournamentButton">🔒 Close Tournament</button>
-      <button type="button" id="btn-tournament-more" class="btn btn-ghost" data-i18n="tournament.moreButton">⋯ More</button>
+      <button type="button" id="btn-tournament-more" data-kb="tMore" class="btn btn-ghost" data-i18n="tournament.moreButton">⋯ More</button>
     </div>
     <!-- During the event: a latecomer, someone leaving, more or fewer tables -->
     <div class="row tournament-manage-row" id="tournament-manage-row">
-      <button type="button" id="btn-tournament-late-player" class="btn btn-ghost" data-i18n="tournament.lateButton">➕ Late player</button>
-      <button type="button" id="btn-tournament-withdraw" class="btn btn-ghost" data-i18n="tournament.withdrawButton">🚪 Withdraw a player</button>
+      <button type="button" id="btn-tournament-late-player" data-kb="tLate" class="btn btn-ghost" data-i18n="tournament.lateButton">➕ Late player</button>
+      <button type="button" id="btn-tournament-withdraw" data-kb="tWithdraw" class="btn btn-ghost" data-i18n="tournament.withdrawButton">🚪 Withdraw a player</button>
       <span class="tournament-tables-control">
         <span data-i18n="tournament.tablesLabel">🪑 Tables:</span>
         <button type="button" id="btn-tournament-tables-less" class="btn btn-ghost" aria-label="Fewer tables" data-i18n-aria-label="tournament.tablesLessAria">−</button>
@@ -3564,11 +3582,11 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
 <div id="view-league-page" class="hidden">
 
   <header class="app-header player-page-header">
-    <button type="button" id="btn-league-back" class="btn btn-ghost screen-back-btn" aria-label="Back" data-i18n-aria-label="common.back"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+    <button type="button" id="btn-league-back" data-kb="board" class="btn btn-ghost screen-back-btn" aria-label="Back" data-i18n-aria-label="common.back"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
     <h1 data-i18n="header.league">League</h1>
-    <button type="button" id="btn-open-league-wizard" class="btn btn-primary" data-i18n="league.wizard.openButton">🧙 Setup Tonight</button>
-    <button type="button" id="btn-league-toggle-focus" class="btn btn-primary" data-i18n="league.focusModeButton">🔎 Focus Mode</button>
-    <button type="button" id="btn-open-help-league" class="btn btn-ghost" data-i18n="header.help">❓ Help</button>
+    <button type="button" id="btn-open-league-wizard" data-kb="lTonight" class="btn btn-primary" data-i18n="league.wizard.openButton">🧙 Setup Tonight</button>
+    <button type="button" id="btn-league-toggle-focus" data-kb="lFocus" class="btn btn-primary" data-i18n="league.focusModeButton">🔎 Focus Mode</button>
+    <button type="button" id="btn-open-help-league" data-kb="help" class="btn btn-ghost" data-i18n="header.help">❓ Help</button>
   </header>
 
   <section class="panel" id="league-setup-panel">
@@ -3622,7 +3640,7 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
       <h4 data-i18n="league.membersHeading">Members</h4>
       <div class="row">
         <div id="league-add-member-wrap"></div>
-        <button type="button" id="btn-league-add-member" class="btn btn-ghost" data-i18n="league.addMemberButton">+ Add</button>
+        <button type="button" id="btn-league-add-member" data-kb="lMember" class="btn btn-ghost" data-i18n="league.addMemberButton">+ Add</button>
       </div>
       <label class="checkbox-row league-add-member-contacts-row">
         <input type="checkbox" id="league-add-member-contacts-checkbox">
@@ -3639,9 +3657,9 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
       <!-- season and week (P23) -->
       <div class="row league-season-row">
         <strong id="league-season-week"></strong>
-        <button type="button" id="btn-league-next-week" class="btn btn-ghost" data-i18n="league.nextWeek">➕ Next week</button>
+        <button type="button" id="btn-league-next-week" data-kb="lWeek" class="btn btn-ghost" data-i18n="league.nextWeek">➕ Next week</button>
         <button type="button" id="btn-league-new-season" class="btn btn-ghost" data-i18n="league.newSeason">🆕 New season</button>
-        <button type="button" id="btn-league-report" class="btn btn-primary" data-i18n="leagueReport.button">📤 Night report</button>
+        <button type="button" id="btn-league-report" data-kb="lReport" class="btn btn-primary" data-i18n="leagueReport.button">📤 Night report</button>
         <label for="league-season-select" data-i18n="league.seasonFilterLabel">Show</label>
         <select id="league-season-select"></select>
       </div>
@@ -3693,7 +3711,7 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
 
     <!-- ➕ a result typed in (P23): played, a forfeit or a no-show -->
     <div id="league-result-form" class="league-result-form hidden">
-      <h4 data-i18n="league.resultHeading">➕ Enter a result</h4>
+      <h4 data-kb="lResult"><span data-i18n="league.resultHeading">➕ Enter a result</span></h4>
       <div class="row">
         <select id="league-result-a" aria-label="Player A" data-i18n-aria-label="league.resultPlayerA"></select>
         <span data-i18n="league.resultVs">vs</span>
@@ -4010,6 +4028,7 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
 <script src="js/lib/club-places.js?v=20261228g"></script>
 <script src="js/lib/fake-names.js?v=20261228g"></script>
 <script src="js/lib/rating.js?v=20261207rating1"></script>
+<script src="js/keys.js?v=20261228g"></script>
 <script src="js/app.js?v=20261228g"></script>
 <script src="js/camera-client.js?v=20261228g"></script>
 <script src="js/voice.js?v=20261228g"></script>

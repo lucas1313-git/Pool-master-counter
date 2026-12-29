@@ -4981,6 +4981,8 @@
   }
 
   function handleKeypadShortcut(e) {
+    // (⌨️ a chord - ⌃1 is a part of the full page, not player 1 - or the browser's own: never a number here)
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (isTypingIntoField(document.activeElement)) return;
     // Enter / Space press a button the keyboard has focused, as anywhere
     // else (P19) - the number pad keeps them otherwise, including after a
@@ -5636,6 +5638,7 @@
     // ordinary scoreboard tap's renderAll() and only do the work while the
     // page is actually open; openLeaguePage already renders once on entry.
     if (!leaguePageView.classList.contains("hidden")) renderLeaguePage();
+    renderKeyBadges(document); // (⌨️ the badges follow what's live: ↩ Undo enabled, a feature shown, a guest)
   }
 
   // A rotation entry is { gameType, target, unit } — its own rule, not
@@ -9448,6 +9451,7 @@
     // (what would change the Club: gone on a player's device - E1)
     if (it.change) li.className = "cloud-change";
     btn.dataset.menuKey = it.key;
+    if (KB_MENU[it.key]) btn.dataset.kb = KB_MENU[it.key]; // (⌨️ its key, as a badge - renderKeyBadges)
     btn.textContent = it.icon + " " + T(it.key);
     btn.addEventListener("click", function () {
       if (it.children || it.page) {
@@ -9485,6 +9489,7 @@
     if (voice || sounds || talk) return;
     if (page) {
       page.children.filter(shown).forEach(function (it) { list.appendChild(boardMenuEntry(it)); });
+      renderKeyBadges(list);
       return;
     }
     boardMenuSections().forEach(function (sec) {
@@ -9505,6 +9510,7 @@
       li.appendChild(box);
       list.appendChild(li);
     });
+    renderKeyBadges(list); // (⌨️ the badges on the rows just built)
   }
 
   function openBoardMenu() {
@@ -12138,6 +12144,343 @@
     var kept = false;
     try { kept = localStorage.getItem(BAR_MODE_KEY) === "1"; } catch (e) {}
     if (kept) setBarMode(true);
+  }
+
+  // ---- ⌨️ Keyboard shortcuts (2026-12-28, the owner: "build for me a keyboard navigation using command-[key] or
+  // ctr=[key] wich ever you think is best. I also need a checkbox at the top menu to 'Show keyboard shorcuts' when
+  // this is on, beside all titles you show the shorcut in smaller letters. mainly the navication should be for the
+  // most use settings, add player, current session, games rotations, all the folded sections related to the actual
+  // game, team assignment ... i also need them for the tournament and league") ----
+  // js/keys.js holds the list (⌃ on Apple, Alt on Windows - the browsers keep ⌘ and Ctrl for themselves there);
+  // KB_ACTIONS below says what each one does. One keydown listener on the window, capture phase, so it runs before
+  // every other one (the number pad's handleKeypadShortcut, voice.js's clicker). The rules: nothing while typing in
+  // a box (Escape stays what it was), nothing on auto-repeat or mid-IME; a hidden feature's shortcut does nothing
+  // and shows no badge (🧩 Features); each one lives on its own screens (⌃N is ▶️ New game on the board, ▶ Next
+  // match on the tournament page); with a popup open only the shortcut that owns it (it closes it), ❓ Help and ⌨️
+  // run - the rest is swallowed, the popup comes first; what would change the game follows the board's own guards
+  // (a guest's device, a Club player's); a chord that isn't ours is left to the browser. A second press of a
+  // panel's or a part's shortcut folds it again. The badges: <kbd class="kb-chip"> after the words of every element
+  // marked data-kb="<id>" (never inside a data-i18n node - a language change rewrites those), shown only with
+  // html.kb-badges - ⚙️ Quick settings › ⌨️ Show keyboard shortcuts, kept per device (KB_BADGES_KEY), off on phones.
+  var KB_BADGES_KEY = "poolMasterCounter.keyBadges.v1";
+  // ☰ Menu rows that are a shortcut's target (boardMenuEntry marks them as the menu is built)
+  var KB_MENU = { "menu.newGame": "newGame", "menu.fixScore": "fixScore", "menu.players": "players", "menu.tournament": "tournament",
+    "menu.league": "league", "menu.leaderboard": "leaderboard", "menu.recentGames": "history", "menu.todaysReport": "dayReport",
+    "menu.endNight": "endNight", "menu.features": "features", "menu.help": "help", "menu.allSettings": "board" };
+  // which screen is up: the scoreboard (focus mode or the full page), the tournament or league page, another page
+  function kbContext() {
+    if (!tournamentPageView.classList.contains("hidden")) return "tournament";
+    if (!leaguePageView.classList.contains("hidden")) return "league";
+    if (!appRoot.classList.contains("hidden")) return "board";
+    return "other";
+  }
+  // (a badge's element belongs to a screen whatever is up now: the board's chips stay while a page is open)
+  function kbContextOf(el) {
+    if (tournamentPageView.contains(el)) return "tournament";
+    if (leaguePageView.contains(el)) return "league";
+    if (el.classList.contains("screen-back-btn")) return "other";
+    return "board";
+  }
+  function kbMayChange() {
+    return !document.body.classList.contains("network-guest-mode") && !cloudViewOnly();
+  }
+  // on its screen: under no .hidden of its own (its row's, its panel's) and, with that screen up, really drawn - not
+  // folded away by the screen's own mode (the league's focus mode, 🍺 bar mode). The screen itself may still be hidden:
+  // a page's badges are drawn just before it shows (openTournamentPage renders, then unhides) - its classes are the
+  // word then.
+  function kbInScreen(el) {
+    var hid = el.closest(".hidden");
+    if (hid && hid !== appRoot && hid !== tournamentPageView && hid !== leaguePageView) return false;
+    return !!hid || el.getClientRects().length > 0;
+  }
+  // (shown by its own class alone - a thing the board's focus mode or the tournament's TV mode draws away, whose key
+  // must still work from there: a part's bar, 📺 the TV buttons, 🎤 in the closed ⚙️ drop-down)
+  function kbOwnShown(id) {
+    var el = document.getElementById(id);
+    return !!el && !el.classList.contains("hidden");
+  }
+  function kbNotHidden(id) {
+    var el = document.getElementById(id);
+    return !!el && kbInScreen(el);
+  }
+  function kbFirstShown(selector, test) {
+    return Array.prototype.filter.call(document.querySelectorAll(selector), function (el) {
+      return kbInScreen(el) && (!test || test(el));
+    })[0] || null;
+  }
+  function kbClick(id) {
+    return function () { var el = document.getElementById(id); if (el) el.click(); };
+  }
+  function kbFocus(el) {
+    if (!el || el.closest(".hidden") || !el.getClientRects().length) return false;
+    try { el.focus({ preventScroll: true }); } catch (e) { return false; }
+    return true;
+  }
+  // a panel of the full page: opened and brought into view (the full page shown first and its part unfolded -
+  // expandAndScrollToPanel), the focus on its title so Tab goes on inside it; pressed again with it open and its
+  // title on the screen: folded (a panel near the foot of the page can't reach the top - its title in view is enough)
+  function kbPanel(id) {
+    var panel = document.getElementById(id), btn = document.getElementById("btn-toggle-" + id);
+    if (!panel || !btn) return;
+    var open = !appRoot.classList.contains("focus-mode") && !panel.classList.contains("collapsed") && panel.getClientRects().length > 0;
+    var title = btn.getBoundingClientRect();
+    if (open && title.top >= 0 && title.bottom <= window.innerHeight) {
+      btn.click();
+      btn.focus({ preventScroll: true });
+      return;
+    }
+    closeBoardMenu();
+    expandAndScrollToPanel(id, "btn-toggle-" + id);
+    btn.focus({ preventScroll: true });
+    settlePanelInView(panel);
+  }
+  // a part of the full page (☰ Menu, 🎱 Play settings, 🏁 After the game): unfolded, its bar at the top; again: folded
+  function kbZone(zone) {
+    var bar = document.getElementById("btn-zone-" + zone);
+    if (!bar) return;
+    var show = function () {
+      bar.scrollIntoView({ block: "start", behavior: smoothOrInstant() });
+      bar.focus({ preventScroll: true });
+    };
+    if (appRoot.classList.contains("focus-mode")) {
+      morphFocusMode(false, function () { setPageZoneFolded(zone, false); show(); });
+      return;
+    }
+    setPageZoneFolded(zone, !appRoot.classList.contains("zone-" + zone + "-folded"));
+    show();
+  }
+  // ⌃S: the board ⇄ 🔍 Show all; on another page, that page's ‹ Back
+  function kbBoardToggle() {
+    if (kbContext() === "board") {
+      morphFocusMode(!appRoot.classList.contains("focus-mode"), function () { window.scrollTo(0, 0); });
+      return;
+    }
+    var back = kbFirstShown(".screen-back-btn", function (b) { return b.getClientRects().length > 0; });
+    if (back) back.click();
+  }
+  function kbOpenHelpAt(sectionId) {
+    openHelp();
+    Array.prototype.forEach.call(helpNavLinks, function (a) { a.classList.toggle("is-active", a.getAttribute("href") === "#" + sectionId); });
+    scrollHelpToSection(sectionId);
+  }
+  var kbHelpToggle = function () { return helpOverlay; };
+  var kbPlayersToggle = function () { return playersSheetOverlay; };
+  // id → what it does; when: available (besides the list's own feature / change / screen); toggleOf: the popup it
+  // opens, so the same key closes it (close: how - else run)
+  var KB_ACTIONS = {
+    help: { toggleOf: kbHelpToggle, close: closeHelp, run: function () { openHelp(); } },
+    keys: { toggleOf: kbHelpToggle, close: closeHelp, run: function () { kbOpenHelpAt("help-section-keys"); } },
+    board: { when: function (ctx) { return ctx !== "board" || featureShown("fullPage"); }, run: kbBoardToggle },
+    menu: { toggleOf: function () { return boardMenuOverlay; }, close: closeBoardMenu, run: openBoardMenu },
+    quick: { when: function () { return kbNotHidden("btn-quick-settings") && !document.body.classList.contains("bar-mode"); }, run: function () {
+      document.getElementById("btn-quick-settings").click();
+      var panel = document.getElementById("quick-settings-panel");
+      if (!panel.classList.contains("hidden")) kbFocus(kbFirstShown("#quick-settings-panel button, #quick-settings-panel input"));
+    } },
+    // 👥 Players, the name box ready: add a player
+    players: { toggleOf: kbPlayersToggle, close: closePlayersSheet, run: function () {
+      openPlayersSheet();
+      kbFocus(document.getElementById("players-sheet-add-name"));
+    } },
+    // the teams: 👥 Players with the focus on the Teams choice - or, in Teams, on the first team letter
+    teams: { toggleOf: kbPlayersToggle, close: closePlayersSheet, when: function () { return !quickCounterMode; }, run: function () {
+      openPlayersSheet();
+      var letter = state.currentGame.mode === "teams" ? document.querySelector("#players-sheet-list .team-toggle button") : null;
+      if (!kbFocus(letter)) kbFocus(document.querySelector('input[name="players-sheet-mode"][value="teams"]'));
+    } },
+    // 🎱 Winner Stays on / off - the one switch (queueModeCheckbox), said on the banner
+    winnerStays: { when: function () { return !quickCounterMode; }, run: function () {
+      queueModeCheckbox.checked = !queueModeCheckbox.checked;
+      queueModeCheckbox.dispatchEvent(new Event("change", { bubbles: true }));
+      showBannerNotice(T(queueModeCheckbox.checked ? "kb.winnerStaysOn" : "kb.winnerStaysOff"));
+    } },
+    newGame: { run: function () { closeBoardMenu(); newGameOrExplain(); } },
+    undo: { when: function () { var b = document.getElementById("btn-board-undo"); return !!b && !b.disabled; }, run: boardUndo },
+    fixScore: { toggleOf: function () { return fixScoreOverlay; }, close: closeFixScoreSheet, when: canFixScores, run: function () { closeBoardMenu(); openFixScoreSheet(); } },
+    game: { toggleOf: function () { return gameSheetOverlay; }, close: closeGameSheet, when: function () { return !quickCounterMode; }, run: function () { closeBoardMenu(); openGameSheet(); } },
+    session: { run: function () { kbPanel("game-setup-panel"); } },
+    rotation: { run: function () { kbPanel("rotation-panel"); } },
+    endNight: { toggleOf: function () { return endNightOverlay; }, close: closeEndNight, run: openEndNight },
+    leaderboard: { run: kbClick("btn-open-leaderboard") },
+    tournament: { run: kbClick("btn-open-tournament") },
+    league: { run: kbClick("btn-open-league") },
+    dayReport: { run: function () { kbPanel("day-notes-panel"); } },
+    history: { run: function () { kbPanel("history-panel"); } },
+    voice: { toggleOf: function () { return document.getElementById("voice-sheet-overlay"); }, close: kbClick("btn-voice-sheet-close"),
+      when: function () { return !!(window.PMCVoice && window.PMCVoice.openSheet) && kbOwnShown("voice-command-group"); },
+      run: function () { window.PMCVoice.openSheet(); } },
+    features: { run: function () { renderFeaturesPanel(); kbPanel("features-panel"); } },
+    zoneMenu: { when: function () { return kbOwnShown("btn-zone-menu"); }, run: function () { kbZone("menu"); } },
+    zoneSettings: { when: function () { return kbOwnShown("btn-zone-settings"); }, run: function () { kbZone("settings"); } },
+    zonePost: { when: function () { return kbOwnShown("btn-zone-post"); }, run: function () { kbZone("post"); } },
+    // 🏆 the tournament page. ▶ Next match: the first match ready to play (the Ready list, then the bracket);
+    // while setting up, the next step - or Start
+    tNext: { when: function () { return TOURNAMENT ? true : !document.body.classList.contains("network-guest-mode"); }, run: function () {
+      if (!TOURNAMENT) {
+        (kbNotHidden("btn-tournament-start") ? document.getElementById("btn-tournament-start") : document.getElementById("btn-tournament-setup-next")).click();
+        return;
+      }
+      var play = kbFirstShown("#tournament-ready-list button.btn-primary, .tournament-play-btn");
+      if (play) play.click(); else showToast(T("kb.nothingReady"), "🏆 ");
+    } },
+    // a result: the live match's ＋ gets the focus (Space scores a rack, Tab the other side); with no live match, the
+    // ⋯ score or walkover of the first match still to play
+    tResult: { when: function () { return !!TOURNAMENT; }, run: function () {
+      var plus = kbFirstShown("#tournament-current-match-panel .btn-ball.plus");
+      if (plus) { plus.scrollIntoView({ block: "center", behavior: smoothOrInstant() }); kbFocus(plus); return; }
+      var tools = kbFirstShown(".tournament-match-tools-btn", function (b) { return b.textContent === "⋯"; });
+      if (tools) tools.click(); else showToast(T("kb.nothingReady"), "🏆 ");
+    } },
+    tNextUp: { when: function () { return !!TOURNAMENT && kbOwnShown("btn-tournament-next-up"); }, run: kbClick("btn-tournament-next-up") },
+    tBracket: { when: function () { return !!TOURNAMENT && kbOwnShown("btn-tournament-bracket-tv"); }, run: kbClick("btn-tournament-bracket-tv") },
+    tPayouts: { toggleOf: function () { return payoutsOverlay; }, close: closePayoutsSheet, when: function () { return !!TOURNAMENT && kbNotHidden("btn-tournament-payouts"); }, run: openPayoutsSheet },
+    tLate: { when: function () { return kbNotHidden("btn-tournament-late-player"); }, run: kbClick("btn-tournament-late-player") },
+    tWithdraw: { when: function () { return kbNotHidden("btn-tournament-withdraw"); }, run: kbClick("btn-tournament-withdraw") },
+    tMore: { when: function () { return kbNotHidden("btn-tournament-more"); }, run: kbClick("btn-tournament-more") },
+    tWalkIn: { when: function () { return kbNotHidden("tournament-walkin-name"); }, run: function () { kbFocus(document.getElementById("tournament-walkin-name")); } },
+    // 🏅 the league page
+    lNext: { when: function () { return !!kbFirstShown("#league-tables-grid .league-start-match-btn:not([disabled])"); },
+      run: function () { var b = kbFirstShown("#league-tables-grid .league-start-match-btn:not([disabled])"); if (b) b.click(); } },
+    lResult: { when: function () { return kbNotHidden("league-result-form"); }, run: function () {
+      document.getElementById("league-result-form").scrollIntoView({ block: "start", behavior: smoothOrInstant() });
+      kbFocus(document.getElementById("league-result-a"));
+    } },
+    lLive: { when: function () { return !!kbFirstShown("#league-current-match-panel .btn-ball.plus"); }, run: function () {
+      var plus = kbFirstShown("#league-current-match-panel .btn-ball.plus");
+      if (!plus) return;
+      plus.scrollIntoView({ block: "center", behavior: smoothOrInstant() });
+      kbFocus(plus);
+    } },
+    lWeek: { when: function () { return kbNotHidden("btn-league-next-week"); }, run: kbClick("btn-league-next-week") },
+    lReport: { toggleOf: function () { return leagueReportOverlay; }, close: closeLeagueReport, when: function () { return kbNotHidden("btn-league-report"); }, run: openLeagueReport },
+    lTonight: { toggleOf: function () { return leagueWizardOverlay; }, close: closeLeagueWizard, when: function () { return kbNotHidden("btn-open-league-wizard"); }, run: openLeagueWizard },
+    lFocus: { run: kbClick("btn-league-toggle-focus") },
+    lMember: { when: function () { return kbNotHidden("league-organizer-only"); }, run: function () {
+      if (!kbFocus(document.querySelector("#league-add-member-wrap input"))) document.getElementById("btn-league-add-member").click();
+    } }
+  };
+  // live here and now: on this screen (ctx - the one up, or a badge's element's), its feature shown, allowed to
+  // change what it changes, and its own when(ctx)
+  function kbAvailable(entry, ctx) {
+    ctx = ctx || kbContext();
+    if (!entry || entry.ctx.indexOf(ctx) === -1) return false;
+    if (entry.feature && !featureShown(entry.feature)) return false;
+    if (entry.change && !kbMayChange()) return false;
+    var a = KB_ACTIONS[entry.id];
+    return !!a && (!a.when || !!a.when(ctx));
+  }
+  // typing in a box: a text field, a select, a textarea, an editable area - not a checkbox, a radio chip or a button
+  // (the Teams chip ⌃A lands on, a sheet's box: a chord there is still a chord)
+  function kbTyping(el) {
+    if (!isTypingIntoField(el)) return false;
+    return !(el.tagName === "INPUT" && /^(checkbox|radio|button|submit|reset|range|color|file)$/i.test(el.type || ""));
+  }
+  function handleKeyboardShortcut(e) {
+    if (e.repeat || e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
+    var chord = PMCKeys.chordOf(e);
+    if (!chord) return;
+    var ctx = kbContext(), hit = null;
+    PMCKeys.REGISTRY.some(function (en) { if (en.key === chord && en.ctx.indexOf(ctx) !== -1) { hit = en; return true; } });
+    if (!hit) return;
+    var a = KB_ACTIONS[hit.id], top = topDialog();
+    var ours = function () { e.preventDefault(); e.stopImmediatePropagation(); };
+    // (the popup's own key closes it - from its name box too: ⌃P put the focus there)
+    if (top && a && a.toggleOf && a.toggleOf() === top) { ours(); (a.close || a.run)(); kbTrack(hit); return; }
+    if (kbTyping(document.activeElement)) return;
+    if (top && hit.id !== "help" && hit.id !== "keys") { ours(); return; } // (the popup first)
+    if (!kbAvailable(hit, ctx)) return; // (not ours now - the browser's, if it has one)
+    ours();
+    a.run();
+    kbTrack(hit);
+  }
+  // (📊 the shortcut's id only - a code word, never a name)
+  function kbTrack(entry) {
+    trackAction("keyboard_shortcut", { kind: analyticsWord(entry.id) });
+  }
+  // the badges: a key cap after the words of each element marked data-kb (the zone bars: after the title, in
+  // .zone-bar-text); gone when the shortcut isn't live for that element (a disabled ↩ Undo, a guest's ▶️ New game)
+  function renderKeyBadges(root) {
+    if (!window.PMCKeys) return;
+    var on = document.documentElement.classList.contains("kb-badges");
+    Array.prototype.forEach.call((root || document).querySelectorAll("[data-kb]"), function (el) {
+      var chip = el.querySelector(":scope > .kb-chip, :scope > .zone-bar-text > .kb-chip");
+      var entry = PMCKeys.byId[el.getAttribute("data-kb")];
+      var live = on && entry && kbAvailable(entry, kbContextOf(el));
+      if (!live) {
+        if (chip) chip.remove();
+        el.removeAttribute("aria-keyshortcuts");
+        return;
+      }
+      if (!chip) {
+        chip = document.createElement("kbd");
+        chip.className = "kb-chip";
+        chip.setAttribute("aria-hidden", "true");
+        // (right after the title - before a panel's chevron, under a part's title - else at the end)
+        var title = el.querySelector(":scope > .zone-bar-text > .zone-bar-title, :scope > h1, :scope > h2, :scope > h3, :scope > h4");
+        if (title) title.insertAdjacentElement("afterend", chip); else el.appendChild(chip);
+      }
+      chip.textContent = PMCKeys.format(entry);
+      el.setAttribute("aria-keyshortcuts", PMCKeys.aria(entry));
+    });
+  }
+  // the printable page, told this device's language, hidden features and modifier (shortcuts.html)
+  function kbPageUrl() {
+    var off = Object.keys(featureSetup.off).filter(function (id) { return featureSetup.off[id]; });
+    return "shortcuts.html?lang=" + encodeURIComponent(activeLanguageCode) + "&mod=" + PMCKeys.mod() + (off.length ? "&off=" + encodeURIComponent(off.join(",")) : "");
+  }
+  // Help › ⌨️ Keyboard shortcuts: the list for this device (every screen's, hidden features left out), the intro
+  // with this keyboard's modifier, the 🖨️ link's address
+  function kbFillHelpList() {
+    var list = document.getElementById("help-keys-list");
+    if (!list || !window.PMCKeys) return;
+    list.innerHTML = "";
+    PMCKeys.GROUPS.forEach(function (g) {
+      var rows = PMCKeys.REGISTRY.filter(function (en) { return en.group === g.id && (!en.feature || featureShown(en.feature)); });
+      if (!rows.length) return;
+      var li = document.createElement("li");
+      var name = document.createElement("strong");
+      name.textContent = T(g.label);
+      li.appendChild(name);
+      var ul = document.createElement("ul");
+      ul.className = "help-keys-group";
+      rows.forEach(function (en) {
+        var row = document.createElement("li");
+        var key = document.createElement("kbd");
+        key.className = "kb-chip kb-chip-list";
+        key.textContent = PMCKeys.format(en);
+        row.appendChild(key);
+        row.appendChild(document.createTextNode(" " + T(en.label)));
+        ul.appendChild(row);
+      });
+      li.appendChild(ul);
+      list.appendChild(li);
+    });
+    var intro = document.getElementById("help-keys-intro");
+    if (intro) intro.textContent = T("kb.helpIntro", { mod: T(PMCKeys.mod() === "ctrl" ? "kb.modApple" : "kb.modWin") });
+    var print = document.getElementById("btn-help-keys-print");
+    if (print) print.setAttribute("href", kbPageUrl());
+  }
+  function kbSetBadges(on, keep) {
+    document.documentElement.classList.toggle("kb-badges", !!on);
+    ["kb-badges-checkbox", "kb-badges-checkbox-help"].forEach(function (id) {
+      var box = document.getElementById(id);
+      if (box) box.checked = !!on;
+    });
+    if (keep) {
+      try { localStorage.setItem(KB_BADGES_KEY, on ? "1" : "0"); } catch (e) { noteSaveFailure("keyboard shortcuts", e); }
+    }
+    renderKeyBadges(document);
+  }
+  function wireKeyboardShortcuts() {
+    if (!window.PMCKeys) return;
+    window.addEventListener("keydown", handleKeyboardShortcut, true);
+    var on = false;
+    try { on = localStorage.getItem(KB_BADGES_KEY) === "1"; } catch (e) {}
+    kbSetBadges(on, false);
+    ["kb-badges-checkbox", "kb-badges-checkbox-help"].forEach(function (id) {
+      var box = document.getElementById(id);
+      if (box) box.addEventListener("change", function () { kbSetBadges(box.checked, true); });
+    });
   }
 
   function wireBoardHome() {
@@ -22540,7 +22883,7 @@
 
       var startBtn = document.createElement("button");
       startBtn.type = "button";
-      startBtn.className = "btn btn-primary";
+      startBtn.className = "btn btn-primary league-start-match-btn";
       startBtn.textContent = T("league.startMatchButton");
       startBtn.disabled = available.length < 2;
       startBtn.addEventListener("click", function () {
@@ -22897,6 +23240,9 @@
       if (league.focusedTable !== "all" && league.focusedTable !== i) continue;
       leagueTablesGrid.appendChild(buildLeagueTableSlotCard(league, i));
     }
+    // (⌨️ ⌃N starts the first table's match that can start: its badge there)
+    var firstStart = leagueTablesGrid.querySelector(".league-start-match-btn:not([disabled])");
+    if (firstStart) firstStart.dataset.kb = "lNext";
   }
 
   function renderLeagueTeams(league) {
@@ -23332,6 +23678,7 @@
     renderLeagueActiveMatches();
     renderLeagueMatchList(league);
     renderLeagueResultForm(league);
+    renderKeyBadges(leaguePageView); // (⌨️ the page's badges, on what shows now)
   }
 
   // Season and week (P23): "Season 2 · Week 5", ➕ Next week, 🆕 New
@@ -28667,7 +29014,9 @@
       // (🧩 which features show - Basic / Full / Custom, like the theme)
       "poolMasterCounter.features.v1",
       // (🔍 which parts of the full page are folded - PAGE_ZONES_KEY)
-      "poolMasterCounter.pageZones.v1"];
+      "poolMasterCounter.pageZones.v1",
+      // (⌨️ Show keyboard shortcuts - KB_BADGES_KEY)
+      "poolMasterCounter.keyBadges.v1"];
   }
   function collectDeviceSettings() {
     var out = {};
@@ -32653,6 +33002,7 @@
 
   function openHelp() {
     var targetId = currentHelpSectionId();
+    kbFillHelpList(); // (⌨️ the shortcuts of this device, as they are now)
     Array.prototype.forEach.call(helpNavLinks, function (a) {
       a.classList.toggle("is-active", a.getAttribute("href") === "#" + targetId);
     });
@@ -54188,6 +54538,9 @@
       li.appendChild(btn);
       tournamentReadyList.appendChild(li);
     });
+    // (⌨️ ▶ Next match - ⌃N - starts the first one ready: its badge there)
+    var firstPlay = tournamentReadyList.querySelector("button.btn-primary:not(.hidden)") || tournamentActivePanel.querySelector(".tournament-play-btn:not(.hidden)");
+    if (firstPlay) firstPlay.dataset.kb = "tNext";
   }
 
   // Steps through the same setup fields the old single-page panel always
@@ -54240,6 +54593,7 @@
       tournamentTargetUnit.textContent = GAME_TYPES[tournamentGameTypeSelect.value].unit;
       toggleTournamentMultiClientVisibility();
     }
+    renderKeyBadges(tournamentPageView); // (⌨️ the page's badges, on what shows now)
   }
 
   function openTournamentPage(skipHistory) {
@@ -58951,6 +59305,7 @@
   // moment.
   setFocusMode(true);
   wireBoardHome();
+  wireKeyboardShortcuts(); // (⌨️ after ⚙️ Quick settings is wired - its box lives there)
   wireFeaturesPanel();
   btnToggleFocus.addEventListener("click", function () {
     morphFocusMode(!appRoot.classList.contains("focus-mode"));

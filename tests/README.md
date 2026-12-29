@@ -1390,3 +1390,21 @@ Not part of the app - helpers for testing and for running this machine's own cop
   won the race to 3 - 3–1", a rack "Ana +1"; the Leaderboard's "Not ranked yet - N games needed" with "Kayla · 1 game · 1
   win · N to go", the phone's compact header; 🚪 Sign out: "Signed out - this phone is back on its own scoreboard", 🔑
   Sign in in the corner; no page errors. `node tests/probe_players_joining.js` (once: `cd accounts && npm ci`).
+- **probe_keyboard_shortcuts.js** — ⌨️ keyboard shortcuts (2026-12-28, the owner: "build for me a keyboard navigation using
+  command-[key] or ctr=[key] ... a checkbox at the top menu to 'Show keyboard shorcuts' ... a printable help page ... for the
+  tournament and league"; js/keys.js, js/app.js wireKeyboardShortcuts, shortcuts.html), on its own server on 5175: ⌃ Control
+  on this Mac - ⌃P opens 👥 Players with the focus in the name box (a name + Enter still adds), again closes it from the box;
+  ⌃G rests while typing, opens 🎱 Current game settings once out, ⌃P over it does nothing, ⌃G closes; ⌃M / ⌃Q / ⌃H / ⌃K toggle
+  ☰ Menu, ⚙️ Quick settings, ❓ Help and Help's ⌨️ section (42 rows, the 🖨️ link); ⌃A Players on the Teams chip; ⌃C the full
+  page with 📋 Current Session open at the top and focused, again folds; ⌃R 🔄 Games Rotations; ⌃2 / ⌃1 fold and unfold the
+  parts, ⌃1 picks no player; ⌃S board ⇄ 🔍 Show all and ‹ Back on a page; ⌃W Winner Stays on (banner) / off; ⌃Z nothing while
+  ↩ Undo is disabled, takes back the rack plain 1 + scored; the tournament page: ⌃T, ⌃N steps the setup, starts the
+  tournament, then the first match ready, ⌃R focuses the live ＋, ⌃B the TV bracket (Escape leaves), ⌃P 💰 Payouts, ⌃M ⋯
+  More, ⌃S back; the league page: ⌃L, ⌃F focus mode, ⌃A member box, ⌃R result form, ⌃N starts a table, ⌃L the live ＋, ⌃T 🧙
+  Setup Tonight; the badges off by default, on with the ⚙️ box (⌃P, ⌃2, ☰ Menu's ⌃N, aria-keyshortcuts, kept across a
+  reload, Help's box the same setting), the pages' own; 🧩 rotation and leagues hidden: no badge, no shortcut, no row on the
+  page; a learned clicker on P doesn't start listening; AZERTY (CDP: "a" on KeyQ, "&" on Digit1); five languages; a phone
+  shows no box; Windows (Win32): Alt+P, the badge Alt+P, ⌃P and Alt+Shift+P nothing; shortcuts.html in French (lang fr, 10
+  groups, key caps, 🖨️ calls window.print, a print stylesheet), in English with Alt and hidden features (no League /
+  recording / cues group, the Firefox line), Spanish, Tagalog, Cantonese; 📊 keyboard_shortcut with kind only; no page
+  errors, no missing translation key. ~1 min. `node tests/probe_keyboard_shortcuts.js`

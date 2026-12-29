@@ -12599,6 +12599,58 @@ a.board-topbar-btn {
   min-height: 52px;
   font-size: 1rem;
 }
+/* ⌨️ The shortcut beside a title (2026-12-28, the owner: "beside all titles you show the shorcut in smaller letters"):
+   small letters on a key cap, in the dim colour so the title stays the title; shown only with html.kb-badges
+   (⚙️ Quick settings › ⌨️ Show keyboard shortcuts - js/app.js renderKeyBadges). Inline and nowrap: it never
+   changes a layout, it sits in the button's own gap. */
+.kb-chip {
+  display: none;
+  font: 700 0.68em/1 ui-monospace, Menlo, Consolas, monospace;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+  padding: 3px 6px 2px;
+  margin-left: 8px;
+  vertical-align: middle;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, currentColor 40%, transparent);
+  border-bottom-width: 2px;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  color: var(--text-dim);
+  opacity: 0.95;
+}
+html.kb-badges .kb-chip,
+.kb-chip.kb-chip-list {
+  display: inline-block;
+}
+.board-menu-row .kb-chip { margin-left: auto; }                 /* the right edge of a menu row */
+.board-menu-row.has-children .kb-chip { margin-right: 6px; }    /* before the › */
+/* (on a coloured button the dim colour is lost - the button's own) */
+.board-menu-row.is-primary .kb-chip,
+.btn-primary .kb-chip,
+.back-to-board-btn .kb-chip,
+.quick-game-btn .kb-chip { color: inherit; }
+.panel-toggle .kb-chip { margin-left: 10px; margin-right: auto; align-self: center; }
+.zone-bar-text .kb-chip { align-self: flex-start; margin: 2px 0 2px; font-size: 0.75rem; }
+.board-topbar-btn .kb-chip,
+.btn .kb-chip { font-size: 0.72em; }
+.screen-back-btn .kb-chip { margin-left: 4px; }
+.help-keys-actions a.btn { text-decoration: none; }
+/* Help › ⌨️ Keyboard shortcuts: the list, a key cap before each line */
+.help-keys-list { list-style: none; padding: 0; columns: 2; column-gap: 24px; }
+.help-keys-list > li { break-inside: avoid; margin: 0 0 12px; padding: 0; }
+.help-keys-group { list-style: none; padding: 0; margin: 6px 0 0; }
+.help-keys-group li { padding: 0; margin: 0 0 6px; }
+.help-keys-group .kb-chip { margin: 0 6px 0 0; font-size: 0.8em; }
+.help-keys-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; }
+.help-keys-badges { display: inline-flex; align-items: center; gap: 8px; }
+.help-keys-badges input { width: 22px; height: 22px; margin: 0; accent-color: var(--accent); }
+/* (a phone has no keyboard - neither the box nor the badges there) */
+@media (max-width: 600px) and (pointer: coarse) {
+  #kb-badges-row, .kb-chip { display: none !important; }
+  .help-keys-list { columns: 1; }
+}
+@media print { .kb-chip { display: none !important; } }
 /* what's used at the table, only while it can be: ⏹ Stop the race, ⭐ Cue, 🎯 Auto cue */
 .board-actions {
   display: flex;

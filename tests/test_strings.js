@@ -94,8 +94,15 @@ for (const f of ACCOUNT_PAGES) {
   for (const m of s.matchAll(/\bCT\("([a-zA-Z][a-zA-Z0-9_]*\.[a-zA-Z0-9_.]*[a-zA-Z0-9_])"/g)) used.add(m[1]);
   for (const m of s.matchAll(/"((?:acct|manage|admin)\.[a-zA-Z0-9_]+)"/g)) if (!/\.(html|js|css|json)$/.test(m[1])) used.add(m[1]);
 }
+// ⌨️ the keyboard shortcuts' words (js/keys.js: each row's label and note, each group's; shortcuts.html: data-i18n
+// and W("…") - the page's own T)
+for (const f of ["js/keys.js", "shortcuts.html"]) {
+  const s = fs.readFileSync(path.join(REPO, f), "utf8");
+  for (const m of s.matchAll(/\b(?:label|note|W)\s*[:(]\s*"([a-zA-Z][a-zA-Z0-9_]*\.[a-zA-Z0-9_.]*[a-zA-Z0-9_])"/g)) used.add(m[1]);
+  for (const m of s.matchAll(/data-i18n(?:-[a-z-]+)?="([a-zA-Z][a-zA-Z0-9_]*\.[a-zA-Z0-9_.]+)"/g)) used.add(m[1]);
+}
 const unknown = [...used].filter((k) => !(k in en));
-check("every key named in the code, index.html, camera.html and the account pages exists (" + used.size + " named)", unknown.length === 0, unknown);
+check("every key named in the code, index.html, camera.html, the shortcuts and the account pages exists (" + used.size + " named)", unknown.length === 0, unknown);
 
 // TP's singulars
 const tpKeys = new Set();

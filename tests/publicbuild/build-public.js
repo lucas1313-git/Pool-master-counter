@@ -20,7 +20,7 @@ const esbuild = require(path.join(repo, "installer/node_modules/esbuild"));
 const ACCOUNTS_LIVE = true;
 const ACCOUNT_PAGES = ["signup.html", "signin.html", "forgot-password.html", "reset-password.html", "verify-email.html", "account.html",
   "manage.html", "admin.html"];
-const ROOT_FILES = ["index.html", "camera.html", "record.html", "cues.html", "overlay.html", "follow.html", "manifest.json", "sw.js",
+const ROOT_FILES = ["index.html", "shortcuts.html", "camera.html", "record.html", "cues.html", "overlay.html", "follow.html", "manifest.json", "sw.js",
   "about.html", "about.fr.html", "about.es.html", "about.tl.html", "about.zh-yue.html",
   // for search engines on poolmastercounter.com (the Mac app's own file lists don't need them)
   "robots.txt", "sitemap.xml"].concat(ACCOUNTS_LIVE ? ACCOUNT_PAGES : []);

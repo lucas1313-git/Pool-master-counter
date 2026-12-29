@@ -1208,7 +1208,8 @@
         return;
       }
       var clicker = clickerCode();
-      if (clicker && (e.code || e.key) === clicker && !typingInText(e.target) && allowed()) {
+      // (⌨️ not with a modifier down: ⌃P is the Players shortcut, even with P learned as the clicker - js/keys.js)
+      if (clicker && !e.ctrlKey && !e.metaKey && !e.altKey && (e.code || e.key) === clicker && !typingInText(e.target) && allowed()) {
         e.preventDefault();
         e.stopPropagation();
         if (e.repeat) return;
@@ -1228,7 +1229,7 @@
     }, true);
     document.addEventListener("keyup", function (e) {
       var clicker = clickerCode();
-      if (clicker && (e.code || e.key) === clicker && !typingInText(e.target) && allowed()) { e.preventDefault(); e.stopPropagation(); return; }
+      if (clicker && !e.ctrlKey && !e.metaKey && !e.altKey && (e.code || e.key) === clicker && !typingInText(e.target) && allowed()) { e.preventDefault(); e.stopPropagation(); return; }
       if (e.code !== HOLD_KEY_CODE || typingInText(e.target) || !allowed()) return;
       e.preventDefault();
       e.stopPropagation();
