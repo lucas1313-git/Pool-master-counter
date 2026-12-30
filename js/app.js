@@ -12525,6 +12525,7 @@
     window.PMCContextMenu.register({ selector: "#player-page-teams-list li.player-h2h-row", kind: "player_team", build: playerTeamContextMenu });
     window.PMCContextMenu.register({ selector: "#player-page-detail-section .player-game-log-row", kind: "player_game", build: playerGameContextMenu });
     window.PMCContextMenu.register({ selector: "#player-page-history-list > li.player-history-row", kind: "player_session", build: playerSessionContextMenu });
+    window.PMCContextMenu.register({ selector: "#contact-sheet-list li.contact-sheet-row", kind: "contact_row", build: contactRowContextMenu });
     window.PMCContextMenu.register({ selector: "#all-players-list li.all-player-card", kind: "all_players_card", build: allPlayerCardContextMenu });
   }
   // a menu's items in the ☰ Menu's own shape (boardMenuSections): { id, icon, key + vars (or label), feature, change,
@@ -12543,7 +12544,9 @@
       if (it.separator) return { separator: true };
       var label = it.label || T(it.key, it.vars);
       if (it.icon && label.indexOf(it.icon) === 0) label = label.slice(it.icon.length).trim();
-      return { id: it.id, icon: it.icon, label: label, disabled: !!it.disabled, danger: !!it.danger, run: it.run };
+      var out = { id: it.id, icon: it.icon, label: label, disabled: !!it.disabled, danger: !!it.danger, run: it.run };
+      if (typeof it.checked === "boolean") out.checked = it.checked; // (a box's state: the component's ✓, menuitemcheckbox)
+      return out;
     });
   }
   // 🖱️ A score card's menu (2026-12-29, from the right-click study the owner asked for - "if we use right click and 2
@@ -19349,7 +19352,7 @@
   function loadGambling() {
     var raw = null;
     try { raw = JSON.parse(localStorage.getItem(GAMBLING_KEY) || "null"); } catch (e) { raw = null; }
-    // (once: 20261229j counted from the day the panel was first used, by itself - the owner: "i dont see the history
+    // (once: 20261230a counted from the day the panel was first used, by itself - the owner: "i dont see the history
     // for the debt, there should be a long history of ball left in the table"; every game counts now, unless a day is
     // picked - that saved day dropped)
     try {
@@ -43307,10 +43310,7 @@
     box.checked = hasPhone && getsTexts(name);
     box.disabled = !hasPhone;
     box.setAttribute("aria-label", T("contactSheet.textsAria", { name: name }));
-    box.addEventListener("change", function () {
-      setPlayerContact(name, { textsOff: !box.checked });
-      updateDayReportRecipientsLine();
-    });
+    box.addEventListener("change", function () { setTextsFor(name, box.checked); });
     wrap.appendChild(box);
     var words = document.createElement("span");
     words.textContent = T("contactSheet.textsToggle");
@@ -43335,11 +43335,7 @@
     var btn = document.createElement("input");
     btn.type = "checkbox";
     btn.className = "contact-sheet-report-check";
-    var club = clubNightRosterEntry(name), sp = clubNightSpace();
-    var linked = !!(club && club.reportEmail !== null);
-    var contact = contactWithClub(name), local = getPlayerContact(name);
-    var on = linked ? club.reportEmail === true : !!local.reportOptIn;
-    var can = linked ? clubAdminHere() : !!(contact.email || contact.phone);
+    var st = contactReportState(name), linked = st.linked, on = st.on, can = st.can;
     btn.checked = on;
     btn.setAttribute("aria-label", T(on ? "contactSheet.reportOnAria" : "contactSheet.reportOffAria", { name: name }));
     btn.disabled = !can;
@@ -43350,32 +43346,104 @@
     var hint = document.createElement("span");
     hint.className = "contact-sheet-report-hint";
     hint.textContent = linked ? T("contactSheet.reportByClub") : !can ? T("contactSheet.reportNeedsContact") : "";
-    btn.addEventListener("change", function () {
-      if (linked && sp) {
-        btn.disabled = true;
-        window.PMCCloud.api("POST", "spaces/" + encodeURIComponent(sp.id) + "/players/" + encodeURIComponent(club.playerId) + "/update", { reportEmail: !on }).then(function (r) {
-          btn.disabled = false;
-          if (!r.ok) {
-            btn.checked = on;
-            var code = r.error && r.error.error;
-            showToast(code === "player_choice" ? T("contactSheet.reportPlayerSaidNo", { name: name }) : cloudErrorText(r.error), "⚠️ ");
-            return;
-          }
-          clubNightRosterLoad(true);
-        }, function (e) { btn.disabled = false; btn.checked = on; showToast(cloudErrorText(e), "⚠️ "); });
-        return;
-      }
-      var patch = { reportOptIn: !on };
-      // (turned on: by email when there's one, else by text - and a Club roster's email kept here)
-      if (!on) patch.notifyMethod = contact.email ? (local.notifyMethod === "sms" && contact.phone ? "sms" : "email") : "sms";
-      if (!on && !local.email && contact.email) patch.email = contact.email;
-      setPlayerContact(name, patch);
-      updateDayReportRecipientsLine();
-      renderContactSheetPage();
-    });
+    btn.addEventListener("change", function () { setReportFor(name, !on, btn); });
     wrap.appendChild(label);
     if (hint.textContent) wrap.appendChild(hint);
     return wrap;
+  }
+  // 🔔 where a player's report choice is kept and whether it can be changed here: a player of this device's Club linked
+  // to an account - the Club's (its admins change it); anyone else - this device's contact flag (it needs their email
+  // or phone). The row's box and its 🖱️ menu read it alike.
+  function contactReportState(name) {
+    var club = clubNightRosterEntry(name), local = getPlayerContact(name), contact = contactWithClub(name);
+    var linked = !!(club && club.reportEmail !== null);
+    return { linked: linked, on: linked ? club.reportEmail === true : !!local.reportOptIn, can: linked ? clubAdminHere() : !!(contact.email || contact.phone) };
+  }
+  // 🔔 the report turned on or off (want) for a player - the row's box, or its 🖱️ menu: on the Club's server for a
+  // linked player (POST .../players/:id/update { reportEmail }; refused: said why), else on this device. btn: the row's
+  // box, held while the Club answers and put back if it says no.
+  function setReportFor(name, want, btn) {
+    var club = clubNightRosterEntry(name), sp = clubNightSpace();
+    var linked = !!(club && club.reportEmail !== null);
+    var contact = contactWithClub(name), local = getPlayerContact(name);
+    if (linked && sp) {
+      if (btn) btn.disabled = true;
+      window.PMCCloud.api("POST", "spaces/" + encodeURIComponent(sp.id) + "/players/" + encodeURIComponent(club.playerId) + "/update", { reportEmail: want }).then(function (r) {
+        if (btn) btn.disabled = false;
+        if (!r.ok) {
+          if (btn) btn.checked = !want;
+          var code = r.error && r.error.error;
+          showToast(code === "player_choice" ? T("contactSheet.reportPlayerSaidNo", { name: name }) : cloudErrorText(r.error), "⚠️ ");
+          return;
+        }
+        clubNightRosterLoad(true);
+      }, function (e) { if (btn) { btn.disabled = false; btn.checked = !want; } showToast(cloudErrorText(e), "⚠️ "); });
+      return;
+    }
+    var patch = { reportOptIn: want };
+    // (turned on: by email when there's one, else by text - and a Club roster's email kept here)
+    if (want) patch.notifyMethod = contact.email ? (local.notifyMethod === "sms" && contact.phone ? "sms" : "email") : "sms";
+    if (want && !local.email && contact.email) patch.email = contact.email;
+    setPlayerContact(name, patch);
+    updateDayReportRecipientsLine();
+    renderContactSheetPage();
+  }
+  // 💬 gets texts or not (the row's box, its 🖱️ menu): kept with the contact - textsOff
+  function setTextsFor(name, on) {
+    setPlayerContact(name, { textsOff: !on });
+    updateDayReportRecipientsLine();
+  }
+  // 🖱️ A 📇 Contact sheet row's menu (2026-12-30, the right-click study): 📊 their page, 💬 a text (the message box's
+  // words), ✉️ an email, 📋 the email or the phone copied (not a Club roster's, to someone who isn't one of its admins),
+  // 🔔 the report and 💬 texts (ticked as their boxes are), ✅ selected or not, 🔀 merged with the one other ticked, 🏛
+  // shared with a Club, and 🪦 to the Graveyard last. The row's text boxes keep the browser's menu (js/context-menu.js
+  // SKIP); its surface, labels and boxes open this one. Who it is: the row's data-name as the menu opens.
+  function contactRowContextMenu(li) {
+    var name = li.dataset.name;
+    if (!name) return null;
+    var c = contactWithClub(name), local = getPlayerContact(name), rep = contactReportState(name), admin = clubAdminHere();
+    // (a value only a Club's roster gave - B6's own players, or the 🏛 Club shown filling in what this device lacks)
+    var copyable = function (field) { return !!c[field] && (admin || !(c.roster || !local[field])); };
+    var picked = !!contactSheetSelected[name];
+    var others = Object.keys(contactSheetSelected).filter(function (n) { return contactSheetSelected[n] && n !== name; });
+    var shareRow = document.getElementById("contact-sheet-share-row");
+    // (the rows' ✅ boxes as contactSheetSelected now says, and the "N selected" line)
+    var syncTicks = function () {
+      Array.prototype.forEach.call(contactSheetList.querySelectorAll("li.contact-sheet-row"), function (row) {
+        var box = row.querySelector(":scope > input[type=checkbox]");
+        if (box) box.checked = !!contactSheetSelected[row.dataset.name];
+      });
+      updateContactSheetSelectedSummary();
+    };
+    // (this row drawn again - its 💬 box - the find box's narrowing kept)
+    var redrawRow = function () {
+      if (!li.isConnected) { renderContactSheetPage(); return; }
+      li.parentNode.replaceChild(contactSheetRow(name), li);
+      contactSheetFindApply();
+    };
+    return { title: name, items: ctxMenuItems([
+      { id: "ctx-cs-player-page", icon: "📊", key: "ctx.openPlayerPage", vars: { name: name }, feature: "stats", run: function () { openPlayerStatsPage(name); } },
+      { id: "ctx-cs-text", icon: "💬", key: "ctx.textThisOne", vars: { name: name }, when: function () { return !!c.phone && getsTexts(name); },
+        run: function () { var box = document.getElementById("contact-sheet-sms-text"); sendTextTo([name], box ? box.value : "", true, textNumberFor); } },
+      { id: "ctx-cs-email", icon: "✉️", key: "ctx.emailThisOne", vars: { name: name }, when: function () { return !!c.email; },
+        run: function () { window.location.href = "mailto:" + encodeURIComponent(c.email); } },
+      { id: "ctx-cs-copy-email", icon: "📋", key: "ctx.copyEmail", when: function () { return copyable("email"); }, run: function () { copyReportToClipboard(c.email, "ctx.lineCopied"); } },
+      { id: "ctx-cs-copy-phone", icon: "📋", key: "ctx.copyPhone", when: function () { return copyable("phone"); }, run: function () { copyReportToClipboard(c.phone, "ctx.lineCopied"); } },
+      { separator: true },
+      { id: "ctx-cs-report", icon: "🔔", key: "contactSheet.reportBox", checked: rep.on, change: true, when: function () { return rep.can; }, run: function () { setReportFor(name, !rep.on); } },
+      { id: "ctx-cs-texts", icon: "💬", key: "contactSheet.textsToggle", checked: !!c.phone && getsTexts(name), change: true, when: function () { return !!c.phone; },
+        run: function () { setTextsFor(name, !getsTexts(name)); redrawRow(); } },
+      { id: "ctx-cs-select", icon: "✅", key: picked ? "ctx.unselect" : "contactSheet.selectPlayer", vars: { name: name },
+        run: function () { if (picked) delete contactSheetSelected[name]; else contactSheetSelected[name] = true; syncTicks(); } },
+      { id: "ctx-cs-merge", icon: "🔀", key: "ctx.mergeWith", vars: { other: others[0] || "" }, change: true, when: function () { return others.length === 1; },
+        // (the sheet's own 🔀 Merge: mergeSelectedContacts lives inside boot(), out of this scope's reach)
+        run: function () { contactSheetSelected = {}; contactSheetSelected[name] = true; contactSheetSelected[others[0]] = true; syncTicks(); btnContactSheetMergeSelected.click(); } },
+      { id: "ctx-cs-share", icon: "🏛", key: "contactSheet.shareClub", change: true, when: function () { return !!shareRow && !shareRow.classList.contains("hidden"); },
+        run: function () { contactSheetSelected = {}; contactSheetSelected[name] = true; syncTicks(); contactSheetShareToClub(); } },
+      { separator: true },
+      { id: "ctx-cs-remove", icon: "🪦", key: "contactSheet.removePlayerAria", vars: { name: name }, danger: true, change: true,
+        run: function () { graveyardWithUndo(name, function () { delete contactSheetSelected[name]; renderContactSheetPage(); renderAll(); }); } }
+    ]) };
   }
 
   // 📇 🔎 Find (2026-12-08, the owner: "add a find in my contact players one by one"): the rows shown narrowed as it's
@@ -60221,7 +60289,9 @@
       renderAll();
     });
   });
-  btnContactSheetMergeSelected.addEventListener("click", function () {
+  btnContactSheetMergeSelected.addEventListener("click", mergeSelectedContacts);
+  // 🔀 the two ✅ selected made one (the sheet's 🔀 Merge, a row's 🖱️ "Merge with …")
+  function mergeSelectedContacts() {
     var names = Object.keys(contactSheetSelected).filter(function (n) {
       return contactSheetSelected[n];
     });
@@ -60290,7 +60360,7 @@
         showToast(code === "owner_only" ? T("club.mergeOwnerOnly") : code === "player_linked" ? T("club.mergeLinked") : code === "conflict" ? T("club.mergeConflict") : cloudErrorText(e), "⚠️ ");
       });
     }, null, names);
-  });
+  }
   btnContactSheetRepairHistory.addEventListener("click", function () {
     var knownNames = contactSheetVisibleNames();
     promptModal(T("mergePlayers.repairOldNamePrompt"), "", function (oldNameTyped) {

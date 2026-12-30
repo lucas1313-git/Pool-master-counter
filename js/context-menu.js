@@ -24,8 +24,9 @@
 //
 // How it opens:
 // 1. a mouse or trackpad: the document's "contextmenu" (bubbling: js/app.js's, js/voice.js's and js/night-map.js's
-//    own suppressors keep working); left to the browser inside input, textarea, select, [contenteditable], a[href]
-//    (a link's own menu), [data-no-context-menu] (the video panes and the 3D night map: their own pinch zoom and
+//    own suppressors keep working); left to the browser inside a text box (input - not a checkbox or a radio button,
+//    which have no menu of their own: a 📇 Contact sheet row's ✅ opens the row's), textarea, select, [contenteditable],
+//    a[href] (a link's own menu), [data-no-context-menu] (the video panes and the 3D night map: their own pinch zoom and
 //    drag) and over selected text; when a registration gives items: preventDefault and the menu at the pointer;
 //    nothing matching: the browser's own menu. A contextmenu a touch made (a long press on Android) isn't ours -
 //    the two-finger tap is the touch screen's right click.
@@ -51,7 +52,7 @@
 (function () {
   "use strict";
   var TAP_MS = 300, TAP_SLIP_PX = 12, DEDUP_MS = 500, MARGIN = 8, NARROW_PX = 600, SCROLL_GRACE_MS = 150;
-  var SKIP = "input, textarea, select, [contenteditable]:not([contenteditable=false]), a[href], [data-no-context-menu]";
+  var SKIP = "input:not([type=checkbox]):not([type=radio]), textarea, select, [contenteditable]:not([contenteditable=false]), a[href], [data-no-context-menu]";
   var FOCUSABLE = "button, a[href], input, select, textarea, summary, [tabindex]:not([tabindex='-1'])";
   var regs = [];
   var options = { ariaMenuLabel: "", trackOpen: null, isHiddenFeature: null };

@@ -949,6 +949,14 @@ Not part of the app - helpers for testing and for running this machine's own cop
   card opened, its graph shown); 📊 opens the page; a phone's two-finger tap opens the menu and the card doesn't toggle -
   a click right after the tap is swallowed by js/context-menu.js, a later one opens it. Its own file server on 4366:
   `node tests/probe_context_menu_all_players.js [shots]`.
+- **probe_context_menu_contacts.js** — 🖱️ a 📇 Contact sheet row's menu (2026-12-30, js/app.js contactRowContextMenu):
+  Luc { email, phone }, Bob { phone }, Ana {}; Luc's row surface opens 📊, 💬 Text Luc, ✉️ Email Luc, 📋 the email, 📋 the
+  phone, 🔔 the report (☐), 💬 gets texts (✓), ✅ Select Luc, 🪦 Remove Luc (red, last) - no 🔀, no 🏛; nothing changed
+  by opening; Ana's: 📊, ✅, 🪦 only; his email box keeps the browser's menu, his ✅ box opens the row's; ✅ ticks and
+  unticks; 🔔 / 💬 from the menu saved and the row's boxes follow; 📋 copies the email ("Line copied."); Bob ticked:
+  "Merge with Bob…" opens the merge prompt; 🪦 asks first; the row's own 🔔 / 💬 boxes still save (the hoisted
+  setReportFor / setTextsFor); Shift+F10 on the ✅ box; a phone's two-finger tap on "Name" opens it, on the phone box
+  doesn't. Its own file server on 4368: `node tests/probe_context_menu_contacts.js [shots]`.
 - **probe_night_3d.js** — 🧊 The night in 3D (☰ Menu › Day Report): no games - the panel says so;
   then a night played here (three players at 8-Ball, Winner Stays bringing the next one in): the
   day it picks, the night rebuilt from the saved games (the tally, who came in and who sat down
