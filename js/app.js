@@ -12518,6 +12518,11 @@
     window.PMCContextMenu.register({ selector: "#leaderboard-not-ranked-list li.leaderboard-not-ranked-item", kind: "not_ranked", build: leaderboardNamesContextMenu });
     window.PMCContextMenu.register({ selector: "#leaderboard-team-runs-list li.leaderboard-team-run", kind: "team_run", build: leaderboardNamesContextMenu });
     window.PMCContextMenu.register({ selector: "#player-page-name", kind: "player_page", build: playerPageContextMenu });
+    // (a player's page, its rows - a game's line sits inside a saved night's: the deepest one, the game, is the menu)
+    window.PMCContextMenu.register({ selector: "#player-page-h2h-list li.player-h2h-row", kind: "player_h2h", build: playerH2hContextMenu });
+    window.PMCContextMenu.register({ selector: "#player-page-teams-list li.player-h2h-row", kind: "player_team", build: playerTeamContextMenu });
+    window.PMCContextMenu.register({ selector: "#player-page-detail-section .player-game-log-row", kind: "player_game", build: playerGameContextMenu });
+    window.PMCContextMenu.register({ selector: "#player-page-history-list > li.player-history-row", kind: "player_session", build: playerSessionContextMenu });
   }
   // a menu's items in the ☰ Menu's own shape (boardMenuSections): { id, icon, key + vars (or label), feature, change,
   // when, run } - the ones 🧩 Features hides, their when() says no to, or that change the game on a guest's device
@@ -12610,7 +12615,7 @@
       { id: "ctx-lb-compare", icon: "📈", key: "ctx.compareInHistory", vars: { other: other ? other.name : "" }, feature: "historyGraphs",
         when: function () { return !team && !!other; }, run: function () { compareInHistory(entry.name, other.name); } },
       { id: "ctx-lb-share", icon: "📤", key: "report.shareButton", run: function () { shareLeaderboardRow(entry, rank, entries); } },
-      { id: "ctx-lb-copy", icon: "📋", key: "ctx.copyLine", run: function () { copyReportToClipboard("#" + rank + " " + entry.name + " — " + leaderboardStatParts(entry, team).join(" • ")); } },
+      { id: "ctx-lb-copy", icon: "📋", key: "ctx.copyLine", run: function () { copyReportToClipboard("#" + rank + " " + entry.name + " — " + leaderboardStatParts(entry, team).join(" • "), "ctx.lineCopied"); } },
       { id: "ctx-lb-rating", icon: "🔢", key: "common.editRatingFor", vars: { name: entry.name }, feature: "ratings", change: true,
         when: function () { return !team && !entries.fromClub; }, run: function () { openRatingEditPopup(entry.name); } },
       { id: "ctx-lb-contact", icon: "📇", key: "playerPage.contact", feature: "contacts", when: function () { return !team && contactSheetAllowed(); }, run: function () { openContactRowFor(entry.name); } }
@@ -12663,6 +12668,102 @@
       { separator: true },
       { id: "ctx-pp-reset", icon: "🗑️", key: "playerPage.resetStats", danger: true, change: true, run: resetPlayerHistoricalStats }
     ]) };
+  }
+  // 🖱️ A player's page, its rows (2026-12-29): a Head-to-Head line - 📊 the other one's page, 🎱 the games against them
+  // (the page's period, the ones the line counts), 📈 the two on History, 📋 the line; a Teams line - 📊 each
+  // partner's page, 🎱 the games with them, 📋; a game in a log (today's, a saved night's) - 📊 each one who played in
+  // it, 📋 the line as it reads; a saved night - 📊 each opponent's page, 🧊 that night in 3D, 📋. What each row is rides
+  // on it: data-other, data-partners, data-ts, data-date + data-opponents. (No "edit this game": a saved game has no
+  // editor - ✏️ Fix a score is the board's live score only.)
+  function playerRowPageItem(n) {
+    return { id: "ctx-pr-player-page", icon: "📊", key: "ctx.openPlayerPage", vars: { name: n }, feature: "stats", run: function () { openPlayerStatsPage(n); } };
+  }
+  function playerRowCopyItem(text) {
+    return { id: "ctx-pr-copy", icon: "📋", key: "ctx.copyLine", run: function () { copyReportToClipboard(text, "ctx.lineCopied"); } };
+  }
+  // (names a row carries as JSON - data-partners, data-opponents - the page's own player left out)
+  function playerRowNames(json) {
+    var list = [];
+    try { list = JSON.parse(json || "[]"); } catch (e) { list = []; }
+    return (Array.isArray(list) ? list : []).filter(function (n) { return typeof n === "string" && n && n !== currentStatsPlayerName; });
+  }
+  // (the page's games in its period - the ones Head-to-Head and Teams count: renderPlayerSynopsis's own)
+  function playerPageGamesShown() {
+    return filterGamesByPeriod(collectAllGamesForPlayer(currentStatsPlayerName), currentStatsPeriod);
+  }
+  // (a row's words as they read: its pieces spaced, the rating badges left out)
+  function playerRowText(el) {
+    var clone = el.cloneNode(true);
+    Array.prototype.forEach.call(clone.querySelectorAll(".rating-badge"), function (b) { b.remove(); });
+    return Array.prototype.map.call(clone.childNodes, function (n) { return n.textContent; }).join(" ").replace(/\s+/g, " ").trim();
+  }
+  // (its record and % as the line shows them: "3–1 (75%)")
+  function playerRowRecord(li) {
+    var record = li.querySelector(".player-h2h-record"), pct = li.querySelector(".player-h2h-pct");
+    return (record ? record.textContent : "") + (pct ? " (" + pct.textContent + ")" : "");
+  }
+  function playerH2hContextMenu(li) {
+    var current = currentStatsPlayerName, other = li.dataset.other;
+    if (!current || !other) return null;
+    return { title: other, items: ctxMenuItems([
+      playerRowPageItem(other),
+      { id: "ctx-pr-games-against", icon: "🎱", key: "ctx.gamesAgainst", vars: { name: other }, run: function () {
+        openPlayerStatDetail(T("ctx.gamesAgainst", { name: other }), playerPageGamesShown().filter(function (g) { return (g.opponentNames || []).indexOf(other) !== -1; }));
+      } },
+      { id: "ctx-pr-compare", icon: "📈", key: "ctx.compareInHistory", vars: { other: other }, feature: "historyGraphs", run: function () { compareInHistory(current, other); } },
+      playerRowCopyItem(current + " " + T("playerPage.statDetailVsOne", { names: other }) + " " + playerRowRecord(li))
+    ]) };
+  }
+  function playerTeamContextMenu(li) {
+    var current = currentStatsPlayerName, partners = playerRowNames(li.dataset.partners);
+    if (!current || !partners.length) return null;
+    var combo = teamComboLabel(partners), names = joinNamesForReport(partners);
+    return { title: names, items: ctxMenuItems(partners.map(playerRowPageItem).concat([
+      { id: "ctx-pr-games-with", icon: "🎱", key: "ctx.gamesWith", vars: { names: names }, run: function () {
+        openPlayerStatDetail(T("ctx.gamesWith", { names: names }), playerPageGamesShown().filter(function (g) { return g.isTeam && teamComboLabel(g.teammateNames) === combo; }));
+      } },
+      playerRowCopyItem(joinNamesForReport([current].concat(partners)) + " " + playerRowRecord(li))
+    ])) };
+  }
+  function playerGameContextMenu(div) {
+    var current = currentStatsPlayerName, ts = div.dataset.ts;
+    if (!current) return null;
+    var find = function (games) { for (var i = 0; i < games.length; i++) if (games[i] && games[i].ts === ts) return games[i]; return null; };
+    var g = ts ? find(collectAllGamesForPlayer(current)) || find(allGamesForPlayerName(current)) : null;
+    // (everyone in it but this page's player: the winners, the ones beaten, a team's partners - four at most)
+    var people = [];
+    if (g) [].concat(g.winnerNames || [], g.opponentNames || [], g.teammateNames || []).forEach(function (n) {
+      if (typeof n === "string" && n && n !== current && people.indexOf(n) === -1) people.push(n);
+    });
+    var text = playerRowText(div);
+    return { title: g ? g.gameLabel || "" : "", items: ctxMenuItems(people.slice(0, 4).map(playerRowPageItem).concat([playerRowCopyItem(text)])) };
+  }
+  function playerSessionContextMenu(li) {
+    if (!currentStatsPlayerName) return null;
+    var date = li.dataset.date, opponents = playerRowNames(li.dataset.opponents);
+    var top = li.querySelector(".player-history-top");
+    var text = (top ? playerRowText(top) : date) + (opponents.length ? " · " + T("playerPage.statDetailVsOne", { names: joinNamesForReport(opponents) }) : "");
+    return { title: top ? playerRowText(top.querySelector(".player-history-date") || top) : date, items: ctxMenuItems(opponents.map(playerRowPageItem).concat([
+      { id: "ctx-pr-night-3d", icon: "🧊", key: "ctx.nightIn3d", feature: "night3d", when: function () { return !!night3dDayOf(date); }, run: function () { showNightIn3d(night3dDayOf(date)); } },
+      playerRowCopyItem(text)
+    ])) };
+  }
+  // (the 🧊 day a saved night is: its date, when 🧊 The night in 3D has games that day - or null)
+  function night3dDayOf(date) {
+    var lib = window.PMCLib && window.PMCLib.nightTimeline;
+    if (!lib || !date) return null;
+    return lib.days(night3dSource()).some(function (d) { return d.day === date; }) ? date : null;
+  }
+  // 🧊 that night in 3D: the player's page closed, the panel unfolded on that day and brought into view (as ☰ Menu ›
+  // 🧊 opens it, and kept there while the page settles)
+  function showNightIn3d(day) {
+    night3d.day = day;
+    night3d.picked = true;
+    closePlayerStatsPage(true);
+    var panel = document.getElementById("night-3d-panel");
+    expandAndScrollToPanel("night-3d-panel", "btn-toggle-night-3d-panel");
+    renderNight3d();
+    settlePanelInView(panel);
   }
   // 📈 these players picked on History, and History open (a player's page: them alone)
   function showInHistory(names) {
@@ -29931,11 +30032,12 @@
 
   // Shared by the Copy Report button and shareReport()'s no-native-share
   // text-only fallback below.
-  function copyReportToClipboard(text) {
+  // (toastKey: what the toast says - a report's, unless told: 🖱️ a menu's 📋 a line)
+  function copyReportToClipboard(text, toastKey) {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(
         function () {
-          showToast(T("toast.dayReportCopied"));
+          showToast(T(toastKey || "toast.dayReportCopied"));
         },
         function () {
           alertModal(text);
@@ -33949,6 +34051,8 @@
   function playerGameLogRow(g) {
     var div = document.createElement("div");
     div.className = "player-game-log-row " + (g.result === "won" ? "is-win" : "is-loss");
+    div.dataset.ts = g.ts || ""; // (🖱️ its menu: playerGameContextMenu)
+    div.tabIndex = 0;
     var time = document.createElement("span");
     time.className = "player-game-log-time";
     time.textContent = formatTimestamp(g.ts, false);
@@ -34536,6 +34640,8 @@
       h2h.forEach(function (opp) {
         var li = document.createElement("li");
         li.className = "player-h2h-row";
+        li.dataset.other = opp.name; // (🖱️ its menu: playerH2hContextMenu)
+        li.tabIndex = 0;
         // Name gets its own full-width row up top, like a title - never
         // truncated, same as the All Players cards - since a record and
         // percentage sharing that line would otherwise squeeze long
@@ -34650,6 +34756,8 @@
       teamRecords.forEach(function (rec) {
         var li = document.createElement("li");
         li.className = "player-h2h-row";
+        li.dataset.partners = JSON.stringify(rec.partners); // (🖱️ its menu: playerTeamContextMenu)
+        li.tabIndex = 0;
         var name = document.createElement("span");
         name.className = "player-h2h-name";
         var partnerNames = joinNamesForReport(rec.partners);
@@ -34937,6 +35045,9 @@
       .forEach(function (session) {
         var li = document.createElement("li");
         li.className = "player-history-row" + (session.wonTournament ? " won-tournament" : "");
+        li.dataset.date = session.date || ""; // (🖱️ its menu: playerSessionContextMenu)
+        li.dataset.opponents = JSON.stringify(session.opponents || []);
+        li.tabIndex = 0;
 
         var top = document.createElement("div");
         top.className = "player-history-top";

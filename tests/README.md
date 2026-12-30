@@ -920,6 +920,16 @@ Not part of the app - helpers for testing and for running this machine's own cop
   his CSV (the page's own button too); Shift+F10; 📈 opens History with Bob alone picked; French adds 🌐 the name in this
   language third and opens its box; 🧩 Custom without contacts: no 📇; a phone's two-finger tap. Its own file server on
   4364: `node tests/probe_context_menu_player_page.js [shots]`.
+- **probe_context_menu_player_rows.js** — 🖱️ a player's page, its rows (2026-12-29, js/app.js playerH2hContextMenu /
+  playerTeamContextMenu / playerGameContextMenu / playerSessionContextMenu): Luc, Bob and Cid over two nights (singles,
+  and Luc & Cid against Bob); Luc's Head-to-Head row for Bob (tabindex 0, data-other, 7–3) opens 📊 Bob's page, 🎱 The
+  games against Bob, 📈 compare, 📋 copy - nothing changed by opening; 🎱 shows as many games as the record; 📋 copies
+  "Luc vs Bob 7–3 (70%)" with "Line copied."; Shift+F10; 📊 opens Bob's page; 📈 opens History with Luc and Bob; the
+  Teams row (Cid, data-partners): 📊, 🎱 The games with Cid (2), 📋 "Luc and Cid 1–1 (50%)"; a saved night (data-date,
+  data-opponents): 📊 Bob, 📊 Cid, 🧊 That night in 3D, 📋 - 🧊 closes the page and unfolds #night-3d-panel on that
+  night; a game's line inside it has its own menu (📊 Bob, 📋 the line as it reads, no rating numbers); 🧩 Custom
+  without 🧊: no 🧊; a phone's two-finger tap on the H2H row. Its own file server on 4365:
+  `node tests/probe_context_menu_player_rows.js [shots]`.
 - **probe_night_3d.js** — 🧊 The night in 3D (☰ Menu › Day Report): no games - the panel says so;
   then a night played here (three players at 8-Ball, Winner Stays bringing the next one in): the
   day it picks, the night rebuilt from the saved games (the tally, who came in and who sat down
