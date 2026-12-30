@@ -4,9 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Pool Master Counter — Libreng Pool Scoreboard at Stats</title>
-<meta name="description" content="Isang gabay sa libreng pool scoreboard na walang account: ang layunin nito, kung para kanino ito, ang dalawang setup wizard, at bawat tampok — may tunay na screenshot sa buong page.">
+<meta name="description" content="Isang gabay sa libreng pool scoreboard, walang account na kailangan para maglaro: ang layunin nito, kung para kanino ito, ang dalawang setup wizard, at bawat tampok — may tunay na screenshot sa buong page.">
 <meta property="og:title" content="Pool Master Counter">
-<meta property="og:description" content="Ang scoreboard para sa mesang tunay mong nilalaruan. Libre, walang account, tumatakbo sa browser mo.">
+<meta property="og:description" content="Ang scoreboard para sa mesang tunay mong nilalaruan. Libre, sa browser mo: nasa device mo, o online sa isang Club na pinagsasaluhan.">
 <meta property="og:image" content="https://poolmastercounter.com/icons/social-card.jpg">
 <meta property="og:image:type" content="image/jpeg">
 <meta property="og:image:width" content="1200">
@@ -767,6 +767,36 @@
     .lightbox-close { width: 38px; height: 38px; font-size: 17px; }
     .lightbox-caption { font-size: 16.5px; }
   }
+  /* online Clubs: the two choices, and who can do what */
+
+  .club-sub { margin-top: 48px; }
+  .club-sub h3 { font-size: clamp(1.35rem, 2.8vw, 1.85rem); font-weight: 600; }
+  .club-sub p { margin-top: 10px; font-size: 15px; max-width: 62ch; }
+  .roles-box {
+    margin-top: 22px;
+    overflow-x: auto;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    box-shadow: var(--shadow);
+  }
+  .roles { width: 100%; border-collapse: collapse; font-size: 14.5px; line-height: 1.4; color: var(--ink); }
+  .roles th, .roles td { padding: 12px 10px; text-align: center; }
+  .roles tbody tr { border-top: 1px solid var(--border); }
+  .roles thead th { width: 15%; font-size: 13px; font-weight: 600; vertical-align: bottom; }
+  .roles thead th span { display: block; font-size: 21px; line-height: 1.3; }
+  .roles tbody th { text-align: left; font-weight: 500; padding-left: 18px; }
+  .roles .yes { font-weight: 700; font-size: 18px; color: var(--brass-ink); }
+  .roles .no { color: var(--ink-faint); }
+  @media (max-width: 560px) {
+    .roles { font-size: 13px; }
+    .roles th, .roles td { padding: 10px 3px; }
+    .roles thead th { width: 16.5%; font-size: 11px; overflow-wrap: anywhere; hyphens: auto; }
+    .roles tbody th { padding-left: 12px; }
+  }
+  .club-cta { margin-top: 26px; display: flex; flex-wrap: wrap; gap: 12px; }
+  .club-sub .roles-box + p { margin-top: 20px; }
+  @media (min-width: 900px) { #club .rack { grid-template-columns: repeat(3, 1fr); } }
 </style>
 </head>
 <body>
@@ -776,6 +806,7 @@
     <a class="brand" href="about.html"><img src="icons/icon-512.png" alt=""> Pool Master Counter</a>
     <div class="navlinks">
       <a class="textlink" href="#purpose">Layunin</a>
+      <a class="textlink" href="#club">Mga online na Club</a>
       <a class="textlink" href="#wizards">Mga Wizard</a>
       <a class="textlink" href="#tour">Mga Tampok</a>
       <div class="langswitch">
@@ -793,9 +824,9 @@
 <header class="hero">
   <div class="wrap hero-grid">
     <div>
-      <div class="eyebrow">Libre &middot; Walang account &middot; Tumatakbo sa browser mo</div>
+      <div class="eyebrow">Libre &middot; Walang account para maglaro &middot; Online kapag nag&#8209;sign in</div>
       <h1>Ang scoreboard para sa mesang tunay mong nilalaruan<em>.</em></h1>
-      <p class="dek">Sinusubaybayan ng Pool Master Counter ang score ng anumang laro mo ngayong gabi &mdash; 8&#8209;Ball, 9&#8209;Ball, Straight Pool, One Pocket &mdash; at tahimik na naaalala ang bawat rack pagkatapos: sino ang nasa porma, sino ang may utang na rematch, at gaano karami. Walang pagpaparehistro, walang server, walang kailangang i-install maliban kung gusto mo.</p>
+      <p class="dek">Sinusubaybayan ng Pool Master Counter ang score ng anumang laro mo ngayong gabi &mdash; 8&#8209;Ball, 9&#8209;Ball, Straight Pool, One Pocket &mdash; at tahimik na naaalala ang bawat rack pagkatapos: sino ang nasa porma, sino ang may utang na rematch, at gaano karami. Walang pagpaparehistro para maglaro, walang kailangang i-install maliban kung gusto mo. Mag&#8209;sign in nang libre, at nasa lahat ng device mo at sa phone ng mga kaibigan mo ang parehong scoreboard.</p>
       <div class="cta-row">
         <a class="btn btn-brass btn-lg" href="index.html">Buksan ang App &rarr;</a>
         <a class="btn btn-ghost btn-lg" href="https://github.com/lucas1313-git/Pool-master-counter" target="_blank" rel="noopener">Tingnan ang Source</a>
@@ -819,7 +850,7 @@
       <div class="section-head">
         <div class="eyebrow">Layunin</div>
         <h2>Isang tunay na scoreboard, hindi isang tally app na sumobra na sa ginawa</h2>
-        <p class="lede">Karamihan ng pool app ay pumipili ng isang trabaho: isang hubad na "+1" counter, o isang mabigat na platform na ginawa para sa tournament director na nagpapatakbo ng walong mesa nang sabay-sabay. Ang Pool Master Counter ay nasa gitna ng dalawang ito &mdash; sapat na live scoring para patakbuhin mula sa kabilang panig ng kwarto, kasama ang stats, rating, at bracket play na tunay na gusto ng isang grupong matagal nang naglalaro, nang hindi hinihiling sa sinuman na gumawa ng account.</p>
+        <p class="lede">Karamihan ng pool app ay pumipili ng isang trabaho: isang hubad na "+1" counter, o isang mabigat na platform na ginawa para sa tournament director na nagpapatakbo ng walong mesa nang sabay-sabay. Ang Pool Master Counter ay nasa gitna ng dalawang ito &mdash; sapat na live scoring para patakbuhin mula sa kabilang panig ng kwarto, kasama ang stats, rating, at bracket play na tunay na gusto ng isang grupong matagal nang naglalaro, nang hindi kailangan ng account. Gumawa ng libre kapag gusto mong ibahagi: ang <a href="#club">mga online na Club</a> na ang bahala.</p>
       </div>
       <div class="contrast-plate">
         <div class="contrast-cell">
@@ -830,7 +861,7 @@
         <div class="contrast-cell win">
           <div class="tag">Pool Master Counter</div>
           <h4>I-score ngayong gabi, alalahanin ang bawat gabi</h4>
-          <p>Ang live board, patuloy na rating para sa lahat, head&#8209;to&#8209;head na talaan, at pangunahing bracket &mdash; libre, lokal, permanente &mdash; para sa isang mesa at sa mga taong palaging pumupunta rito.</p>
+          <p>Ang live board, patuloy na rating para sa lahat, head&#8209;to&#8209;head na talaan, at pangunahing bracket &mdash; libre, permanente, nasa device mo o online sa Club mo &mdash; para sa isang mesa at sa mga taong palaging pumupunta rito.</p>
         </div>
         <div class="contrast-cell">
           <div class="tag">Hindi rin ito</div>
@@ -868,6 +899,82 @@
           <div class="who">Dumadaan lang</div>
           <h3>Isang taong gusto lang ng tally at wala nang iba</h3>
           <p>Lalaktawan ng Quick Counter ang buong setup: mag-type ng dalawang pangalan, pindutin ang +/&minus;. Walang nase-save, walang kailangang i-configure &mdash; para sa larong hindi kailangan ng permanenteng talaan.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="club">
+    <div class="wrap">
+      <div class="section-head">
+        <div class="eyebrow">Mag-sign in</div>
+        <h2>Iisang scoreboard, sa phone ng lahat</h2>
+        <p class="lede">Hindi kailangan ng account para mag&#8209;score. Kung may libreng account ka, puwedeng nasa online na database ang scoreboard mo, na tinatawag na Club, na pinagsasaluhan ng mga device at kaibigan mo.</p>
+      </div>
+      <div class="contrast-plate">
+        <div class="contrast-cell">
+          <div class="tag">Walang account</div>
+          <h4>&#128241; Sa device na ito</h4>
+          <p>Nasa browser na ito ang mga player, laro, rating at bracket. Gumagana offline, at wala sa mga ito ang ipinapadala kahit saan. Para ilipat o protektahan, magse&#8209;save ka ng backup.</p>
+        </div>
+        <div class="contrast-cell win">
+          <div class="tag">Naka-sign in</div>
+          <h4>&#9729;&#65039; Sa isang online na Club</h4>
+          <p>Ang parehong datos sa iisang online na database, sa bawat device kung saan ka naka&#8209;sign in. Ang ginawa offline ay umaakyat pagbalik ng internet. Puwedeng ibalik ang isang device kahit kailan: mananatiling online ang Club.</p>
+        </div>
+      </div>
+      <div class="rack">
+        <div class="ball">
+          <div class="num">&#128260;</div>
+          <h4>Naka-sync sa ilang segundo</h4>
+          <p>Ang rack na na&#8209;score sa tablet ay lalabas sa phone mo, at sa phone ng iba.</p>
+        </div>
+        <div class="ball">
+          <div class="num">&#128279;</div>
+          <h4>Isang code o link lang ang pagbabahagi</h4>
+          <p>Ibigay ang invite code at pasok na ang mga kaibigan bilang player. O ipakita ang QR code ng &#128242; Mag&#8209;host ng laro: i&#8209;scan, mag&#8209;sign in, humiling, at papasukin mo.</p>
+        </div>
+        <div class="ball">
+          <div class="num">&#127919;</div>
+          <h4>Maraming mesa, iisang Club</h4>
+          <p>Bawat manager o game starter ay may mesa sa sarili niyang device, at iisa ang pinagbibilangan ng lahat ng laro.</p>
+        </div>
+        <div class="ball">
+          <div class="num">&#128230;</div>
+          <h4>Walang kailangang bitbitin</h4>
+          <p>Bagong phone? Mag&#8209;sign in at nandoon na lahat. Walang backup file na ililipat, walang lingguhang paalala.</p>
+        </div>
+        <div class="ball">
+          <div class="num">&#128200;</div>
+          <h4>Iisang rating, sa bawat Club</h4>
+          <p>Ikaw ang parehong player sa bawat Club na nilalaruan mo, may iisang kasaysayan.</p>
+        </div>
+        <div class="ball">
+          <div class="num">&#128227;</div>
+          <h4>Ihahatid ang resulta</h4>
+          <p>Napupunta ang report ng gabi sa mga player na humiling nito, at puwede kang i&#8209;email ng account mo tungkol sa sarili mong gabi.</p>
+        </div>
+      </div>
+      <div class="club-sub">
+        <h3>Sino ang puwedeng gumawa ng ano</h3>
+        <p>Apat na papel, para maibahagi ang scoreboard nang hindi ibinibigay ang mga susi. Sinusuri ito ng server sa bawat pagkakataon, at walang makakapagpalit ng sarili niyang papel.</p>
+        <div class="roles-box">
+          <table class="roles">
+            <thead><tr><td></td><th scope="col"><span aria-hidden="true">&#128081;</span>May-ari</th><th scope="col"><span aria-hidden="true">&#128736;&#65039;</span>Manager</th><th scope="col"><span aria-hidden="true">&#127921;</span>Game starter</th><th scope="col"><span aria-hidden="true">&#128064;</span>Player</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Sundan ang live na laro, score, stats at Leaderboard</th><td><span class="yes" role="img" aria-label="Oo">&#10003;</span></td><td><span class="yes" role="img" aria-label="Oo">&#10003;</span></td><td><span class="yes" role="img" aria-label="Oo">&#10003;</span></td><td><span class="yes" role="img" aria-label="Oo">&#10003;</span></td></tr>
+              <tr><th scope="row">Magsimula at mag&#8209;score ng laro, sa sariling device</th><td><span class="yes" role="img" aria-label="Oo">&#10003;</span></td><td><span class="yes" role="img" aria-label="Oo">&#10003;</span></td><td><span class="yes" role="img" aria-label="Oo">&#10003;</span></td><td><span class="no" role="img" aria-label="Hindi">&ndash;</span></td></tr>
+              <tr><th scope="row">Pamahalaan ang listahan ng player at mag&#8209;imbita</th><td><span class="yes" role="img" aria-label="Oo">&#10003;</span></td><td><span class="yes" role="img" aria-label="Oo">&#10003;</span></td><td><span class="no" role="img" aria-label="Hindi">&ndash;</span></td><td><span class="no" role="img" aria-label="Hindi">&ndash;</span></td></tr>
+              <tr><th scope="row">Makita ang email at numero ng telepono</th><td><span class="yes" role="img" aria-label="Oo">&#10003;</span></td><td><span class="yes" role="img" aria-label="Oo">&#10003;</span></td><td><span class="no" role="img" aria-label="Hindi">&ndash;</span></td><td><span class="no" role="img" aria-label="Hindi">&ndash;</span></td></tr>
+              <tr><th scope="row">Magpapasok ng bagong game starter</th><td><span class="yes" role="img" aria-label="Oo">&#10003;</span></td><td><span class="yes" role="img" aria-label="Oo">&#10003;</span></td><td><span class="no" role="img" aria-label="Hindi">&ndash;</span></td><td><span class="no" role="img" aria-label="Hindi">&ndash;</span></td></tr>
+              <tr><th scope="row">Magtalaga ng manager, palitan ang pangalan ng Club, ipasa ito</th><td><span class="yes" role="img" aria-label="Oo">&#10003;</span></td><td><span class="no" role="img" aria-label="Hindi">&ndash;</span></td><td><span class="no" role="img" aria-label="Hindi">&ndash;</span></td><td><span class="no" role="img" aria-label="Hindi">&ndash;</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>Ang mga bagong Club ay sinisimulan ng mga taong namamahala na ng isa. Wala pang imbitasyon? Humingi ng code sa manager ng Club, o humiling sa email sa app: &#9776; Menu &rsaquo; &#9729;&#65039; Kung saan nakatira ang data mo.</p>
+        <div class="cta-row club-cta">
+          <a class="btn btn-brass btn-lg" href="signup.html">Gumawa ng libreng account</a>
+          <a class="btn btn-ghost btn-lg" href="signin.html">Mag-sign in</a>
         </div>
       </div>
     </div>
@@ -1074,9 +1181,9 @@
 
       <div class="tour-row flip">
         <div class="tour-copy">
-          <div class="kicker">Ang datos mo, ang device mo</div>
+          <div class="kicker">Ang datos mo, ang pili mo</div>
           <h3>Backup, iCloud sync, at isang tunay na desktop app</h3>
-          <p class="desc">Lahat ay nasa browser sa device na ginagamitan nito &mdash; walang cloud account. Gamitin ang Export All Data para sa buong JSON backup, o Export for iCloud Sync para ilipat ang session sa pagitan ng sarili mong mga device.</p>
+          <p class="desc">Kung walang account, lahat ay nasa browser sa device na ginagamitan nito. Kapag naka&#8209;sign in, puwede itong nasa isang <a href="#club">online na Club</a>, sa lahat ng device mo, nang walang inililipat nang mano&#8209;mano. Sa device lang? Gamitin ang Export All Data para sa buong JSON backup, o Export for iCloud Sync para ilipat ang session sa pagitan ng sarili mong mga device.</p>
           <ul class="tour-list">
             <li>Ang Import ay <em>nagme-merge</em> &mdash; walang mapapalitan o dobleng mabibilang na nariyan na.</li>
             <li>Ang libreng desktop download ay nagpapatakbo ng local relay na pwedeng sumali ang pangalawang telepono para i-score nang magkasama ang parehong live na laro.</li>
@@ -1156,7 +1263,7 @@
         <div class="ball">
           <div class="num">&#128241;</div>
           <h4>Group Session</h4>
-          <p>Mag-host ng session sa local WiFi at ang pangalawang telepono ay pwedeng mag-scan ng QR code para sumali at aktibong i-score ang parehong live na laro &mdash; walang internet, walang account, walang lalabas sa kwarto.</p>
+          <p>Mag-host ng session sa local WiFi at ang pangalawang telepono ay pwedeng mag-scan ng QR code para sumali at aktibong i-score ang parehong live na laro &mdash; walang internet, walang account, walang lalabas sa kwarto. Wala sa iisang kwarto? Sa online na Club, bawat katulong ay may sariling mesa sa sarili niyang device.</p>
         </div>
         <div class="ball">
           <div class="num">&#9203;</div>
@@ -1190,8 +1297,8 @@
         </div>
         <div class="ball">
           <div class="num">&#128274;</div>
-          <h4>Nasa iyo ang mga score mo</h4>
-          <p>Walang account na kailangan para maglaro. Ang bawat manlalaro, stat, rating at bracket ay nasa device na ginagamit mo, maliban kung pumili ka ng online na Club. Binibilang ng app kung aling mga feature ang ginagamit, at code at gawa-gawang pangalan lang ang mga manlalaro, hindi kailanman ang tunay; i-off ito sa &#128202; Pagsubaybay sa paggamit.</p>
+          <h4>Ikaw ang pipili kung nasaan ang mga score mo</h4>
+          <p>Walang account na kailangan para maglaro. Ang bawat manlalaro, stat, rating at bracket ay nasa device na ginagamit mo, o sa isang online na Club kapag nag&#8209;sign in ka at pumili ng isa: doon, ang may&#8209;ari at mga manager lang ang nakakakita ng contacts. Binibilang ng app kung aling mga feature ang ginagamit, at code at gawa-gawang pangalan lang ang mga manlalaro, hindi kailanman ang tunay; i-off ito sa &#128202; Pagsubaybay sa paggamit.</p>
         </div>
       </div>
     </div>
@@ -1202,7 +1309,7 @@
       <div class="cta-band">
         <div class="eyebrow">Ihanda na</div>
         <h2>Libre, walang hanggan, para sa isang mesa.</h2>
-        <p>Walang account na gagawin, walang kailangang i-install, at nasa device mo ang mga score mo. Buksan ito sa anumang nasa bulsa mo na at simulan ang susunod na laro.</p>
+        <p>Walang account na kailangan, walang kailangang i-install, at nasa device mo ang mga score mo. Mag&#8209;sign in nang libre kapag gusto mo ang mga ito sa lahat ng device mo at kabahagi ng Club mo. Buksan ito sa anumang nasa bulsa mo na at simulan ang susunod na laro.</p>
         <div class="cta-row">
           <a class="btn btn-brass btn-lg" href="index.html">Buksan ang App &rarr;</a>
           <a class="btn btn-ghost btn-lg" href="https://github.com/lucas1313-git/Pool-master-counter" target="_blank" rel="noopener">Tingnan ang Source</a>

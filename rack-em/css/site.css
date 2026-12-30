@@ -299,8 +299,34 @@ button.zoom:focus-visible { outline: 3px solid var(--chalk); outline-offset: 4px
 .prose li strong, .prose p strong { color: var(--ink); }
 .prose p { color: var(--ink-soft); }
 
+/* signing in, and who can do what in a Club */
+.club-more { margin-top: 52px; display: grid; gap: 44px; }
+.club-more > div { min-width: 0; }
+@media (min-width: 900px) { .club-more .cards { grid-template-columns: repeat(3, 1fr); } }
+.sub { font-size: clamp(1.4rem, 3.2vw, 1.8rem); font-weight: 700; }
+.section .sub { margin-top: 36px; }
+.sub-lede { margin-top: 10px; color: var(--ink-soft); max-width: 46em; }
+.roles-scroll { margin-top: 20px; overflow-x: auto; background: var(--card); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); }
+.roles { width: 100%; border-collapse: collapse; font-size: 15.5px; line-height: 1.4; }
+.roles th, .roles td { padding: 12px 10px; text-align: center; vertical-align: middle; }
+.roles tbody tr { border-top: 1px solid var(--line); }
+.roles thead th { font-weight: 800; font-size: 14.5px; vertical-align: bottom; width: 15%; }
+.roles thead th span { display: block; font-size: 22px; line-height: 1.3; }
+.roles tbody th { text-align: left; font-weight: 600; padding-left: 18px; color: var(--ink); }
+.roles .yes { font-weight: 900; font-size: 19px; color: #13824a; }
+.roles .no { color: var(--ink-faint); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .roles .yes { color: #5fd394; } }
+:root[data-theme="dark"] .roles .yes { color: #5fd394; }
+@media (max-width: 520px) {
+  .roles { font-size: 14px; }
+  .roles th, .roles td { padding: 10px 3px; }
+  .roles thead th { font-size: 12px; width: 15.5%; }
+  .roles tbody th { padding-left: 12px; }
+}
+.faq .roles-scroll { margin: 14px 0; box-shadow: none; }
+
 /* FAQ */
-.faq { margin-top: 18px; display: grid; gap: 12px; }
+.faq { margin-top: 18px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .faq details { background: var(--card); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); }
 .faq summary { cursor: pointer; list-style: none; padding: 16px 52px 16px 18px; font-weight: 800; font-size: 17px; position: relative; border-radius: 16px; }
 .faq summary::-webkit-details-marker { display: none; }

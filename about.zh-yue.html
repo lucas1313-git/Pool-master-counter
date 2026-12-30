@@ -4,9 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Pool Master Counter — 免費桌球計分程式</title>
-<meta name="description" content="免費、唔使開戶口嘅桌球計分程式導覽：佢嘅用途、邊啲人啱用、兩個設定精靈，同埋所有功能——全程都用真實截圖。">
+<meta name="description" content="免費、打波唔使開戶口嘅桌球計分程式導覽：佢嘅用途、邊啲人啱用、兩個設定精靈，同埋所有功能——全程都用真實截圖。">
 <meta property="og:title" content="Pool Master Counter">
-<meta property="og:description" content="為你真正打緊嗰張枱而設嘅計分板。免費、唔使開戶口，喺瀏覽器度就用得。">
+<meta property="og:description" content="為你真正打緊嗰張枱而設嘅計分板。免費，喺瀏覽器度就用得：放喺你部機，或者放上網同 Club 一齊用。">
 <meta property="og:image" content="https://poolmastercounter.com/icons/social-card.jpg">
 <meta property="og:image:type" content="image/jpeg">
 <meta property="og:image:width" content="1200">
@@ -767,6 +767,36 @@
     .lightbox-close { width: 38px; height: 38px; font-size: 17px; }
     .lightbox-caption { font-size: 16.5px; }
   }
+  /* online Clubs: the two choices, and who can do what */
+
+  .club-sub { margin-top: 48px; }
+  .club-sub h3 { font-size: clamp(1.35rem, 2.8vw, 1.85rem); font-weight: 600; }
+  .club-sub p { margin-top: 10px; font-size: 15px; max-width: 62ch; }
+  .roles-box {
+    margin-top: 22px;
+    overflow-x: auto;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    box-shadow: var(--shadow);
+  }
+  .roles { width: 100%; border-collapse: collapse; font-size: 14.5px; line-height: 1.4; color: var(--ink); }
+  .roles th, .roles td { padding: 12px 10px; text-align: center; }
+  .roles tbody tr { border-top: 1px solid var(--border); }
+  .roles thead th { width: 15%; font-size: 13px; font-weight: 600; vertical-align: bottom; }
+  .roles thead th span { display: block; font-size: 21px; line-height: 1.3; }
+  .roles tbody th { text-align: left; font-weight: 500; padding-left: 18px; }
+  .roles .yes { font-weight: 700; font-size: 18px; color: var(--brass-ink); }
+  .roles .no { color: var(--ink-faint); }
+  @media (max-width: 560px) {
+    .roles { font-size: 13px; }
+    .roles th, .roles td { padding: 10px 3px; }
+    .roles thead th { width: 16.5%; font-size: 11px; overflow-wrap: anywhere; hyphens: auto; }
+    .roles tbody th { padding-left: 12px; }
+  }
+  .club-cta { margin-top: 26px; display: flex; flex-wrap: wrap; gap: 12px; }
+  .club-sub .roles-box + p { margin-top: 20px; }
+  @media (min-width: 900px) { #club .rack { grid-template-columns: repeat(3, 1fr); } }
 </style>
 </head>
 <body>
@@ -776,6 +806,7 @@
     <a class="br同" href="about.html"><img src="icons/icon-512.png" alt=""> Pool Master Counter</a>
     <div class="navlinks">
       <a class="textlink" href="#purpose">用途</a>
+      <a class="textlink" href="#club">網上 Club</a>
       <a class="textlink" href="#wizards">設定精靈</a>
       <a class="textlink" href="#tour">功能</a>
       <div class="langswitch">
@@ -793,9 +824,9 @@
 <header class="hero">
   <div class="wrap hero-grid">
     <div>
-      <div class="eyebrow">免費 &middot; 唔使開戶口 &middot; 喺瀏覽器度就用得</div>
+      <div class="eyebrow">免費 &middot; 打波唔使開戶口 &middot; 登入就上到網</div>
       <h1>為你真正打緊嗰張枱而設嘅計分板<em>.</em></h1>
-      <p class="dek">Pool Master Counter幫你計今晚打緊嘅任何一種波——8&#8209;Ball、9&#8209;Ball、Straight Pool、One Pocket——之後仲會靜靜哋幫你記住每一局:邊個手風順、邊個蝕咗場數要翻本、蝕幾多。唔使註冊、唔使伺服器、如果你唔想就乜都唔使裝。</p>
+      <p class="dek">Pool Master Counter幫你計今晚打緊嘅任何一種波——8&#8209;Ball、9&#8209;Ball、Straight Pool、One Pocket——之後仲會靜靜哋幫你記住每一局:邊個手風順、邊個蝕咗場數要翻本、蝕幾多。打波唔使註冊,如果你唔想就乜都唔使裝。免費登入之後,你每部機同班朋友嘅手機都係同一個計分板。</p>
       <div class="cta-row">
         <a class="btn btn-brass btn-lg" href="index.html">打開個應用程式 &rarr;</a>
         <a class="btn btn-ghost btn-lg" href="https://github.com/lucas1313-git/Pool-master-counter" target="_blank" rel="noopener">睇原始碼</a>
@@ -819,7 +850,7 @@
       <div class="section-head">
         <div class="eyebrow">用途</div>
         <h2>一個真正嘅計分板,唔係個「濫竽充數」嘅計數程式</h2>
-        <p class="lede">大部分桌球應用程式淨係做一件事:一個淨係識「+1」嘅計數機,或者係做畀要同時管八張枱嘅賽事總監用嘅重型平台。Pool Master Counter就啱啱好夾喺中間&mdash;即時計分要夠大隻,喺房嗰頭都睇到,仲有長期一齊打嘅一班人真正想要嘅統計、評分同賽制,完全唔使任何人開戶口。</p>
+        <p class="lede">大部分桌球應用程式淨係做一件事:一個淨係識「+1」嘅計數機,或者係做畀要同時管八張枱嘅賽事總監用嘅重型平台。Pool Master Counter就啱啱好夾喺中間&mdash;即時計分要夠大隻,喺房嗰頭都睇到,仲有長期一齊打嘅一班人真正想要嘅統計、評分同賽制,唔使開戶口都得。想同人分享,就開個免費戶口:其他交畀<a href="#club">網上 Club</a>。</p>
       </div>
       <div class="contrast-plate">
         <div class="contrast-cell">
@@ -830,7 +861,7 @@
         <div class="contrast-cell win">
           <div class="tag">Pool Master Counter</div>
           <h4>今晚計分,每晚都記得住</h4>
-          <p>即時計分板、每個人不斷更新嘅評分、對頭賽戰績,仲有基本賽制&mdash;免費、本機、永久保存&mdash;為咗一張枱同埋成日嚟打嘅班friend。</p>
+          <p>即時計分板、每個人不斷更新嘅評分、對頭賽戰績,仲有基本賽制&mdash;免費、永久保存、放喺你部機或者網上 Club&mdash;為咗一張枱同埋成日嚟打嘅班friend。</p>
         </div>
         <div class="contrast-cell">
           <div class="tag">呢啲都唔係</div>
@@ -868,6 +899,82 @@
           <div class="who">淨係嚟玩下</div>
           <h3>淨係想要個計數機,乜都唔使嘅人</h3>
           <p>Quick Counter完全唔使設定:打兩個名,撳+/&minus;就得。乜都唔會儲存,乜都唔使set&mdash;啱晒唔需要留底嘅一局波。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="club">
+    <div class="wrap">
+      <div class="section-head">
+        <div class="eyebrow">登入</div>
+        <h2>一個計分板,人人部手機都有</h2>
+        <p class="lede">計分永遠唔使開戶口。有個免費戶口,你個計分板就可以放喺網上資料庫,叫做 Club,你啲機同班朋友一齊用。</p>
+      </div>
+      <div class="contrast-plate">
+        <div class="contrast-cell">
+          <div class="tag">冇戶口</div>
+          <h4>&#128241; 喺呢部機</h4>
+          <p>球手、比賽、評分同賽程表都留喺呢個瀏覽器。冇網都用得,呢啲資料都唔會傳出去。想搬或者保護佢哋,就儲存一份備份。</p>
+        </div>
+        <div class="contrast-cell win">
+          <div class="tag">登入咗</div>
+          <h4>&#9729;&#65039; 喺網上 Club</h4>
+          <p>同樣嘅資料放喺一個網上資料庫,你登入嘅每部機都有。冇網嗰陣做嘅嘢,有返網就會傳上去。隨時可以將部機轉返去本機:個 Club 照樣喺網上。</p>
+        </div>
+      </div>
+      <div class="rack">
+        <div class="ball">
+          <div class="num">&#128260;</div>
+          <h4>幾秒就同步</h4>
+          <p>平板度記咗一局,你部手機同其他人部手機都見到。</p>
+        </div>
+        <div class="ball">
+          <div class="num">&#128279;</div>
+          <h4>一個碼或者一條連結就分享到</h4>
+          <p>俾個邀請碼,朋友即刻以球手身份加入。或者俾佢哋睇 &#128242; 主持一局嘅 QR code:掃碼、登入、申請,你批准就得。</p>
+        </div>
+        <div class="ball">
+          <div class="num">&#127919;</div>
+          <h4>幾張枱,一個 Club</h4>
+          <p>每個管理員或者開波員都可以用自己部機開一張枱,所有比賽計埋一齊。</p>
+        </div>
+        <div class="ball">
+          <div class="num">&#128230;</div>
+          <h4>唔使搬嚟搬去</h4>
+          <p>換咗新手機?登入就乜都喺度。唔使搬備份檔,亦冇每星期嘅備份提示。</p>
+        </div>
+        <div class="ball">
+          <div class="num">&#128200;</div>
+          <h4>一個評分,每個 Club 通用</h4>
+          <p>你喺每個 Club 都係同一個球手,得一份紀錄。</p>
+        </div>
+        <div class="ball">
+          <div class="num">&#128227;</div>
+          <h4>結果送到你手</h4>
+          <p>今晚嘅報告會發畀要收嘅球手,你個戶口亦可以將你自己嘅一晚電郵畀你。</p>
+        </div>
+      </div>
+      <div class="club-sub">
+        <h3>邊個做得乜</h3>
+        <p>四種身份,等你可以分享個計分板,又唔使交出條鎖匙。伺服器每次都會核對,冇人改得到自己嘅身份。</p>
+        <div class="roles-box">
+          <table class="roles">
+            <thead><tr><td></td><th scope="col"><span aria-hidden="true">&#128081;</span>擁有人</th><th scope="col"><span aria-hidden="true">&#128736;&#65039;</span>管理員</th><th scope="col"><span aria-hidden="true">&#127921;</span>開波員</th><th scope="col"><span aria-hidden="true">&#128064;</span>球手</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">睇即時比賽、比分、統計同排行榜</th><td><span class="yes" role="img" aria-label="可以">&#10003;</span></td><td><span class="yes" role="img" aria-label="可以">&#10003;</span></td><td><span class="yes" role="img" aria-label="可以">&#10003;</span></td><td><span class="yes" role="img" aria-label="可以">&#10003;</span></td></tr>
+              <tr><th scope="row">用自己部機開波同計分</th><td><span class="yes" role="img" aria-label="可以">&#10003;</span></td><td><span class="yes" role="img" aria-label="可以">&#10003;</span></td><td><span class="yes" role="img" aria-label="可以">&#10003;</span></td><td><span class="no" role="img" aria-label="唔可以">&ndash;</span></td></tr>
+              <tr><th scope="row">管理球手名單同邀請人</th><td><span class="yes" role="img" aria-label="可以">&#10003;</span></td><td><span class="yes" role="img" aria-label="可以">&#10003;</span></td><td><span class="no" role="img" aria-label="唔可以">&ndash;</span></td><td><span class="no" role="img" aria-label="唔可以">&ndash;</span></td></tr>
+              <tr><th scope="row">睇電郵同電話號碼</th><td><span class="yes" role="img" aria-label="可以">&#10003;</span></td><td><span class="yes" role="img" aria-label="可以">&#10003;</span></td><td><span class="no" role="img" aria-label="唔可以">&ndash;</span></td><td><span class="no" role="img" aria-label="唔可以">&ndash;</span></td></tr>
+              <tr><th scope="row">批准新嘅開波員</th><td><span class="yes" role="img" aria-label="可以">&#10003;</span></td><td><span class="yes" role="img" aria-label="可以">&#10003;</span></td><td><span class="no" role="img" aria-label="唔可以">&ndash;</span></td><td><span class="no" role="img" aria-label="唔可以">&ndash;</span></td></tr>
+              <tr><th scope="row">委任管理員、改 Club 名、轉交 Club</th><td><span class="yes" role="img" aria-label="可以">&#10003;</span></td><td><span class="no" role="img" aria-label="唔可以">&ndash;</span></td><td><span class="no" role="img" aria-label="唔可以">&ndash;</span></td><td><span class="no" role="img" aria-label="唔可以">&ndash;</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>新 Club 由已經管理緊 Club 嘅人開。未有人邀請你?問 Club 嘅管理員攞個碼,或者喺 app 度用電郵申請:&#9776; 選單 &rsaquo; &#9729;&#65039; 你啲資料放喺邊。</p>
+        <div class="cta-row club-cta">
+          <a class="btn btn-brass btn-lg" href="signup.html">開個免費戶口</a>
+          <a class="btn btn-ghost btn-lg" href="signin.html">登入</a>
         </div>
       </div>
     </div>
@@ -1074,9 +1181,9 @@
 
       <div class="tour-row flip">
         <div class="tour-copy">
-          <div class="kicker">你嘅資料,你部機</div>
+          <div class="kicker">你嘅資料,由你揀</div>
           <h3>備份、iCloud同步,仲有真正嘅桌面應用程式</h3>
-          <p class="desc">所有嘢都住喺你部裝置嘅瀏覽器入面&mdash;冇雲端戶口呢回事。「匯出所有資料」會做一個完整嘅JSON備份,或者「匯出做iCloud同步」可以喺你自己嘅裝置之間搬場次過去。</p>
+          <p class="desc">冇戶口嘅話,所有嘢都住喺你部裝置嘅瀏覽器入面。登入咗,就可以放喺<a href="#club">網上 Club</a>,你每部機都有,唔使自己搬。淨係放喺部機?「匯出所有資料」會做一個完整嘅JSON備份,或者「匯出做iCloud同步」可以喺你自己嘅裝置之間搬場次過去。</p>
           <ul class="tour-list">
             <li>匯入資料 <em>會合併資料</em> &mdash;已經喺度嘅嘢唔會俾人覆蓋或者計多次。</li>
             <li>免費嘅桌面版下載可以行返個本機中繼,等第二部電話都可以加入,一齊為同一場即時波計分。</li>
@@ -1156,7 +1263,7 @@
         <div class="ball">
           <div class="num">&#128241;</div>
           <h4>Group Session</h4>
-          <p>喺本機WiFi度host一個場次,第二部電話掃一掃QR code就可以加入,一齊主動為同一場即時波計分&mdash;唔使上網、唔使開戶口,乜嘢都唔會離開間房。</p>
+          <p>喺本機WiFi度host一個場次,第二部電話掃一掃QR code就可以加入,一齊主動為同一場即時波計分&mdash;唔使上網、唔使開戶口,乜嘢都唔會離開間房。唔喺同一間房?喺網上 Club,每個幫手都可以用自己部機開一張枱。</p>
         </div>
         <div class="ball">
           <div class="num">&#9203;</div>
@@ -1190,8 +1297,8 @@
         </div>
         <div class="ball">
           <div class="num">&#128274;</div>
-          <h4>分數留喺你身邊</h4>
-          <p>打波唔使開戶口。每位球員、統計、評分同賽程表都留喺你用緊嗰部裝置,除非你揀咗網上 Club。個 app 會統計邊啲功能有人用,球員只係隨機代碼同虛構名,永遠唔係佢哋真名;可以喺 &#128202; 使用追蹤度熄咗佢。</p>
+          <h4>分數放喺邊,由你話事</h4>
+          <p>打波唔使開戶口。每位球員、統計、評分同賽程表都留喺你用緊嗰部裝置,或者登入之後揀放喺網上 Club:嗰度嘅聯絡資料淨係擁有人同管理員睇到。個 app 會統計邊啲功能有人用,球員只係隨機代碼同虛構名,永遠唔係佢哋真名;可以喺 &#128202; 使用追蹤度熄咗佢。</p>
         </div>
       </div>
     </div>
@@ -1202,7 +1309,7 @@
       <div class="cta-b同">
         <div class="eyebrow">擺陣開波</div>
         <h2>免費、永遠、只為一張枱。</h2>
-        <p>唔使開戶口、唔使裝嘢,分數留喺你部機。用你袋入面本身有嗰部機打開佢,就可以開始下一局。</p>
+        <p>唔使開戶口、唔使裝嘢,分數留喺你部機。想每部機都有,仲同 Club 一齊用,免費登入就得。用你袋入面本身有嗰部機打開佢,就可以開始下一局。</p>
         <div class="cta-row">
           <a class="btn btn-brass btn-lg" href="index.html">打開個應用程式 &rarr;</a>
           <a class="btn btn-ghost btn-lg" href="https://github.com/lucas1313-git/Pool-master-counter" target="_blank" rel="noopener">睇原始碼</a>

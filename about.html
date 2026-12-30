@@ -4,9 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Pool Master Counter — Free Pool Scoreboard &amp; Stats</title>
-<meta name="description" content="A guided tour of the free, no-account pool scoreboard: its purpose, who it's for, both setup wizards, and every feature — with real screenshots throughout.">
+<meta name="description" content="A guided tour of the free pool scoreboard, no account needed to play: its purpose, who it's for, both setup wizards, and every feature — with real screenshots throughout.">
 <meta property="og:title" content="Pool Master Counter">
-<meta property="og:description" content="The scoreboard for the table you actually play on. Free, no account, runs in your browser.">
+<meta property="og:description" content="The scoreboard for the table you actually play on. Free, in your browser: on your device, or online in a Club you share.">
 <meta property="og:image" content="https://poolmastercounter.com/icons/social-card.jpg">
 <meta property="og:image:type" content="image/jpeg">
 <meta property="og:image:width" content="1200">
@@ -767,6 +767,36 @@
     .lightbox-close { width: 38px; height: 38px; font-size: 17px; }
     .lightbox-caption { font-size: 16.5px; }
   }
+  /* online Clubs: the two choices, and who can do what */
+
+  .club-sub { margin-top: 48px; }
+  .club-sub h3 { font-size: clamp(1.35rem, 2.8vw, 1.85rem); font-weight: 600; }
+  .club-sub p { margin-top: 10px; font-size: 15px; max-width: 62ch; }
+  .roles-box {
+    margin-top: 22px;
+    overflow-x: auto;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    box-shadow: var(--shadow);
+  }
+  .roles { width: 100%; border-collapse: collapse; font-size: 14.5px; line-height: 1.4; color: var(--ink); }
+  .roles th, .roles td { padding: 12px 10px; text-align: center; }
+  .roles tbody tr { border-top: 1px solid var(--border); }
+  .roles thead th { width: 15%; font-size: 13px; font-weight: 600; vertical-align: bottom; }
+  .roles thead th span { display: block; font-size: 21px; line-height: 1.3; }
+  .roles tbody th { text-align: left; font-weight: 500; padding-left: 18px; }
+  .roles .yes { font-weight: 700; font-size: 18px; color: var(--brass-ink); }
+  .roles .no { color: var(--ink-faint); }
+  @media (max-width: 560px) {
+    .roles { font-size: 13px; }
+    .roles th, .roles td { padding: 10px 3px; }
+    .roles thead th { width: 16.5%; font-size: 11px; overflow-wrap: anywhere; hyphens: auto; }
+    .roles tbody th { padding-left: 12px; }
+  }
+  .club-cta { margin-top: 26px; display: flex; flex-wrap: wrap; gap: 12px; }
+  .club-sub .roles-box + p { margin-top: 20px; }
+  @media (min-width: 900px) { #club .rack { grid-template-columns: repeat(3, 1fr); } }
 </style>
 </head>
 <body>
@@ -776,6 +806,7 @@
     <a class="brand" href="about.html"><img src="icons/icon-512.png" alt=""> Pool Master Counter</a>
     <div class="navlinks">
       <a class="textlink" href="#purpose">Purpose</a>
+      <a class="textlink" href="#club">Online Clubs</a>
       <a class="textlink" href="#wizards">Wizards</a>
       <a class="textlink" href="#tour">Features</a>
       <div class="langswitch">
@@ -793,9 +824,9 @@
 <header class="hero">
   <div class="wrap hero-grid">
     <div>
-      <div class="eyebrow">Free &middot; No account &middot; Runs in your browser</div>
+      <div class="eyebrow">Free &middot; No account to play &middot; Online when you sign in</div>
       <h1>The scoreboard for the table you actually play on<em>.</em></h1>
-      <p class="dek">Pool Master Counter keeps score for whatever's in front of you tonight &mdash; 8&#8209;Ball, 9&#8209;Ball, Straight Pool, One Pocket &mdash; and quietly remembers every rack after that: who's hot, who owes who a rematch, and by how much. No sign&#8209;up, no server, nothing to install unless you want to.</p>
+      <p class="dek">Pool Master Counter keeps score for whatever's in front of you tonight &mdash; 8&#8209;Ball, 9&#8209;Ball, Straight Pool, One Pocket &mdash; and quietly remembers every rack after that: who's hot, who owes who a rematch, and by how much. No sign&#8209;up needed to play, nothing to install unless you want to. Sign in for free, and the same scoreboard is on all your devices and your friends' phones.</p>
       <div class="cta-row">
         <a class="btn btn-brass btn-lg" href="index.html">Open the App &rarr;</a>
         <a class="btn btn-ghost btn-lg" href="https://github.com/lucas1313-git/Pool-master-counter" target="_blank" rel="noopener">View the Source</a>
@@ -819,7 +850,7 @@
       <div class="section-head">
         <div class="eyebrow">Purpose</div>
         <h2>A real scoreboard, not a tally app that outgrew its welcome</h2>
-        <p class="lede">Most pool apps pick one job: a bare "+1" counter, or a heavyweight platform built for a tournament director running eight tables at once. Pool Master Counter sits in the gap between them &mdash; live scoring good enough to run from across the room, plus the stats, ratings, and bracket play a long&#8209;running group actually wants, without ever asking anyone to make an account.</p>
+        <p class="lede">Most pool apps pick one job: a bare "+1" counter, or a heavyweight platform built for a tournament director running eight tables at once. Pool Master Counter sits in the gap between them &mdash; live scoring good enough to run from across the room, plus the stats, ratings, and bracket play a long&#8209;running group actually wants, without needing an account. Make a free one when you want to share it: <a href="#club">online Clubs</a> do the rest.</p>
       </div>
       <div class="contrast-plate">
         <div class="contrast-cell">
@@ -830,7 +861,7 @@
         <div class="contrast-cell win">
           <div class="tag">Pool Master Counter</div>
           <h4>Score tonight, remember every night</h4>
-          <p>The live board, a running rating for everyone, head&#8209;to&#8209;head records, and a basic bracket &mdash; free, local, permanent &mdash; for one table and the people who keep showing up to it.</p>
+          <p>The live board, a running rating for everyone, head&#8209;to&#8209;head records, and a basic bracket &mdash; free, permanent, on your device or online in your Club &mdash; for one table and the people who keep showing up to it.</p>
         </div>
         <div class="contrast-cell">
           <div class="tag">Not this either</div>
@@ -868,6 +899,82 @@
           <div class="who">Just visiting</div>
           <h3>Someone who wants a tally and nothing else</h3>
           <p>Quick Counter skips setup entirely: type two names, tap +/&minus;. Nothing is saved, nothing to configure &mdash; for the game that doesn't need a permanent record.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="club">
+    <div class="wrap">
+      <div class="section-head">
+        <div class="eyebrow">Sign in</div>
+        <h2>One scoreboard, on everyone's phone</h2>
+        <p class="lede">You never need an account to keep score. With a free one, your scoreboard can live in an online database, called a Club, that your devices and your friends share.</p>
+      </div>
+      <div class="contrast-plate">
+        <div class="contrast-cell">
+          <div class="tag">Without an account</div>
+          <h4>&#128241; On this device</h4>
+          <p>Players, games, ratings and brackets stay in this browser. It works offline, and none of it is sent anywhere. To move or protect them, you save a backup.</p>
+        </div>
+        <div class="contrast-cell win">
+          <div class="tag">Signed in</div>
+          <h4>&#9729;&#65039; In an online Club</h4>
+          <p>The same data in one online database, on every device you sign in on. Changes made offline go up when you're back. Switch a device back any time: the Club stays online.</p>
+        </div>
+      </div>
+      <div class="rack">
+        <div class="ball">
+          <div class="num">&#128260;</div>
+          <h4>In sync within seconds</h4>
+          <p>A rack scored on the tablet shows up on your phone, and on everyone else's.</p>
+        </div>
+        <div class="ball">
+          <div class="num">&#128279;</div>
+          <h4>Sharing is a code or a link</h4>
+          <p>Give out the invite code and friends are in as players. Or show the &#128242; Host a game QR code: they scan, sign in and ask, and you tap Let in.</p>
+        </div>
+        <div class="ball">
+          <div class="num">&#127919;</div>
+          <h4>Several tables, one Club</h4>
+          <p>Each manager or game starter runs a table from their own device, and every game counts in the same place.</p>
+        </div>
+        <div class="ball">
+          <div class="num">&#128230;</div>
+          <h4>Nothing to carry around</h4>
+          <p>New phone? Sign in and it's all there. No backup file to move, no weekly reminder to make one.</p>
+        </div>
+        <div class="ball">
+          <div class="num">&#128200;</div>
+          <h4>One rating, every Club</h4>
+          <p>You're the same player in every Club you play in, with one history.</p>
+        </div>
+        <div class="ball">
+          <div class="num">&#128227;</div>
+          <h4>Results, delivered</h4>
+          <p>The night's report goes to the players who asked for it, and your account can email you your own night.</p>
+        </div>
+      </div>
+      <div class="club-sub">
+        <h3>Who can do what</h3>
+        <p>Four roles, so you can share the scoreboard without handing over the keys. The server checks them every time, and nobody can change their own.</p>
+        <div class="roles-box">
+          <table class="roles">
+            <thead><tr><td></td><th scope="col"><span aria-hidden="true">&#128081;</span>Owner</th><th scope="col"><span aria-hidden="true">&#128736;&#65039;</span>Manager</th><th scope="col"><span aria-hidden="true">&#127921;</span>Game starter</th><th scope="col"><span aria-hidden="true">&#128064;</span>Player</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Follow live games, scores, stats and the Leaderboard</th><td><span class="yes" role="img" aria-label="Yes">&#10003;</span></td><td><span class="yes" role="img" aria-label="Yes">&#10003;</span></td><td><span class="yes" role="img" aria-label="Yes">&#10003;</span></td><td><span class="yes" role="img" aria-label="Yes">&#10003;</span></td></tr>
+              <tr><th scope="row">Start games and score them, from their own device</th><td><span class="yes" role="img" aria-label="Yes">&#10003;</span></td><td><span class="yes" role="img" aria-label="Yes">&#10003;</span></td><td><span class="yes" role="img" aria-label="Yes">&#10003;</span></td><td><span class="no" role="img" aria-label="No">&ndash;</span></td></tr>
+              <tr><th scope="row">Manage the player list and invite people</th><td><span class="yes" role="img" aria-label="Yes">&#10003;</span></td><td><span class="yes" role="img" aria-label="Yes">&#10003;</span></td><td><span class="no" role="img" aria-label="No">&ndash;</span></td><td><span class="no" role="img" aria-label="No">&ndash;</span></td></tr>
+              <tr><th scope="row">See emails and phone numbers</th><td><span class="yes" role="img" aria-label="Yes">&#10003;</span></td><td><span class="yes" role="img" aria-label="Yes">&#10003;</span></td><td><span class="no" role="img" aria-label="No">&ndash;</span></td><td><span class="no" role="img" aria-label="No">&ndash;</span></td></tr>
+              <tr><th scope="row">Let in a new game starter</th><td><span class="yes" role="img" aria-label="Yes">&#10003;</span></td><td><span class="yes" role="img" aria-label="Yes">&#10003;</span></td><td><span class="no" role="img" aria-label="No">&ndash;</span></td><td><span class="no" role="img" aria-label="No">&ndash;</span></td></tr>
+              <tr><th scope="row">Name managers, rename the Club, hand it over</th><td><span class="yes" role="img" aria-label="Yes">&#10003;</span></td><td><span class="no" role="img" aria-label="No">&ndash;</span></td><td><span class="no" role="img" aria-label="No">&ndash;</span></td><td><span class="no" role="img" aria-label="No">&ndash;</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>New Clubs are started by people who already manage one. No invitation yet? Ask a Club's manager for the code, or request one by email in the app: &#9776; Menu &rsaquo; &#9729;&#65039; Where your data lives.</p>
+        <div class="cta-row club-cta">
+          <a class="btn btn-brass btn-lg" href="signup.html">Create a free account</a>
+          <a class="btn btn-ghost btn-lg" href="signin.html">Sign in</a>
         </div>
       </div>
     </div>
@@ -1074,9 +1181,9 @@
 
       <div class="tour-row flip">
         <div class="tour-copy">
-          <div class="kicker">Your data, your device</div>
+          <div class="kicker">Your data, your choice</div>
           <h3>Backup, iCloud sync, and a real desktop app</h3>
-          <p class="desc">Everything lives in the browser on the device it's used on &mdash; there's no cloud account. Export All Data for a full JSON backup, or Export for iCloud Sync to move a session between your own devices.</p>
+          <p class="desc">Without an account, everything lives in the browser on the device it's used on. Signed in, it can live in an <a href="#club">online Club</a> instead, on every device you use, with nothing to move by hand. On the device only? Export All Data for a full JSON backup, or Export for iCloud Sync to move a session between your own devices.</p>
           <ul class="tour-list">
             <li>Import <em>merges</em> &mdash; nothing already here gets overwritten or double&#8209;counted.</li>
             <li>A free desktop download runs the local relay a second phone can join to score the same live game together.</li>
@@ -1156,7 +1263,7 @@
         <div class="ball">
           <div class="num">&#128241;</div>
           <h4>Group Session</h4>
-          <p>Host a session on the local WiFi and a second phone can scan a QR code to join and actively score the same live game &mdash; no internet, no account, nothing leaves the room.</p>
+          <p>Host a session on the local WiFi and a second phone can scan a QR code to join and actively score the same live game &mdash; no internet, no account, nothing leaves the room. Not in the same room? In an online Club, each helper runs a table from their own device.</p>
         </div>
         <div class="ball">
           <div class="num">&#9203;</div>
@@ -1190,8 +1297,8 @@
         </div>
         <div class="ball">
           <div class="num">&#128274;</div>
-          <h4>Your scores stay with you</h4>
-          <p>No account needed to play. Every player, stat, rating and bracket lives on the device you're using unless you choose an online Club. The app counts which features get used, with players as random codes and made-up names, never their own; turn that off in &#128202; Usage tracking.</p>
+          <h4>Your scores live where you say</h4>
+          <p>No account needed to play. Every player, stat, rating and bracket lives on the device you're using, or in an online Club when you sign in and choose one: contacts are then for its owner and managers only. The app counts which features get used, with players as random codes and made-up names, never their own; turn that off in &#128202; Usage tracking.</p>
         </div>
       </div>
     </div>
@@ -1202,7 +1309,7 @@
       <div class="cta-band">
         <div class="eyebrow">Rack 'em up</div>
         <h2>Free, forever, for one table.</h2>
-        <p>No account to create, nothing to install, and your scores stay on your device. Open it on whatever's already in your pocket and start the next game.</p>
+        <p>No account needed, nothing to install, and your scores stay on your device. Sign in for free when you want them on every device and shared with your Club. Open it on whatever's already in your pocket and start the next game.</p>
         <div class="cta-row">
           <a class="btn btn-brass btn-lg" href="index.html">Open the App &rarr;</a>
           <a class="btn btn-ghost btn-lg" href="https://github.com/lucas1313-git/Pool-master-counter" target="_blank" rel="noopener">View the Source</a>

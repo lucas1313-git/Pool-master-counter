@@ -4,9 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Pool Master Counter — Marcador de billar gratis</title>
-<meta name="description" content="Un recorrido guiado por el marcador de billar gratuito y sin cuenta: su propósito, a quién va dirigido, los dos asistentes de configuración, y todas las funciones — con capturas de pantalla reales en todo momento.">
+<meta name="description" content="Un recorrido guiado por el marcador de billar gratuito, sin cuenta para jugar: su propósito, a quién va dirigido, los dos asistentes de configuración, y todas las funciones — con capturas de pantalla reales en todo momento.">
 <meta property="og:title" content="Pool Master Counter">
-<meta property="og:description" content="El marcador para la mesa en la que realmente juegas. Gratis, sin cuenta, funciona en tu navegador.">
+<meta property="og:description" content="El marcador para la mesa en la que realmente juegas. Gratis, en tu navegador: en tu dispositivo, o en línea en un Club compartido.">
 <meta property="og:image" content="https://poolmastercounter.com/icons/social-card.jpg">
 <meta property="og:image:type" content="image/jpeg">
 <meta property="og:image:width" content="1200">
@@ -767,6 +767,36 @@
     .lightbox-close { width: 38px; height: 38px; font-size: 17px; }
     .lightbox-caption { font-size: 16.5px; }
   }
+  /* online Clubs: the two choices, and who can do what */
+
+  .club-sub { margin-top: 48px; }
+  .club-sub h3 { font-size: clamp(1.35rem, 2.8vw, 1.85rem); font-weight: 600; }
+  .club-sub p { margin-top: 10px; font-size: 15px; max-width: 62ch; }
+  .roles-box {
+    margin-top: 22px;
+    overflow-x: auto;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    box-shadow: var(--shadow);
+  }
+  .roles { width: 100%; border-collapse: collapse; font-size: 14.5px; line-height: 1.4; color: var(--ink); }
+  .roles th, .roles td { padding: 12px 10px; text-align: center; }
+  .roles tbody tr { border-top: 1px solid var(--border); }
+  .roles thead th { width: 15%; font-size: 13px; font-weight: 600; vertical-align: bottom; }
+  .roles thead th span { display: block; font-size: 21px; line-height: 1.3; }
+  .roles tbody th { text-align: left; font-weight: 500; padding-left: 18px; }
+  .roles .yes { font-weight: 700; font-size: 18px; color: var(--brass-ink); }
+  .roles .no { color: var(--ink-faint); }
+  @media (max-width: 560px) {
+    .roles { font-size: 13px; }
+    .roles th, .roles td { padding: 10px 3px; }
+    .roles thead th { width: 16.5%; font-size: 11px; overflow-wrap: anywhere; hyphens: auto; }
+    .roles tbody th { padding-left: 12px; }
+  }
+  .club-cta { margin-top: 26px; display: flex; flex-wrap: wrap; gap: 12px; }
+  .club-sub .roles-box + p { margin-top: 20px; }
+  @media (min-width: 900px) { #club .rack { grid-template-columns: repeat(3, 1fr); } }
 </style>
 </head>
 <body>
@@ -776,6 +806,7 @@
     <a class="bry" href="about.html"><img src="icons/icon-512.png" alt=""> Pool Master Counter</a>
     <div class="navlinks">
       <a class="textlink" href="#purpose">Propósito</a>
+      <a class="textlink" href="#club">Clubs en línea</a>
       <a class="textlink" href="#wizards">Asistentes</a>
       <a class="textlink" href="#tour">Funciones</a>
       <div class="langswitch">
@@ -793,9 +824,9 @@
 <header class="hero">
   <div class="wrap hero-grid">
     <div>
-      <div class="eyebrow">Gratis &middot; Sin cuenta &middot; Funciona en tu navegador</div>
+      <div class="eyebrow">Gratis &middot; Sin cuenta para jugar &middot; En línea si inicias sesión</div>
       <h1>El marcador para la mesa en la que realmente juegas<em>.</em></h1>
-      <p class="dek">Pool Master Counter lleva el marcador de lo que sea que tengas delante esta noche &mdash; 8&#8209;Ball, 9&#8209;Ball, Straight Pool, One Pocket &mdash; y después recuerda discretamente cada rack: quién está en racha, quién le debe una revancha a quién, y por cuánto. Sin registro, sin servidor, nada que instalar a menos que quieras.</p>
+      <p class="dek">Pool Master Counter lleva el marcador de lo que sea que tengas delante esta noche &mdash; 8&#8209;Ball, 9&#8209;Ball, Straight Pool, One Pocket &mdash; y después recuerda discretamente cada rack: quién está en racha, quién le debe una revancha a quién, y por cuánto. Sin registro para jugar, nada que instalar a menos que quieras. Inicia sesión gratis y el mismo marcador está en todos tus dispositivos y en los teléfonos de tus amigos.</p>
       <div class="cta-row">
         <a class="btn btn-brass btn-lg" href="index.html">Abrir la app &rarr;</a>
         <a class="btn btn-ghost btn-lg" href="https://github.com/lucas1313-git/Pool-master-counter" target="_blank" rel="noopener">Ver el código fuente</a>
@@ -819,7 +850,7 @@
       <div class="section-head">
         <div class="eyebrow">Propósito</div>
         <h2>Un marcador de verdad, no una app de conteo que se quedó corta</h2>
-        <p class="lede">La mayoría de las apps de billar hacen un solo trabajo: un contador básico de «+1», o una plataforma pesada creada para un director de torneo que gestiona ocho mesas a la vez. Pool Master Counter se sitúa en el espacio entre ambas &mdash; un marcador en vivo suficientemente legible desde el otro lado de la sala, además de las estadísticas, clasificaciones y torneos que un grupo habitual realmente quiere, sin pedirle nunca a nadie que cree una cuenta.</p>
+        <p class="lede">La mayoría de las apps de billar hacen un solo trabajo: un contador básico de «+1», o una plataforma pesada creada para un director de torneo que gestiona ocho mesas a la vez. Pool Master Counter se sitúa en el espacio entre ambas &mdash; un marcador en vivo suficientemente legible desde el otro lado de la sala, además de las estadísticas, clasificaciones y torneos que un grupo habitual realmente quiere, sin necesidad de una cuenta. Crea una gratis cuando quieras compartirlo: los <a href="#club">Clubs en línea</a> hacen el resto.</p>
       </div>
       <div class="contrast-plate">
         <div class="contrast-cell">
@@ -830,7 +861,7 @@
         <div class="contrast-cell win">
           <div class="tag">Pool Master Counter</div>
           <h4>Anota esta noche, recuerda cada noche</h4>
-          <p>El marcador en vivo, una clasificación continua para todos, el historial de enfrentamientos directos, y un cuadro básico &mdash; gratis, local, permanente &mdash; para una mesa y la gente que sigue apareciendo por ella.</p>
+          <p>El marcador en vivo, una clasificación continua para todos, el historial de enfrentamientos directos, y un cuadro básico &mdash; gratis, permanente, en tu dispositivo o en línea en tu Club &mdash; para una mesa y la gente que sigue apareciendo por ella.</p>
         </div>
         <div class="contrast-cell">
           <div class="tag">Esto tampoco</div>
@@ -868,6 +899,82 @@
           <div class="who">Solo de paso</div>
           <h3>Alguien que solo quiere un contador y nada más</h3>
           <p>Quick Counter se salta la configuración por completo: escribe dos nombres, toca +/&minus;. No se guarda nada, no hay nada que configurar &mdash; para la partida que no necesita quedar registrada.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="club">
+    <div class="wrap">
+      <div class="section-head">
+        <div class="eyebrow">Iniciar sesión</div>
+        <h2>Un solo marcador, en el teléfono de todos</h2>
+        <p class="lede">Nunca hace falta una cuenta para llevar el marcador. Con una gratuita, tu marcador puede vivir en una base de datos en línea, llamada Club, que comparten tus dispositivos y tus amigos.</p>
+      </div>
+      <div class="contrast-plate">
+        <div class="contrast-cell">
+          <div class="tag">Sin cuenta</div>
+          <h4>&#128241; En este dispositivo</h4>
+          <p>Jugadores, partidas, puntuaciones y cuadros se quedan en este navegador. Funciona sin conexión y nada de eso se envía. Para moverlos o protegerlos, guardas una copia de seguridad.</p>
+        </div>
+        <div class="contrast-cell win">
+          <div class="tag">Con sesión iniciada</div>
+          <h4>&#9729;&#65039; En un Club en línea</h4>
+          <p>Los mismos datos en una sola base en línea, en cada dispositivo donde inicies sesión. Lo hecho sin conexión se sube al volver. Un dispositivo puede volver atrás cuando quieras: el Club sigue en línea.</p>
+        </div>
+      </div>
+      <div class="rack">
+        <div class="ball">
+          <div class="num">&#128260;</div>
+          <h4>Sincronizado en segundos</h4>
+          <p>Un rack anotado en la tableta aparece en tu teléfono, y en el de los demás.</p>
+        </div>
+        <div class="ball">
+          <div class="num">&#128279;</div>
+          <h4>Compartir es un código o un enlace</h4>
+          <p>Da el código de invitación y tus amigos entran como jugadores. O muestra el código QR de &#128242; Organizar una partida: lo escanean, inician sesión, lo piden, y tú los admites.</p>
+        </div>
+        <div class="ball">
+          <div class="num">&#127919;</div>
+          <h4>Varias mesas, un solo Club</h4>
+          <p>Cada encargado o iniciador de partidas lleva una mesa desde su dispositivo, y todas las partidas cuentan en el mismo sitio.</p>
+        </div>
+        <div class="ball">
+          <div class="num">&#128230;</div>
+          <h4>Nada que llevar de un lado a otro</h4>
+          <p>¿Teléfono nuevo? Inicia sesión y todo está ahí. Ningún archivo que mover, ningún aviso semanal de copia de seguridad.</p>
+        </div>
+        <div class="ball">
+          <div class="num">&#128200;</div>
+          <h4>Una sola puntuación, en todos los Clubs</h4>
+          <p>Eres el mismo jugador en cada Club donde juegas, con un solo historial.</p>
+        </div>
+        <div class="ball">
+          <div class="num">&#128227;</div>
+          <h4>Los resultados, entregados</h4>
+          <p>El informe de la noche va a los jugadores que lo pidieron, y tu cuenta puede enviarte por correo tu propia noche.</p>
+        </div>
+      </div>
+      <div class="club-sub">
+        <h3>Quién puede hacer qué</h3>
+        <p>Cuatro roles, para compartir el marcador sin entregar las llaves. El servidor los comprueba cada vez, y nadie puede cambiar el suyo.</p>
+        <div class="roles-box">
+          <table class="roles">
+            <thead><tr><td></td><th scope="col"><span aria-hidden="true">&#128081;</span>Propietario</th><th scope="col"><span aria-hidden="true">&#128736;&#65039;</span>Encargado</th><th scope="col"><span aria-hidden="true">&#127921;</span>Iniciador de partidas</th><th scope="col"><span aria-hidden="true">&#128064;</span>Jugador</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Seguir partidas en vivo, marcadores, estadísticas y la clasificación</th><td><span class="yes" role="img" aria-label="Sí">&#10003;</span></td><td><span class="yes" role="img" aria-label="Sí">&#10003;</span></td><td><span class="yes" role="img" aria-label="Sí">&#10003;</span></td><td><span class="yes" role="img" aria-label="Sí">&#10003;</span></td></tr>
+              <tr><th scope="row">Iniciar partidas y anotarlas, desde su dispositivo</th><td><span class="yes" role="img" aria-label="Sí">&#10003;</span></td><td><span class="yes" role="img" aria-label="Sí">&#10003;</span></td><td><span class="yes" role="img" aria-label="Sí">&#10003;</span></td><td><span class="no" role="img" aria-label="No">&ndash;</span></td></tr>
+              <tr><th scope="row">Gestionar la lista de jugadores e invitar</th><td><span class="yes" role="img" aria-label="Sí">&#10003;</span></td><td><span class="yes" role="img" aria-label="Sí">&#10003;</span></td><td><span class="no" role="img" aria-label="No">&ndash;</span></td><td><span class="no" role="img" aria-label="No">&ndash;</span></td></tr>
+              <tr><th scope="row">Ver correos y teléfonos</th><td><span class="yes" role="img" aria-label="Sí">&#10003;</span></td><td><span class="yes" role="img" aria-label="Sí">&#10003;</span></td><td><span class="no" role="img" aria-label="No">&ndash;</span></td><td><span class="no" role="img" aria-label="No">&ndash;</span></td></tr>
+              <tr><th scope="row">Admitir a un nuevo iniciador de partidas</th><td><span class="yes" role="img" aria-label="Sí">&#10003;</span></td><td><span class="yes" role="img" aria-label="Sí">&#10003;</span></td><td><span class="no" role="img" aria-label="No">&ndash;</span></td><td><span class="no" role="img" aria-label="No">&ndash;</span></td></tr>
+              <tr><th scope="row">Nombrar encargados, renombrar el Club, traspasarlo</th><td><span class="yes" role="img" aria-label="Sí">&#10003;</span></td><td><span class="no" role="img" aria-label="No">&ndash;</span></td><td><span class="no" role="img" aria-label="No">&ndash;</span></td><td><span class="no" role="img" aria-label="No">&ndash;</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>Los Clubs nuevos los crean personas que ya gestionan uno. ¿Aún sin invitación? Pide el código a un encargado, o solicítala por correo en la app: &#9776; Menú &rsaquo; &#9729;&#65039; Dónde viven tus datos.</p>
+        <div class="cta-row club-cta">
+          <a class="btn btn-brass btn-lg" href="signup.html">Crear una cuenta gratis</a>
+          <a class="btn btn-ghost btn-lg" href="signin.html">Iniciar sesión</a>
         </div>
       </div>
     </div>
@@ -1074,9 +1181,9 @@
 
       <div class="tour-row flip">
         <div class="tour-copy">
-          <div class="kicker">Tus datos, tu dispositivo</div>
+          <div class="kicker">Tus datos, tu elección</div>
           <h3>Copia de seguridad, sincronización con iCloud, y una app de escritorio de verdad</h3>
-          <p class="desc">Todo vive en el navegador, en el dispositivo donde se usa &mdash; no hay cuenta en la nube. Exportar todos los datos para una copia de seguridad JSON completa, o Exportar para sincronizar con iCloud para mover una sesión entre tus propios dispositivos.</p>
+          <p class="desc">Sin cuenta, todo vive en el navegador, en el dispositivo donde se usa. Con la sesión iniciada, puede vivir en un <a href="#club">Club en línea</a>, en todos tus dispositivos, sin mover nada a mano. ¿Solo en el dispositivo? Exportar todos los datos para una copia de seguridad JSON completa, o Exportar para sincronizar con iCloud para mover una sesión entre tus propios dispositivos.</p>
           <ul class="tour-list">
             <li>Importar datos <em>combina</em> &mdash; nada de lo que ya está aquí se sobrescribe ni se cuenta por duplicado.</li>
             <li>Una descarga de escritorio gratuita ejecuta el relé local al que un segundo teléfono puede unirse para anotar la misma partida en vivo juntos.</li>
@@ -1156,7 +1263,7 @@
         <div class="ball">
           <div class="num">&#128241;</div>
           <h4>Group Session</h4>
-          <p>Aloja una sesión en el WiFi local y un segundo teléfono puede escanear un código QR para unirse y anotar activamente la misma partida en vivo &mdash; sin internet, sin cuenta, nada sale de la sala.</p>
+          <p>Aloja una sesión en el WiFi local y un segundo teléfono puede escanear un código QR para unirse y anotar activamente la misma partida en vivo &mdash; sin internet, sin cuenta, nada sale de la sala. ¿No están en la misma sala? En un Club en línea, cada ayudante lleva una mesa desde su propio dispositivo.</p>
         </div>
         <div class="ball">
           <div class="num">&#9203;</div>
@@ -1190,8 +1297,8 @@
         </div>
         <div class="ball">
           <div class="num">&#128274;</div>
-          <h4>Tus marcadores se quedan contigo</h4>
-          <p>No hace falta cuenta para jugar. Cada jugador, estadística, clasificación y cuadro vive en el dispositivo que usas, salvo que elijas un Club en línea. La app cuenta qué funciones se usan, con los jugadores como códigos aleatorios y nombres inventados, nunca los suyos; desactívalo en &#128202; Seguimiento de uso.</p>
+          <h4>Tus marcadores viven donde tú digas</h4>
+          <p>No hace falta cuenta para jugar. Cada jugador, estadística, clasificación y cuadro vive en el dispositivo que usas, o en un Club en línea si inicias sesión y eliges uno: allí los contactos son solo para su propietario y sus encargados. La app cuenta qué funciones se usan, con los jugadores como códigos aleatorios y nombres inventados, nunca los suyos; desactívalo en &#128202; Seguimiento de uso.</p>
         </div>
       </div>
     </div>
@@ -1202,7 +1309,7 @@
       <div class="cta-by">
         <div class="eyebrow">A montar el rack</div>
         <h2>Gratis, para siempre, para una mesa.</h2>
-        <p>Ninguna cuenta que crear, nada que instalar, y tus marcadores se quedan en tu dispositivo. Ábrelo en lo que ya llevas en el bolsillo y empieza la siguiente partida.</p>
+        <p>No hace falta cuenta, nada que instalar, y tus marcadores se quedan en tu dispositivo. Inicia sesión gratis cuando los quieras en todos tus dispositivos y compartidos con tu Club. Ábrelo en lo que ya llevas en el bolsillo y empieza la siguiente partida.</p>
         <div class="cta-row">
           <a class="btn btn-brass btn-lg" href="index.html">Abrir la app &rarr;</a>
           <a class="btn btn-ghost btn-lg" href="https://github.com/lucas1313-git/Pool-master-counter" target="_blank" rel="noopener">Ver el código fuente</a>

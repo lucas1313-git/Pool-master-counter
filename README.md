@@ -2,7 +2,7 @@
 
 **🇬🇧 English** · [🇫🇷 Français](README.fr.md) · [🇪🇸 Español](README.es.md) · [🇭🇰 廣東話](README.zh-yue.md)
 
-A touch-friendly pool scoring app for phone, tablet, or desktop. It runs entirely in the browser — no server, no account, no build step — and remembers everything on the device it's used on: your roster, career stats, player ratings, saved player lists, game-order rotations, tournament brackets, and daily notes.
+A touch-friendly pool scoring app for phone, tablet, or desktop. It runs in the browser — no account needed to play, no build step — and remembers everything on the device it's used on, or, signed in with a free account, in an online Club shared between devices and people: your roster, career stats, player ratings, saved player lists, game-order rotations, tournament brackets, and daily notes.
 
 ![Live scoreboard](docs/screenshots/live-scoreboard.jpg)
 
@@ -305,7 +305,7 @@ The scoreboard is the home screen: the app always opens on the board (Focus Mode
 
 ![Backup & Transfer panel, expanded](docs/screenshots/backup-panel.jpg)
 
-Everything lives in the browser's local storage on that one device — there's no cloud sync — so the Backup & Transfer panel (top of the page, tap the chevron to expand) is how you move data around or protect it:
+By default everything lives in the browser's local storage on that one device, and the Backup & Transfer panel (top of the page, tap the chevron to expand) is how you move data around or protect it. Signed in with a free account, a device can keep its data in an online **Club** instead (☰ Menu › ☁️ Where your data lives): every device signed in to it stays in sync, and each member has a role - owner, manager, game starter or player (`docs/sessions-api.md`). The panel:
 
 - **Export All Data** downloads one JSON file containing the full picture: the live session, every saved player list, every saved rotation, every player's career stats, and every player's rating (current number plus full history).
 - **Import Data** reads that file back in. If the device is brand new (no players yet) it adopts the backup as-is; otherwise it *merges*: career stats, saved lists, and ratings are combined without double-counting games already known on both sides (a rating's history is unioned and its current value recomputed from the merged, time-sorted history), new players (including anyone who only appears inside an imported saved list) are added to the roster, and the game currently in progress is left untouched.
@@ -318,8 +318,9 @@ Everything lives in the browser's local storage on that one device — there's n
 
 ## Data & privacy
 
-All data — players, stats, rotations, tournaments, everything — stays in the browser's storage on the device you're using; there's no account and no cloud of ours. A few things do leave the device, and only when you use them:
+All data — players, stats, rotations, tournaments, everything — stays in the browser's storage on the device you're using, unless you sign in and choose an online Club. A few things do leave the device, and only when you use them:
 
+- **An online Club** keeps its data in our online database, for its members: contacts are readable by its owner and managers only, and API keys, tokens and places never go online.
 - **🎤 Voice commands** use the browser's own speech recognition, which sends what you say to Apple (Safari) or Google (Chrome) to be turned into text.
 - **The camera** (shots, cue sticks, balls) runs on the device, or on your own computer's server on your own Wi-Fi. It doesn't tell who anyone is and keeps nothing about anyone (player recognition and its appearance samples were removed on 2026-12-10). The empty-room photo and the table's calibration stay on the device.
 - **Recordings** stay on the device (or your computer) until you save or share them. Sound is off unless you turn it on, and the first recording on a device asks you to tell everyone at the table — with a printable "Camera in use" sign.
