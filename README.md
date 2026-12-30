@@ -20,6 +20,7 @@ A touch-friendly pool scoring app for phone, tablet, or desktop. It runs entirel
 - [Player ratings](#player-ratings)
 - [Sound](#sound)
 - [Today's Notes & Day Report](#todays-notes--day-report)
+- [💰 Gambling: balls left, wins and debts](#-gambling-balls-left-wins-and-debts)
 - [Help & Guide](#help--guide)
 - [Focus Mode](#focus-mode)
 - [🧩 Select App Features: Basic or Full](#-select-app-features-basic-or-full)
@@ -251,6 +252,20 @@ While a recording runs (the Mac's 🎬 Recording page or this device's own), eve
 A free-text box on the main page for jotting down anything about today's live play — who's on fire, funny moments, anything worth remembering. It saves automatically as you type, keyed to the calendar date.
 
 **Copy Report**, **Email Report**, and **Text Report** each build the same plain-text day synopsis — every player who played today with their win/loss record and rating movement, the total games played and which game types, and your notes — then copy it to the clipboard, open it in a pre-filled email, or open it in a pre-filled text message, ready to send as-is. The report is built from a merge of live and saved sessions for today's date, so it stays accurate even if "New Game" was used earlier the same day.
+
+## 💰 Gambling: balls left, wins and debts
+
+In **🏁 After the game** (also **☰ Menu › 💰 Gambling**; a box of its own in **🧩 Select App Features**, on in Full, off in Basic), for the players who play for money:
+
+- **💰 Who plays for money**: tick them. A game counts only between two ticked players, so everyone else's games at the club stay out.
+- **⚙️ The prices**: **✓ Count balls left hanging** and what a ball costs ($1), and what a win is worth at each game: $1 (one point) at 8-Ball and the others, $5 at 9-Ball and 10-Ball (balls aren't counted at 9-Ball, 10-Ball or Snooker). **Other games** holds the rest; the money sign ($, €...) and the day the games count from ("go back in time": set it earlier and older games count too).
+- What each game costs: its loser owes its winner the win plus the balls left hanging. A team game, or one with several beaten: each player on the losing side owes the price, split evenly among the winners.
+- **💸 Debts**: **Who owes** ▾ **to** ▾ shows the debt between the two (or one player against everyone). **✅ Debt paid** records the whole debt as paid; **💵 Paid amount** records what was typed (more than the debt asks first). Every pair's debt is listed under them, the largest first, with the wins and balls behind it.
+- **📜 History**: the games and payments between the two, newest first, with what each one moved and the debt after it. A game's **balls left** can be put right there (it changes the saved game itself, everywhere), a game can be left out (**Counts** unticked), a payment removed. **📈 Show it as a graph** draws the debt through time.
+- **🔎 Find a name**: a fuzzy search over all of it (accents, case and spaces aside; "lc" finds Luc). A name found, tapped, shows that player's debts.
+- With **🧩 Balls left** off, a rack between two ticked players still offers its balls left after the win.
+
+It's kept on this device and goes in every backup (merged, both devices' payments are kept). The money rules live in `js/lib/gambling.js` (unit tests in `tests/unit/gambling.test.js`).
 
 ## Help & Guide
 

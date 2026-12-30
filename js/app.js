@@ -215,7 +215,7 @@
   // its id, so Usage tracking's setting_change says which ones get turned off.
   var FEATURE_GROUPS = [
     { key: "features.grpTable", ids: ["teams", "winnerStays", "rotation", "shotClock", "timedSession", "practice", "events", "ballsLeft", "fixScore", "raceTools", "gameSettings", "boardExtras"] },
-    { key: "features.grpScores", ids: ["standings", "recentGames", "ratings", "leaderboard", "historyGraphs", "stats"] },
+    { key: "features.grpScores", ids: ["standings", "recentGames", "ratings", "leaderboard", "historyGraphs", "stats", "gambling"] },
     { key: "features.grpReports", ids: ["dayReport", "endNight", "night3d", "aiTake"] },
     { key: "features.grpEvents", ids: ["tournaments", "leagues", "challonge", "multiTables"] },
     { key: "features.grpVideo", ids: ["camera", "recording", "voiceControl", "audioScore"] },
@@ -224,7 +224,7 @@
   var FEATURE_ICONS = {
     teams: "👥", winnerStays: "🎱", rotation: "🔄", shotClock: "⏱️", timedSession: "⏰", practice: "🧪", events: "🎯", ballsLeft: "⚪",
     fixScore: "✏️", raceTools: "🏁", gameSettings: "🎛️", boardExtras: "➕",
-    standings: "📋", recentGames: "🕘", ratings: "🔢", leaderboard: "🏆", historyGraphs: "📈", stats: "📊",
+    standings: "📋", recentGames: "🕘", ratings: "🔢", leaderboard: "🏆", historyGraphs: "📈", stats: "📊", gambling: "💰",
     dayReport: "📝", endNight: "🌙", night3d: "🧊", aiTake: "🤖",
     tournaments: "🏆", leagues: "🏅", challonge: "☁️", multiTables: "🎯",
     camera: "📷", recording: "🎬", voiceControl: "🎤", audioScore: "🔊",
@@ -5636,6 +5636,7 @@
     renderWhenShown(recoverDataList, "recoverData", renderRecoverDataList);
     renderWhenShown(reportArchiveList, "reportArchive", renderReportArchiveList);
     renderWhenShown(night3dPanelBody, "night3d", renderNight3d);
+    renderGambling(); // (💰 only while its panel is open)
     // League is its own page now (not an always-rendered panel) and its
     // render rebuilds a whole Tables Overview grid - skip it on every
     // ordinary scoreboard tap's renderAll() and only do the work while the
@@ -9376,6 +9377,7 @@
           { icon: "🗂️", key: "menu.pastReports", feature: "dayReport", run: panel("report-archive-panel") },
           { icon: "🧊", key: "menu.night3d", feature: "night3d", run: panel("night-3d-panel") }
         ] },
+        { icon: "💰", key: "menu.gambling", feature: "gambling", run: panel("gambling-panel") },
         // (tonight in one sheet: the standings, the MVP, Share)
         { icon: "🌙", key: "menu.endNight", feature: "endNight", change: true, run: openEndNight }
       ] },
@@ -15093,8 +15095,9 @@
   }
 
   function ballsLeftApplies(entry) {
-    // (🧩 Balls left hidden: never asked - the win banner and the race-won screen without it)
-    return featureOn("ballsLeft") && !!entry && BALLS_LEFT_HIDDEN_GAME_TYPES.indexOf(entry.gameType) === -1;
+    // (🧩 Balls left hidden: never asked - the win banner and the race-won screen without it - unless it's a 💰 money
+    // game with its balls counted)
+    return (featureOn("ballsLeft") || gamblingWantsBalls(entry)) && !!entry && BALLS_LEFT_HIDDEN_GAME_TYPES.indexOf(entry.gameType) === -1;
   }
   // A rack or a points game just won (not 9- or 10-Ball, not 15 Ball
   // Rotation - its number pad types scores): the balls-left row opens by
@@ -19324,6 +19327,453 @@
     night3d.picked = true;
     renderNight3d();
   });
+
+  // ---- 💰 Gambling ----
+  // (2026-12-29, the owner: "when I play with some people, we count how many balls are left on the table to account
+  // of money own ... we also count a win for one point. so I would like to have the count of points in a separate
+  // section called gambling" - "that section shall be in the 'after the game' section"): the prices (✓ count balls
+  // left hanging and what a ball costs, what a win at each game is worth - "normally 5$" at 9- and 10-Ball), who plays
+  // for money (💰 - a game counts only between two of them: the owner's choice), who owes whom (two lists, the debt
+  // between them, ✅ Debt paid, 💵 Paid amount - into the history, off the debt) and every pair's debt, then the
+  // history of the games and payments between them - each game's balls left put right there ("go back in time to add
+  // to this count"), or the game left out - and its graph on request; 🔎 a fuzzy search on the names over it all. The
+  // money rules are js/lib/gambling.js's, each game once is js/lib/night-timeline.js racks()'s. Kept on this device
+  // (poolMasterCounter.gambling.v1) and in a backup with the rest; worked out only while the panel is open.
+  var GAMBLING_KEY = "poolMasterCounter.gambling.v1";
+  var GAMBLING = loadGambling();
+  var gamblingPanelBody = document.getElementById("gambling-panel-body");
+  // (who owes and to whom: the largest debt, until a name is picked - the lists, a debt, a name found)
+  var gamblingView = { owes: "", to: "", query: "", picked: false };
+  var GAMBLING_HISTORY_SHOWN = 100;
+  function loadGambling() {
+    var raw = null;
+    try { raw = JSON.parse(localStorage.getItem(GAMBLING_KEY) || "null"); } catch (e) { raw = null; }
+    return PMCLib.gambling.normalize(raw, todayDateStr());
+  }
+  function saveGambling() {
+    GAMBLING = PMCLib.gambling.normalize(GAMBLING, todayDateStr());
+    try { localStorage.setItem(GAMBLING_KEY, JSON.stringify(GAMBLING)); } catch (e) { noteSaveFailure("gambling", e); }
+    renderGambling();
+  }
+  function gamblingLedger() {
+    var racks = PMCLib.nightTimeline.racks({ playerStats: PLAYER_STATS, gameHistory: state.gameHistory || [] });
+    return PMCLib.gambling.ledger(racks, GAMBLING, { dayOf: localDateStrFromTs });
+  }
+  function gamblingMoney(x) {
+    var n = Math.abs(PMCLib.gambling.money(x)), text;
+    try { text = n.toLocaleString(reportLocale(), { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }); } catch (e) { text = String(n); }
+    // (the sign where the language puts it: "$7.50", "7,50 $")
+    return activeLanguageCode === "french" ? text + "\u00a0" + GAMBLING.currency : GAMBLING.currency + text;
+  }
+  function gamblingNameKey(n) {
+    var lib = PMCLib.nameLookalikes;
+    return lib ? lib.nearKey(n) : String(n || "").toLowerCase();
+  }
+  function gamblingFind(names) {
+    return PMCLib.gambling.fuzzy(gamblingView.query, names, gamblingNameKey);
+  }
+  // (a win popup asks for the balls left - 🧩 Balls left off - when it's a money game and they're counted)
+  function gamblingWantsBalls(entry) {
+    if (!featureOn("gambling") || !GAMBLING.countBalls || !entry) return false;
+    var marked = function (n) { return GAMBLING.players.indexOf(n) !== -1; };
+    return (entry.winnerNames || []).some(marked) && (entry.opponentNames || []).some(marked);
+  }
+  // (what a money game came to, in words: "a win + 3 balls = $4")
+  function gamblingPriceText(e) {
+    var p = e.price;
+    if (!e.ballsCounted) return T("gambling.priceWin", { money: gamblingMoney(p.total) });
+    return TP("gambling.priceWinBalls", p.balls, { count: p.balls, money: gamblingMoney(p.total) });
+  }
+  // (a debt in words: "Bob owes Luc $12", "Bob owes $12 in all", "even")
+  function gamblingOwedText(entries, a, b) {
+    if (!a) return T("gambling.pickSomeone");
+    var amount = PMCLib.gambling.owed(entries, a, b || null);
+    if (b) {
+      if (!amount) return T("gambling.even", { a: a, b: b });
+      return T("gambling.owes", { from: amount > 0 ? a : b, to: amount > 0 ? b : a, money: gamblingMoney(amount) });
+    }
+    if (!amount) return T("gambling.evenAll", { name: a });
+    return T(amount > 0 ? "gambling.owesAll" : "gambling.isOwedAll", { name: a, money: gamblingMoney(amount) });
+  }
+
+  function renderGambling() {
+    renderWhenShown(gamblingPanelBody, "gambling", renderGamblingNow);
+  }
+  function renderGamblingNow() {
+    if (!gamblingPanelBody || !window.PMCLib || !PMCLib.gambling) return;
+    var L = gamblingLedger(), entries = L.entries;
+    var balances = PMCLib.gambling.balances(entries);
+    var money = function (el) { el.textContent = GAMBLING.currency; };
+    Array.prototype.forEach.call(gamblingPanelBody.querySelectorAll(".gambling-currency"), money);
+    // ⚙️ the prices
+    document.getElementById("gambling-count-balls").checked = GAMBLING.countBalls;
+    setIfNotFocused("gambling-ball-price", String(GAMBLING.ballPrice));
+    document.getElementById("gambling-ball-price").disabled = !GAMBLING.countBalls;
+    setIfNotFocused("gambling-currency", GAMBLING.currency);
+    setIfNotFocused("gambling-from", GAMBLING.from);
+    renderGamblingWinPrices();
+    // 💰 who plays for money (the marked ones first; the others found by the search, or the first ones)
+    var everyone = getAllKnownPlayerNames().concat(GAMBLING.players).filter(function (n, i, all) { return all.indexOf(n) === i; });
+    var shown = gamblingView.query ? gamblingFind(everyone).slice(0, 30)
+      : GAMBLING.players.concat(everyone.filter(function (n) { return GAMBLING.players.indexOf(n) === -1; }).sort(function (a, b) { return a.localeCompare(b); }).slice(0, 24));
+    var chips = document.getElementById("gambling-players");
+    chips.innerHTML = "";
+    shown.forEach(function (n) {
+      var chip = document.createElement("label");
+      chip.className = "gs-chip";
+      var box = document.createElement("input");
+      box.type = "checkbox";
+      box.checked = GAMBLING.players.indexOf(n) !== -1;
+      box.dataset.name = n;
+      box.addEventListener("change", function () {
+        var at = GAMBLING.players.indexOf(n);
+        if (box.checked && at === -1) GAMBLING.players.push(n);
+        if (!box.checked && at !== -1) GAMBLING.players.splice(at, 1);
+        saveGambling();
+      });
+      chip.appendChild(box);
+      chip.appendChild(document.createTextNode(" " + n));
+      chips.appendChild(chip);
+    });
+    if (!shown.length) chips.appendChild(gamblingNote(gamblingView.query ? T("gambling.noMatch") : T("gambling.noPlayers")));
+    // 🔎 the names found: one tap picks who owes
+    var people = L.players.concat(GAMBLING.players).filter(function (n, i, all) { return all.indexOf(n) === i; }).sort(function (a, b) { return a.localeCompare(b); });
+    var results = document.getElementById("gambling-search-results");
+    results.innerHTML = "";
+    if (gamblingView.query) gamblingFind(people).slice(0, 8).forEach(function (n) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn btn-ghost gambling-found";
+      b.textContent = n;
+      b.addEventListener("click", function () { gamblingView.owes = n; gamblingView.to = ""; gamblingView.picked = true; renderGamblingNow(); });
+      results.appendChild(b);
+    });
+    // 💸 who owes whom - the largest debt picked to start with
+    if (gamblingView.owes && people.indexOf(gamblingView.owes) === -1) gamblingView.owes = "";
+    if (gamblingView.to && (people.indexOf(gamblingView.to) === -1 || gamblingView.to === gamblingView.owes)) gamblingView.to = "";
+    if ((!gamblingView.picked || !gamblingView.owes) && balances.length) { gamblingView.owes = balances[0].from; gamblingView.to = balances[0].to; }
+    if (!gamblingView.owes && people.length) gamblingView.owes = people[0];
+    fillGamblingSelect(document.getElementById("gambling-owes"), people, gamblingView.owes, null);
+    fillGamblingSelect(document.getElementById("gambling-to"), people.filter(function (n) { return n !== gamblingView.owes; }), gamblingView.to, T("gambling.everyone"));
+    var a = gamblingView.owes, b = gamblingView.to || null;
+    document.getElementById("gambling-owed").textContent = gamblingOwedText(entries, a, b);
+    var debt = a && b ? PMCLib.gambling.owed(entries, a, b) : 0;
+    var guest = document.body.classList.contains("network-guest-mode") || cloudViewOnly();
+    document.getElementById("btn-gambling-debt-paid").disabled = guest || !debt;
+    document.getElementById("btn-gambling-paid").disabled = guest || !a || !b;
+    document.getElementById("gambling-paid-amount").disabled = guest || !a || !b;
+    // every pair's debt (the search: the ones with a name found)
+    var list = document.getElementById("gambling-balances");
+    list.innerHTML = "";
+    var found = gamblingView.query ? gamblingFind(people) : null;
+    balances.filter(function (x) { return !found || found.indexOf(x.from) !== -1 || found.indexOf(x.to) !== -1; }).forEach(function (x) {
+      var li = document.createElement("li");
+      li.className = "gambling-balance" + (x.from === a && x.to === b || x.from === b && x.to === a ? " is-picked" : "");
+      li.dataset.from = x.from;
+      li.dataset.to = x.to;
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "gambling-balance-btn";
+      var who = document.createElement("span");
+      who.className = "gambling-balance-who";
+      who.textContent = T("gambling.owes", { from: x.from, to: x.to, money: gamblingMoney(x.amount) });
+      var why = document.createElement("span");
+      why.className = "gambling-balance-why";
+      why.textContent = T("gambling.balanceWhy", { to: x.to, wins: countPhrase("wins", x.wins), balls: TP("gambling.balls", x.balls, { count: x.balls }), from: x.from, lost: countPhrase("wins", x.lost) });
+      btn.appendChild(who);
+      btn.appendChild(why);
+      btn.addEventListener("click", function () { gamblingView.owes = x.from; gamblingView.to = x.to; gamblingView.picked = true; renderGamblingNow(); });
+      li.appendChild(btn);
+      list.appendChild(li);
+    });
+    if (!list.childElementCount) list.appendChild(gamblingNote(balances.length ? T("gambling.noMatch") : T("gambling.noDebts")));
+    // 📜 the history between them (or all of one player's), newest first - and 📈 its graph
+    var rows = a ? PMCLib.gambling.history(entries, a, b) : [];
+    renderGamblingHistory(rows, a, b);
+    var graphOn = document.getElementById("gambling-graph-on").checked;
+    var graph = document.getElementById("gambling-graph");
+    graph.classList.toggle("hidden", !graphOn);
+    if (graphOn) renderGamblingGraph(graph, rows, a, b);
+    // (the folded panel's line: the largest debt, and how many more)
+    setPanelSummary("gambling-panel", !GAMBLING.players.length ? T("gambling.summaryNone")
+      : !balances.length ? T("gambling.noDebts")
+        : T("gambling.owes", { from: balances[0].from, to: balances[0].to, money: gamblingMoney(balances[0].amount) }) + (balances.length > 1 ? " " + TP("gambling.summaryMore", balances.length - 1, { count: balances.length - 1 }) : ""));
+  }
+  function gamblingNote(text) {
+    var p = document.createElement("li");
+    p.className = "empty-hint";
+    p.textContent = text;
+    return p;
+  }
+  // (a box being typed in keeps what's typed)
+  function setIfNotFocused(id, value) {
+    var el = document.getElementById(id);
+    if (el && document.activeElement !== el) el.value = value;
+  }
+  function fillGamblingSelect(select, names, value, emptyLabel) {
+    select.innerHTML = "";
+    if (emptyLabel !== null) {
+      var all = document.createElement("option");
+      all.value = "";
+      all.textContent = emptyLabel;
+      select.appendChild(all);
+    }
+    names.forEach(function (n) {
+      var o = document.createElement("option");
+      o.value = n;
+      o.textContent = n;
+      select.appendChild(o);
+    });
+    select.value = value || "";
+    select.disabled = !names.length;
+  }
+  // (a win's price at each game: 8-, 9- and 10-Ball in view - the 9 and the 10 with prices of their own - the others
+  // under "Other games")
+  function renderGamblingWinPrices() {
+    var main = document.getElementById("gambling-win-prices"), more = document.getElementById("gambling-win-prices-more");
+    var types = GAME_TYPE_LIST.map(function (t) { return t.id; });
+    var first = ["8ball", "9ball", "10ball"].filter(function (id) { return types.indexOf(id) !== -1; });
+    var sig = types.join(",");
+    if (main.dataset.types !== sig) {
+      main.dataset.types = sig;
+      main.innerHTML = "";
+      more.innerHTML = "";
+      first.concat(types.filter(function (id) { return first.indexOf(id) === -1; })).forEach(function (id) {
+        var label = document.createElement("label");
+        label.className = "gambling-amount gambling-win-price";
+        var name = document.createElement("span");
+        name.textContent = GAME_TYPES[id] ? GAME_TYPES[id].label : id;
+        var sign = document.createElement("span");
+        sign.className = "gambling-currency";
+        var input = document.createElement("input");
+        input.type = "number";
+        input.min = "0";
+        input.step = "0.5";
+        input.inputMode = "decimal";
+        input.dataset.gameType = id;
+        input.addEventListener("change", function () {
+          var v = parseFloat(String(input.value).replace(",", "."));
+          if (isFinite(v) && v >= 0) GAMBLING.winPrices[id] = v;
+          else delete GAMBLING.winPrices[id];
+          saveGambling();
+        });
+        label.appendChild(name);
+        label.appendChild(sign);
+        label.appendChild(input);
+        (first.indexOf(id) !== -1 ? main : more).appendChild(label);
+      });
+    }
+    [main, more].forEach(function (box) {
+      Array.prototype.forEach.call(box.querySelectorAll("input[data-game-type]"), function (input) {
+        if (document.activeElement !== input) input.value = String(PMCLib.gambling.winPrice(input.dataset.gameType, GAMBLING));
+      });
+      Array.prototype.forEach.call(box.querySelectorAll(".gambling-currency"), function (el) { el.textContent = GAMBLING.currency; });
+    });
+  }
+  function renderGamblingHistory(rows, a, b) {
+    var list = document.getElementById("gambling-history");
+    list.innerHTML = "";
+    var guest = document.body.classList.contains("network-guest-mode") || cloudViewOnly();
+    var newest = rows.slice().reverse();
+    newest.slice(0, GAMBLING_HISTORY_SHOWN).forEach(function (r) {
+      var e = r.entry;
+      var li = document.createElement("li");
+      li.className = "gambling-history-row is-" + e.kind + (e.excluded ? " is-left-out" : "");
+      li.dataset.ts = e.ts;
+      var top = document.createElement("div");
+      top.className = "gambling-history-top";
+      var when = document.createElement("span");
+      when.className = "gambling-history-when";
+      when.textContent = formatTimestamp(e.ts, true);
+      var what = document.createElement("span");
+      what.className = "gambling-history-what";
+      if (e.kind === "payment") what.textContent = T(e.all ? "gambling.paidAll" : "gambling.paid", { from: e.from, to: e.to, money: gamblingMoney(e.amount) });
+      else what.textContent = T("gambling.gameLine", { game: GAME_TYPES[e.gameType] ? GAME_TYPES[e.gameType].label : e.gameLabel, winners: joinNamesForReport(e.winners), losers: joinNamesForReport(e.losers) });
+      top.appendChild(when);
+      top.appendChild(what);
+      li.appendChild(top);
+      var bottom = document.createElement("div");
+      bottom.className = "gambling-history-bottom";
+      if (e.kind === "game") {
+        if (e.ballsCounted) bottom.appendChild(gamblingBallsStepper(e, guest));
+        var price = document.createElement("span");
+        price.className = "gambling-history-price";
+        price.textContent = e.excluded ? T("gambling.leftOut") : gamblingPriceText(e);
+        bottom.appendChild(price);
+        var counts = document.createElement("label");
+        counts.className = "checkbox-row gambling-counts";
+        var box = document.createElement("input");
+        box.type = "checkbox";
+        box.checked = !e.excluded;
+        box.disabled = guest;
+        box.addEventListener("change", function () {
+          var at = GAMBLING.excluded.indexOf(e.ts);
+          if (box.checked && at !== -1) GAMBLING.excluded.splice(at, 1);
+          if (!box.checked && at === -1) GAMBLING.excluded.push(e.ts);
+          saveGambling();
+        });
+        counts.appendChild(box);
+        counts.appendChild(document.createTextNode(" " + T("gambling.counts")));
+        bottom.appendChild(counts);
+      } else if (!guest) {
+        var del = document.createElement("button");
+        del.type = "button";
+        del.className = "btn btn-ghost gambling-payment-delete";
+        del.textContent = T("gambling.deletePayment");
+        del.addEventListener("click", function () {
+          confirmModal(T("gambling.deletePaymentAsk", { from: e.from, to: e.to, money: gamblingMoney(e.amount) }), function () {
+            GAMBLING.payments = GAMBLING.payments.filter(function (p) { return p.id !== e.id; });
+            saveGambling();
+          });
+        });
+        bottom.appendChild(del);
+      }
+      // (what it moved, and where it left them: "+$4 · Bob owes Luc $12")
+      var after = document.createElement("span");
+      after.className = "gambling-history-balance";
+      var moved = r.delta ? (r.delta > 0 ? "+" : "−") + gamblingMoney(r.delta) + " · " : "";
+      after.textContent = moved + gamblingBalanceText(r.balance, a, b);
+      bottom.appendChild(after);
+      li.appendChild(bottom);
+      list.appendChild(li);
+    });
+    if (!rows.length) list.appendChild(gamblingNote(a ? T("gambling.noHistory") : T("gambling.pickSomeone")));
+    else if (rows.length > GAMBLING_HISTORY_SHOWN) list.appendChild(gamblingNote(T("gambling.historyLast", { n: GAMBLING_HISTORY_SHOWN, total: rows.length })));
+  }
+  // (a running balance in words, from a's side)
+  function gamblingBalanceText(balance, a, b) {
+    if (!balance) return b ? T("gambling.even", { a: a, b: b }) : T("gambling.evenAll", { name: a });
+    if (b) return T("gambling.owes", { from: balance > 0 ? a : b, to: balance > 0 ? b : a, money: gamblingMoney(balance) });
+    return T(balance > 0 ? "gambling.owesAll" : "gambling.isOwedAll", { name: a, money: gamblingMoney(balance) });
+  }
+  // ⚪ a game's balls left, put right after the fact - in every copy of the game (patchGameEverywhere, as the win
+  // banner does it: a skunk at 7 in the 8-ball family)
+  function gamblingBallsStepper(e, guest) {
+    var box = document.createElement("span");
+    box.className = "gambling-balls";
+    var label = document.createElement("span");
+    label.textContent = T("gambling.ballsLeft");
+    var n = typeof e.ballsLeft === "number" ? e.ballsLeft : 0;
+    var set = function (v) {
+      v = Math.max(0, Math.min(15, v));
+      var fields = { ballsLeftOnTable: v };
+      if (SKUNK_RACK_GAME_TYPES.indexOf(e.gameType) !== -1) fields.skunk = v === 7;
+      patchGameEverywhere(e.ts, fields);
+      renderGambling();
+    };
+    var minus = document.createElement("button");
+    minus.type = "button";
+    minus.className = "btn btn-ghost gambling-balls-step";
+    minus.textContent = "−";
+    minus.setAttribute("aria-label", T("gambling.ballsFewer"));
+    minus.disabled = guest || n <= 0;
+    minus.addEventListener("click", function () { set(n - 1); });
+    var value = document.createElement("span");
+    value.className = "gambling-balls-value";
+    value.textContent = typeof e.ballsLeft === "number" ? String(e.ballsLeft) : "–";
+    var plus = document.createElement("button");
+    plus.type = "button";
+    plus.className = "btn btn-ghost gambling-balls-step";
+    plus.textContent = "+";
+    plus.setAttribute("aria-label", T("gambling.ballsMore"));
+    plus.disabled = guest || n >= 15;
+    plus.addEventListener("click", function () { set(n + 1); });
+    box.appendChild(label);
+    box.appendChild(minus);
+    box.appendChild(value);
+    box.appendChild(plus);
+    return box;
+  }
+  // 📈 the balance through the history - what a owes b (or everyone), entry by entry - as a line (above the 0 line:
+  // a owes; under it: a is owed)
+  function renderGamblingGraph(box, rows, a, b) {
+    box.innerHTML = "";
+    if (rows.length < 2) { box.appendChild(Object.assign(document.createElement("p"), { className: "player-stats-note", textContent: T("gambling.graphTooFew") })); return; }
+    var W = Math.max(300, Math.round(box.clientWidth || 600)), H = 220, PAD = 28;
+    var values = rows.map(function (r) { return r.balance; });
+    var hi = Math.max(0, Math.max.apply(null, values)), lo = Math.min(0, Math.min.apply(null, values));
+    if (hi === lo) hi = lo + 1;
+    var x = function (i) { return PAD + (i * (W - 2 * PAD)) / (rows.length - 1); };
+    var y = function (v) { return PAD + ((hi - v) * (H - 2 * PAD)) / (hi - lo); };
+    var NS = "http://www.w3.org/2000/svg";
+    var svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+    svg.setAttribute("class", "gambling-graph-svg");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", T("gambling.graphAria", { who: b ? a + " / " + b : a }));
+    var add = function (tag, attrs, text) {
+      var el = document.createElementNS(NS, tag);
+      Object.keys(attrs).forEach(function (k) { el.setAttribute(k, attrs[k]); });
+      if (text !== undefined) el.textContent = text;
+      svg.appendChild(el);
+      return el;
+    };
+    add("line", { x1: PAD, x2: W - PAD, y1: y(0), y2: y(0), class: "gambling-graph-zero" });
+    add("polyline", { points: values.map(function (v, i) { return x(i) + "," + y(v); }).join(" "), class: "gambling-graph-line" });
+    values.forEach(function (v, i) {
+      add("circle", { cx: x(i), cy: y(v), r: 4, class: rows[i].entry.kind === "payment" ? "gambling-graph-dot is-payment" : "gambling-graph-dot" });
+    });
+    add("text", { x: PAD, y: 16, class: "gambling-graph-label" }, gamblingMoney(hi));
+    add("text", { x: PAD, y: H - 6, class: "gambling-graph-label" }, (lo < 0 ? "−" : "") + gamblingMoney(lo));
+    add("text", { x: W - PAD, y: H - 6, class: "gambling-graph-label", "text-anchor": "end" }, formatTimestamp(rows[rows.length - 1].entry.ts, true));
+    var cap = document.createElement("p");
+    cap.className = "player-stats-note gambling-graph-caption";
+    cap.textContent = T(b ? "gambling.graphCaption" : "gambling.graphCaptionAll", { a: a, b: b || "" });
+    box.appendChild(svg);
+    box.appendChild(cap);
+  }
+  // (a backup merged in: who plays for money and the games left out, both devices'; the payments of both, each once by
+  // its id; the prices this device's own - unless it never had any)
+  function mergeGambling(local, incoming) {
+    if (!incoming || typeof incoming !== "object") return local;
+    var lib = PMCLib.gambling, inc = lib.normalize(incoming, todayDateStr());
+    var fresh = false;
+    try { fresh = !localStorage.getItem(GAMBLING_KEY); } catch (e) {}
+    var out = lib.normalize(fresh ? inc : local, todayDateStr());
+    out.players = local.players.concat(inc.players);
+    out.excluded = local.excluded.concat(inc.excluded);
+    var seen = {};
+    out.payments = local.payments.concat(inc.payments).filter(function (p) { return !seen[p.id] && (seen[p.id] = true); });
+    return lib.normalize(out, todayDateStr());
+  }
+  // 💵 a payment, into the history and off the debt
+  function addGamblingPayment(from, to, amount, all) {
+    GAMBLING.payments.push({ id: uid(), ts: new Date().toISOString(), from: from, to: to, amount: PMCLib.gambling.money(amount), all: !!all });
+    saveGambling();
+    showToast(T("gambling.paymentSaved", { from: from, to: to, money: gamblingMoney(amount) }));
+  }
+  function wireGambling() {
+    if (!gamblingPanelBody) return;
+    var search = document.getElementById("gambling-search");
+    search.addEventListener("input", function () { gamblingView.query = search.value; renderGamblingNow(); });
+    document.getElementById("gambling-count-balls").addEventListener("change", function (e) { GAMBLING.countBalls = e.target.checked; saveGambling(); });
+    document.getElementById("gambling-ball-price").addEventListener("change", function (e) { GAMBLING.ballPrice = e.target.value; saveGambling(); });
+    document.getElementById("gambling-currency").addEventListener("change", function (e) { GAMBLING.currency = e.target.value; saveGambling(); });
+    document.getElementById("gambling-from").addEventListener("change", function (e) { if (e.target.value) { GAMBLING.from = e.target.value; saveGambling(); } });
+    document.getElementById("gambling-owes").addEventListener("change", function (e) { gamblingView.owes = e.target.value; gamblingView.picked = true; if (gamblingView.to === gamblingView.owes) gamblingView.to = ""; renderGamblingNow(); });
+    document.getElementById("gambling-to").addEventListener("change", function (e) { gamblingView.to = e.target.value; gamblingView.picked = true; renderGamblingNow(); });
+    document.getElementById("gambling-graph-on").addEventListener("change", renderGamblingNow);
+    // ✅ Debt paid: the whole debt between the two, paid by whoever owes it
+    document.getElementById("btn-gambling-debt-paid").addEventListener("click", function () {
+      var a = gamblingView.owes, b = gamblingView.to;
+      if (!a || !b) return;
+      var debt = PMCLib.gambling.owed(gamblingLedger().entries, a, b);
+      if (!debt) return;
+      var from = debt > 0 ? a : b, to = debt > 0 ? b : a;
+      confirmModal(T("gambling.debtPaidAsk", { from: from, to: to, money: gamblingMoney(debt) }), function () { addGamblingPayment(from, to, Math.abs(debt), true); });
+    });
+    // 💵 Paid amount: what who owes paid to the other (more than the debt: asked first)
+    document.getElementById("btn-gambling-paid").addEventListener("click", function () {
+      var a = gamblingView.owes, b = gamblingView.to, input = document.getElementById("gambling-paid-amount");
+      var amount = parseFloat(String(input.value).replace(",", "."));
+      if (!a || !b) return;
+      if (!isFinite(amount) || amount <= 0) { showToast(T("gambling.paidAmountNeeded")); input.focus(); return; }
+      var debt = PMCLib.gambling.owed(gamblingLedger().entries, a, b);
+      var save = function () { input.value = ""; addGamblingPayment(a, b, amount, false); };
+      if (amount > debt + 0.004) confirmModal(T("gambling.paidMoreAsk", { from: a, to: b, money: gamblingMoney(amount), debt: gamblingMoney(Math.max(0, debt)) }), save);
+      else save();
+    });
+  }
   Array.prototype.forEach.call(document.querySelectorAll('input[name="night3d-view"]'), function (radio) {
     radio.addEventListener("change", function () {
       if (!radio.checked) return;
@@ -29307,6 +29757,7 @@
       tournament: TOURNAMENT,
       tournamentResults: TOURNAMENT_RESULTS,
       leagues: LEAGUES,
+      gambling: GAMBLING, // (💰 the prices, who plays for money, the payments)
       // Travels with the backup so a device importing it (see
       // importAllDataFromText) can pick up the same shared Drive folder
       // automatically - purely informational, never read as an instruction
@@ -29331,7 +29782,7 @@
       CONTACTS_KEY, PLAYER_ADDED_KEY, RUN_RECORDS_KEY, PLAYER_BEST_RUNS_KEY, DAY_NOTES_KEY, ROTATIONS_KEY, GAME_SETUPS_KEY,
       PLAYER_NAME_TRANSLATIONS_KEY, REMOVED_PLAYERS_KEY, GRAVEYARD_PLAYERS_KEY, MERGED_INTO_KEY,
       RESET_SNAPSHOTS_KEY, REPORT_ARCHIVE_KEY, REPORT_ARCHIVE_DELETED_KEY, PLAYER_DAILY_BEST_RUNS_KEY, CHALLONGE_DAY_PUSHES_KEY,
-      CHALLONGE_RACE_PUSHES_KEY, TOURNAMENT_KEY, TOURNAMENT_RESULTS_KEY, LEAGUES_KEY, LAST_SYNC_IMPORT_KEY,
+      CHALLONGE_RACE_PUSHES_KEY, TOURNAMENT_KEY, TOURNAMENT_RESULTS_KEY, LEAGUES_KEY, GAMBLING_KEY, LAST_SYNC_IMPORT_KEY,
       LAST_SYNC_IMPORT_NAME_KEY, DRIVE_FOLDER_LINK_KEY, BIG_STORE_GEN_KEY].concat(deviceSettingKeys());
   }
 
@@ -30991,6 +31442,7 @@
             var mergedTournamentResults = mergeArrayByKey(TOURNAMENT_RESULTS, data.tournamentResults, function (t) {
               return t.ts;
             }, capAndSortByFieldDesc("ts", 200));
+            var mergedGambling = mergeGambling(GAMBLING, data.gambling);
 
             var finalState;
             var newPlayerCount = 0;
@@ -31098,6 +31550,7 @@
                 if (mergedTournament) localStorage.setItem(TOURNAMENT_KEY, JSON.stringify(mergedTournament));
                 localStorage.setItem(TOURNAMENT_RESULTS_KEY, JSON.stringify(mergedTournamentResults));
                 localStorage.setItem(LEAGUES_KEY, JSON.stringify(leagueMerge));
+                localStorage.setItem(GAMBLING_KEY, JSON.stringify(mergedGambling));
                 localStorage.setItem(MERGED_INTO_KEY, JSON.stringify(PLAYER_MERGED_INTO));
                 // (the big values went into the database first, under bigGen - switching to them is part of this write)
                 if (bigGen) localStorage.setItem(BIG_STORE_GEN_KEY, bigGen);
@@ -31413,6 +31866,8 @@
       TOURNAMENT_RESULTS = Array.isArray(data.tournamentResults) ? data.tournamentResults : [];
       LEAGUES = Array.isArray(data.leagues) ? data.leagues : [];
       LEAGUES.forEach(normalizeLeagueDefaults);
+      // (💰 a backup from before Gambling has none: this device's payments are kept, not wiped)
+      if (data.gambling && typeof data.gambling === "object") GAMBLING = PMCLib.gambling.normalize(data.gambling, todayDateStr());
       resultingPlayerCount = (importedState.players || []).length;
     }
 
@@ -31477,6 +31932,7 @@
       else localStorage.removeItem(TOURNAMENT_KEY);
       localStorage.setItem(TOURNAMENT_RESULTS_KEY, JSON.stringify(TOURNAMENT_RESULTS));
       localStorage.setItem(LEAGUES_KEY, JSON.stringify(LEAGUES));
+      localStorage.setItem(GAMBLING_KEY, JSON.stringify(GAMBLING));
       if (data.exportedAt) {
         localStorage.setItem(LAST_SYNC_IMPORT_KEY, data.exportedAt);
         if (data.exportedBy) localStorage.setItem(LAST_SYNC_IMPORT_NAME_KEY, data.exportedBy);
@@ -39851,7 +40307,7 @@
   var NAV_PANELS = {
     "players-panel": "players", "rotation-panel": "rotation", "local-record-panel": "recording",
     "game-setup-panel": "current-session", "visual-scoring-panel": "camera", "standings-panel": "standings",
-    "day-notes-panel": "day-report", "report-archive-panel": "past-reports", "night-3d-panel": "night-3d",
+    "day-notes-panel": "day-report", "report-archive-panel": "past-reports", "night-3d-panel": "night-3d", "gambling-panel": "gambling",
     "history-panel": "recent-games", "features-panel": "features", "online-panel": "online", "backup-panel": "backup",
     "usage-panel": "usage-tracking", "resets-panel": "resets", "challonge-panel": "challonge",
     "pairing-panel": "paired-devices"
@@ -59148,6 +59604,8 @@
   });
   wireCollapsiblePanel("report-archive-panel", "btn-toggle-report-archive-panel");
   wireCollapsiblePanel("night-3d-panel", "btn-toggle-night-3d-panel");
+  wireCollapsiblePanel("gambling-panel", "btn-toggle-gambling-panel");
+  wireGambling();
   wireCollapsiblePanel("features-panel", "btn-toggle-features-panel");
   wireCollapsiblePanel("online-panel", "btn-toggle-online-panel");
   wireCollapsiblePanel("resets-panel", "btn-toggle-resets-panel");

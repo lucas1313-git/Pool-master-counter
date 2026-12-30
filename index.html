@@ -80,7 +80,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
-<link rel="stylesheet" href="css/style.css?v=20261229h">
+<link rel="stylesheet" href="css/style.css?v=20261229i">
 <script>
   // Applied synchronously, before the stylesheet paints, so a saved theme
   // never flashes the default look first.
@@ -925,6 +925,59 @@
       <ul id="team-standings-list" class="standings-list"></ul>
       <h2 id="standings-title-individual" data-i18n="standings.individual">Individual</h2>
       <ul id="player-standings-list" class="standings-list"></ul>
+    </div>
+  </section>
+
+  <!-- 💰 Gambling (2026-12-29): money games between the players marked 💰 - each game's price (its win, and the balls left hanging), who owes whom, what's been paid, the history and its graph; js/lib/gambling.js works it out from the saved games -->
+  <section class="panel collapsible-panel collapsed" id="gambling-panel" data-zone="post" data-feature="gambling">
+    <button type="button" class="panel-toggle" id="btn-toggle-gambling-panel" aria-expanded="false" aria-controls="gambling-panel-body">
+      <h2 data-i18n="gambling.heading">💰 Gambling</h2>
+      <span class="panel-chevron" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
+    </button>
+    <p class="panel-summary" id="gambling-panel-summary" data-i18n="gambling.summary">Money games: the balls left, the wins and who owes whom.</p>
+    <div class="panel-body" id="gambling-panel-body">
+      <p class="player-stats-note" data-i18n="gambling.intro">Money games between the players marked 💰: the loser of each game owes the winner its win, plus the balls left hanging.</p>
+      <label class="gambling-search">
+        <span class="gambling-label" data-i18n="gambling.searchLabel">🔎 Find a name</span>
+        <input type="search" id="gambling-search" autocomplete="off" spellcheck="false" data-i18n-placeholder="gambling.searchPlaceholder" placeholder="Type a few letters">
+      </label>
+      <div id="gambling-search-results" class="gambling-search-results gs-chips"></div>
+
+      <h3 class="gambling-heading" data-i18n="gambling.playersHeading">💰 Who plays for money</h3>
+      <p class="player-stats-note" data-i18n="gambling.playersHint">A game counts only between two players marked here.</p>
+      <div id="gambling-players" class="gs-chips gambling-players"></div>
+
+      <h3 class="gambling-heading" data-i18n="gambling.debtsHeading">💸 Debts</h3>
+      <div class="gambling-row">
+        <label class="gambling-amount"><span data-i18n="gambling.whoOwes">Who owes</span> <select id="gambling-owes"></select></label>
+        <label class="gambling-amount"><span data-i18n="gambling.toWhom">to</span> <select id="gambling-to"></select></label>
+      </div>
+      <p class="gambling-owed" id="gambling-owed" aria-live="polite"></p>
+      <div class="gambling-row">
+        <button type="button" id="btn-gambling-debt-paid" class="btn btn-primary" data-i18n="gambling.debtPaid">✅ Debt paid</button>
+        <label class="gambling-amount"><span data-i18n="gambling.paidAmountLabel">Paid amount</span> <span class="gambling-currency">$</span><input type="number" id="gambling-paid-amount" min="0" step="0.01" inputmode="decimal"></label>
+        <button type="button" id="btn-gambling-paid" class="btn btn-primary" data-i18n="gambling.paidAmount">💵 Paid amount</button>
+      </div>
+      <ul id="gambling-balances" class="gambling-balances"></ul>
+
+      <h3 class="gambling-heading" data-i18n="gambling.historyHeading">📜 History</h3>
+      <label class="checkbox-row"><input type="checkbox" id="gambling-graph-on"> <span data-i18n="gambling.showGraph">📈 Show it as a graph</span></label>
+      <div id="gambling-graph" class="gambling-graph hidden"></div>
+      <ul id="gambling-history" class="gambling-history"></ul>
+
+      <h3 class="gambling-heading" data-i18n="gambling.pricesHeading">⚙️ The prices</h3>
+      <label class="checkbox-row"><input type="checkbox" id="gambling-count-balls"> <span data-i18n="gambling.countBalls">Count balls left hanging</span></label>
+      <label class="gambling-amount"><span data-i18n="gambling.ballPrice">A ball left hanging costs</span> <span class="gambling-currency">$</span><input type="number" id="gambling-ball-price" min="0" step="0.25" inputmode="decimal"></label>
+      <p class="gambling-label" data-i18n="gambling.winPrices">A win is worth</p>
+      <div id="gambling-win-prices" class="gambling-win-prices"></div>
+      <details class="gambling-more-prices">
+        <summary data-i18n="gambling.otherGames">Other games</summary>
+        <div id="gambling-win-prices-more" class="gambling-win-prices"></div>
+      </details>
+      <div class="gambling-row">
+        <label class="gambling-amount"><span data-i18n="gambling.currency">Money sign</span> <input type="text" id="gambling-currency" maxlength="3" autocomplete="off"></label>
+        <label class="gambling-amount"><span data-i18n="gambling.from">Count the games from</span> <input type="date" id="gambling-from"></label>
+      </div>
     </div>
   </section>
 
@@ -2644,6 +2697,7 @@
         <li data-feature="recentGames" data-i18n-html="help.main.recentGames"><strong>Recent Games</strong> — Every game played today, most recent first. A day runs from 5 a.m. to 5 a.m., so a night that goes past midnight stays one night, even across a race being won and the next one starting fresh; last night’s games that haven’t been saved yet stay here too. Each winner's rating change from that exact game shows beside their badge; the game that completes a race-to-N gets a gold highlight and its own banner line ("🏆 Alice won the Race to 5 session!").</li>
         <li data-feature="dayReport" data-i18n-html="help.main.todaysNotes"><strong>Publish Daily Report</strong> — A free-text box for anything worth remembering about today's live play; it saves automatically as you type. Copy/Email/Text Report builds a plain-text day report — who played, win/loss and rating movement for each, total games, game types played, a game-by-game breakdown (grouped by matchup — "Luc won 3 games of 8-Ball against Suresh" rather than one line per game) split into earlier-session/current-session, and your notes — ready to paste, email, or send as a text message. Under the 📅 calendar, 🏁 Races on this day lists that day's races. ↺ Reset takes a race that wasn't recorded right out of every record (Recover Data has it back). 🔗 Join with the next puts a race shown in pieces back together.</li>
         <li data-feature="night3d" data-i18n-html="help.main.night3d"><strong>🧊 The night in 3D</strong> — ☰ Menu › Day Report › The night in 3D. Pick a day with games. 🗺️ Map is a 3D diagram of the night, to turn and move like a map. The white line is the table, with a ball for every match. Around each match ball there is a ball for every player. The solid ones play that match; the faint ones do not. Players join into sides, and sides into the match; gold is the winning side. A player's line fades out where they stop playing, and back in where they return. Drag to turn it, use two fingers to move it, pinch to zoom. Tap a player to follow them, or a match ball for its details. Each player's chip shows their Q-Score at the end of that day, and how the day changed it. Zoom in, or follow a player, to see what each match did to it. 🌀 Spiral and ➖ Straight change its shape. 🧵 The whole night is one flat picture: every player a ribbon, every match a block. 🖼️ Save as picture shares either one. Both are rebuilt from the saved games. ▶ Play draws either one match by match, in time order, with soft sounds. Drag the timeline to jump; 1× 2× 4× set the speed, 🔇 mutes it. 🎞️ Save as video keeps it as a film.</li>
+        <li data-feature="gambling" data-i18n-html="help.main.gambling"><strong>💰 Gambling</strong> — ☰ Menu › 💰 Gambling, in 🏁 After the game. Tick who plays for money: a game counts only between two ticked players. Its loser owes its winner the win: $1 (one point) at 8-Ball, $5 at 9-Ball and 10-Ball. Add $1 for each ball left hanging (✓ Count balls left hanging), except at 9-Ball, 10-Ball and Snooker. In a team game each loser owes the price, split among the winners. Every price can be changed, and the day the games count from - set it earlier to count older games. Who owes ▾ to ▾ shows the debt between two players: ✅ Debt paid, or 💵 Paid amount with what was paid - both go into the history and off the debt. The history lists their games and payments: put a game's balls left right, untick Counts to leave a game out, 📈 show it as a graph. 🔎 Find a name searches every name, even misspelt.</li>
         <li data-feature="backup" data-i18n-html="help.main.usage"><strong>📊 Usage tracking</strong> — In Backup &amp; Restore.</li>
         <li data-feature="backup" data-i18n-html="help.main.resets"><strong>All Resets</strong> — Every reset button in the app, gathered in one place: Reset Current Game (clears the live score, no win credited), Reset Tournament (offers to save the session first if there are unsaved games, then clears session wins/history and ends any active bracket tournament together), Reset All Players' Official Rating (roster only, back to the default starting rating), and Reset All Player Stats / Reset Player Lists (each backs up first, warns you, then clears — career stats plus the live session, and saved lists, respectively; ratings are never touched). Ending just an in-progress tournament without touching the live session is still on the Tournament page's own Abandon Tournament button.</li>
         <li data-feature="multiTables" data-i18n-html="help.main.streamOverlay"><strong>📺 Stream overlay (OBS, YouTube, Facebook)</strong> — A see-through scoreboard over a live stream: names, ratings, score, Race to N, the game, the rack and who breaks. 1) On the scoring device (the scoreboard opened from the computer's server): ☰ Menu › More › Multi Tables › 🎯 Host This Session. 2) In OBS, add a <em>Browser Source</em>: URL <code>http://localhost:4173/overlay.html?layout=lower</code>, 1920 × 1080. For upright 9:16 video, use <code>?layout=vertical</code> at 1080 × 1920. OBS on another computer: use the server computer's address instead of localhost (e.g. <code>http://192.168.1.20:4173/overlay.html?layout=lower</code>). Then add <code>&amp;device=</code> and the app key from ☰ Menu › More › 📱 Paired devices › Show the address. 3) Go live from OBS as usual. There's nothing to tap on the overlay; options go in the address: <code>&amp;theme=emerald-rail</code> (default: the scoring device's theme), <code>&amp;lang=french</code>, <code>&amp;break=alternate</code> (default: the last rack's winner breaks), <code>&amp;ratings=off</code>, <code>&amp;pos=top</code>. Full guide: docs/stream-overlay.md.</li>
@@ -4032,47 +4086,48 @@ Once those scheduled rounds wrap up, whoever has bagged the most match victories
 
 <div id="day-report-print-view" class="hidden"></div>
 
-<script src="js/analytics.js?v=20261229h"></script>
-<script src="js/pairing.js?v=20261229h"></script>
-<script src="js/big-store.js?v=20261229h"></script>
-<script src="js/cloud-sync.js?v=20261229h"></script>
-<script src="js/mp4-clip.js?v=20261229h"></script>
-<script src="js/recording-consent.js?v=20261229h"></script>
-<script src="js/local-recorder.js?v=20261229h"></script>
-<script src="js/lib/pool-day.js?v=20261229h"></script>
-<script src="js/lib/race-math.js?v=20261229h"></script>
-<script src="js/lib/leaderboard-methods.js?v=20261229h"></script>
-<script src="js/lib/pdf-images.js?v=20261229h"></script>
-<script src="js/lib/history-charts.js?v=20261229h"></script>
-<script src="js/lib/handicaps.js?v=20261229h"></script>
-<script src="js/lib/brackets.js?v=20261229h"></script>
-<script src="js/lib/league.js?v=20261229h"></script>
-<script src="js/lib/events.js?v=20261229h"></script>
-<script src="js/lib/chips.js?v=20261229h"></script>
-<script src="js/lib/highlights.js?v=20261229h"></script>
-<script src="js/lib/score-bug.js?v=20261229h"></script>
-<script src="js/lib/payouts.js?v=20261229h"></script>
-<script src="js/lib/night-timeline.js?v=20261229h"></script>
-<script src="js/lib/day-races.js?v=20261229h"></script>
-<script src="js/night-map.js?v=20261229h"></script>
-<script src="js/night-braid.js?v=20261229h"></script>
-<script src="js/night-play.js?v=20261229h"></script>
+<script src="js/analytics.js?v=20261229i"></script>
+<script src="js/pairing.js?v=20261229i"></script>
+<script src="js/big-store.js?v=20261229i"></script>
+<script src="js/cloud-sync.js?v=20261229i"></script>
+<script src="js/mp4-clip.js?v=20261229i"></script>
+<script src="js/recording-consent.js?v=20261229i"></script>
+<script src="js/local-recorder.js?v=20261229i"></script>
+<script src="js/lib/pool-day.js?v=20261229i"></script>
+<script src="js/lib/race-math.js?v=20261229i"></script>
+<script src="js/lib/leaderboard-methods.js?v=20261229i"></script>
+<script src="js/lib/pdf-images.js?v=20261229i"></script>
+<script src="js/lib/history-charts.js?v=20261229i"></script>
+<script src="js/lib/handicaps.js?v=20261229i"></script>
+<script src="js/lib/brackets.js?v=20261229i"></script>
+<script src="js/lib/league.js?v=20261229i"></script>
+<script src="js/lib/events.js?v=20261229i"></script>
+<script src="js/lib/chips.js?v=20261229i"></script>
+<script src="js/lib/highlights.js?v=20261229i"></script>
+<script src="js/lib/score-bug.js?v=20261229i"></script>
+<script src="js/lib/payouts.js?v=20261229i"></script>
+<script src="js/lib/night-timeline.js?v=20261229i"></script>
+<script src="js/lib/gambling.js?v=20261229i"></script>
+<script src="js/lib/day-races.js?v=20261229i"></script>
+<script src="js/night-map.js?v=20261229i"></script>
+<script src="js/night-braid.js?v=20261229i"></script>
+<script src="js/night-play.js?v=20261229i"></script>
 <script src="js/lib/name-lookalikes.js?v=20261209a8"></script>
-<script src="js/lib/address-book.js?v=20261229h"></script>
-<script src="js/lib/club-places.js?v=20261229h"></script>
-<script src="js/lib/qr.js?v=20261229h"></script>
-<script src="js/lib/fake-names.js?v=20261229h"></script>
+<script src="js/lib/address-book.js?v=20261229i"></script>
+<script src="js/lib/club-places.js?v=20261229i"></script>
+<script src="js/lib/qr.js?v=20261229i"></script>
+<script src="js/lib/fake-names.js?v=20261229i"></script>
 <script src="js/lib/rating.js?v=20261207rating1"></script>
-<script src="js/keys.js?v=20261229h"></script>
+<script src="js/keys.js?v=20261229i"></script>
 <!-- 🖱️ the right-click / two-finger-tap menu (js/app.js registers its menus - wireContextMenus) -->
-<script src="js/context-menu.js?v=20261229h"></script>
-<script src="js/app.js?v=20261229h"></script>
-<script src="js/camera-client.js?v=20261229h"></script>
-<script src="js/voice.js?v=20261229h"></script>
+<script src="js/context-menu.js?v=20261229i"></script>
+<script src="js/app.js?v=20261229i"></script>
+<script src="js/camera-client.js?v=20261229i"></script>
+<script src="js/voice.js?v=20261229i"></script>
 <script>
   // The app opens with no network (sw.js, P21) - on http(s) only, not in the iOS app
   if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol) && !(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) {
-    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261229h").catch(function () {}); });
+    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js?v=20261229i").catch(function () {}); });
   }
 </script>
 </body>

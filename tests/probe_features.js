@@ -2,8 +2,8 @@
 // minimum, players and score, and current session ... a bunch of checkboxes clickeable to add or remove
 // functionnality ... a default basic and the actual setup"; Basic chosen with a usability test, "Gary,
 // 62, hates computers"):
-// - a device with nothing chosen is Full: no feature hidden, all 37 boxes ticked (☁️ Online database the
-//   37th, 2026-12-06), ☰ Menu as before (with 🧩 Features in Settings), ⚙️ Quick settings as before;
+// - a device with nothing chosen is Full: no feature hidden, all 38 boxes ticked (☁️ Online database the
+//   37th, 2026-12-06; 💰 Gambling the 38th, 2026-12-29), ☰ Menu as before (with 🧩 Features in Settings), ⚙️ Quick settings as before;
 // - ☰ Menu › 🧩 Features opens its panel on the full page; 🌱 Basic hides the header's buttons, the
 //   full page's panels (Players and Current Session too), 🔍 Show all, ⚙️ Quick settings' 📋 / 🎱 (and
 //   gives it ▶️ New game, ✏️ Fix a score, 🌙 Tonight), ☰ Menu's items, the game sheet's and the Players
@@ -35,7 +35,7 @@ function check(label, ok, extra) { console.log((ok ? "PASS " : "FAIL ") + label 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const KEY = "poolMasterCounter.features.v1";
 const ALL = ["teams", "winnerStays", "rotation", "shotClock", "timedSession", "practice", "events", "ballsLeft", "fixScore", "raceTools", "gameSettings", "boardExtras",
-  "standings", "recentGames", "ratings", "leaderboard", "historyGraphs", "stats", "dayReport", "endNight", "night3d", "aiTake",
+  "standings", "recentGames", "ratings", "leaderboard", "historyGraphs", "stats", "gambling", "dayReport", "endNight", "night3d", "aiTake",
   "tournaments", "leagues", "challonge", "multiTables", "camera", "recording", "voiceControl", "audioScore",
   "contacts", "wizard", "backup", "onlineData", "fullPage", "looks", "tips"];
 const BASIC_ON = ["winnerStays", "fixScore", "endNight", "backup"];

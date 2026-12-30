@@ -920,6 +920,17 @@ Not part of the app - helpers for testing and for running this machine's own cop
   his CSV (the page's own button too); Shift+F10; 📈 opens History with Bob alone picked; French adds 🌐 the name in this
   language third and opens its box; 🧩 Custom without contacts: no 📇; a phone's two-finger tap. Its own file server on
   4364: `node tests/probe_context_menu_player_page.js [shots]`.
+- **probe_gambling.js** — 💰 Gambling (2026-12-29, index.html #gambling-panel, js/app.js renderGamblingNow, the rules in
+  js/lib/gambling.js): Luc, Bob, Cid and Dee over two nights (8-Ball with balls left, 9-Ball, 10-Ball, a team game,
+  Dee not playing for money); ☰ Menu › 💰 opens the panel in 🏁 After the game; the defaults ($1 a ball, $1 a win, $5
+  at 9- and 10-Ball, from today); marked but from today: no debts - from the first night: Bob owes Luc $7.50, Luc owes
+  Cid $5, Bob owes Cid $0.50, with the wins and balls behind each; the history between two (no balls at 9-Ball, a
+  team game's half), ⚪ a game's balls left put right (in both players' saved copies), a game left out and back; 💵
+  Paid amount, more than owed asked first, ✅ Debt paid asked then even, 🗑️ a payment removed; 📈 a dot a row; 9-Ball
+  at $10, balls not counted; 🔎 "ci" → Cid (chips, debts, tap to pick), "lc" → Luc; €; reloaded: kept; 💾 a backup
+  carries it; a live game with 🧩 Balls left off: two marked players are offered the balls left, two unmarked aren't;
+  🌱 Basic: no panel or ☰ row; a phone in French (7,50 $), no sideways scroll; no page errors. Its own file server on
+  4367: `node tests/probe_gambling.js [shots]`.
 - **probe_context_menu_player_rows.js** — 🖱️ a player's page, its rows (2026-12-29, js/app.js playerH2hContextMenu /
   playerTeamContextMenu / playerGameContextMenu / playerSessionContextMenu): Luc, Bob and Cid over two nights (singles,
   and Luc & Cid against Bob); Luc's Head-to-Head row for Bob (tabindex 0, data-other, 7–3) opens 📊 Bob's page, 🎱 The

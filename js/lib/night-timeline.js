@@ -6,6 +6,7 @@
 // PMCLib.nightTimeline (loaded before it), the unit tests load it in Node.
 //
 // build(dayKey, src, opts) -> { day, title, note, players, matches, rackCount, warnings }
+// racks(src, dayKey?) -> [{ ts, g, winners, losers }]: each game once (every day without a dayKey) - 💰 Gambling's
 //   src = { playerStats, gameHistory, tournamentResults, dayNotes } - the app's
 //     PLAYER_STATS, state.gameHistory, TOURNAMENT_RESULTS and DAY_NOTES, or the
 //     same keys of a backup file ({ playerStats, state.gameHistory, ... }).
@@ -62,7 +63,7 @@
     Object.keys(src.playerStats || {}).forEach(function (owner) {
       ((src.playerStats[owner] || {}).sessions || []).forEach(function (s) {
         (s.games || []).forEach(function (g) {
-          if (!g || !g.ts || poolDay(g.ts) !== dayKey) return;
+          if (!g || !g.ts || (dayKey && poolDay(g.ts) !== dayKey)) return;
           if (g.result === "won") put(g.ts, 2, g, g.winnerNames || [owner], g.opponentNames || s.opponents || []);
           else put(g.ts, 1, g, g.winnerNames || g.opponentNames || [], [owner].concat(g.teammateNames || []));
           saved[g.ts] = true;
@@ -77,7 +78,7 @@
     // saved under their own time): a new session after a saved one starts
     // with nothing filed, and the same game again in it is one more.
     var live = (src.gameHistory || []).filter(function (e) {
-      return e && typeof e !== "string" && e.ts && e.winnerNames && poolDay(e.ts) === dayKey;
+      return e && typeof e !== "string" && e.ts && e.winnerNames && (!dayKey || poolDay(e.ts) === dayKey);
     });
     var filed = live.some(function (e) { return saved[e.ts]; });
     var liveTs = {}, orphans = {};
@@ -329,7 +330,14 @@
     return night;
   }
 
-  var api = { build: build, days: days, addRatings: addRatings, COLORS: COLORS };
+  // Every game once - each player's copy and the open session's entry made one, as build() has them - for one day, or
+  // (no dayKey) for every day: [{ ts, g, winners, losers }] in time order (💰 Gambling's ledger, js/lib/gambling.js).
+  function racks(src, dayKey) {
+    var byTs = collectRacks(dayKey || null, src || {});
+    return Object.keys(byTs).sort().map(function (ts) { return { ts: ts, g: byTs[ts].g, winners: byTs[ts].winners, losers: byTs[ts].losers }; });
+  }
+
+  var api = { build: build, days: days, racks: racks, addRatings: addRatings, COLORS: COLORS };
   root.PMCLib = root.PMCLib || {};
   root.PMCLib.nightTimeline = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;

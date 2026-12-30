@@ -16893,3 +16893,82 @@ body.bar-mode .player-panel.card-v2 .bar-guest-tag {
 .host-request-btn {
   min-height: 44px;
 }
+
+/* 💰 Gambling (index.html #gambling-panel, js/app.js renderGamblingNow): the prices, who plays for money, the debts
+   and the history - the app's own chips, checkboxes and buttons, on its colours */
+.gambling-heading { margin: 22px 0 8px; font-size: 1.1rem; }
+.gambling-label { display: block; font-weight: 700; margin: 10px 0 6px; color: var(--text); }
+.gambling-search { display: block; }
+.gambling-search input {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 48px;
+  padding: 8px 14px;
+  font-size: 1.05rem;
+  border-radius: var(--radius);
+  border: 2px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text);
+}
+.gambling-search-results { margin-top: 8px; }
+.gambling-search-results:empty { display: none; }
+.gambling-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 8px 0; }
+.gambling-amount { display: inline-flex; align-items: center; gap: 6px; min-height: 48px; font-weight: 700; color: var(--text); }
+.gambling-amount input,
+.gambling-amount select {
+  min-height: 44px;
+  padding: 4px 10px;
+  font-size: 1rem;
+  border-radius: 10px;
+  border: 2px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text);
+}
+.gambling-amount input[type="number"] { width: 6.5em; }
+.gambling-amount input[type="text"] { width: 3.5em; text-align: center; }
+.gambling-amount select { max-width: 100%; }
+.gambling-win-prices { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 4px 16px; }
+.gambling-win-price { justify-content: space-between; }
+.gambling-owed { margin: 10px 0; font-size: 1.35rem; font-weight: 800; color: var(--accent); }
+.gambling-balances,
+.gambling-history { list-style: none; margin: 10px 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.gambling-balance-btn {
+  width: 100%;
+  min-height: 48px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 10px 14px;
+  text-align: left;
+  font: inherit;
+  color: var(--text);
+  background: var(--bg-card);
+  border: 2px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.gambling-balance.is-picked .gambling-balance-btn { border-color: var(--accent); }
+.gambling-balance-who { font-weight: 800; }
+.gambling-balance-why { color: var(--text-dim); }
+.gambling-history-row { padding: 10px 14px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--bg-card); }
+.gambling-history-row.is-payment { border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); }
+.gambling-history-row.is-left-out { opacity: 0.6; }
+.gambling-history-top { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.gambling-history-when { color: var(--text-dim); }
+.gambling-history-what { font-weight: 700; }
+.gambling-history-bottom { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 6px; }
+.gambling-history-balance { margin-left: auto; font-weight: 700; color: var(--accent); }
+.gambling-balls { display: inline-flex; align-items: center; gap: 6px; }
+.gambling-balls-step { min-width: 44px; min-height: 44px; padding: 0; font-size: 1.2rem; }
+.gambling-balls-value { min-width: 1.6em; text-align: center; font-weight: 800; }
+.gambling-counts { margin: 0; }
+.gambling-graph { margin: 8px 0 12px; }
+.gambling-graph-svg { display: block; width: 100%; height: auto; background: var(--graph-bg); border-radius: var(--radius); }
+.gambling-graph-zero { stroke: var(--text-dim); stroke-width: 1.5; stroke-dasharray: 6 6; }
+.gambling-graph-line { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linejoin: round; }
+.gambling-graph-dot { fill: var(--accent); }
+.gambling-graph-dot.is-payment { fill: var(--info); }
+.gambling-graph-label { fill: var(--text-dim); font-size: 13px; }
+.gambling-more-prices { margin: 6px 0 4px; }
+.gambling-more-prices > summary { min-height: 44px; display: flex; align-items: center; font-weight: 700; color: var(--text); cursor: pointer; }
