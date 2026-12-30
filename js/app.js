@@ -12523,6 +12523,7 @@
     window.PMCContextMenu.register({ selector: "#player-page-teams-list li.player-h2h-row", kind: "player_team", build: playerTeamContextMenu });
     window.PMCContextMenu.register({ selector: "#player-page-detail-section .player-game-log-row", kind: "player_game", build: playerGameContextMenu });
     window.PMCContextMenu.register({ selector: "#player-page-history-list > li.player-history-row", kind: "player_session", build: playerSessionContextMenu });
+    window.PMCContextMenu.register({ selector: "#all-players-list li.all-player-card", kind: "all_players_card", build: allPlayerCardContextMenu });
   }
   // a menu's items in the ☰ Menu's own shape (boardMenuSections): { id, icon, key + vars (or label), feature, change,
   // when, run } - the ones 🧩 Features hides, their when() says no to, or that change the game on a guest's device
@@ -12747,6 +12748,30 @@
       { id: "ctx-pr-night-3d", icon: "🧊", key: "ctx.nightIn3d", feature: "night3d", when: function () { return !!night3dDayOf(date); }, run: function () { showNightIn3d(night3dDayOf(date)); } },
       playerRowCopyItem(text)
     ])) };
+  }
+  // 🖱️ An All Players card (2026-12-29): 📊 the player's page, ⬇️ / ⬆️ the card opened or folded (its own toggle), 📈 its
+  // graph (the graph view's button, for a player not at the table now - the card opened first), 📈 on History, 📇
+  // email & phone, 🔢 the rating, 📋 the card's line ("Luc · 62% win rate"). The card's toggle and graph ride on the li
+  // (_pmcToggle, _pmcGraph), its name on data-name.
+  function allPlayerCardContextMenu(li) {
+    var name = li.dataset.name;
+    if (!name) return null;
+    var folded = li.classList.contains("is-collapsed");
+    var summary = li.querySelector(".all-player-card-header .all-player-summary");
+    return { title: name, items: ctxMenuItems([
+      { id: "ctx-ap-player-page", icon: "📊", key: "ctx.openPlayerPage", vars: { name: name }, feature: "stats", run: function () { openPlayerStatsPage(name); } },
+      { id: folded ? "ctx-ap-expand" : "ctx-ap-collapse", icon: folded ? "⬇️" : "⬆️", key: folded ? "ctx.expandCard" : "ctx.collapseCard",
+        when: function () { return typeof li._pmcToggle === "function"; }, run: function () { li._pmcToggle(); } },
+      { id: "ctx-ap-graph", icon: "📈", key: li._pmcGraphShown && li._pmcGraphShown() ? "allPlayers.hideGraph" : "allPlayers.showGraph",
+        when: function () { return typeof li._pmcGraph === "function"; }, run: function () {
+          if (li.classList.contains("is-collapsed") && li._pmcToggle) li._pmcToggle();
+          li._pmcGraph();
+        } },
+      { id: "ctx-ap-history", icon: "📈", key: "ctx.showInHistory", feature: "historyGraphs", run: function () { showInHistory([name]); } },
+      { id: "ctx-ap-contact", icon: "📇", key: "playerPage.contact", feature: "contacts", when: contactSheetAllowed, run: function () { openContactRowFor(name); } },
+      { id: "ctx-ap-rating", icon: "🔢", key: "common.editRatingFor", vars: { name: name }, feature: "ratings", change: true, run: function () { openRatingEditPopup(name); } },
+      playerRowCopyItem(name + (summary ? " · " + summary.textContent : ""))
+    ]) };
   }
   // (the 🧊 day a saved night is: its date, when 🧊 The night in 3D has games that day - or null)
   function night3dDayOf(date) {
@@ -42004,6 +42029,7 @@
     var li = document.createElement("li");
     li.className = "all-player-card is-collapsed";
     li.dataset.playerName = stats.name;
+    li.dataset.name = stats.name; // (🖱️ its menu: allPlayerCardContextMenu)
 
     var header = document.createElement("div");
     header.className = "all-player-card-header";
@@ -42069,6 +42095,7 @@
     }
     toggleBtn.addEventListener("click", toggleExpanded);
     chevron.addEventListener("click", toggleExpanded);
+    li._pmcToggle = toggleExpanded; // (🖱️ its menu's ⬇️ / ⬆️)
 
     var ratingDeltaText = formatRatingPeriodDelta(stats.name, period);
     if (ratingDeltaText !== null) {
@@ -42090,14 +42117,17 @@
         showGraphBtn.type = "button";
         showGraphBtn.className = "btn btn-ghost all-player-show-graph-btn";
         showGraphBtn.textContent = T("allPlayers.showGraph");
-        showGraphBtn.addEventListener("click", function () {
+        var toggleGraph = function () {
           if (!graphHolder.hasChildNodes()) {
             graphHolder.appendChild(buildPlayerGraph(stats, minMs, maxMs, period, sharedAxisMax));
           }
           var nowHidden = graphHolder.classList.toggle("hidden");
           showGraphBtn.textContent = T(nowHidden ? "allPlayers.showGraph" : "allPlayers.hideGraph");
           if (!nowHidden) graphHolder.scrollIntoView({ behavior: smoothOrInstant(), block: "start" });
-        });
+        };
+        showGraphBtn.addEventListener("click", toggleGraph);
+        li._pmcGraph = toggleGraph; // (🖱️ its menu's 📈 - the card opened first when it's folded)
+        li._pmcGraphShown = function () { return !graphHolder.classList.contains("hidden"); };
         detail.appendChild(showGraphBtn);
         detail.appendChild(graphHolder);
       }

@@ -930,6 +930,13 @@ Not part of the app - helpers for testing and for running this machine's own cop
   night; a game's line inside it has its own menu (📊 Bob, 📋 the line as it reads, no rating numbers); 🧩 Custom
   without 🧊: no 🧊; a phone's two-finger tap on the H2H row. Its own file server on 4365:
   `node tests/probe_context_menu_player_rows.js [shots]`.
+- **probe_context_menu_all_players.js** — 🖱️ an All Players card (2026-12-29, js/app.js allPlayerCardContextMenu): Luc,
+  Bob and Cid over two nights; a right click on the 2nd card (data-name) opens 📊 the page, ⬇️ Open the card, 📈 Show in
+  History, 📇, 🔢, 📋 - nothing changed by opening; ⬇️ opens the card and the menu then says ⬆️ Fold the card; 📋 copies
+  "Bob · 43% win rate" with "Line copied."; Shift+F10 on the card's button; 📈 See as Graph adds 📈 Show Graph (a folded
+  card opened, its graph shown); 📊 opens the page; a phone's two-finger tap opens the menu and the card doesn't toggle -
+  a click right after the tap is swallowed by js/context-menu.js, a later one opens it. Its own file server on 4366:
+  `node tests/probe_context_menu_all_players.js [shots]`.
 - **probe_night_3d.js** — 🧊 The night in 3D (☰ Menu › Day Report): no games - the panel says so;
   then a night played here (three players at 8-Ball, Winner Stays bringing the next one in): the
   day it picks, the night rebuilt from the saved games (the tally, who came in and who sat down

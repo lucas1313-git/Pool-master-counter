@@ -5499,6 +5499,8 @@
   "ctx.gamesAgainst": "The games against {{name}}",
   "ctx.gamesWith": "The games with {{names}}",
   "ctx.nightIn3d": "That night in 🧊 3D",
+  "ctx.expandCard": "Open the card",
+  "ctx.collapseCard": "Fold the card",
   "hostGame.menu": "📲 Host a game",
   "hostGame.heading": "📲 Host a game",
   "hostGame.start": "📲 Host a game",

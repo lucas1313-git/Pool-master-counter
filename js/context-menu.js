@@ -31,7 +31,7 @@
 //    the two-finger tap is the touch screen's right click.
 // 2. a two-finger tap: both fingers down (the second within TAP_MS of the first), up again within TAP_MS of the
 //    second landing, neither moved TAP_SLIP_PX, no third finger - the touchend is preventDefault-ed (no click reaches what's under the fingers: a + in a
-//    points game, the giant shot clock), "pmc:twofingertap" is dispatched (cancelable, detail: the hit) on the
+//    points game, the giant shot clock - and a click that comes anyway, DEDUP_MS after, outside the menu, is swallowed), "pmc:twofingertap" is dispatched (cancelable, detail: the hit) on the
 //    element under the midpoint, then the menu opens there. A two-finger scroll (moved), a pinch or a hold (longer),
 //    one finger: nothing of ours happens and nothing is prevented. touch-action is not changed anywhere (the
 //    viewport has user-scalable=no already, the buttons touch-action: manipulation): the 12 px / 300 ms rule is
@@ -59,6 +59,7 @@
   // prevFocus, openedAt, raf }
   var open = null;
   var lastTouchOpenAt = 0, lastMouseOpenAt = 0, lastKeyOpenAt = 0;
+  var lastTwoFingerTapAt = 0; // (a two-finger tap's end: a click that follows it, outside the menu, is swallowed)
   var focusBeforePointer = null; // { el, at }: the focus as the pointer went down (a right click's mousedown moves it to the body first)
   var gesture = null; // a two-finger touch in progress: { at, points: [{ x, y, element, id }, ...], moved, extra, late }
   var firstTouchAt = 0; // (when the first finger landed: a second one TAP_MS later is a hold with another finger, not a tap)
@@ -467,9 +468,18 @@
     try { ev = new CustomEvent("pmc:twofingertap", { bubbles: true, cancelable: true, detail: hit }); } catch (err) {}
     if (ev && !el.dispatchEvent(ev)) return; // (a listener took the tap for itself)
     e.preventDefault(); // (THE RULE: the gesture itself never acts - no click reaches what's under the fingers, menu or not)
+    lastTwoFingerTapAt = now();
     if (now() - lastMouseOpenAt < DEDUP_MS) return; // (the trackpad's contextmenu opened it already)
     if (openFor(hit)) lastTouchOpenAt = now();
   }, { capture: true, passive: false });
+  // (a click the browser makes of a two-finger tap anyway - a finger lifted first, an engine that sends one for the
+  // tap: an All Players card would toggle under the menu - swallowed in the capture phase, DEDUP_MS after, unless it's
+  // on the menu itself)
+  document.addEventListener("click", function (e) {
+    if (now() - lastTwoFingerTapAt >= DEDUP_MS || panelOf(e.target)) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
   document.addEventListener("keydown", function (e) {
     if (open || !(e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey))) return; // (open: onKey has it)
     var el = document.activeElement && document.activeElement !== document.body ? document.activeElement : document.body;

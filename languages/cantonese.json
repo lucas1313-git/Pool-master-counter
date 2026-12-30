@@ -5499,6 +5499,8 @@
   "ctx.gamesAgainst": "同 {{name}} 打過嘅局",
   "ctx.gamesWith": "同 {{names}} 一齊打過嘅局",
   "ctx.nightIn3d": "嗰晚嘅 🧊 3D",
+  "ctx.expandCard": "打開張卡",
+  "ctx.collapseCard": "收埋張卡",
   "hostGame.menu": "📲 主持一局",
   "hostGame.heading": "📲 主持一局",
   "hostGame.start": "📲 主持一局",

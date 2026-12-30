@@ -5499,6 +5499,8 @@
   "ctx.gamesAgainst": "Les parties contre {{name}}",
   "ctx.gamesWith": "Les parties avec {{names}}",
   "ctx.nightIn3d": "Cette soirée en 🧊 3D",
+  "ctx.expandCard": "Ouvrir la fiche",
+  "ctx.collapseCard": "Replier la fiche",
   "hostGame.menu": "📲 Héberger une partie",
   "hostGame.heading": "📲 Héberger une partie",
   "hostGame.start": "📲 Héberger une partie",
