@@ -7,8 +7,9 @@
 // With Luc, Bob and Cid marked 💰, from night 1: Bob owes Luc 4 - 3 + 5 + 1.50 = $7.50, Luc owes Cid $5, Bob owes Cid
 // 1.50 - 1 = $0.50. The checks:
 // - ☰ Menu › 💰 Gambling opens the panel, in 🏁 After the game; the defaults: ✓ balls counted at $1, a win $1 - $5 at
-//   9- and 10-Ball -, from today; nobody marked: "Mark the players who play for money.";
-// - marked, but counted from today: no debts; from night 1 ("go back in time"): the three debts, the largest first;
+//   9- and 10-Ball -, every game (no day picked); nobody marked, or one: "Tick at least two players...";
+// - marked: every game between them at once; a day picked (today): no debts, and why; ↺ All games: the three
+//   debts again, the largest first; a device saved by 20261229j ("from today" set by itself): dropped once;
 // - a debt picked: its history (4 games, newest first, no balls at 9-Ball), ⚪ a game's balls left put right (+1:
 //   $8.50, in both players' saved copies), a game left out and back;
 // - 💵 Paid amount $2.50 (into the history, off the debt), more than owed: asked first (Cancel: nothing), ✅ Debt paid:
@@ -98,6 +99,7 @@ const G = "poolMasterCounter.gambling.v1";
         localStorage.setItem("poolMasterCounter.features.v1", JSON.stringify(opts.features || { preset: "full", off: [] }));
         if (opts.lang) localStorage.setItem("poolMasterCounter.language.v1", opts.lang);
         if (opts.gambling) localStorage.setItem("poolMasterCounter.gambling.v1", JSON.stringify(opts.gambling));
+        Object.keys(opts.extra || {}).forEach((k) => localStorage.setItem(k, opts.extra[k]));
         return { days, stamps };
       }, opts);
       if (opts.games !== false) { nights = seeded.days; ts = seeded.stamps; }
@@ -139,7 +141,10 @@ const G = "poolMasterCounter.gambling.v1";
         prices: Object.fromEntries([...document.querySelectorAll("#gambling-win-prices input, #gambling-win-prices-more input")].map((i) => [i.dataset.gameType, i.value])),
         from: document.getElementById("gambling-from").value,
         graph: !document.getElementById("gambling-graph").classList.contains("hidden"),
-        dots: document.querySelectorAll("#gambling-graph circle").length
+        dots: document.querySelectorAll("#gambling-graph circle").length,
+        allGames: !document.getElementById("btn-gambling-all-games").classList.contains("hidden"),
+        fromNote: txt("gambling-from-note"),
+        facts: txt("gambling-facts")
       };
     });
     const setInput = async (page, sel, value) => { await page.evaluate((sel, value) => { const el = document.querySelector(sel); el.value = value; el.dispatchEvent(new Event("change", { bubbles: true })); }, sel, value); await sleep(300); };
@@ -158,15 +163,23 @@ const G = "poolMasterCounter.gambling.v1";
     const today = await lap.evaluate(() => { const d = new Date(); if (d.getHours() < 5) d.setDate(d.getDate() - 1); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); });
     const inView = await lap.evaluate(() => ({ main: [...document.querySelectorAll("#gambling-win-prices input")].map((i) => i.dataset.gameType).join(), folded: !document.querySelector(".gambling-more-prices").open, order: [...document.querySelectorAll("#gambling-panel-body > h3")].map((h) => h.textContent).join(" | ") }));
     check("the order: 💰 who plays, 💸 debts, 📜 history, ⚙️ prices - 8-, 9- and 10-Ball in view, the other games folded", inView.order === "💰 Who plays for money | 💸 Debts | 📜 History | ⚙️ The prices" && inView.main === "8ball,9ball,10ball" && inView.folded, inView);
-    check("the defaults: ✓ count balls left hanging at $1, a win $1 - 9-Ball and 10-Ball $5 -, counted from today", s.countBalls && s.ballPrice === "1" && s.prices["8ball"] === "1" && s.prices["9ball"] === "5" && s.prices["10ball"] === "5" && s.prices.straight === "1" && s.from === today, s);
-    check("nobody marked: the four players to pick, “Mark the players who play for money.”, no debts", s.chips.join() === "Bob,Cid,Dee,Luc" && s.summary === "Mark the players who play for money." && s.empty === "No debts.", s);
-    for (const n of ["Luc", "Bob", "Cid"]) { await mark(lap, n); await sleep(250); }
-    s = await look(lap);
-    check("Luc, Bob and Cid marked 💰 (first in the list), counted from today: still no debts", s.chips.slice(0, 3).join() === "✓Luc,✓Bob,✓Cid" && s.empty === "No debts." && /even/.test(s.owed), s);
-    await setInput(lap, "#gambling-from", nights[0]);
+    const NEED_TWO = "Tick at least two players under 💰 Who plays for money: the games between them show here, with their balls left.";
+    check("the defaults: ✓ count balls left hanging at $1, a win $1 - 9-Ball and 10-Ball $5 -, every game counted (no day picked, no ↺)", s.countBalls && s.ballPrice === "1" && s.prices["8ball"] === "1" && s.prices["9ball"] === "5" && s.prices["10ball"] === "5" && s.prices.straight === "1" && s.from === "" && !s.allGames && /^Every game counts, from the first one\./.test(s.fromNote), s);
+    check("nobody marked: the four players to pick, “Mark the players who play for money.”, and why nothing shows", s.chips.join() === "Bob,Cid,Dee,Luc" && s.summary === "Mark the players who play for money." && s.empty === NEED_TWO, s);
+    await mark(lap, "Luc");
+    await sleep(250);
+    check("...Luc alone: still “Tick at least two players…”", (await look(lap)).empty === NEED_TWO);
+    for (const n of ["Bob", "Cid"]) { await mark(lap, n); await sleep(250); }
     s = await look(lap);
     if (OUT) await lap.screenshot({ path: path.join(OUT, "gambling_debts.png") });
-    check("from the first night on (back in time): the three debts, the largest first", s.balances.join(" | ") === "Bob owes Luc $7.50 | Luc owes Cid $5 | Bob owes Cid $0.50", s.balances);
+    check("Luc, Bob and Cid marked 💰 (first in the list): every game between them counts at once - the three debts", s.chips.slice(0, 3).join() === "✓Luc,✓Bob,✓Cid" && s.balances.length === 3, s);
+    await setInput(lap, "#gambling-from", today);
+    s = await look(lap);
+    check("a day picked (today): only the games from then - no debts, and why: “(Counting only from … - ↺ All games shows every game.)”, ↺ there", s.balances.length === 0 && /^No debts\. \(Counting only from .+ - ↺ All games shows every game\.\)$/.test(s.empty) && s.allGames && /^Only the games from .+ on count\.$/.test(s.fromNote), s);
+    await lap.click("#btn-gambling-all-games");
+    await sleep(300);
+    s = await look(lap);
+    check("↺ All games: every game again (back in time) - the three debts, the largest first", s.balances.join(" | ") === "Bob owes Luc $7.50 | Luc owes Cid $5 | Bob owes Cid $0.50", s.balances);
     check("...why, under each: “Luc: 3 wins, 5 balls · Bob: 1 win” (9-Ball's balls not counted)", s.whys[0] === "Luc: 3 wins, 5 balls · Bob: 1 win", s.whys);
     check("...the folded panel's line: the largest, and 2 more", s.summary === "Bob owes Luc $7.50 and 2 more debts", s.summary);
     check("...nothing picked yet: the two lists on the largest debt - “Bob owes Luc $7.50”", s.owes === "Bob" && s.to === "Luc" && s.owed === "Bob owes Luc $7.50", s);
@@ -179,6 +192,7 @@ const G = "poolMasterCounter.gambling.v1";
     check("a tap on Bob → Luc: the two lists say so, “Bob owes Luc $7.50”", s.owes === "Bob" && s.to === "Luc" && s.owed === "Bob owes Luc $7.50", s);
     const order = s.history.map((h) => h.ts);
     check("...their history: the 4 games between them, newest first (the team game, 9-Ball, 8-Ball, 8-Ball)", order.join() === [ts.g5, ts.g3, ts.g2, ts.g1].join(), s.history);
+    check("...over it: “4 games · 7 balls left on the table · since …” (the balls counted - none at 9-Ball)", /^4 games · 7 balls left on the table · since .+/.test(s.facts), s.facts);
     const h3 = s.history.find((h) => h.ts === ts.g3), h1 = s.history.find((h) => h.ts === ts.g1), h5 = s.history.find((h) => h.ts === ts.g5);
     check("...9-Ball: no balls to count, “A win = $5”; 8-Ball: ⚪ 3, “A win + 3 balls = $4”; the team game: +$1.50 (half of $3)", h3.balls === null && h3.price === "A win = $5" && h1.balls === "3" && h1.price === "A win + 3 balls = $4" && /^\+\$1\.50 · Bob owes Luc \$7\.50$/.test(h5.after), { h3, h1, h5 });
     // ⚪ go back in time: a game's balls left put right
@@ -258,7 +272,7 @@ const G = "poolMasterCounter.gambling.v1";
     await openPanel(lap);
     s = await look(lap);
     const st = await stored(lap);
-    check("reloaded: kept - the three marked, from the first night, 9-Ball $10, €, one payment", st.players.join() === "Luc,Bob,Cid" && st.from === nights[0] && st.winPrices["9ball"] === 10 && st.currency === "€" && st.payments.length === 1 && s.balances[0] === "Bob owes Luc €7.50", { st, b: s.balances });
+    check("reloaded: kept - the three marked, every game, 9-Ball $10, €, one payment", st.players.join() === "Luc,Bob,Cid" && st.from === "" && st.winPrices["9ball"] === 10 && st.currency === "€" && st.payments.length === 1 && s.balances[0] === "Bob owes Luc €7.50", { st, b: s.balances });
     // 💾 in a backup
     const dl = fs.mkdtempSync(path.join(os.tmpdir(), "pmc-gambling-"));
     const cdp = await lap.target().createCDPSession();
@@ -305,6 +319,15 @@ const G = "poolMasterCounter.gambling.v1";
     const plain = await device(LAPTOP, { games: false, features: { preset: "custom", off: ["ballsLeft"] } });
     await quickGame(plain, "Kim", "Jo");
     check("...not marked: no balls left offered (🧩 Balls left off, as before)", !(await winRack(plain, "Kim")));
+
+    // ---- a device saved by 20261229j (it counted from the day the panel was first used, by itself) ----
+    const old = await device(LAPTOP, { gambling: { players: ["Luc", "Bob", "Cid"], from: today } });
+    await openPanel(old);
+    s = await look(old);
+    check("saved by 20261229j with “from today” set by itself: dropped once - every game, the three debts", s.from === "" && s.balances.length === 3 && !(await stored(old)).from && !(await old.evaluate(() => localStorage.getItem("undefined"))), { from: s.from, b: s.balances });
+    const picked = await device(LAPTOP, { gambling: { players: ["Luc", "Bob", "Cid"], from: nights[1] }, extra: { "poolMasterCounter.gamblingFromFix.v1": "1" } });
+    await openPanel(picked);
+    check("...a day picked since: kept (the second night - Bob owes Luc $1.50 for its team game, Cid's 10-Ball…)", (await look(picked)).from === nights[1] && (await look(picked)).balances.join(" | ") === "Luc owes Cid $5 | Bob owes Luc $1.50 | Bob owes Cid $0.50", (await look(picked)).balances);
 
     // ---- 🌱 Basic ----
     const basic = await device(LAPTOP, { features: { preset: "basic", off: [] } });

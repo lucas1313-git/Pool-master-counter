@@ -19340,6 +19340,7 @@
   // money rules are js/lib/gambling.js's, each game once is js/lib/night-timeline.js racks()'s. Kept on this device
   // (poolMasterCounter.gambling.v1) and in a backup with the rest; worked out only while the panel is open.
   var GAMBLING_KEY = "poolMasterCounter.gambling.v1";
+  var GAMBLING_FROM_FIX_KEY = "poolMasterCounter.gamblingFromFix.v1"; // (before the load below: it reads it)
   var GAMBLING = loadGambling();
   var gamblingPanelBody = document.getElementById("gambling-panel-body");
   // (who owes and to whom: the largest debt, until a name is picked - the lists, a debt, a name found)
@@ -19348,10 +19349,19 @@
   function loadGambling() {
     var raw = null;
     try { raw = JSON.parse(localStorage.getItem(GAMBLING_KEY) || "null"); } catch (e) { raw = null; }
-    return PMCLib.gambling.normalize(raw, todayDateStr());
+    // (once: 20261229j counted from the day the panel was first used, by itself - the owner: "i dont see the history
+    // for the debt, there should be a long history of ball left in the table"; every game counts now, unless a day is
+    // picked - that saved day dropped)
+    try {
+      if (!localStorage.getItem(GAMBLING_FROM_FIX_KEY)) {
+        if (raw && raw.from) { delete raw.from; localStorage.setItem(GAMBLING_KEY, JSON.stringify(raw)); }
+        localStorage.setItem(GAMBLING_FROM_FIX_KEY, "1");
+      }
+    } catch (e) {}
+    return PMCLib.gambling.normalize(raw);
   }
   function saveGambling() {
-    GAMBLING = PMCLib.gambling.normalize(GAMBLING, todayDateStr());
+    GAMBLING = PMCLib.gambling.normalize(GAMBLING);
     try { localStorage.setItem(GAMBLING_KEY, JSON.stringify(GAMBLING)); } catch (e) { noteSaveFailure("gambling", e); }
     renderGambling();
   }
@@ -19411,6 +19421,8 @@
     document.getElementById("gambling-ball-price").disabled = !GAMBLING.countBalls;
     setIfNotFocused("gambling-currency", GAMBLING.currency);
     setIfNotFocused("gambling-from", GAMBLING.from);
+    document.getElementById("btn-gambling-all-games").classList.toggle("hidden", !GAMBLING.from);
+    document.getElementById("gambling-from-note").textContent = GAMBLING.from ? T("gambling.fromNote", { date: reportCalendarLongDate(GAMBLING.from) }) : T("gambling.fromAll");
     renderGamblingWinPrices();
     // 💰 who plays for money (the marked ones first; the others found by the search, or the first ones)
     var everyone = getAllKnownPlayerNames().concat(GAMBLING.players).filter(function (n, i, all) { return all.indexOf(n) === i; });
@@ -19486,10 +19498,11 @@
       li.appendChild(btn);
       list.appendChild(li);
     });
-    if (!list.childElementCount) list.appendChild(gamblingNote(balances.length ? T("gambling.noMatch") : T("gambling.noDebts")));
+    if (!list.childElementCount) list.appendChild(gamblingNote(balances.length ? T("gambling.noMatch") : gamblingWhyNothing(T("gambling.noDebts"))));
     // 📜 the history between them (or all of one player's), newest first - and 📈 its graph
     var rows = a ? PMCLib.gambling.history(entries, a, b) : [];
     renderGamblingHistory(rows, a, b);
+    document.getElementById("gambling-facts").textContent = gamblingFacts(rows);
     var graphOn = document.getElementById("gambling-graph-on").checked;
     var graph = document.getElementById("gambling-graph");
     graph.classList.toggle("hidden", !graphOn);
@@ -19498,6 +19511,20 @@
     setPanelSummary("gambling-panel", !GAMBLING.players.length ? T("gambling.summaryNone")
       : !balances.length ? T("gambling.noDebts")
         : T("gambling.owes", { from: balances[0].from, to: balances[0].to, money: gamblingMoney(balances[0].amount) }) + (balances.length > 1 ? " " + TP("gambling.summaryMore", balances.length - 1, { count: balances.length - 1 }) : ""));
+  }
+  // (nothing to show, and why: fewer than two marked, or a day picked that leaves the older games out)
+  function gamblingWhyNothing(text) {
+    if (GAMBLING.players.length < 2) return T("gambling.needTwo");
+    if (GAMBLING.from) return text + " " + T("gambling.noneSince", { date: reportCalendarLongDate(GAMBLING.from) });
+    return text;
+  }
+  // (📜 what the history holds: its games, the balls left on the table in them, since when)
+  function gamblingFacts(rows) {
+    var games = rows.filter(function (r) { return r.entry.kind === "game"; });
+    if (!games.length) return "";
+    // (the balls counted - as the debts count them: none at 9- or 10-Ball)
+    var balls = games.reduce(function (n, r) { return n + (r.entry.price.balls || 0); }, 0);
+    return T("gambling.facts", { games: countPhrase("games", games.length), balls: TP("gambling.balls", balls, { count: balls }), since: reportCalendarLongDate(games[0].entry.day) });
   }
   function gamblingNote(text) {
     var p = document.createElement("li");
@@ -19637,7 +19664,7 @@
       li.appendChild(bottom);
       list.appendChild(li);
     });
-    if (!rows.length) list.appendChild(gamblingNote(a ? T("gambling.noHistory") : T("gambling.pickSomeone")));
+    if (!rows.length) list.appendChild(gamblingNote(a ? gamblingWhyNothing(T("gambling.noHistory")) : gamblingWhyNothing(T("gambling.pickSomeone"))));
     else if (rows.length > GAMBLING_HISTORY_SHOWN) list.appendChild(gamblingNote(T("gambling.historyLast", { n: GAMBLING_HISTORY_SHOWN, total: rows.length })));
   }
   // (a running balance in words, from a's side)
@@ -19726,15 +19753,15 @@
   // its id; the prices this device's own - unless it never had any)
   function mergeGambling(local, incoming) {
     if (!incoming || typeof incoming !== "object") return local;
-    var lib = PMCLib.gambling, inc = lib.normalize(incoming, todayDateStr());
+    var lib = PMCLib.gambling, inc = lib.normalize(incoming);
     var fresh = false;
     try { fresh = !localStorage.getItem(GAMBLING_KEY); } catch (e) {}
-    var out = lib.normalize(fresh ? inc : local, todayDateStr());
+    var out = lib.normalize(fresh ? inc : local);
     out.players = local.players.concat(inc.players);
     out.excluded = local.excluded.concat(inc.excluded);
     var seen = {};
     out.payments = local.payments.concat(inc.payments).filter(function (p) { return !seen[p.id] && (seen[p.id] = true); });
-    return lib.normalize(out, todayDateStr());
+    return lib.normalize(out);
   }
   // 💵 a payment, into the history and off the debt
   function addGamblingPayment(from, to, amount, all) {
@@ -19749,7 +19776,9 @@
     document.getElementById("gambling-count-balls").addEventListener("change", function (e) { GAMBLING.countBalls = e.target.checked; saveGambling(); });
     document.getElementById("gambling-ball-price").addEventListener("change", function (e) { GAMBLING.ballPrice = e.target.value; saveGambling(); });
     document.getElementById("gambling-currency").addEventListener("change", function (e) { GAMBLING.currency = e.target.value; saveGambling(); });
-    document.getElementById("gambling-from").addEventListener("change", function (e) { if (e.target.value) { GAMBLING.from = e.target.value; saveGambling(); } });
+    // (a day picked: the games from then on; emptied, or ↺ All games: every game, from the first)
+    document.getElementById("gambling-from").addEventListener("change", function (e) { GAMBLING.from = e.target.value || ""; saveGambling(); });
+    document.getElementById("btn-gambling-all-games").addEventListener("click", function () { GAMBLING.from = ""; document.getElementById("gambling-from").value = ""; saveGambling(); });
     document.getElementById("gambling-owes").addEventListener("change", function (e) { gamblingView.owes = e.target.value; gamblingView.picked = true; if (gamblingView.to === gamblingView.owes) gamblingView.to = ""; renderGamblingNow(); });
     document.getElementById("gambling-to").addEventListener("change", function (e) { gamblingView.to = e.target.value; gamblingView.picked = true; renderGamblingNow(); });
     document.getElementById("gambling-graph-on").addEventListener("change", renderGamblingNow);
@@ -31867,7 +31896,7 @@
       LEAGUES = Array.isArray(data.leagues) ? data.leagues : [];
       LEAGUES.forEach(normalizeLeagueDefaults);
       // (💰 a backup from before Gambling has none: this device's payments are kept, not wiped)
-      if (data.gambling && typeof data.gambling === "object") GAMBLING = PMCLib.gambling.normalize(data.gambling, todayDateStr());
+      if (data.gambling && typeof data.gambling === "object") GAMBLING = PMCLib.gambling.normalize(data.gambling);
       resultingPlayerCount = (importedState.players || []).length;
     }
 

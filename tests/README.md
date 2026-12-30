@@ -923,8 +923,9 @@ Not part of the app - helpers for testing and for running this machine's own cop
 - **probe_gambling.js** — 💰 Gambling (2026-12-29, index.html #gambling-panel, js/app.js renderGamblingNow, the rules in
   js/lib/gambling.js): Luc, Bob, Cid and Dee over two nights (8-Ball with balls left, 9-Ball, 10-Ball, a team game,
   Dee not playing for money); ☰ Menu › 💰 opens the panel in 🏁 After the game; the defaults ($1 a ball, $1 a win, $5
-  at 9- and 10-Ball, from today); marked but from today: no debts - from the first night: Bob owes Luc $7.50, Luc owes
-  Cid $5, Bob owes Cid $0.50, with the wins and balls behind each; the history between two (no balls at 9-Ball, a
+  at 9- and 10-Ball, every game); fewer than two marked: says so; marked: every game at once - Bob owes Luc $7.50,
+  Luc owes Cid $5, Bob owes Cid $0.50; a day picked (today): no debts and why, ↺ All games: back; a device saved by
+  20261229i ("from today" set by itself) dropped once, a day picked later kept; with the wins and balls behind each; the history between two (no balls at 9-Ball, a
   team game's half), ⚪ a game's balls left put right (in both players' saved copies), a game left out and back; 💵
   Paid amount, more than owed asked first, ✅ Debt paid asked then even, 🗑️ a payment removed; 📈 a dot a row; 9-Ball
   at $10, balls not counted; 🔎 "ci" → Cid (chips, debts, tap to pick), "lc" → Luc; €; reloaded: kept; 💾 a backup

@@ -10,9 +10,9 @@ const at = (day, hh, mm) => new Date(day + "T" + String(hh).padStart(2, "0") + "
 const rack = (ts, type, winners, losers, balls) => ({ ts, g: { ts, gameType: type, gameLabel: type, ballsLeftOnTable: balls === undefined ? null : balls }, winners, losers });
 const S = (o) => G.normalize(Object.assign({ players: ["Luc", "Bob", "Cid"], from: "2026-12-01" }, o || {}), "2026-12-29");
 
-test("normalize: the defaults - balls counted at 1 a ball, $, from today, nobody marked", () => {
-  const s = G.normalize(null, "2026-12-29");
-  assert.deepEqual(s, { countBalls: true, ballPrice: 1, winPrices: {}, currency: "$", from: "2026-12-29", players: [], excluded: [], payments: [] });
+test("normalize: the defaults - balls counted at 1 a ball, $, every game (no day to count from), nobody marked", () => {
+  const s = G.normalize(null);
+  assert.deepEqual(s, { countBalls: true, ballPrice: 1, winPrices: {}, currency: "$", from: "", players: [], excluded: [], payments: [] });
   const t = G.normalize({ ballPrice: "0,5", winPrices: { "8ball": "2", bad: -1 }, currency: "  €  ", players: ["Bob", "Bob", "", 3], payments: [{ id: "p", ts: "x", from: "A", to: "A", amount: 5 }, { id: "q", ts: "y", from: "A", to: "B", amount: "0" }] }, "2026-12-29");
   assert.equal(t.ballPrice, 0.5);
   assert.deepEqual(t.winPrices, { "8ball": 2 });
@@ -32,7 +32,7 @@ test("prices: a win is 1 point, 9-ball and 10-ball $5; balls left at $1 each, ne
   assert.equal(G.gamePrice({ gameType: "8ball", ballsLeftOnTable: 4 }, S({ ballPrice: 0.25, winPrices: { "8ball": 2 } })).total, 3);
 });
 
-test("ledger: only marked players, from the day set on, a left-out game kept but moving nothing", () => {
+test("ledger: only marked players, from the day set on (none set: every game), a left-out game kept but moving nothing", () => {
   const racks = [
     rack(at("2026-11-30", 21), "8ball", ["Luc"], ["Bob"], 2), // (before the day set)
     rack(at("2026-12-26", 20), "8ball", ["Luc"], ["Bob"], 3), // Bob owes Luc 4
@@ -49,6 +49,8 @@ test("ledger: only marked players, from the day set on, a left-out game kept but
   assert.equal(G.owed(L.entries, "Luc", "Bob"), 1);
   assert.deepEqual(G.balances(L.entries).map((b) => [b.from, b.to, b.amount]), [["Luc", "Bob", 1]]);
   assert.deepEqual(L.players, ["Bob", "Luc"]);
+  // (no day set: the game before it counts too - Bob owes 3 more)
+  assert.equal(G.owed(G.ledger(racks, S({ from: "", excluded: s.excluded })).entries, "Luc", "Bob"), -2);
 });
 
 test("a team game: each loser owes the price, split among the winners; three beaten: each owes the winner", () => {

@@ -5,8 +5,9 @@
 // Pure: no page, no storage - js/app.js has it as PMCLib.gambling, the unit tests as a module.
 //
 // The rules (the owner's choices, 2026-12-29):
-// - a game counts only between players marked 💰 (settings.players), from settings.from (a pool day, "YYYY-MM-DD") on,
-//   and not once it's left out by hand (settings.excluded: its ts);
+// - a game counts only between players marked 💰 (settings.players) - every one of their games, from the first, unless
+//   a day is picked to count from (settings.from, a pool day "YYYY-MM-DD"; the owner, the day it went live: "there
+//   should be a long history of ball left in the table") - and not once it's left out by hand (settings.excluded: its ts);
 // - its price: the win's, for its game type (settings.winPrices[type]; else 5 for 9-ball and 10-ball, 1 for the rest -
 //   "we also count a win for one point"), plus - "count balls left hanging" on - the balls left × settings.ballPrice
 //   (1), except where balls left aren't asked (9-ball, 10-ball, snooker: NO_BALLS);
@@ -15,7 +16,7 @@
 // - a payment { id, ts, from, to, amount } takes that much off what `from` owes `to`.
 //
 // The functions:
-//   normalize(s, today)        the settings, every field there and sane (today: the pool day a new one counts from)
+//   normalize(s)               the settings, every field there and sane (from "": every game)
 //   winPrice(type, s)          what a win at this game type costs
 //   ballsCounted(type, s)      are this game type's balls left counted?
 //   gamePrice(game, s)         { win, balls, ballsAmount, total } - what each losing player owes for this game
@@ -52,7 +53,7 @@
   }
   function isDay(d) { return typeof d === "string" && /^\d{4}-\d\d-\d\d$/.test(d); }
 
-  function normalize(s, today) {
+  function normalize(s) {
     s = s && typeof s === "object" ? s : {};
     var winPrices = {};
     Object.keys(s.winPrices && typeof s.winPrices === "object" ? s.winPrices : {}).forEach(function (t) {
@@ -67,7 +68,7 @@
       ballPrice: price(s.ballPrice, 1),
       winPrices: winPrices,
       currency: typeof s.currency === "string" && s.currency.trim() ? s.currency.trim().slice(0, 3) : "$",
-      from: isDay(s.from) ? s.from : isDay(today) ? today : "2000-01-01",
+      from: isDay(s.from) ? s.from : "",
       players: names(s.players),
       excluded: names(s.excluded),
       payments: payments
@@ -114,7 +115,7 @@
       var losers = names(r.losers).filter(function (n) { return marked[n] && winners.indexOf(n) === -1; });
       if (!winners.length || !losers.length) return;
       var day = dayOf(r.ts);
-      if (day < s.from) return;
+      if (s.from && day < s.from) return;
       var p = gamePrice(r.g, s), out = !!excluded[r.ts], moves = [];
       if (!out) losers.forEach(function (l) {
         winners.forEach(function (w) { moves.push({ from: l, to: w, amount: money(p.total / winners.length) }); });
