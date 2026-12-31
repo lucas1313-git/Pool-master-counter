@@ -932,6 +932,13 @@ Not part of the app - helpers for testing and for running this machine's own cop
   carries it; a live game with 🧩 Balls left off: two marked players are offered the balls left, two unmarked aren't;
   🌱 Basic: no panel or ☰ row; a phone in French (7,50 $), no sideways scroll; no page errors. Its own file server on
   4367: `node tests/probe_gambling.js [shots]`.
+- **probe_gambling_club.js** — 💰 Gambling in a Club (2026-12-30, accounts/src/gambling-routes.ts and js/app.js
+  gamblingModel): a real accounts backend (Node, a temporary database, port 5981) serving the app; Olga owns Host Bar,
+  Bob plays there (linked to the roster's Bob), Sam is a super manager (ADMIN_EMAILS, reset once). Olga: the Club's
+  money games, both debts, hers to change - 💵 a payment, 9-Ball at $10, ⚪ a correction (the game itself unchanged);
+  Bob: only his own debt, nothing of Cid's, the prices locked, his payment with Luc taken; Sam: 🏛 Club ▾ (This Club,
+  Host Bar, Every Club), Host Bar all of it, Every Club read-only; a server without 💰 (404): the device's, said so.
+  `node tests/probe_gambling_club.js`.
 - **probe_context_menu_player_rows.js** — 🖱️ a player's page, its rows (2026-12-29, js/app.js playerH2hContextMenu /
   playerTeamContextMenu / playerGameContextMenu / playerSessionContextMenu): Luc, Bob and Cid over two nights (singles,
   and Luc & Cid against Bob); Luc's Head-to-Head row for Bob (tabindex 0, data-other, 7–3) opens 📊 Bob's page, 🎱 The

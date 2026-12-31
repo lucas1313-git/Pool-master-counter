@@ -9,7 +9,7 @@
 // - ☰ Menu › 💰 Gambling opens the panel, in 🏁 After the game; the defaults: ✓ balls counted at $1, a win $1 - $5 at
 //   9- and 10-Ball -, every game (no day picked); nobody marked, or one: "Tick at least two players...";
 // - marked: every game between them at once; a day picked (today): no debts, and why; ↺ All games: the three
-//   debts again, the largest first; a device saved by 20261229j ("from today" set by itself): dropped once;
+//   debts again, the largest first; a device saved by the first 💰 version ("from today" set by itself): dropped once;
 // - a debt picked: its history (4 games, newest first, no balls at 9-Ball), ⚪ a game's balls left put right (+1:
 //   $8.50, in both players' saved copies), a game left out and back;
 // - 💵 Paid amount $2.50 (into the history, off the debt), more than owed: asked first (Cancel: nothing), ✅ Debt paid:
@@ -79,7 +79,10 @@ const G = "poolMasterCounter.gambling.v1";
             if (won) s.wins += 1;
           });
         };
-        const start = (ago) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - ago, 20, 0).getTime();
+        // (from the pool day - before 5 a.m. it's still yesterday's - so "today" is always after the second night)
+        const pool = new Date(now);
+        if (pool.getHours() < 5) pool.setDate(pool.getDate() - 1);
+        const start = (ago) => new Date(pool.getFullYear(), pool.getMonth(), pool.getDate() - ago, 20, 0).getTime();
         if (opts.games !== false) {
           const a = start(3), b = start(1);
           days.push(dayOf(new Date(a)), dayOf(new Date(b)));
@@ -320,11 +323,11 @@ const G = "poolMasterCounter.gambling.v1";
     await quickGame(plain, "Kim", "Jo");
     check("...not marked: no balls left offered (🧩 Balls left off, as before)", !(await winRack(plain, "Kim")));
 
-    // ---- a device saved by 20261229j (it counted from the day the panel was first used, by itself) ----
+    // ---- a device saved by the first 💰 version, 2026-12-29 (it counted from the day the panel was first used, by itself) ----
     const old = await device(LAPTOP, { gambling: { players: ["Luc", "Bob", "Cid"], from: today } });
     await openPanel(old);
     s = await look(old);
-    check("saved by 20261229j with “from today” set by itself: dropped once - every game, the three debts", s.from === "" && s.balances.length === 3 && !(await stored(old)).from && !(await old.evaluate(() => localStorage.getItem("undefined"))), { from: s.from, b: s.balances });
+    check("saved by the first 💰 version with “from today” set by itself: dropped once - every game, the three debts", s.from === "" && s.balances.length === 3 && !(await stored(old)).from && !(await old.evaluate(() => localStorage.getItem("undefined"))), { from: s.from, b: s.balances });
     const picked = await device(LAPTOP, { gambling: { players: ["Luc", "Bob", "Cid"], from: nights[1] }, extra: { "poolMasterCounter.gamblingFromFix.v1": "1" } });
     await openPanel(picked);
     check("...a day picked since: kept (the second night - Bob owes Luc $1.50 for its team game, Cid's 10-Ball…)", (await look(picked)).from === nights[1] && (await look(picked)).balances.join(" | ") === "Luc owes Cid $5 | Bob owes Luc $1.50 | Bob owes Cid $0.50", (await look(picked)).balances);

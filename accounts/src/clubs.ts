@@ -164,6 +164,7 @@ import {
 } from './player-identity.ts';
 import { aliasesOf, liveClubsOf, mergedIntoRoster, mergedName, removedOf, type MergedFromRow } from './player-merges.ts';
 import { registerNightRoutes } from './night-routes.ts';
+import { registerGamblingRoutes } from './gambling-routes.ts';
 import {
   changeWinner,
   gameNightClosed,
@@ -459,6 +460,7 @@ export function registerClubRoutes(app: Hono<AppEnv, any, any>, t: ClubTools): v
   registerIdentityRoutes(app, t);
   // (🌙 the end of the evening - a night's numbers and emails, my last night, "Changes to my record": 2026-12-09)
   registerNightRoutes(app, t);
+  registerGamblingRoutes(app, t); // (💰 the Club's money games: src/gambling-routes.ts)
   // (🎱 virtual tables - /spaces/:spaceId/tables..., 2026-12-09)
   registerTableRoutes(app, t);
 

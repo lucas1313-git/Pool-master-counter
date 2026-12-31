@@ -16974,3 +16974,5 @@ body.bar-mode .player-panel.card-v2 .bar-guest-tag {
 .gambling-more-prices > summary { min-height: 44px; display: flex; align-items: center; font-weight: 700; color: var(--text); cursor: pointer; }
 .gambling-facts { margin: 4px 0 8px; font-weight: 700; color: var(--text); }
 .gambling-facts:empty { display: none; }
+.gambling-source { margin: 0 0 6px; font-weight: 700; color: var(--accent); }
+.gambling-source:empty { display: none; }

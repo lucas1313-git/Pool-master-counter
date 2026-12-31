@@ -265,7 +265,7 @@ In **🏁 After the game** (also **☰ Menu › 💰 Gambling**; a box of its ow
 - **🔎 Find a name**: a fuzzy search over all of it (accents, case and spaces aside; "lc" finds Luc). A name found, tapped, shows that player's debts.
 - With **🧩 Balls left** off, a rack between two ticked players still offers its balls left after the win.
 
-It's kept on this device and goes in every backup (merged, both devices' payments are kept). The money rules live in `js/lib/gambling.js` (unit tests in `tests/unit/gambling.test.js`).
+**☁️ In a Club** (the website, signed in, a Club picked) the panel is the Club's, kept on its server: each player sees only the games and payments with their own name; the Club's owner and managers see everyone's and set the prices, who plays and a game's corrections (balls left for the money count, or left out - the game itself stays as recorded); payments are recorded by a manager or by one of the two players. Super managers pick a Club, or every Club, under 🏛 Club ▾. Without a Club, it's kept on this device and goes in every backup (merged, both devices' payments are kept). The money rules live in `js/lib/gambling.js` (unit tests in `tests/unit/gambling.test.js`).
 
 ## Help & Guide
 

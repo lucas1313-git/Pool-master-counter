@@ -844,6 +844,27 @@ are on one email (`kind: "club-flags"`): each Club by its number and its new fla
 **To deploy**: `npx wrangler d1 migrations apply DB --remote` first (`0015_flag_reviews.sql` only adds two tables): the
 new code reads `club_flag_state` on every `GET /admin/spaces` and writes it from the cron.
 
+## 💰 Gambling - the Club's money games (2026-12-30)
+
+The owner: "each player shall be able to see this section, concerning their name. club admins can see all names for
+their club. super admins should be able to see all names or filter by clubs" - and "managers and the two players can
+record payments". Migration 0020; `src/gambling-routes.ts`; the money rules stay the app's (`js/lib/gambling.js`: the
+loser of a game between two players marked 💰 owes the winner its win, plus the balls left hanging). Money goes in and
+out in the Club's units (`1.5`), kept in cents. Players are read through merges (`players.merged_into`).
+
+| Route | Who | What |
+|---|---|---|
+| `GET /spaces/:id/gambling` | members (`read`) | `{ club, settings, players, games, payments, names, me, sees, may }` - a player (`sees: "mine"`): only the games and payments with their own player in them, and the marked players in those; the owner, managers and super managers (`sees: "all"`): all of it. `games[]`: `{ gameId, playedAt, gameType, gameLabel, winners, losers, ballsLeft, gameBallsLeft, fixed, excluded }` - counted games (not voided, not ⏳ held) with a marked player on each side, the latest 5,000. `may`: `{ settings, players, games, pay: "all" \| "mine" \| "none" }` |
+| `POST /spaces/:id/gambling/settings` | owner, managers (`write`) | `{ countBalls?, ballPrice?, winPrices?: { "<game type>": price }, currency? (1-3 characters), from?: "YYYY-MM-DD" \| "" (every game) }` - what's not sent is kept |
+| `POST /spaces/:id/gambling/players` | owner, managers | `{ playerId, on }` - a player on the Club's roster plays for money, or not |
+| `POST /spaces/:id/gambling/games/:gameId` | owner, managers | `{ ballsLeft?: 0-15 \| null, excluded?: bool }` - the Club's correction for the money count; the game itself is not changed (its own balls left are added on its pool day only, by whoever recorded it or a manager) |
+| `POST /spaces/:id/gambling/payments` | owner, managers, or one of the two players | `{ from, to, amount, all? }` - 201 `{ payment }`; both on the roster, not the same player |
+| `POST /spaces/:id/gambling/payments/:paymentId/remove` | the same | the payment taken back (kept, marked removed) |
+| `GET /gambling/clubs` | super managers | `{ clubs: [{ id, name }] }` - the live Clubs with someone marked or a payment: the app's 🏛 Club ▾ filter |
+
+The app (`js/app.js` gamblingModel): in a Club on the website, the 💰 panel is the Club's - its controls on only
+for who may (`may`); a server answering 404 (no 💰 yet) leaves the device's own money games, said so.
+
 ## Limits
 
 | What | Limit |
